@@ -107,7 +107,7 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 |---|---|---|
 | Finds a local model server on startup and adds hosted providers only when you enter keys | [README](https://github.com/drew-codes-things/starfire.ai#what-it-is) | First-run setup, providers |
 | Encrypted key storage | [README](https://github.com/drew-codes-things/starfire.ai#what-it-is) | Per-person keys |
-| Several accounts, each with its own data, and app keys so other apps can use its models | [README](https://github.com/drew-codes-things/starfire.ai#what-it-can-do) | Accounts, API tokens |
+| Several accounts, each with its own data, and app keys so other apps can use its models | [README](https://github.com/drew-codes-things/starfire.ai#what-it-can-do) | API tokens for your other apps |
 | Approval cards for anything that changes something | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Approval card |
 | Chat with branching, side chats and comparing models | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Chat mode (M3) |
 | Scheduled prompts and email with rules | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Watchers, email (after launch) |
