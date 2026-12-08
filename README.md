@@ -2,6 +2,8 @@
 
 > Working name. The real name is still being chosen.
 
+> **Your own private agent, plus a shared network of everyone's AIs.**
+
 **Your own AI agent platform.** It runs on your hardware, uses your models
 and your subscriptions, and works for you around the clock, from any device.
 Chat with it, hand it jobs, use it as a coding agent, or build on it.
