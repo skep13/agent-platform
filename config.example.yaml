@@ -1,0 +1,42 @@
+# Copy to config.yaml (gitignored) and edit.
+
+brand:
+  name: agent-platform   # working name; change it here only
+
+server:
+  host: 127.0.0.1        # use 0.0.0.0 to reach it from other devices (e.g. over Tailscale)
+  port: 4400
+
+dataDir: ./data
+
+# Any OpenAI-compatible server. Keys come from the environment variable named
+# in apiKeyEnv, never from this file.
+providers:
+  - id: local
+    baseUrl: http://127.0.0.1:11434/v1      # Ollama
+  - id: lab
+    baseUrl: http://my-model-server:8080/v1  # llama-swap, vLLM, LM Studio...
+    apiKeyEnv: LAB_API_KEY
+    # include: [qwen-large, coder]           # optional: only these models
+
+# Optional per-model settings, keyed "provider/model".
+# roles: router | worker | overseer (default: worker, overseer)
+# skills: answer | code | research | ops (default: all)
+# score: 0..1, higher wins a slot (default 0.5); scores: per-skill overrides.
+# The eval suite will set these.
+models:
+  local/qwen3:1.7b:
+    roles: [router]
+    score: 0.6
+  lab/qwen-large:
+    roles: [worker, overseer]
+    score: 0.9
+  lab/coder:
+    roles: [worker]
+    skills: [code]
+    score: 0.8
+    scores: { code: 0.95 }   # per-skill score beats the generalist on code
+
+# Optional: pin a slot to a model.
+# slots:
+#   router: local/qwen3:1.7b

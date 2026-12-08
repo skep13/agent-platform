@@ -1,0 +1,26 @@
+import { serve } from "@hono/node-server";
+import { loadConfig } from "./config.js";
+import { chat } from "./llm.js";
+import { Registry } from "./registry.js";
+import { createApp } from "./server.js";
+import { TaskStore } from "./tasks.js";
+
+const { config, path } = loadConfig();
+console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
+
+const registry = new Registry(config);
+await registry.refresh();
+for (const p of registry.providers()) {
+  console.log(`provider ${p.id}: ${p.online ? `${p.models} models` : `offline (${p.error ?? "unknown"})`}`);
+}
+const slots = registry.slots();
+console.log(`slots: router=${slots.router ?? "-"} worker=${slots.worker ?? "-"} overseer=${slots.overseer ?? "-"}`);
+
+// Re-check providers every minute so models that come and go are noticed.
+setInterval(() => void registry.refresh(), 60_000).unref();
+
+const tasks = new TaskStore(registry, chat, config.dataDir);
+const app = createApp(config, registry, tasks);
+serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
+  console.log(`${config.brand.name} core on http://${config.server.host}:${info.port}`);
+});

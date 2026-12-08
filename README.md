@@ -1,0 +1,55 @@
+# agent-platform
+
+> Working name. The real name is still being chosen.
+
+Private AI agents for small teams and families, self-hosted. Ask a question
+or hand off a job from any device; a small router model on your host sends it
+to the right models on your own servers, an overseer model reviews the work,
+and you watch every step live.
+
+**Status:** early skeleton (milestone M0). See [docs/PLAN.md](docs/PLAN.md)
+for what it will become.
+
+## What works today
+
+- **Model registry** over any OpenAI-compatible server (llama-swap, Ollama,
+  vLLM, LM Studio, cloud APIs). Models are discovered from `/v1/models`.
+- **Slots by score:** router, worker and overseer slots go to the best-scoring
+  online model allowed in that role. Pin a model to a slot in config.
+- **Routing:** a router model classifies each request (answer, code,
+  research, ops), with a keyword fallback when no router model is up.
+- **Review loop:** a worker answers, the overseer reviews, and the worker
+  gets one revision if the overseer asks for it.
+- **Timeline:** every step of every task is recorded and streamed live to the
+  web UI.
+
+## Quick start
+
+Needs Node 22 or newer. Works on Linux, macOS and Windows.
+
+```bash
+npm install
+cp config.example.yaml config.yaml   # then point it at your model servers
+npm run dev                          # core on :4400, web UI on :5173
+```
+
+Open http://localhost:5173.
+
+API keys go in environment variables named in `config.yaml`
+(`apiKeyEnv`), never in the file itself.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/core` | The core service: config, registry, router, tasks, HTTP API |
+| `apps/web` | The web UI (React + Vite) |
+| `docs/PLAN.md` | Decisions, architecture and milestones |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE)

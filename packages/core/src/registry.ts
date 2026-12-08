@@ -1,0 +1,126 @@
+import { ROLES, SKILLS, type Config, type ProviderConfig, type Role, type Skill } from "./config.js";
+import { listModels } from "./llm.js";
+
+export interface Model {
+  /** "provider/name" */
+  id: string;
+  provider: string;
+  name: string;
+  roles: Role[];
+  skills: Skill[];
+  score: number;
+  /** Per-skill scores that override score for that skill. */
+  scores: Partial<Record<Skill, number>>;
+  online: boolean;
+}
+
+/** A model's score for a skill: its per-skill score if set, else its overall score. */
+export function scoreFor(m: Model, skill?: Skill): number {
+  return (skill && m.scores[skill]) ?? m.score;
+}
+
+export interface ProviderStatus {
+  id: string;
+  baseUrl: string;
+  online: boolean;
+  error?: string;
+  models: number;
+}
+
+export type Lister = (provider: ProviderConfig) => Promise<string[]>;
+
+const DEFAULT_ROLES: Role[] = ["worker", "overseer"];
+
+/** Keeps the list of models from every provider and fills slots by score. */
+export class Registry {
+  private models = new Map<string, Model>();
+  private status = new Map<string, ProviderStatus>();
+
+  constructor(
+    private config: Config,
+    private lister: Lister = (p) => listModels(p),
+  ) {}
+
+  provider(id: string): ProviderConfig | undefined {
+    return this.config.providers.find((p) => p.id === id);
+  }
+
+  /** Asks every provider for its models. Providers that fail are marked offline. */
+  async refresh(): Promise<void> {
+    await Promise.all(
+      this.config.providers.map(async (p) => {
+        try {
+          let names = await this.lister(p);
+          if (p.include?.length) names = names.filter((n) => p.include!.includes(n));
+          for (const m of this.models.values()) if (m.provider === p.id) m.online = false;
+          for (const name of names) this.upsert(p.id, name, true);
+          this.status.set(p.id, { id: p.id, baseUrl: p.baseUrl, online: true, models: names.length });
+        } catch (e) {
+          for (const m of this.models.values()) if (m.provider === p.id) m.online = false;
+          this.status.set(p.id, {
+            id: p.id,
+            baseUrl: p.baseUrl,
+            online: false,
+            error: e instanceof Error ? e.message : String(e),
+            models: 0,
+          });
+        }
+      }),
+    );
+  }
+
+  private upsert(provider: string, name: string, online: boolean): void {
+    const id = `${provider}/${name}`;
+    const s = this.config.models[id] ?? {};
+    this.models.set(id, {
+      id,
+      provider,
+      name,
+      roles: (s.roles ?? DEFAULT_ROLES).filter((r) => ROLES.includes(r)),
+      skills: (s.skills ?? SKILLS).filter((k) => SKILLS.includes(k)),
+      score: typeof s.score === "number" ? s.score : 0.5,
+      scores: s.scores ?? {},
+      online,
+    });
+  }
+
+  list(): Model[] {
+    return [...this.models.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  }
+
+  providers(): ProviderStatus[] {
+    return this.config.providers.map(
+      (p) => this.status.get(p.id) ?? { id: p.id, baseUrl: p.baseUrl, online: false, models: 0 },
+    );
+  }
+
+  /**
+   * The model for a slot: a pinned model if it is online, otherwise the
+   * online model allowed in the role with the best score for the skill
+   * (per-skill score if set). Models that can do the skill win over ones that
+   * can't.
+   */
+  pick(role: Role, skill?: Skill, exclude: string[] = []): Model | undefined {
+    const pinned = this.config.slots[role];
+    if (pinned) {
+      const m = this.models.get(pinned);
+      if (m?.online && !exclude.includes(m.id)) return m;
+    }
+    const candidates = this.list().filter(
+      (m) => m.online && m.roles.includes(role) && !exclude.includes(m.id),
+    );
+    const pool = skill ? candidates.filter((m) => m.skills.includes(skill)) : [];
+    const ranked = (pool.length ? pool : candidates).sort(
+      (a, b) => scoreFor(b, skill) - scoreFor(a, skill) || a.id.localeCompare(b.id),
+    );
+    return ranked[0];
+  }
+
+  slots(): Record<Role, string | null> {
+    return {
+      router: this.pick("router")?.id ?? null,
+      worker: this.pick("worker")?.id ?? null,
+      overseer: this.pick("overseer")?.id ?? null,
+    };
+  }
+}

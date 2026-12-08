@@ -1,0 +1,8 @@
+node_modules/
+dist/
+data/
+config.yaml
+.env
+*.key
+.DS_Store
+coverage/

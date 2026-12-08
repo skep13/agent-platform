@@ -1,0 +1,334 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { api, onTaskEvents, type Info, type Model, type Slots, type Task, type TaskEvent, type TaskSummary } from "./api";
+
+const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
+
+function time(at: string): string {
+  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function ago(at: string): string {
+  const s = Math.round((Date.now() - new Date(at).getTime()) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return new Date(at).toLocaleDateString();
+}
+
+/** Model output as markdown (GitHub flavour). Raw HTML is not rendered. */
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="prose">
+      <Markdown remarkPlugins={[remarkGfm]}>{text}</Markdown>
+    </div>
+  );
+}
+
+function StatusDot({ status }: { status: TaskSummary["status"] }) {
+  return <span className={`dot dot-${status}`} aria-label={status} />;
+}
+
+function Step({ icon, title, meta, children, tone }: { icon: string; title: ReactNode; meta: string; children?: ReactNode; tone?: string }) {
+  return (
+    <li className={`step ${tone ?? ""}`}>
+      <div className="step-icon" aria-hidden>{icon}</div>
+      <div className="step-body">
+        <div className="step-head">
+          <span className="step-title">{title}</span>
+          <span className="step-meta">{meta}</span>
+        </div>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function EventView({ e }: { e: TaskEvent }) {
+  switch (e.type) {
+    case "created":
+      return <Step icon="◆" title="Request received" meta={time(e.at)} />;
+    case "routed":
+      return (
+        <Step icon="⤳" title={<>Routed to <b>{SKILL_LABEL[e.skill]}</b></>} meta={time(e.at)}>
+          <p className="muted">{e.reason}{e.by ? ` · ${e.by}` : " · keyword fallback"}</p>
+        </Step>
+      );
+    case "assigned":
+      return <Step icon={e.role === "worker" ? "●" : "◎"} title={<>{e.role === "worker" ? "Worker" : "Overseer"} <code>{e.model}</code></>} meta={time(e.at)} />;
+    case "output":
+      return (
+        <Step icon="✎" title={<>Draft {e.attempt > 1 ? `#${e.attempt}` : ""} from <code>{e.model}</code></>} meta={time(e.at)}>
+          <details open={false}>
+            <summary>Show draft</summary>
+            <Prose text={e.text} />
+          </details>
+        </Step>
+      );
+    case "review":
+      return (
+        <Step icon={e.verdict === "approve" ? "✓" : "↺"} tone={e.verdict} title={e.verdict === "approve" ? "Approved by overseer" : "Overseer asked for changes"} meta={time(e.at)}>
+          {e.notes && <p className="muted">{e.notes}</p>}
+        </Step>
+      );
+    case "done":
+      return <Step icon="★" tone="approve" title="Done" meta={time(e.at)} />;
+    case "failed":
+      return (
+        <Step icon="✕" tone="revise" title="Failed" meta={time(e.at)}>
+          <p className="muted">{e.error}</p>
+        </Step>
+      );
+  }
+}
+
+function TaskView({ task }: { task: Task }) {
+  return (
+    <article className="task">
+      <header className="task-head">
+        <div className="task-tags">
+          <StatusDot status={task.status} />
+          <span>{task.status === "running" ? "Working" : task.status === "done" ? "Done" : task.status === "failed" ? "Failed" : "Queued"}</span>
+          {task.skill && <span className="tag">{SKILL_LABEL[task.skill]}</span>}
+        </div>
+        <h1>{task.prompt}</h1>
+      </header>
+
+      {task.result && (
+        <section className="result">
+          <h2>Result</h2>
+          <Prose text={task.result} />
+        </section>
+      )}
+
+      <section>
+        <h2>Timeline</h2>
+        <ol className="timeline">
+          {task.events.map((e, i) => <EventView key={i} e={e} />)}
+          {task.status === "running" && <li className="step pending"><div className="step-icon"><span className="spinner" /></div><div className="step-body"><span className="muted">Working…</span></div></li>}
+        </ol>
+      </section>
+    </article>
+  );
+}
+
+function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Info | null; models: Model[]; slots: Slots | null; onRefresh: () => void; refreshing: boolean }) {
+  const slotOf = (id: string) => (slots ? (Object.entries(slots).filter(([, m]) => m === id).map(([r]) => r)) : []);
+  return (
+    <aside className="panel">
+      <div className="panel-head">
+        <h2>Models</h2>
+        <button className="ghost" onClick={onRefresh} disabled={refreshing}>{refreshing ? "Checking…" : "Refresh"}</button>
+      </div>
+
+      <div className="slots">
+        {(["router", "worker", "overseer"] as const).map((r) => (
+          <div key={r} className="slot">
+            <span className="slot-role">{r}</span>
+            <span className={`slot-model ${slots?.[r] ? "" : "empty"}`}>{slots?.[r] ?? "none online"}</span>
+          </div>
+        ))}
+      </div>
+
+      <h3>Providers</h3>
+      <ul className="providers">
+        {info?.providers.map((p) => (
+          <li key={p.id} title={p.error ?? p.baseUrl}>
+            <span className={`dot ${p.online ? "dot-done" : "dot-failed"}`} />
+            <span>{p.id}</span>
+            <span className="muted">{p.online ? `${p.models} models` : "offline"}</span>
+          </li>
+        ))}
+        {info && info.providers.length === 0 && <li className="muted">No providers yet. Add them in config.yaml.</li>}
+      </ul>
+
+      <h3>Registry</h3>
+      <ul className="models">
+        {models.map((m) => (
+          <li key={m.id} className={m.online ? "" : "offline"}>
+            <div className="model-top">
+              <code>{m.id}</code>
+              <span className="score" title="score">{m.score.toFixed(2)}</span>
+            </div>
+            <div className="model-tags">
+              {m.roles.map((r) => <span key={r} className={`tag ${slotOf(m.id).includes(r) ? "tag-on" : ""}`}>{r}</span>)}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </aside>
+  );
+}
+
+export function App() {
+  const [info, setInfo] = useState<Info | null>(null);
+  const [models, setModels] = useState<Model[]>([]);
+  const [slots, setSlots] = useState<Slots | null>(null);
+  const [tasks, setTasks] = useState<TaskSummary[]>([]);
+  const [selected, setSelected] = useState<Task | null>(null);
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<"tasks" | "task" | "models">("task");
+  const selectedId = useRef<string | null>(null);
+  selectedId.current = selected?.id ?? null;
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [i, m, t] = await Promise.all([api.info(), api.models(), api.tasks()]);
+      setInfo(i);
+      setModels(m.models);
+      setSlots(m.slots);
+      setTasks(t.tasks);
+      setError(null);
+    } catch (e) {
+      setError(`Can't reach the core service (${(e as Error).message}).`);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+    return onTaskEvents((taskId, event) => {
+      setTasks((list) => {
+        const found = list.find((t) => t.id === taskId);
+        if (!found) {
+          void api.tasks().then((r) => setTasks(r.tasks));
+          return list;
+        }
+        return list.map((t) =>
+          t.id !== taskId ? t : {
+            ...t,
+            updatedAt: event.at,
+            status: event.type === "done" ? "done" : event.type === "failed" ? "failed" : "running",
+            skill: event.type === "routed" ? event.skill : t.skill,
+            result: event.type === "done" ? event.result : t.result,
+          },
+        );
+      });
+      if (selectedId.current === taskId) {
+        setSelected((t) => {
+          if (!t) return t;
+          if (t.events.some((x) => x.at === event.at && x.type === event.type)) return t;
+          return {
+            ...t,
+            events: [...t.events, event],
+            status: event.type === "done" ? "done" : event.type === "failed" ? "failed" : "running",
+            skill: event.type === "routed" ? event.skill : t.skill,
+            result: event.type === "done" ? event.result : t.result,
+          };
+        });
+      }
+    });
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (info) document.title = info.name;
+  }, [info]);
+
+  const open = async (id: string) => {
+    try {
+      setSelected(await api.task(id));
+      setView("task");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const p = prompt.trim();
+    if (!p || busy) return;
+    setBusy(true);
+    try {
+      const t = await api.create(p);
+      setPrompt("");
+      setTasks((list) => [t, ...list.filter((x) => x.id !== t.id)]);
+      setSelected(t);
+      setView("task");
+      // Events can arrive over the stream before this response; catch up once.
+      api.task(t.id).then((full) => setSelected((cur) => (cur?.id === full.id && full.events.length > cur.events.length ? full : cur))).catch(() => {});
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const r = await api.refreshModels();
+      setModels(r.models);
+      setSlots(r.slots);
+      setInfo((i) => (i ? { ...i, providers: r.providers, slots: r.slots } : i));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const running = useMemo(() => tasks.filter((t) => t.status === "running" || t.status === "queued").length, [tasks]);
+
+  return (
+    <div className={`app view-${view}`}>
+      <header className="topbar">
+        <div className="brand">
+          <span className="mark" aria-hidden />
+          <span>{info?.name ?? "…"}</span>
+        </div>
+        <div className="top-status">
+          {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
+        </div>
+        <nav className="tabs">
+          <button className={view === "tasks" ? "on" : ""} onClick={() => setView("tasks")}>Tasks</button>
+          <button className={view === "task" ? "on" : ""} onClick={() => setView("task")}>Current</button>
+          <button className={view === "models" ? "on" : ""} onClick={() => setView("models")}>Models</button>
+        </nav>
+      </header>
+
+      {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
+
+      <nav className="sidebar">
+        <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>
+        <ul className="tasklist">
+          {tasks.map((t) => (
+            <li key={t.id}>
+              <button className={selected?.id === t.id ? "on" : ""} onClick={() => void open(t.id)}>
+                <StatusDot status={t.status} />
+                <span className="t-prompt">{t.prompt}</span>
+                <span className="t-meta">{t.skill ? SKILL_LABEL[t.skill] + " · " : ""}{ago(t.createdAt)}</span>
+              </button>
+            </li>
+          ))}
+          {tasks.length === 0 && <li className="muted empty">No tasks yet.</li>}
+        </ul>
+      </nav>
+
+      <main className="main">
+        <div className="scroll">
+          {selected ? (
+            <TaskView task={selected} />
+          ) : (
+            <div className="hello">
+              <h1>What should the agents do?</h1>
+              <p className="muted">A router model picks the kind of work, the best-scoring model does it, and an overseer reviews it. You'll see every step.</p>
+            </div>
+          )}
+        </div>
+        <form className="composer" onSubmit={(e) => void submit(e)}>
+          <textarea
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(e); } }}
+            placeholder="Ask a question or hand off a job…"
+            rows={2}
+          />
+          <button type="submit" disabled={busy || !prompt.trim()}>{busy ? "Sending…" : "Send"}</button>
+        </form>
+      </main>
+
+      <ModelsPanel info={info} models={models} slots={slots} onRefresh={() => void refresh()} refreshing={refreshing} />
+    </div>
+  );
+}

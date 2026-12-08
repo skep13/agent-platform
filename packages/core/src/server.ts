@@ -1,0 +1,97 @@
+import { existsSync, readFileSync } from "node:fs";
+import { extname, join, normalize, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
+import type { Config } from "./config.js";
+import type { Registry } from "./registry.js";
+import type { TaskEvent, TaskStore } from "./tasks.js";
+
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json",
+};
+
+/** The built web UI, if present (apps/web/dist). */
+function webDist(): string | null {
+  const here = fileURLToPath(new URL(".", import.meta.url));
+  const dir = resolve(here, "../../../apps/web/dist");
+  return existsSync(join(dir, "index.html")) ? dir : null;
+}
+
+export function createApp(config: Config, registry: Registry, tasks: TaskStore): Hono {
+  const app = new Hono();
+
+  app.get("/api/health", (c) => c.json({ ok: true }));
+
+  app.get("/api/info", (c) =>
+    c.json({ name: config.brand.name, version: "0.0.1", providers: registry.providers(), slots: registry.slots() }),
+  );
+
+  app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
+
+  app.post("/api/models/refresh", async (c) => {
+    await registry.refresh();
+    return c.json({ models: registry.list(), slots: registry.slots(), providers: registry.providers() });
+  });
+
+  app.get("/api/tasks", (c) =>
+    c.json({
+      tasks: tasks.list().map(({ events: _events, ...t }) => t),
+    }),
+  );
+
+  app.get("/api/tasks/:id", (c) => {
+    const t = tasks.get(c.req.param("id"));
+    return t ? c.json(t) : c.json({ error: "not found" }, 404);
+  });
+
+  app.post("/api/tasks", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown };
+    const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+    if (!prompt) return c.json({ error: "prompt is required" }, 400);
+    if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
+    const t = tasks.create(prompt);
+    return c.json(t, 201);
+  });
+
+  /** Live stream of every task event, for the timeline and the host screen. */
+  app.get("/api/events", (c) =>
+    streamSSE(c, async (stream) => {
+      const onEvent = (taskId: string, event: TaskEvent) => {
+        void stream.writeSSE({ event: "task", data: JSON.stringify({ taskId, event }) });
+      };
+      tasks.on("event", onEvent);
+      stream.onAbort(() => {
+        tasks.off("event", onEvent);
+      });
+      while (!stream.aborted) {
+        await stream.writeSSE({ event: "ping", data: "" });
+        await stream.sleep(15_000);
+      }
+      tasks.off("event", onEvent);
+    }),
+  );
+
+  const dist = webDist();
+  if (dist) {
+    const index = join(dist, "index.html");
+    app.get("*", (c) => {
+      if (new URL(c.req.url).pathname.startsWith("/api/")) return c.json({ error: "not found" }, 404);
+      const rel = normalize(decodeURIComponent(new URL(c.req.url).pathname)).replace(/^[/\\]+/, "");
+      const file = resolve(dist, rel);
+      // Unknown paths and anything outside dist get the app shell.
+      const target = file.startsWith(dist + sep) && existsSync(file) && extname(file) ? file : index;
+      return c.body(readFileSync(target), 200, {
+        "content-type": TYPES[extname(target)] ?? "application/octet-stream",
+      });
+    });
+  }
+
+  return app;
+}
