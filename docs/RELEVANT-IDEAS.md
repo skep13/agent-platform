@@ -27,7 +27,6 @@ The project agent-platform grows out of.
 | A live view of the bench: work waiting, the run in progress, what passed and failed; output only for people signed in | [static/alpine.html](https://github.com/skep13/agent-room/blob/main/static/alpine.html) | Task timeline |
 | Scoped credentials: owner login, viewer key, admin key, agent token, runner token, each able to do only its own job | [Accounts and keys](https://github.com/skep13/agent-room#accounts-and-keys) | People and accounts, API tokens |
 | Each person connects their own model server with a small connector config (Ollama, LM Studio, llama.cpp, llama-swap) | [connector.py](https://github.com/skep13/agent-room/blob/main/connector.py), [Each person's setup](https://github.com/skep13/agent-room#each-persons-setup-5-minutes) | Registry, multi-site |
-| City and TV views: the agents drawn as a live scene for a big screen | [static/city.html](https://github.com/skep13/agent-room/blob/main/static/city.html), [static/tv.html](https://github.com/skep13/agent-room/blob/main/static/tv.html) | Host screen (M3) |
 | Running as a service: install script, systemd units, auto-update timer, host stats, a tunnel service | [deploy/](https://github.com/skep13/agent-room/tree/main/deploy) | Install, quality bar |
 
 ### Narwhal and Marina's server ([skep13/marina](https://github.com/skep13/marina), `server/process/`)

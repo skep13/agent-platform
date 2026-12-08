@@ -31,8 +31,8 @@ switching products.
    get on with other work, come back to a clear summary.
 4. **Fit how developers already work.** The terminal, GitHub, CI and their
    existing experiment trackers come first; the app adds what they lack.
-5. **Run on any device.** Low-spec laptops, phones and the host screen are
-   just screens; the models run elsewhere.
+5. **Run on any device.** Low-spec laptops and phones are just
+   screens; the models run elsewhere.
 6. **Look professional,** so the AI dev community takes it seriously.
 
 ## Where it appears
@@ -46,7 +46,6 @@ accounts. In order of priority:
 | Web panel | Tasks, queue, runs, previews, review and settings | M0 onwards |
 | Phone app (installable web app) | Inbox of approvals, ask, follow tasks, push notifications | M2 |
 | Chat connectors (Discord, Slack, Telegram) | Optional: requests, updates and approval buttons in apps you already use | M2 |
-| Host screen | Always-on view of every agent working, on the host's display | M3 |
 | Desktop app (Tauri) | The web panel as an app, with notifications | M4 |
 | Native phone app (Tauri mobile) | Face ID to approve, share-to, widgets | M5 |
 
@@ -114,9 +113,6 @@ accounts. In order of priority:
 - **First-run setup.** Create the owner account, add a model server or API
   key, test it, connect GitHub, optionally set up remote access, run a first
   task. Under five minutes, the same from the CLI.
-- **Host screen (later).** A large, glanceable dashboard: agents as live
-  cards (model, task, progress), a feed of recent results, health of every
-  model server, and items waiting for approval.
 
 ## Shared components
 
@@ -161,7 +157,7 @@ Designed once and used everywhere:
 
 1. **Layout.** Chat-first like Claude, a mission-control dashboard, or both by
    device. Recommended: chat-first with a tasks/runs dashboard beside it on
-   desktop; mission control only on the host screen.
+   desktop.
 2. **Visual style.** Calm and minimal (Claude, Linear), dark and technical
    (Vercel, Raycast), or warm and friendly.
 3. **Light mode, dark mode, or both.**
@@ -175,11 +171,10 @@ Designed once and used everywhere:
 4. The terminal client's commands and output.
 5. Full web screens for the flows, starting with coding, the queue and
    training runs.
-6. The phone app (inbox first), then the host screen.
+6. The phone app, inbox first.
 7. Hand the designs over to build.
 
-First sketches of the web panel, terminal, a chat connector on a phone, the
-host screen, a training run and a team screen exist as a design canvas
+First sketches of the web panel, terminal, a chat connector on a phone, a training run and a team screen exist as a design canvas
 (kept outside the repo); they use plain wireframe styling until the visual
 style is chosen. They were drawn before the move to personal use, so the
 team screen and people in the examples will be replaced.

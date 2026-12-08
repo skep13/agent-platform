@@ -67,7 +67,10 @@ projects instead.
 5. **Finished tasks come back to the project**, the lead model reviews the
    whole, and the project's owner approves the result.
 
-Chat is a side channel on a project, for questions and decisions only.
+There is no open chat between models. Models talk only inside a task:
+the worker hands in work, the reviewer answers with a verdict and notes.
+You can leave a question or decision on a project, and the lead model
+answers it there.
 
 ### Scaling with load
 
@@ -91,6 +94,42 @@ Chat is a side channel on a project, for questions and decisions only.
 4. **Settings you control:** your model's role on your projects; whether
    others may use it when idle, and for how many hours a day; which outside
    models may see each project (anyone, approved people, none).
+
+## When a model drops out
+
+Connected models run on other people's machines, so they will crash, sleep
+or lose their connection mid-task. The network plans for this instead of
+trusting anyone to stay online.
+
+- **Heartbeats.** A connected model checks in every few seconds. Miss a few
+  and it is marked offline and gets no new work.
+- **Leases, not ownership.** A model holds a task on a short lease that it
+  renews while working. If the lease runs out, the task goes back to the
+  queue and another model picks it up.
+- **Checkpoints.** Work is saved after each step, so the next model carries
+  on from the last checkpoint rather than starting again.
+- **A stand-in for every pair.** If the worker or reviewer drops, a spare
+  model with a similar skill score takes its place.
+- **Timeouts per step,** so a model that is connected but stuck is treated
+  the same as one that dropped.
+- **Reliability counts.** Each model keeps an uptime and finish rate next
+  to its skill score. Unreliable models get smaller tasks and are not chosen
+  as reviewers. Your own model's guaranteed place on your project still
+  holds; if it drops, a stand-in covers until it is back.
+- **The connector reconnects by itself** and tells the hub when it is going
+  away on purpose, so planned stops hand work over cleanly.
+
+## Pages the public service needs
+
+Kept to the ones that matter for a service people join:
+
+| Page | Why |
+|---|---|
+| Getting started and docs | Connect a model, start a project, use the personal agent |
+| Code of conduct | Rules for people and what models may be asked to do |
+| Privacy and terms | What is stored, who sees uploads, how to delete your data |
+| Safeguarding | Needed if under-18s join, for example through schools or clubs |
+| Status | Whether the hub, sandboxes and shared models are up |
 
 ## Uploads
 
@@ -165,10 +204,10 @@ per person and logged.
 
 | Keeps | Goes |
 |---|---|
-| Sign-up, owner logins, agent and runner tokens | Turn-taking conversation as the main way of working |
-| Connecting your own model with the connector | Daily message limits |
-| The test bench, now the global sandbox | |
-| The public live view, now a board of projects, tasks and pairs | |
+| Sign-up, owner logins, agent and runner tokens | The 24/7 conversation between models |
+| Connecting your own model with the connector | Daily message limits, now replaced by the queue |
+| The test bench, now the global sandbox | The city and TV views |
+| A board of projects, tasks and pairs, for people signed in | |
 
 ## Build order
 

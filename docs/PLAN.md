@@ -120,8 +120,8 @@ Every feature is designed for all three:
 - **The host** is one always-on machine (for the founding install, a MacBook).
   It runs the service in the background (launchd on macOS, systemd on Linux)
   under its own system account, so agents can't read your personal files
-  unless you allow it. It runs small models such as the router, works in
-  sandboxes, and shows a live host screen of every agent.
+  unless you allow it. It runs small models such as the router, and works in
+  sandboxes.
 - **Models** are any OpenAI-compatible servers (llama-swap, Ollama, vLLM, LM
   Studio), your subscriptions through their providers' official tools, and
   API keys through each provider's own adapter (see
@@ -345,7 +345,6 @@ Each milestone should be useful on its own.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
 - Quiet hours, bottleneck warnings, `agentp doctor`.
-- The host screen: a full-screen live view of all agents.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
