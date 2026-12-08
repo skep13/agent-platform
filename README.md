@@ -45,6 +45,7 @@ API keys go in environment variables named in `config.yaml`
 | `packages/core` | The core service: config, registry, router, tasks, HTTP API |
 | `apps/web` | The web UI (React + Vite) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
+| `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 
 ## Contributing
 
