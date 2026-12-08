@@ -143,7 +143,7 @@ records cost and time, so slot choices can weigh quality against price.
 |---|---|
 | M1 | Cloud services that speak the OpenAI API, through config only |
 | M2 | Anthropic and Google adapters; data policies; budgets and spend tracking; cost in the eval scores |
-| M3 | Settings → Providers screen; per-step provider badges |
+| M4 | Settings → Providers screen; per-step provider badges |
 | M5 | Agent CLIs as workers; Bedrock, Vertex and Foundry |
 
 ## Open questions
