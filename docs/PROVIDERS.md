@@ -17,7 +17,7 @@ most groups will mix the two.
 
 | Kind | Examples | How the core talks to it |
 |---|---|---|
-| OpenAI-compatible | llama.cpp, llama-swap, Ollama, vLLM, LM Studio, OpenAI, OpenRouter, Mistral, Groq | The existing OpenAI-compatible client |
+| OpenAI-compatible | llama.cpp, llama-swap, Ollama, vLLM, LM Studio, ArtyEngine, an Arty brain, OpenAI, OpenRouter, Mistral, Groq | The existing OpenAI-compatible client |
 | Anthropic | Claude models | An adapter built on Anthropic's official TypeScript SDK |
 | Google | Gemini models | An adapter built on Google's official SDK |
 | Cloud platforms (later) | Claude or other models on AWS Bedrock, Google Vertex AI, Microsoft Foundry | Each platform's official client inside the matching adapter |
@@ -143,7 +143,7 @@ records cost and time, so slot choices can weigh quality against price.
 |---|---|
 | M1 | Cloud services that speak the OpenAI API, through config only |
 | M2 | Anthropic and Google adapters; data policies; budgets and spend tracking; cost in the eval scores; overflow from the queue to cloud when allowed; Settings → Providers screen |
-| M4 | Agent CLIs (opencode, Claude Code, Codex) as workers |
+| M4 | Agent CLIs (opencode, Claude Code, Codex, ArtyCode) as workers |
 | M5 | Bedrock, Vertex and Foundry |
 
 ## Open questions

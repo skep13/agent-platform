@@ -102,6 +102,7 @@ Every feature is designed for all three:
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on the team's domain. |
 | Stack | TypeScript core (Node 22+), React web UI, Tauri 2 for desktop and native mobile apps. Python only for optional ML tools. |
 | License | Apache-2.0, public from day one. |
+| Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. |
 | Name and theme | Open. |
 
 ## How a request flows
@@ -197,7 +198,10 @@ acting with the permissions of the person it is linked to.
   requests, approve with buttons.
 - **Work:** GitHub, CI, Weights & Biases, MLflow, TensorBoard logs; later
   email, calendar and Cloudflare DNS.
-- **Models:** local servers and cloud keys (see PROVIDERS.md).
+- **Models:** local servers and cloud keys (see PROVIDERS.md), including an
+  owner's ArtyEngine or Arty brain.
+- **Arty:** start jobs from Arty's apps and get results back (see
+  [ARTY.md](ARTY.md)).
 - **Tools:** MCP servers, so any MCP tool can be given to agents.
 
 ## Safety
@@ -265,7 +269,7 @@ Each milestone should be useful on its own.
 - Fair queue: turns between people, priorities, per-person limits.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
-- Connectors framework, with Slack and Discord first.
+- Connectors framework, with Slack, Discord and Arty first.
 - The overseer splits work into sub-tasks and runs several workers at once.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Cloud providers: Anthropic and Google adapters, data policies, budgets,
@@ -284,7 +288,7 @@ Each milestone should be useful on its own.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
-- opencode, Claude Code and Codex as workers.
+- opencode, Claude Code, Codex and ArtyCode as workers.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
 - Tauri desktop app; one-command Docker install.
@@ -308,3 +312,7 @@ Each milestone should be useful on its own.
 - Sandbox on hosts without containers: git worktrees only, or require
   Docker/Podman?
 - Estimating wait times well enough to show them before there is history.
+- TypeScript only, or Python where it helps, now that Arty (Python) is a
+  close partner project.
+- ArtyEngine's licence (PolyForm Strict) if it is ever to ship with the
+  platform.
