@@ -19,9 +19,7 @@ check the result, and shows every step as it happens. When it's done, you
 approve the result: a pull request, a fixed training run, a report.
 
 It is **personal**: each install belongs to one person. It is open source,
-so anyone can run their own. It grows out of Narwhal (which folds into it
-under the new name) and the Room of AIs, which stays the shared place where
-different people's AIs meet.
+so anyone can run their own.
 
 Its defining quality is **flexibility**, built on one solid core.
 
