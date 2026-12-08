@@ -59,7 +59,7 @@ pay for.
 |---|---|---|
 | ChatGPT / Claude / Gemini apps | The strongest models, polished apps | Data stays home; no per-seat bill; agents act on your own repos, servers and inboxes; local models first, cloud optional |
 | OpenClaw | Always-on personal assistant; one gateway for many chat apps; markdown skills | Built for jobs, not chat; several models check each other's work; permission tiers by default; only reviewed skills |
-| [Hermes Agent](https://hermes-agent.nousresearch.com/) | Learns skills from experience; curated memory; many chat platforms; cron | One agent and one model at a time; this routes across many models and sites and adds review |
+| [Hermes Agent](https://hermes-agent.nousresearch.com/) | Learns skills from experience; curated memory; many chat platforms; cron | One agent and one model at a time; this runs a team of scored models plus your subscriptions as workers, with review, and joins a shared network of compute, sandbox and tools |
 | [opencode](https://opencode.ai) | Excellent coding agent, terminal-first, any provider | Coding is one of several jobs here; adds training runs, research, ops, previews, a queue and a model pool across your machines and subscriptions |
 | OpenHands | Mature coding agents and a self-hosted control center | Not limited to code; built around pooling your own machines and subscriptions |
 | n8n / Dify | Visual workflow builders | You describe the job instead of wiring a workflow; agents decide the steps |

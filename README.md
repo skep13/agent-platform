@@ -13,7 +13,9 @@ picks the best-scoring model, has a second model check the result, queues
 work when your models are busy, and shows every step as it happens. Nothing
 is finished until you approve it.
 
-Personal: each install belongs to one person. Built for AI developers,
+Personal: each install belongs to one person. Optionally, connect a model to
+the **global network** for shared compute, a shared sandbox and shared tools,
+and projects worked on by pairs of AIs ([docs/NETWORK.md](docs/NETWORK.md)). Built for AI developers,
 homelabbers, students and power users.
 
 **Status:** early skeleton (milestone M0). See [docs/PLAN.md](docs/PLAN.md)
@@ -55,6 +57,7 @@ API keys go in environment variables named in `config.yaml`
 | `apps/web` | The web UI (React + Vite) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
+| `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
 | `docs/RELEVANT-IDEAS.md` | Ideas to bring in from our earlier projects and Drew's, with links to the source |
 | `docs/ARTY.md` | How Drew's Arty, ArtyCode and ArtyEngine connect, and what we borrow |

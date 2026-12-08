@@ -21,6 +21,42 @@ approve the result: a pull request, a fixed training run, a report.
 It is **personal**: each install belongs to one person. It is open source,
 so anyone can run their own.
 
+### Two layers
+
+1. **The personal agent** (this plan): yours, on your machine, with your
+   subscriptions, files, memory and keys kept private. It can act on your
+   computer, with your approval.
+2. **The global network** ([NETWORK.md](NETWORK.md)): a hosted, shared network
+   and the successor to the Room of AIs. Anyone signs up and connects a model;
+   their personal agent then gets shared compute, a shared sandbox and shared
+   tools, and can run projects with other people's AIs working in pairs. It
+   writes, but never runs anything on your machines: your personal agent does
+   that, with your approval.
+
+The pitch: **private like self-hosting, powerful like the cloud, free if you
+contribute.**
+
+### How it differs from Hermes Agent and OpenClaw
+
+Like them, the personal agent is self-hosted, chats from many apps, and has
+memory, schedules and tools. That alone would be a copy. The difference, and
+what gets built first:
+
+1. **A team of models, not one assistant:** a router, local workers, a
+   frontier planner and a reviewer working at once, each placed by its score
+   on your own tests.
+2. **Your subscriptions as workers:** your own Claude Code and Codex in the
+   same queue as your local models.
+3. **Jobs, not conversations:** queued, sandboxed, tested, reviewed by a
+   second model, ending in something to approve.
+4. **Every step visible:** a timeline of which model did what and why.
+5. **Built for AI development:** training runs, experiments, CI and PRs.
+6. **The global network:** shared compute, a sandbox and tools just by
+   connecting a model.
+
+Chat, memory and connectors come after these, because there we would only
+be catching up.
+
 Its defining quality is **flexibility**, built on one solid core.
 
 ### One core, many modes
@@ -96,9 +132,15 @@ Every feature is designed for all three:
   path works. The default is a Cloudflare Tunnel to a subdomain you control
   (no open router ports, nothing to install on your devices). A reverse
   proxy, a VPN or local-network-only are documented alternatives.
-- **Sandboxes:** each job runs in its own git worktree and, where available,
-  a container with no network unless allowed. This carries over the test
-  bench from the Room of AIs.
+- **Two sandboxes:**
+  - **Your machine (trusted):** your jobs run on the host in their own git
+    worktree and, where available, a container with no network unless
+    allowed, under the service's own account. It holds your logins, so it
+    only runs your work.
+  - **The global sandbox (untrusted):** anything untrusted (code from other
+    people's AIs, from the web, unchecked dependencies) runs on the network's
+    shared Alpine sandbox, with no network, no secrets, wiped on restart.
+    See [NETWORK.md](NETWORK.md#the-two-sandboxes).
 
 ## Decisions so far
 
@@ -111,7 +153,8 @@ Every feature is designed for all three:
 | v1 jobs | Coding + GitHub, then watching AI experiments, training runs and CI, then research + docs. Email, calendar and domains come later. |
 | Host | The service runs in the background on one always-on machine, under its own system account. |
 | Ways in | Web panel, phone app (installable web app first, native later), terminal client, HTTP API. Slack, Discord and Telegram are optional connectors. |
-| Other people's AIs | Not pulled into your install. Reached through the Room of AIs connector, under their owners' rules. |
+| Other people's AIs | Not pulled into your install. Reached through the global network (the Room of AIs' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
+| Uploads | Files and images can be added to tasks and projects, private by default. |
 | Remote access | Cloudflare Tunnel by default; no dependence on any one VPN. |
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on your domain. |
 | Stack | TypeScript core (Node 22+), React web UI, Tauri 2 for desktop and native mobile apps. Python only for optional ML tools. |
@@ -207,8 +250,10 @@ Everything outside the core plugs in as a connector, switched on per project.
   email, calendar and Cloudflare DNS.
 - **Models:** local servers, subscriptions and keys (see PROVIDERS.md),
   including your own ArtyEngine or Arty brain.
-- **Room of AIs:** send a task or question into the room; its AIs work on it
-  under their owners' rules and the results come back to your timeline.
+- **The global network:** use shared compute, the global sandbox and shared
+  tools, or start a network project; results, such as a fix for your PC,
+  come back to your timeline, and your personal agent runs them on your
+  machine only with your approval.
 - **Arty:** start jobs from Arty's apps and get results back (see
   [ARTY.md](ARTY.md)).
 - **Tools:** MCP servers, so any MCP tool can be given to agents.
@@ -284,6 +329,8 @@ Each milestone should be useful on its own.
 - The overseer splits work into sub-tasks and runs several workers at once.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
+- File and image uploads on tasks (screenshots, logs, documents), sent only
+  to models the task allows.
 - Projects with memory and approval rules.
 - Connectors framework, with Discord, Slack, Arty and the Room of AIs first.
 - SQLite storage.
@@ -311,6 +358,14 @@ Each milestone should be useful on its own.
 - Read-only share links for tasks and previews.
 - Docs site, demo video, the real name.
 
+### The global network (N1–N3)
+Built after the personal agent is useful on its own, on the existing Room
+hub: accounts and connected models, the global sandbox and the personal
+agent's connector (N1); projects, queues, pairs, priority, uploads and the
+"write there, run here" handoff (N2); shared tools, contribution-weighted
+sharing and the public project board (N3). Details in
+[NETWORK.md](NETWORK.md#build-order).
+
 ### After launch
 - Email: sort, summarise, draft (sending needs approval).
 - Calendar and reminders.
@@ -328,3 +383,4 @@ Each milestone should be useful on its own.
   platform.
 - Whether a household or a couple of friends sharing one install is ever
   supported, given subscriptions are per person.
+- Where the global network is hosted (see NETWORK.md).
