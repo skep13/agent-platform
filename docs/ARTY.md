@@ -42,28 +42,11 @@ one person's home, agent-platform is the shared workplace for a team's agents.
 
 ## Ideas to borrow
 
-Arty and ArtyCode have already solved problems on our plan. With credit, and
-reimplemented in TypeScript unless we decide otherwise:
-
-- **Honesty check:** a reply that claims an action when no tool ran is
-  replaced with what really happened.
-- **Facts handled in code:** dates, sums, server status and similar are
-  computed by tools before the model sees them, so they can't be invented.
-- **Approvals** for anything that sends, buys, deletes or touches the homelab
-  (matches our tiers).
-- **Browser login with a short code** for the terminal client, per-device
-  keys, and a key-proving challenge before a key is sent to a plain `http://`
-  address on the home network.
-- **`doctor` and `update`:** a one-line-per-check health list, and an update
-  notice that can be silenced.
-- **Installers that never need sudo** and refuse to touch folders they didn't
-  make.
-- **An iPhone home-screen web app served by the brain:** the same approach as
-  our phone app in M2.
-- **Cloudflare Access** support for reaching a home server from outside.
-- **Its own PC:** a virtual machine with a visible browser and terminal that
-  you can watch (for our host and sandboxes).
-- **Briefings** built from real data (for our watchers).
+Arty, ArtyCode and starfire.ai have already solved problems on our plan
+(the honesty check, approvals, browser login with a short code, `doctor`,
+installers without sudo, the iPhone home-screen app, Cloudflare Access, an
+agent's own PC, briefings and more). The full list, with links to where each
+idea comes from, is in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md).
 
 ## Licences
 

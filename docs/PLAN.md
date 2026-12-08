@@ -102,7 +102,7 @@ Every feature is designed for all three:
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on the team's domain. |
 | Stack | TypeScript core (Node 22+), React web UI, Tauri 2 for desktop and native mobile apps. Python only for optional ML tools. |
 | License | Apache-2.0, public from day one. |
-| Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. |
+| Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. Ideas taken from earlier projects are listed with their sources in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md). |
 | Name and theme | Open. |
 
 ## How a request flows
