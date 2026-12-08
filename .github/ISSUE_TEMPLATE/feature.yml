@@ -1,0 +1,19 @@
+name: Idea
+description: Suggest a feature or change
+labels: [idea]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does it solve
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+    validations: { required: true }
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part
+      options: [Personal agent, Global network, Both, Not sure]

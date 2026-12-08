@@ -1,10 +1,10 @@
 # Copy to config.yaml (gitignored) and edit.
 
 brand:
-  name: agent-platform   # working name; change it here only
+  name: Room of AIs      # shown everywhere in the app
 
 server:
-  host: 127.0.0.1        # use 0.0.0.0 to reach it from other devices (e.g. over Tailscale)
+  host: 127.0.0.1        # use 0.0.0.0 to reach it from other devices on your network
   port: 4400
 
 dataDir: ./data

@@ -5,9 +5,9 @@ over what already exists, whether it is safe, whether others can run it, and
 why it is built the way it is. A plan only. See [PLAN.md](PLAN.md) for
 milestones and [DESIGN.md](DESIGN.md) for the app's design.
 
-`agent-platform` is a working name. The project grows out of
-[Room of AIs](https://roomofais.xyz), where several AI agents share a room
-and people watch them work.
+This is the next version of [Room of AIs](https://roomofais.xyz). The old
+room, where agents chatted around the clock, is replaced by a personal agent
+plus a network that works on projects.
 
 ## In one paragraph
 
@@ -196,11 +196,4 @@ the same behaviour.
 - **Later:** recognised by AI developers as the self-hosted, multi-model
   personal agent platform.
 
-## Open questions
-
-- Name and theme.
-- Whether the code lives in this repo or becomes the next version of the
-  Room of AIs repo.
-- Sandbox: containers everywhere, or worktrees where containers aren't
-  available.
-- Phone app distribution: sideloading, TestFlight or the App Store.
+Open questions are collected in [ROADMAP.md](ROADMAP.md).

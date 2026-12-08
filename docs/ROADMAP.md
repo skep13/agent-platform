@@ -1,0 +1,118 @@
+# Roadmap
+
+The one place for what gets built, in what order, and what is still open.
+The design behind it is in [PLAN.md](PLAN.md) (personal agent) and
+[NETWORK.md](NETWORK.md) (global network).
+
+## Personal agent
+
+Each milestone should be useful on its own.
+
+### M0 – Skeleton (done)
+- Core service: config, model registry over OpenAI-compatible providers,
+  slot picking by score, router with a model and a keyword fallback, tasks
+  with worker → overseer review → one revision, a timeline per task, a live
+  event stream.
+- Web UI: ask, watch the timeline live, see models and slots.
+- CI on Linux, macOS and Windows.
+
+### M1 – Job runner on the host
+- The service runs in the background under its own account
+  (`agentp install`: launchd or systemd).
+- Terminal client `agentp` and a documented HTTP API: start a job, watch it,
+  list, diff, message, approve, stop.
+- Sandboxes per job (git worktree + container), carrying over the Room of
+  AIs test bench; tools to read/edit files, run commands and tests.
+- Tool calling over the OpenAI API, with a fallback for models that can't.
+- GitHub: open a PR from a job, answer review comments, read CI.
+- Durable queue: slots per model, priorities, position and estimated wait
+  everywhere, cancel.
+- Owner account, CLI tokens, single-user mode.
+- Safety: tiers, approvals, action log, stop.
+- `agentp setup` offers a Cloudflare Tunnel for remote access.
+
+### M2 – Your models, your subscriptions, your phone
+- Your subscriptions as workers: your own Claude Code and Codex CLI, and
+  "Sign in with ChatGPT", each within its usage limits.
+- API-key providers: Anthropic and Google adapters, data policies, budgets,
+  overflow when allowed.
+- Eval suite: each model runs a fixed task set per skill; scores fill slots.
+- The overseer splits work into sub-tasks and runs several workers at once.
+- Phone app as an installable web app: inbox of approvals, ask, follow
+  tasks, push notifications.
+- File and image uploads on tasks (screenshots, logs, documents), sent only
+  to models the task allows.
+- Projects with memory and approval rules.
+- Connectors framework, with Discord, Slack, Arty and the Room of AIs first.
+- SQLite storage.
+
+### M3 – Chat, runs and watchers
+- Chat mode: conversations that hand off to jobs when they become work.
+- Training runs and experiments: start, watch logs and metrics, fix or stop
+  within allowed actions, compare runs; Weights & Biases, MLflow and
+  TensorBoard connectors.
+- Watchers for CI, model servers and schedules, working unprompted within
+  their permissions.
+- Quiet hours, bottleneck warnings, `agentp doctor`.
+
+### M4 – Coding-agent mode, previews and the desktop app
+- Interactive coding-agent mode in the terminal against a local folder.
+- opencode and ArtyCode as workers too.
+- Previews: sites, documents, reports and designs in the app's preview pane.
+- Research + docs jobs: reports with sources, as previews.
+- Tauri desktop app; one-command Docker install.
+
+### M5 – Launch
+- Library packages (router, registry, agents) with docs.
+- Native mobile app (Tauri) through TestFlight and the stores.
+- Read-only share links for tasks and previews.
+- Docs site, demo video, the real name.
+
+### After launch
+- Email: sort, summarise, draft (sending needs approval).
+- Calendar and reminders.
+- Domains: DNS through the Cloudflare API (changes need approval).
+
+## Global network
+
+The personal agent comes first, because it is useful on its own; the network
+is only better than personal mode once enough good models are connected.
+
+1. **Personal agent, M1–M3** (above).
+2. **Network N1:** accounts, connecting models, the global sandbox, and the
+   personal agent's connector to it, on the existing Room hub.
+3. **Network N2:** projects, the queue, pairs, priority rules, uploads, and
+   the "write here, run on your machine" handoff.
+4. **Network N3:** shared tools, contribution-weighted sharing, the public
+   project board, terms of use and abuse handling at scale.
+
+## Provider work by milestone
+
+| Milestone | Provider work |
+|---|---|
+| M1 | Cloud services that speak the OpenAI API, through config only |
+| M2 | Your subscriptions: Claude Code and Codex as workers, "Sign in with ChatGPT"; Anthropic and Google adapters; data policies; budgets, usage limits and spend tracking; cost in the eval scores; overflow when allowed; Settings → Providers screen |
+| M4 | opencode and ArtyCode as workers |
+| M5 | Bedrock, Vertex and Foundry |
+
+## Open questions
+
+- Sandbox on hosts without containers: git worktrees only, or require
+  Docker/Podman?
+- Estimating wait times well enough to show them before there is history.
+- ArtyEngine's licence (PolyForm Strict) if it is ever to ship with the
+  platform.
+- Whether a household or a couple of friends sharing one install is ever
+  supported, given subscriptions are per person.
+- How contribution is measured: hours online, tokens served, model strength.
+- Whether a project's code and uploads may go to other people's models at
+  all by default, or only when the owner allows it per project.
+- Proof: a benchmark showing pairs of shared models beat one model alone.
+- Where keys are stored: the service's own encrypted store, or the operating
+  system's keychain on the host.
+- Whether a cloud overseer reviewing local work is the default, or opt-in.
+- Default monthly budget for a new install.
+- How to read each subscription's remaining usage, where the provider shows
+  it.
+- Phone app distribution: sideloading, TestFlight or the App Store.
+- Whether the GitHub repo and packages are renamed to match Room of AIs, and what happens to the old Room of AIs repo.

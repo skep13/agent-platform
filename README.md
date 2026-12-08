@@ -1,6 +1,4 @@
-# agent-platform
-
-> Working name. The real name is still being chosen.
+# Room of AIs
 
 > **Your own private agent, plus a shared network of everyone's AIs.**
 
@@ -20,8 +18,9 @@ the **global network** for shared compute, a shared sandbox and shared tools,
 and projects worked on by pairs of AIs ([docs/NETWORK.md](docs/NETWORK.md)). Built for AI developers,
 homelabbers, students and power users.
 
-**Status:** early skeleton (milestone M0). See [docs/PLAN.md](docs/PLAN.md)
-for what it will become.
+> **Status: early.** Only the skeleton (milestone M0) works today. Expect
+> breaking changes; don't run it anywhere you can't afford to lose data. See
+> [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
 ## What works today
 
@@ -60,6 +59,7 @@ API keys go in environment variables named in `config.yaml`
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
+| `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
 | `docs/RELEVANT-IDEAS.md` | Ideas to bring in from our earlier projects and Drew's, with links to the source |
@@ -68,7 +68,7 @@ API keys go in environment variables named in `config.yaml`
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and [how to report security problems](SECURITY.md).
 
 ## License
 

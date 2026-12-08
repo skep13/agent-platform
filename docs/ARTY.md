@@ -1,7 +1,7 @@
-# Arty and agent-platform
+# Arty and Room of AIs
 
 Drew ([drew-codes-things](https://github.com/drew-codes-things)) is working on
-agent-platform with us. Drew already builds three projects in the same space.
+Room of AIs with us. Drew already builds three projects in the same space.
 This page says how they fit together, what we borrow, and what the licences
 allow. Plan only: nothing here is built yet.
 
@@ -15,7 +15,7 @@ allow. Plan only: nothing here is built yet.
 
 ## How they differ
 
-| | Arty | agent-platform |
+| | Arty | Room of AIs |
 |---|---|---|
 | Who | One owner | One owner |
 | Shape | A personal assistant with a persona and memory | A platform that runs jobs on many models |
@@ -23,7 +23,7 @@ allow. Plan only: nothing here is built yet.
 | Work | Everyday help: email, calendar, briefings, servers, browsing | Code and PRs, training runs, research, run as queued jobs |
 
 Both are personal, and they complement each other: Arty is an assistant you
-talk to, agent-platform is a set of agents that do jobs for you on many
+talk to, Room of AIs is a set of agents that do jobs for you on many
 models and subscriptions.
 
 ## How they connect
@@ -36,9 +36,9 @@ models and subscriptions.
    `/v1` with an API key, so Arty can fill a slot too, bringing its tools and
    memory to the jobs it takes.
 3. **ArtyCode as a worker** (M4), next to opencode, Claude Code and Codex:
-   agent-platform hands it a job in a sandbox and reviews the result.
+   Room of AIs hands it a job in a sandbox and reviews the result.
 4. **An Arty connector** (M2, with the other connectors): ask Arty from your
-   phone to start a job here, and get agent-platform's approvals and results
+   phone to start a job here, and get Room of AIs's approvals and results
    back in Arty's apps and briefings.
 
 ## Ideas to borrow
@@ -56,7 +56,7 @@ idea comes from, is in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md).
   author) and say what we changed. Simplest with Drew as a contributor: Drew
   can bring code across directly.
 - **ArtyEngine (PolyForm Strict 1.0.0)** allows noncommercial use only, and
-  no changes or redistribution. So agent-platform must **not** copy, bundle,
+  no changes or redistribution. So Room of AIs must **not** copy, bundle,
   fork or ship ArtyEngine. Connecting to someone's own ArtyEngine install
   over its API is fine for their noncommercial use; a company would need
   Drew's permission. If Drew wants ArtyEngine to be a full part of the

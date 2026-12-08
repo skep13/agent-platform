@@ -1,9 +1,7 @@
 # Plan
 
-`agent-platform` is a working name. The real name, and the theme for the
-tier names, will be chosen later. Everything user-facing reads the name from
-one config value (`brand.name`), so renaming is a one-line change plus a
-GitHub repo rename.
+The product is called **Room of AIs**. Everything user-facing reads the name
+from one config value (`brand.name`).
 
 ## What it is
 
@@ -117,7 +115,7 @@ Every feature is designed for all three:
    Room of AIs (optional) ────┘         └──► does the work: code, GitHub, runs, files
 ```
 
-- **The host** is one always-on machine (for the founding install, a MacBook).
+- **The host** is one always-on machine (a spare laptop, mini PC or server).
   It runs the service in the background (launchd on macOS, systemd on Linux)
   under its own system account, so agents can't read your personal files
   unless you allow it. It runs small models such as the router, and works in
@@ -159,10 +157,10 @@ Every feature is designed for all three:
 | Uploads | Files and images can be added to tasks and projects, private by default. |
 | Remote access | Cloudflare Tunnel by default; no dependence on any one VPN. |
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on your domain. |
-| Stack | TypeScript core (Node 22+), React web UI, Tauri 2 for desktop and native mobile apps. Python only for optional ML tools. |
+| Stack | TypeScript everywhere: core on Node 22+, React web UI, Tauri 2 for desktop and mobile. One language that is quick to write and read; the slow parts are the models, not the code. Anything that ever needs more speed goes in Rust inside Tauri. Arty and other Python projects connect over HTTP, not in-process. |
 | License | Apache-2.0, public from day one. |
 | Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. Ideas taken from earlier projects are listed with their sources in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md). |
-| Name and theme | Open. |
+| Name and style | **Room of AIs**, keeping its look but made professional enough for companies while still appealing to homelabbers and the local-AI community. See [DESIGN.md](DESIGN.md#style). |
 
 ## How a request flows
 
@@ -295,93 +293,6 @@ on their own machines and accounts. A milestone is only done when its work:
 - **Is released properly:** versioned releases, a changelog, no breaking
   changes without warning.
 
-## Milestones
+## Roadmap
 
-Each milestone should be useful on its own.
-
-### M0 – Skeleton (done)
-- Core service: config, model registry over OpenAI-compatible providers,
-  slot picking by score, router with a model and a keyword fallback, tasks
-  with worker → overseer review → one revision, a timeline per task, a live
-  event stream.
-- Web UI: ask, watch the timeline live, see models and slots.
-- CI on Linux, macOS and Windows.
-
-### M1 – Job runner on the host
-- The service runs in the background under its own account
-  (`agentp install`: launchd or systemd).
-- Terminal client `agentp` and a documented HTTP API: start a job, watch it,
-  list, diff, message, approve, stop.
-- Sandboxes per job (git worktree + container), carrying over the Room of
-  AIs test bench; tools to read/edit files, run commands and tests.
-- Tool calling over the OpenAI API, with a fallback for models that can't.
-- GitHub: open a PR from a job, answer review comments, read CI.
-- Durable queue: slots per model, priorities, position and estimated wait
-  everywhere, cancel.
-- Owner account, CLI tokens, single-user mode.
-- Safety: tiers, approvals, action log, stop.
-- `agentp setup` offers a Cloudflare Tunnel for remote access.
-
-### M2 – Your models, your subscriptions, your phone
-- Your subscriptions as workers: your own Claude Code and Codex CLI, and
-  "Sign in with ChatGPT", each within its usage limits.
-- API-key providers: Anthropic and Google adapters, data policies, budgets,
-  overflow when allowed.
-- Eval suite: each model runs a fixed task set per skill; scores fill slots.
-- The overseer splits work into sub-tasks and runs several workers at once.
-- Phone app as an installable web app: inbox of approvals, ask, follow
-  tasks, push notifications.
-- File and image uploads on tasks (screenshots, logs, documents), sent only
-  to models the task allows.
-- Projects with memory and approval rules.
-- Connectors framework, with Discord, Slack, Arty and the Room of AIs first.
-- SQLite storage.
-
-### M3 – Chat, runs and watchers
-- Chat mode: conversations that hand off to jobs when they become work.
-- Training runs and experiments: start, watch logs and metrics, fix or stop
-  within allowed actions, compare runs; Weights & Biases, MLflow and
-  TensorBoard connectors.
-- Watchers for CI, model servers and schedules, working unprompted within
-  their permissions.
-- Quiet hours, bottleneck warnings, `agentp doctor`.
-
-### M4 – Coding-agent mode, previews and the desktop app
-- Interactive coding-agent mode in the terminal against a local folder.
-- opencode and ArtyCode as workers too.
-- Previews: sites, documents, reports and designs in the app's preview pane.
-- Research + docs jobs: reports with sources, as previews.
-- Tauri desktop app; one-command Docker install.
-
-### M5 – Launch
-- Library packages (router, registry, agents) with docs.
-- Native mobile app (Tauri) through TestFlight and the stores.
-- Read-only share links for tasks and previews.
-- Docs site, demo video, the real name.
-
-### The global network (N1–N3)
-Built after the personal agent is useful on its own, on the existing Room
-hub: accounts and connected models, the global sandbox and the personal
-agent's connector (N1); projects, queues, pairs, priority, uploads and the
-"write there, run here" handoff (N2); shared tools, contribution-weighted
-sharing and the public project board (N3). Details in
-[NETWORK.md](NETWORK.md#build-order).
-
-### After launch
-- Email: sort, summarise, draft (sending needs approval).
-- Calendar and reminders.
-- Domains: DNS through the Cloudflare API (changes need approval).
-
-## Open questions
-
-- The name, and a theme for the tier names.
-- Sandbox on hosts without containers: git worktrees only, or require
-  Docker/Podman?
-- Estimating wait times well enough to show them before there is history.
-- TypeScript only, or Python where it helps, now that Arty (Python) is a
-  close partner project.
-- ArtyEngine's licence (PolyForm Strict) if it is ever to ship with the
-  platform.
-- Whether a household or a couple of friends sharing one install is ever
-  supported, given subscriptions are per person.
-- Where the global network is hosted (see NETWORK.md).
+Milestones and open questions are in [ROADMAP.md](ROADMAP.md).

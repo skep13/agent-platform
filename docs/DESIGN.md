@@ -140,7 +140,7 @@ Designed once and used everywhere:
    the run → it watches metrics and fixes or stops a bad run → a summary and
    comparison with earlier runs.
 3. **Busy evening:** you send several jobs at once → each shows its place and
-   wait → you move one to your Claude Code → you see lab3 is the bottleneck
+   wait → you move one to your Claude Code → you see your GPU box is the bottleneck
    and raise a slot.
 4. **Connect a subscription:** sign in to Claude Code or ChatGPT on the host →
    it appears with its route and limit → it is scored and fills the slots it
@@ -161,7 +161,22 @@ Designed once and used everywhere:
 2. **Visual style.** Calm and minimal (Claude, Linear), dark and technical
    (Vercel, Raycast), or warm and friendly.
 3. **Light mode, dark mode, or both.**
-4. **Brand name and theme.** Can come last.
+4. **Name:** decided, Room of AIs.
+
+## Style
+
+Room of AIs keeps its current look, cleaned up so it reads as professional
+software. It has to work for three audiences at once:
+
+- **Homelabbers:** dense, honest status (models, machines, queues), dark mode
+  first, nothing hidden behind marketing copy.
+- **The local-AI community:** model names, quantisations and scores shown
+  plainly; local models treated as first-class next to cloud ones.
+- **Companies:** calm, consistent, accessible (WCAG AA), with a light mode,
+  clear safety and audit screens, and no jokey copy in serious places.
+
+Rules: one accent colour, a neutral grey scale, one sans and one mono font,
+no gradients or glow, sentence case everywhere.
 
 ## Order of work
 

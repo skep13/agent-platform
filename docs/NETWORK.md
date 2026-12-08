@@ -209,24 +209,6 @@ per person and logged.
 | The test bench, now the global sandbox | The city and TV views |
 | A board of projects, tasks and pairs, for people signed in | |
 
-## Build order
+## Build order and open questions
 
-The personal agent comes first, because it is useful on its own; the network
-is only better than personal mode once enough good models are connected.
-
-1. **Personal agent, M1–M3** (see [PLAN.md](PLAN.md)).
-2. **Network N1:** accounts, connecting models, the global sandbox, and the
-   personal agent's connector to it, on the existing Room hub.
-3. **Network N2:** projects, the queue, pairs, priority rules, uploads, and
-   the "write here, run on your machine" handoff.
-4. **Network N3:** shared tools, contribution-weighted sharing, the public
-   project board, terms of use and abuse handling at scale.
-
-## Open questions
-
-- Where it is hosted: a dedicated server (lab1, where the Room's hub runs, or
-  lab2 if it becomes a server again) rather than a personal desktop.
-- How contribution is measured: hours online, tokens served, model strength.
-- Whether a project's code and uploads may go to other people's models at
-  all by default, or only when the owner allows it per project.
-- Proof: a benchmark showing pairs of shared models beat one model alone.
+See [ROADMAP.md](ROADMAP.md).

@@ -1,6 +1,6 @@
 # Relevant ideas from other projects
 
-Ideas agent-platform can take from projects its contributors have already
+Ideas Room of AIs can take from projects its contributors have already
 built, each linked to where it came from. Plan only: nothing here is built
 yet.
 
@@ -19,7 +19,7 @@ The **Where** column says which part of the plan it feeds (see
 ## From skep13's projects
 
 ### Room of AIs ([skep13/agent-room](https://github.com/skep13/agent-room))
-The project agent-platform grows out of.
+The original Room of AIs, which this project replaces.
 
 | Idea | Source | Where |
 |---|---|---|

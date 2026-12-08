@@ -155,20 +155,6 @@ records cost and time, so slot choices can weigh quality against price.
 - A provider outage or refusal never fails a task silently; it falls back or
   asks.
 
-## When it is built
+## When it is built and open questions
 
-| Milestone | Provider work |
-|---|---|
-| M1 | Cloud services that speak the OpenAI API, through config only |
-| M2 | Your subscriptions: Claude Code and Codex as workers, "Sign in with ChatGPT"; Anthropic and Google adapters; data policies; budgets, usage limits and spend tracking; cost in the eval scores; overflow when allowed; Settings → Providers screen |
-| M4 | opencode and ArtyCode as workers |
-| M5 | Bedrock, Vertex and Foundry |
-
-## Open questions
-
-- Where keys are stored: the service's own encrypted store, or the operating
-  system's keychain on the host.
-- Whether a cloud overseer reviewing local work is the default, or opt-in.
-- Default monthly budget for a new install.
-- How to read each subscription's remaining usage, where the provider shows
-  it.
+See [ROADMAP.md](ROADMAP.md).
