@@ -2,17 +2,19 @@
 
 > Working name. The real name is still being chosen.
 
-**An open, self-hostable AI agent platform that adapts to how you work.**
-Chat with it, hand it jobs, use it as a coding agent, or build on it, with
-any models (local or cloud), alone or as a team.
+**Your own AI agent platform.** It runs on your hardware, uses your models
+and your subscriptions, and works for you around the clock, from any device.
+Chat with it, hand it jobs, use it as a coding agent, or build on it.
 
-Install it on one always-on machine and connect your models. You and your
-team reach it from the web, a phone or the terminal. For each piece of work
-it picks the best-scoring model, has a second model check the result, queues
-work fairly when it's busy, and shows every step as it happens. Nothing is
-finished until a person approves it.
+Install it on one always-on machine and connect your local models, your own
+AI subscriptions (through their providers' official tools) and any API keys.
+Reach it from the web, your phone or the terminal. For each piece of work it
+picks the best-scoring model, has a second model check the result, queues
+work when your models are busy, and shows every step as it happens. Nothing
+is finished until you approve it.
 
-Built for AI developers, small dev teams, startups and homelabs.
+Personal: each install belongs to one person. Built for AI developers,
+homelabbers, students and power users.
 
 **Status:** early skeleton (milestone M0). See [docs/PLAN.md](docs/PLAN.md)
 for what it will become.

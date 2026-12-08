@@ -9,15 +9,16 @@ overseer) until the name and theme are chosen.
 Every screen is checked from three points of view (see
 [PLAN.md](PLAN.md#three-points-of-view)):
 
-- **User:** where does my work stand, what will it cost, what needs me?
-- **Owner:** what is the install doing, who is using it, what's the
-  bottleneck, how do I step in?
-- **Product owner:** does a new person get value in five minutes, are the
-  defaults safe, and does it still work at 20 people?
+- **You, using it:** where does my work stand, what will it cost, what
+  needs me?
+- **You, running it:** what is the install doing, which model or
+  subscription is the bottleneck, how do I step in?
+- **The project:** does a newcomer get value in five minutes, are the
+  defaults safe, and does it run on modest hardware?
 
 The product is one core with many modes (job runner, chat, coding agent,
 library/API). The design gives each mode its own front end on the same
-tasks, queue, people and approvals, so switching modes never feels like
+tasks, queue and approvals, so switching modes never feels like
 switching products.
 
 ## Goals
@@ -42,9 +43,9 @@ accounts. In order of priority:
 | Surface | Used for | Milestone |
 |---|---|---|
 | Terminal client + HTTP API | Hand off work from a terminal, scripts or CI; follow steps; approve; stop | M1 |
-| Web panel | Tasks, queue, runs, previews, review, team and settings | M0 onwards |
+| Web panel | Tasks, queue, runs, previews, review and settings | M0 onwards |
 | Phone app (installable web app) | Inbox of approvals, ask, follow tasks, push notifications | M2 |
-| Chat connectors (Slack, Discord, Telegram, Teams) | Optional: requests, updates and approval buttons where a team already talks | M2 |
+| Chat connectors (Discord, Slack, Telegram) | Optional: requests, updates and approval buttons in apps you already use | M2 |
 | Host screen | Always-on view of every agent working, on the host's display | M3 |
 | Desktop app (Tauri) | The web panel as an app, with notifications | M4 |
 | Native phone app (Tauri mobile) | Face ID to approve, share-to, widgets | M5 |
@@ -59,7 +60,7 @@ accounts. In order of priority:
    experiments, research, ops).
 3. **Runs:** training runs and experiments the agents are starting or
    watching, with live metrics and comparisons.
-4. **Approvals:** one inbox for everything waiting on a person: PRs to merge,
+4. **Approvals:** one inbox for everything waiting on you: PRs to merge,
    plans to OK, runs to stop or restart, spend over budget. Its badge shows on every device.
 5. **Previews:** websites, documents and designs the agents made, opened in
    the app.
@@ -68,7 +69,7 @@ accounts. In order of priority:
    each last found.
 7. **Agents & models:** the registry: model servers and cloud providers,
    scores, cost, which model fills each slot.
-8. **Team:** people, roles, invites, projects and their approval rules.
+8. **Projects:** repos, their memory and approval rules.
 9. **Settings:** connectors (chat, GitHub, experiment trackers, MCP tools,
    later email and Cloudflare), API keys, budgets, queue rules, remote
    access.
@@ -79,7 +80,7 @@ accounts. In order of priority:
   Code, worker `coder`, reviewed by the overseer, PR opened. Tapping a step
   opens its detail.
 - **Task detail.** The full timeline: plan, every agent's output, diffs, test
-  results, the overseer's notes, the final result. This is where a person
+  results, the overseer's notes, the final result. This is where you
   understands work they handed off.
 - **Run detail.** One training run or experiment: status, live metric
   charts, config, log tail, and the agents' notes on what they saw and did
@@ -96,19 +97,20 @@ accounts. In order of priority:
 - **Queue.** For a user: their jobs' positions, estimated waits, and the
   choices to wait, raise priority (if allowed), run now on their own cloud
   key, or cancel. For the owner: everything running and waiting, the
-  bottleneck model, waits and use per person, and pause / reorder / cancel /
+  bottleneck model, how much of each subscription's limit is used, and pause / reorder / cancel /
   stop all.
-- **Team and projects.** People with roles, how they connect and their
-  limits; invite links; per project the repo, shared memory and approval
-  rules.
+- **Projects.** Per project the repo, its memory and approval rules, and
+  its activity.
 - **Connectors.** One list of everything that can plug in, each switched on
   per project, showing which account it acts as.
 - **Phone inbox.** Big Approve / Changes / Reject actions, a push for each
   item, and a quick way to ask.
-- **Models & providers.** Local servers and cloud providers as groups, with
+- **Models, subscriptions & providers.** Local servers, your connected
+  subscriptions (with route, usage limit and use so far) and API-key
+  providers as groups, with
   their models, online status, score and cost per skill, and slot
   assignments with pins.
-- **Spend.** Cost per person, per project and per provider against budgets.
+- **Spend.** Cost per project and per provider against budgets, and use of each subscription's limit.
 - **First-run setup.** Create the owner account, add a model server or API
   key, test it, connect GitHub, optionally set up remote access, run a first
   task. Under five minutes, the same from the CLI.
@@ -131,7 +133,7 @@ Designed once and used everywhere:
 - model card
 - cost badge
 - queue position and wait
-- person chip (name plus role)
+- subscription chip (provider, route, limit used)
 - permission badge (read / propose / act)
 
 ## Flows to design end to end
@@ -141,11 +143,12 @@ Designed once and used everywhere:
 2. **Hand off a training run:** point it at a script and config → it starts
    the run → it watches metrics and fixes or stops a bad run → a summary and
    comparison with earlier runs.
-3. **Busy afternoon:** five people send jobs at once → each sees their place
-   and wait → one runs now on their own cloud key → the owner sees the
-   bottleneck and raises a slot.
-4. **Invite a teammate:** invite link → they sign in on phone and terminal →
-   their first job runs under their limits.
+3. **Busy evening:** you send several jobs at once → each shows its place and
+   wait → you move one to your Claude Code → you see lab3 is the bottleneck
+   and raise a slot.
+4. **Connect a subscription:** sign in to Claude Code or ChatGPT on the host →
+   it appears with its route and limit → it is scored and fills the slots it
+   wins.
 5. **Unprompted alert:** a watcher finds failing CI → proposes a fix → the
    fix is approved.
 6. **Add a model or provider:** register a server or API key → its models
@@ -176,6 +179,7 @@ Designed once and used everywhere:
 7. Hand the designs over to build.
 
 First sketches of the web panel, terminal, a chat connector on a phone, the
-host screen, a training run and the team screen exist as a design canvas
+host screen, a training run and a team screen exist as a design canvas
 (kept outside the repo); they use plain wireframe styling until the visual
-style is chosen.
+style is chosen. They were drawn before the move to personal use, so the
+team screen and people in the examples will be replaced.

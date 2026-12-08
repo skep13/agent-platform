@@ -123,6 +123,6 @@ server.
 |---|---|---|
 | Keeping models inside a VRAM budget, unloading the least recently used idle model to fit | [README](https://github.com/drew-codes-things/ArtyEngine#what-it-is) | Queue slots and model swaps |
 | One process per loaded model, so a crash takes down one model, not the server | [README](https://github.com/drew-codes-things/ArtyEngine#what-it-is) | Reliability of model servers |
-| Spreading a model over another machine's GPU | [rpc](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/rpc.md) | Pooling a team's hardware |
+| Spreading a model over another machine's GPU | [rpc](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/rpc.md) | Pooling your machines |
 | A coding benchmark of fixed tasks | [bench](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/bench.md) | Eval suite (M2) |
 | Loopback, `Origin` and `Host` checks behind proxies | [security](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/security.md) | Securing the service |

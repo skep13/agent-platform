@@ -17,13 +17,14 @@ allow. Plan only: nothing here is built yet.
 
 | | Arty | agent-platform |
 |---|---|---|
-| Who | One owner | A team (and one person) |
+| Who | One owner | One owner |
 | Shape | A personal assistant with a persona and memory | A platform that runs jobs on many models |
-| Models | One main model on one GPU | A registry of many local and cloud models, picked by score, checked by a second model |
-| Work | Everyday help: email, calendar, briefings, servers, browsing | Code and PRs, training runs, research, with a queue shared by several people |
+| Models | One main model on one GPU | A registry of many local models, your subscriptions and keys, picked by score, checked by a second model |
+| Work | Everyday help: email, calendar, briefings, servers, browsing | Code and PRs, training runs, research, run as queued jobs |
 
-They complement each other rather than compete: Arty is the assistant for
-one person's home, agent-platform is the shared workplace for a team's agents.
+Both are personal, and they complement each other: Arty is an assistant you
+talk to, agent-platform is a set of agents that do jobs for you on many
+models and subscriptions.
 
 ## How they connect
 

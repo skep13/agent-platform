@@ -11,20 +11,21 @@ and people watch them work.
 
 ## In one paragraph
 
-A self-hosted system that turns the AI models a household, team or company
-already runs into a crew of agents that do real work: write code and open
-pull requests, research and write documents, watch services, and handle email
-and domains. A small router model sends each job to the best model available,
-an overseer model reviews the result, and people watch every step live and
+A personal, self-hosted system that turns the AI models and subscriptions
+you already have into a crew of agents that do real work for you: write code
+and open pull requests, watch training runs and services, research and write
+documents. A small router model sends each job to the best model available,
+an overseer model reviews the result, and you watch every step live and
 approve anything that matters. Any device with a screen can use it; the
-models run on whatever machines the group already has.
+models run on machines you already have and the subscriptions you already
+pay for.
 
 ## Why it is useful
 
 | Problem today | What this does about it |
 |---|---|
 | Good AI help means sending private code, email and documents to a cloud company. | Everything runs on machines you own. Cloud models are optional, per task. |
-| Local models are scattered: a GPU box here, a mini PC there, an office server elsewhere. Each is used alone. | One registry joins every model server across homes and offices, and each job goes to the model that is best at it. |
+| Your AI is scattered: a GPU box here, a mini PC there, a Claude and a ChatGPT subscription used separately. | One registry joins your model servers and subscriptions, and each job goes to the model that is best at it. |
 | Most local AI tools are a chat box. The work (running tests, opening a PR, checking a server) is still done by hand. | Agents do the work in sandboxes and hand back something reviewable: a PR, a report, a preview. |
 | Handing work to an AI means not knowing what it did. | Every step is on a timeline: which model, what it was asked, what it produced, what the reviewer said. |
 | A single model's mistakes go straight to you. | A second model reviews the work before you see it and sends it back if it is wrong. |
@@ -34,10 +35,10 @@ models run on whatever machines the group already has.
 
 ### Who it is for
 
-- **First: AI developers, small dev teams and startups.** People who already
-  run local models or pay for several AI APIs, ship code every day, and want
-  agents that work on their own repos and infrastructure without handing
-  everything to one vendor.
+- **One person, for themselves:** AI developers, homelabbers, students and
+  power users who already run local models or pay for AI subscriptions, and
+  want agents that work on their own repos and machines without handing
+  everything to one vendor. Each install belongs to one person.
 - **What they need from it:**
   - coding agents that open reviewed pull requests and read CI;
   - help with AI work itself: running experiments and training jobs,
@@ -46,25 +47,26 @@ models run on whatever machines the group already has.
     quality and cost;
   - a command line and an HTTP API as well as the app, so it fits scripts
     and CI;
-  - cost tracking per developer and per project;
-  - self-hosting with Docker on a single box, then more machines as they grow.
-- **Later:** small businesses with more than one site, and households with a
-  homelab.
+  - their own subscriptions put to work within each provider's rules, and
+    cost tracking for keys;
+  - self-hosting with Docker on a single box, then more machines.
+- **Not the target:** teams sharing one install. Subscriptions are personal,
+  and the Room of AIs is the shared place where different people's AIs meet.
 
 ## Why use it over the alternatives
 
 | Alternative | What it is good at | Where this is different |
 |---|---|---|
 | ChatGPT / Claude / Gemini apps | The strongest models, polished apps | Data stays home; no per-seat bill; agents act on your own repos, servers and inboxes; local models first, cloud optional |
-| OpenClaw | Always-on personal assistant; one gateway for many chat apps; markdown skills | Built for a team, not one person; several models check each other's work; permission tiers by default; only reviewed skills |
+| OpenClaw | Always-on personal assistant; one gateway for many chat apps; markdown skills | Built for jobs, not chat; several models check each other's work; permission tiers by default; only reviewed skills |
 | [Hermes Agent](https://hermes-agent.nousresearch.com/) | Learns skills from experience; curated memory; many chat platforms; cron | One agent and one model at a time; this routes across many models and sites and adds review |
-| [opencode](https://opencode.ai) | Excellent coding agent, terminal-first, any provider | Coding is one of four jobs here; adds research, ops, email, previews, teams and a shared model pool |
-| OpenHands | Mature coding agents and a self-hosted control center | Not limited to code; built around sharing local models between homes and offices |
+| [opencode](https://opencode.ai) | Excellent coding agent, terminal-first, any provider | Coding is one of several jobs here; adds training runs, research, ops, previews, a queue and a model pool across your machines and subscriptions |
+| OpenHands | Mature coding agents and a self-hosted control center | Not limited to code; built around pooling your own machines and subscriptions |
 | n8n / Dify | Visual workflow builders | You describe the job instead of wiring a workflow; agents decide the steps |
 
-What none of them combine: **many models across many sites, chosen by
-measured skill, with one model reviewing another, in a view people can watch
-and approve from any device.** That is the reason to build this rather than
+What none of them combine: **your local models and your subscriptions in
+one pool, chosen by measured skill, with one model reviewing another, in a
+view you can watch and approve from any device.** That is the reason to build this rather than
 use one of them.
 
 Where the alternatives are ahead today, and will stay ahead for a while:
@@ -106,7 +108,7 @@ change DNS is a real risk. Safety is part of the design, not a later add-on.
 6. **Private by default.** The service listens only on the host until the
    owner account exists, then is reached through a Cloudflare Tunnel, a
    reverse proxy, a VPN or the local network; everyone signs in (owner in
-   M1, invited teammates in M2). It runs under its own system account.
+   M1). It runs under its own system account.
 7. **Everything is recorded.** The task timeline is an audit log of what each
    agent did and who approved it.
 8. **Limits and a stop button.** Per-task budgets for steps, time and paid
@@ -160,14 +162,14 @@ the same behaviour.
 | llama.cpp / llama-swap / Ollama | Run on consumer hardware; swap models on demand | Cloud-only |
 | MCP for tools and integrations | An open standard; existing servers for GitHub, files, browsers and more | Custom plugin format |
 | SQLite (from M2) | Zero setup, one file, easy backups | Postgres (more to run) |
-| Tailscale for remote access | Private network without opening ports | Port forwarding, public dashboards |
+| Cloudflare Tunnel for remote access | No open ports, nothing to install on your devices | Port forwarding, public dashboards, a VPN on every device |
 | Apache-2.0 | Business-friendly, includes a patent grant, common in AI tooling | MIT (no patent grant), AGPL (puts businesses off) |
 
 ## Costs
 
 - **Software:** free and open source.
-- **Hardware:** whatever the group already has; nothing new is required.
-- **Optional:** cloud API keys per task; a domain for share links; for the
+- **Hardware:** whatever you already have; nothing new is required.
+- **Optional:** your existing AI subscriptions; cloud API keys per task; a domain for share links; for the
   phone app outside sideloading, an Apple Developer account (yearly fee),
   which also allows TestFlight builds from CI with no Mac needed.
 
@@ -178,7 +180,7 @@ the same behaviour.
 | Too broad to finish | Milestones ship one working loop at a time (PLAN.md); four v1 jobs, in order |
 | Local models too weak for agent work | Overseer review, per-skill scores, optional cloud models for hard tasks |
 | A security incident | The safety design above; a security policy and responsible disclosure before launch |
-| Using paid AI subscriptions breaks their terms | Only API keys and official CLIs signed in by their owners |
+| Using AI subscriptions breaks their terms | Personal use only; only routes each provider allows (your own Claude Code, "Sign in with ChatGPT", no Gemini subscription); labelled per provider and switched off if terms change |
 | One-person project | Contributor guide, CI, small PRs, a second maintainer early |
 | No name yet | Placeholder in one config value; rename before launch |
 
@@ -186,13 +188,13 @@ the same behaviour.
 
 - **v1:** a stranger installs it from the README on one PC in under 15
   minutes and has an agent open a reviewed PR on their own repo.
-- **Launch:** a demo video of agents working across two machines with
-  review; docs site; first outside contributors.
-- **Early users:** a handful of AI developers and small startups running it
-  daily on their own repos and model servers, and telling us what breaks.
+- **Launch:** a demo video of agents working across your machines and
+  subscriptions with review; docs site; first outside contributors.
+- **Early users:** a handful of AI developers and homelabbers running it
+  daily on their own repos, models and subscriptions, and telling us what
+  breaks.
 - **Later:** recognised by AI developers as the self-hosted, multi-model
-  option for agent work; used by startups as they grow to more machines and
-  sites.
+  personal agent platform.
 
 ## Open questions
 
