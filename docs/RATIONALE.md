@@ -103,8 +103,10 @@ change DNS is a real risk. Safety is part of the design, not a later add-on.
    used by tools, not pasted into prompts. The repo holds no secrets.
 5. **Reviewed skills only.** Skills and tools are code-reviewed before they
    can be enabled; there is no auto-install from a public hub.
-6. **Private by default.** The service listens only on the machine or a
-   private network (e.g. Tailscale); every user signs in (milestone M2).
+6. **Private by default.** The service listens only on the host until the
+   owner account exists, then is reached through a Cloudflare Tunnel, a
+   reverse proxy, a VPN or the local network; everyone signs in (owner in
+   M1, invited teammates in M2). It runs under its own system account.
 7. **Everything is recorded.** The task timeline is an audit log of what each
    agent did and who approved it.
 8. **Limits and a stop button.** Per-task budgets for steps, time and paid

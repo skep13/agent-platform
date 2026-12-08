@@ -2,10 +2,17 @@
 
 > Working name. The real name is still being chosen.
 
-Self-hosted AI agents for AI developers, small dev teams and startups. Ask a question
-or hand off a job from any device; a small router model on your host sends it
-to the right models on your own servers, an overseer model reviews the work,
-and you watch every step live.
+**An open, self-hostable AI agent platform that adapts to how you work.**
+Chat with it, hand it jobs, use it as a coding agent, or build on it, with
+any models (local or cloud), alone or as a team.
+
+Install it on one always-on machine and connect your models. You and your
+team reach it from the web, a phone or the terminal. For each piece of work
+it picks the best-scoring model, has a second model check the result, queues
+work fairly when it's busy, and shows every step as it happens. Nothing is
+finished until a person approves it.
+
+Built for AI developers, small dev teams, startups and homelabs.
 
 **Status:** early skeleton (milestone M0). See [docs/PLAN.md](docs/PLAN.md)
 for what it will become.
