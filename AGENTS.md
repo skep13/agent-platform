@@ -9,8 +9,11 @@ milestone being built.
   read `brand.name` from config (core) or `/api/info` (web).
 - No secrets, private IPs, hostnames or personal data in commits.
   `config.yaml` is gitignored; `config.example.yaml` uses placeholders.
-- Models are reached only through the OpenAI-compatible API in
-  `packages/core/src/llm.ts`. Don't add provider SDKs to the core.
+- The core reaches models through the OpenAI-compatible API in
+  `packages/core/src/llm.ts`. Major cloud providers (Anthropic, Google) get
+  their own adapter package using that provider's official SDK, never a
+  compatibility shim; see docs/PROVIDERS.md. No provider SDKs in the core
+  itself.
 - Anything an agent does goes on the task timeline (`TaskEvent`).
 - Cross-platform: contributors use Linux, macOS and Windows. Use `node:path`,
   no bash-only npm scripts.

@@ -46,6 +46,7 @@ API keys go in environment variables named in `config.yaml`
 | `apps/web` | The web UI (React + Vite) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
+| `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
 | `docs/RATIONALE.md` | Why it exists: usefulness, alternatives, safety, reproducibility, tech choices |
 
 ## Contributing
