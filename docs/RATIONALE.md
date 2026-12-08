@@ -34,11 +34,22 @@ models run on whatever machines the group already has.
 
 ### Who it is for
 
-- **First:** small teams and families with a homelab or a spare machine.
-- **Next:** small businesses with more than one site that want the same
-  private AI and tools in every office.
-- **Also:** developers who want a self-hosted, multi-model alternative to
-  cloud coding agents.
+- **First: AI developers, small dev teams and startups.** People who already
+  run local models or pay for several AI APIs, ship code every day, and want
+  agents that work on their own repos and infrastructure without handing
+  everything to one vendor.
+- **What they need from it:**
+  - coding agents that open reviewed pull requests and read CI;
+  - help with AI work itself: running experiments and training jobs,
+    watching them, comparing results, writing up what happened;
+  - one place for every model they use, local and cloud, chosen by measured
+    quality and cost;
+  - a command line and an HTTP API as well as the app, so it fits scripts
+    and CI;
+  - cost tracking per developer and per project;
+  - self-hosting with Docker on a single box, then more machines as they grow.
+- **Later:** small businesses with more than one site, and households with a
+  homelab.
 
 ## Why use it over the alternatives
 
@@ -175,8 +186,11 @@ the same behaviour.
   minutes and has an agent open a reviewed PR on their own repo.
 - **Launch:** a demo video of agents working across two machines with
   review; docs site; first outside contributors.
-- **Later:** used by teams with more than one site; recognised as the
-  self-hosted, multi-model option in the agent tooling community.
+- **Early users:** a handful of AI developers and small startups running it
+  daily on their own repos and model servers, and telling us what breaks.
+- **Later:** recognised by AI developers as the self-hosted, multi-model
+  option for agent work; used by startups as they grow to more machines and
+  sites.
 
 ## Open questions
 

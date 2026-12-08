@@ -2,7 +2,7 @@
 
 > Working name. The real name is still being chosen.
 
-Private AI agents for small teams and families, self-hosted. Ask a question
+Self-hosted AI agents for AI developers, small dev teams and startups. Ask a question
 or hand off a job from any device; a small router model on your host sends it
 to the right models on your own servers, an overseer model reviews the work,
 and you watch every step live.

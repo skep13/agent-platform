@@ -7,8 +7,8 @@ GitHub repo rename.
 
 ## What it is
 
-A self-hosted platform that gives a small team or a family private AI agents
-that do real work: write code and open pull requests, research and write
+A self-hosted platform that gives AI developers, small dev teams and
+startups private AI agents that do real work: write code and open pull requests, research and write
 documents, watch services and CI around the clock, and handle email and
 domains. Any device with a browser can use it, and models come from wherever
 people already run them.
@@ -27,7 +27,7 @@ people already run them.
 
 | Topic | Decision |
 |---|---|
-| First audience | Small teams and families. Built so multiple offices fit later. |
+| First audience | AI developers, small dev teams and startups. Families and multi-office businesses later. |
 | How agent slots get models | A model registry. Every model is registered, scored on evals, and the best-scoring model fills each slot. Admins can pin a model to a slot. |
 | v1 jobs | Coding + GitHub, research + docs, watching + ops, email + domains (in that order of build). |
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on the team's domain. |
