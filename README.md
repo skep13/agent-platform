@@ -60,6 +60,7 @@ API keys go in environment variables named in `config.yaml`
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
+| `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
 | `docs/RELEVANT-IDEAS.md` | Ideas to bring in from our earlier projects and Drew's, with links to the source |
 | `docs/ARTY.md` | How Drew's Arty, ArtyCode and ArtyEngine connect, and what we borrow |
