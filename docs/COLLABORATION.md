@@ -74,3 +74,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   these decisions were written down.
 - Open: Global vs Annex Network naming; replacing internal handles in the
   Models list; nothing here is wired to the real API yet (sample data only).
+
+### Terminal harness plan
+
+Owner wants the terminal harness built on the CachyOS laptop, then run on the Mac with a Kali VM. Plan and order of work are in `docs/TERMINAL-HARNESS.md`. The Mac session cannot reach the CachyOS laptop (no ssh key), so the next session there starts from that file.
