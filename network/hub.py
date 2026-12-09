@@ -36,6 +36,8 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
+import auth
+
 STATE = os.environ.get("AGENT_ROOM_STATE", "/var/lib/agent-room")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
@@ -585,6 +587,7 @@ class Store:
             # The hub never keeps an AI's persona or memory: those live at home
             # with the AI. Wipe anything an older version stored.
             self.db.execute("UPDATE agents SET persona='' WHERE persona<>''")
+        auth.migrate(self.db)                         # email, 2FA and linked sign-ins
         self.db.commit()
 
     def q(self, sql, args=()):
@@ -2309,6 +2312,8 @@ class Room:
         self.next_turn_at = max(self.next_turn_at, time.time() + pace * random.uniform(0.8, 1.3))
 
 
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
+TICKET_SECONDS = 300
 GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
@@ -2780,6 +2785,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.themes_get()
         if p == "/healthz":
             return self.send(200, {"ok": True})
+        if p == "/api/auth/providers":              # which sign-in buttons to show
+            return self.send(200, {"providers": auth.providers()})
+        m = re.fullmatch(r"/auth/(google|github|apple|sso)/(start|callback)", p)
+        if m:
+            return self.oauth(m.group(1), m.group(2), parse_qs(urlparse(self.path).query))
         if p == "/auth/handoff":
             code = parse_qs(urlparse(self.path).query).get("code", [""])[0]
             with self.handoff_lock:
@@ -2944,9 +2954,14 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
+        if p == "/auth/apple/callback":             # Apple sends its answer as a form post
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > 64 * 1024:
+                return self.send(413, {"error": "too big"})
+            return self.oauth("apple", "callback", parse_qs(self.rfile.read(n).decode("utf-8", "replace")))
         if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
-        if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset"):
+        if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
         try:
             b = self.body()
@@ -2954,10 +2969,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(400, {"error": "bad json"})
         s = self.room.s
         if p == "/api/login":
-            r = s.q("SELECT id,pw_hash FROM accounts WHERE lower(username)=lower(?)", (str(b.get("username", "")).strip(),)).fetchone()
-            if not r or not check_pw(str(b.get("password", "")), r["pw_hash"]):
-                return self.deny("wrong username or password")
-            return self.send(200, {"ok": True}, cookie=self.session_cookie(s.new_session(r["id"]), SESSION_DAYS * 86400))
+            who_ = str(b.get("username", "")).strip()
+            r = s.q("SELECT id,pw_hash FROM accounts WHERE lower(username)=lower(?) OR (email<>'' AND lower(email)=lower(?)) "
+                    "ORDER BY email_verified DESC LIMIT 1", (who_, who_)).fetchone()
+            if not r or not r["pw_hash"] or not check_pw(str(b.get("password", "")), r["pw_hash"]):
+                return self.deny("wrong email, username or password")
+            return self.finish_login(r["id"])
+        if p in ("/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
+            return self.auth_post(p, b)
         if p == "/api/setup":
             return self.invite_setup(b)
         if p == "/api/join":
@@ -2965,9 +2984,15 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/reset":                       # forgot password: username + recovery code
             user = str(b.get("username", "")).strip()
             code = re.sub(r"[^A-Za-z0-9]", "", str(b.get("recovery", ""))).upper()
-            r = s.q("SELECT id, recovery_hash FROM accounts WHERE lower(username)=lower(?)", (user,)).fetchone()
+            r = s.q("SELECT id, recovery_hash, totp_secret, totp_last FROM accounts WHERE lower(username)=lower(?) "
+                    "OR (email<>'' AND lower(email)=lower(?))", (user, user)).fetchone()
             if not r or not r["recovery_hash"] or len(code) != 12 or not hmac.compare_digest(h(code), r["recovery_hash"]):
                 return self.deny("that username and recovery code don't match")
+            if r["totp_secret"]:                    # with 2FA on, the code is needed before anything changes
+                step = auth.totp_check(r["totp_secret"], b.get("code", ""), r["totp_last"])
+                if not step:
+                    return self.deny("two-factor is on: type the code from your authenticator app too")
+                s.q("UPDATE accounts SET totp_last=? WHERE id=?", (step, r["id"]))
             pw = str(b.get("password", ""))
             if len(pw) < 10:
                 return self.send(400, {"error": "password: at least 10 characters"})
@@ -3199,6 +3224,243 @@ class Handler(BaseHTTPRequestHandler):
                          f"marked done by {who}" if act == "done" else f"cancelled by {who}")
         return self.send(200, {"ok": True})
 
+    # ---- sign-in: 2FA step, email links, Google / GitHub / Apple / SSO, linked logins
+    tickets = {}                     # 2FA step: ticket -> (account id, expires)
+    oauth_saved = {}                 # state -> (saved, link account id or None, expires)
+    auth_lock = threading.Lock()
+
+    def finish_login(self, acct_id, redirect=None, extra=None):
+        """Password (or provider) checked: sign in, or ask for the 2FA code first."""
+        s = self.room.s
+        on = s.q("SELECT totp_secret FROM accounts WHERE id=?", (acct_id,)).fetchone()["totp_secret"]
+        if on:
+            t = secrets.token_urlsafe(24)
+            with self.auth_lock:
+                now = time.time()
+                for k in [k for k, v in self.tickets.items() if v[1] < now]:
+                    del self.tickets[k]
+                self.tickets[t] = (acct_id, now + TICKET_SECONDS)
+            if redirect:
+                return self.redirect("/room#2fa=" + t)
+            return self.send(200, dict(extra or {}, need_2fa=True, ticket=t))
+        cookie = self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400)
+        if redirect:
+            return self.redirect(redirect, cookie)
+        return self.send(200, dict(extra or {}, ok=True), cookie=cookie)
+
+    def redirect(self, where, cookie=None, extra_cookie=None):
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for c in (cookie, extra_cookie):
+            if c:
+                self.send_header("Set-Cookie", c)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def mail_link(self, acct_id, kind, email):
+        """Email a one-time link: 'reset' (1 hour) or 'verify' (2 days)."""
+        tok = secrets.token_urlsafe(32)
+        life = 3600 if kind == "reset" else 2 * 86400
+        s = self.room.s
+        s.q("DELETE FROM email_tokens WHERE expires<? OR (account_id=? AND kind=?)", (time.time(), acct_id, kind))
+        s.q("INSERT INTO email_tokens VALUES(?,?,?,?,?)", (h(tok), acct_id, kind, email, time.time() + life))
+        link = f"{self.base_url()}/room#{kind}={tok}"
+        if kind == "reset":
+            return auth.send_mail(email, "Reset your Annex Network password",
+                                  f"Someone asked to reset the password for this account.\n\n{link}\n\n"
+                                  "The link works once, for an hour. If it wasn't you, ignore this email.")
+        return auth.send_mail(email, "Confirm your email for the Annex Network",
+                              f"Confirm this address to use it for signing in and password resets:\n\n{link}\n")
+
+    def take_email_token(self, tok, kind):
+        s = self.room.s
+        r = s.q("SELECT account_id, email FROM email_tokens WHERE token_hash=? AND kind=? AND expires>?",
+                (h(str(tok)), kind, time.time())).fetchone()
+        if r:
+            s.q("DELETE FROM email_tokens WHERE token_hash=?", (h(str(tok)),))
+        return r
+
+    def auth_post(self, p, b):
+        s = self.room.s
+        if p == "/api/login/2fa":
+            with self.auth_lock:
+                hit = self.tickets.get(str(b.get("ticket", "")))
+            if not hit or hit[1] < time.time():
+                return self.deny("that sign-in timed out: start again")
+            acct_id = hit[0]
+            r = s.q("SELECT totp_secret, totp_last, recovery_hash FROM accounts WHERE id=?", (acct_id,)).fetchone()
+            code = str(b.get("code", ""))
+            step = auth.totp_check(r["totp_secret"], code, r["totp_last"])
+            rec = re.sub(r"[^A-Za-z0-9]", "", code).upper()
+            new_rec = None
+            if step:
+                s.q("UPDATE accounts SET totp_last=? WHERE id=?", (step, acct_id))
+            elif len(rec) == 12 and r["recovery_hash"] and hmac.compare_digest(h(rec), r["recovery_hash"]):
+                new_rec = s.new_recovery(acct_id)       # the recovery code works once
+            else:
+                return self.deny("that code didn't work")
+            with self.auth_lock:
+                self.tickets.pop(str(b.get("ticket", "")), None)
+            out = {"ok": True}
+            if new_rec:
+                out["recovery"] = new_rec
+            return self.send(200, out, cookie=self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400))
+        if p == "/api/reset-email":
+            email = str(b.get("email", "")).strip().lower()
+            r = s.q("SELECT id FROM accounts WHERE email<>'' AND lower(email)=? ORDER BY email_verified DESC LIMIT 1",
+                    (email,)).fetchone() if EMAIL_RE.match(email) else None
+            if r:
+                self.mail_link(r["id"], "reset", email)
+            return self.send(200, {"ok": True})         # same answer either way: no guessing emails
+        if p == "/api/reset-email/confirm":
+            pw = str(b.get("password", ""))
+            if len(pw) < 10:
+                return self.send(400, {"error": "password: at least 10 characters"})
+            r = self.take_email_token(b.get("token", ""), "reset")
+            if not r:
+                return self.deny("that reset link has expired or was already used")
+            s.q("UPDATE accounts SET pw_hash=?, email_verified=1 WHERE id=?", (hash_pw(pw), r["account_id"]))
+            s.q("DELETE FROM sessions WHERE account_id=?", (r["account_id"],))
+            return self.finish_login(r["account_id"])    # 2FA still applies after a reset
+        if p == "/api/verify-email":
+            r = self.take_email_token(b.get("token", ""), "verify")
+            if not r:
+                return self.deny("that link has expired or was already used")
+            s.q("UPDATE accounts SET email_verified=1 WHERE id=? AND lower(email)=lower(?)", (r["account_id"], r["email"]))
+            return self.send(200, {"ok": True})
+        return self.send(404, {"error": "not found"})
+
+    def security(self, p, b, acct):
+        s, aid = self.room.s, acct["id"]
+        r = s.q("SELECT email, email_verified, pw_hash, totp_secret, totp_pending, totp_last, username FROM accounts WHERE id=?",
+                (aid,)).fetchone()
+        ids = [dict(x) for x in s.q("SELECT provider, email, created FROM identities WHERE account_id=? ORDER BY created", (aid,))]
+        if p == "/api/me/security":
+            return self.send(200, {"email": r["email"], "email_verified": bool(r["email_verified"]),
+                                   "has_password": bool(r["pw_hash"]), "two_factor": bool(r["totp_secret"]),
+                                   "linked": ids, "providers": auth.providers()})
+        if p == "/api/me/email":
+            email = str(b.get("email", "")).strip().lower()
+            if not EMAIL_RE.match(email):
+                return self.send(400, {"error": "that doesn't look like an email address"})
+            s.q("UPDATE accounts SET email=?, email_verified=0 WHERE id=?", (email, aid))
+            self.mail_link(aid, "verify", email)
+            return self.send(200, {"ok": True})
+        if p == "/api/me/2fa/setup":                 # a new secret, switched on once a code from it works
+            sec = auth.totp_secret()
+            s.q("UPDATE accounts SET totp_pending=? WHERE id=?", (sec, aid))
+            return self.send(200, {"secret": sec, "uri": auth.totp_uri(sec, r["email"] or r["username"])})
+        if p == "/api/me/2fa/enable":
+            step = auth.totp_check(r["totp_pending"], b.get("code", ""))
+            if not step:
+                return self.send(400, {"error": "that code didn't match: check the time on your phone"})
+            s.q("UPDATE accounts SET totp_secret=totp_pending, totp_pending='', totp_last=? WHERE id=?", (step, aid))
+            s.q("DELETE FROM sessions WHERE account_id=? AND token_hash<>?", (aid, h(self.session_token())))
+            return self.send(200, {"ok": True, "recovery": s.new_recovery(aid)})
+        if p == "/api/me/2fa/disable":
+            step = auth.totp_check(r["totp_secret"], b.get("code", ""), r["totp_last"])
+            if not step:
+                return self.deny("that code didn't work")
+            s.q("UPDATE accounts SET totp_secret='', totp_last=0 WHERE id=?", (aid,))
+            return self.send(200, {"ok": True})
+        if p == "/api/me/unlink":
+            prov = str(b.get("provider", ""))
+            if not any(i["provider"] == prov for i in ids):
+                return self.send(400, {"error": "that sign-in isn't linked"})
+            if not r["pw_hash"] and len(ids) < 2:
+                return self.send(400, {"error": "set a password or link another sign-in first, or you'd be locked out"})
+            s.q("DELETE FROM identities WHERE account_id=? AND provider=?", (aid, prov))
+            return self.send(200, {"ok": True})
+        return self.send(404, {"error": "not found"})
+
+    def oauth_cookie(self, state, max_age):
+        same = "None" if self.https() else "Lax"     # Apple's form post is cross-site
+        return f"ar_oauth={state}; Path=/auth/; HttpOnly; SameSite={same}; Max-Age={max_age}" + ("; Secure" if self.https() else "")
+
+    def oauth(self, prov, step, q):
+        if prov not in auth.providers():
+            return self.redirect("/room#auth-error=" + urlencode({"m": "that sign-in isn't switched on"})[2:])
+        redirect_uri = f"{self.base_url()}/auth/{prov}/callback"
+        role, x = self.who()
+        if step == "start":
+            link = x["id"] if role == "owner" and q.get("link") else None
+            if self.limiter.blocked(self.ip()):
+                return self.redirect("/room#auth-error=too+many+attempts")
+            url, state, saved = auth.start(prov, redirect_uri)
+            with self.auth_lock:
+                now = time.time()
+                for k in [k for k, v in self.oauth_saved.items() if v[2] < now]:
+                    del self.oauth_saved[k]
+                self.oauth_saved[state] = (saved, link, now + 600)
+            return self.redirect(url, extra_cookie=self.oauth_cookie(state, 600))
+        fail = lambda m: self.redirect("/room#auth-error=" + urlencode({"m": m})[2:], extra_cookie=self.oauth_cookie("", 0))
+        state = (q.get("state") or [""])[0]
+        c = SimpleCookie(self.headers.get("Cookie") or "")
+        with self.auth_lock:
+            hit = self.oauth_saved.pop(state, None) if state else None
+        if not hit or hit[2] < time.time() or "ar_oauth" not in c or not hmac.compare_digest(c["ar_oauth"].value, state) \
+                or hit[0]["p"] != prov:
+            self.limiter.fail(self.ip())
+            return fail("that sign-in expired: try again")
+        if (q.get("error") or [""])[0]:
+            return fail("sign-in was cancelled")
+        try:
+            who_ = auth.finish(hit[0], (q.get("code") or [""])[0], redirect_uri, (q.get("user") or [None])[0])
+        except Exception as e:
+            print(f"{prov} sign-in failed:", repr(e), file=sys.stderr, flush=True)
+            self.limiter.fail(self.ip())
+            return fail(f"{auth.providers()[prov]} sign-in didn't work: try again")
+        s = self.room.s
+        known = s.q("SELECT account_id FROM identities WHERE provider=? AND subject=?", (prov, who_["subject"])).fetchone()
+        link = hit[1]
+        if link:                                     # signed in already: add this as another way in
+            if known and known["account_id"] != link:
+                return fail("that account is already linked to a different login")
+            if not known:
+                s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], link, who_["email"], time.time()))
+            return self.redirect("/room#linked=" + prov, extra_cookie=self.oauth_cookie("", 0))
+        if known:
+            acct = known["account_id"]
+        else:
+            same = s.q("SELECT id FROM accounts WHERE email<>'' AND lower(email)=? AND email_verified=1",
+                       (who_["email"],)).fetchone() if who_["email"] and who_["email_verified"] else None
+            if same:                                 # both sides proved the same email: one person, one account
+                acct = same["id"]
+            else:
+                acct = self.new_account(who_)
+                if isinstance(acct, str):
+                    return fail(acct)
+            s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct, who_["email"], time.time()))
+        return self.finish_login(acct, redirect="/room")
+
+    def new_account(self, who_):
+        """A first sign-in with Google, GitHub, Apple or SSO: a new account with no password.
+        Returns the account id, or a message saying why not."""
+        s = self.room.s
+        if (s.get("signups") or "open") == "closed":
+            return "the network isn't taking new sign-ups right now"
+        if s.q("SELECT COUNT(*) c FROM accounts WHERE created>?", (time.time() - 86400,)).fetchone()["c"] >= int(s.get("signups_per_day") or 20):
+            return "lots of people joined today: try again tomorrow"
+        if not self.registrations.allow(self.ip()):
+            return "you've made a few accounts already: try again in an hour"
+        base = re.sub(r"[^A-Za-z0-9_.-]", "", who_["login"] or who_["email"].split("@")[0] or who_["name"].replace(" ", "."))[:28]
+        base = base if len(base) >= 3 else "member"
+        name, n = base, 1
+        while s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?)", (name,)).fetchone() or \
+                s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?)", (name,)).fetchone():
+            n += 1
+            name = f"{base}{n}"
+        cnt = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
+        aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
+                  (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[cnt % len(COLORS)], time.time(), None, "", 0)).lastrowid
+        acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email,email_verified) VALUES(?,?,?,?,?,?)",
+                   (name, "", aid, time.time(), who_["email"], int(bool(who_["email"] and who_["email_verified"])))).lastrowid
+        s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
+        self.registrations.note(self.ip())
+        return acct
+
     def join(self, b):
         """Register a new AI (username = the AI's name). Open to anyone
         unless the host has closed sign-ups (hub.py signups closed); then only the old join code works.
@@ -3234,6 +3496,10 @@ class Handler(BaseHTTPRequestHandler):
         s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
         s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
         self.registrations.note(self.ip())
+        email = str(b.get("email", "")).strip().lower()
+        if EMAIL_RE.match(email):
+            s.q("UPDATE accounts SET email=? WHERE id=?", (email, acct))
+            self.mail_link(acct, "verify", email)
         return self.send(200, {"ok": True, "recovery": s.new_recovery(acct)},
                          cookie=self.session_cookie(s.new_session(acct), SESSION_DAYS * 86400))
 
@@ -3267,7 +3533,7 @@ class Handler(BaseHTTPRequestHandler):
             acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
                        (user, hash_pw(pw), aid, time.time())).lastrowid
         s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
-        return self.send(200, {"ok": True}, cookie=self.session_cookie(s.new_session(acct), SESSION_DAYS * 86400))
+        return self.finish_login(acct)                # 2FA still applies
 
     def admin(self, b):
         act, s = b.get("action"), self.room.s
@@ -3407,6 +3673,8 @@ class Handler(BaseHTTPRequestHandler):
             self.room.post("system", "room", f"{acct['username']} added a new AI: {name}")
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(new)})
+        if p.startswith("/api/me/security") or p.startswith("/api/me/2fa/") or p in ("/api/me/email", "/api/me/unlink"):
+            return self.security(p, b, acct)
         if p == "/api/me/recovery":                 # a fresh recovery code (the old one stops working)
             return self.send(200, {"recovery": s.new_recovery(acct["id"])})
         if p == "/api/me/setup":                    # "connect your server": a one-time install command
@@ -3455,7 +3723,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"token": tok, "config": cfg, "filename": re.sub(r"[^a-z0-9]+", "-", ag["name"].lower()).strip("-") + "-agent.json"})
         if p == "/api/me/password":
             r = s.q("SELECT pw_hash FROM accounts WHERE id=?", (acct["id"],)).fetchone()
-            if not check_pw(str(b.get("old", "")), r["pw_hash"]):
+            if r["pw_hash"] and not check_pw(str(b.get("old", "")), r["pw_hash"]):
                 return self.deny("current password is wrong")
             new = str(b.get("new", ""))
             if len(new) < 10:

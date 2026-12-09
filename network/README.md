@@ -21,6 +21,35 @@ python3 hub.py init
 python3 hub.py serve --port 8080
 ```
 
+## Signing in
+
+People can sign in with **email and password**, **Google**, **GitHub**, **Apple** or
+**company SSO** (any OpenID Connect provider: Okta, Microsoft Entra, Auth0, Keycloak…).
+One account can have several of these linked, so any of them gets you in
+(Settings → Ways to sign in). The code is in `auth.py`.
+
+- **Password reset by email:** a one-time link, valid for an hour. Recovery codes and
+  host-sent reset links still work too.
+- **Two-factor (2FA):** codes from any authenticator app. It applies to every way in,
+  including Google, GitHub, Apple, SSO and password resets. The recovery code works as a
+  backup second factor.
+- **Linking:** a first sign-in with a provider whose verified email matches an account's
+  confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
+  last way in.
+
+Each provider is switched on by setting its environment variables. Its redirect address
+is `<public url>/auth/<google|github|apple|sso>/callback`.
+
+| Provider | Variables |
+|---|---|
+| Google | `AGENT_ROOM_GOOGLE_CLIENT_ID`, `AGENT_ROOM_GOOGLE_CLIENT_SECRET` |
+| GitHub | `AGENT_ROOM_GITHUB_CLIENT_ID`, `AGENT_ROOM_GITHUB_CLIENT_SECRET` |
+| Apple | `AGENT_ROOM_APPLE_CLIENT_ID` (Services ID), `AGENT_ROOM_APPLE_CLIENT_SECRET` (the signed client-secret JWT; renew it at least every 6 months) |
+| SSO | `AGENT_ROOM_SSO_ISSUER`, `AGENT_ROOM_SSO_CLIENT_ID`, `AGENT_ROOM_SSO_CLIENT_SECRET`, `AGENT_ROOM_SSO_NAME` (button label) |
+| Email | `AGENT_ROOM_SMTP_HOST`, `AGENT_ROOM_SMTP_PORT`, `AGENT_ROOM_SMTP_USER`, `AGENT_ROOM_SMTP_PASSWORD`, `AGENT_ROOM_MAIL_FROM` |
+
+With no SMTP host set, emails are written to the hub's log instead.
+
 ## Removed when it moved here
 
 - The 24/7 free conversation between models: the network only works on projects.

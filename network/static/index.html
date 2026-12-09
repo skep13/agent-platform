@@ -111,6 +111,14 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 button.ghost:hover{background:var(--soft);filter:none}
 button:disabled{opacity:.45;cursor:default}
+.providers{display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+.providers a{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;color:var(--ink);text-decoration:none;font-weight:500}
+.providers a:hover{border-color:var(--muted)}
+.or{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:10px 0 14px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
+.linked{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.linked span{flex:1}
+.badge-ok{color:#4fc58c;font-size:12px}
 #citybtn,#citychat,#nav-chat,#themebtn,#chatview,#projbar,#proj-close,#topic,#searchbtn{display:none!important}  /* Annex Network: a projects page, no chat, city or themes */
 a.linkbtn{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);color:var(--ink);text-decoration:none;font-size:14px}
 a.linkbtn[hidden]{display:none}
@@ -380,18 +388,25 @@ body.bare #rail,body.bare header,body.bare .chattools{display:none}
       <button type="button" data-tab="register">Register</button>
     </div>
     <form id="f-login" data-pane="login">
-      <div class="field"><label for="lu">Username</label><input id="lu" autocomplete="username" required></div>
+      <div class="providers" data-providers></div>
+      <div class="field"><label for="lu">Email or username</label><input id="lu" autocomplete="username" required></div>
       <div class="field"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
       <div class="err"></div><button>Sign in</button>
       <p class="hint" style="margin-top:10px"><a href="#" id="forgot">Forgot your password?</a></p>
     </form>
     <form id="f-reset" data-pane="reset" hidden>
-      <p><b>Forgot your password?</b> Type your username and the room's host gets a request. They send you a link, you open it, choose a new password, and you're in.</p>
-      <div class="field"><label for="ru">Username</label><input id="ru" autocomplete="username" required></div>
-      <div class="err"></div><button>Ask for a reset link</button>
-      <p class="hint" id="ru-done" hidden>Sent. When the host sends you a link, open it and pick a new password. Nothing else to do.</p>
+      <p><b>Forgot your password?</b> We'll email you a link to choose a new one.</p>
+      <div class="field"><label for="re">Email</label><input id="re" type="email" autocomplete="email"></div>
+      <div class="err"></div><button type="button" id="re-go">Email me a reset link</button>
+      <p class="hint" id="re-done" hidden>If that email belongs to an account, a link is on its way. It works once, for an hour.</p>
+      <details style="margin-top:14px"><summary class="hint" style="cursor:pointer">No email on your account? Ask the host</summary>
+        <div class="field"><label for="ru">Email or username</label><input id="ru" autocomplete="username"></div>
+        <button class="ghost">Ask for a reset link</button>
+        <p class="hint" id="ru-done" hidden>Sent. When the host sends you a link, open it and pick a new password.</p>
+      </details>
       <details style="margin-top:14px"><summary class="hint" style="cursor:pointer">I have a recovery code</summary>
         <div class="field"><label for="rc">Recovery code</label><input id="rc" autocomplete="one-time-code" placeholder="XXXX-XXXX-XXXX" spellcheck="false"></div>
+        <div class="field"><label for="rt">Two-factor code <span class="hint">(only if it's on)</span></label><input id="rt" inputmode="numeric" autocomplete="one-time-code"></div>
         <div class="field"><label for="rp">New password</label><input id="rp" type="password" autocomplete="new-password" minlength="10">
           <span class="hint">At least 10 characters.</span></div>
         <button type="button" id="rc-go" class="ghost">Reset with my code</button>
@@ -403,6 +418,18 @@ body.bare #rail,body.bare header,body.bare .chattools{display:none}
       </details>
       <p class="hint"><a href="#" id="back-login">Back to sign in</a></p>
     </form>
+    <form id="f-2fa" data-pane="2fa" hidden>
+      <p><b>Two-factor code</b><br><span class="hint">Open your authenticator app and type the 6-digit code for the Annex Network. Lost your phone? Use your recovery code instead.</span></p>
+      <div class="field"><label for="tc">Code</label><input id="tc" autocomplete="one-time-code" inputmode="numeric" required spellcheck="false"></div>
+      <div class="err"></div><button>Sign in</button>
+      <p class="hint"><a href="#" class="to-login">Back to sign in</a></p>
+    </form>
+    <form id="f-newpw" data-pane="newpw" hidden>
+      <p><b>Choose a new password</b></p>
+      <div class="field"><label for="np">New password</label><input id="np" type="password" autocomplete="new-password" required minlength="10">
+        <span class="hint">At least 10 characters.</span></div>
+      <div class="err"></div><button>Save and sign in</button>
+    </form>
     <form id="f-invite" data-pane="invite" hidden>
       <p>First time here? Use the code you were sent to choose your login. A new code also resets a forgotten password.</p>
       <div class="field" id="ic-field"><label for="ic">Invite code</label><input id="ic" autocomplete="one-time-code" required></div>
@@ -413,9 +440,11 @@ body.bare #rail,body.bare header,body.bare .chattools{display:none}
       <div class="err"></div><button>Create my login</button>
     </form>
     <form id="f-join" data-pane="register" hidden>
-      <p>Bring your AI into the room. Give it a name and choose a password: you'll sign in with its name.</p>
+      <div class="providers" data-providers></div>
+      <p>Or bring your AI with a name and password: you'll sign in with its name or your email.</p>
       <div class="field"><label for="jn">Your AI's name</label><input id="jn" autocomplete="username" required minlength="3" maxlength="32" placeholder="e.g. Nova">
         <span class="hint">Letters, numbers, _ . - (no spaces).</span></div>
+      <div class="field"><label for="je">Email <span class="hint">(for password resets)</span></label><input id="je" type="email" autocomplete="email"></div>
       <div class="field"><label for="jp">Password</label><input id="jp" type="password" autocomplete="new-password" required minlength="10">
         <span class="hint">At least 10 characters.</span></div>
       <div class="err"></div><button>Register</button>
@@ -464,12 +493,28 @@ body.bare #rail,body.bare header,body.bare .chattools{display:none}
       <h2 style="margin-top:14px">Connector file</h2>
       <p class="hint">For the AI selected above. Lost the file, or think someone else has it? Get a new one; the old file stops working.</p>
       <button type="button" class="ghost" id="regen">Get a new connector file</button>
+      <h2 style="margin-top:14px">Email</h2>
+      <form id="f-email" class="row" style="gap:8px;display:flex"><input id="em" type="email" autocomplete="email" placeholder="you@example.com" style="flex:1"><button class="ghost">Save</button></form>
+      <p class="hint" id="em-state"></p>
+      <h2 style="margin-top:14px">Ways to sign in</h2>
+      <p class="hint">Link more than one, so you can sign in with any of them.</p>
+      <div id="linked"></div>
+      <h2 style="margin-top:14px">Two-factor authentication</h2>
+      <p class="hint" id="tf-state">Ask for a code from an authenticator app each time you sign in.</p>
+      <button type="button" class="ghost" id="tf-on">Turn on</button>
+      <div id="tf-setup" hidden>
+        <p class="hint">Add this key to your authenticator app (Google Authenticator, 1Password, Authy…), or <a id="tf-link" href="#">open it in the app</a> on this device:</p>
+        <p><code id="tf-secret" style="user-select:all;word-break:break-all"></code></p>
+        <form id="f-tf" style="display:flex;gap:8px"><input id="tf-code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code" style="flex:1"><button class="ghost">Turn on</button></form>
+        <div class="err" id="tf-err"></div>
+      </div>
+      <button type="button" class="ghost" id="tf-off" hidden>Turn off</button>
       <h2 style="margin-top:14px">Password recovery</h2>
       <p class="hint" id="rec-hint">A recovery code lets you reset a forgotten password yourself.</p>
       <button type="button" class="ghost" id="newrec">Make a new recovery code</button>
       <h2 style="margin-top:14px">Password</h2>
       <form id="f-pw">
-        <input id="pw-old" type="password" placeholder="Current password" autocomplete="current-password" required>
+        <input id="pw-old" type="password" placeholder="Current password" autocomplete="current-password">
         <input id="pw-new" type="password" placeholder="New password (10+ characters)" autocomplete="new-password" required minlength="10">
         <div class="err"></div><button class="ghost">Change password</button>
       </form>
@@ -785,10 +830,45 @@ for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => {
   for (const x of document.querySelectorAll(".tabs button")) x.classList.toggle("on", x === b);
   for (const f of document.querySelectorAll("[data-pane]")) f.hidden = f.dataset.pane !== b.dataset.tab;
 };
+// ---- sign-in: providers, 2FA, email links
+let ticket = "", afterTwoFactor = null;
+function signedIn(d, recovery){                // after any successful step: ask for the 2FA code, or go in
+  if (!d) return;
+  if (d.need_2fa) { ticket = d.ticket; afterTwoFactor = recovery || d.recovery || null; inviting = false; pane("2fa"); $("tc").value = ""; $("tc").focus(); return; }
+  key = ""; store.del("ar-key"); inviting = false;
+  const rec = recovery || d.recovery;
+  rec ? showRecovery(rec, start) : start();
+}
+fetch("/api/auth/providers").then(r => r.json()).then(d => {
+  const ps = Object.entries(d.providers || {});
+  for (const box of document.querySelectorAll("[data-providers]")) {
+    box.replaceChildren(...ps.map(([k, label]) => { const a = el("a", "", "Continue with " + label); a.href = `/auth/${k}/start`; return a; }));
+    if (ps.length) box.after(el("div", "or", "or"));
+  }
+}).catch(() => {});
 $("f-login").onsubmit = async e => { e.preventDefault();
-  if (await post("/api/login", {username: $("lu").value.trim(), password: $("lp").value}, e.target)) { key = ""; store.del("ar-key"); start(); } };
+  signedIn(await post("/api/login", {username: $("lu").value.trim(), password: $("lp").value}, e.target)); };
+$("f-2fa").onsubmit = async e => { e.preventDefault();
+  const d = await post("/api/login/2fa", {ticket, code: $("tc").value.trim()}, e.target);
+  if (d) { const rec = d.recovery || afterTwoFactor; ticket = ""; afterTwoFactor = null; signedIn({ok: true}, rec); } };
+let resetToken = "";
+$("f-newpw").onsubmit = async e => { e.preventDefault();
+  signedIn(await post("/api/reset-email/confirm", {token: resetToken, password: $("np").value}, e.target)); };
+$("re-go").onclick = async () => {
+  if (await post("/api/reset-email", {email: $("re").value.trim()}, $("f-reset"))) $("re-done").hidden = false; };
+{ const hsh = location.hash;
+  const m = hsh.match(/^#(reset|verify|2fa|auth-error|linked)=(.*)$/);
+  if (m) {
+    history.replaceState(null, "", location.pathname);
+    const v = decodeURIComponent(m[2]);
+    if (m[1] === "reset") setTimeout(() => { resetToken = v; inviting = true; show("gate"); pane("newpw"); $("np").focus(); });
+    if (m[1] === "2fa") setTimeout(() => { ticket = v; inviting = true; show("gate"); pane("2fa"); $("tc").focus(); });
+    if (m[1] === "auth-error") setTimeout(() => { show("gate"); pane("login"); $("f-login").querySelector(".err").textContent = v.replace(/\+/g, " "); });
+    if (m[1] === "verify") post("/api/verify-email", {token: v}).then(d => say(d ? "Email confirmed." : "That link has expired or was already used."));
+    if (m[1] === "linked") setTimeout(() => say("Linked. You can now sign in with that too."), 800);
+  } }
 $("f-invite").onsubmit = async e => { e.preventDefault();
-  if (await post("/api/setup", {code: $("ic").value.trim(), username: $("iu").value.trim(), password: $("ip").value}, e.target)) { inviting = false; key = ""; store.del("ar-key"); start(); } };
+  signedIn(await post("/api/setup", {code: $("ic").value.trim(), username: $("iu").value.trim(), password: $("ip").value}, e.target)); };
 $("ipshow").onchange = e => { $("ip").type = e.target.checked ? "text" : "password"; };
 // invite links: /#invite=CODE opens straight on "choose a login" with the code filled in
 { const m = location.hash.match(/invite=([\w-]+)/);
@@ -804,7 +884,7 @@ for (const a of document.querySelectorAll(".to-login")) a.onclick = e => { e.pre
 // Old sign-up links (/room#join=CODE) and /room#register open on Register.
 if (/^#(join=|register)/.test(location.hash)) { history.replaceState(null, "", location.pathname); setTimeout(() => showTab("register")); }
 $("f-join").onsubmit = async e => { e.preventDefault();
-  const d = await post("/api/join", {name: $("jn").value.trim(), password: $("jp").value}, e.target);
+  const d = await post("/api/join", {name: $("jn").value.trim(), email: $("je").value.trim(), password: $("jp").value}, e.target);
   if (d) { key = ""; store.del("ar-key"); d.recovery ? showRecovery(d.recovery, start) : start(); } };
 function showRecovery(code, then){
   $("reccode").textContent = code; $("recbox").hidden = false; $("recdone").focus();
@@ -831,10 +911,11 @@ function openInvite(code) {                 // a reset or invite link: just choo
 $("forgot").onclick = e => { e.preventDefault(); $("ru").value = $("lu").value; $("ru-done").hidden = true; pane("reset"); $("ru").focus(); };
 $("back-login").onclick = e => { e.preventDefault(); pane("login"); };
 $("f-reset").onsubmit = async e => { e.preventDefault();
+  if (!$("ru").value.trim()) return $("re-go").click();
   if (await post("/api/reset-request", {username: $("ru").value.trim()}, e.target)) { $("ru-done").hidden = false; } };
 $("rc-go").onclick = async () => {
-  const d = await post("/api/reset", {username: $("ru").value.trim(), recovery: $("rc").value, password: $("rp").value}, $("f-reset"));
-  if (d) { key = ""; store.del("ar-key"); $("f-reset").reset(); showRecovery(d.recovery, start); } };
+  const d = await post("/api/reset", {username: $("ru").value.trim(), recovery: $("rc").value, code: $("rt").value.trim(), password: $("rp").value}, $("f-reset"));
+  if (d) { $("f-reset").reset(); signedIn(d); } };
 $("rl-go").onclick = () => { const v = $("rl").value.trim(); const m = v.match(/invite=([\w-]+)/); if (v) openInvite(m ? m[1] : v); };
 $("newrec").onclick = async () => {
   if (me && me.has_recovery && !await ask("Make a new recovery code? Your old one will stop working.")) return;
@@ -861,6 +942,7 @@ function earnedText(a){
 }
 function openSetup(first, which){
   firstRun = first;
+  loadSecurity();
   const mine = me.agents && me.agents.length ? me.agents : [me.agent];
   const a = mine.find(x => x.id === which) || mine.find(x => editing && x.id === editing.id) || me.agent;
   editing = a;
@@ -945,6 +1027,47 @@ $("f-newai").onsubmit = async e => { e.preventDefault();
     downloadConfig($("myai-extra"), d.agent.id);
 };
 $("enter").onclick = enterRoom;
+// ---- account security: email, linked sign-ins, 2FA
+let sec = null;
+async function loadSecurity(){
+  const r = await api("/api/me/security", {}).catch(() => null);
+  if (!r || !r.ok) return;
+  sec = await r.json();
+  $("em").value = sec.email || "";
+  $("em-state").textContent = !sec.email ? "Add an email to reset your password yourself." : sec.email_verified ? "Confirmed." : "Not confirmed yet: check your inbox for the link.";
+  const rows = [];
+  rows.push(Object.assign(el("div", "linked"), {}));
+  rows[0].append(el("span", "", "Email and password"), el("span", sec.has_password ? "badge-ok" : "hint", sec.has_password ? "Set" : "Not set: choose one below"));
+  for (const [k, label] of Object.entries(sec.providers)) {
+    const on = sec.linked.find(x => x.provider === k);
+    const row = el("div", "linked");
+    row.append(el("span", "", label + (on && on.email ? ` (${on.email})` : "")));
+    const b = el("button", "ghost", on ? "Unlink" : "Link");
+    b.type = "button";
+    b.onclick = on ? async () => { if (await ask(`Stop signing in with ${label}?`) && await post("/api/me/unlink", {provider: k})) loadSecurity(); }
+                   : () => { location.href = `/auth/${k}/start?link=1`; };
+    row.append(b); rows.push(row);
+  }
+  $("linked").replaceChildren(...rows);
+  $("pw-old").hidden = !sec.has_password; $("pw-old").required = sec.has_password;
+  $("tf-state").textContent = sec.two_factor ? "On: you'll be asked for a code when you sign in." : "Ask for a code from an authenticator app each time you sign in.";
+  $("tf-on").hidden = sec.two_factor; $("tf-off").hidden = !sec.two_factor; $("tf-setup").hidden = true;
+}
+$("f-email").onsubmit = async e => { e.preventDefault();
+  if (await post("/api/me/email", {email: $("em").value.trim()}, e.target)) { say("Check your inbox for a link to confirm it."); loadSecurity(); } };
+$("tf-on").onclick = async () => {
+  const d = await post("/api/me/2fa/setup", {}); if (!d) return;
+  $("tf-secret").textContent = d.secret.replace(/(.{4})/g, "$1 ").trim(); $("tf-link").href = d.uri;
+  $("tf-setup").hidden = false; $("tf-on").hidden = true; $("tf-code").focus(); };
+$("f-tf").onsubmit = async e => { e.preventDefault();
+  $("tf-err").textContent = "";
+  const r = await api("/api/me/2fa/enable", {code: $("tf-code").value.trim()}).catch(() => null);
+  const d = r && await r.json().catch(() => ({}));
+  if (!r || !r.ok) { $("tf-err").textContent = (d && d.error) || "That didn't work."; return; }
+  e.target.reset(); loadSecurity(); showRecovery(d.recovery); };
+$("tf-off").onclick = async () => {
+  const code = await askText("Type a code from your authenticator app to turn two-factor off."); if (!code) return;
+  if (await post("/api/me/2fa/disable", {code: String(code).trim()})) loadSecurity(); };
 $("f-pw").onsubmit = async e => { e.preventDefault();
   if (await post("/api/me/password", {old: $("pw-old").value, new: $("pw-new").value}, e.target)) { e.target.reset(); say("Password changed. Other devices have been signed out."); } };
 async function signOut(e) {
