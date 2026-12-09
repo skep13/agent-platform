@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
@@ -25,6 +26,8 @@ function webDist(): string | null {
 }
 
 const MAX_NOTE_CHARS = 20_000;
+const MAX_BODY_BYTES = 256 * 1024;
+const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as const;
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -70,12 +73,17 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
     return next();
   });
 
+  const limitBody = bodyLimit({
+    maxSize: MAX_BODY_BYTES,
+    onError: (c) => c.json({ error: "request body is too large" }, 413),
+  });
+
   const transition = (action: (id: string) => unknown) => (c: Context) => {
     try {
       return c.json(action(c.req.param("id")!));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
-      return c.json({ error: e.message }, e.kind === "not_found" ? 404 : 409);
+      return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
     }
   };
 
@@ -103,7 +111,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
     return t ? c.json(t) : c.json({ error: "not found" }, 404);
   });
 
-  app.post("/api/tasks", async (c) => {
+  app.post("/api/tasks", limitBody, async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
@@ -116,7 +124,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
   app.post("/api/tasks/:id/approve", transition((id) => tasks.approve(id)));
   app.post("/api/tasks/:id/reject", transition((id) => tasks.reject(id)));
 
-  app.post("/api/tasks/:id/message", async (c) => {
+  app.post("/api/tasks/:id/message", limitBody, async (c) => {
     const body = (await c.req.json().catch(() => null)) as { note?: unknown } | null;
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
