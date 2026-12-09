@@ -1,0 +1,126 @@
+import { RequestError } from "./errors.js";
+import { readSse } from "./sse.js";
+import type { Task, TaskEventMessage, TaskSummary } from "./types.js";
+
+const REQUEST_TIMEOUT_MS = 30_000;
+const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ID_PREFIX = /^[0-9a-f-]+$/;
+
+export type FetchFn = typeof fetch;
+
+function causeText(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  const cause = e.cause as { code?: string; message?: string } | undefined;
+  return cause?.code ?? cause?.message ?? e.message;
+}
+
+export class Client {
+  constructor(
+    readonly server: string,
+    private fetchFn: FetchFn = fetch,
+  ) {}
+
+  private unreachable(e: unknown): RequestError {
+    if (e instanceof Error && e.name === "TimeoutError") {
+      return new RequestError(`The server at ${this.server} did not answer within ${REQUEST_TIMEOUT_MS / 1000} seconds`);
+    }
+    return new RequestError(
+      `Cannot reach the server at ${this.server} (${causeText(e)}). Is it running? Use --server or ANNEX_SERVER to point at another address.`,
+    );
+  }
+
+  private async send(method: string, path: string, body?: unknown): Promise<Response> {
+    try {
+      return await this.fetchFn(`${this.server}${path}`, {
+        method,
+        headers: body === undefined ? {} : { "content-type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (e) {
+      throw this.unreachable(e);
+    }
+  }
+
+  private async refused(res: Response): Promise<RequestError> {
+    const text = await res.text().catch(() => "");
+    let message = "";
+    try {
+      message = (JSON.parse(text) as { error?: unknown }).error as string;
+    } catch {
+      message = "";
+    }
+    const detail = typeof message === "string" && message ? message : `HTTP ${res.status}`;
+    return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}`);
+  }
+
+  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const res = await this.send(method, path, body);
+    if (!res.ok) throw await this.refused(res);
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new RequestError(`The server at ${this.server} did not answer like an Annex server (the reply was not JSON)`);
+    }
+  }
+
+  async tasks(): Promise<TaskSummary[]> {
+    return (await this.call<{ tasks: TaskSummary[] }>("GET", "/api/tasks")).tasks;
+  }
+
+  task(id: string): Promise<Task> {
+    return this.call("GET", `/api/tasks/${id}`);
+  }
+
+  start(prompt: string): Promise<Task> {
+    return this.call("POST", "/api/tasks", { prompt });
+  }
+
+  approve(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/approve`);
+  }
+
+  message(id: string, note: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/message`, { note });
+  }
+
+  stop(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/stop`);
+  }
+
+  async stopAll(): Promise<Task[]> {
+    return (await this.call<{ stopped: Task[] }>("POST", "/api/stop")).stopped;
+  }
+
+  async resolveId(given: string): Promise<string> {
+    const wanted = given.toLowerCase();
+    if (FULL_ID.test(wanted)) return wanted;
+    const matches = ID_PREFIX.test(wanted) ? (await this.tasks()).filter((t) => t.id.startsWith(wanted)) : [];
+    if (matches.length === 1) return matches[0]!.id;
+    if (matches.length === 0) throw new RequestError(`No task id starts with "${given}". Run "annex list" to see them.`);
+    throw new RequestError(`"${given}" matches ${matches.length} tasks. Give more characters of the id.`);
+  }
+
+  async openEvents(signal: AbortSignal): Promise<AsyncGenerator<TaskEventMessage>> {
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.server}/api/events`, { signal });
+    } catch (e) {
+      throw this.unreachable(e);
+    }
+    if (!res.ok) throw await this.refused(res);
+    if (!res.body) throw new RequestError(`The server at ${this.server} sent no event stream`);
+    return this.taskMessages(res.body);
+  }
+
+  private async *taskMessages(body: ReadableStream<Uint8Array>): AsyncGenerator<TaskEventMessage> {
+    try {
+      for await (const message of readSse(body)) {
+        if (message.event === "task") yield JSON.parse(message.data) as TaskEventMessage;
+      }
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") return;
+      throw new RequestError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
+    }
+  }
+}

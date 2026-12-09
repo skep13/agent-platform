@@ -3,7 +3,7 @@
 Read [docs/PLAN.md](docs/PLAN.md) first: it holds the decisions and the
 milestone being built.
 
-- TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `apps/web`.
+- TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`.
 - `npm run check` must pass before you call work done (typecheck + vitest).
 - The project name is a placeholder. Never hard-code it in user-facing text:
   read `brand.name` from config (core) or `/api/info` (web).
