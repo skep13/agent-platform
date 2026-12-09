@@ -79,10 +79,23 @@ stage; its service and shared resources are not part of a personal install.
   research, ops), with a keyword fallback when no router model is up.
 - **Review loop:** a worker answers, the overseer reviews, and the worker
   gets one revision if the overseer asks for it.
-- **Sub-tasks:** the overseer can split a task into a few sub-tasks. Independent
-  ones run at once on the best-scoring workers, each reviewed on its own, and
-  the overseer combines the results into one answer for you to approve. With no
-  overseer, or a plan it cannot use, the task runs with one worker as before.
+- **Sub-tasks:** the overseer can split a task into a few sub-tasks.
+  Independent ones run at once, each reviewed on its own, and the overseer
+  combines the results into one answer for you to approve. With no overseer,
+  or a plan it cannot use, the task runs with one worker as before.
+  - Splitting is on by default. It costs one extra overseer call per task,
+    made before any work starts (up to 60 seconds), even for a short
+    question. To switch it off, set `tasks.split.enabled: false` in
+    `config.yaml`.
+  - Each sub-task goes to the best-scoring worker for its skill that has
+    room. If that worker is busy it goes to the next best one, even one
+    without the skill. A worker pinned in `slots.worker` is always used
+    instead: sub-tasks wait for it.
+  - `tasks.split.maxConcurrency` limits sub-task calls at once per model.
+    Single tasks, planning and combining are not limited by it.
+  - If the combine call fails, the successful sub-task results are listed
+    under their titles, followed by what did not complete, and you approve
+    that instead.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
 
