@@ -25,17 +25,45 @@ function webDist(): string | null {
 }
 
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
+const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
-function isForeignOrigin(origin: string | undefined, ownOrigin: string): boolean {
-  return origin !== undefined && origin !== ownOrigin;
+function parsedHost(value: string): { host: string; hostname: string } | null {
+  try {
+    const url = new URL(value.includes("://") ? value : `http://${value}`);
+    return { host: url.host.toLowerCase(), hostname: url.hostname.toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
+function isListed(entry: { host: string; hostname: string }, allowedHosts: string[]): boolean {
+  return allowedHosts.includes(entry.host) || allowedHosts.includes(entry.hostname);
+}
+
+function isKnownHost(host: string, allowedHosts: string[]): boolean {
+  const parsed = parsedHost(host);
+  return parsed !== null && (LOOPBACK_HOSTNAMES.includes(parsed.hostname) || isListed(parsed, allowedHosts));
+}
+
+function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHosts: string[]): boolean {
+  if (origin === undefined) return true;
+  const parsed = parsedHost(origin);
+  if (parsed === null || !origin.includes("://")) return false;
+  return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
 export function createApp(config: Config, registry: Registry, tasks: TaskStore): Hono {
   const app = new Hono();
 
+  const { allowedHosts } = config.server;
+
   app.use("/api/*", async (c, next) => {
+    const requestHost = c.req.header("host") ?? new URL(c.req.url).host;
+    if (!isKnownHost(requestHost, allowedHosts)) {
+      return c.json({ error: `unknown host ${requestHost}: add it to server.allowedHosts in config.yaml` }, 403);
+    }
     if (SAFE_METHODS.includes(c.req.method)) return next();
-    if (isForeignOrigin(c.req.header("origin"), new URL(c.req.url).origin)) {
+    if (!isOwnOrigin(c.req.header("origin"), requestHost, allowedHosts)) {
       return c.json({ error: "cross-origin request refused" }, 403);
     }
     return next();

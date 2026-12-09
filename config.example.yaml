@@ -6,6 +6,11 @@ brand:
 server:
   host: 127.0.0.1        # use 0.0.0.0 to reach it from other devices on your network
   port: 4400
+  # Host names the app answers to besides localhost, 127.0.0.1 and [::1]. Add the
+  # name or address you open it by from other devices or through a proxy, for
+  # example [192.168.1.20:4400, agents.example.com]. Other names are refused,
+  # which stops DNS rebinding pages from reaching the API.
+  allowedHosts: []
 
 dataDir: ./data
 

@@ -4,6 +4,7 @@ export type TaskStatus =
   | "queued"
   | "running"
   | "awaiting_approval"
+  | "done"
   | "approved"
   | "rejected"
   | "stopped"

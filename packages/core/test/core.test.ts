@@ -38,6 +38,7 @@ describe("config", () => {
   it("fills defaults and trims base URLs", () => {
     const c = config();
     expect(c.server.port).toBe(4400);
+    expect(c.server.allowedHosts).toEqual([]);
     expect(c.providers[0]!.baseUrl).toBe("http://home.test/v1");
   });
   it("rejects bad providers", () => {
@@ -46,6 +47,10 @@ describe("config", () => {
     expect(() =>
       normalizeConfig({ providers: [{ id: "a", baseUrl: "u" }, { id: "a", baseUrl: "v" }] }),
     ).toThrow(/twice/);
+  });
+  it("lowercases allowed hosts and rejects a bad list", () => {
+    expect(normalizeConfig({ server: { allowedHosts: ["Box.LAN:4400"] } }).server.allowedHosts).toEqual(["box.lan:4400"]);
+    expect(() => normalizeConfig({ server: { allowedHosts: "box.lan" } })).toThrow(/allowedHosts/);
   });
 });
 
@@ -548,5 +553,51 @@ describe("origin guard", () => {
   it("does not block reads from another origin", async () => {
     const { app } = await setup();
     expect((await app.request("/api/tasks", { headers: foreign })).status).toBe(200);
+  });
+  it("refuses a host name it does not know, as a DNS rebinding page would send", async () => {
+    const { app, store } = await setup();
+    const rebound = { host: "rebind.attacker:4471", origin: "http://rebind.attacker:4471", "content-type": "text/plain" };
+    const write = await app.request("http://rebind.attacker:4471/api/tasks", { method: "POST", headers: rebound, body: JSON.stringify({ prompt: "x" }) });
+    expect(write.status).toBe(403);
+    const read = await app.request("http://rebind.attacker:4471/api/tasks", { headers: { host: "rebind.attacker:4471" } });
+    expect(read.status).toBe(403);
+    expect(store.list()).toHaveLength(0);
+  });
+  it("accepts loopback names on any port", async () => {
+    const { app } = await setup();
+    for (const host of ["localhost:5173", "127.0.0.1:4400", "[::1]:4400"]) {
+      const res = await app.request(`http://${host}/api/stop`, { method: "POST", headers: { host, origin: `http://${host}` } });
+      expect(res.status, host).toBe(200);
+    }
+  });
+  it("accepts a listed host behind a TLS proxy that keeps the Host header", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["Agents.Example.com"] } }), r, store);
+    const headers = { host: "agents.example.com", origin: "https://agents.example.com" };
+    expect((await app.request("http://agents.example.com/api/stop", { method: "POST", headers })).status).toBe(200);
+    const other = { host: "agents.example.com", origin: "https://evil.example" };
+    expect((await app.request("http://agents.example.com/api/stop", { method: "POST", headers: other })).status).toBe(403);
+  });
+  it("accepts a listed origin behind a proxy that rewrites the Host header", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["agents.example.com"] } }), r, store);
+    const headers = { host: "127.0.0.1:4400", origin: "https://agents.example.com" };
+    expect((await app.request("http://127.0.0.1:4400/api/stop", { method: "POST", headers })).status).toBe(200);
+  });
+});
+
+describe("old saved tasks", () => {
+  it("keeps a task finished before approvals existed out of the approval queue", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "tasks-"));
+    const old = { id: "old", prompt: "p", status: "done", createdAt: "2026-01-01T00:00:00Z", result: "r", events: [] };
+    writeFileSync(join(dir, "tasks.json"), JSON.stringify([old]));
+    const store = new TaskStore(await registry(), heldChat(null).chat, dir);
+    expect(store.get("old")!.status).toBe("done");
+    expect(() => store.approve("old")).toThrow(TaskStateError);
   });
 });
