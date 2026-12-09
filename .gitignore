@@ -8,3 +8,4 @@ config.yaml
 coverage/
 __pycache__/
 *.pyc
+config.yaml.bak*
