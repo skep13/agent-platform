@@ -21,6 +21,7 @@ Commands:
   token revoke <name>           Revoke a named token
   install [--config <file>]     Start the core on login (systemd user unit on Linux,
                                 LaunchAgent on macOS); safe to run again
+  install --force               Replace a service file annex install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
 
@@ -31,6 +32,7 @@ Options:
                    Prefer ANNEX_TOKEN: --token is visible to other local users
   --config <file>  With install: the config file the service reads (sets
                    AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)
+  --force          With install: replace a file of the same name that it did not make
   --print          With install: show the service file and write nothing
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
@@ -61,7 +63,7 @@ export type Command =
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
-  | { name: "install"; print: boolean; config?: string }
+  | { name: "install"; print: boolean; force: boolean; config?: string }
   | { name: "uninstall" };
 
 export interface Invocation {
@@ -78,6 +80,7 @@ const OPTIONS = {
   watch: { type: "boolean" },
   all: { type: "boolean" },
   print: { type: "boolean" },
+  force: { type: "boolean" },
   config: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
@@ -131,6 +134,7 @@ interface Flags {
   watch: boolean;
   all: boolean;
   print: boolean;
+  force: boolean;
   config: string | undefined;
   idleSeconds: number | undefined;
 }
@@ -160,6 +164,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
   onlyFor("--print", !flags.print || name === "install", name);
+  onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
@@ -201,7 +206,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return buildTokenCommand(positionals);
     case "install": {
       exactly(positionals, [], name);
-      return { name, print: flags.print, ...(flags.config === undefined ? {} : { config: nonBlank(flags.config, "config path") }) };
+      return { name, print: flags.print, force: flags.force, ...(flags.config === undefined ? {} : { config: nonBlank(flags.config, "config path") }) };
     }
     case "uninstall":
       exactly(positionals, [], name);
@@ -224,8 +229,12 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, config: values.config, idleSeconds });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
+  if (name === "install" || name === "uninstall") {
+    onlyFor("--server", values.server === undefined, name);
+    onlyFor("--token", values.token === undefined, name);
+  }
   const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();
   return { command, server: normalizeServer(serverValue), ...(token ? { token } : {}), json };

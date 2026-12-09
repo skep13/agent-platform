@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -11,6 +11,12 @@ export const LAUNCHD_LABEL = "ai.annex.core";
 const SYSTEMD_DESCRIPTION = "Annex job runner";
 const CONFIG_ENV = "AGENT_PLATFORM_CONFIG";
 const RESTART_DELAY_SECONDS = 5;
+const START_LIMIT_INTERVAL_SECONDS = 60;
+const START_LIMIT_BURST = 5;
+const LAUNCHD_THROTTLE_SECONDS = 10;
+const UNLOAD_POLL_ATTEMPTS = 20;
+const UNLOAD_POLL_INTERVAL_MS = 250;
+const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
 
 export interface RunResult {
   status: number;
@@ -28,16 +34,20 @@ export interface ServiceHost {
   uid: number;
   cwd: string;
   run: CommandRunner;
+  sleep: (ms: number) => Promise<void>;
 }
 
 export interface InstallOptions {
   print: boolean;
+  force: boolean;
   config?: string;
 }
 
 export interface Service {
   filePath: string;
   content: string;
+  envFilePath: string;
+  configPath: string | undefined;
   logDir?: string;
 }
 
@@ -64,6 +74,7 @@ export function defaultServiceHost(env: Record<string, string | undefined>, cwd:
     uid: process.getuid?.() ?? -1,
     cwd,
     run: runCommand,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   };
 }
 
@@ -75,6 +86,10 @@ function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
+function quoteSystemdEnvironment(text: string): string {
+  return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
+}
+
 function escapeSystemdPath(path: string): string {
   return path.replace(/%/g, "%%");
 }
@@ -83,9 +98,16 @@ function refuseControlCharacters(what: string, value: string): void {
   if (CONTROL_CHARACTERS.test(value)) throw new UsageError(`The ${what} contains a control character, which a service file cannot hold`);
 }
 
+function configHome(host: ServiceHost): string {
+  return host.env.XDG_CONFIG_HOME?.trim() || join(host.home, ".config");
+}
+
 export function systemdUnitPath(host: ServiceHost): string {
-  const configHome = host.env.XDG_CONFIG_HOME?.trim() || join(host.home, ".config");
-  return join(configHome, "systemd", "user", SYSTEMD_UNIT_NAME);
+  return join(configHome(host), "systemd", "user", SYSTEMD_UNIT_NAME);
+}
+
+export function envFilePath(host: ServiceHost): string {
+  return join(configHome(host), "annex", "env");
 }
 
 export function launchAgentPath(host: ServiceHost): string {
@@ -97,15 +119,17 @@ export function launchdLogDir(host: ServiceHost): string {
 }
 
 export function buildSystemdUnit(host: ServiceHost, configPath: string | undefined): string {
-  const environment = configPath === undefined ? [] : [`Environment=${quoteSystemd(`${CONFIG_ENV}=${configPath}`)}`];
+  const environment = configPath === undefined ? [] : [`Environment=${quoteSystemdEnvironment(`${CONFIG_ENV}=${configPath}`)}`];
   return [
     "[Unit]",
     `Description=${SYSTEMD_DESCRIPTION}`,
-    "After=network-online.target",
+    `StartLimitIntervalSec=${START_LIMIT_INTERVAL_SECONDS}`,
+    `StartLimitBurst=${START_LIMIT_BURST}`,
     "",
     "[Service]",
     "Type=simple",
     `WorkingDirectory=${escapeSystemdPath(dirname(dirname(host.corePath)))}`,
+    `EnvironmentFile=-${escapeSystemdPath(envFilePath(host))}`,
     ...environment,
     `ExecStart=${quoteSystemd(host.nodePath)} ${quoteSystemd(host.corePath)}`,
     "Restart=on-failure",
@@ -132,6 +156,11 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
     `  <string>${LAUNCHD_LABEL}</string>`,
     "  <key>ProgramArguments</key>",
     "  <array>",
+    "    <string>/bin/sh</string>",
+    "    <string>-c</string>",
+    `    <string>${escapeXml(SOURCE_ENV_AND_RUN)}</string>`,
+    "    <string>annex</string>",
+    `    <string>${escapeXml(envFilePath(host))}</string>`,
     `    <string>${escapeXml(host.nodePath)}</string>`,
     `    <string>${escapeXml(host.corePath)}</string>`,
     "  </array>",
@@ -141,7 +170,12 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
     "  <key>RunAtLoad</key>",
     "  <true/>",
     "  <key>KeepAlive</key>",
-    "  <true/>",
+    "  <dict>",
+    "    <key>SuccessfulExit</key>",
+    "    <false/>",
+    "  </dict>",
+    "  <key>ThrottleInterval</key>",
+    `  <integer>${LAUNCHD_THROTTLE_SECONDS}</integer>`,
     "  <key>StandardOutPath</key>",
     `  <string>${escapeXml(logFile)}</string>`,
     "  <key>StandardErrorPath</key>",
@@ -152,25 +186,27 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
   ].join("\n");
 }
 
-export function manualStartMessage(host: ServiceHost): string {
-  return `annex install is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${dirname(dirname(host.corePath))}:\n  node dist/main.js`;
+export function manualStartMessage(host: ServiceHost, command: string): string {
+  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${dirname(dirname(host.corePath))}:\n  node dist/main.js`;
 }
 
-function resolveConfigPath(host: ServiceHost, config: string | undefined): string | undefined {
-  if (config === undefined) return undefined;
-  const absolute = resolve(host.cwd, config);
+export function chooseConfigPath(host: ServiceHost, config: string | undefined): { path: string | undefined; fromEnv: boolean } {
+  const fromFlag = config !== undefined;
+  const requested = fromFlag ? config : host.env[CONFIG_ENV]?.trim() || undefined;
+  if (requested === undefined) return { path: undefined, fromEnv: false };
+  const absolute = resolve(host.cwd, requested);
   refuseControlCharacters("config path", absolute);
-  return absolute;
+  return { path: absolute, fromEnv: !fromFlag };
 }
 
-export function planService(host: ServiceHost, config: string | undefined): Service {
-  const configPath = resolveConfigPath(host, config);
+export function planService(host: ServiceHost, configPath: string | undefined, command: string): Service {
   for (const [what, value] of [["node path", host.nodePath], ["core path", host.corePath], ["home folder", host.home]] as const) {
     refuseControlCharacters(what, value);
   }
-  if (host.platform === "linux") return { filePath: systemdUnitPath(host), content: buildSystemdUnit(host, configPath) };
-  if (host.platform === "darwin") return { filePath: launchAgentPath(host), content: buildLaunchAgentPlist(host, configPath), logDir: launchdLogDir(host) };
-  throw new RequestError(manualStartMessage(host));
+  const base = { configPath, envFilePath: envFilePath(host) };
+  if (host.platform === "linux") return { ...base, filePath: systemdUnitPath(host), content: buildSystemdUnit(host, configPath) };
+  if (host.platform === "darwin") return { ...base, filePath: launchAgentPath(host), content: buildLaunchAgentPlist(host, configPath), logDir: launchdLogDir(host) };
+  throw new RequestError(manualStartMessage(host, command));
 }
 
 const launchdDomain = (host: ServiceHost) => `gui/${host.uid}`;
@@ -201,42 +237,89 @@ async function readIfPresent(path: string): Promise<string | undefined> {
 
 const isOurs = (content: string): boolean => content.includes(`Description=${SYSTEMD_DESCRIPTION}`) || content.includes(`<string>${LAUNCHD_LABEL}</string>`);
 
-export function describePrint(service: Service): string {
-  return `# ${service.filePath}\n${service.content}`;
+export function describePrint(service: Service, configNote: string): string {
+  return [
+    `# ${service.filePath}`,
+    service.content.trimEnd(),
+    "",
+    `# ${service.envFilePath} (made empty with mode 0600 if missing; never overwritten)`,
+    "# Put NAME=value lines here for each apiKeyEnv variable your config names.",
+    configNote,
+  ].join("\n");
+}
+
+function describeConfig(configPath: string | undefined, fromEnv: boolean): string {
+  if (configPath === undefined) return `# Config: none given, the core looks for ./config.yaml then ../../config.yaml from packages/core.`;
+  return `# Config: ${configPath}${fromEnv ? ` (taken from ${CONFIG_ENV} in your shell; pass --config to choose another)` : ""}`;
+}
+
+async function ensureEnvFile(path: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  try {
+    await writeFile(path, "", { flag: "wx", mode: 0o600 });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+}
+
+function assertConfigIsFile(path: string): void {
+  if (!existsSync(path)) throw new UsageError(`The config file ${path} does not exist`);
+  if (!statSync(path).isFile()) throw new UsageError(`The config path ${path} is not a file`);
+}
+
+async function unloadLaunchAgent(host: ServiceHost): Promise<void> {
+  const target = launchdTarget(host);
+  const bootout = await host.run("launchctl", ["bootout", target]);
+  for (let attempt = 0; attempt < UNLOAD_POLL_ATTEMPTS; attempt++) {
+    if ((await host.run("launchctl", ["print", target])).status !== 0) return;
+    await host.sleep(UNLOAD_POLL_INTERVAL_MS);
+  }
+  throw new RequestError(`launchctl bootout ${target} exited with status ${bootout.status} and the service is still loaded${bootout.output ? `: ${bootout.output}` : ""}`);
 }
 
 export async function installService(host: ServiceHost, options: InstallOptions): Promise<string[]> {
-  const service = planService(host, options.config);
-  if (options.print) return [describePrint(service).trimEnd()];
+  const chosen = chooseConfigPath(host, options.config);
+  const service = planService(host, chosen.path, "install");
+  const configNote = describeConfig(chosen.path, chosen.fromEnv);
+  if (options.print) return [describePrint(service, configNote)];
   if (!existsSync(host.corePath)) {
     throw new RequestError(`The core is not built: ${host.corePath} is missing. Run "npm run build" first.`);
   }
-  const configPath = resolveConfigPath(host, options.config);
-  if (configPath !== undefined && !existsSync(configPath)) throw new UsageError(`The config file ${configPath} does not exist`);
+  if (chosen.path !== undefined) assertConfigIsFile(chosen.path);
+  const existing = await readIfPresent(service.filePath);
+  if (existing !== undefined && !isOurs(existing) && !options.force) {
+    throw new RequestError(`${service.filePath} exists and was not made by annex install. Move it away, or run annex install --force to replace it.`);
+  }
   if (service.logDir) await mkdir(service.logDir, { recursive: true });
+  await ensureEnvFile(service.envFilePath);
   await writeReplacing(service.filePath, service.content);
+  const common = [
+    configNote.replace(/^# /, ""),
+    `Provider API keys: put NAME=value lines in ${service.envFilePath} (mode 0600), then run annex install again to restart. Nothing secret is written to the service file.`,
+    "Run annex install again after changing Node: the service uses the Node that ran this command.",
+  ];
   if (host.platform === "linux") {
     await runChecked(host, "systemctl", ["--user", "daemon-reload"]);
     await runChecked(host, "systemctl", ["--user", "enable", SYSTEMD_UNIT_NAME]);
     await runChecked(host, "systemctl", ["--user", "restart", SYSTEMD_UNIT_NAME]);
     return [
-      `Installed ${service.filePath} and started it. It starts when you log in.`,
+      `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,
       `To start it at boot even when you are logged out, run: loginctl enable-linger`,
       `Logs: journalctl --user -u ${SYSTEMD_UNIT_NAME}`,
-      "The owner token stays in the data directory. It is not written to the unit.",
+      ...common,
     ];
   }
-  await host.run("launchctl", ["bootout", launchdTarget(host)]);
+  await unloadLaunchAgent(host);
   await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath]);
   return [
-    `Installed ${service.filePath} and started it. It starts when you log in.`,
+    `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,
     `Logs: ${join(service.logDir!, "annex.log")}`,
-    "The owner token stays in the data directory. It is not written to the plist.",
+    ...common,
   ];
 }
 
 export async function uninstallService(host: ServiceHost): Promise<string[]> {
-  const service = planService(host, undefined);
+  const service = planService(host, undefined, "uninstall");
   const existing = await readIfPresent(service.filePath);
   if (existing === undefined) return [`Nothing to remove: ${service.filePath} does not exist.`];
   if (!isOurs(existing)) throw new RequestError(`${service.filePath} was not made by annex install, so it was left alone`);
@@ -245,8 +328,8 @@ export async function uninstallService(host: ServiceHost): Promise<string[]> {
     await rm(service.filePath);
     await runChecked(host, "systemctl", ["--user", "daemon-reload"]);
   } else {
-    await host.run("launchctl", ["bootout", launchdTarget(host)]);
+    await unloadLaunchAgent(host);
     await rm(service.filePath);
   }
-  return [`Stopped and removed ${service.filePath}. Your data directory and tokens were not touched.`];
+  return [`Stopped and removed ${service.filePath}. Your data directory, tokens and ${service.envFilePath} were not touched.`];
 }

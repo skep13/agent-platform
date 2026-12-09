@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,10 +8,13 @@ import { cli } from "./harness.js";
 let root: string;
 let calls: string[];
 let statuses: Record<string, number>;
+let loadedPolls: number;
+let sleeps: number[];
 
 const runner: CommandRunner = async (command, args) => {
   const line = [command, ...args].join(" ");
   calls.push(line);
+  if (line.startsWith("launchctl print")) return { status: loadedPolls-- > 0 ? 0 : 113, output: "" };
   const status = Object.entries(statuses).find(([prefix]) => line.startsWith(prefix))?.[1] ?? 0;
   return { status, output: status === 0 ? "" : "boom" };
 };
@@ -20,16 +23,20 @@ function hostFor(platform: NodeJS.Platform, overrides: Partial<ServiceHost> = {}
   const corePath = join(root, "repo", "packages", "core", "dist", "main.js");
   mkdirSync(join(root, "repo", "packages", "core", "dist"), { recursive: true });
   writeFileSync(corePath, "");
-  return { platform, home: join(root, "home"), env: {}, nodePath: "/usr/bin/node", corePath, uid: 501, cwd: root, run: runner, ...overrides };
+  return { platform, home: join(root, "home"), env: {}, nodePath: "/usr/bin/node", corePath, uid: 501, cwd: root, run: runner, sleep: async (ms) => void sleeps.push(ms), ...overrides };
 }
 
 const install = (host: ServiceHost, args: string[] = []) => cli(["install", ...args], null, { serviceHost: host });
+const coreDir = () => join(root, "repo", "packages", "core");
+const envFile = () => join(root, "home", ".config", "annex", "env");
 const uninstall = (host: ServiceHost) => cli(["uninstall"], null, { serviceHost: host });
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "annex-install-"));
   calls = [];
   statuses = {};
+  loadedPolls = 0;
+  sleeps = [];
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -37,7 +44,10 @@ describe("generated files", () => {
   it("builds a systemd unit that runs the core from its package folder", () => {
     const unit = buildSystemdUnit(hostFor("linux"), undefined);
     expect(unit).toContain(`ExecStart="/usr/bin/node" "${join(root, "repo/packages/core/dist/main.js")}"`);
-    expect(unit).toContain(`WorkingDirectory=${join(root, "repo/packages/core")}`);
+    expect(unit.split("\n")).toContain(`WorkingDirectory=${coreDir()}`);
+    expect(unit.split("\n")).toContain(`EnvironmentFile=-${envFile()}`);
+    expect(unit).toContain("StartLimitBurst=5");
+    expect(unit).not.toContain("network-online");
     expect(unit).toContain("WantedBy=default.target");
     expect(unit).not.toMatch(/token/i);
   });
@@ -50,11 +60,19 @@ describe("generated files", () => {
     expect(unit).toContain('Environment="AGENT_PLATFORM_CONFIG=/etc/my annex/config.yaml"');
   });
 
+  it("does not double a dollar sign inside Environment", () => {
+    const unit = buildSystemdUnit(hostFor("linux"), "/etc/a$b/50%.yaml");
+    expect(unit).toContain('Environment="AGENT_PLATFORM_CONFIG=/etc/a$b/50%%.yaml"');
+  });
+
   it("builds a LaunchAgent plist with the label, run at load and keep alive", () => {
     const plist = buildLaunchAgentPlist(hostFor("darwin"), undefined);
     expect(plist).toContain("<key>Label</key>\n  <string>ai.annex.core</string>");
     expect(plist).toContain("<key>RunAtLoad</key>\n  <true/>");
-    expect(plist).toContain("<key>KeepAlive</key>\n  <true/>");
+    expect(plist).toContain(`<key>WorkingDirectory</key>\n  <string>${coreDir()}</string>`);
+    expect(plist).toContain(`<string>${envFile()}</string>`);
+    expect(plist).toContain("<key>SuccessfulExit</key>\n    <false/>");
+    expect(plist).toContain("<key>ThrottleInterval</key>");
     expect(plist).not.toContain("EnvironmentVariables");
     expect(plist).not.toMatch(/token/i);
   });
@@ -65,6 +83,7 @@ describe("generated files", () => {
     expect(plist).toContain("<string>/Users/A &amp; B/node</string>");
     expect(plist).toContain("<string>/Users/A &amp; B/&lt;core&gt;/it&apos;s/dist/main.js</string>");
     expect(plist).toContain("<string>/c/&quot;x&quot; &amp; y.yaml</string>");
+    expect(buildLaunchAgentPlist(hostFor("darwin"), "/c.yaml")).toContain("<key>EnvironmentVariables</key>\n  <dict>\n    <key>AGENT_PLATFORM_CONFIG</key>\n    <string>/c.yaml</string>");
     expect(escapeXml("<&>\"'")).toBe("&lt;&amp;&gt;&quot;&apos;");
   });
 });
@@ -78,6 +97,64 @@ describe("annex install on Linux", () => {
     expect(readFileSync(unitPath, "utf8")).toContain("Description=Annex job runner");
     expect(calls).toEqual(["systemctl --user daemon-reload", "systemctl --user enable annex.service", "systemctl --user restart annex.service"]);
     expect(r.out).toContain("loginctl enable-linger");
+    expect(r.out).toContain("Run annex install again after changing Node");
+    expect(r.out).toContain(envFile());
+  });
+
+  it("makes the env file empty with mode 0600 and never overwrites it", async () => {
+    const host = hostFor("linux");
+    await install(host);
+    expect(readFileSync(envFile(), "utf8")).toBe("");
+    expect(statSync(envFile()).mode & 0o777).toBe(0o600);
+    writeFileSync(envFile(), "LAB_API_KEY=keep\n");
+    await install(host);
+    expect(readFileSync(envFile(), "utf8")).toBe("LAB_API_KEY=keep\n");
+  });
+
+  it("uses AGENT_PLATFORM_CONFIG from the shell when --config is absent, and says so", async () => {
+    writeFileSync(join(root, "shell.yaml"), "");
+    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "shell.yaml" } });
+    const r = await install(host);
+    expect(r.code).toBe(0);
+    expect(readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "shell.yaml")}`);
+    expect(r.out).toContain("taken from AGENT_PLATFORM_CONFIG");
+  });
+
+  it("lets --config win over the shell variable", async () => {
+    writeFileSync(join(root, "flag.yaml"), "");
+    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "shell.yaml" } });
+    await install(host, ["--config", "flag.yaml"]);
+    const unit = readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8");
+    expect(unit).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "flag.yaml")}`);
+    expect(unit).not.toContain("shell.yaml");
+  });
+
+  it("refuses to replace a unit it did not make, unless --force", async () => {
+    const host = hostFor("linux");
+    const path = join(root, "home/.config/systemd/user/annex.service");
+    mkdirSync(join(root, "home/.config/systemd/user"), { recursive: true });
+    writeFileSync(path, "[Service]\nExecStart=/bin/true\n");
+    const refused = await install(host);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("--force");
+    expect(readFileSync(path, "utf8")).toBe("[Service]\nExecStart=/bin/true\n");
+    expect(calls).toEqual([]);
+    expect((await install(host, ["--force"])).code).toBe(0);
+    expect(readFileSync(path, "utf8")).toContain("Description=Annex job runner");
+  });
+
+  it("refuses a config path that is a folder", async () => {
+    mkdirSync(join(root, "folder"));
+    const r = await install(hostFor("linux"), ["--config", "folder"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("not a file");
+  });
+
+  it("refuses a control character in the config path without writing", async () => {
+    const r = await install(hostFor("linux"), ["--config", "a\nExecStart=/bin/evil"]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain("control character");
+    expect(calls).toEqual([]);
   });
 
   it("honours XDG_CONFIG_HOME", async () => {
@@ -127,21 +204,59 @@ describe("annex install on Linux", () => {
 });
 
 describe("annex install on macOS", () => {
-  it("writes the plist, replaces any loaded copy and bootstraps it", async () => {
+  const target = "gui/501/ai.annex.core";
+
+  it("writes the plist, unloads any loaded copy, then bootstraps it", async () => {
     const host = hostFor("darwin");
     const r = await install(host);
     expect(r.code).toBe(0);
     const plistPath = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
     expect(readFileSync(plistPath, "utf8")).toContain("ai.annex.core");
-    expect(calls).toEqual(["launchctl bootout gui/501/ai.annex.core", `launchctl bootstrap gui/501 ${plistPath}`]);
+    expect(calls).toEqual([`launchctl bootout ${target}`, `launchctl print ${target}`, `launchctl bootstrap gui/501 ${plistPath}`]);
     expect(existsSync(join(root, "home/Library/Logs/annex"))).toBe(true);
+    expect(existsSync(envFile())).toBe(true);
   });
 
-  it("ignores a failing bootout on the first install but not a failing bootstrap", async () => {
+  it("waits until the old job is gone before bootstrapping", async () => {
+    loadedPolls = 3;
+    const r = await install(hostFor("darwin"));
+    expect(r.code).toBe(0);
+    expect(calls.filter((c) => c.startsWith("launchctl print"))).toHaveLength(4);
+    expect(sleeps).toHaveLength(3);
+    expect(calls.at(-1)).toContain("launchctl bootstrap");
+  });
+
+  it("fails with the bootout status when the job never goes away, and does not bootstrap", async () => {
+    loadedPolls = 1000;
+    statuses = { "launchctl bootout": 5 };
+    const r = await install(hostFor("darwin"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("exited with status 5");
+    expect(r.err).toContain("still loaded");
+    expect(calls.some((c) => c.startsWith("launchctl bootstrap"))).toBe(false);
+  });
+
+  it("ignores a failing bootout when nothing is loaded, but not a failing bootstrap", async () => {
     statuses = { "launchctl bootout": 113 };
     expect((await install(hostFor("darwin"))).code).toBe(0);
     statuses = { "launchctl bootstrap": 5 };
     expect((await install(hostFor("darwin"))).code).toBe(1);
+  });
+
+  it("refuses to replace a plist it did not make, unless --force", async () => {
+    const path = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
+    mkdirSync(join(root, "home/Library/LaunchAgents"), { recursive: true });
+    writeFileSync(path, "<plist>mine</plist>");
+    expect((await install(hostFor("darwin"))).code).toBe(1);
+    expect(readFileSync(path, "utf8")).toBe("<plist>mine</plist>");
+    expect((await install(hostFor("darwin"), ["--force"])).code).toBe(0);
+  });
+
+  it("passes --config into the plist environment", async () => {
+    writeFileSync(join(root, "c.yaml"), "");
+    await install(hostFor("darwin"), ["--config", "c.yaml"]);
+    const plist = readFileSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"), "utf8");
+    expect(plist).toContain(`<key>AGENT_PLATFORM_CONFIG</key>\n    <string>${join(root, "c.yaml")}</string>`);
   });
 });
 
@@ -152,6 +267,8 @@ describe("annex install --print", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain(join(root, "home/.config/systemd/user/annex.service"));
     expect(r.out).toContain("[Service]");
+    expect(r.out).toContain(`# ${envFile()}`);
+    expect(r.out).toContain("# Config: none given");
     expect(existsSync(join(root, "home"))).toBe(false);
     expect(calls).toEqual([]);
   });
@@ -174,7 +291,7 @@ describe("unsupported platforms", () => {
       for (const args of [["install"], ["install", "--print"], ["uninstall"]]) {
         const r = await cli(args, null, { serviceHost: hostFor(platform) });
         expect(r.code).toBe(1);
-        expect(r.err).toContain("not supported");
+        expect(r.err).toContain(`annex ${args[0]} is not supported`);
         expect(r.err).toContain("node dist/main.js");
       }
       expect(calls).toEqual([]);
@@ -199,7 +316,16 @@ describe("annex uninstall", () => {
     calls = [];
     expect((await uninstall(host)).code).toBe(0);
     expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(false);
-    expect(calls).toEqual(["launchctl bootout gui/501/ai.annex.core"]);
+    expect(calls).toEqual(["launchctl bootout gui/501/ai.annex.core", "launchctl print gui/501/ai.annex.core"]);
+  });
+
+  it("fails and keeps the plist when the job is still loaded after bootout", async () => {
+    const host = hostFor("darwin");
+    await install(host);
+    loadedPolls = 1000;
+    const r = await uninstall(host);
+    expect(r.code).toBe(1);
+    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(true);
   });
 
   it("succeeds and runs nothing when the service is missing", async () => {
@@ -233,5 +359,14 @@ describe("usage", () => {
   it("rejects arguments and install-only flags elsewhere", async () => {
     expect((await cli(["install", "extra"], null)).code).toBe(2);
     expect((await cli(["uninstall", "--config", "x"], null)).code).toBe(2);
+    expect((await cli(["list", "--force"], null)).code).toBe(2);
+  });
+
+  it("rejects --server and --token for install and uninstall instead of ignoring them", async () => {
+    for (const args of [["install", "--print", "--token", "abc"], ["uninstall", "--token", "abc"], ["install", "--print", "--server", "http://127.0.0.1:1"]]) {
+      const r = await cli(args, null, { serviceHost: hostFor("linux") });
+      expect(r.code).toBe(2);
+      expect(r.err).toMatch(/does not apply/);
+    }
   });
 });
