@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFile } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildLaunchAgentPlist, buildSystemdUnit, escapeXml, type CommandRunner, type ServiceHost } from "../src/install.js";
 import { cli } from "./harness.js";
@@ -47,6 +48,7 @@ describe("generated files", () => {
     expect(unit.split("\n")).toContain(`WorkingDirectory=${coreDir()}`);
     expect(unit.split("\n")).toContain(`EnvironmentFile=-${envFile()}`);
     expect(unit).toContain("StartLimitBurst=5");
+    expect(unit).toContain("StartLimitIntervalSec=60");
     expect(unit).not.toContain("network-online");
     expect(unit).toContain("WantedBy=default.target");
     expect(unit).not.toMatch(/token/i);
@@ -95,7 +97,12 @@ describe("annex install on Linux", () => {
     expect(r.code).toBe(0);
     const unitPath = join(root, "home/.config/systemd/user/annex.service");
     expect(readFileSync(unitPath, "utf8")).toContain("Description=Annex job runner");
-    expect(calls).toEqual(["systemctl --user daemon-reload", "systemctl --user enable annex.service", "systemctl --user restart annex.service"]);
+    expect(calls).toEqual([
+      "systemctl --user daemon-reload",
+      "systemctl --user enable annex.service",
+      "systemctl --user reset-failed annex.service",
+      "systemctl --user restart annex.service",
+    ]);
     expect(r.out).toContain("loginctl enable-linger");
     expect(r.out).toContain("Run annex install again after changing Node");
     expect(r.out).toContain(envFile());
@@ -104,16 +111,23 @@ describe("annex install on Linux", () => {
   it("makes the env file empty with mode 0600 and never overwrites it", async () => {
     const host = hostFor("linux");
     await install(host);
-    expect(readFileSync(envFile(), "utf8")).toBe("");
+    expect(readFileSync(envFile(), "utf8")).toMatch(/^# One NAME='value' per line, in single quotes, with no export/);
     expect(statSync(envFile()).mode & 0o777).toBe(0o600);
     writeFileSync(envFile(), "LAB_API_KEY=keep\n");
     await install(host);
     expect(readFileSync(envFile(), "utf8")).toBe("LAB_API_KEY=keep\n");
   });
 
+  it("resolves a relative AGENT_PLATFORM_CONFIG against packages/core, as npm start does", async () => {
+    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "rel.yaml" } });
+    writeFileSync(join(coreDir(), "rel.yaml"), "");
+    expect((await install(host)).code).toBe(0);
+    expect(readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(coreDir(), "rel.yaml")}`);
+  });
+
   it("uses AGENT_PLATFORM_CONFIG from the shell when --config is absent, and says so", async () => {
     writeFileSync(join(root, "shell.yaml"), "");
-    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "shell.yaml" } });
+    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: join(root, "shell.yaml") } });
     const r = await install(host);
     expect(r.code).toBe(0);
     expect(readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "shell.yaml")}`);
@@ -122,7 +136,7 @@ describe("annex install on Linux", () => {
 
   it("lets --config win over the shell variable", async () => {
     writeFileSync(join(root, "flag.yaml"), "");
-    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "shell.yaml" } });
+    const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: join(root, "shell.yaml") } });
     await install(host, ["--config", "flag.yaml"]);
     const unit = readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8");
     expect(unit).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "flag.yaml")}`);
@@ -141,6 +155,26 @@ describe("annex install on Linux", () => {
     expect(calls).toEqual([]);
     expect((await install(host, ["--force"])).code).toBe(0);
     expect(readFileSync(path, "utf8")).toContain("Description=Annex job runner");
+  });
+
+  it("warns about an env file that others can read and about lines the two systems read differently", async () => {
+    const host = hostFor("linux");
+    mkdirSync(join(root, "home/.config/annex"), { recursive: true });
+    writeFileSync(envFile(), "export A='x'\nB=has space\nC='fine'\n# note\nD=ab$cd\n", { mode: 0o644 });
+    const r = await install(host);
+    expect(r.out).toContain("can be read by other users");
+    expect(r.out).toContain("line 1 starts with export");
+    expect(r.out).toContain("line 2 has an unquoted value");
+    expect(r.out).toContain("line 5 has an unquoted value");
+    expect(r.out).not.toContain("line 3");
+    expect(r.out).not.toContain("has space");
+  });
+
+  it("does not warn about a private, well formed env file", async () => {
+    const host = hostFor("linux");
+    mkdirSync(join(root, "home/.config/annex"), { recursive: true });
+    writeFileSync(envFile(), "LAB_API_KEY='sk-abc'\n", { mode: 0o600 });
+    expect((await install(host)).out).not.toContain("Warning");
   });
 
   it("refuses a config path that is a folder", async () => {
@@ -212,7 +246,7 @@ describe("annex install on macOS", () => {
     expect(r.code).toBe(0);
     const plistPath = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
     expect(readFileSync(plistPath, "utf8")).toContain("ai.annex.core");
-    expect(calls).toEqual([`launchctl bootout ${target}`, `launchctl print ${target}`, `launchctl bootstrap gui/501 ${plistPath}`]);
+    expect(calls).toEqual([`/bin/sh -n ${envFile()}`, `launchctl bootout ${target}`, `launchctl print ${target}`, `launchctl bootstrap gui/501 ${plistPath}`]);
     expect(existsSync(join(root, "home/Library/Logs/annex"))).toBe(true);
     expect(existsSync(envFile())).toBe(true);
   });
@@ -250,6 +284,15 @@ describe("annex install on macOS", () => {
     expect((await install(hostFor("darwin"))).code).toBe(1);
     expect(readFileSync(path, "utf8")).toBe("<plist>mine</plist>");
     expect((await install(hostFor("darwin"), ["--force"])).code).toBe(0);
+  });
+
+  it("refuses a macOS env file with a syntax error before writing anything", async () => {
+    statuses = { "/bin/sh -n": 2 };
+    const r = await install(hostFor("darwin"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("shell syntax error");
+    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(false);
+    expect(calls.some((c) => c.startsWith("launchctl"))).toBe(false);
   });
 
   it("passes --config into the plist environment", async () => {
@@ -368,5 +411,48 @@ describe("usage", () => {
       expect(r.code).toBe(2);
       expect(r.err).toMatch(/does not apply/);
     }
+  });
+});
+
+describe("the macOS wrapper command, run for real", () => {
+  const runWrapper = (host: ServiceHost) => {
+    const plist = buildLaunchAgentPlist(host, undefined);
+    const array = plist.slice(plist.indexOf("<key>ProgramArguments</key>"), plist.indexOf("</array>"));
+    const unescape = (text: string) => text.replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+    const args = [...array.matchAll(/<string>(.*)<\/string>/g)].map((m) => unescape(m[1]!));
+    const cwd = unescape(plist.match(/<key>WorkingDirectory<\/key>\s*<string>(.*)<\/string>/)![1]!);
+    return new Promise<{ key: string; cwd: string }>((done, fail) => {
+      execFile(args[0]!, args.slice(1), { cwd, env: { PATH: process.env.PATH } }, (error, stdout) => (error ? fail(error) : done(JSON.parse(stdout))));
+    });
+  };
+
+  const hostWithFakeCore = (folder: string): ServiceHost => {
+    const coreDirectory = join(root, folder, "packages", "core");
+    mkdirSync(join(coreDirectory, "dist"), { recursive: true });
+    const corePath = join(coreDirectory, "dist", "main.js");
+    writeFileSync(corePath, "console.log(JSON.stringify({ key: process.env.LAB_API_KEY ?? '', cwd: process.cwd() }));");
+    return hostFor("darwin", { corePath, nodePath: process.execPath, home: join(root, folder, "home") });
+  };
+
+  const withEnvFile = (host: ServiceHost, content: string) => {
+    mkdirSync(join(host.home, ".config", "annex"), { recursive: true });
+    writeFileSync(join(host.home, ".config", "annex", "env"), content);
+  };
+
+  it("starts the core in packages/core with no env file", async () => {
+    const host = hostWithFakeCore("plain");
+    expect(await runWrapper(host)).toEqual({ key: "", cwd: join(root, "plain", "packages", "core") });
+  });
+
+  it("passes a quoted key from the env file to the core", async () => {
+    const host = hostWithFakeCore("keyed");
+    withEnvFile(host, "LAB_API_KEY='sk-abc$1 two'\n");
+    expect(await runWrapper(host)).toEqual({ key: "sk-abc$1 two", cwd: join(root, "keyed", "packages", "core") });
+  });
+
+  it("works when every path has spaces, a dollar sign and quotes", async () => {
+    const host = hostWithFakeCore("we ird $HOME 'q' & <dir>");
+    withEnvFile(host, "LAB_API_KEY='k'\n");
+    expect((await runWrapper(host)).key).toBe("k");
   });
 });
