@@ -174,6 +174,178 @@ OPTIONS = [
 ]
 
 
+# ======== round two: a smooth, shaded sprout drawn from shapes, and layouts built on it
+
+GREEN = {"l1": "#c4e0b8", "l2": "#8fbf84", "l3": "#5f8f5a", "lv": "#e6f2df",
+         "r1": "#5f9d73", "r2": "#2f6b48", "r3": "#1d4630", "rv": "#9cc9aa",
+         "stem": "#5b7f52", "grass": "#8fbf84", "soil": "#6b5440", "soil2": "#4b3a2c"}
+REDBLUE = {"l1": "#f0687f", "l2": "#c8203e", "l3": "#8a1028", "lv": "#ffb3c0",
+           "r1": "#7397f5", "r2": "#3a67e0", "r3": "#2141a0", "rv": "#b8cbff",
+           "stem": "#9aa0aa", "grass": "#5a5f6a", "soil": "#2f333b", "soil2": "#22252b"}
+GREY = {k: v for k, v in zip(GREEN, ["#9a9a92", "#7d7d76", "#5f5f5a", "#b0b0a8", "#7d7d76", "#5f5f5a", "#46463f", "#9a9a92",
+                                     "#6f6f68", "#5f5f5a", "#4b4740", "#3a3732"])}
+
+
+def sprout_grid(w, h, s=1.0, t=1.0, pal=GREEN, tile=None, ground=True):
+    """Pixel grid of a sprout. s scales it, t is how grown it is (0..1)."""
+    import math
+    g = [[tile] * w for _ in range(h)]
+    cx, gy = w / 2, h - (3.2 * s if ground else 0.5)
+    top = gy - 11 * s * t
+    def stem_x(y):
+        return cx + 0.9 * s * math.sin((gy - y) / (4 * s + .01))
+    leaves = [((-1, -.5), 11.5 * s * t, 4.3 * s * t, "l"), ((1, -.78), 9.5 * s * t, 3.7 * s * t, "r")]
+    for y in range(h):
+        for x in range(w):
+            px, py = x + .5, y + .5
+            if top <= py <= gy and abs(px - stem_x(py)) < .75 * s + .2:
+                g[y][x] = pal["stem"]
+            bx, by = stem_x(top), top + .4
+            for (dx, dy), L, W, side in leaves:
+                n = math.hypot(dx, dy); dx, dy = dx / n, dy / n
+                u = (px - bx) * dx + (py - by) * dy
+                v = (px - bx) * -dy + (py - by) * dx
+                if L <= 0 or not (0 <= u <= L):
+                    continue
+                half = W * math.sin(math.pi * u / L) ** .75
+                if abs(v) > half:
+                    continue
+                upper = v * dx < 0 if side == "l" else v * dx > 0
+                edge = abs(v) > half - .9
+                if abs(v) < .5 and u < L * .82 and L > 4:
+                    c = pal[side + "v"]
+                elif upper:
+                    c = pal[side + "1"] if edge and u > L * .2 else pal[side + "2"]
+                else:
+                    c = pal[side + "3"] if edge else pal[side + "2"]
+                g[y][x] = c
+            if ground and py > gy:
+                rx, ry = 9.5 * s, 3.2 * s
+                if ((px - cx) / rx) ** 2 + ((py - gy - .2) / ry) ** 2 <= 1 or ((px - cx) / rx) ** 2 <= 1 and py - gy < 1:
+                    if py - gy < 1:
+                        g[y][x] = pal["grass"]
+                    else:
+                        g[y][x] = pal["soil2"] if (x * 7 + y * 3) % 5 == 0 else pal["soil"]
+    return g
+
+
+def grid_lines(g):
+    if len(g) % 2:
+        g = g + [[None] * len(g[0])]
+    out = []
+    for y in range(0, len(g), 2):
+        line = []
+        for t, b in zip(g[y], g[y + 1]):
+            if t and b:
+                line.append(("▀", t, b) if t != b else ("█", t, None))
+            elif t:
+                line.append(("▀", t, None))
+            elif b:
+                line.append(("▄", b, None))
+            else:
+                line.append((" ", None, None))
+        out.append(line)
+    return out
+
+
+def card(lines, title="", colour="#3a3f47", width=None, pad=2):
+    w = width or max(sum(len(t) for t, _, _ in l) for l in lines)
+    head = f"─ {title} " if title else ""
+    top = [("╭" + head, colour, None)] if not title else [("╭─ ", colour, None), (title, INK, None), (" " + "─" * (w + pad * 2 - len(title) - 3) + "╮", colour, None)]
+    if not title:
+        top = [("╭" + "─" * (w + pad * 2) + "╮", colour, None)]
+    mid = [[("│" + " " * pad, colour, None)] + l + [(" " * (w - sum(len(t) for t, _, _ in l) + pad) + "│", colour, None)] for l in lines]
+    return [top] + mid + [[("╰" + "─" * (w + pad * 2) + "╯", colour, None)]]
+
+
+OK, OFF, SOIL = "#4fc58c", "#5a5f6a", "#8a6a4f"
+dot = lambda on: [("● ", OK if on else OFF, None)]
+
+BIG = grid_lines(sprout_grid(28, 24, 1.0))
+BIG_RB = grid_lines(sprout_grid(28, 24, 1.0, pal=REDBLUE))
+
+WELCOME = [
+    text("annex", INK) + text("  v0.0.1", DIM),
+    text("your own AI agent, on your own machine", DIM),
+    [],
+    dot(True) + text("core     ", DIM) + text("localhost:4400", SKY),
+    dot(True) + text("models   ", DIM) + text("4 online", INK) + text(" on mac and lab3", DIM),
+    dot(True) + text("router   ", DIM) + text("llama3.2:3b", INK),
+    dot(True) + text("worker   ", DIM) + text("qwen4", INK),
+    dot(False) + text("network  ", DIM) + text("not signed in", DIM),
+    [],
+    text("/help", INK) + text(" commands   ", DIM) + text("/models", INK) + text(" switch   ", DIM) + text("ctrl-c", INK) + text(" stop", DIM),
+]
+
+# roots: the sprout on top, its roots become the status tree underneath
+def roots():
+    g = grid_lines(sprout_grid(24, 22, .85))
+    stem = 12
+    c = lambda s: (s, SOIL, None)
+    pad = " " * (stem - 1)
+    rows = [
+        [c(pad + "├─ "), ("core     ", DIM, None), ("localhost:4400", SKY, None)],
+        [c(pad + "├─ "), ("models   ", DIM, None), ("4 online", OK, None)],
+        [c(pad + "│  ├─ "), ("router   ", DIM, None), ("mac · llama3.2:3b", INK, None)],
+        [c(pad + "│  └─ "), ("worker   ", DIM, None), ("lab3 · qwen4", INK, None)],
+        [c(pad + "└─ "), ("network  ", DIM, None), ("not signed in", DIM, None)],
+    ]
+    title = [(" " * 26, None, None), ("annex", INK, None), (" v0.0.1", DIM, None)]
+    return [g[0] + title[:0]] + [l + ([(" " * 2, None, None), ("annex", INK, None), (" v0.0.1", DIM, None)] if i == 3 else
+                                      [(" " * 2, None, None), ("your own AI agent", DIM, None)] if i == 4 else []) for i, l in enumerate(g[1:], 1)] + rows
+
+
+# garden: one small sprout per model; offline ones are grey
+def garden():
+    models = [("mac", "llama3.2", GREEN, True), ("lab3", "qwen4", GREEN, True), ("lab3", "qwen4-abl", GREEN, True),
+              ("lab3", "coder", GREEN, True), ("laptop", "offline", GREY, False)]
+    plants = [grid_lines(sprout_grid(12, 12, .42, pal=p)) for _, _, p, _ in models]
+    rows = []
+    for i in range(len(plants[0])):
+        line = [("  ", None, None)]
+        for pl in plants:
+            line += pl[i] + [("   ", None, None)]
+        rows.append(line)
+    lab = lambda k: [("  ", None, None)] + sum(([(f"{m[k]:^12}", (INK if m[3] else OFF) if k == 1 else DIM, None), ("   ", None, None)] for m in models), [])
+    return [text("annex", INK) + text(" v0.0.1  ·  ", DIM) + text("your garden: 4 of 5 models up", DIM), []] + rows + [lab(1), lab(0)]
+
+
+TINY = [".a..b.", "aa.bb.", ".asb..", "..s...", ".gggg."]
+TINY_C = {"a": GREEN["l2"], "b": GREEN["r2"], "s": GREEN["stem"], "g": GREEN["soil"]}
+
+TILE = grid_lines(sprout_grid(20, 20, .7, pal={**GREEN, "l2": "#e6f2df", "l1": "#ffffff", "l3": "#c4e0b8", "lv": "#8fbf84",
+                                                "r2": "#a6d4b4", "r1": "#d6eedd", "r3": "#7fb894", "rv": "#2f6b48", "stem": "#e6f2df"},
+                               tile="#2f6b48", ground=False))
+
+BETTER = [
+    ("welcome", "Welcome card",
+     "A smooth, shaded sprout drawn from real shapes, beside a status panel with a dot for each part. Title set into the border.",
+     card(beside(BIG, [[]] + WELCOME, gap=4), title="annex")),
+    ("roots", "Roots",
+     "The sprout above ground, and its roots below turn into the status tree: what's running grows out of the plant.",
+     roots()),
+    ("garden", "Your garden",
+     "One little sprout per model you've connected. A grey, wilted one means that model is offline. Fits the network idea.",
+     garden()),
+    ("tile", "App tile header",
+     "The sprout cut out of a green tile, like the app icon, with a tidy two-line header. Calm and compact.",
+     beside(TILE, [[], [], [], text("annex", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM), [],
+                   dot(True) + text("ready on ", DIM) + text("localhost:4400", SKY) + text("  ·  4 models", DIM)], gap=3)),
+    ("redblue", "Red and blue welcome",
+     "The welcome card with the sprout in Arty's red and Marina's blue.",
+     card(beside(BIG_RB, [[]] + WELCOME, gap=4), title="annex", colour="#3a3f47")),
+    ("compact", "Two lines",
+     "A tiny sprout and two lines, for when you start it often and don't want a big banner.",
+     beside(halfblocks(TINY, TINY_C), [text("annex", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
+                                       text("4 models · router llama3.2 · worker qwen4", DIM), []], gap=2)),
+]
+
+FRAMES = [grid_lines(sprout_grid(20, 18, .7, t=t)) for t in (0.0, .25, .5, .75, 1.0)]
+OPTIONS = BETTER + [("grow", "Growing on start-up",
+                     "While Annex starts, the sprout grows in five frames, then the welcome card appears. These are the frames.",
+                     [sum((f[i] + [("  ", None, None)] for f in FRAMES), []) for i in range(len(FRAMES[0]))])]
+
+
 def ansi(lines):
     def esc(fg, bg):
         codes = []
@@ -197,6 +369,14 @@ def to_html(lines):
 
 
 def main():
+    if "--grow" in sys.argv:
+        import time
+        h = len(FRAMES[0])
+        for i, f in enumerate(FRAMES):
+            if i:
+                sys.stdout.write(f"\x1b[{h}A")
+            print(ansi(f)); sys.stdout.flush(); time.sleep(.25)
+        print(ansi(OPTIONS[0][3])); return
     for key, name, note, lines in OPTIONS:
         print(f"\n\x1b[1m{name}\x1b[0m  \x1b[2m({key})\x1b[0m\n\x1b[2m{note}\x1b[0m\n")
         print(ansi(lines))
@@ -218,12 +398,12 @@ def main():
 .term .bar{{display:flex;gap:7px;align-items:center;padding:10px 14px;background:#16181c;border-bottom:1px solid #23262c}}
 .term .bar i{{width:11px;height:11px;border-radius:50%;background:#2c2f36}}
 .term .bar span{{margin-left:auto;margin-right:auto;font-size:12px;color:#8a8f99;font-family:var(--mono)}}
-.term pre{{margin:0;padding:18px 22px;background:#0b0c0e;border:0;border-radius:0;font:14px/1.15 "JetBrains Mono","SF Mono",Menlo,monospace;color:#e8e9ec;overflow-x:auto}}
+.term pre{{margin:0;padding:18px 22px;background:#0b0c0e;border:0;border-radius:0;font:14px/1 "JetBrains Mono","SF Mono",Menlo,monospace;color:#e8e9ec;overflow-x:auto}}
 .term .cap{{padding:14px 22px 18px;border-top:1px solid #1d2025;background:#121418}}
 .term .cap h3{{margin:0 0 4px;font-size:17px}}.term .cap p{{margin:0;color:#a8adb6;font-size:14px}}
 </style>
 <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Terminal art.</h1>
-<p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal, in real colour.</p>
+<p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, or add <code>--grow</code> to watch the sprout grow.</p>
 <p class="muted">Favourite logo so far: <a href="sprout.html">the sprout</a>.</p></div></section>
 <section><div class="wrap">{cards}</div></section>
 '''
