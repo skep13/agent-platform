@@ -108,6 +108,9 @@ def _oidc(issuer):
     return _discovery[issuer]
 
 
+ALL = {"google": "Google", "github": "GitHub", "apple": "Apple", "sso": "SSO"}
+
+
 def providers():
     """The sign-in providers switched on, in button order: {key: label}."""
     out = {}

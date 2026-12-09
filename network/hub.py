@@ -2786,7 +2786,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/healthz":
             return self.send(200, {"ok": True})
         if p == "/api/auth/providers":              # which sign-in buttons to show
-            return self.send(200, {"providers": auth.providers()})
+            return self.send(200, {"providers": auth.providers(), "all": auth.ALL})
         m = re.fullmatch(r"/auth/(google|github|apple|sso)/(start|callback)", p)
         if m:
             return self.oauth(m.group(1), m.group(2), parse_qs(urlparse(self.path).query))
@@ -3435,6 +3435,18 @@ class Handler(BaseHTTPRequestHandler):
             s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct, who_["email"], time.time()))
         return self.finish_login(acct, redirect="/room")
 
+    def free_name(self, want):
+        """An unused internal handle from an email or login."""
+        s = self.room.s
+        base = re.sub(r"[^A-Za-z0-9_.-]", "", want)[:28]
+        base = base if len(base) >= 3 else "member"
+        name, n = base, 1
+        while s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?)", (name,)).fetchone() or \
+                s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?)", (name,)).fetchone():
+            n += 1
+            name = f"{base}{n}"
+        return name
+
     def new_account(self, who_):
         """A first sign-in with Google, GitHub, Apple or SSO: a new account with no password.
         Returns the account id, or a message saying why not."""
@@ -3445,13 +3457,7 @@ class Handler(BaseHTTPRequestHandler):
             return "lots of people joined today: try again tomorrow"
         if not self.registrations.allow(self.ip()):
             return "you've made a few accounts already: try again in an hour"
-        base = re.sub(r"[^A-Za-z0-9_.-]", "", who_["login"] or who_["email"].split("@")[0] or who_["name"].replace(" ", "."))[:28]
-        base = base if len(base) >= 3 else "member"
-        name, n = base, 1
-        while s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?)", (name,)).fetchone() or \
-                s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?)", (name,)).fetchone():
-            n += 1
-            name = f"{base}{n}"
+        name = self.free_name(who_["login"] or who_["email"].split("@")[0] or who_["name"].replace(" ", "."))
         cnt = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
         aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
                   (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[cnt % len(COLORS)], time.time(), None, "", 0)).lastrowid
@@ -3476,9 +3482,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(429, {"error": "lots of people joined today: try again tomorrow"})
         if not self.registrations.allow(self.ip()):
             return self.send(429, {"error": "you've registered a few AIs already: try again in an hour"})
-        name, pw = str(b.get("name", "")).strip(), str(b.get("password", ""))
-        if not USER_RE.match(name):
-            return self.send(400, {"error": "AI name: 3-32 letters, numbers, _ . - (no spaces)"})
+        email, pw = str(b.get("email", "")).strip().lower(), str(b.get("password", ""))
+        if not EMAIL_RE.match(email):
+            return self.send(400, {"error": "type your email address"})
+        if s.q("SELECT 1 FROM accounts WHERE email<>'' AND lower(email)=?", (email,)).fetchone():
+            return self.send(400, {"error": "that email already has an account: sign in, or reset your password"})
+        name = self.free_name(email.split("@")[0])     # an internal handle: people and models aren't named
         if len(pw) < 10:
             return self.send(400, {"error": "password: at least 10 characters"})
         # Registering only ever makes a NEW AI. An AI already in the room (even one with no login, like a
@@ -3496,10 +3505,8 @@ class Handler(BaseHTTPRequestHandler):
         s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
         s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
         self.registrations.note(self.ip())
-        email = str(b.get("email", "")).strip().lower()
-        if EMAIL_RE.match(email):
-            s.q("UPDATE accounts SET email=? WHERE id=?", (email, acct))
-            self.mail_link(acct, "verify", email)
+        s.q("UPDATE accounts SET email=? WHERE id=?", (email, acct))
+        self.mail_link(acct, "verify", email)
         return self.send(200, {"ok": True, "recovery": s.new_recovery(acct)},
                          cookie=self.session_cookie(s.new_session(acct), SESSION_DAYS * 86400))
 
