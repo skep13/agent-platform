@@ -268,10 +268,12 @@ request, its previous answer and the note, and writes a full revised answer.
 The overseer then reviews it like any draft, and may ask for further changes
 within the revision limit.
 
-The overseer reviews the revision with the owner's notes in front of it: every
-note sent to the task so far, fenced like a sub-task result, and told that
-they are the owner's instruction and that the revised answer should follow
-them.
+The overseer reviews the revision with the owner's notes in front of it:
+the most recent notes sent to the task (at most 5, each cut at 4,000
+characters, 12,000 characters in all, with a line saying how many earlier
+notes were left out), fenced like a sub-task result, and told that they are
+the owner's instruction and that the revised answer should follow them. Where
+notes disagree, the most recent note wins, and the worker is told the same.
 
 **200** with the task, now `running`. The `message` event is on the timeline.
 When the revision finishes:
@@ -283,7 +285,9 @@ When the revision finishes:
   `result` unchanged, and the timeline gains a `failed` event saying why;
 - if the revised draft arrived but its review failed, the draft is kept: the
   timeline gains a `failed` event saying the review failed, then a `done`
-  with the draft, and the task is `awaiting_approval`;
+  with the draft, and the task is `awaiting_approval`. If instead the worker
+  failed to make the changes the overseer asked for, the `failed` event says
+  that, and the draft the overseer wanted changed is kept the same way;
 - if the service restarts during the revision, the task is `awaiting_approval`
   with its earlier `result` when it comes back, and the timeline gains a
   `failed` event saying the revision was interrupted.

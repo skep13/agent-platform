@@ -627,6 +627,92 @@ describe("messaging a task waiting for approval", () => {
     expect((t.events.findLast((e) => e.type === "failed") as { error: string }).error).toMatch(/overseer fell over.*revised draft is kept/);
     expect(store.approve(first.id).result).toBe("revised draft");
   });
+  it("says the rework failed, not the review, when the worker cannot make the reviewer's changes", async () => {
+    const r = await registry();
+    let overseerCalls = 0;
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") return ++overseerCalls === 1 ? '{"verdict":"approve","notes":"ok"}' : '{"verdict":"revise","notes":"add a date"}';
+      const last = req.messages.at(-1)!.content;
+      if (last.startsWith("A reviewer")) throw new Error("worker 500 on rework");
+      return last.startsWith("The owner") ? "owner draft" : "first draft";
+    };
+    const store = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(store, store.create("hello").id);
+    store.message(first.id, "shorter");
+    const t = await waitFor(store, first.id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("owner draft");
+    const error = (t.events.findLast((e) => e.type === "failed") as { error: string }).error;
+    expect(error).toMatch(/worker 500 on rework/);
+    expect(error).toMatch(/the reviewer asked for/);
+    expect(error).not.toMatch(/^Reviewing the revised answer failed/);
+    expect(error).toMatch(/revised draft.*is kept/);
+  });
+  it("sends the overseer only the most recent notes, each clipped, within a total cap", async () => {
+    const prompts: string[] = [];
+    const r = await registry();
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") {
+        prompts.push(req.messages.map((m) => m.content).join("\n"));
+        return '{"verdict":"approve","notes":"ok"}';
+      }
+      return "answer";
+    };
+    const store = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(store, store.create("hello").id);
+    for (let i = 1; i <= 10; i++) {
+      store.message(first.id, `NOTE${i}-${"x".repeat(19_000)}-END${i}`);
+      await waitFor(store, first.id);
+    }
+    const last = prompts.at(-1)!;
+    expect(last.length).toBeLessThan(20_000);
+    expect(last).toContain("NOTE10-");
+    expect(last).not.toContain("NOTE1-");
+    expect(last).not.toContain("END10");
+    expect(last).toMatch(/\[cut: \d+ more characters\]/);
+    expect(last).toMatch(/earlier notes? (were|was) left out/);
+    const shown = [...last.matchAll(/NOTE(\d+)-/g)].map((m) => Number(m[1]));
+    expect(shown).toEqual([...shown].sort((a, b) => a - b));
+    expect(shown.at(-1)).toBe(10);
+  });
+  it("tells the worker and the overseer that the most recent note wins, and the latest note is not undone", async () => {
+    const workerRequests: string[] = [];
+    const r = await registry();
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") {
+        const prompt = req.messages.map((m) => m.content).join("\n");
+        const answer = prompt.slice(prompt.indexOf("Answer from"));
+        if (!prompt.includes("owner's instruction")) return '{"verdict":"approve","notes":"ok"}';
+        const notes = [...prompt.matchAll(/<<<part-[0-9a-f]+ owner note \d+>>>\n([^\n]*)\n<<<end/g)].map((m) => m[1]!);
+        const latestWins = /most recent note wins/i.test(prompt);
+        const binding = latestWins ? notes.at(-1)! : notes[0]!;
+        const wantsHistory = binding.includes("put the history back");
+        return answer.includes("history section") === wantsHistory
+          ? '{"verdict":"approve","notes":"ok"}'
+          : `{"verdict":"revise","notes":"${wantsHistory ? "add the history section" : "drop the history section"}"}`;
+      }
+      const last = req.messages.at(-1)!.content;
+      workerRequests.push(last);
+      if (last.startsWith("The owner")) return last.includes("put the history back") ? "text with history section" : "text only";
+      return last.includes("add the history section") ? "text with history section" : "text only";
+    };
+    const store = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(store, store.create("write").id);
+    store.message(first.id, "drop the history");
+    await waitFor(store, first.id);
+    store.message(first.id, "put the history back");
+    const t = await waitFor(store, first.id);
+    expect(t.result).toBe("text with history section");
+    const ownerRequests = workerRequests.filter((w) => w.startsWith("The owner"));
+    expect(ownerRequests).toHaveLength(2);
+    for (const request of ownerRequests) expect(request).toMatch(/most recent note wins/i);
+  });
   it("refuses a message when no worker is online and leaves the task unchanged", async () => {
     let online = true;
     const r = await registry(config(), async (p) => (online ? await lister(p) : []));
