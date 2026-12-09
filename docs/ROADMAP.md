@@ -44,6 +44,13 @@ Each milestone should be useful on its own.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
+- Optional phone and remote client: `annex acp`, a command that speaks ACP
+  (Agent Client Protocol) and passes messages to the core's HTTP API, so
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
+  desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
+  must read and edit files and run commands). It complements our own
+  approvals inbox and does not replace it. Prove it with a throwaway ACP
+  command before building it.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows.
 - Projects with memory and approval rules.

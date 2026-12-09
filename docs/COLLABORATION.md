@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-09 · Claude · T3 Code as an optional phone client
+
+- Recorded the decision in DECISIONS.md and ROADMAP.md (M2). Nothing is built.
+- Next real step is the agentic harness (M1): a git worktree per job, a small
+  tool set confined to it, and an agent loop with tool calling in `llm.ts`.
+  Only one assistant should edit `tasks.ts` and `llm.ts` at a time; say here
+  who is on it before starting.
+
 ### 2026-12-09 · Claude · Brand, websites, app walkthrough
 
 - Chose and applied the Extension icon (site, app, network page, terminal

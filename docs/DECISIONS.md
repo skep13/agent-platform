@@ -61,3 +61,21 @@ write copy that makes planned things sound shipped.
 
 AI developers, homelabbers and the local-AI community first, companies later.
 The product is CLI-first and must look serious, not childish or mascot-like.
+
+## Phone and remote access
+
+Decided 2026-12-09:
+
+- Annex gets its own installable web app for approvals, asking and following
+  jobs (M2). That stays the primary phone experience.
+- [T3 Code](https://github.com/pingdotgg/t3code) (open source, MIT, beta) is an
+  **optional** extra client, reached through an `annex acp` command that
+  speaks ACP. It is not a replacement for our app and not a dependency.
+- It waits for the agentic harness (sandbox, tools, agent loop), because ACP
+  expects an agent that edits files and runs commands.
+- Remote access goes over Tailscale, not T3 Connect's relay: a paired device
+  gets shell-level access and the relay is not end-to-end encrypted.
+- Do not use the T3 Code name or logos as Annex branding. Say "works with T3
+  Code" only.
+- Unverified: how ACP is carried between T3 Code and a custom command. Test
+  with a throwaway command first.
