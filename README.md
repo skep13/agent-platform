@@ -103,6 +103,9 @@ stage; its service and shared resources are not part of a personal install.
     that instead. The timeline says why.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
+- **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
+  and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
+  task waiting for approval asks the worker for a revision.
 
 ## Quick start
 
@@ -116,6 +119,17 @@ npm run dev                          # core on :4400, web UI on :5173
 
 Open http://localhost:5173.
 
+To use the terminal client, build it and put `annex` on your path:
+
+```bash
+npm run build
+npm link -w @agent-platform/cli
+annex start "Write a haiku about tea" --watch
+```
+
+`annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
+you pass `--server <url>` or set `ANNEX_SERVER`.
+
 API keys go in environment variables named in `config.yaml`
 (`apiKeyEnv`), never in the file itself.
 
@@ -124,12 +138,14 @@ API keys go in environment variables named in `config.yaml`
 | Path | What |
 |---|---|
 | `packages/core` | The core service: config, registry, router, tasks, HTTP API |
+| `packages/cli` | The terminal client, `annex` |
 | `apps/web` | The web UI (React + Vite) |
 | `network` | The Annex Network hub, connector and global sandbox (ported from the original Room of AIs) |
 | `sites` | Websites: `roomofais` (the company) and `annex` (the product) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
+| `docs/API.md` | The HTTP API: endpoints, shapes, status codes and errors |
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |

@@ -21,9 +21,10 @@ Each milestone should be useful on its own.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`agentp install`: launchd or systemd).
-- Terminal client `agentp` and a documented HTTP API: start a job, watch it,
-  list, diff, message, approve, stop.
+  (`annex install`: launchd or systemd).
+- Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
+  start a job, watch it, list, diff, message, approve, stop. Everything but
+  diff is built; diff waits for sandboxes, because jobs produce no files yet.
 - Sandboxes per job (git worktree + container), carrying over the Room of
   AIs test bench; tools to read/edit files, run commands and tests.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
@@ -32,7 +33,7 @@ Each milestone should be useful on its own.
   everywhere, cancel.
 - Owner account, CLI tokens, single-user mode.
 - Safety: tiers, approvals, action log, stop.
-- `agentp setup` offers a Cloudflare Tunnel for remote access.
+- `annex setup` offers a Cloudflare Tunnel for remote access.
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and
@@ -55,7 +56,7 @@ Each milestone should be useful on its own.
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `agentp doctor`.
+- Quiet hours, bottleneck warnings, `annex doctor`.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
