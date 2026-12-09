@@ -175,6 +175,9 @@ function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: Tas
   const status = state?.status ?? "waiting";
   const inner = events.flatMap((e) => (e.type === "subtask" && e.subtaskId === planned.id ? [e.event] : []));
   const [open, setOpen] = useState(status === "running" || status === "failed");
+  useEffect(() => {
+    if (status === "failed") setOpen(true);
+  }, [status]);
   return (
     <li className={`subtask sub-${status}`}>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -473,7 +476,7 @@ export function App() {
       <main className="main">
         <div className="scroll">
           {selected ? (
-            <TaskView task={selected} actions={actions} />
+            <TaskView key={selected.id} task={selected} actions={actions} />
           ) : (
             <div className="hello">
               <h1>What should the agents do?</h1>
