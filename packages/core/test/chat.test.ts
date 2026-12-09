@@ -10,7 +10,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
 function repo(): string {
-  const dir = tmp("annex-chat-repo-");
+  const dir = tmp("tether-chat-repo-");
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   git(dir, "add", "-A");
@@ -24,7 +24,7 @@ const FIX: Turn[] = [call("edit_file", { path: "sum.js", old_text: "a - b", new_
 
 function session(lines: string[], turns: Turn[], extra: Partial<ChatIo> = {}) {
   const repoDir = repo();
-  const home = tmp("annex-chat-home-");
+  const home = tmp("tether-chat-home-");
   const out: string[] = [];
   const requests: TurnRequest[] = [];
   let i = 0;
@@ -56,7 +56,7 @@ function session(lines: string[], turns: Turn[], extra: Partial<ChatIo> = {}) {
   return { run, out: () => out.join(""), requests, repoDir, home, prompts };
 }
 
-describe("annex chat", () => {
+describe("tether chat", () => {
   it("streams the answer, shows the change, and applies it into the repository on request", async () => {
     const s = session(["fix the sum bug", "/diff", "/apply", "/exit"], FIX);
     expect(await s.run()).toBe(0);
@@ -67,7 +67,7 @@ describe("annex chat", () => {
     expect(text).toContain("+exports.sum = (a, b) => a + b;");
     expect(text).toContain("Applied to your repository.");
     expect(readFileSync(join(s.repoDir, "sum.js"), "utf8")).toContain("a + b");
-    expect(git(s.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(s.repoDir, "branch", "--list", "tether/*").trim()).toBe("");
   });
 
   it("keeps the conversation between turns", async () => {
@@ -147,7 +147,7 @@ describe("annex chat", () => {
   });
 
   it("hands a task to a signed-in CLI agent and checkpoints what it changed", async () => {
-    const bin = tmp("annex-chat-bin-");
+    const bin = tmp("tether-chat-bin-");
     const script = join(bin, "fakeclaude");
     writeFileSync(script, '#!/bin/sh\necho "worked on: $1"; echo hi > from-delegate.txt\n');
     chmodSync(script, 0o755);
@@ -162,18 +162,18 @@ describe("annex chat", () => {
   it("asks what to do with changes on exit: keep leaves the branch, discard removes it", async () => {
     const keep = session(["fix it", "/exit", "k"], FIX);
     await keep.run();
-    expect(keep.out()).toMatch(/Kept\. Review: git -C .* diff HEAD\.\.\.annex\//);
-    expect(git(keep.repoDir, "branch", "--list", "annex/*")).toContain("annex/");
+    expect(keep.out()).toMatch(/Kept\. Review: git -C .* diff HEAD\.\.\.tether\//);
+    expect(git(keep.repoDir, "branch", "--list", "tether/*")).toContain("tether/");
     expect(readFileSync(join(keep.repoDir, "sum.js"), "utf8")).toContain("a - b");
     const drop = session(["fix it", "/exit", "x"], FIX);
     await drop.run();
-    expect(git(drop.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(drop.repoDir, "branch", "--list", "tether/*").trim()).toBe("");
   });
 
   it("leaves no working copy behind when nothing changed", async () => {
     const s = session(["hello", "/exit"], [say("hi")]);
     await s.run();
-    expect(git(s.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(s.repoDir, "branch", "--list", "tether/*").trim()).toBe("");
     expect(s.prompts.some((p) => p.includes("You have changes"))).toBe(false);
   });
 

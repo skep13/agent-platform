@@ -3,7 +3,7 @@ import { UsageError } from "./errors.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
-export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
+export const USAGE = `Usage: tether [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
   code "<request>" [--repo <name>] [--model <name>]
@@ -28,21 +28,21 @@ Commands:
   token revoke <name>           Revoke a named token
 
 Options:
-  --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
-  --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
-                   ANNEX_DATA_DIR or ./data, when the server is on loopback).
-                   Prefer ANNEX_TOKEN: --token is visible to other local users
+  --server <url>   Address of the Tether server (else TETHER_SERVER, else ${DEFAULT_SERVER})
+  --token <token>  Access token (else TETHER_TOKEN, else the owner token file in
+                   TETHER_DATA_DIR or ./data, when the server is on loopback).
+                   Prefer TETHER_TOKEN: --token is visible to other local users
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
                    this many seconds, counted from the request (off by default,
                    at most 86400; the server pings every 15)
-  -h, --help       Show this help (annex help does the same)
+  -h, --help       Show this help (tether help does the same)
 
 A request or note that starts with a dash needs "--" before it, or it is read
 as an option:
-  annex start -- "-1 is negative"
-  annex message <id> -- "-shorter please"
+  tether start -- "-1 is negative"
+  tether message <id> -- "-shorter please"
 
 An <id> can be shortened to any prefix that matches one task.
 Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
@@ -104,7 +104,7 @@ export function normalizeServer(value: string): string {
 function exactly(positionals: string[], names: string[], command: string): string[] {
   if (positionals.length === names.length) return positionals;
   const wanted = names.map((n) => `<${n}>`).join(" ");
-  throw new UsageError(`annex ${command} takes ${names.length === 0 ? "no arguments" : wanted}, got ${positionals.length} argument${positionals.length === 1 ? "" : "s"}`);
+  throw new UsageError(`tether ${command} takes ${names.length === 0 ? "no arguments" : wanted}, got ${positionals.length} argument${positionals.length === 1 ? "" : "s"}`);
 }
 
 function nonBlank(value: string, what: string): string {
@@ -113,7 +113,7 @@ function nonBlank(value: string, what: string): string {
 }
 
 function onlyFor(flag: string, allowed: boolean, command: string): void {
-  if (!allowed) throw new UsageError(`${flag} does not apply to annex ${command}`);
+  if (!allowed) throw new UsageError(`${flag} does not apply to tether ${command}`);
 }
 
 const MAX_IDLE_SECONDS = 24 * 60 * 60;
@@ -154,7 +154,7 @@ function buildTokenCommand(positionals: string[]): Command {
       return { name: "tokenRevoke", tokenName: nonBlank(tokenName!, "token name") };
     }
     default:
-      throw new UsageError(`Unknown token command "${sub}". Use annex token, token new, token list or token revoke`);
+      throw new UsageError(`Unknown token command "${sub}". Use tether token, token new, token list or token revoke`);
   }
 }
 
@@ -204,7 +204,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
         exactly(positionals, [], "stop --all");
         return { name: "stopAll" };
       }
-      if (positionals.length === 0) throw new UsageError("annex stop needs a task <id>, or --all");
+      if (positionals.length === 0) throw new UsageError("tether stop needs a task <id>, or --all");
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id! };
     }
@@ -230,7 +230,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
   const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
-  const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
+  const serverValue = values.server ?? (env.TETHER_SERVER?.trim() ? env.TETHER_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();
   return { command, server: normalizeServer(serverValue), ...(token ? { token } : {}), json };
 }

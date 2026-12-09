@@ -31,7 +31,7 @@ function fakeClient(opts: { diffFiles?: string[] } = {}) {
         yield { taskId: base.id, event: { type: "done", at, result: "x" } as TaskEvent };
       })(),
     answerApproval: async (_id: string, aid: string, d: string) => void calls.push(`answer ${aid} ${d}`),
-    apply: async () => (calls.push("apply"), { ...base, status: "approved", events: [{ type: "applied", at, branch: "annex/x", merged: true } as TaskEvent] }),
+    apply: async () => (calls.push("apply"), { ...base, status: "approved", events: [{ type: "applied", at, branch: "tether/x", merged: true } as TaskEvent] }),
     reject: async () => void calls.push("reject"),
     message: async (_id: string, note: string) => void calls.push(`message ${note}`),
     stop: async () => void calls.push("stop"),
@@ -46,7 +46,7 @@ const run = async (answers: string[], fake = fakeClient(), withAsk = true) => {
   return { out: out.join("\n"), asked, calls: fake.calls };
 };
 
-describe("annex code", () => {
+describe("tether code", () => {
   it("parses the command, its repo option and the new commands", () => {
     const code = parseInvocation(["code", "--repo", "api", "fix it"], {});
     expect(code.command).toEqual({ name: "code", request: "fix it", repo: "api" });
@@ -82,7 +82,7 @@ describe("annex code", () => {
   it("with no one to ask, starts non-interactive and prints the commands to finish", async () => {
     const r = await run([], fakeClient(), false);
     expect(r.calls[0]).toContain('"interactive":false');
-    expect(r.out).toContain('annex apply 11111111');
+    expect(r.out).toContain('tether apply 11111111');
     expect(r.calls).not.toContain("apply");
   });
 

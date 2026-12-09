@@ -3,7 +3,7 @@
   "version": "0.0.1",
   "license": "Apache-2.0",
   "type": "module",
-  "bin": { "annex": "dist/main.js" },
+  "bin": { "tether": "dist/main.js", "annex": "dist/main.js" },
   "files": ["dist"],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",

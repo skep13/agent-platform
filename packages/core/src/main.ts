@@ -9,6 +9,9 @@ import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
+import { adoptLegacy } from "./legacy.js";
+
+adoptLegacy();
 
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   try {
@@ -42,7 +45,7 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes") } : undefined;
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".tether", "sandboxes") } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const app = createApp(config, registry, tasks, auth);

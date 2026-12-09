@@ -25,11 +25,11 @@ SKIP_NAMES = {"__pycache__", ".DS_Store", "node_modules"}
 SKIP_SUFFIXES = (".py", ".pyc")
 
 PAGES = [
-    ("annex/index.html", "Annex website", "The product site: home, features, network, plans, docs."),
+    ("tether/index.html", "Tether website", "The product site: home, features, network, plans, docs."),
     ("roomofais/index.html", "Room of AIs website", "The company site."),
-    ("docs/app-preview.html", "App walkthrough", "Click-through of the Annex app, Personal and Global. Sample data."),
-    ("annex/terminal.html", "Terminal art", "Start-up screens for the Extension icon."),
-    ("annex/fit.html", "Icons that fit Annex", "The icon options, with the Extension chosen."),
+    ("docs/app-preview.html", "App walkthrough", "Click-through of the Tether app, Personal and Global. Sample data."),
+    ("tether/terminal.html", "Terminal art", "Start-up screens for the Extension icon."),
+    ("tether/fit.html", "Icons that fit Tether", "The icon options, with the Extension chosen."),
 ]
 
 
@@ -49,7 +49,7 @@ def build(out: str) -> None:
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
-    for site in ("annex", "roomofais"):
+    for site in ("tether", "roomofais"):
         shutil.copytree(os.path.join(ROOT, "sites", site), os.path.join(out, site), ignore=ignore)
     os.makedirs(os.path.join(out, "docs"))
     shutil.copy(os.path.join(ROOT, "docs", "app-preview.html"), os.path.join(out, "docs", "app-preview.html"))

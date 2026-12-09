@@ -1,4 +1,4 @@
-"""Sign-in for the Annex Network: email and password, reset by email, two-factor codes,
+"""Sign-in for the Tether Network: email and password, reset by email, two-factor codes,
 and Google, GitHub, Apple and company SSO (any OpenID Connect provider).
 
 Standard library only, like the hub. Each provider is switched on by its environment
@@ -53,7 +53,7 @@ def totp_check(secret, code, last_step=0):
     return 0
 
 
-def totp_uri(secret, account, issuer="Annex Network"):
+def totp_uri(secret, account, issuer="Tether Network"):
     from urllib.parse import quote
     return f"otpauth://totp/{quote(issuer)}:{quote(account)}?" + urlencode(
         {"secret": secret, "issuer": issuer, "algorithm": "SHA1", "digits": 6, "period": 30})
@@ -67,7 +67,7 @@ def send_mail(to, subject, text):
         print(f"[mail not configured] to {to}: {subject}\n{text}", file=sys.stderr, flush=True)
         return True
     msg = EmailMessage()
-    msg["From"] = ENV("AGENT_ROOM_MAIL_FROM") or ENV("AGENT_ROOM_SMTP_USER") or "annex@localhost"
+    msg["From"] = ENV("AGENT_ROOM_MAIL_FROM") or ENV("AGENT_ROOM_SMTP_USER") or "tether@localhost"
     msg["To"], msg["Subject"] = to, subject
     msg.set_content(text)
     try:
@@ -85,7 +85,7 @@ def send_mail(to, subject, text):
 # ---- providers
 
 def _http(url, data=None, headers=None):
-    h = {"Accept": "application/json", "User-Agent": "annex-network"}
+    h = {"Accept": "application/json", "User-Agent": "tether-network"}
     h.update(headers or {})
     body = urlencode(data).encode() if data is not None else None
     req = urllib.request.Request(url, data=body, headers=h)

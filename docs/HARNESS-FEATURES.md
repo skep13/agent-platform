@@ -1,4 +1,4 @@
-# Annex terminal harness: features and how it works
+# Tether terminal harness: features and how it works
 
 Companion to `docs/TERMINAL-HARNESS.md` (build order). This file says what the
 product does and how each part behaves. Decisions from the owner:
@@ -17,7 +17,7 @@ product does and how each part behaves. Decisions from the owner:
 ## 1. Features
 
 ### Core loop
-1. Chat with an agent in any folder (`annex`, or `annex code` for a repo).
+1. Chat with an agent in any folder (`tether`, or `tether code` for a repo).
 2. Agent plans, calls tools, shows each step and result, and asks when it needs approval.
 3. File changes land on a branch in a separate worktree; you review a diff, then apply, revise or reject.
 4. Sessions are saved. Resume, branch from an earlier point, or rewind.
@@ -30,7 +30,7 @@ product does and how each part behaves. Decisions from the owner:
 9. **Mixed use.** Local and cloud models run side by side. A session has *roles*: main model, fast model (summaries, routing), reviewer, embedder. Each role can be local or cloud, and can be changed mid-session with `/model`.
 10. **Routing rules.** "Private files only go to local models", "use cloud for hard tasks, local for the rest", "fall back to local when the cloud is down or over budget". Rules are visible and editable.
 11. **Model profiles.** Per-model settings for context size, tool-call style and sampling. Abliterated and small models are first-class; tool-call ladder: native calls, JSON in text, grammar-constrained output.
-12. `annex model test` scores tool use on a fixed task set so users can compare models honestly.
+12. `tether model test` scores tool use on a fixed task set so users can compare models honestly.
 13. Cost and usage shown per session; spend limits for cloud roles.
 
 ### Safety (policy in the harness, never in the prompt)
@@ -49,34 +49,34 @@ product does and how each part behaves. Decisions from the owner:
 
 ### Packs
 24. A pack is a bundle: tools, knowledge, default instructions and approval presets. Examples: *coding*, *security (Kali)*, *research*, *homelab ops*, *writing*.
-25. Several packs can be on at once. `annex packs` lists what is active.
+25. Several packs can be on at once. `tether packs` lists what is active.
 
 ### Tool shop
-26. `annex tools search | install | remove | update | info`, and a Tools page in the app.
+26. `tether tools search | install | remove | update | info`, and a Tools page in the app.
 27. Every tool page shows what it does, who made it, its permissions, its version and its trust label (**official**, **reviewed**, **community**).
 28. Tools run sandboxed with only the permissions they declared. Updates that widen permissions ask again.
 29. Tools are MCP servers, so existing MCP servers can be added directly.
-30. Publishing: a pull request with a manifest to the public registry; `annex tools new` makes a starter and `annex tools test` checks it.
+30. Publishing: a pull request with a manifest to the public registry; `tether tools new` makes a starter and `tether tools test` checks it.
 
 ### Ease of use and accessibility
-31. `annex init` finds models, picks sensible defaults and asks only what it must.
-32. `annex doctor` explains problems in plain words and how to fix them.
+31. `tether init` finds models, picks sensible defaults and asks only what it must.
+32. `tether doctor` explains problems in plain words and how to fix them.
 33. `--plain` mode: one event per line, no colour dependence, no animation, usable with a screen reader and over slow ssh. Automatic when output is not a terminal or `NO_COLOR` is set.
 34. Rich view: panels for plan, tools and live diff. Same session, same commands.
 35. Everything has a keyboard path; every prompt can be answered with one key.
 36. Messages read well aloud: plain words, the action first.
 
-### Connected to the rest of Annex
+### Connected to the rest of Tether
 37. Same core as the app: tasks started in the terminal show in the app and the reverse.
-38. Mobile access through the app, and T3 Code through an `annex acp` command later.
+38. Mobile access through the app, and T3 Code through an `tether acp` command later.
 
 ## 2. How it works
 
-**Starting.** `annex` in a folder. First run: `init` scans for models, shows what it found ("Ollama: 3 models; llama.cpp: not running; Anthropic key: not set"), picks a main and a fast model, and writes `~/.annex/config`.
+**Starting.** `tether` in a folder. First run: `init` scans for models, shows what it found ("Ollama: 3 models; llama.cpp: not running; Anthropic key: not set"), picks a main and a fast model, and writes `~/.tether/config`.
 
 **A turn.** You type a task. The harness builds the prompt from your instructions, project docs, relevant knowledge-base notes and the conversation. The main model replies with text and tool calls. Each call goes through the policy layer (confinement, allowlist, scope, approvals) before it runs, on the chosen runner. Results go back to the model. This repeats until the model says it is done, or hits the turn or time limit.
 
-**Changes.** Writes happen in a worktree on `annex/<id>`. At the end you see the file list and diff. `apply` merges the branch into your checkout; `revise` sends your note to the same worktree; `reject` deletes it.
+**Changes.** Writes happen in a worktree on `tether/<id>`. At the end you see the file list and diff. `apply` merges the branch into your checkout; `revise` sends your note to the same worktree; `reject` deletes it.
 
 **Local and cloud together.** Each role resolves through the routing rules to a provider. A single session can run its main model on a cloud API while a local model does summaries, or the other way round. Private-file rules are checked before any text leaves the machine, and the status line always shows which model handled each step.
 
@@ -96,7 +96,7 @@ In: core loop, approvals, branch review, auto-discovery, connect API keys, model
 
 Next (v0.2): Kali runner and scope files, security pack, rich view, subscription sign-in where allowed, public registry and Tools page in the app.
 
-Later: knowledge packs, publishing tools, `annex acp`, more packs.
+Later: knowledge packs, publishing tools, `tether acp`, more packs.
 
 ## 4. Still open
 

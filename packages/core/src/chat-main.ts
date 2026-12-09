@@ -2,6 +2,9 @@
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { runChat } from "./chat.js";
+import { adoptLegacy } from "./legacy.js";
+
+adoptLegacy();
 
 let muted = false;
 const output = new Writable({

@@ -12,7 +12,7 @@ Do not push, open pull requests or publish without the owner saying so.
 
 - TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`.
 - `npm run check` must pass before you call work done (typecheck + vitest).
-- The product is called Annex (final; see DECISIONS.md). Still read it from
+- The product is called Tether (final; see DECISIONS.md). Still read it from
   `brand.name` in config (core) or `/api/info` (web) rather than hard-coding it.
 - No secrets, private IPs, hostnames or personal data in commits.
   `config.yaml` is gitignored; `config.example.yaml` uses placeholders.

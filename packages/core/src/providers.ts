@@ -54,9 +54,9 @@ export async function discoverProviders(env: Record<string, string | undefined>,
   return found.sort((a, b) => a.provider.id.localeCompare(b.provider.id));
 }
 
-/** The providers the person connected themselves, kept in ~/.annex/providers.json with keys in ~/.annex/keys. */
+/** The providers the person connected themselves, kept in ~/.tether/providers.json with keys in ~/.tether/keys. */
 export class ProviderBook {
-  constructor(private dir = join(homedir(), ".annex")) {}
+  constructor(private dir = join(homedir(), ".tether")) {}
 
   private get file(): string {
     return join(this.dir, "providers.json");

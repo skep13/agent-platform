@@ -16,7 +16,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** A tiny repo with a bug and a test that shows it. */
 function buggyRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "annex-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "tether-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   writeFileSync(join(dir, "test.js"), 'const { sum } = require("./sum");\nif (sum(2, 3) !== 5) { console.error("sum(2, 3) gave " + sum(2, 3)); process.exit(1); }\nconsole.log("ok");\n');
@@ -46,7 +46,7 @@ const call = (name: string, args: Record<string, unknown>, id = name): Turn => (
 
 describe("paths stay inside the job's folder", () => {
   it("allows normal paths and refuses escapes", () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     mkdirSync(join(root, "src"));
     expect(resolveInside(root, "src/a.ts")).toContain("src");
     expect(resolveInside(root, ".")).toBeTruthy();
@@ -58,8 +58,8 @@ describe("paths stay inside the job's folder", () => {
   });
 
   it("refuses a symlink that leads out", () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
-    const elsewhere = mkdtempSync(join(tmpdir(), "annex-else-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
+    const elsewhere = mkdtempSync(join(tmpdir(), "tether-else-"));
     writeFileSync(join(elsewhere, "secret.txt"), "nope");
     try {
       symlinkSync(elsewhere, join(root, "link"));
@@ -79,7 +79,7 @@ describe("commands", () => {
   });
 
   it("only runs allowed programs and arguments", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     const run = (command: string) => tool("run_command").run({ command }, ctx(root));
     for (const bad of ["curl http://x.test", "rm -rf .", "npm install", "npx something", "git push", "git -c core.pager=x log", "cat /etc/passwd", "cat ../x", "ls ~", "/bin/ls", "git diff --output=x"]) {
       await expect(run(bad), bad).rejects.toThrow();
@@ -89,7 +89,7 @@ describe("commands", () => {
   });
 
   it("stops a command that runs too long", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     const r = await tool("run_command").run({ command: 'node -e "setTimeout(()=>{},60000)"' }, { ...ctx(root), commandTimeoutMs: 400 });
     expect(r.ok).toBe(false);
     expect(r.output).toMatch(/stopped/);
@@ -98,7 +98,7 @@ describe("commands", () => {
 
 describe("file tools", () => {
   it("edits exactly one match and explains failures", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     writeFileSync(join(root, "a.txt"), "one\ntwo\ntwo\n");
     const edit = (old_text: string, new_text: string) => tool("edit_file").run({ path: "a.txt", old_text, new_text }, ctx(root));
     expect((await edit("two", "x")).output).toMatch(/more than once/);
@@ -115,9 +115,9 @@ describe("file tools", () => {
 describe("sandbox", () => {
   it("works in its own worktree and leaves the original alone", async () => {
     const repo = buggyRepo();
-    const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
+    const sandboxes = mkdtempSync(join(tmpdir(), "tether-sbx-"));
     const sb = await createSandbox(repo, "1234-abcd-5678", sandboxes);
-    expect(sb.branch).toBe("annex/1234abcd5678");
+    expect(sb.branch).toBe("tether/1234abcd5678");
     writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
     writeFileSync(join(sb.path, "notes.md"), "new file\n");
     const diff = await diffSandbox(sb);
@@ -127,14 +127,14 @@ describe("sandbox", () => {
     expect(existsSync(join(repo, "notes.md"))).toBe(false);
     await removeSandbox(sb);
     expect(existsSync(sb.path)).toBe(false);
-    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(repo, "branch", "--list", "tether/*").trim()).toBe("");
   });
 
   it("explains a workspace that is not usable", async () => {
-    const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
+    const sandboxes = mkdtempSync(join(tmpdir(), "tether-sbx-"));
     await expect(createSandbox(join(sandboxes, "missing"), "x", sandboxes)).rejects.toThrow(/does not exist/);
-    await expect(createSandbox(mkdtempSync(join(tmpdir(), "annex-plain-")), "x", sandboxes)).rejects.toThrow(/not a git repository/);
-    const empty = mkdtempSync(join(tmpdir(), "annex-empty-"));
+    await expect(createSandbox(mkdtempSync(join(tmpdir(), "tether-plain-")), "x", sandboxes)).rejects.toThrow(/not a git repository/);
+    const empty = mkdtempSync(join(tmpdir(), "tether-empty-"));
     git(empty, "init", "-q");
     await expect(createSandbox(empty, "x", sandboxes)).rejects.toThrow(/no commits/);
   });
@@ -143,7 +143,7 @@ describe("sandbox", () => {
 describe("the agent loop", () => {
   it("fixes a failing test using only the tools, and the diff shows it", async () => {
     const repo = buggyRepo();
-    const sb = await createSandbox(repo, "fix-sum", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const sb = await createSandbox(repo, "fix-sum", mkdtempSync(join(tmpdir(), "tether-sbx-")));
     const steps: AgentStep[] = [];
     const seen: TurnRequest[] = [];
     const model = scripted(
@@ -179,7 +179,7 @@ describe("the agent loop", () => {
   });
 
   it("returns a refused tool call to the model as an error and carries on", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     const steps: AgentStep[] = [];
     const seen: TurnRequest[] = [];
     const model = scripted([call("run_command", { command: "curl http://evil.test" }), call("nope", {}), { content: "gave up", toolCalls: [] }], seen);
@@ -192,7 +192,7 @@ describe("the agent loop", () => {
   });
 
   it("tells the model which arguments a tool takes, and shows the file when an edit does not match", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     writeFileSync(join(root, "a.txt"), "the real first line\nsecond\n");
     const seen: TurnRequest[] = [];
     const model = scripted(
@@ -206,7 +206,7 @@ describe("the agent loop", () => {
   });
 
   it("falls back to JSON actions for a model that refuses tools", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     writeFileSync(join(root, "a.txt"), "hello");
     const seen: TurnRequest[] = [];
     const replies = ['{"tool": "read_file", "args": {"path": "a.txt"}}', 'Reading done.\n{"done": "The file says hello."}'];
@@ -225,7 +225,7 @@ describe("the agent loop", () => {
   });
 
   it("stops at the turn limit and when told to stop", async () => {
-    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const root = mkdtempSync(join(tmpdir(), "tether-root-"));
     const forever: TurnFn = async () => call("list_files", {});
     expect(await runAgent({ provider, model: "m", turn: forever, task: "x", root, maxTurns: 3 })).toMatchObject({ stopReason: "max_turns", turns: 3, steps: 3 });
 
@@ -253,7 +253,7 @@ describe("the agent loop", () => {
 
 describe("applying a sandbox", () => {
   it("merges work that is already committed on the branch, and does nothing when there is none", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "annex-apply-"));
+    const dir = mkdtempSync(join(tmpdir(), "tether-apply-"));
     const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, encoding: "utf8" });
     g("init", "-q", "-b", "main");
     writeFileSync(join(dir, "a.txt"), "1\n");
@@ -267,6 +267,6 @@ describe("applying a sandbox", () => {
     expect(existsSync(join(dir, "b.txt"))).toBe(true);
     const empty = await createSandbox(dir, "applytest2", join(dir, "..", `sb-${Date.now()}`));
     expect((await applySandbox(empty, "merge")).merged).toBe(false);
-    expect(g("branch", "--list", "annex/*").trim()).toBe("");
+    expect(g("branch", "--list", "tether/*").trim()).toBe("");
   });
 });

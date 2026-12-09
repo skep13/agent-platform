@@ -3,7 +3,7 @@
 The core service answers on `http://127.0.0.1:4400` by default (`server.host`
 and `server.port` in `config.yaml`). Everything is under `/api`. Requests and
 replies are JSON (`content-type: application/json`) except the event stream,
-which is Server-Sent Events. The terminal client `annex` is a thin client of
+which is Server-Sent Events. The terminal client `tether` is a thin client of
 this API: anything it does, you can do with `curl`.
 
 This page describes the API as it is today (milestone M1, in progress). It is
@@ -43,7 +43,7 @@ apply to every `/api` path and run before the token check:
   `Origin` header must come from the service's own origin (same host and port
   as the request) or from a host listed in `server.allowedHosts`. Anything
   else is refused with 403. A request with no `Origin` header, which is what
-  `curl` and `annex` send, passes.
+  `curl` and `tether` send, passes.
 
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
@@ -51,7 +51,7 @@ device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 ## Authentication
 
 `server.auth` in `config.yaml` is `"token"` (the default) or `"off"`. In token
-mode every API call needs the owner token or a named token from `annex token
+mode every API call needs the owner token or a named token from `tether token
 new`.
 
 **Token mode.** On first start the core makes the owner token: 32 random
@@ -92,7 +92,7 @@ holds nothing.
 **Browsers.** A browser cannot send a header from an `EventSource`, and the
 web UI must not keep the raw token in `localStorage`. So the UI shows a login
 page. `POST /api/login` with `{ "token": "..." }` (the owner token or a named
-one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
+one) answers `{ "ok": true }` and sets a cookie `tether_session`: `HttpOnly`,
 `SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
 https. The cookie is a random session id, not the token, and the server keeps
 sessions in memory: restarting the core signs everyone out, and revoking a
@@ -124,10 +124,10 @@ bound to loopback:
   `server.allowedHosts`.
 - The Origin check still applies.
 
-**Sending a token.** The `annex` client sends the token in a header. Over plain
+**Sending a token.** The `tether` client sends the token in a header. Over plain
 `http://` to a machine that is not this one, anyone on the network path can
 read it; the client prints one warning to stderr when that happens. Put such a
-server behind https. Prefer the `ANNEX_TOKEN` environment variable to
+server behind https. Prefer the `TETHER_TOKEN` environment variable to
 `--token`: a command-line argument is visible to every local user in the
 process list.
 
@@ -153,11 +153,11 @@ curl -s -X POST http://127.0.0.1:4400/api/tokens -H "Authorization: Bearer $OWNE
   -H 'content-type: application/json' -d '{"name":"laptop"}'
 ```
 
-The terminal client wraps these as `annex token`, `annex token new <name>`,
-`annex token list` and `annex token revoke <name>`. It takes its token from
-`--token`, else `ANNEX_TOKEN` (preferred, since `--token` shows in the process
+The terminal client wraps these as `tether token`, `tether token new <name>`,
+`tether token list` and `tether token revoke <name>`. It takes its token from
+`--token`, else `TETHER_TOKEN` (preferred, since `--token` shows in the process
 list), else the owner token file when the server is on loopback:
-`$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
+`$TETHER_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
 character other than a letter, digit, `-` or `_` is refused with an error that
 does not repeat it.
 

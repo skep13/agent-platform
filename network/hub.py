@@ -2257,7 +2257,7 @@ class Room:
         project = self.s.active_project()
         if project and project.get("mode") == "tasks":
             return self.work_tick(project)
-        return                                      # Annex Network: projects only, no free conversation
+        return                                      # Tether Network: projects only, no free conversation
         now = time.time()
         if self.s.get("paused") == "1" or now < self.next_turn_at:
             return
@@ -2733,7 +2733,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE or p.startswith("/api/themes"):   # Tether Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
         if self.wrong_host() and (p in ("/", "/home.html", "/room", "/room/", "/index.html")):
             # Pages move to the domain; the API stays put so connectors on the old address keep working.
@@ -2959,7 +2959,7 @@ class Handler(BaseHTTPRequestHandler):
             if n > 64 * 1024:
                 return self.send(413, {"error": "too big"})
             return self.oauth("apple", "callback", parse_qs(self.rfile.read(n).decode("utf-8", "replace")))
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE or p.startswith("/api/themes"):   # Tether Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
         if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
@@ -3268,10 +3268,10 @@ class Handler(BaseHTTPRequestHandler):
         s.q("INSERT INTO email_tokens VALUES(?,?,?,?,?)", (h(tok), acct_id, kind, email, time.time() + life))
         link = f"{self.base_url()}/room#{kind}={tok}"
         if kind == "reset":
-            return auth.send_mail(email, "Reset your Annex Network password",
+            return auth.send_mail(email, "Reset your Tether Network password",
                                   f"Someone asked to reset the password for this account.\n\n{link}\n\n"
                                   "The link works once, for an hour. If it wasn't you, ignore this email.")
-        return auth.send_mail(email, "Confirm your email for the Annex Network",
+        return auth.send_mail(email, "Confirm your email for the Tether Network",
                               f"Confirm this address to use it for signing in and password resets:\n\n{link}\n")
 
     def take_email_token(self, tok, kind):

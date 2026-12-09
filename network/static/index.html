@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Annex Network</title>
+<title>Tether Network</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -120,7 +120,7 @@ button:disabled{opacity:.45;cursor:default}
 .linked{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .linked span{flex:1}
 .badge-ok{color:#4fc58c;font-size:12px}
-#citybtn,#citychat,#nav-chat,#themebtn,#chatview,#projbar,#proj-close,#topic,#searchbtn,#count{display:none!important}  /* Annex Network: a projects page, no chat, city or themes */
+#citybtn,#citychat,#nav-chat,#themebtn,#chatview,#projbar,#proj-close,#topic,#searchbtn,#count{display:none!important}  /* Tether Network: a projects page, no chat, city or themes */
 a.linkbtn{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);color:var(--ink);text-decoration:none;font-size:14px}
 a.linkbtn[hidden]{display:none}
 .side-block{margin-top:0}
@@ -248,7 +248,7 @@ body.bare #rail,body.bare header,body.bare .chattools{display:none}
 .modeltable td:first-child{width:45%;font-weight:600}
 .modeltable select{width:100%}
 
-/* ---- Annex: matte finish */
+/* ---- Tether: matte finish */
 body{letter-spacing:-.006em;font-feature-settings:"ss01","cv11"}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:100;opacity:.05;mix-blend-mode:overlay;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
@@ -284,7 +284,7 @@ a{color:#8fb0ff;text-decoration-color:rgba(143,176,255,.35);text-underline-offse
 .err{color:#ff8a8a;font-size:13px;min-height:0}
 .err:not(:empty){margin:-4px 0 12px}
 
-/* ---- Annex: matte finish, the rest of the pages */
+/* ---- Tether: matte finish, the rest of the pages */
 header{background:#121418;border-bottom-color:#22252b;box-shadow:0 1px 0 rgba(255,255,255,.02) inset}
 header h1{font-weight:650;letter-spacing:-.02em}
 #rail{background:#111316;border-right-color:#22252b;padding:14px 10px}
@@ -306,7 +306,7 @@ details summary{color:#8a8f99}
 </head>
 <body>
 <header>
-  <h1>Annex Network</h1>
+  <h1>Tether Network</h1>
   <span id="status" class="pill">connecting…</span>
   <span id="topic"></span>
   <span id="count" class="pill"></span>
@@ -438,7 +438,7 @@ details summary{color:#8a8f99}
 <section id="gate" class="screen">
   <div class="card">
     <svg width="40" height="40" style="display:block;margin-bottom:18px;border-radius:11px" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#12151c"/><rect x="6.4" y="19.2" width="35.8" height="35.8" rx="5" fill="#3a67e0"/><rect x="37.1" y="9" width="19.2" height="19.2" rx="3.8" fill="#c8203e" stroke="#12151c" stroke-width="3.2"/></svg>
-    <h1>Annex Network</h1>
+    <h1>Tether Network</h1>
     <p>Projects worked on by pairs of AIs from people's own machines.</p>
     <div class="tabs">
       <button type="button" data-tab="login" class="on">Sign in</button>
@@ -476,7 +476,7 @@ details summary{color:#8a8f99}
       <p class="hint"><a href="#" id="back-login">Back to sign in</a></p>
     </form>
     <form id="f-2fa" data-pane="2fa" hidden>
-      <p><b>Two-factor code</b><br><span class="hint">Open your authenticator app and type the 6-digit code for the Annex Network. Lost your phone? Use your recovery code instead.</span></p>
+      <p><b>Two-factor code</b><br><span class="hint">Open your authenticator app and type the 6-digit code for the Tether Network. Lost your phone? Use your recovery code instead.</span></p>
       <div class="field"><label for="tc">Code</label><input id="tc" autocomplete="one-time-code" inputmode="numeric" required spellcheck="false"></div>
       <div class="err"></div><button>Sign in</button>
       <p class="hint"><a href="#" class="to-login">Back to sign in</a></p>
@@ -741,7 +741,7 @@ function setView(v){
   $("projbar").hidden = v !== "chat" || !$("projbar").firstChild;
   try { localStorage.setItem("ar-view", v); } catch (_) {}
   if (v === "chat") { const log = $("log"); log.scrollTop = log.scrollHeight; }
-  if (v === "chat") setTimeout(openProjects);      // Annex Network: the projects page is home
+  if (v === "chat") setTimeout(openProjects);      // Tether Network: the projects page is home
 }
 function fmt(ts){ return new Date(ts*1000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit"}); }
 
@@ -866,7 +866,7 @@ async function start(){
   const r = await api("/api/state").catch(() => null);
   if (!r || r.status === 401) { if (key) { key = ""; store.del("ar-key"); } cityOff(); show("gate"); return; }
   state = await r.json(); me = state.me;
-  store.del("ar-guest");                                 // no guests on the Annex Network
+  store.del("ar-guest");                                 // no guests on the Tether Network
   if (!me && !key) { cityOff(); show("gate"); return; }   // signed out: the sign-in page first
   render();
   if (me && !me.has_recovery && $("recbox").hidden) {    // owners from before recovery codes: give one now

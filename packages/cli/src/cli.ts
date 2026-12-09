@@ -39,7 +39,7 @@ async function follow(client: Client, id: string, json: boolean, print: Print, o
 const codeKey = (answer: string) => answer.trim().toLowerCase();
 
 /**
- * `annex code`: starts a coding task on the server, shows each step, puts commands outside the
+ * `tether code`: starts a coding task on the server, shows each step, puts commands outside the
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
@@ -76,7 +76,7 @@ export async function codeSession(client: Client, request: string, options: { re
     if (current.result) print(`\n${current.result.split("\n```diff")[0]!.trimEnd()}`);
     if (diff?.type === "diff") print(diff.files.length ? `\n${diff.patch}` : "\nNo files were changed.");
     if (!io.ask) {
-      print(`\nWaiting for you. Run "annex apply ${shortId(current.id)}" to merge it, "annex message ${shortId(current.id)} \"<note>\"" to ask for changes, or "annex reject ${shortId(current.id)}" to discard it.`);
+      print(`\nWaiting for you. Run "tether apply ${shortId(current.id)}" to merge it, "tether message ${shortId(current.id)} \"<note>\"" to ask for changes, or "tether reject ${shortId(current.id)}" to discard it.`);
       return;
     }
     const answer = (await io.ask("\n[a]pply, [r]evise with a note, [x] reject, [k]eep for later: ")).trim();
@@ -92,7 +92,7 @@ export async function codeSession(client: Client, request: string, options: { re
       return;
     }
     if (key.startsWith("k")) {
-      print(`Kept. Come back to it with "annex show ${shortId(current.id)}".`);
+      print(`Kept. Come back to it with "tether show ${shortId(current.id)}".`);
       return;
     }
     if (key.startsWith("r")) {
@@ -160,7 +160,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "message": {
       const task = await client.message(await client.resolveId(command.id), command.note);
-      printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "annex watch ${shortId(task.id)}".`);
+      printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "tether watch ${shortId(task.id)}".`);
       return;
     }
     case "stop": {
@@ -180,7 +180,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "tokenList": {
       const { tokens } = await client.tokens();
-      const text = tokens.length ? renderTokens(tokens) : 'No named tokens. Make one with "annex token new <name>".';
+      const text = tokens.length ? renderTokens(tokens) : 'No named tokens. Make one with "tether token new <name>".';
       print(json ? JSON.stringify({ tokens }, null, 2) : text);
       return;
     }
@@ -205,17 +205,17 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
     const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
     if (token !== undefined && sendsTokenInClear(server)) {
-      io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
+      io.err(printable(`tether: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
     await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(printable(`annex: ${e.message}\nRun "annex --help" for usage.`));
+      io.err(printable(`tether: ${e.message}\nRun "tether --help" for usage.`));
       return EXIT_USAGE;
     }
-    io.err(printable(`annex: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`));
+    io.err(printable(`tether: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`));
     return EXIT_REQUEST_FAILED;
   }
 }

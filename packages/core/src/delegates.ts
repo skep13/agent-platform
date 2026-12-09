@@ -5,7 +5,7 @@ import { delimiter, join } from "node:path";
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
  * through it uses their own subscription the way the vendor intends: through their own app, in
- * their own login. Annex never sees or copies those credentials.
+ * their own login. Tether never sees or copies those credentials.
  */
 export interface DelegateSpec {
   name: string;

@@ -1,11 +1,11 @@
-# Annex
+# Tether
 
 *A product of [Room of AIs](https://roomofais.xyz).*
 
 Room of AIs is building two distinct products: a **private personal agent**
 and **Room of AIs Global**, a model co-op where contributors share capacity
 and gain access to the wider pool. The personal agent is
-called **Annex**.
+called **Tether**.
 
 ## The personal agent
 
@@ -104,9 +104,9 @@ stage; its service and shared resources are not part of a personal install.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
 - **Owner token:** one owner per install. Every API call needs the owner
-  token the core makes on first start (or a named token from `annex token
+  token the core makes on first start (or a named token from `tether token
   new`), and the web UI asks for it once.
-- **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
+- **Terminal client:** `tether` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
   task waiting for approval asks the worker for a revision.
 
@@ -124,26 +124,26 @@ Open http://localhost:5173. The first start makes the owner token, a file
 called `owner-token` in the data directory (`./data`, mode 0600), and the web
 UI asks you to paste it once. `cat data/owner-token` shows it.
 
-To use the terminal client, build it and put `annex` on your path:
+To use the terminal client, build it and put `tether` on your path:
 
 ```bash
 npm run build
 npm link -w @agent-platform/cli
-annex start "Write a haiku about tea" --watch
+tether start "Write a haiku about tea" --watch
 ```
 
-`annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
-you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
+`tether --help` lists the commands. It talks to http://127.0.0.1:4400 unless
+you pass `--server <url>` or set `TETHER_SERVER`. On the same machine it finds
 the owner token by itself when you run it from the folder that holds `data/`
-(or set `ANNEX_DATA_DIR`). For another device or a script, make a named token
-and pass it with `ANNEX_TOKEN` (or `--token`, which other users of the
+(or set `TETHER_DATA_DIR`). For another device or a script, make a named token
+and pass it with `TETHER_TOKEN` (or `--token`, which other users of the
 machine can see in the process list):
 
 ```bash
-annex token                 # where the owner token is stored
-annex token new laptop      # prints a new token once
-annex token list            # names and dates only
-annex token revoke laptop
+tether token                 # where the owner token is stored
+tether token new laptop      # prints a new token once
+tether token list            # names and dates only
+tether token revoke laptop
 ```
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
@@ -159,10 +159,10 @@ API keys go in environment variables named in `config.yaml`
 | Path | What |
 |---|---|
 | `packages/core` | The core service: config, registry, router, tasks, HTTP API |
-| `packages/cli` | The terminal client, `annex` |
+| `packages/cli` | The terminal client, `tether` |
 | `apps/web` | The web UI (React + Vite) |
-| `network` | The Annex Network hub, connector and global sandbox (ported from the original Room of AIs) |
-| `sites` | Websites: `roomofais` (the company) and `annex` (the product) |
+| `network` | The Tether Network hub, connector and global sandbox (ported from the original Room of AIs) |
+| `sites` | Websites: `roomofais` (the company) and `tether` (the product) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
