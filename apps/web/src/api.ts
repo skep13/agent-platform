@@ -10,7 +10,7 @@ export type TaskStatus =
   | "stopped"
   | "failed";
 
-export type TaskEvent =
+type BaseEvent =
   | { type: "created"; at: string; prompt: string }
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
@@ -21,6 +21,61 @@ export type TaskEvent =
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
   | { type: "failed"; at: string; error: string };
+
+export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
+
+export interface PlannedSubtask {
+  id: string;
+  title: string;
+  instructions: string;
+  dependsOn: string[];
+  skill: Skill | null;
+}
+
+export type TaskEvent =
+  | BaseEvent
+  | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
+  | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
+  | { type: "combine"; at: string; model: string; used: string[]; failed: string[] };
+
+export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
+
+export interface SubtaskState {
+  id: string;
+  title: string;
+  status: SubtaskStatus;
+  model: string | null;
+  result: string | null;
+  error: string | null;
+}
+
+export function subtaskStates(events: TaskEvent[]): SubtaskState[] {
+  const states = new Map<string, SubtaskState>();
+  for (const e of events) {
+    if (e.type === "plan") {
+      for (const s of e.subtasks) {
+        states.set(s.id, { id: s.id, title: s.title, status: "waiting", model: null, result: null, error: null });
+      }
+    }
+    if (e.type !== "subtask") continue;
+    const state = states.get(e.subtaskId);
+    if (!state) continue;
+    const inner = e.event;
+    if (inner.type === "assigned" && inner.role === "worker") {
+      state.status = "running";
+      state.model = inner.model;
+    } else if (inner.type === "done") {
+      state.status = "done";
+      state.result = inner.result;
+    } else if (inner.type === "failed") {
+      state.status = "failed";
+      state.error = inner.error;
+    } else if (inner.type === "stopped") {
+      state.status = "stopped";
+    }
+  }
+  return [...states.values()];
+}
 
 export interface TaskSummary {
   id: string;

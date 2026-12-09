@@ -105,6 +105,19 @@ details { margin-top: 6px; }
 summary { cursor: pointer; color: var(--accent); font-size: 13px; }
 details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid var(--line); }
 
+.subtasks-item { list-style: none; padding: 0 0 8px 41px; }
+.subtasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.subtask { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 8px 12px; }
+.subtask.sub-failed { border-color: var(--bad); }
+.subtask.sub-running { border-color: var(--accent); }
+.subtask summary { display: flex; align-items: center; gap: 10px; color: var(--text); list-style-position: inside; }
+.subtask-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subtask summary code { background: var(--raised); padding: 1px 6px; border-radius: 5px; font-size: 12px; }
+.subtask-status { margin-left: auto; font-size: 12px; color: var(--muted); }
+.subtask-error { margin: 8px 0 0; color: var(--bad); overflow-wrap: anywhere; }
+.subtask .timeline { margin-top: 10px; }
+.subtask .timeline::before { display: none; }
+
 .composer { display: flex; gap: 10px; padding: 14px clamp(16px, 5vw, 56px) 18px; border-top: 1px solid var(--line); background: var(--bg); }
 .composer textarea { flex: 1; resize: none; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 14px; font: inherit; outline: none; max-width: 100%; }
 .composer textarea:focus { border-color: var(--accent); }
