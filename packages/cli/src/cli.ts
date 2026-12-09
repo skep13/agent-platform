@@ -2,7 +2,8 @@ import { parseInvocation, USAGE, type Command } from "./args.js";
 import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { printable } from "./printable.js";
-import { renderEvent, renderList, renderOutcome, renderTask, shortId } from "./render.js";
+import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
+import { readTextFileIfPresent, resolveToken, type ReadTextFile } from "./token.js";
 import type { Task } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
 
@@ -15,6 +16,8 @@ export interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
   fetch?: FetchFn;
+  cwd?: string;
+  readTextFile?: ReadTextFile;
   reconnectDelayMs?: number;
 }
 
@@ -73,6 +76,27 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       printTask(task, wasOnlyRevision(task) ? `Stopped the revision of task ${shortId(task.id)}. Its earlier answer still waits for your approval.` : `Stopped task ${shortId(task.id)}`);
       return;
     }
+    case "tokenInfo": {
+      const { ownerTokenFile } = await client.tokens();
+      print(json ? JSON.stringify({ ownerTokenFile }) : `The owner token is stored in ${ownerTokenFile}`);
+      return;
+    }
+    case "tokenNew": {
+      const made = await client.createToken(command.tokenName);
+      print(json ? JSON.stringify(made, null, 2) : `Made token "${made.name}". It is shown only now, copy it:\n${made.token}`);
+      return;
+    }
+    case "tokenList": {
+      const { tokens } = await client.tokens();
+      const text = tokens.length ? renderTokens(tokens) : 'No named tokens. Make one with "annex token new <name>".';
+      print(json ? JSON.stringify({ tokens }, null, 2) : text);
+      return;
+    }
+    case "tokenRevoke": {
+      await client.revokeToken(command.tokenName);
+      print(json ? JSON.stringify({ revoked: command.tokenName }) : `Revoked token "${command.tokenName}"`);
+      return;
+    }
     case "stopAll": {
       const stopped = await client.stopAll();
       const text = stopped.length
@@ -86,9 +110,10 @@ async function execute(command: Command, client: Client, json: boolean, print: P
 
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
-    const { command, server, json } = parseInvocation(argv, io.env);
+    const { command, server, token: flag, json } = parseInvocation(argv, io.env);
+    const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
     const out = json ? io.out : (text: string) => io.out(printable(text));
-    await execute(command, new Client(server, io.fetch), json, out, { reconnectDelayMs: io.reconnectDelayMs });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

@@ -1,6 +1,10 @@
 import { serve } from "@hono/node-server";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Auth } from "../../core/src/auth.js";
 import { normalizeConfig } from "../../core/src/config.js";
 import type { ChatFn, ChatRequest } from "../../core/src/llm.js";
 import { Registry } from "../../core/src/registry.js";
@@ -66,11 +70,16 @@ export interface Core {
   url: string;
   store: TaskStore;
   models: FakeModels;
+  token: string | null;
+  dataDir: string | null;
   close: () => Promise<void>;
 }
 
-export async function startCore(): Promise<Core> {
+export async function startCore(options: { auth?: boolean } = {}): Promise<Core> {
+  const dataDir = options.auth ? mkdtempSync(join(tmpdir(), "annex-cli-")) : null;
+  const auth = dataDir ? new Auth(dataDir) : undefined;
   const config = normalizeConfig({
+    server: { auth: auth ? "token" : "off" },
     providers: [{ id: "fake", baseUrl: "http://fake.test/v1" }],
     models: {
       "fake/tiny": { roles: ["router"], score: 0.5 },
@@ -82,7 +91,7 @@ export async function startCore(): Promise<Core> {
   await registry.refresh();
   const models = fakeModels();
   const store = new TaskStore(registry, models.chat, null, 1, config.tasks.split);
-  const app = createApp(config, registry, store);
+  const app = createApp(config, registry, store, auth);
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;
@@ -90,10 +99,15 @@ export async function startCore(): Promise<Core> {
     url: `http://127.0.0.1:${port}`,
     store,
     models,
+    token: auth ? readFileSync(auth.ownerTokenPath, "utf8").trim() : null,
+    dataDir,
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
-        server.close(() => resolve());
+        server.close(() => {
+          if (dataDir) rmSync(dataDir, { recursive: true, force: true });
+          resolve();
+        });
       }),
   };
 }

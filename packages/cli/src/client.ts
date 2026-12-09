@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { Task, TaskEventMessage, TaskSummary } from "./types.js";
+import type { CreatedToken, Task, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -46,7 +46,12 @@ export class Client {
   constructor(
     readonly server: string,
     private fetchFn: FetchFn = fetch,
+    private token?: string,
   ) {}
+
+  private authHeaders(): Record<string, string> {
+    return this.token === undefined ? {} : { authorization: `Bearer ${this.token}` };
+  }
 
   private unreachable(e: unknown): RequestError {
     if (e instanceof Error && e.name === "TimeoutError") {
@@ -66,7 +71,7 @@ export class Client {
     try {
       return await this.fetchFn(`${this.server}${path}`, {
         method,
-        headers: body === undefined ? {} : { "content-type": "application/json" },
+        headers: { ...this.authHeaders(), ...(body === undefined ? {} : { "content-type": "application/json" }) },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
@@ -84,7 +89,8 @@ export class Client {
       message = "";
     }
     const detail = typeof message === "string" && message ? message : `HTTP ${res.status}`;
-    return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}`);
+    const hint = res.status === 401 ? `. Give a token with --token or ANNEX_TOKEN, or run "annex token" on the machine that holds the owner token file` : "";
+    return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}${hint}`);
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -125,6 +131,18 @@ export class Client {
     return (await this.call<{ stopped: Task[] }>("POST", "/api/stop")).stopped;
   }
 
+  tokens(): Promise<TokenList> {
+    return this.call("GET", "/api/tokens");
+  }
+
+  createToken(name: string): Promise<CreatedToken> {
+    return this.call("POST", "/api/tokens", { name });
+  }
+
+  async revokeToken(name: string): Promise<void> {
+    await this.call<{ revoked: string }>("DELETE", `/api/tokens/${encodeURIComponent(name)}`);
+  }
+
   async resolveId(given: string): Promise<string> {
     const wanted = given.toLowerCase();
     if (FULL_ID.test(wanted)) return wanted;
@@ -151,7 +169,7 @@ export class Client {
   private async requestEvents(signal: AbortSignal, idle: IdleLimit): Promise<Response> {
     let res: Response;
     try {
-      res = await this.fetchFn(`${this.server}/api/events`, { signal: AbortSignal.any([signal, idle.signal]) });
+      res = await this.fetchFn(`${this.server}/api/events`, { headers: this.authHeaders(), signal: AbortSignal.any([signal, idle.signal]) });
     } catch (e) {
       if (idle.expired) throw this.idleExpired(idle);
       throw this.unreachable(e);

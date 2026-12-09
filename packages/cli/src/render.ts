@@ -1,4 +1,4 @@
-import type { InnerEvent, Task, TaskEvent, TaskSummary } from "./types.js";
+import type { InnerEvent, Task, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -106,6 +106,13 @@ export function renderList(tasks: TaskSummary[]): string {
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
   return [line(header), ...rows.map(line)].join("\n");
+}
+
+export function renderTokens(tokens: TokenInfo[]): string {
+  const rows = tokens.map((t) => [t.name, `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`]);
+  const header = ["NAME", "CREATED"];
+  const nameWidth = Math.max(header[0]!.length, ...rows.map((r) => r[0]!.length));
+  return [header, ...rows].map(([name, created]) => `${name!.padEnd(nameWidth)}  ${created}`).join("\n");
 }
 
 export function renderTask(task: Task): string {
