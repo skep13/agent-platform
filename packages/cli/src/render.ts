@@ -4,6 +4,8 @@ const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
 const SHORT_ID_CHARS = 8;
 const TIME_PAD = " ".repeat(10);
+const NO_TIME = "--:--:--";
+const UNKNOWN_DETAIL_CHARS = 200;
 
 export const shortId = (id: string) => id.slice(0, SHORT_ID_CHARS);
 
@@ -11,7 +13,8 @@ export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
 
-export function formatTime(at: string): string {
+export function formatTime(at: unknown): string {
+  if (typeof at !== "string") return NO_TIME;
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return at;
   const two = (n: number) => String(n).padStart(2, "0");
@@ -30,6 +33,13 @@ function preview(text: string): string {
   return `${lines.slice(0, DRAFT_PREVIEW_LINES).join("\n")}\n(${more} more ${more === 1 ? "line" : "lines"})`;
 }
 
+function describeUnknown(e: unknown): string {
+  if (typeof e !== "object" || e === null) return `Unknown event ${cut(String(e), UNKNOWN_DETAIL_CHARS)}`;
+  const { type, at, ...fields } = e as Record<string, unknown>;
+  const detail = Object.keys(fields).length ? ` ${cut(JSON.stringify(fields), UNKNOWN_DETAIL_CHARS)}` : "";
+  return `${typeof type === "string" ? type : "Unknown event"}${detail}`;
+}
+
 function describeInner(e: InnerEvent): string {
   switch (e.type) {
     case "assigned":
@@ -46,6 +56,8 @@ function describeInner(e: InnerEvent): string {
       return "Stopped";
     case "failed":
       return `Failed: ${e.error}`;
+    default:
+      return describeUnknown(e);
   }
 }
 
@@ -77,9 +89,10 @@ function describe(e: TaskEvent): string {
 }
 
 export function renderEvent(e: TaskEvent): string {
-  const lines = describe(e).split("\n");
+  const known = typeof e === "object" && e !== null;
+  const lines = (known ? describe(e) : describeUnknown(e)).split("\n");
   const [first, ...rest] = lines;
-  return [`${formatTime(e.at)}  ${first}`, ...rest.map((l) => (l ? TIME_PAD + l : l))].join("\n");
+  return [`${formatTime(known ? e.at : undefined)}  ${first}`, ...rest.map((l) => (l ? TIME_PAD + l : l))].join("\n");
 }
 
 export function renderResult(result: string): string {

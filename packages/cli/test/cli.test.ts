@@ -229,6 +229,30 @@ describe("stop", () => {
     core.models.holdWorkers(false);
     core.models.held.splice(0).forEach((h) => h.reply("late"));
   });
+  it("says only the revision was stopped, and the earlier answer can still be approved", async () => {
+    const id = (await finishedTask("tea")).id;
+    core.models.holdWorkers(true);
+    core.store.message(id, "again");
+    await until(() => core.models.held.length > 0);
+    const r = await cli(["stop", id.slice(0, 8)], core.url);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`Stopped the revision of task ${id.slice(0, 8)}. Its earlier answer still waits for your approval.`);
+    expect(core.store.get(id)!.status).toBe("awaiting_approval");
+    core.models.holdWorkers(false);
+    core.models.held.splice(0).forEach((h) => h.reply("late"));
+    expect((await cli(["approve", id.slice(0, 8)], core.url)).code).toBe(0);
+  });
+  it("names a revision that stop --all only cancelled", async () => {
+    const revised = (await finishedTask("tea")).id;
+    core.models.holdWorkers(true);
+    core.store.message(revised, "again");
+    const plain = core.store.create("one").id;
+    await until(() => core.models.held.length >= 2);
+    const r = await cli(["stop", "--all"], core.url);
+    expect(r.out).toBe(`Stopped 2 tasks: ${plain.slice(0, 8)}, ${revised.slice(0, 8)} (revision only, earlier answer kept)`);
+    core.models.holdWorkers(false);
+    core.models.held.splice(0).forEach((h) => h.reply("late"));
+  });
   it("stops everything with --all, and says when nothing was running", async () => {
     core.models.holdWorkers(true);
     const ids = [core.store.create("one").id, core.store.create("two").id];
@@ -264,20 +288,36 @@ describe("failures", () => {
     return url;
   }
 
-  it("says the server is down for every command, with exit code 1", async () => {
-    const url = await deadAddress();
+  it("says the server is down for every command, with exit code 1 and one connection attempt each", async () => {
     const id = "00000000-0000-0000-0000-000000000000";
     const commands = [["start", "x"], ["start", "--watch", "x"], ["list"], ["show", id], ["watch", id], ["approve", id], ["message", id, "n"], ["stop", id], ["stop", "--all"]];
     for (const args of commands) {
-      const r = await cli(args, url);
+      const attempts: string[] = [];
+      const refused = (async (input: string | URL | Request) => {
+        attempts.push(String(input));
+        throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+      }) as typeof fetch;
+      const r = await cli(args, "http://127.0.0.1:4400", { fetch: refused });
       expect(r.code, args.join(" ")).toBe(1);
-      expect(r.err, args.join(" ")).toContain(`Cannot reach the server at ${url}`);
+      expect(r.err, args.join(" ")).toContain("Cannot reach the server at http://127.0.0.1:4400");
       expect(r.err).toContain("ECONNREFUSED");
       expect(r.out).toBe("");
+      expect(attempts, args.join(" ")).toHaveLength(1);
     }
   });
+  it("says the server is down when the port really refuses", async () => {
+    const url = await deadAddress();
+    const r = await cli(["list"], url);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain(`Cannot reach the server at ${url}`);
+    expect(r.err).toContain("ECONNREFUSED");
+    expect(r.out).toBe("");
+  }, 60_000);
   it("tells a short id from a dead server the same way", async () => {
-    const r = await cli(["show", "abc"], await deadAddress());
+    const refused = (async () => {
+      throw new TypeError("fetch failed", { cause: Object.assign(new Error("x"), { code: "ECONNREFUSED" }) });
+    }) as typeof fetch;
+    const r = await cli(["show", "abc"], "http://127.0.0.1:4400", { fetch: refused });
     expect(r.code).toBe(1);
     expect(r.err).toContain("Cannot reach the server");
   });
@@ -309,7 +349,7 @@ describe("failures", () => {
       String(input).endsWith("/api/events")
         ? new Response("event: ping\ndata: \n\n", { headers: { "content-type": "text/event-stream" } })
         : new Response(JSON.stringify(task))) as typeof fetch;
-    const r = await cli(["watch", task.id], core.url, { fetch: fetchEnding });
+    const r = await cli(["watch", task.id], core.url, { fetch: fetchEnding, reconnectDelayMs: 0 });
     expect(r.code).toBe(1);
     expect(r.err).toContain("closed the event stream before the task settled");
   });

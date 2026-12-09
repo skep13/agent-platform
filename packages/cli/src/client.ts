@@ -1,4 +1,4 @@
-import { RequestError } from "./errors.js";
+import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { Task, TaskEventMessage, TaskSummary } from "./types.js";
 
@@ -8,10 +8,37 @@ const ID_PREFIX = /^[0-9a-f-]+$/;
 
 export type FetchFn = typeof fetch;
 
+const BAD_PORT = "bad port";
+
 function causeText(e: unknown): string {
   if (!(e instanceof Error)) return String(e);
   const cause = e.cause as { code?: string; message?: string } | undefined;
   return cause?.code ?? cause?.message ?? e.message;
+}
+
+class IdleLimit {
+  private controller = new AbortController();
+  private timer: NodeJS.Timeout | undefined;
+  expired = false;
+
+  constructor(readonly seconds: number | undefined) {}
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  touch(): void {
+    if (this.seconds === undefined) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.expired = true;
+      this.controller.abort();
+    }, this.seconds * 1000);
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+  }
 }
 
 export class Client {
@@ -23,6 +50,11 @@ export class Client {
   private unreachable(e: unknown): RequestError {
     if (e instanceof Error && e.name === "TimeoutError") {
       return new RequestError(`The server at ${this.server} did not answer within ${REQUEST_TIMEOUT_MS / 1000} seconds`);
+    }
+    if (causeText(e) === BAD_PORT) {
+      return new RequestError(
+        `Node refuses to connect to port ${new URL(this.server).port}, because fetch blocks it as an unsafe port. Run the core on another port (server.port in config.yaml) and point annex at it with --server or ANNEX_SERVER.`,
+      );
     }
     return new RequestError(
       `Cannot reach the server at ${this.server} (${causeText(e)}). Is it running? Use --server or ANNEX_SERVER to point at another address.`,
@@ -101,26 +133,32 @@ export class Client {
     throw new RequestError(`"${given}" matches ${matches.length} tasks. Give more characters of the id.`);
   }
 
-  async openEvents(signal: AbortSignal): Promise<AsyncGenerator<TaskEventMessage>> {
+  async openEvents(signal: AbortSignal, idleSeconds?: number): Promise<AsyncGenerator<TaskEventMessage>> {
+    const idle = new IdleLimit(idleSeconds);
     let res: Response;
     try {
-      res = await this.fetchFn(`${this.server}/api/events`, { signal });
+      res = await this.fetchFn(`${this.server}/api/events`, { signal: AbortSignal.any([signal, idle.signal]) });
     } catch (e) {
       throw this.unreachable(e);
     }
     if (!res.ok) throw await this.refused(res);
     if (!res.body) throw new RequestError(`The server at ${this.server} sent no event stream`);
-    return this.taskMessages(res.body);
+    return this.taskMessages(res.body, signal, idle);
   }
 
-  private async *taskMessages(body: ReadableStream<Uint8Array>): AsyncGenerator<TaskEventMessage> {
+  private async *taskMessages(body: ReadableStream<Uint8Array>, signal: AbortSignal, idle: IdleLimit): AsyncGenerator<TaskEventMessage> {
     try {
+      idle.touch();
       for await (const message of readSse(body)) {
+        idle.touch();
         if (message.event === "task") yield JSON.parse(message.data) as TaskEventMessage;
       }
     } catch (e) {
-      if (e instanceof Error && e.name === "AbortError") return;
-      throw new RequestError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
+      if (idle.expired) throw new StreamLostError(`Lost the connection to the server at ${this.server} (no data from the server for ${idle.seconds} seconds)`);
+      if (signal.aborted) return;
+      throw new StreamLostError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
+    } finally {
+      idle.stop();
     }
   }
 }

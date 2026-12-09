@@ -1,9 +1,10 @@
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
+import { printable } from "./printable.js";
 import { renderEvent, renderList, renderOutcome, renderTask, shortId } from "./render.js";
 import type { Task } from "./types.js";
-import { watchTask } from "./watch.js";
+import { watchTask, type WatchOptions } from "./watch.js";
 
 export const EXIT_OK = 0;
 export const EXIT_REQUEST_FAILED = 1;
@@ -14,16 +15,21 @@ export interface Io {
   out: (text: string) => void;
   err: (text: string) => void;
   fetch?: FetchFn;
+  reconnectDelayMs?: number;
 }
 
 type Print = (text: string) => void;
 
-async function follow(client: Client, id: string, json: boolean, print: Print): Promise<void> {
-  const task = await watchTask(client, id, (event) => print(json ? JSON.stringify(event) : renderEvent(event)));
+const wasOnlyRevision = (task: Task) => task.status === "awaiting_approval";
+
+const stoppedLabel = (task: Task) => (wasOnlyRevision(task) ? `${shortId(task.id)} (revision only, earlier answer kept)` : shortId(task.id));
+
+async function follow(client: Client, id: string, json: boolean, print: Print, options: WatchOptions): Promise<void> {
+  const task = await watchTask(client, id, (event) => print(json ? JSON.stringify(event) : renderEvent(event)), options);
   if (!json) renderOutcome(task).forEach(print);
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print): Promise<void> {
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions): Promise<void> {
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
     case "help":
@@ -32,8 +38,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "start": {
       const task = await client.start(command.request);
       if (command.watch) {
-        if (!json) print(`Started task ${task.id}`);
-        await follow(client, task.id, json, print);
+        print(json ? JSON.stringify({ taskId: task.id }) : `Started task ${task.id}`);
+        await follow(client, task.id, json, print, { ...watchOptions, idleSeconds: command.idleSeconds });
         return;
       }
       printTask(task, `Started task ${task.id}`);
@@ -50,7 +56,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "watch":
-      await follow(client, await client.resolveId(command.id), json, print);
+      await follow(client, await client.resolveId(command.id), json, print, { ...watchOptions, idleSeconds: command.idleSeconds });
       return;
     case "approve": {
       const task = await client.approve(await client.resolveId(command.id));
@@ -64,13 +70,13 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "stop": {
       const task = await client.stop(await client.resolveId(command.id));
-      printTask(task, `Stopped task ${shortId(task.id)}`);
+      printTask(task, wasOnlyRevision(task) ? `Stopped the revision of task ${shortId(task.id)}. Its earlier answer still waits for your approval.` : `Stopped task ${shortId(task.id)}`);
       return;
     }
     case "stopAll": {
       const stopped = await client.stopAll();
       const text = stopped.length
-        ? `Stopped ${stopped.length} ${stopped.length === 1 ? "task" : "tasks"}: ${stopped.map((t) => shortId(t.id)).join(", ")}`
+        ? `Stopped ${stopped.length} ${stopped.length === 1 ? "task" : "tasks"}: ${stopped.map(stoppedLabel).join(", ")}`
         : "No tasks were running.";
       print(json ? JSON.stringify({ stopped }, null, 2) : text);
       return;
@@ -81,14 +87,15 @@ async function execute(command: Command, client: Client, json: boolean, print: P
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, json } = parseInvocation(argv, io.env);
-    await execute(command, new Client(server, io.fetch), json, io.out);
+    const out = json ? io.out : (text: string) => io.out(printable(text));
+    await execute(command, new Client(server, io.fetch), json, out, { reconnectDelayMs: io.reconnectDelayMs });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(`annex: ${e.message}\nRun "annex --help" for usage.`);
+      io.err(printable(`annex: ${e.message}\nRun "annex --help" for usage.`));
       return EXIT_USAGE;
     }
-    io.err(`annex: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`);
+    io.err(printable(`annex: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`));
     return EXIT_REQUEST_FAILED;
   }
 }
