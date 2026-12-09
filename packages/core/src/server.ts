@@ -24,6 +24,7 @@ function webDist(): string | null {
   return existsSync(join(dir, "index.html")) ? dir : null;
 }
 
+const MAX_NOTE_CHARS = 20_000;
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 
@@ -114,6 +115,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
   app.post("/api/tasks/:id/stop", transition((id) => tasks.stop(id)));
   app.post("/api/tasks/:id/approve", transition((id) => tasks.approve(id)));
   app.post("/api/tasks/:id/reject", transition((id) => tasks.reject(id)));
+
+  app.post("/api/tasks/:id/message", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { note?: unknown } | null;
+    const note = typeof body?.note === "string" ? body.note.trim() : "";
+    if (!note) return c.json({ error: "note is required" }, 400);
+    if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
+    return transition((id) => tasks.message(id, note))(c);
+  });
 
   app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll() }));
 

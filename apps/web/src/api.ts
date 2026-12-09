@@ -20,6 +20,7 @@ type BaseEvent =
   | { type: "stopped"; at: string }
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
+  | { type: "message"; at: string; note: string }
   | { type: "failed"; at: string; error: string };
 
 export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;

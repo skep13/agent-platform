@@ -427,6 +427,125 @@ describe("approval gate", () => {
   });
 });
 
+describe("messaging a task waiting for approval", () => {
+  const send = (app: ReturnType<typeof createApp>, id: string, body: unknown) =>
+    app.request(`/api/tasks/${id}/message`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+
+  async function waiting(script?: (req: ChatRequest, workerCalls: number) => string) {
+    const r = await registry();
+    let workerCalls = 0;
+    const { chat, calls } = fakeChat((req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") return '{"verdict":"approve","notes":"ok"}';
+      workerCalls++;
+      return script ? script(req, workerCalls) : `answer ${workerCalls}`;
+    });
+    const store = new TaskStore(r, chat, null, 1);
+    const app = createApp(config(), r, store);
+    const task = await waitFor(store, store.create("write a haiku").id);
+    return { store, app, task, calls };
+  }
+
+  it("asks the worker for a revision with the note and returns to approval", async () => {
+    const { store, task, calls } = await waiting();
+    expect(task.result).toBe("answer 1");
+    const returned = store.message(task.id, "make it shorter");
+    expect(returned.status).toBe("running");
+    const t = await waitFor(store, task.id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("answer 2");
+    const asked = calls.filter((c) => roleOf(c) === "worker").at(-1)!;
+    expect(asked.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(asked.messages[1]!.content).toBe("write a haiku");
+    expect(asked.messages[2]!.content).toBe("answer 1");
+    expect(asked.messages[3]!.content).toContain("make it shorter");
+    expect(t.events.slice(t.events.findIndex((e) => e.type === "message")).map((e) => e.type)).toEqual([
+      "message", "assigned", "output", "assigned", "review", "done",
+    ]);
+    expect(t.events.find((e) => e.type === "message")).toMatchObject({ note: "make it shorter" });
+    expect(t.events.filter((e) => e.type === "output").map((e) => (e as { attempt: number }).attempt)).toEqual([1, 2]);
+  });
+  it("can be approved after the revision and refuses a second message while it runs", async () => {
+    const { store, task } = await waiting();
+    store.message(task.id, "again");
+    expect(() => store.message(task.id, "and again")).toThrow(/running/);
+    expect(() => store.approve(task.id)).toThrow(TaskStateError);
+    await waitFor(store, task.id);
+    expect(store.approve(task.id).status).toBe("approved");
+  });
+  it("keeps the earlier result when the revision fails", async () => {
+    const { store, task } = await waiting((_, n) => {
+      if (n > 1) throw new Error("model fell over");
+      return "answer 1";
+    });
+    store.message(task.id, "shorter");
+    const t = await waitFor(store, task.id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("answer 1");
+    expect(t.events.at(-1)).toMatchObject({ type: "failed" });
+    expect((t.events.at(-1) as { error: string }).error).toMatch(/model fell over/);
+    expect(store.approve(task.id).status).toBe("approved");
+  });
+  it("can be stopped while it revises", async () => {
+    const r = await registry();
+    let hold = false;
+    const held: Held[] = [];
+    const chat: ChatFn = (req) => {
+      const role = roleOf(req);
+      if (role === "worker" && hold) return new Promise((resolve) => held.push({ req, reply: resolve }));
+      if (role === "router") return Promise.resolve('{"skill":"answer","reason":"x"}');
+      if (role === "overseer") return Promise.resolve('{"verdict":"approve","notes":"ok"}');
+      return Promise.resolve("first");
+    };
+    const store = new TaskStore(r, chat, null);
+    const task = await waitFor(store, store.create("hello").id);
+    hold = true;
+    store.message(task.id, "change it");
+    await until(() => held.length === 1);
+    expect(store.stop(task.id).status).toBe("stopped");
+    expect(held[0]!.req.signal?.aborted).toBe(true);
+    held[0]!.reply("late");
+    await settle();
+    const t = store.get(task.id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.result).toBe("first");
+  });
+  it("refuses a task that is not waiting, and an unknown one", async () => {
+    const { store, task } = await waiting();
+    store.approve(task.id);
+    expect(() => store.message(task.id, "late")).toThrow(/approved/);
+    expect(() => store.message("nope", "x")).toThrow(/not found/);
+  });
+  it("answers over http with 200, 400, 404, 409 and 413", async () => {
+    const { app, task, store } = await waiting();
+    expect((await send(app, task.id, "not json")).status).toBe(400);
+    expect((await send(app, task.id, "null")).status).toBe(400);
+    expect((await send(app, task.id, {})).status).toBe(400);
+    expect((await send(app, task.id, { note: "   " })).status).toBe(400);
+    expect((await send(app, task.id, { note: 4 })).status).toBe(400);
+    const tooLong = await send(app, task.id, { note: "x".repeat(20_001) });
+    expect(tooLong.status).toBe(413);
+    expect(((await tooLong.json()) as { error: string }).error).toBe("note is too long");
+    expect(store.get(task.id)!.status).toBe("awaiting_approval");
+    const ok = await send(app, task.id, { note: "  shorter  " });
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as Task;
+    expect(body.status).toBe("running");
+    expect(body.events.find((e) => e.type === "message")).toMatchObject({ note: "shorter" });
+    await waitFor(store, task.id);
+    store.approve(task.id);
+    const again = await send(app, task.id, { note: "more" });
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toMatch(/approved/);
+    expect((await send(app, "nope", { note: "x" })).status).toBe(404);
+  });
+});
+
 describe("model calls", () => {
   let server: Server | null = null;
   afterEach(() => {

@@ -149,6 +149,12 @@ function EventView({ e }: { e: TaskEvent }) {
       return <Step icon="✓" tone="approve" title="Approved by you" meta={time(e.at)} />;
     case "rejected":
       return <Step icon="✕" tone="revise" title="Rejected by you" meta={time(e.at)} />;
+    case "message":
+      return (
+        <Step icon="✉" title="You asked for changes" meta={time(e.at)}>
+          <p className="muted">{e.note}</p>
+        </Step>
+      );
     case "failed":
       return (
         <Step icon="✕" tone="revise" title="Failed" meta={time(e.at)}>
