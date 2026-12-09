@@ -132,6 +132,15 @@ describe("parsePlan", () => {
     expect(titles("bell\u0007and\u0000nul", "t".repeat(500))).toEqual(["bell and nul", "t".repeat(120)]);
   });
 
+  it("cuts a title by code point so an emoji at the limit stays whole", () => {
+    const result = parsePlan(split([item("s0", { title: `${"a".repeat(119)}\u{1F600}tail` }), item("s1")]), limits);
+    if (!result.ok) throw new Error(result.error);
+    const title = result.plan.subtasks[0]!.title;
+    expect(title).toBe(`${"a".repeat(119)}\u{1F600}`);
+    expect(Array.from(title)).toHaveLength(120);
+    expect(title).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+  });
+
   it("checks ids", () => {
     expect(rejected(split([item("a"), item("a")]))).toMatch(/twice/);
     expect(rejected(split([item("a b"), item("c")]))).toMatch(/id/);
