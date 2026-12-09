@@ -83,43 +83,49 @@ NAMES = [
      "Cormorant Garamond", 700, "Yours alone.", {"name": "Midnight & gold", "bg": "#0f1020", "ink": "#ece6d6", "a": "#3b3f7a", "b": "#e0b55a", "c": "#ffd97a"}),
 ]
 
-os.makedirs(f"{HERE}/names", exist_ok=True)
-fonts = "&".join("family=" + f.replace(" ", "+") + (":wght@400;600;700" if f not in ("Instrument Serif", "Gloock", "Young Serif", "DM Serif Display") else "")
-                 for f in sorted({n[4] for n in NAMES}))
-cards = []
-for key, name, fn, why, font, weight, tag, pal in NAMES:
-    open(f"{HERE}/names/{key}.svg", "w").write(ms.svg(fn(pal), pal["bg"]))
-    themes = "".join(f'<figure class="theme"><div style="background:{p["bg"]}">{ms.svg(fn(p))}</div><figcaption>{p["name"]}</figcaption></figure>' for p in (pal, RB, MONO))
-    sizes = "".join(f'<img src="logos/names/{key}.svg" width="{w}" alt="">' for w in (40, 24, 16))
-    cards.append(f'''<article class="name">
-  <div class="hero-tile" style="background:{pal['bg']};color:{pal['ink']}">
-    <div class="lockup">{ms.svg(fn(pal), size=84)}<span style="font-family:'{font}';font-weight:{weight}">{name}</span></div>
-    <p style="margin:0;opacity:.8">{tag}</p>
-    <code style="background:rgba(0,0,0,.08);color:inherit">$ {key} start</code>
-  </div>
-  <div class="info"><h3>{name}</h3><p>{why}</p><p class="meta">Font: {font} · Colours: {pal['name']}</p>
-    <div class="themes">{themes}</div><div class="sizes">{sizes}</div></div>
-</article>''')
+def build(NAMES, out, title, lede, links=""):
+    os.makedirs(f"{HERE}/names", exist_ok=True)
+    fonts = "&".join("family=" + f.replace(" ", "+") + (":wght@400;600;700" if f not in ("Instrument Serif", "Gloock", "Young Serif", "DM Serif Display") else "")
+                     for f in sorted({n[4] for n in NAMES}))
+    cards = []
+    for key, name, fn, why, font, weight, tag, pal in NAMES:
+        open(f"{HERE}/names/{key}.svg", "w").write(ms.svg(fn(pal), pal["bg"]))
+        themes = "".join(f'<figure class="theme"><div style="background:{p["bg"]}">{ms.svg(fn(p))}</div><figcaption>{p["name"]}</figcaption></figure>' for p in (pal, RB, MONO))
+        sizes = "".join(f'<img src="logos/names/{key}.svg" width="{w}" alt="">' for w in (40, 24, 16))
+        cards.append(f'''<article class="name">
+      <div class="hero-tile" style="background:{pal['bg']};color:{pal['ink']}">
+        <div class="lockup">{ms.svg(fn(pal), size=84)}<span style="font-family:'{font}';font-weight:{weight}">{name}</span></div>
+        <p style="margin:0;opacity:.8">{tag}</p>
+        <code style="background:rgba(0,0,0,.08);color:inherit">$ {key} start</code>
+      </div>
+      <div class="info"><h3>{name}</h3><p>{why}</p><p class="meta">Font: {font} · Colours: {pal['name']}</p>
+        <div class="themes">{themes}</div><div class="sizes">{sizes}</div></div>
+    </article>''')
 
-page = open(f"{SITE}/icons.html").read()
-head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", "<title>Name ideas · Annex</title>")
-head = head.replace('<link rel="stylesheet" href="site.css">', f'<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?{fonts}&display=swap">')
-foot = page[page.index("</main>"):]
-body = f'''
-<style>
-.name{{display:grid;grid-template-columns:380px 1fr;gap:26px;padding:24px;margin-bottom:18px;border-radius:18px;background:linear-gradient(180deg,#17191e,#141619);border:1px solid #23262c}}
-@media (max-width:900px){{.name{{grid-template-columns:1fr}}}}
-.hero-tile{{border-radius:14px;padding:28px 24px;display:flex;flex-direction:column;gap:14px;justify-content:center;min-height:240px}}
-.lockup{{display:flex;align-items:center;gap:16px}}.lockup span{{font-size:52px;line-height:1;letter-spacing:-.01em}}
-.hero-tile code{{align-self:flex-start;font-size:13px;padding:4px 8px;border-radius:6px;border:0}}
-.info h3{{font-size:24px;margin:4px 0 6px}}.info p{{color:#a8adb6;margin:0 0 10px}}.info .meta{{font-size:13px}}
-.themes{{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 12px}}.theme{{margin:0;width:100px}}
-.theme div{{border-radius:14px;padding:12px;border:1px solid #2a2d34}}.theme svg{{display:block;width:100%;height:auto}}
-.theme figcaption{{font-size:11.5px;color:#8a8f99;margin-top:6px}}.sizes{{display:flex;gap:12px;align-items:center}}
-</style>
-<section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Name ideas.</h1>
-<p class="lede">Eight new names for your personal agent, each with a logo, colours and a font that go with it. None has been checked for trademarks or domains yet.</p></div></section>
-<section><div class="wrap">{"".join(cards)}</div></section>
-'''
-open(f"{SITE}/names.html", "w").write(head + body + foot)
-print("ok", len(NAMES))
+    page = open(f"{SITE}/icons.html").read()
+    head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", f"<title>{title} · Annex</title>")
+    head = head.replace('<link rel="stylesheet" href="site.css">', f'<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?{fonts}&display=swap">')
+    foot = page[page.index("</main>"):]
+    body = f'''
+    <style>
+    .name{{display:grid;grid-template-columns:380px 1fr;gap:26px;padding:24px;margin-bottom:18px;border-radius:18px;background:linear-gradient(180deg,#17191e,#141619);border:1px solid #23262c}}
+    @media (max-width:900px){{.name{{grid-template-columns:1fr}}}}
+    .hero-tile{{border-radius:14px;padding:28px 24px;display:flex;flex-direction:column;gap:14px;justify-content:center;min-height:240px}}
+    .lockup{{display:flex;align-items:center;gap:16px}}.lockup span{{font-size:52px;line-height:1;letter-spacing:-.01em}}
+    .hero-tile code{{align-self:flex-start;font-size:13px;padding:4px 8px;border-radius:6px;border:0}}
+    .info h3{{font-size:24px;margin:4px 0 6px}}.info p{{color:#a8adb6;margin:0 0 10px}}.info .meta{{font-size:13px}}
+    .themes{{display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 12px}}.theme{{margin:0;width:100px}}
+    .theme div{{border-radius:14px;padding:12px;border:1px solid #2a2d34}}.theme svg{{display:block;width:100%;height:auto}}
+    .theme figcaption{{font-size:11.5px;color:#8a8f99;margin-top:6px}}.sizes{{display:flex;gap:12px;align-items:center}}
+    </style>
+    <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>{title}.</h1>
+    <p class="lede">{lede}</p><p class="muted">{links}</p></div></section>
+    <section><div class="wrap">{"".join(cards)}</div></section>
+    '''
+    open(f"{SITE}/{out}", "w").write(head + body + foot)
+    print("ok", len(NAMES))
+
+
+if __name__ == "__main__":
+    build(NAMES, "names.html", "Name ideas", "Eight new names for your personal agent, each with a logo, colours and a font that go with it. None has been checked for trademarks or domains yet.",
+          'More: <a href="names2.html">name ideas, round two</a>.')
