@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
+import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
 import { chat } from "./llm.js";
 import { Registry } from "./registry.js";
@@ -20,11 +22,8 @@ console.log(path ? `config: ${path}` : "config: none found, using defaults (no p
 
 const registry = new Registry(config);
 await registry.refresh();
-for (const p of registry.providers()) {
-  console.log(`provider ${p.id}: ${p.online ? `${p.models} models` : `offline (${p.error ?? "unknown"})`}`);
-}
 const slots = registry.slots();
-console.log(`slots: router=${slots.router ?? "-"} worker=${slots.worker ?? "-"} overseer=${slots.overseer ?? "-"}`);
+const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
 // Re-check providers every minute so models that come and go are noticed.
 setInterval(() => void registry.refresh(), 60_000).unref();
@@ -44,5 +43,13 @@ console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split);
 const app = createApp(config, registry, tasks, auth);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
-  console.log(`${config.brand.name} core on http://${config.server.host}:${info.port}`);
+  console.log(
+    banner({
+      name: config.brand.name,
+      version,
+      url: `http://${config.server.host}:${info.port}`,
+      providers: registry.providers(),
+      slots,
+    }),
+  );
 });
