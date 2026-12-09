@@ -37,9 +37,13 @@ export const SPLIT_LIMITS = {
   maxConcurrency: { min: 1, max: 16 },
 };
 
+export type AuthMode = "token" | "off";
+
+export const AUTH_MODES: AuthMode[] = ["token", "off"];
+
 export interface Config {
   brand: { name: string };
-  server: { host: string; port: number; allowedHosts: string[] };
+  server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
   tasks: { split: SplitSettings };
   dataDir: string;
   providers: ProviderConfig[];
@@ -51,7 +55,7 @@ export interface Config {
 
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
-  server: { host: "127.0.0.1", port: 4400, allowedHosts: [] },
+  server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 } },
   dataDir: "./data",
   providers: [],
@@ -87,6 +91,24 @@ function normalizeSplit(raw: unknown): SplitSettings {
   return split as SplitSettings;
 }
 
+export function isLoopbackHost(host: string): boolean {
+  const bare = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  return bare === "localhost" || bare === "::1" || bare === "::ffff:127.0.0.1" || /^127(\.\d{1,3}){3}$/.test(bare);
+}
+
+function normalizeAuth(raw: unknown, host: string): AuthMode {
+  const auth = raw ?? DEFAULT_CONFIG.server.auth;
+  if (auth !== "token" && auth !== "off") {
+    throw new Error(`server.auth must be "token" or "off", got ${JSON.stringify(auth)}`);
+  }
+  if (auth === "off" && !isLoopbackHost(host)) {
+    throw new Error(
+      `server.auth is "off" but server.host is "${host}". With auth off, Annex only listens on loopback (127.0.0.1, ::1 or localhost). Set server.host to 127.0.0.1, or set server.auth to "token".`,
+    );
+  }
+  return auth;
+}
+
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const r = (raw ?? {}) as Partial<Config>;
@@ -106,9 +128,14 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   if (!Array.isArray(allowedHosts) || !allowedHosts.every((h) => typeof h === "string" && h.trim())) {
     throw new Error("server.allowedHosts must be a list of host names");
   }
+  const server = { ...DEFAULT_CONFIG.server, ...r.server };
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
-    server: { ...DEFAULT_CONFIG.server, ...r.server, allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()) },
+    server: {
+      ...server,
+      allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()),
+      auth: normalizeAuth((r.server as { auth?: unknown } | undefined)?.auth, String(server.host)),
+    },
     tasks: { split: normalizeSplit(readSection(r.tasks, "tasks", TASKS_KEYS).split) },
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,

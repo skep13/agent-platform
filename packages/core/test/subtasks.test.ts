@@ -10,6 +10,7 @@ import { subtaskStates, TaskStore, type Task, type TaskEvent } from "../src/task
 
 function config(overrides: Record<string, unknown> = {}): Config {
   return normalizeConfig({
+    server: { auth: "off" },
     providers: [
       { id: "home", baseUrl: "http://home.test/v1" },
       { id: "office", baseUrl: "http://office.test/v1" },

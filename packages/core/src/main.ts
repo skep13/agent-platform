@@ -1,11 +1,21 @@
 import { serve } from "@hono/node-server";
+import { Auth } from "./auth.js";
 import { loadConfig } from "./config.js";
 import { chat } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
 
-const { config, path } = loadConfig();
+function loadConfigOrExit(): ReturnType<typeof loadConfig> {
+  try {
+    return loadConfig();
+  } catch (e) {
+    console.error(`config error: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(1);
+  }
+}
+
+const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
 const registry = new Registry(config);
@@ -19,8 +29,11 @@ console.log(`slots: router=${slots.router ?? "-"} worker=${slots.worker ?? "-"} 
 // Re-check providers every minute so models that come and go are noticed.
 setInterval(() => void registry.refresh(), 60_000).unref();
 
+const auth = config.server.auth === "token" ? new Auth(config.dataDir) : undefined;
+console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
+
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split);
-const app = createApp(config, registry, tasks);
+const app = createApp(config, registry, tasks, auth);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(`${config.brand.name} core on http://${config.server.host}:${info.port}`);
 });
