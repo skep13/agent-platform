@@ -81,6 +81,14 @@ function requireText(value: unknown, name: string, max: number): string {
   return text;
 }
 
+export const oneLine = (text: string) => text.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
+
+function readTitle(value: unknown, name: string): string {
+  const title = typeof value === "string" ? oneLine(value).slice(0, MAX_TITLE_CHARS).trimEnd() : "";
+  if (!title) throw new PlanError(`${name} must be a non-empty string`);
+  return title;
+}
+
 function readSkill(value: unknown, name: string): Skill | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== "string" || !SKILLS.includes(value.trim().toLowerCase() as Skill)) {
@@ -104,7 +112,7 @@ function readSubtask(value: unknown, index: number, limits: PlanLimits): Planned
   if (!ID_PATTERN.test(id)) throw new PlanError(`${name}.id must be 1 to 32 letters, digits, "-" or "_"`);
   return {
     id,
-    title: requireText(value.title, `${name}.title`, MAX_TITLE_CHARS),
+    title: readTitle(value.title, `${name}.title`),
     instructions: requireText(value.instructions, `${name}.instructions`, MAX_INSTRUCTIONS_CHARS),
     dependsOn: readDependsOn(value.dependsOn, name, limits),
     skill: readSkill(value.skill, name),
