@@ -686,6 +686,116 @@ describe("combining", () => {
   });
 });
 
+describe("a failed combine call", () => {
+  const failingCombine = () => {
+    throw new Error("HTTP 500 from combiner");
+  };
+
+  it("keeps the parent alive with each result under its title, and says why on a combine event", async () => {
+    const { chat, calls } = scripted({
+      combine: failingCombine,
+      worker: (req) => {
+        if (userText(req).includes("Part B")) throw new Error("worker B broke");
+        return `RESULT ${userText(req).split("Your sub-task: ")[1]!.split("\n")[0]}`;
+      },
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe(
+      "## Part A\n\nRESULT Part A\n\n## Part C\n\nRESULT Part C\n\n---\nNot completed:\n- Part B: worker B broke",
+    );
+    const combines = t.events.filter((e) => e.type === "combine") as Extract<TaskEvent, { type: "combine" }>[];
+    expect(combines).toHaveLength(2);
+    expect(combines[0]!.note).toBeUndefined();
+    expect(combines[1]).toMatchObject({ model: "home/big", used: ["a", "c"], failed: ["b"] });
+    expect(combines[1]!.note).toMatch(/HTTP 500 from combiner/);
+    expect(t.events.at(-1)).toMatchObject({ type: "done", result: t.result });
+    expect(t.events.some((e) => e.type === "failed")).toBe(false);
+    expect(calls.filter((c) => c.kind === "combiner")).toHaveLength(1);
+  });
+
+  it("can be approved like any other finished task", async () => {
+    const { chat } = scripted({ combine: failingCombine });
+    const store = storeFor(await registry(), chat);
+    const id = store.create("go").id;
+    await waitFor(store, id);
+    expect(store.approve(id).status).toBe("approved");
+  });
+
+  it("still fails the parent when every sub-task failed", async () => {
+    const { chat } = scripted({
+      combine: failingCombine,
+      worker: () => {
+        throw new Error("down");
+      },
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("failed");
+  });
+});
+
+describe("stopping during planning and combining", () => {
+  it("stops while the overseer is still planning, and ignores the late plan", async () => {
+    const heldPlan: Held[] = [];
+    const { chat, calls } = scripted({
+      plan: (req) => new Promise<string>((resolve, reject) => heldPlan.push({ req, reply: resolve, fail: reject })),
+    });
+    const store = storeFor(await registry(), chat);
+    const id = store.create("go").id;
+    await until(() => heldPlan.length === 1);
+    store.stop(id);
+    expect(heldPlan[0]!.req.signal?.aborted).toBe(true);
+    heldPlan[0]!.reply(PLAN);
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.result).toBeNull();
+    expect(topTypes(t)).toEqual(["created", "routed", "stopped"]);
+    expect(calls.some((c) => c.kind === "worker")).toBe(false);
+  });
+
+  it("stops while the overseer is combining, and ignores the late answer", async () => {
+    const heldCombine: Held[] = [];
+    const { chat, calls } = scripted({
+      combine: (req) => new Promise<string>((resolve, reject) => heldCombine.push({ req, reply: resolve, fail: reject })),
+    });
+    const store = storeFor(await registry(), chat);
+    const id = store.create("go").id;
+    await until(() => heldCombine.length === 1);
+    store.stop(id);
+    expect(heldCombine[0]!.req.signal?.aborted).toBe(true);
+    heldCombine[0]!.reply("late combined");
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.result).toBeNull();
+    expect(t.events.at(-1)?.type).toBe("stopped");
+    expect(t.events.some((e) => e.type === "output" && !("subtaskId" in e) && e.text === "late combined")).toBe(false);
+    expect(t.events.some((e) => e.type === "done" || e.type === "failed")).toBe(false);
+    expect(calls.filter((c) => c.kind === "reviewer" && c.text.includes("late combined"))).toHaveLength(0);
+  });
+
+  it("stays stopped when the aborted combine call rejects", async () => {
+    const { chat } = scripted({
+      combine: (req) =>
+        new Promise<string>((_, reject) => req.signal?.addEventListener("abort", () => reject(new Error("aborted")))),
+    });
+    const store = storeFor(await registry(), chat);
+    const id = store.create("go").id;
+    await until(() => store.get(id)!.events.some((e) => e.type === "combine"));
+    await settle();
+    store.stop(id);
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.events.filter((e) => e.type === "combine")).toHaveLength(1);
+    expect(t.events.some((e) => e.type === "failed")).toBe(false);
+  });
+});
+
 describe("approval stays on the parent", () => {
   it("has no route for a sub-task and refuses to approve a parent that still runs", async () => {
     const { worker, held } = hold();

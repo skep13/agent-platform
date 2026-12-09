@@ -49,7 +49,7 @@ export type TaskEvent =
   | BaseEvent
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
-  | { type: "combine"; at: string; model: string; used: string[]; failed: string[] };
+  | { type: "combine"; at: string; model: string; used: string[]; failed: string[]; note?: string };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -171,6 +171,11 @@ function incompleteNote(outcomes: Outcome[]): string {
   const failed = outcomes.filter((o): o is Extract<Outcome, { ok: false }> => !o.ok);
   if (!failed.length) return "";
   return `\n\n---\nNot completed:\n${failed.map((f) => `- ${f.title}: ${f.error}`).join("\n")}`;
+}
+
+function plainCombined(outcomes: Outcome[]): string {
+  const sections = outcomes.flatMap((o) => (o.ok ? [`## ${o.title}\n\n${o.result}`] : []));
+  return sections.join("\n\n") + incompleteNote(outcomes);
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -465,14 +470,23 @@ export class TaskStore extends EventEmitter {
     const combiner = this.registry.pick("overseer");
     if (!combiner) throw new Error("No overseer is online to combine the sub-task results.");
     const idsWhere = (ok: boolean) => subtasks.filter((_, i) => outcomes[i]!.ok === ok).map((s) => s.id);
-    this.push(task, { type: "combine", at: now(), model: combiner.id, used: idsWhere(true), failed: idsWhere(false) });
+    const combineEvent = { type: "combine", model: combiner.id, used: idsWhere(true), failed: idsWhere(false) } as const;
+    this.push(task, { ...combineEvent, at: now() });
 
     const lane = this.lane(task, signal);
     const messages: ChatMessage[] = [
       { role: "system", content: COMBINE_SYSTEM },
       { role: "user", content: combinePrompt(task.prompt, outcomes) },
     ];
-    const draft = await lane.call(combiner, messages);
+    let draft: string;
+    try {
+      draft = await lane.call(combiner, messages);
+    } catch (e) {
+      if (signal.aborted) throw e;
+      const note = `Combining failed (${errorText(e).slice(0, 120)}), so the sub-task results are listed as they are.`;
+      this.push(task, { ...combineEvent, at: now(), note });
+      return plainCombined(outcomes);
+    }
     lane.emit({ type: "output", at: now(), model: combiner.id, attempt: 1, text: draft });
     const answer = await this.refine(lane, { request: task.prompt, author: combiner, messages, answer: draft });
     return answer + incompleteNote(outcomes);
