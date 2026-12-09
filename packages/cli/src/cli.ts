@@ -3,7 +3,7 @@ import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { printable } from "./printable.js";
 import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
-import { readTextFileIfPresent, resolveToken, type ReadTextFile } from "./token.js";
+import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
 
@@ -112,6 +112,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
     const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
+    if (token !== undefined && sendsTokenInClear(server)) {
+      io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
+    }
     const out = json ? io.out : (text: string) => io.out(printable(text));
     await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs });
     return EXIT_OK;

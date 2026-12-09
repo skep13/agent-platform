@@ -23,7 +23,8 @@ Commands:
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
   --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
-                   ANNEX_DATA_DIR or ./data, when the server is on loopback)
+                   ANNEX_DATA_DIR or ./data, when the server is on loopback).
+                   Prefer ANNEX_TOKEN: --token is visible to other local users
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
