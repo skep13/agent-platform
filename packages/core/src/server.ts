@@ -5,7 +5,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
-import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, type Auth, type Principal } from "./auth.js";
+import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { TaskStateError, type TaskEvent, type TaskStore } from "./tasks.js";
@@ -80,12 +80,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
 
-  const { allowedHosts } = config.server;
+  const allowedHosts = tokenAuth ? config.server.allowedHosts : [];
+  const unknownHostHelp = tokenAuth
+    ? "add it to server.allowedHosts in config.yaml"
+    : 'with server.auth "off" only localhost, 127.0.0.1 and [::1] are accepted; a tunnel or reverse proxy needs server.auth "token"';
 
   app.use("/api/*", async (c, next) => {
     const requestHost = c.req.header("host") ?? new URL(c.req.url).host;
     if (!isKnownHost(requestHost, allowedHosts)) {
-      return c.json({ error: `unknown host ${requestHost}: add it to server.allowedHosts in config.yaml` }, 403);
+      return c.json({ error: `unknown host ${requestHost}: ${unknownHostHelp}` }, 403);
     }
     if (SAFE_METHODS.includes(c.req.method)) return next();
     if (!isOwnOrigin(c.req.header("origin"), requestHost, allowedHosts)) {
@@ -170,6 +173,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     try {
       return c.json(manager.createToken(name), 201);
     } catch (e) {
+      if (e instanceof TokenSaveError) return c.json({ error: e.message }, 500);
       if (!(e instanceof TokenNameError)) throw e;
       return c.json({ error: e.message }, e.kind === "taken" ? 409 : 400);
     }
@@ -177,7 +181,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.delete("/api/tokens/:name", ownerRoutes((c, manager) => {
     const name = c.req.param("name")!;
-    return manager.revokeToken(name) ? c.json({ revoked: name }) : c.json({ error: "not found" }, 404);
+    try {
+      return manager.revokeToken(name) ? c.json({ revoked: name }) : c.json({ error: "not found" }, 404);
+    } catch (e) {
+      if (!(e instanceof TokenSaveError)) throw e;
+      return c.json({ error: e.message }, 500);
+    }
   }));
 
   app.get("/api/info", (c) =>
@@ -235,18 +244,22 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const closeWhenRevoked = (name: string) => {
         if (principal.kind === "named" && principal.name === name) void stream.close();
       };
-      const stopWatchingRevocations = tokenAuth?.onRevoked(closeWhenRevoked) ?? (() => {});
+      const sessionId = c.req.header("authorization") === undefined ? getCookie(c, SESSION_COOKIE) : undefined;
+      const detachers = tokenAuth
+        ? [tokenAuth.onRevoked(closeWhenRevoked), ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => void stream.close())] : [])]
+        : [];
+      const stopWatching = () => detachers.forEach((detach) => detach());
       tasks.on("event", onEvent);
       stream.onAbort(() => {
         tasks.off("event", onEvent);
-        stopWatchingRevocations();
+        stopWatching();
       });
       while (!stream.aborted) {
         await stream.writeSSE({ event: "ping", data: "" });
         await stream.sleep(15_000);
       }
       tasks.off("event", onEvent);
-      stopWatchingRevocations();
+      stopWatching();
     }),
   );
 
