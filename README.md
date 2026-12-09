@@ -1,9 +1,11 @@
-# Room of AIs
+# Annex
+
+*A product of [Room of AIs](https://roomofais.xyz).*
 
 Room of AIs is building two distinct products: a **private personal agent**
 and **Room of AIs Global**, a model co-op where contributors share capacity
-and gain access to the wider pool. The personal agent's product name is
-still undecided.
+and gain access to the wider pool. The personal agent is
+called **Annex**.
 
 ## The personal agent
 
@@ -103,6 +105,8 @@ API keys go in environment variables named in `config.yaml`
 |---|---|
 | `packages/core` | The core service: config, registry, router, tasks, HTTP API |
 | `apps/web` | The web UI (React + Vite) |
+| `network` | The Annex Network hub, connector and global sandbox (ported from the original Room of AIs) |
+| `sites` | Websites: `roomofais` (the company) and `annex` (the product) |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |

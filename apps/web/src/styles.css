@@ -6,6 +6,7 @@
   --text: #e7e9ee;
   --muted: #8b93a1;
   --accent: #7aa2ff;
+  --accent-2: #ff6b81;
   --accent-soft: rgba(122, 162, 255, 0.14);
   --ok: #4fc58c;
   --warn: #e7b04a;
@@ -18,7 +19,7 @@
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --raised: #f0f2f5; --line: #e2e5ea;
-    --text: #15181d; --muted: #646b78; --accent: #3a67e0; --accent-soft: rgba(58, 103, 224, 0.1);
+    --text: #15181d; --muted: #646b78; --accent: #3a67e0; --accent-2: #c8203e; --accent-soft: rgba(58, 103, 224, 0.1);
     color-scheme: light;
   }
 }
@@ -38,7 +39,7 @@ code, pre { font-family: var(--mono); font-size: 12.5px; }
 
 .topbar { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.01em; }
-.mark { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), #b79cff); }
+.mark { width: 22px; height: 22px; background: url(/icon.svg) center / contain no-repeat; }
 .top-status { margin-left: auto; font-size: 13px; display: flex; align-items: center; gap: 12px; }
 .waiting { color: var(--warn); }
 .danger { color: var(--bad); border-color: var(--bad); }
@@ -172,3 +173,11 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .prose th, .prose td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
 .prose th { background: var(--raised); font-weight: 600; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
+
+/* Personal / Global switch */
+.space-switch { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
+.space-switch button { background: none; border: 0; padding: 5px 12px; border-radius: 7px; color: var(--muted); font-weight: 500; }
+.space-switch button.on { color: #fff; background: var(--accent); }
+.space-switch button.on:last-child { background: var(--accent-2); }
+.global { grid-column: 1 / -1; grid-row: 3; overflow: auto; }
+.global .hello { max-width: 640px; margin: 80px auto; padding: 0 24px; }

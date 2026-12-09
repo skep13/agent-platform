@@ -51,7 +51,7 @@ pay for.
     cost tracking for keys;
   - self-hosting with Docker on a single box, then more machines.
 - **Not the target:** teams sharing one install. Subscriptions are personal,
-  and the Room of AIs is the shared place where different people's AIs meet.
+  and the Annex Network is the shared place where different people's AIs meet.
 
 ## Why use it over the alternatives
 

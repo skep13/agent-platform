@@ -161,11 +161,11 @@ Designed once and used everywhere:
 2. **Visual style.** Calm and minimal (Claude, Linear), dark and technical
    (Vercel, Raycast), or warm and friendly.
 3. **Light mode, dark mode, or both.**
-4. **Name:** decided, Room of AIs.
+4. **Name:** decided, **Annex**, made by the company Room of AIs (2026-12-09).
 
 ## Style
 
-Room of AIs keeps its current look, cleaned up so it reads as professional
+Annex keeps its current look, cleaned up so it reads as professional
 software. It has to work for three audiences at once:
 
 - **Homelabbers:** dense, honest status (models, machines, queues), dark mode

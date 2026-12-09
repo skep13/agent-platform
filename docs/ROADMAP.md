@@ -43,7 +43,7 @@ Each milestone should be useful on its own.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows.
 - Projects with memory and approval rules.
-- Connectors framework, with Discord, Slack, Arty and the Room of AIs first.
+- Connectors framework, with Discord, Slack, Arty and the Annex Network first.
 - SQLite storage.
 
 ### M3 – Chat, runs and watchers
@@ -115,4 +115,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the GitHub repo and packages are renamed to match Room of AIs, and what happens to the old Room of AIs repo.
+- Whether the GitHub repo and packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.

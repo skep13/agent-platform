@@ -6,3 +6,5 @@ config.yaml
 *.key
 .DS_Store
 coverage/
+__pycache__/
+*.pyc

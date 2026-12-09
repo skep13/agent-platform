@@ -215,6 +215,7 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "task" | "models">("task");
+  const [space, setSpace] = useState<"personal" | "global">("personal");
   const selectedId = useRef<string | null>(null);
   selectedId.current = selected?.id ?? null;
 
@@ -341,11 +342,15 @@ export function App() {
   };
 
   return (
-    <div className={`app view-${view}`}>
+    <div className={`app view-${view} space-${space}`}>
       <header className="topbar">
         <div className="brand">
           <span className="mark" aria-hidden />
           <span>{info?.name ?? "…"}</span>
+        </div>
+        <div className="space-switch" role="tablist" aria-label="Personal or global">
+          <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => setSpace("personal")}>Personal</button>
+          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => setSpace("global")}>Global</button>
         </div>
         <div className="top-status">
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
@@ -361,6 +366,14 @@ export function App() {
 
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
+      {space === "global" ? (
+        <main className="global">
+          <div className="hello">
+            <h1>The global network</h1>
+            <p className="muted">Shared compute, a shared sandbox and projects worked on by pairs of AIs, hosted by Room of AIs. Not built yet: it comes after the personal agent (milestone N1).</p>
+          </div>
+        </main>
+      ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>
         <ul className="tasklist">
@@ -401,6 +414,7 @@ export function App() {
       </main>
 
       <ModelsPanel info={info} models={models} slots={slots} onRefresh={() => void refresh()} refreshing={refreshing} />
+      </>)}
     </div>
   );
 }

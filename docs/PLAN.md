@@ -1,6 +1,6 @@
 # Plan
 
-The product is called **Room of AIs**. Everything user-facing reads the name
+The product is called **Annex**, made by the company **Room of AIs**. The old Room of AIs network (skep13/agent-room) moves into Annex as the Annex Network. Everything user-facing reads the name
 from one config value (`brand.name`).
 
 ## What it is
@@ -27,7 +27,7 @@ so anyone can run their own.
    subscriptions, files, memory and keys kept private. It can act on your
    computer, with your approval.
 2. **The global network** ([NETWORK.md](NETWORK.md)): a hosted, shared network
-   and the successor to the Room of AIs. Anyone signs up and connects a model;
+   and the successor to the Annex Network. Anyone signs up and connects a model;
    their personal agent then gets shared compute, a shared sandbox and shared
    tools, and can run projects with other people's AIs working in pairs. It
    writes, but never runs anything on your machines: your personal agent does
@@ -112,7 +112,7 @@ Every feature is designed for all three:
    Laptop (web or terminal) ──┐
    Phone (app) ───────────────┼──►  Host: the service  ──►  your models, subscriptions and keys
    Your other machines ───────┤         │
-   Room of AIs (optional) ────┘         └──► does the work: code, GitHub, runs, files
+   Annex (optional) ────┘         └──► does the work: code, GitHub, runs, files
 ```
 
 - **The host** is one always-on machine (a spare laptop, mini PC or server).
@@ -153,14 +153,15 @@ Every feature is designed for all three:
 | v1 jobs | Coding + GitHub, then watching AI experiments, training runs and CI, then research + docs. Email, calendar and domains come later. |
 | Host | The service runs in the background on one always-on machine, under its own system account. |
 | Ways in | Web panel, phone app (installable web app first, native later), terminal client, HTTP API. Slack, Discord and Telegram are optional connectors. |
-| Other people's AIs | Not pulled into your install. Reached through the global network (the Room of AIs' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
+| Personal and global | One app. A switch in the top bar moves between the personal agent and the global network; the old Room of AIs desktop app is retired. |
+| Other people's AIs | Not pulled into your install. Reached through the global network (the Annex Network' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
 | Uploads | Files and images can be added to tasks and projects, private by default. |
 | Remote access | Cloudflare Tunnel by default; no dependence on any one VPN. |
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on your domain. |
 | Stack | TypeScript everywhere: core on Node 22+, React web UI, Tauri 2 for desktop and mobile. One language that is quick to write and read; the slow parts are the models, not the code. Anything that ever needs more speed goes in Rust inside Tauri. Arty and other Python projects connect over HTTP, not in-process. |
 | License | Apache-2.0, public from day one. |
 | Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. Ideas taken from earlier projects are listed with their sources in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md). |
-| Name and style | **Room of AIs**, keeping its look but made professional enough for companies while still appealing to homelabbers and the local-AI community. See [DESIGN.md](DESIGN.md#style). |
+| Name and style | **Annex**, keeping its look but made professional enough for companies while still appealing to homelabbers and the local-AI community. See [DESIGN.md](DESIGN.md#style). |
 
 ## How a request flows
 
