@@ -23,23 +23,23 @@ export interface Tool {
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
 
-const READ_CHARS = 30_000;
+export const READ_CHARS = 30_000;
 const WRITE_CHARS = 200_000;
 const LIST_LIMIT = 300;
 const OUTPUT_CHARS = 8_000;
-const HIDDEN_DIRS = new Set([".git", "node_modules"]);
+export const HIDDEN_DIRS = new Set([".git", "node_modules"]);
 
-const fail = (output: string): ToolResult => ({ ok: false, output });
-const ok = (output: string): ToolResult => ({ ok: true, output });
+export const fail = (output: string): ToolResult => ({ ok: false, output });
+export const ok = (output: string): ToolResult => ({ ok: true, output });
 
-function str(args: Record<string, unknown>, key: string, required = true): string {
+export function str(args: Record<string, unknown>, key: string, required = true): string {
   const v = args[key];
   if (typeof v === "string") return v;
   if (!required && v === undefined) return "";
   throw new Error(`"${key}" must be text`);
 }
 
-function int(args: Record<string, unknown>, key: string): number | undefined {
+export function int(args: Record<string, unknown>, key: string): number | undefined {
   const v = args[key];
   if (v === undefined || v === null) return undefined;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new Error(`"${key}" must be a whole number`);
@@ -72,7 +72,7 @@ export function resolveInside(root: string, given: string): string {
 /** A path for the model to read: relative to the job's folder, whatever symlinks the folder sits behind. */
 const shown = (root: string, file: string): string => relative(realpathSync(root), file) || ".";
 
-const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
+export const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 
 /** Keeps the start and the end of long output, where errors and summaries usually are. */
 function headTail(text: string, max: number): string {

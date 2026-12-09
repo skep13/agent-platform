@@ -1,0 +1,260 @@
+import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it, vi } from "vitest";
+import { runAgent } from "../src/agent.js";
+import { compactMessages, estimateTokens } from "../src/context.js";
+import { findOnPath, runDelegate } from "../src/delegates.js";
+import { loadInstructions, repoOverview } from "../src/instructions.js";
+import { chatTurn, sseData, ThinkFilter, type AgentMessage, type Turn, type TurnFn } from "../src/llm.js";
+import { startMcp } from "../src/mcp.js";
+import { profileFor } from "../src/profiles.js";
+import { discoverProviders, ProviderBook } from "../src/providers.js";
+import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
+import { createFetchTool, createTodoTool, defaultTools, globToRegExp, htmlToText } from "../src/tools-extra.js";
+
+const provider = { id: "t", baseUrl: "http://t.invalid/v1" };
+const tmp = (p = "annex-x-") => mkdtempSync(join(tmpdir(), p));
+const ctx = (root: string, approve?: (r: { command: string; reason: string }) => Promise<boolean>) => ({ root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 5000, approve });
+const tool = (name: string) => defaultTools().find((t) => t.spec.name === name)!;
+
+describe("streaming", () => {
+  it("hides <think> blocks even when a tag is split across chunks", () => {
+    const f = new ThinkFilter();
+    const out = ["Hel", "lo <thi", "nk>secret</th", "ink> wor", "ld"].map((c) => f.push(c)).join("") + f.flush();
+    expect(out).toBe("Hello  world");
+    expect(new ThinkFilter().push("a < b")).toBe("a < b");
+  });
+
+  it("assembles text and tool calls from a server-sent stream", async () => {
+    const events = [
+      { choices: [{ delta: { content: "Look" } }] },
+      { choices: [{ delta: { content: "ing." } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "read_", arguments: '{"pa' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "file", arguments: 'th":"a"}' } }] } }] },
+    ];
+    const body = events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n";
+    vi.stubGlobal("fetch", async (_u: string, init: { body: string }) => {
+      expect(JSON.parse(init.body).stream).toBe(true);
+      return new Response(body, { status: 200 });
+    });
+    const seen: string[] = [];
+    const turn = await chatTurn({ provider, model: "m", messages: [{ role: "user", content: "x" }], onText: (d) => seen.push(d) });
+    vi.unstubAllGlobals();
+    expect(seen.join("")).toBe("Looking.");
+    expect(turn.content).toBe("Looking.");
+    expect(turn.toolCalls).toEqual([{ id: "c1", name: "read_file", arguments: '{"path":"a"}' }]);
+  });
+
+  it("reads data lines", async () => {
+    const stream = new Response("data: a\n\nignored\ndata: b").body!;
+    const got: string[] = [];
+    for await (const d of sseData(stream)) got.push(d);
+    expect(got).toEqual(["a", "b"]);
+  });
+});
+
+describe("context", () => {
+  const msgs = (n: number): AgentMessage[] => [
+    { role: "system", content: "sys" },
+    ...Array.from({ length: n }, (_, i): AgentMessage[] => [
+      { role: "user", content: `ask ${i}` },
+      { role: "assistant", content: null, toolCalls: [{ id: `c${i}`, name: "read_file", arguments: "{}" }] },
+      { role: "tool", toolCallId: `c${i}`, content: "x".repeat(300) },
+    ]).flat(),
+  ];
+
+  it("summarises the old part, keeps the system message and recent turns, and never splits a tool pair", async () => {
+    const m = msgs(6);
+    const out = (await compactMessages(m, async () => "SUMMARY", 5))!;
+    expect(out[0]).toEqual(m[0]);
+    expect((out[1] as { content: string }).content).toContain("SUMMARY");
+    expect(out[2]!.role).not.toBe("tool");
+    expect(out.length).toBeLessThan(m.length);
+    expect(out.at(-1)).toEqual(m.at(-1));
+  });
+
+  it("does nothing when there is little to summarise", async () => {
+    expect(await compactMessages(msgs(1), async () => "S", 8)).toBeNull();
+    expect(await compactMessages(msgs(5), async () => "  ", 3)).toBeNull();
+  });
+
+  it("is triggered by the agent when the conversation nears the context size", async () => {
+    const root = tmp();
+    writeFileSync(join(root, "a.txt"), "x".repeat(2000));
+    let summarised = 0;
+    let n = 0;
+    const turn: TurnFn = async (req) => {
+      if (req.messages[0]!.role === "system" && String(req.messages[0]!.content).startsWith("Summarise")) {
+        summarised++;
+        return { content: "short summary", toolCalls: [] };
+      }
+      n++;
+      return n < 6 ? { content: "", toolCalls: [{ id: `c${n}`, name: "read_file", arguments: '{"path":"a.txt"}' }] } : { content: "done", toolCalls: [] };
+    };
+    let compacted = 0;
+    const r = await runAgent({ provider, model: "m", turn, task: "go", root, contextTokens: 1500, onCompact: () => compacted++ });
+    expect(summarised).toBeGreaterThan(0);
+    expect(compacted).toBe(summarised);
+    expect(r.stopReason).toBe("finished");
+    expect(estimateTokens(r.messages)).toBeLessThan(6000);
+  });
+});
+
+describe("search, find, fetch and todo", () => {
+  it("searches text with line numbers, a glob and ignore-case, and refuses a bad pattern", async () => {
+    const root = tmp();
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "a.ts"), "const Foo = 1;\nconst bar = 2;\n");
+    writeFileSync(join(root, "b.md"), "foo in docs\n");
+    const r = await tool("search_text").run({ pattern: "foo", ignore_case: true }, ctx(root));
+    expect(r.output.split("\n")).toEqual(["b.md:1: foo in docs", "src/a.ts:1: const Foo = 1;"]);
+    expect((await tool("search_text").run({ pattern: "foo", glob: "*.ts", ignore_case: true }, ctx(root))).output).not.toContain("b.md");
+    expect((await tool("search_text").run({ pattern: "(" }, ctx(root))).ok).toBe(false);
+    expect((await tool("search_text").run({ pattern: "zzz" }, ctx(root))).output).toMatch(/No matches/);
+    await expect(tool("search_text").run({ pattern: "x", path: ".." }, ctx(root))).rejects.toThrow();
+  });
+
+  it("finds files by glob", async () => {
+    const root = tmp();
+    mkdirSync(join(root, "a", "b"), { recursive: true });
+    writeFileSync(join(root, "a", "b", "x.test.ts"), "");
+    writeFileSync(join(root, "y.ts"), "");
+    expect((await tool("find_files").run({ pattern: "**/*.test.ts" }, ctx(root))).output).toBe("a/b/x.test.ts");
+    expect((await tool("find_files").run({ pattern: "*.ts" }, ctx(root))).output.split("\n").sort()).toEqual(["a/b/x.test.ts", "y.ts"]);
+    expect(globToRegExp("src/*.js").test("src/a/b.js")).toBe(false);
+  });
+
+  it("turns html into text", () => {
+    expect(htmlToText("<html><style>p{}</style><body><h1>Hi</h1><p>A &amp; B</p><script>x()</script></body></html>")).toBe("Hi\n\nA & B");
+  });
+
+  it("asks before fetching, follows redirects only with approval of the new host, and refuses non-text", async () => {
+    const root = tmp();
+    const asked: string[] = [];
+    const fetchTool = createFetchTool(async (url) => {
+      if (url === "https://a.test/") return new Response(null, { status: 302, headers: { location: "https://b.test/page" } });
+      if (url === "https://b.test/page") return new Response("<p>hello</p>", { status: 200, headers: { "content-type": "text/html" } });
+      return new Response("bin", { status: 200, headers: { "content-type": "image/png" } });
+    });
+    const approve = async (r: { command: string }) => (asked.push(r.command), !r.command.includes("denied"));
+    expect((await fetchTool.run({ url: "https://a.test/" }, ctx(root, approve))).output).toBe("hello");
+    expect(asked).toEqual(["fetch https://a.test/", "fetch https://b.test/page"]);
+    expect((await fetchTool.run({ url: "https://denied.test/" }, ctx(root, approve))).ok).toBe(false);
+    expect((await fetchTool.run({ url: "https://c.test/img" }, ctx(root, approve))).output).toMatch(/not text/);
+    expect((await fetchTool.run({ url: "file:///etc/passwd" }, ctx(root, approve))).ok).toBe(false);
+    expect((await fetchTool.run({ url: "https://a.test/" }, ctx(root))).output).toMatch(/needs an owner/);
+  });
+
+  it("keeps the todo list", async () => {
+    let saved: unknown;
+    const t = createTodoTool((i) => (saved = i));
+    const r = await t.run({ items: [{ text: "a", status: "done" }, { text: "b", status: "weird" }] }, ctx(tmp()));
+    expect(r.ok).toBe(true);
+    expect(saved).toEqual([{ text: "a", status: "done" }, { text: "b", status: "pending" }]);
+    expect((await t.run({ items: "no" }, ctx(tmp()))).ok).toBe(false);
+  });
+});
+
+describe("MCP", () => {
+  const fake = fileURLToPath(new URL("./fixtures/fake-mcp.mjs", import.meta.url));
+
+  it("lists a server's tools and asks before each call unless the server is trusted", async () => {
+    const reports: string[] = [];
+    const { tools, stop } = await startMcp([{ name: "fake", command: process.execPath, args: [fake] }, { name: "broken", command: "definitely-not-a-command" }], (l) => reports.push(l));
+    try {
+      expect(reports.join("\n")).toMatch(/mcp fake: 1 tools/);
+      expect(reports.join("\n")).toMatch(/mcp broken: not available/);
+      const echo = tools[0]!;
+      expect(echo.spec.name).toBe("mcp_fake_echo");
+      expect((await echo.run({ text: "hi" }, ctx(tmp()))).output).toMatch(/needs an owner/);
+      expect((await echo.run({ text: "hi" }, ctx(tmp(), async () => false))).ok).toBe(false);
+      expect((await echo.run({ text: "hi" }, ctx(tmp(), async () => true))).output).toBe("echo: hi");
+    } finally {
+      stop();
+    }
+    const trusted = await startMcp([{ name: "fake", command: process.execPath, args: [fake], trusted: true }], () => undefined);
+    try {
+      expect((await trusted.tools[0]!.run({ text: "x" }, ctx(tmp()))).output).toBe("echo: x");
+    } finally {
+      trusted.stop();
+    }
+  });
+});
+
+describe("instructions and profiles", () => {
+  it("reads project instructions and builds a short overview", () => {
+    const root = tmp();
+    writeFileSync(join(root, "AGENTS.md"), "Use tabs.");
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "main.ts"), "");
+    mkdirSync(join(root, "node_modules"));
+    expect(loadInstructions(root)).toContain("Use tabs.");
+    expect(loadInstructions(tmp())).toBe("");
+    const o = repoOverview(root);
+    expect(o).toContain("src/");
+    expect(o).toContain("  main.ts");
+    expect(o).not.toContain("node_modules");
+  });
+
+  it("matches model families and lets the owner override", () => {
+    const none = join(tmp(), "none.json");
+    expect(profileFor("narwhal-qwen4", none).contextTokens).toBe(28_000);
+    expect(profileFor("claude-sonnet-5-5", none).contextTokens).toBeGreaterThan(100_000);
+    expect(profileFor("unknown-model", none).contextTokens).toBe(12_000);
+    const f = join(tmp(), "profiles.json");
+    writeFileSync(f, JSON.stringify({ "^narwhal": { contextTokens: 64_000 } }));
+    expect(profileFor("narwhal", f)).toEqual({ contextTokens: 64_000, temperature: 0.3 + 0 });
+    writeFileSync(f, "not json");
+    expect(profileFor("narwhal", f).contextTokens).toBe(12_000);
+  });
+});
+
+describe("providers", () => {
+  it("finds running local servers and keys in the environment", async () => {
+    const probe = async (url: string) => (url.includes("11434") ? ["llama3.2:3b"] : null);
+    const found = await discoverProviders({ OPENAI_API_KEY: "sk-x" }, probe);
+    expect(found.map((f) => `${f.provider.id}:${f.how}`)).toEqual(["ollama:running", "openai:key"]);
+    expect(found[1]!.provider.apiKeyEnv).toBe("OPENAI_API_KEY");
+    expect(found[0]!.models).toEqual(["llama3.2:3b"]);
+  });
+
+  it("stores a key in its own private file and never in providers.json", () => {
+    const dir = tmp("annex-home-");
+    const book = new ProviderBook(dir);
+    const p = book.add({ id: "mine", baseUrl: "https://api.example.com/v1/", apiKey: "sk-secret-123" });
+    expect(p.baseUrl).toBe("https://api.example.com/v1");
+    expect(readFileSync(join(dir, "providers.json"), "utf8")).not.toContain("sk-secret-123");
+    expect(readFileSync(p.apiKeyFile!, "utf8").trim()).toBe("sk-secret-123");
+    expect(statSync(p.apiKeyFile!).mode & 0o077).toBe(0);
+    expect(book.list().map((x) => x.id)).toEqual(["mine"]);
+    book.add({ id: "mine", baseUrl: "https://other.example.com/v1" });
+    expect(book.list()).toHaveLength(1);
+    expect(book.remove("mine")).toBe(true);
+    expect(book.remove("mine")).toBe(false);
+    expect(() => book.add({ id: "bad name", baseUrl: "https://x.test/v1" })).toThrow(/letters/);
+    expect(() => book.add({ id: "ok", baseUrl: "ftp://x" })).toThrow(/not an address/);
+  });
+});
+
+describe("delegates", () => {
+  it("finds programs on the path and runs one in the working copy without our keys", async () => {
+    const bin = tmp("annex-bin-");
+    const script = join(bin, "fakeagent");
+    writeFileSync(script, '#!/bin/sh\necho "task: $1"; echo "key: ${SECRET_KEY:-none}"; pwd; echo made > made.txt\n');
+    chmodSync(script, 0o755);
+    expect(findOnPath("fakeagent", bin)).toBe(script);
+    expect(findOnPath("nope", bin)).toBeNull();
+    const cwd = tmp("annex-cwd-");
+    process.env.SECRET_KEY = "leak";
+    const streamed: string[] = [];
+    const r = await runDelegate({ name: "fake", command: script, args: ["{task}"], description: "" }, "do it", cwd, { onText: (t) => streamed.push(t) });
+    delete process.env.SECRET_KEY;
+    expect(r.code).toBe(0);
+    expect(r.output).toContain("task: do it");
+    expect(r.output).toContain("key: none");
+    expect(existsSync(join(cwd, "made.txt"))).toBe(true);
+    expect(streamed.join("")).toContain("task: do it");
+  });
+});

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type { ProviderConfig } from "./config.js";
 
 export interface ChatMessage {
@@ -22,7 +23,14 @@ export type ChatFn = (req: ChatRequest) => Promise<string>;
 
 function headers(provider: ProviderConfig): Record<string, string> {
   const h: Record<string, string> = { "content-type": "application/json" };
-  const key = provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined;
+  let key = provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined;
+  if (!key && provider.apiKeyFile) {
+    try {
+      key = readFileSync(provider.apiKeyFile, "utf8").trim();
+    } catch {
+      key = undefined;
+    }
+  }
   if (key) h.authorization = `Bearer ${key.trim()}`;
   return h;
 }
@@ -105,6 +113,8 @@ export interface TurnRequest {
   maxTokens?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  /** When set, the reply is streamed and each piece of visible text goes here as it arrives. */
+  onText?: (delta: string) => void;
 }
 
 export interface Turn {
@@ -135,7 +145,102 @@ function toWire(m: AgentMessage): Record<string, unknown> {
   return { role: m.role, content: m.content };
 }
 
-/** One non-streaming chat completion with tools, over the OpenAI-compatible API. */
+/**
+ * Hides <think>…</think> blocks from streamed text, even when a tag is split across chunks.
+ * Reasoning models put them before the answer; the full reply is cleaned again at the end.
+ */
+export class ThinkFilter {
+  private pending = "";
+  private inThink = false;
+
+  push(chunk: string): string {
+    this.pending += chunk;
+    let out = "";
+    for (;;) {
+      const tag = this.inThink ? "</think>" : "<think>";
+      const at = this.pending.indexOf(tag);
+      if (at !== -1) {
+        if (!this.inThink) out += this.pending.slice(0, at);
+        this.pending = this.pending.slice(at + tag.length);
+        this.inThink = !this.inThink;
+        continue;
+      }
+      // Hold back a tail that might be the start of a tag.
+      let keep = 0;
+      for (let n = Math.min(tag.length - 1, this.pending.length); n > 0; n--) {
+        if (tag.startsWith(this.pending.slice(-n))) {
+          keep = n;
+          break;
+        }
+      }
+      if (!this.inThink) out += this.pending.slice(0, this.pending.length - keep);
+      this.pending = this.pending.slice(this.pending.length - keep);
+      return out;
+    }
+  }
+
+  /** What is left when the stream ends. */
+  flush(): string {
+    const rest = this.inThink ? "" : this.pending;
+    this.pending = "";
+    return rest;
+  }
+}
+
+/** Reads the data lines of a server-sent event stream. */
+export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let nl: number;
+    while ((nl = buffer.indexOf("\n")) !== -1) {
+      const line = buffer.slice(0, nl).replace(/\r$/, "");
+      buffer = buffer.slice(nl + 1);
+      if (line.startsWith("data:")) yield line.slice(5).trim();
+    }
+  }
+  if (buffer.startsWith("data:")) yield buffer.slice(5).trim();
+}
+
+interface StreamDelta {
+  choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
+}
+
+async function readStream(res: Response, onText: (delta: string) => void): Promise<Turn> {
+  const filter = new ThinkFilter();
+  let content = "";
+  const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  for await (const data of sseData(res.body!)) {
+    if (data === "[DONE]") break;
+    let parsed: StreamDelta;
+    try {
+      parsed = JSON.parse(data) as StreamDelta;
+    } catch {
+      continue;
+    }
+    const delta = parsed.choices?.[0]?.delta;
+    if (!delta) continue;
+    if (delta.content) {
+      content += delta.content;
+      const visible = filter.push(delta.content);
+      if (visible) onText(visible);
+    }
+    for (const c of delta.tool_calls ?? []) {
+      const slot = calls.get(c.index ?? 0) ?? { id: "", name: "", arguments: "" };
+      if (c.id) slot.id = c.id;
+      if (c.function?.name) slot.name += c.function.name;
+      if (c.function?.arguments) slot.arguments += c.function.arguments;
+      calls.set(c.index ?? 0, slot);
+    }
+  }
+  const tail = filter.flush();
+  if (tail) onText(tail);
+  const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ id: c.id || `call_${i}`, name: c.name, arguments: c.arguments || "{}" }));
+  return { content: stripThinking(content), toolCalls };
+}
+
+/** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */
 export const chatTurn: TurnFn = async (req) => {
   const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
     method: "POST",
@@ -145,7 +250,7 @@ export const chatTurn: TurnFn = async (req) => {
       messages: req.messages.map(toWire),
       temperature: req.temperature ?? 0.2,
       max_tokens: req.maxTokens ?? 4096,
-      stream: false,
+      stream: req.onText !== undefined,
       ...(req.tools?.length
         ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
         : {}),
@@ -159,6 +264,7 @@ export const chatTurn: TurnFn = async (req) => {
     }
     throw new Error(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`);
   }
+  if (req.onText) return readStream(res, req.onText);
   const data = (await res.json()) as {
     choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
   };

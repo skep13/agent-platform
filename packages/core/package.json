@@ -23,6 +23,7 @@
     "vitest": "^3.0.0"
   },
   "bin": {
-    "annex-code": "dist/code-main.js"
+    "annex-code": "dist/code-main.js",
+    "annex-chat": "dist/chat-main.js"
   }
 }

@@ -59,10 +59,11 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 }
 
 /** Everything the job changed against where it started, including new files. Does not commit. */
-export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal): Promise<DiffResult> {
+export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
+  if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
   await git(sandbox.path, ["add", "-A"], signal);
-  const names = await git(sandbox.path, ["diff", "--cached", "--name-status", "HEAD"], signal);
-  let patch = await git(sandbox.path, ["diff", "--cached", "--no-color", "HEAD"], signal);
+  const names = await git(sandbox.path, ["diff", "--cached", "--name-status", since], signal);
+  let patch = await git(sandbox.path, ["diff", "--cached", "--no-color", since], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")
@@ -93,7 +94,10 @@ export async function commitSandbox(sandbox: Sandbox, message: string, signal?: 
 export async function applySandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<{ merged: boolean }> {
   const dirty = (await git(sandbox.repo, ["status", "--porcelain", "--untracked-files=no"], signal)).trim();
   if (dirty) throw new Error("Your checkout has uncommitted changes. Commit or stash them, then apply again.");
-  if (!(await commitSandbox(sandbox, message, signal))) {
+  await commitSandbox(sandbox, message, signal);
+  // Work may already be committed on the branch (a checkpoint), so count commits, not staged files.
+  const ahead = Number((await git(sandbox.repo, ["rev-list", "--count", `HEAD..${sandbox.branch}`], signal)).trim());
+  if (!ahead) {
     await removeSandbox(sandbox);
     return { merged: false };
   }
@@ -105,4 +109,16 @@ export async function applySandbox(sandbox: Sandbox, message: string, signal?: A
   }
   await removeSandbox(sandbox);
   return { merged: true };
+}
+
+/** The commit the worktree is at. */
+export async function headSha(sandbox: Sandbox, signal?: AbortSignal): Promise<string> {
+  return (await git(sandbox.path, ["rev-parse", "HEAD"], signal)).trim();
+}
+
+/** Puts the worktree back at an earlier commit of its own branch, dropping later changes. */
+export async function resetSandbox(sandbox: Sandbox, sha: string, signal?: AbortSignal): Promise<void> {
+  if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error("That is not a commit.");
+  await git(sandbox.path, ["reset", "--hard", "-q", sha], signal);
+  await git(sandbox.path, ["clean", "-fdq"], signal);
 }

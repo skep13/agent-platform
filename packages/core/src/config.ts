@@ -14,6 +14,8 @@ export interface ProviderConfig {
   baseUrl: string;
   /** Name of the environment variable holding the API key, if any. */
   apiKeyEnv?: string;
+  /** A file holding the API key (one line). Used when no environment variable is named. */
+  apiKeyFile?: string;
   /** Only register these model names from the provider. */
   include?: string[];
 }

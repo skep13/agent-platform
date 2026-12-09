@@ -1,0 +1,113 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { ProviderConfig } from "./config.js";
+
+/** Servers people commonly run themselves. */
+const LOCAL_SERVERS: { id: string; baseUrl: string; label: string }[] = [
+  { id: "ollama", baseUrl: "http://127.0.0.1:11434/v1", label: "Ollama" },
+  { id: "llamacpp", baseUrl: "http://127.0.0.1:8080/v1", label: "llama.cpp server" },
+  { id: "lmstudio", baseUrl: "http://127.0.0.1:1234/v1", label: "LM Studio" },
+  { id: "vllm", baseUrl: "http://127.0.0.1:8000/v1", label: "vLLM" },
+];
+
+/** Hosted services that speak the OpenAI chat API, and the environment variable that holds the key. */
+const HOSTED: { id: string; baseUrl: string; env: string; label: string }[] = [
+  { id: "openai", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", label: "OpenAI" },
+  { id: "anthropic", baseUrl: "https://api.anthropic.com/v1", env: "ANTHROPIC_API_KEY", label: "Anthropic" },
+  { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", label: "OpenRouter" },
+  { id: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", label: "Google Gemini" },
+];
+
+export interface Discovered {
+  provider: ProviderConfig;
+  label: string;
+  /** "running": a local server answered. "key": an API key is set in the environment. */
+  how: "running" | "key";
+  models: string[];
+}
+
+export type Probe = (baseUrl: string) => Promise<string[] | null>;
+
+/** Asks a server for its model names. Null when nothing answers. */
+export const probeModels: Probe = async (baseUrl) => {
+  try {
+    const res = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(800) });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { data?: { id: string }[] };
+    return (body.data ?? []).map((m) => m.id);
+  } catch {
+    return null;
+  }
+};
+
+/** Finds local model servers that are running and hosted services whose key is in the environment. */
+export async function discoverProviders(env: Record<string, string | undefined>, probe: Probe = probeModels): Promise<Discovered[]> {
+  const found: Discovered[] = [];
+  await Promise.all(
+    LOCAL_SERVERS.map(async (s) => {
+      const models = await probe(s.baseUrl);
+      if (models) found.push({ provider: { id: s.id, baseUrl: s.baseUrl }, label: s.label, how: "running", models });
+    }),
+  );
+  for (const h of HOSTED) if (env[h.env]) found.push({ provider: { id: h.id, baseUrl: h.baseUrl, apiKeyEnv: h.env }, label: h.label, how: "key", models: [] });
+  return found.sort((a, b) => a.provider.id.localeCompare(b.provider.id));
+}
+
+/** The providers the person connected themselves, kept in ~/.annex/providers.json with keys in ~/.annex/keys. */
+export class ProviderBook {
+  constructor(private dir = join(homedir(), ".annex")) {}
+
+  private get file(): string {
+    return join(this.dir, "providers.json");
+  }
+
+  list(): ProviderConfig[] {
+    if (!existsSync(this.file)) return [];
+    try {
+      const raw = JSON.parse(readFileSync(this.file, "utf8")) as { providers?: ProviderConfig[] };
+      return Array.isArray(raw.providers) ? raw.providers : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private save(providers: ProviderConfig[]): void {
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    const tmp = `${this.file}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ providers }, null, 2), { mode: 0o600 });
+    renameSync(tmp, this.file);
+  }
+
+  /** Adds or replaces a provider. A key given here is written to its own 0600 file, never into providers.json. */
+  add(input: { id: string; baseUrl: string; apiKey?: string; apiKeyEnv?: string }): ProviderConfig {
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(input.id)) throw new Error("The name may use letters, digits, - and _ (up to 32).");
+    let baseUrl: string;
+    try {
+      const u = new URL(input.baseUrl);
+      if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error();
+      baseUrl = input.baseUrl.replace(/\/+$/, "");
+    } catch {
+      throw new Error(`"${input.baseUrl}" is not an address. Use something like https://api.example.com/v1`);
+    }
+    const provider: ProviderConfig = { id: input.id, baseUrl };
+    if (input.apiKeyEnv) provider.apiKeyEnv = input.apiKeyEnv;
+    if (input.apiKey) {
+      const keys = join(this.dir, "keys");
+      mkdirSync(keys, { recursive: true, mode: 0o700 });
+      const file = join(keys, input.id);
+      writeFileSync(file, `${input.apiKey.trim()}\n`, { mode: 0o600 });
+      chmodSync(file, 0o600);
+      provider.apiKeyFile = file;
+    }
+    this.save([...this.list().filter((p) => p.id !== input.id), provider]);
+    return provider;
+  }
+
+  remove(id: string): boolean {
+    const all = this.list();
+    if (!all.some((p) => p.id === id)) return false;
+    this.save(all.filter((p) => p.id !== id));
+    return true;
+  }
+}

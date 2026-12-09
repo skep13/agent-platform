@@ -250,3 +250,23 @@ describe("the agent loop", () => {
     expect(parseTextAction('{"something": 1}')).toBeNull();
   });
 });
+
+describe("applying a sandbox", () => {
+  it("merges work that is already committed on the branch, and does nothing when there is none", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annex-apply-"));
+    const g = (...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: dir, encoding: "utf8" });
+    g("init", "-q", "-b", "main");
+    writeFileSync(join(dir, "a.txt"), "1\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "start");
+    const { applySandbox, commitSandbox } = await import("../src/sandbox.js");
+    const sb = await createSandbox(dir, "applytest1", join(dir, "..", `sb-${Date.now()}`));
+    writeFileSync(join(sb.path, "b.txt"), "2\n");
+    await commitSandbox(sb, "checkpoint"); // already committed before apply
+    expect((await applySandbox(sb, "merge")).merged).toBe(true);
+    expect(existsSync(join(dir, "b.txt"))).toBe(true);
+    const empty = await createSandbox(dir, "applytest2", join(dir, "..", `sb-${Date.now()}`));
+    expect((await applySandbox(empty, "merge")).merged).toBe(false);
+    expect(g("branch", "--list", "annex/*").trim()).toBe("");
+  });
+});
