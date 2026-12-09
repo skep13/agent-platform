@@ -96,7 +96,7 @@ export function isLoopbackHost(host: string): boolean {
   return bare === "localhost" || bare === "::1" || bare === "::ffff:127.0.0.1" || /^127(\.\d{1,3}){3}$/.test(bare);
 }
 
-function normalizeAuth(raw: unknown, host: string): AuthMode {
+function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): AuthMode {
   const auth = raw ?? DEFAULT_CONFIG.server.auth;
   if (auth !== "token" && auth !== "off") {
     throw new Error(`server.auth must be "token" or "off", got ${JSON.stringify(auth)}`);
@@ -104,6 +104,11 @@ function normalizeAuth(raw: unknown, host: string): AuthMode {
   if (auth === "off" && !isLoopbackHost(host)) {
     throw new Error(
       `server.auth is "off" but server.host is "${host}". With auth off, Annex only listens on loopback (127.0.0.1, ::1 or localhost). Set server.host to 127.0.0.1, or set server.auth to "token".`,
+    );
+  }
+  if (auth === "off" && allowedHosts.length > 0) {
+    throw new Error(
+      `server.auth is "off" but server.allowedHosts lists ${allowedHosts.join(", ")}. With auth off, Annex answers only loopback Host names, so a tunnel or reverse proxy cannot reach it safely. Empty server.allowedHosts, or set server.auth to "token".`,
     );
   }
   return auth;
@@ -129,12 +134,13 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     throw new Error("server.allowedHosts must be a list of host names");
   }
   const server = { ...DEFAULT_CONFIG.server, ...r.server };
+  const listedHosts = allowedHosts.map((h: string) => h.trim().toLowerCase());
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
     server: {
       ...server,
-      allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()),
-      auth: normalizeAuth((r.server as { auth?: unknown } | undefined)?.auth, String(server.host)),
+      allowedHosts: listedHosts,
+      auth: normalizeAuth((r.server as { auth?: unknown } | undefined)?.auth, String(server.host), listedHosts),
     },
     tasks: { split: normalizeSplit(readSection(r.tasks, "tasks", TASKS_KEYS).split) },
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),

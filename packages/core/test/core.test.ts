@@ -1,6 +1,10 @@
+import { mkdtempSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { Auth } from "../src/auth.js";
 import { normalizeConfig, type Config } from "../src/config.js";
 import type { ChatFn, ChatRequest } from "../src/llm.js";
 import { chat as realChat, stripThinking } from "../src/llm.js";
@@ -945,20 +949,24 @@ describe("origin guard", () => {
       expect(res.status, host).toBe(200);
     }
   });
-  it("accepts a listed host behind a TLS proxy that keeps the Host header", async () => {
+  async function proxied(allowedHosts: string[]) {
     const r = await registry();
     const store = new TaskStore(r, heldChat(null).chat, null);
-    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["Agents.Example.com"], auth: "off" } }), r, store);
-    const headers = { host: "agents.example.com", origin: "https://agents.example.com" };
+    const auth = new Auth(mkdtempSync(join(tmpdir(), "annex-core-")));
+    const authorization = `Bearer ${readFileSync(auth.ownerTokenPath, "utf8").trim()}`;
+    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts, auth: "token" } }), r, store, auth);
+    return { app, authorization };
+  }
+  it("accepts a listed host behind a TLS proxy that keeps the Host header", async () => {
+    const { app, authorization } = await proxied(["Agents.Example.com"]);
+    const headers = { authorization, host: "agents.example.com", origin: "https://agents.example.com" };
     expect((await app.request("http://agents.example.com/api/stop", { method: "POST", headers })).status).toBe(200);
-    const other = { host: "agents.example.com", origin: "https://evil.example" };
+    const other = { authorization, host: "agents.example.com", origin: "https://evil.example" };
     expect((await app.request("http://agents.example.com/api/stop", { method: "POST", headers: other })).status).toBe(403);
   });
   it("accepts a listed origin behind a proxy that rewrites the Host header", async () => {
-    const r = await registry();
-    const store = new TaskStore(r, heldChat(null).chat, null);
-    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["agents.example.com"], auth: "off" } }), r, store);
-    const headers = { host: "127.0.0.1:4400", origin: "https://agents.example.com" };
+    const { app, authorization } = await proxied(["agents.example.com"]);
+    const headers = { authorization, host: "127.0.0.1:4400", origin: "https://agents.example.com" };
     expect((await app.request("http://127.0.0.1:4400/api/stop", { method: "POST", headers })).status).toBe(200);
   });
 });

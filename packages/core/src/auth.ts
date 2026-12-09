@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 
 export const OWNER_TOKEN_BYTES = 32;
@@ -16,6 +16,9 @@ const TOKEN_TEXT = /^[A-Za-z0-9_-]{43,}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const TOKEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const RESERVED_NAME = "owner";
+const MAX_SESSIONS = 1000;
+const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
+const SESSION_ENDED = "session-ended";
 
 export type Principal = { kind: "owner" } | { kind: "named"; name: string };
 
@@ -47,6 +50,13 @@ export class TokenNameError extends Error {
   }
 }
 
+export class TokenSaveError extends Error {
+  constructor(path: string, reason: string) {
+    super(`Could not save ${path} (${reason.replace(/\s+/g, " ")}); nothing was changed`);
+    this.name = "TokenSaveError";
+  }
+}
+
 const isPosix = () => process.platform !== "win32";
 
 const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
@@ -55,39 +65,97 @@ const sameDigest = (a: Buffer, b: Buffer): boolean => a.length === b.length && t
 
 const newSecret = (): string => randomBytes(OWNER_TOKEN_BYTES).toString("base64url");
 
+const errorCode = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
+
+function refuseLink(path: string): void {
+  let stat: Stats;
+  try {
+    stat = lstatSync(path);
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return;
+    throw e;
+  }
+  if (stat.isSymbolicLink()) throw new Error(`${path} is a symbolic link; remove it and restart`);
+  if (!stat.isFile()) throw new Error(`${path} is not a regular file; move it away and restart`);
+}
+
+function openRegular(path: string, flags: number, mode?: number): number {
+  refuseLink(path);
+  try {
+    return openSync(path, flags | NO_FOLLOW, mode);
+  } catch (e) {
+    if (errorCode(e) === "ELOOP") throw new Error(`${path} is a symbolic link; remove it and restart`);
+    throw e;
+  }
+}
+
+function withFile<T>(fd: number, use: (fd: number) => T): T {
+  try {
+    return use(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function readTextIfPresent(path: string): string | undefined {
+  let fd: number;
+  try {
+    fd = openRegular(path, constants.O_RDONLY);
+  } catch (e) {
+    if (errorCode(e) === "ENOENT") return undefined;
+    throw e;
+  }
+  return withFile(fd, (open) => readFileSync(open, "utf8"));
+}
+
 function writePrivateFile(path: string, content: string): void {
   const tmp = `${path}.tmp`;
-  writeFileSync(tmp, content, { mode: PRIVATE_FILE_MODE });
-  if (isPosix()) chmodSync(tmp, PRIVATE_FILE_MODE);
+  refuseLink(path);
+  const fd = openRegular(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, PRIVATE_FILE_MODE);
+  withFile(fd, (open) => {
+    writeFileSync(open, content);
+    if (isPosix()) fchmodSync(open, PRIVATE_FILE_MODE);
+  });
   renameSync(tmp, path);
 }
 
-function loadOrCreateOwnerToken(path: string): string {
-  if (!existsSync(path)) {
-    const token = newSecret();
-    try {
-      writeFileSync(path, `${token}\n`, { mode: PRIVATE_FILE_MODE, flag: "wx" });
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      return loadOrCreateOwnerToken(path);
-    }
-    if (isPosix()) chmodSync(path, PRIVATE_FILE_MODE);
-    return token;
-  }
-  const token = readFileSync(path, "utf8").trim();
-  if (!TOKEN_TEXT.test(token)) {
-    throw new Error(`${path} does not hold a valid owner token. Move it away and restart to make a new one.`);
-  }
-  if (isPosix() && (statSync(path).mode & GROUP_AND_OTHER_BITS) !== 0) chmodSync(path, PRIVATE_FILE_MODE);
+function createOwnerToken(path: string): string {
+  const token = newSecret();
+  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | NO_FOLLOW, PRIVATE_FILE_MODE);
+  withFile(fd, (open) => {
+    writeFileSync(open, `${token}\n`);
+    if (isPosix()) fchmodSync(open, PRIVATE_FILE_MODE);
+  });
   return token;
 }
 
+function readOwnerToken(path: string): string {
+  return withFile(openRegular(path, constants.O_RDONLY), (open) => {
+    const token = readFileSync(open, "utf8").trim();
+    if (!TOKEN_TEXT.test(token)) {
+      throw new Error(`${path} does not hold a valid owner token. Move it away and restart to make a new one.`);
+    }
+    if (isPosix() && (fstatSync(open).mode & GROUP_AND_OTHER_BITS) !== 0) fchmodSync(open, PRIVATE_FILE_MODE);
+    return token;
+  });
+}
+
+function loadOrCreateOwnerToken(path: string): string {
+  try {
+    return createOwnerToken(path);
+  } catch (e) {
+    if (errorCode(e) !== "EEXIST") throw e;
+  }
+  return readOwnerToken(path);
+}
+
 function parseStoredTokens(path: string): StoredToken[] {
-  if (!existsSync(path)) return [];
+  const text = readTextIfPresent(path);
+  if (text === undefined) return [];
   const bad = (why: string) => new Error(`${path} is not a valid token list (${why})`);
   let raw: unknown;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(text);
   } catch (e) {
     throw bad(e instanceof Error ? e.message : String(e));
   }
@@ -104,16 +172,19 @@ function parseStoredTokens(path: string): StoredToken[] {
   });
 }
 
+const sessionKey = (id: string): string => sha256(id).toString("hex");
+
 export class Auth {
   readonly ownerTokenPath: string;
   private readonly tokensPath: string;
   private readonly ownerDigest: Buffer;
   private tokens: StoredToken[];
   private sessions = new Map<string, Session>();
-  private revocations = new EventEmitter();
+  private revocations = new EventEmitter().setMaxListeners(0);
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: PRIVATE_DIR_MODE });
+    if (isPosix() && (statSync(dataDir).mode & GROUP_AND_OTHER_BITS) !== 0) chmodSync(dataDir, PRIVATE_DIR_MODE);
     this.ownerTokenPath = join(dataDir, OWNER_TOKEN_FILE);
     this.tokensPath = join(dataDir, TOKENS_FILE);
     this.ownerDigest = sha256(loadOrCreateOwnerToken(this.ownerTokenPath));
@@ -145,16 +216,17 @@ export class Auth {
     }
     const token = newSecret();
     const createdAt = new Date().toISOString();
-    this.tokens = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex") }];
-    this.saveTokens();
+    const next = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex") }];
+    this.saveTokens(next);
+    this.tokens = next;
     return { name, createdAt, token };
   }
 
   revokeToken(name: string): boolean {
-    const before = this.tokens.length;
-    this.tokens = this.tokens.filter((t) => t.name !== name);
-    if (this.tokens.length === before) return false;
-    this.saveTokens();
+    const next = this.tokens.filter((t) => t.name !== name);
+    if (next.length === this.tokens.length) return false;
+    this.saveTokens(next);
+    this.tokens = next;
     for (const [key, session] of this.sessions) {
       if (session.principal.kind === "named" && session.principal.name === name) this.sessions.delete(key);
     }
@@ -168,14 +240,29 @@ export class Auth {
   }
 
   createSession(principal: Principal): string {
+    this.pruneExpiredSessions();
+    while (this.sessions.size >= MAX_SESSIONS) this.dropSession(this.sessions.keys().next().value!);
     const id = newSecret();
-    this.sessions.set(sha256(id).toString("hex"), { principal, expiresAt: Date.now() + SESSION_SECONDS * 1000 });
+    this.sessions.set(sessionKey(id), { principal, expiresAt: Date.now() + SESSION_SECONDS * 1000 });
     return id;
+  }
+
+  sessionCount(): number {
+    return this.sessions.size;
+  }
+
+  onSessionEnded(id: string, listener: () => void): () => void {
+    const key = sessionKey(id);
+    const handler = (ended: string) => {
+      if (ended === key) listener();
+    };
+    this.revocations.on(SESSION_ENDED, handler);
+    return () => this.revocations.off(SESSION_ENDED, handler);
   }
 
   sessionPrincipal(id: string | undefined): Principal | null {
     if (!id) return null;
-    const key = sha256(id).toString("hex");
+    const key = sessionKey(id);
     const session = this.sessions.get(key);
     if (!session) return null;
     if (session.expiresAt <= Date.now()) {
@@ -186,10 +273,25 @@ export class Auth {
   }
 
   endSession(id: string | undefined): void {
-    if (id) this.sessions.delete(sha256(id).toString("hex"));
+    if (id) this.dropSession(sessionKey(id));
   }
 
-  private saveTokens(): void {
-    writePrivateFile(this.tokensPath, JSON.stringify(this.tokens, null, 2));
+  private dropSession(key: string): void {
+    if (this.sessions.delete(key)) this.revocations.emit(SESSION_ENDED, key);
+  }
+
+  private pruneExpiredSessions(): void {
+    const now = Date.now();
+    for (const [key, session] of this.sessions) {
+      if (session.expiresAt <= now) this.dropSession(key);
+    }
+  }
+
+  private saveTokens(tokens: StoredToken[]): void {
+    try {
+      writePrivateFile(this.tokensPath, JSON.stringify(tokens, null, 2));
+    } catch (e) {
+      throw new TokenSaveError(this.tokensPath, e instanceof Error ? e.message : String(e));
+    }
   }
 }

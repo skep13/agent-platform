@@ -29,7 +29,16 @@ console.log(`slots: router=${slots.router ?? "-"} worker=${slots.worker ?? "-"} 
 // Re-check providers every minute so models that come and go are noticed.
 setInterval(() => void registry.refresh(), 60_000).unref();
 
-const auth = config.server.auth === "token" ? new Auth(config.dataDir) : undefined;
+function openAuthOrExit(dataDir: string): Auth {
+  try {
+    return new Auth(dataDir);
+  } catch (e) {
+    console.error(`auth error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+    process.exit(1);
+  }
+}
+
+const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split);
