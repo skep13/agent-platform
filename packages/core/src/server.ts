@@ -8,7 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
-import { TaskStateError, type TaskEvent, type TaskStore } from "./tasks.js";
+import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -212,12 +212,59 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
-    const t = tasks.create(prompt);
+    const options: TaskOptions = {};
+    if (body.repo !== undefined) {
+      if (typeof body.repo !== "string" || body.repo.length > 500) return c.json({ error: "repo must be a repository name" }, 400);
+      if (tasks.resolveRepo(body.repo) === null) {
+        const names = tasks.repos().map((r) => r.name).join(", ");
+        return c.json({ error: names ? `"${body.repo}" is not on this server's list of repositories (${names})` : "this server has no coding repository set (tasks.workspace)" }, 400);
+      }
+      options.repo = body.repo;
+    }
+    if (body.model !== undefined) {
+      if (typeof body.model !== "string" || body.model.length > 200) return c.json({ error: "model must be a model name" }, 400);
+      if (!tasks.findModel(body.model)) {
+        const names = registry.list().filter((m) => m.online).map((m) => m.id).join(", ");
+        return c.json({ error: `no online model called "${body.model}" (online: ${names || "none"})` }, 400);
+      }
+      options.model = body.model;
+    }
+    if (body.skill !== undefined) {
+      if (body.skill !== "code") return c.json({ error: 'skill can only be "code"' }, 400);
+      options.skill = "code";
+    }
+    if (body.interactive !== undefined) {
+      if (typeof body.interactive !== "boolean") return c.json({ error: "interactive must be true or false" }, 400);
+      options.interactive = body.interactive;
+    }
+    if (body.review !== undefined) {
+      if (typeof body.review !== "boolean") return c.json({ error: "review must be true or false" }, 400);
+      options.review = body.review;
+    }
+    const t = tasks.create(prompt, options);
     return c.json(t, 201);
+  });
+
+  app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
+
+  app.post("/api/tasks/:id/apply", async (c) => {
+    try {
+      return c.json(await tasks.apply(c.req.param("id")));
+    } catch (e) {
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
+    }
+  });
+
+  app.post("/api/tasks/:id/approvals/:approvalId", limitBody, async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { decision?: unknown } | null;
+    const decision = body?.decision;
+    if (decision !== "once" && decision !== "always" && decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+    return transition((id) => tasks.answerApproval(id, c.req.param("approvalId")!, decision))(c);
   });
 
   app.post("/api/tasks/:id/stop", transition((id) => tasks.stop(id)));

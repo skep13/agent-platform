@@ -8,6 +8,14 @@ const ID_PREFIX = /^[0-9a-f-]+$/;
 
 export type FetchFn = typeof fetch;
 
+export interface StartOptions {
+  repo?: string;
+  model?: string;
+  skill?: "code";
+  interactive?: boolean;
+  review?: boolean;
+}
+
 const BAD_PORT = "bad port";
 
 function causeText(e: unknown): string {
@@ -111,8 +119,24 @@ export class Client {
     return this.call("GET", `/api/tasks/${id}`);
   }
 
-  start(prompt: string): Promise<Task> {
-    return this.call("POST", "/api/tasks", { prompt });
+  start(prompt: string, options: StartOptions = {}): Promise<Task> {
+    return this.call("POST", "/api/tasks", { prompt, ...options });
+  }
+
+  apply(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/apply`);
+  }
+
+  reject(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/reject`);
+  }
+
+  answerApproval(id: string, approvalId: string, decision: "once" | "always" | "deny"): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/approvals/${encodeURIComponent(approvalId)}`, { decision });
+  }
+
+  async repos(): Promise<{ name: string; path: string }[]> {
+    return (await this.call<{ repos: { name: string; path: string }[] }>("GET", "/api/repos")).repos;
   }
 
   approve(id: string): Promise<Task> {

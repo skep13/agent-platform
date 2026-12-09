@@ -6,12 +6,19 @@ export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
+  code "<request>" [--repo <name>] [--model <name>]
+                                Work on a repository on the server, in its own copy.
+                                Shows each step, asks before commands outside the
+                                allowed list, then lets you apply, revise or reject
+  repos                         List the repositories the server lets you work on
   start "<request>" [--watch]   Start a task; --watch follows it until it settles
                                 (--timeout <s> applies to --watch too)
   list                          List tasks, newest first
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
+  apply <id>                    Merge a finished coding task's branch into its repository
+  reject <id>                   Discard a task that is waiting for approval
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
   stop --all                    Stop every queued or running task
@@ -43,10 +50,14 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 export type Command =
   | { name: "help" }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
+  | { name: "code"; request: string; repo?: string; model?: string }
+  | { name: "repos" }
   | { name: "list" }
   | { name: "show"; id: string }
   | { name: "watch"; id: string; idleSeconds?: number }
   | { name: "approve"; id: string }
+  | { name: "apply"; id: string }
+  | { name: "reject"; id: string }
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
   | { name: "stopAll" }
@@ -68,6 +79,8 @@ const OPTIONS = {
   json: { type: "boolean" },
   watch: { type: "boolean" },
   all: { type: "boolean" },
+  repo: { type: "string" },
+  model: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -120,6 +133,8 @@ interface Flags {
   watch: boolean;
   all: boolean;
   idleSeconds: number | undefined;
+  repo?: string;
+  model?: string;
 }
 
 function buildTokenCommand(positionals: string[]): Command {
@@ -146,6 +161,8 @@ function buildTokenCommand(positionals: string[]): Command {
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code", name);
+  onlyFor("--model", flags.model === undefined || name === "code", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -157,6 +174,13 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [request] = exactly(positionals, ["request"], name);
       return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle };
     }
+    case "code": {
+      const [request] = exactly(positionals, ["request"], name);
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}) };
+    }
+    case "repos":
+      exactly(positionals, [], name);
+      return { name };
     case "list":
       exactly(positionals, [], name);
       return { name };
@@ -165,6 +189,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name, id: id!, ...idle };
     }
     case "show":
+    case "apply":
+    case "reject":
     case "approve": {
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id! };
@@ -202,7 +228,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();

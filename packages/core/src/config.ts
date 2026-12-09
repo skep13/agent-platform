@@ -44,7 +44,13 @@ export const AUTH_MODES: AuthMode[] = ["token", "off"];
 export interface Config {
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
-  tasks: { split: SplitSettings; /** A git repository that coding jobs work on in their own worktree. Unset: no coding agent. */ workspace: string | null };
+  tasks: {
+    split: SplitSettings;
+    /** A git repository that coding jobs work on in their own worktree. Unset: no coding agent. */
+    workspace: string | null;
+    /** More repositories a client may choose by name. The workspace is always allowed. */
+    repos: string[];
+  };
   dataDir: string;
   providers: ProviderConfig[];
   /** Keyed "provider/model". */
@@ -56,14 +62,14 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [] },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split", "workspace"];
+const TASKS_KEYS = ["split", "workspace", "repos"];
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
 
 function readSection(raw: unknown, name: string, allowedKeys: string[]): Record<string, unknown> {
@@ -96,7 +102,15 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
     throw new Error("tasks.workspace must be the path of a git repository");
   }
-  return { split: normalizeSplit(section.split), workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null };
+  const repos = section.repos ?? [];
+  if (!Array.isArray(repos) || repos.some((r) => typeof r !== "string" || !r.trim())) {
+    throw new Error("tasks.repos must be a list of git repository paths");
+  }
+  return {
+    split: normalizeSplit(section.split),
+    workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null,
+    repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
+  };
 }
 
 export function isLoopbackHost(host: string): boolean {

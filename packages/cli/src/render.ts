@@ -83,6 +83,12 @@ function describe(e: TaskEvent): string {
     }
     case "diff":
       return e.files.length ? `Changes so far, ${e.files.length} ${e.files.length === 1 ? "file" : "files"}:\n${indent(e.files.join("\n"), 2)}` : "No files changed so far";
+    case "approval":
+      return `Needs your approval: ${e.command}\n${indent(e.reason, 2)}`;
+    case "approval_answer":
+      return e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once";
+    case "applied":
+      return e.merged ? `Merged ${e.branch} into the repository` : "Nothing to merge";
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":

@@ -151,7 +151,7 @@ describe("a coding task with the agent on", () => {
     const task = await waitFor(store, store.create("Fix the bug in sum so that test.js passes").id);
     const [sandbox] = ofType(task, "sandbox");
     store.reject(task.id);
-    for (let i = 0; i < 100 && existsSync(sandbox!.path); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 100 && (existsSync(sandbox!.path) || git(repo, "branch", "--list", "annex/*").trim()); i++) await new Promise((r) => setTimeout(r, 20));
     expect(existsSync(sandbox!.path)).toBe(false);
     expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
   });

@@ -4,7 +4,7 @@ import { RequestError, UsageError } from "./errors.js";
 import { printable } from "./printable.js";
 import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
-import type { Task } from "./types.js";
+import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
 
 export const EXIT_OK = 0;
@@ -19,6 +19,10 @@ export interface Io {
   cwd?: string;
   readTextFile?: ReadTextFile;
   reconnectDelayMs?: number;
+  /** Asks one question and returns the answer. Absent when there is no one to ask. */
+  ask?: (question: string) => Promise<string>;
+  /** Aborted when the person presses Ctrl-C. */
+  signal?: AbortSignal;
 }
 
 type Print = (text: string) => void;
@@ -32,7 +36,77 @@ async function follow(client: Client, id: string, json: boolean, print: Print, o
   if (!json) renderOutcome(task).forEach(print);
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions): Promise<void> {
+const codeKey = (answer: string) => answer.trim().toLowerCase();
+
+/**
+ * `annex code`: starts a coding task on the server, shows each step, puts commands outside the
+ * allowed list to you, then asks what to do with the result. Everything runs on the server's
+ * machine; this side only shows and answers. Plain lines only.
+ */
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+  print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused."}`);
+  io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
+
+  const shown = new Set<string>();
+  let answering: Promise<void> = Promise.resolve();
+  const show = (event: TaskEvent) => {
+    const key = JSON.stringify(event);
+    if (shown.has(key)) return;
+    shown.add(key);
+    print(renderEvent(event));
+    if (event.type === "approval" && io.ask) {
+      const ask = io.ask;
+      answering = answering.then(async () => {
+        const answer = codeKey(await ask(`  Run "${event.command}"? [y]es once, [a]lways this program, [n]o: `));
+        const decision = answer === "a" || answer === "always" ? "always" : answer === "y" || answer === "yes" ? "once" : "deny";
+        await client.answerApproval(task.id, event.id, decision).catch((e) => print(`Could not send your answer: ${e instanceof Error ? e.message : String(e)}`));
+      });
+    }
+  };
+
+  for (;;) {
+    const current = await watchTask(client, task.id, show, watchOptions);
+    await answering;
+    if (current.status !== "awaiting_approval") {
+      print(`Task ${shortId(current.id)} ${current.status}.`);
+      return;
+    }
+    const diff = current.events.findLast((e) => e.type === "diff");
+    if (current.result) print(`\n${current.result.split("\n```diff")[0]!.trimEnd()}`);
+    if (diff?.type === "diff") print(diff.files.length ? `\n${diff.patch}` : "\nNo files were changed.");
+    if (!io.ask) {
+      print(`\nWaiting for you. Run "annex apply ${shortId(current.id)}" to merge it, "annex message ${shortId(current.id)} \"<note>\"" to ask for changes, or "annex reject ${shortId(current.id)}" to discard it.`);
+      return;
+    }
+    const answer = (await io.ask("\n[a]pply, [r]evise with a note, [x] reject, [k]eep for later: ")).trim();
+    const key = codeKey(answer);
+    if (key.startsWith("a")) {
+      const done = await client.apply(current.id);
+      print(done.events.findLast((e) => e.type === "applied")?.type === "applied" ? "Applied. The branch was merged into the repository on the server." : "Applied.");
+      return;
+    }
+    if (key.startsWith("x")) {
+      await client.reject(current.id);
+      print("Rejected. The copy was removed.");
+      return;
+    }
+    if (key.startsWith("k")) {
+      print(`Kept. Come back to it with "annex show ${shortId(current.id)}".`);
+      return;
+    }
+    if (key.startsWith("r")) {
+      const note = answer.replace(/^r(evise)?\s*/i, "").trim() || (await io.ask("What should change? ")).trim();
+      if (!note) continue;
+      await client.message(current.id, note);
+      print("");
+      continue;
+    }
+    print("Choose a, r, x or k.");
+  }
+}
+
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal"> = {}): Promise<void> {
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
     case "help":
@@ -46,6 +120,14 @@ async function execute(command: Command, client: Client, json: boolean, print: P
         return;
       }
       printTask(task, `Started task ${task.id}`);
+      return;
+    }
+    case "code":
+      await codeSession(client, command.request, { repo: command.repo, model: command.model }, print, io, watchOptions);
+      return;
+    case "repos": {
+      const repos = await client.repos();
+      print(json ? JSON.stringify({ repos }, null, 2) : repos.length ? repos.map((r) => `${r.name}  ${r.path}`).join("\n") : "The server has no repositories set (tasks.workspace).");
       return;
     }
     case "list": {
@@ -64,6 +146,16 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "approve": {
       const task = await client.approve(await client.resolveId(command.id));
       printTask(task, `Approved task ${shortId(task.id)}`);
+      return;
+    }
+    case "apply": {
+      const task = await client.apply(await client.resolveId(command.id));
+      printTask(task, `Applied task ${shortId(task.id)}. Its branch was merged into the repository on the server.`);
+      return;
+    }
+    case "reject": {
+      const task = await client.reject(await client.resolveId(command.id));
+      printTask(task, `Rejected task ${shortId(task.id)}`);
       return;
     }
     case "message": {
@@ -116,7 +208,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

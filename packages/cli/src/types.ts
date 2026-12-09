@@ -33,7 +33,10 @@ export type TaskEvent =
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
   | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
-  | { type: "diff"; at: string; files: string[]; patch: string };
+  | { type: "diff"; at: string; files: string[]; patch: string }
+  | { type: "approval"; at: string; id: string; command: string; reason: string }
+  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny" }
+  | { type: "applied"; at: string; branch: string; merged: boolean };
 
 export interface TaskSummary {
   id: string;

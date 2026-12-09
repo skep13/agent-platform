@@ -6,7 +6,7 @@ import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
-import { createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
+import { applySandbox, createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
@@ -58,7 +58,30 @@ export type TaskEvent =
   /** One tool call a coding worker made, and what came back. */
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   /** What the job changed so far, against where it started. */
-  | { type: "diff"; at: string; files: string[]; patch: string };
+  | { type: "diff"; at: string; files: string[]; patch: string }
+  /** The worker wants to run a command outside the allowlist and waits for the owner. */
+  | { type: "approval"; at: string; id: string; command: string; reason: string }
+  | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision }
+  /** The job's branch was merged into the owner's checkout. */
+  | { type: "applied"; at: string; branch: string; merged: boolean };
+
+export type ApprovalDecision = "once" | "always" | "deny";
+
+/** What a client may ask for when it starts a task. */
+export interface TaskOptions {
+  /** A repository by name or path; must be on the server's list. Default: the workspace. */
+  repo?: string;
+  /** Which online model does the work, by "provider/name" or by name. Default: the best coding worker. */
+  model?: string;
+  /** Skip the router and treat the task as coding work. */
+  skill?: "code";
+  /** Ask the owner before commands outside the allowlist (instead of refusing them). */
+  interactive?: boolean;
+  /** Let the overseer review the work. Off when the owner reviews it themselves. */
+  review?: boolean;
+}
+
+const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -109,6 +132,7 @@ export interface Task {
   updatedAt: string;
   result: string | null;
   events: TaskEvent[];
+  options?: TaskOptions;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -156,6 +180,8 @@ export const DEFAULT_MAX_REVISIONS = 1;
 export interface AgentSettings {
   turn: TurnFn;
   workspace: string;
+  /** Other repositories a task may name. */
+  repos?: string[];
 }
 
 const DIFF_EVENT_CHARS = 60_000;
@@ -300,6 +326,8 @@ export class TaskStore extends EventEmitter {
   private file: string | null;
   private gate: ModelGate;
   private sandboxDir: string | null;
+  private pending = new Map<string, { taskId: string; resolve: (d: ApprovalDecision) => void }>();
+  private alwaysAllowed = new Map<string, Set<string>>();
 
   constructor(
     private registry: Registry,
@@ -360,8 +388,32 @@ export class TaskStore extends EventEmitter {
     this.emit("event", task.id, event);
   }
 
+  /** The repositories a task may work on. */
+  repos(): { name: string; path: string }[] {
+    if (!this.agent) return [];
+    const paths = [this.agent.workspace, ...(this.agent.repos ?? [])];
+    return [...new Set(paths)].map((path) => ({ name: path.split(/[\\/]/).filter(Boolean).pop() ?? path, path }));
+  }
+
+  /** An online model by "provider/name" or a name that only one provider has. */
+  findModel(given: string): Model | undefined {
+    const online = this.registry.list().filter((m) => m.online);
+    return online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined);
+  }
+
+  /** Finds a repository by name or path on the server's list. Undefined asks for the default. */
+  resolveRepo(given?: string): string | null {
+    if (!this.agent) return null;
+    if (given === undefined || given === "") return this.agent.workspace;
+    const all = this.repos();
+    const byPath = all.find((r) => r.path === given);
+    if (byPath) return byPath.path;
+    const byName = all.filter((r) => r.name === given);
+    return byName.length === 1 ? byName[0]!.path : null;
+  }
+
   /** Creates a task and starts it in the background. */
-  create(prompt: string): Task {
+  create(prompt: string, options?: TaskOptions): Task {
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -372,6 +424,7 @@ export class TaskStore extends EventEmitter {
       updatedAt: at,
       result: null,
       events: [],
+      ...(options && Object.keys(options).length ? { options } : {}),
     };
     this.tasks.set(task.id, task);
     this.push(task, { type: "created", at, prompt });
@@ -400,6 +453,7 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     this.requireStatus(task, ACTIVE, "stop");
     const revising = isRevising(task);
+    this.denyPending(id);
     this.running.get(id)?.abort();
     this.running.delete(id);
     if (revising) {
@@ -428,6 +482,64 @@ export class TaskStore extends EventEmitter {
     task.status = "approved";
     this.push(task, { type: "approved", at: now() });
     return task;
+  }
+
+  /** Merges the job's branch into the owner's checkout and removes the worktree. */
+  async apply(id: string): Promise<Task> {
+    const task = this.find(id);
+    this.requireStatus(task, ["awaiting_approval"], "apply");
+    const sandbox = this.sandboxOf(task);
+    if (!sandbox) throw new TaskStateError("This task has no worktree to apply.", "conflict");
+    let merged: boolean;
+    try {
+      merged = (await applySandbox(sandbox, `Annex: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`)).merged;
+    } catch (e) {
+      throw new TaskStateError(errorText(e), "conflict");
+    }
+    this.requireStatus(task, ["awaiting_approval"], "apply");
+    task.status = "approved";
+    this.push(task, { type: "applied", at: now(), branch: sandbox.branch, merged });
+    this.push(task, { type: "approved", at: now() });
+    return task;
+  }
+
+  /** The owner's answer to an "approval" event. */
+  answerApproval(taskId: string, approvalId: string, decision: ApprovalDecision): Task {
+    const task = this.find(taskId);
+    const waiting = this.pending.get(`${taskId}:${approvalId}`);
+    if (!waiting) throw new TaskStateError(`No approval ${approvalId} is waiting on this task`, "not_found");
+    waiting.resolve(decision);
+    return task;
+  }
+
+  private denyPending(taskId: string): void {
+    for (const p of this.pending.values()) if (p.taskId === taskId) p.resolve("deny");
+  }
+
+  /** Puts a command to the owner and waits for the answer, up to ten minutes. */
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string }): Promise<boolean> {
+    const program = req.command.trim().split(/\s+/)[0] ?? "";
+    const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();
+    this.alwaysAllowed.set(task.id, always);
+    if (always.has(program)) return true;
+    const id = randomUUID().slice(0, 8);
+    const key = `${task.id}:${id}`;
+    this.push(task, { type: "approval", at: now(), id, command: req.command, reason: req.reason });
+    const decision = await new Promise<ApprovalDecision>((resolve) => {
+      const timer = setTimeout(() => resolve("deny"), APPROVAL_TIMEOUT_MS);
+      const finish = (d: ApprovalDecision) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", onAbort);
+        this.pending.delete(key);
+        resolve(d);
+      };
+      const onAbort = () => finish("deny");
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.pending.set(key, { taskId: task.id, resolve: finish });
+    });
+    if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision });
+    if (decision === "always") always.add(program);
+    return decision !== "deny";
   }
 
   reject(id: string): Task {
@@ -513,7 +625,10 @@ export class TaskStore extends EventEmitter {
     this.running.set(task.id, controller);
     task.status = "running";
     try {
-      const r = await route(task.prompt, this.registry, this.chat, signal);
+      const r =
+        task.options?.skill === "code"
+          ? { skill: "code" as const, reason: "Chosen by the client.", by: null }
+          : await route(task.prompt, this.registry, this.chat, signal);
       if (signal.aborted) return;
       task.skill = r.skill;
       this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
@@ -576,14 +691,17 @@ export class TaskStore extends EventEmitter {
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal): Promise<string> {
-    const worker = this.registry.pick("worker", "code");
+    const worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pick("worker", "code");
     if (!worker) throw new Error(NO_WORKER_MESSAGE);
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
-    const sandbox = await createSandbox(this.agent!.workspace, task.id, this.sandboxDir!, signal);
+    const repo = this.resolveRepo(task.options?.repo);
+    if (!repo) throw new Error(`The repository "${task.options?.repo}" is not on this server's list.`);
+    const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
     this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch });
     const answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
     lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
+    if (task.options?.review === false) return answer;
     const messages: ChatMessage[] = [{ role: "user", content: task.prompt }];
     return this.refine(lane, {
       request: task.prompt,
@@ -605,6 +723,7 @@ export class TaskStore extends EventEmitter {
       task: instruction,
       root: sandbox.path,
       signal,
+      approve: task.options?.interactive ? (req) => this.askOwner(task, signal, req) : undefined,
       onStep: (step) => {
         if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
       },
