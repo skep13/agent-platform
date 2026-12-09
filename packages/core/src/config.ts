@@ -26,9 +26,21 @@ export interface ModelSettings {
   scores?: Partial<Record<Skill, number>>;
 }
 
+export interface SplitSettings {
+  enabled: boolean;
+  maxSubtasks: number;
+  maxConcurrency: number;
+}
+
+export const SPLIT_LIMITS = {
+  maxSubtasks: { min: 2, max: 12 },
+  maxConcurrency: { min: 1, max: 16 },
+};
+
 export interface Config {
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[] };
+  tasks: { split: SplitSettings };
   dataDir: string;
   providers: ProviderConfig[];
   /** Keyed "provider/model". */
@@ -40,11 +52,26 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [] },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 } },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
+
+function normalizeSplit(raw: unknown): SplitSettings {
+  const given = (raw ?? {}) as Partial<Record<keyof SplitSettings, unknown>>;
+  const split = { ...DEFAULT_CONFIG.tasks.split, ...given };
+  if (typeof split.enabled !== "boolean") throw new Error("tasks.split.enabled must be true or false");
+  for (const key of ["maxSubtasks", "maxConcurrency"] as const) {
+    const { min, max } = SPLIT_LIMITS[key];
+    const value = split[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+      throw new Error(`tasks.split.${key} must be a whole number from ${min} to ${max}`);
+    }
+  }
+  return split as SplitSettings;
+}
 
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
@@ -68,6 +95,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
     server: { ...DEFAULT_CONFIG.server, ...r.server, allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()) },
+    tasks: { split: normalizeSplit((r.tasks as { split?: unknown } | undefined)?.split) },
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
     models: r.models ?? {},

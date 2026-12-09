@@ -19,7 +19,7 @@ console.log(`slots: router=${slots.router ?? "-"} worker=${slots.worker ?? "-"} 
 // Re-check providers every minute so models that come and go are noticed.
 setInterval(() => void registry.refresh(), 60_000).unref();
 
-const tasks = new TaskStore(registry, chat, config.dataDir);
+const tasks = new TaskStore(registry, chat, config.dataDir, 1, config.tasks.split);
 const app = createApp(config, registry, tasks);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(`${config.brand.name} core on http://${config.server.host}:${info.port}`);
