@@ -2,9 +2,11 @@ import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname as nativeDirname, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { RequestError, UsageError } from "./errors.js";
+
+const { dirname, join, resolve } = posix;
 
 export const SYSTEMD_UNIT_NAME = "annex.service";
 export const LAUNCHD_LABEL = "ai.annex.core";
@@ -191,7 +193,7 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
 }
 
 export function manualStartMessage(host: ServiceHost, command: string): string {
-  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${dirname(dirname(host.corePath))}:\n  node dist/main.js`;
+  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:\n  node dist/main.js`;
 }
 
 export function chooseConfigPath(host: ServiceHost, config: string | undefined): { path: string | undefined; fromEnv: boolean } {
