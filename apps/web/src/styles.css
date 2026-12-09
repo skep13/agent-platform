@@ -194,3 +194,13 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .space-switch button.on:last-child { background: var(--accent-2); }
 .global { grid-column: 1 / -1; grid-row: 3; overflow: auto; }
 .global .hello { max-width: 640px; margin: 80px auto; padding: 0 24px; }
+
+.login { min-height: 100%; display: grid; place-items: center; padding: 16px; }
+.login-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.login-card h1 { font-size: 20px; font-weight: 600; margin: 0; }
+.login-card p { margin: 0; }
+.login-card input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: inherit; outline: none; }
+.login-card input:focus { border-color: var(--accent); }
+.login-card button { border: 0; border-radius: 8px; padding: 9px 14px; background: var(--accent); color: #fff; font-weight: 600; }
+.login-card button:disabled { opacity: 0.5; cursor: default; }
+.login-error { color: var(--bad); font-size: 13px; }

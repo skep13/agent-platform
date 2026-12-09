@@ -10,6 +10,8 @@ This page describes the API as it is today (milestone M1, in progress). It is
 early and will change; see [ROADMAP.md](ROADMAP.md).
 
 - [Who may call it](#who-may-call-it)
+- [Authentication](#authentication)
+- [Tokens](#tokens)
 - [Errors](#errors)
 - [Tasks](#tasks)
 - [Start a task](#start-a-task)
@@ -26,13 +28,12 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 
 ## Who may call it
 
-There are no accounts or tokens yet. Any process on the host that can reach
-the port can use the whole API, so keep `server.host` at `127.0.0.1` unless
-you mean to open it to your network. Owner accounts and CLI tokens are
-planned for M1 (see [PLAN.md](PLAN.md)).
+One owner per install is the model: there are no user accounts, only the
+owner and the tokens the owner makes. Every `/api` route needs a token (see
+[authentication](#authentication)) unless `server.auth` is `"off"`.
 
-Two checks protect the service from web pages open in your browser. They apply
-to every `/api` path:
+Two more checks protect the service from web pages open in your browser. They
+apply to every `/api` path and run before the token check:
 
 - **Host.** The `Host` header must be `localhost`, `127.0.0.1`, `[::1]` (any
   port) or an entry in `server.allowedHosts`. Anything else is refused with
@@ -46,6 +47,82 @@ to every `/api` path:
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 
+## Authentication
+
+`server.auth` in `config.yaml` is `"token"` (the default) or `"off"`.
+
+**Token mode.** On first start the core makes the owner token: 32 random
+bytes, base64url, saved as `owner-token` in the data directory (`dataDir`,
+`./data` by default). On Linux and macOS the file is mode 0600 and the
+directory 0700, and a file found with looser permissions is tightened at
+start. On Windows Node cannot set access control lists, so the file gets
+whatever the data directory already grants: keep `dataDir` inside your user
+profile, which only you and administrators can read by default. Send the
+token on every request:
+
+```bash
+curl -s http://127.0.0.1:4400/api/tasks -H "Authorization: Bearer $(cat data/owner-token)"
+```
+
+Tokens are compared in constant time (a SHA-256 digest of the presented token
+against each stored digest, with `timingSafeEqual`). A missing, malformed or
+wrong token gets **401** with the usual error shape and a
+`WWW-Authenticate: Bearer` header:
+
+```json
+{ "error": "missing token: send Authorization: Bearer <token>" }
+```
+
+`invalid token` is the message for a wrong or revoked token. Open routes:
+`GET /api/health`, `POST /api/login` and `POST /api/logout`. Everything else
+under `/api`, including unknown paths and the event stream, answers 401
+without a token. The web app shell itself (not under `/api`) is public and
+holds nothing.
+
+**Browsers.** A browser cannot send a header from an `EventSource`, and the
+web UI must not keep the raw token in `localStorage`. So the UI shows a login
+page. `POST /api/login` with `{ "token": "..." }` (the owner token or a named
+one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
+`SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
+https. The cookie is a random session id, not the token, and the server keeps
+sessions in memory: restarting the core signs everyone out, and revoking a
+named token ends its sessions. Any `/api` route, `/api/events` included,
+accepts the cookie instead of the header; the browser sends it by itself. A
+`Authorization` header, if present, wins. `POST /api/logout` ends the session
+and clears the cookie.
+
+**Auth off.** With `server.auth: "off"` no token is asked for and the token
+routes answer 409. To make that safe the core refuses to start unless
+`server.host` is a loopback address (`127.0.0.1`, `::1`, `localhost`), with an
+error naming both settings. The Host and Origin checks still apply.
+
+## Tokens
+
+Only the owner token may call these. A named token gets 403
+`{ "error": "only the owner token can manage tokens" }`. Named tokens can use
+every other route.
+
+| Route | Reply |
+|---|---|
+| `GET /api/tokens` | `{ "ownerTokenFile": "<path>", "tokens": [{ "name", "createdAt" }] }`: names and times only |
+| `POST /api/tokens` with `{ "name": "laptop" }` | **201** `{ "name", "createdAt", "token" }`. The token is shown here once; only its SHA-256 hash is stored |
+| `DELETE /api/tokens/:name` | `{ "revoked": "laptop" }`; the token stops working at once, its sessions end and its open event streams close. 404 `not found` for an unknown name |
+
+A name is 1 to 64 letters, digits, `.`, `-` or `_`, starting with a letter or
+digit, unique ignoring case, and not `owner` (400 for a bad name, 409 for a
+repeat). The hashes live in `tokens.json` in the data directory (mode 0600 on
+Linux and macOS).
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tokens -H "Authorization: Bearer $OWNER" \
+  -H 'content-type: application/json' -d '{"name":"laptop"}'
+```
+
+The terminal client wraps these as `annex token`, `annex token new <name>`,
+`annex token list` and `annex token revoke <name>`. It takes its token from
+`--token`, else `ANNEX_TOKEN`, else the owner token file when the server is on
+loopback: `$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`.
+
 ## Errors
 
 Every error from these endpoints is a JSON object with one field:
@@ -57,9 +134,10 @@ Every error from these endpoints is a JSON object with one field:
 | Status | When |
 |---|---|
 | 400 | A required field is missing, blank, or not a string, or the body is not JSON |
-| 403 | Unknown `Host`, or a cross-origin request (see above) |
-| 404 | No task with that id |
-| 409 | The task is not in a state that allows the action |
+| 401 | No token, a wrong or revoked token, or no valid session (see [authentication](#authentication)) |
+| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a token route |
+| 404 | No task with that id (or no token with that name) |
+| 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
 | 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
 | 503 | A message cannot be served because no worker model is online |
 
@@ -160,6 +238,7 @@ body is read, before it is parsed).
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   -d '{"prompt":"Write a haiku about tea"}'
 ```
@@ -229,7 +308,7 @@ task to see its status: a task that finished and was then sent a message
 settles again after the revision.
 
 ```bash
-curl -N http://127.0.0.1:4400/api/events
+curl -N http://127.0.0.1:4400/api/events -H "Authorization: Bearer $TOKEN"
 ```
 
 ## Approve a task
@@ -311,6 +390,7 @@ answers 400, not 404.
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
+  -H "Authorization: Bearer $TOKEN" \
   -H 'content-type: application/json' \
   -d '{"note":"Make it shorter"}'
 ```
@@ -344,8 +424,8 @@ These exist for the web UI and are not covered by the terminal client.
 
 | Endpoint | Reply |
 |---|---|
-| `GET /api/health` | `{ "ok": true }` |
-| `GET /api/info` | `{ "name", "version", "providers", "slots" }`: the brand name, the version, each provider's status, and the model chosen for each slot |
+| `GET /api/health` | `{ "ok": true }`; needs no token |
+| `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 
@@ -354,4 +434,7 @@ These exist for the web UI and are not covered by the terminal client.
 - **Diff.** The ROADMAP lists a job's diff. Tasks produce text answers only;
   there are no sandboxes, worktrees or file edits yet, so a diff has no
   meaning today. It comes with the sandboxes.
-- **Accounts and tokens**, per-task event streams, and paging.
+- **Token scopes**, rotating the owner token, and token expiry. Every token
+  can do everything except manage tokens. To replace the owner token, stop the
+  core, delete `owner-token` and start it again.
+- Per-task event streams and paging.
