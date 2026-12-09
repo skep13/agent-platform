@@ -16,11 +16,13 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   failed: "Failed",
 };
 
-function statusAfter(event: TaskEvent, current: TaskStatus): TaskStatus {
+function statusAfter(event: TaskEvent, current: TaskStatus, hasAnswer: boolean): TaskStatus {
+  const revising = current === "running" && hasAnswer;
   switch (event.type) {
+    case "message": return "running";
     case "done": return "awaiting_approval";
-    case "failed": return "failed";
-    case "stopped": return "stopped";
+    case "failed": return revising ? "awaiting_approval" : "failed";
+    case "stopped": return revising ? "awaiting_approval" : "stopped";
     case "approved": return "approved";
     case "rejected": return "rejected";
     default: return current === "queued" ? "running" : current;
@@ -347,7 +349,7 @@ export function App() {
           t.id !== taskId ? t : {
             ...t,
             updatedAt: event.at,
-            status: statusAfter(event, t.status),
+            status: statusAfter(event, t.status, t.result !== null),
             skill: event.type === "routed" ? event.skill : t.skill,
             result: event.type === "done" ? event.result : t.result,
           },
@@ -360,7 +362,7 @@ export function App() {
           return {
             ...t,
             events: [...t.events, event],
-            status: statusAfter(event, t.status),
+            status: statusAfter(event, t.status, t.result !== null),
             skill: event.type === "routed" ? event.skill : t.skill,
             result: event.type === "done" ? event.result : t.result,
           };
