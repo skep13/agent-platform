@@ -7,9 +7,9 @@
   "workspaces": ["packages/*", "apps/*"],
   "scripts": {
     "dev": "concurrently -n core,web -c blue,magenta \"npm -w @agent-platform/core run dev\" \"npm -w @agent-platform/web run dev\"",
-    "build": "npm -w @agent-platform/core run build && npm -w @agent-platform/web run build",
+    "build": "npm -w @agent-platform/core run build && npm -w @agent-platform/cli run build && npm -w @agent-platform/web run build",
     "start": "npm -w @agent-platform/core run start",
-    "check": "npm -w @agent-platform/core run check && npm -w @agent-platform/web run check"
+    "check": "npm -w @agent-platform/core run check && npm -w @agent-platform/cli run check && npm -w @agent-platform/web run check"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

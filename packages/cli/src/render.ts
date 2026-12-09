@@ -1,0 +1,115 @@
+import type { InnerEvent, Task, TaskEvent, TaskSummary } from "./types.js";
+
+const DRAFT_PREVIEW_LINES = 6;
+const LIST_PROMPT_CHARS = 60;
+const SHORT_ID_CHARS = 8;
+const TIME_PAD = " ".repeat(10);
+
+export const shortId = (id: string) => id.slice(0, SHORT_ID_CHARS);
+
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
+
+export function formatTime(at: string): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return at;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+}
+
+function indent(text: string, spaces: number): string {
+  const pad = " ".repeat(spaces);
+  return text.split("\n").map((line) => (line ? pad + line : line)).join("\n");
+}
+
+function preview(text: string): string {
+  const lines = text.trimEnd().split("\n");
+  if (lines.length <= DRAFT_PREVIEW_LINES) return lines.join("\n");
+  const more = lines.length - DRAFT_PREVIEW_LINES;
+  return `${lines.slice(0, DRAFT_PREVIEW_LINES).join("\n")}\n(${more} more ${more === 1 ? "line" : "lines"})`;
+}
+
+function describeInner(e: InnerEvent): string {
+  switch (e.type) {
+    case "assigned":
+      return `${e.role === "worker" ? "Worker" : "Overseer"} ${e.model}`;
+    case "output":
+      return `Draft ${e.attempt} from ${e.model}\n${indent(preview(e.text), 2)}`;
+    case "review":
+      return e.verdict === "approve"
+        ? `${e.model} approved the draft${e.notes ? `: ${oneLine(e.notes)}` : ""}`
+        : `${e.model} asked for changes: ${oneLine(e.notes)}`;
+    case "done":
+      return `Finished\n${indent(preview(e.result), 2)}`;
+    case "stopped":
+      return "Stopped";
+    case "failed":
+      return `Failed: ${e.error}`;
+  }
+}
+
+function describe(e: TaskEvent): string {
+  switch (e.type) {
+    case "created":
+      return `Request received: ${oneLine(e.prompt)}`;
+    case "routed":
+      return `Routed to ${e.skill}: ${e.reason} (${e.by ?? "keyword fallback"})`;
+    case "plan":
+      if (!e.split) return `Not split, one worker does it: ${e.reason}`;
+      return `Split into ${e.subtasks.length} sub-tasks: ${e.reason}\n${indent(e.subtasks.map((s) => `${s.id}: ${s.title}`).join("\n"), 2)}`;
+    case "subtask":
+      return `  [${e.subtaskId}] ${describeInner(e.event)}`;
+    case "combine":
+      if (e.note) return `Combining fell back to the best draft available: ${e.note}`;
+      return `Combining ${e.used.length} ${e.used.length === 1 ? "result" : "results"} by ${e.model}${e.failed.length ? ` (without ${e.failed.join(", ")}, which failed)` : ""}`;
+    case "message":
+      return `You asked for changes: ${oneLine(e.note)}`;
+    case "approved":
+      return "Approved by you";
+    case "rejected":
+      return "Rejected by you";
+    case "done":
+      return "Finished, waiting for your approval";
+    default:
+      return describeInner(e);
+  }
+}
+
+export function renderEvent(e: TaskEvent): string {
+  const lines = describe(e).split("\n");
+  const [first, ...rest] = lines;
+  return [`${formatTime(e.at)}  ${first}`, ...rest.map((l) => (l ? TIME_PAD + l : l))].join("\n");
+}
+
+export function renderResult(result: string): string {
+  return `Result:\n${indent(result.trimEnd(), 2)}`;
+}
+
+export function renderList(tasks: TaskSummary[]): string {
+  if (!tasks.length) return "No tasks.";
+  const rows = tasks.map((t) => [shortId(t.id), t.status, t.skill ?? "-", `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`, cut(oneLine(t.prompt), LIST_PROMPT_CHARS)]);
+  const header = ["ID", "STATUS", "SKILL", "CREATED", "REQUEST"];
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
+  const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
+  return [line(header), ...rows.map(line)].join("\n");
+}
+
+export function renderTask(task: Task): string {
+  const head = [
+    `Task ${task.id}`,
+    `Status: ${task.status}${task.skill ? `, skill: ${task.skill}` : ""}`,
+    `Request: ${oneLine(task.prompt)}`,
+    "",
+    ...task.events.map(renderEvent),
+  ];
+  return [...head, ...renderOutcome(task)].join("\n");
+}
+
+export function renderOutcome(task: Task): string[] {
+  const lines = task.result === null ? [] : ["", renderResult(task.result)];
+  return task.status === "awaiting_approval" ? [...lines, "", waitingHint(task.id)] : lines;
+}
+
+const waitingHint = (id: string) =>
+  `Waiting for your approval. Run "annex approve ${shortId(id)}", or send a note with: annex message ${shortId(id)} "<note>"`;
