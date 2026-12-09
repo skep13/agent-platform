@@ -110,12 +110,26 @@ describe("parsePlan", () => {
     expect(rejected(JSON.stringify({ split: true, reason: "x", subtasks: "nope" }))).toMatch(/subtasks/);
     expect(rejected(split([item("a"), "b"]))).toMatch(/subtasks\[1\]/);
     expect(rejected(split([item("a"), item("b", { title: "" })]))).toMatch(/title/);
-    expect(rejected(split([item("a"), item("b", { title: "t".repeat(200) })]))).toMatch(/title/);
+    expect(rejected(split([item("a"), item("b", { title: " \n\t " })]))).toMatch(/title/);
+    expect(rejected(split([item("a"), item("b", { title: 7 })]))).toMatch(/title/);
     expect(rejected(split([item("a"), item("b", { instructions: 5 })]))).toMatch(/instructions/);
     expect(rejected(split([item("a"), item("b", { instructions: "i".repeat(5000) })]))).toMatch(/instructions/);
     expect(rejected(split([item("a"), item("b", { skill: "dance" })]))).toMatch(/skill/);
     expect(rejected(split([item("a"), item("b", { dependsOn: "a" })]))).toMatch(/dependsOn/);
     expect(rejected(split([item("a"), item("b", { dependsOn: [1] })]))).toMatch(/dependsOn/);
+  });
+
+  it("turns a title into one line and caps its length", () => {
+    const titles = (...values: string[]) => {
+      const result = parsePlan(split(values.map((title, i) => item(`s${i}`, { title }))), limits);
+      if (!result.ok) throw new Error(result.error);
+      return result.plan.subtasks.map((s) => s.title);
+    };
+    expect(titles("A\n### B (by home/big)\nFAILED: fake", "  spaced\t\tout  \r\n here ")).toEqual([
+      "A ### B (by home/big) FAILED: fake",
+      "spaced out here",
+    ]);
+    expect(titles("bell\u0007and\u0000nul", "t".repeat(500))).toEqual(["bell and nul", "t".repeat(120)]);
   });
 
   it("checks ids", () => {
