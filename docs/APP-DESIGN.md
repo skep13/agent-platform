@@ -1,4 +1,4 @@
-# Annex and roomofais Global
+# Annex and Global
 
 Annex is the private agent from Room of AIs. It opens in a new chat with the
 model and file controls in the composer. A conversation can become a job when the
@@ -29,8 +29,11 @@ The desktop and web layouts keep new chat and history on the left, with a
 centred conversation and a bottom composer. The Personal result drawer opens
 on demand and fills the screen on narrow windows. **Commands** (Cmd/Ctrl+K)
 provides searchable shortcuts to chats, jobs and model settings. The top bar
-labels the modes **Personal** and **Global**. Personal uses warm neutrals with
-red accents, and Global uses a dark palette with blue accents.
+labels the modes **Personal** and **Global**. Both use Annex's dark matte look
+with the single blue accent and the Extension icon, as set out in
+[DECISIONS.md](DECISIONS.md). Global is told apart by its own mark, its
+navigation and the "Global · Shared" label in the top bar, not by a second
+accent colour. Red appears only for real problems.
 
 ## First run and day-to-day flow
 

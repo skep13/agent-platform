@@ -1,12 +1,19 @@
 # Notes for AI coding agents
 
-Read [docs/PLAN.md](docs/PLAN.md) first: it holds the decisions and the
-milestone being built.
+Read these first, in order:
+
+1. [docs/DECISIONS.md](docs/DECISIONS.md): names, icon and colours the owner has
+   already settled. Do not reopen or redo them.
+2. [docs/COLLABORATION.md](docs/COLLABORATION.md): how several AI assistants share
+   this repo, and the hand-off log. Add an entry when you finish.
+3. [docs/PLAN.md](docs/PLAN.md): the milestone being built.
+
+Do not push, open pull requests or publish without the owner saying so.
 
 - TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`.
 - `npm run check` must pass before you call work done (typecheck + vitest).
-- The project name is a placeholder. Never hard-code it in user-facing text:
-  read `brand.name` from config (core) or `/api/info` (web).
+- The product is called Annex (final; see DECISIONS.md). Still read it from
+  `brand.name` in config (core) or `/api/info` (web) rather than hard-coding it.
 - No secrets, private IPs, hostnames or personal data in commits.
   `config.yaml` is gitignored; `config.example.yaml` uses placeholders.
 - The core reaches models through the OpenAI-compatible API in
