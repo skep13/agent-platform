@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
 import { normalizeConfig, type Config } from "../src/config.js";
 import type { ChatFn, ChatRequest } from "../src/llm.js";
-import { stripThinking } from "../src/llm.js";
+import { chat as realChat, stripThinking } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { keywordRoute, parseRoute, route } from "../src/router.js";
-import { parseReview, TaskStore, type Task } from "../src/tasks.js";
+import { parseReview, TaskStateError, TaskStore, type Task } from "../src/tasks.js";
 import { createApp } from "../src/server.js";
 
 function config(extra: Partial<Config> = {}): Config {
@@ -135,7 +137,7 @@ function waitFor(store: TaskStore, id: string): Promise<Task> {
   return new Promise((resolve) => {
     const check = () => {
       const t = store.get(id)!;
-      if (t.status === "done" || t.status === "failed") resolve(t);
+      if (t.status !== "queued" && t.status !== "running") resolve(t);
       else setTimeout(check, 5);
     };
     check();
@@ -154,7 +156,7 @@ describe("tasks", () => {
     });
     const store = new TaskStore(r, chat, null);
     const t = await waitFor(store, store.create("write a parser").id);
-    expect(t.status).toBe("done");
+    expect(t.status).toBe("awaiting_approval");
     expect(t.result).toBe("v2");
     expect(t.events.map((e) => e.type)).toEqual([
       "created", "routed", "assigned", "output", "assigned", "review", "output", "review", "done",
@@ -171,7 +173,7 @@ describe("tasks", () => {
     );
     const store = new TaskStore(r, chat, null, 1);
     const t = await waitFor(store, store.create("hi").id);
-    expect(t.status).toBe("done");
+    expect(t.status).toBe("awaiting_approval");
     expect(t.events.filter((e) => e.type === "review")).toHaveLength(2);
   });
   it("fails clearly with no models", async () => {
@@ -201,5 +203,350 @@ describe("http api", () => {
     expect(list.tasks[0]!.id).toBe(id);
     const info = (await (await app.request("/api/info")).json()) as { name: string };
     expect(info.name).toBe("agent-platform");
+  });
+});
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 400; i++) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error("condition never became true");
+}
+
+type Held = { req: ChatRequest; reply: (text: string) => void };
+
+function roleOf(req: ChatRequest): "router" | "overseer" | "worker" {
+  const sys = req.messages[0]!.content;
+  if (sys.includes("route")) return "router";
+  if (sys.includes("oversee")) return "overseer";
+  return "worker";
+}
+
+function heldChat(holdRole: "router" | "overseer" | "worker" | null): { chat: ChatFn; held: Held[] } {
+  const held: Held[] = [];
+  const chat: ChatFn = (req) => {
+    const role = roleOf(req);
+    if (role === holdRole) return new Promise((resolve) => held.push({ req, reply: resolve }));
+    if (role === "router") return Promise.resolve('{"skill":"answer","reason":"x"}');
+    if (role === "overseer") return Promise.resolve('{"verdict":"approve","notes":"ok"}');
+    return Promise.resolve("the answer");
+  };
+  return { chat, held };
+}
+
+async function finished(store: TaskStore): Promise<Task> {
+  return waitFor(store, store.create("hello").id);
+}
+
+describe("stopping a task", () => {
+  it("aborts the in-flight call and ignores a reply that arrives later", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("worker");
+    const store = new TaskStore(r, chat, null);
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    const stopped = store.stop(id);
+    expect(stopped.status).toBe("stopped");
+    expect(held[0]!.req.signal?.aborted).toBe(true);
+    held[0]!.reply("a late answer");
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.result).toBeNull();
+    expect(t.events.map((e) => e.type)).toEqual(["created", "routed", "assigned", "stopped"]);
+  });
+  it("ignores a late reply during the overseer review", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("overseer");
+    const store = new TaskStore(r, chat, null);
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    store.stop(id);
+    held[0]!.reply('{"verdict":"approve","notes":"late"}');
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.events.map((e) => e.type)).not.toContain("review");
+    expect(t.events.map((e) => e.type)).not.toContain("done");
+    expect(t.events.at(-1)?.type).toBe("stopped");
+  });
+  it("stays stopped when the aborted call rejects", async () => {
+    const r = await registry();
+    const chat: ChatFn = (req) =>
+      roleOf(req) === "worker"
+        ? new Promise((_, reject) => req.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+        : Promise.resolve(roleOf(req) === "router" ? '{"skill":"answer","reason":"x"}' : "ok");
+    const store = new TaskStore(r, chat, null);
+    const id = store.create("hello").id;
+    await until(() => store.get(id)!.events.some((e) => e.type === "assigned"));
+    store.stop(id);
+    await settle();
+    const t = store.get(id)!;
+    expect(t.status).toBe("stopped");
+    expect(t.events.map((e) => e.type)).not.toContain("failed");
+  });
+  it("emits the stopped event to listeners", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("worker");
+    const store = new TaskStore(r, chat, null);
+    const seen: string[] = [];
+    store.on("event", (_id: string, event: { type: string }) => seen.push(event.type));
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    store.stop(id);
+    expect(seen.at(-1)).toBe("stopped");
+  });
+  it("refuses to stop a finished task, a stopped task or an unknown one", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const done = await finished(store);
+    expect(() => store.stop(done.id)).toThrowError(TaskStateError);
+    expect(() => store.stop(done.id)).toThrowError(/awaiting_approval/);
+    const { chat, held } = heldChat("worker");
+    const other = new TaskStore(r, chat, null);
+    const id = other.create("hello").id;
+    await until(() => held.length === 1);
+    other.stop(id);
+    expect(() => other.stop(id)).toThrowError(/stopped/);
+    expect(() => other.stop("nope")).toThrowError(/not found/);
+    held[0]!.reply("x");
+  });
+});
+
+describe("stopping everything", () => {
+  it("stops every running task with its own event and leaves finished ones alone", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("worker");
+    const store = new TaskStore(r, chat, null);
+    const first = store.create("one").id;
+    const second = store.create("two").id;
+    await until(() => held.length === 2);
+    const stopped = store.stopAll();
+    expect(stopped.map((t) => t.id).sort()).toEqual([first, second].sort());
+    for (const id of [first, second]) {
+      const t = store.get(id)!;
+      expect(t.status).toBe("stopped");
+      expect(t.events.filter((e) => e.type === "stopped")).toHaveLength(1);
+    }
+    expect(held.every((h) => h.req.signal?.aborted)).toBe(true);
+    held.forEach((h) => h.reply("late"));
+    await settle();
+    expect(store.get(first)!.result).toBeNull();
+    expect(store.stopAll()).toEqual([]);
+  });
+  it("does not touch a task that is waiting for approval", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const done = await finished(store);
+    expect(store.stopAll()).toEqual([]);
+    expect(store.get(done.id)!.status).toBe("awaiting_approval");
+  });
+});
+
+describe("approval gate", () => {
+  it("holds a finished task for approval with its result", async () => {
+    const r = await registry();
+    const t = await finished(new TaskStore(r, heldChat(null).chat, null));
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("the answer");
+  });
+  it("approves once and records it", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const t = await finished(store);
+    expect(store.approve(t.id).status).toBe("approved");
+    expect(store.get(t.id)!.events.at(-1)).toMatchObject({ type: "approved" });
+    expect(() => store.approve(t.id)).toThrowError(TaskStateError);
+    expect(() => store.reject(t.id)).toThrowError(/approved/);
+  });
+  it("rejects once and records it", async () => {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const t = await finished(store);
+    expect(store.reject(t.id).status).toBe("rejected");
+    expect(store.get(t.id)!.events.at(-1)).toMatchObject({ type: "rejected" });
+    expect(() => store.reject(t.id)).toThrowError(TaskStateError);
+    expect(() => store.approve(t.id)).toThrowError(/rejected/);
+  });
+  it("refuses a running, stopped or unknown task", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("worker");
+    const store = new TaskStore(r, chat, null);
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    expect(() => store.approve(id)).toThrowError(/running/);
+    expect(() => store.reject(id)).toThrowError(/running/);
+    store.stop(id);
+    expect(() => store.approve(id)).toThrowError(/stopped/);
+    expect(() => store.reject(id)).toThrowError(/stopped/);
+    expect(() => store.approve("nope")).toThrowError(/not found/);
+    held[0]!.reply("x");
+  });
+});
+
+describe("model calls", () => {
+  let server: Server | null = null;
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+    server = null;
+  });
+
+  async function modelServer(reply: () => Promise<string>): Promise<{ baseUrl: string; closed: Promise<void> }> {
+    let markClosed = () => {};
+    const closed = new Promise<void>((resolve) => (markClosed = resolve));
+    server = createServer((req, res) => {
+      res.on("close", markClosed);
+      void reply().then((content) => {
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    return { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, closed };
+  }
+
+  const request = (baseUrl: string, signal?: AbortSignal): ChatRequest => ({
+    provider: { id: "fake", baseUrl },
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    signal,
+  });
+
+  it("answers normally without a signal", async () => {
+    const { baseUrl } = await modelServer(async () => "hello");
+    expect(await realChat(request(baseUrl))).toBe("hello");
+  });
+  it("drops the connection when the signal aborts", async () => {
+    const { baseUrl, closed } = await modelServer(() => new Promise(() => {}));
+    const controller = new AbortController();
+    const call = realChat(request(baseUrl, controller.signal));
+    const rejected = expect(call).rejects.toThrow();
+    await settle();
+    controller.abort();
+    await rejected;
+    await closed;
+  });
+  it("refuses to start when the signal is already aborted", async () => {
+    const { baseUrl } = await modelServer(async () => "hello");
+    await expect(realChat(request(baseUrl, AbortSignal.abort()))).rejects.toThrow();
+  });
+});
+
+describe("http stop and approval", () => {
+  const post = (app: ReturnType<typeof createApp>, path: string, headers: Record<string, string> = {}) =>
+    app.request(path, { method: "POST", headers });
+
+  async function setup(holdRole: "worker" | null) {
+    const r = await registry();
+    const { chat, held } = heldChat(holdRole);
+    const store = new TaskStore(r, chat, null);
+    return { app: createApp(config(), r, store), store, held };
+  }
+
+  it("stops a running task and answers 409 afterwards", async () => {
+    const { app, store, held } = await setup("worker");
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    const res = await post(app, `/api/tasks/${id}/stop`);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Task).status).toBe("stopped");
+    const again = await post(app, `/api/tasks/${id}/stop`);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toMatch(/stopped/);
+    expect((await post(app, "/api/tasks/nope/stop")).status).toBe(404);
+    held[0]!.reply("x");
+  });
+  it("answers 409 when stopping a finished task", async () => {
+    const { app, store } = await setup(null);
+    const t = await finished(store);
+    const res = await post(app, `/api/tasks/${t.id}/stop`);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/awaiting_approval/);
+  });
+  it("stops all running tasks", async () => {
+    const { app, store, held } = await setup("worker");
+    store.create("one");
+    store.create("two");
+    await until(() => held.length === 2);
+    const res = await post(app, "/api/stop");
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { stopped: Task[] }).stopped).toHaveLength(2);
+    expect(store.list().every((t) => t.status === "stopped")).toBe(true);
+    const none = await post(app, "/api/stop");
+    expect(((await none.json()) as { stopped: Task[] }).stopped).toEqual([]);
+    held.forEach((h) => h.reply("x"));
+  });
+  it("approves and rejects, with 409 for repeats and wrong states", async () => {
+    const { app, store } = await setup(null);
+    const a = await finished(store);
+    const b = await finished(store);
+    const approved = await post(app, `/api/tasks/${a.id}/approve`);
+    expect(approved.status).toBe(200);
+    expect(((await approved.json()) as Task).status).toBe("approved");
+    expect((await post(app, `/api/tasks/${a.id}/approve`)).status).toBe(409);
+    expect((await post(app, `/api/tasks/${a.id}/reject`)).status).toBe(409);
+    const rejected = await post(app, `/api/tasks/${b.id}/reject`);
+    expect(rejected.status).toBe(200);
+    expect(((await rejected.json()) as Task).status).toBe("rejected");
+    expect((await post(app, `/api/tasks/${b.id}/approve`)).status).toBe(409);
+    expect((await post(app, "/api/tasks/nope/approve")).status).toBe(404);
+    expect((await post(app, "/api/tasks/nope/reject")).status).toBe(404);
+  });
+  it("answers 409 for approving a running or stopped task", async () => {
+    const { app, store, held } = await setup("worker");
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    expect((await post(app, `/api/tasks/${id}/approve`)).status).toBe(409);
+    await post(app, `/api/tasks/${id}/stop`);
+    expect((await post(app, `/api/tasks/${id}/approve`)).status).toBe(409);
+    expect((await post(app, `/api/tasks/${id}/reject`)).status).toBe(409);
+    held[0]!.reply("x");
+  });
+});
+
+describe("origin guard", () => {
+  const foreign = { origin: "https://evil.example" };
+
+  async function setup() {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    return { app: createApp(config(), r, store), store };
+  }
+
+  it("refuses mutating requests from another origin", async () => {
+    const { app, store } = await setup();
+    const t = await finished(store);
+    for (const path of ["/api/tasks", "/api/stop", "/api/models/refresh", `/api/tasks/${t.id}/stop`, `/api/tasks/${t.id}/approve`, `/api/tasks/${t.id}/reject`]) {
+      const res = await app.request(path, { method: "POST", headers: foreign, body: JSON.stringify({ prompt: "x" }) });
+      expect(res.status, path).toBe(403);
+    }
+    expect(store.get(t.id)!.status).toBe("awaiting_approval");
+    expect(store.list()).toHaveLength(1);
+  });
+  it("refuses an opaque origin", async () => {
+    const { app } = await setup();
+    const res = await app.request("/api/stop", { method: "POST", headers: { origin: "null" } });
+    expect(res.status).toBe(403);
+  });
+  it("refuses another port on the same host", async () => {
+    const { app } = await setup();
+    const res = await app.request("/api/stop", { method: "POST", headers: { origin: "http://localhost:9999" } });
+    expect(res.status).toBe(403);
+  });
+  it("allows the app's own origin and a missing origin", async () => {
+    const { app, store } = await setup();
+    const t = await finished(store);
+    const own = await app.request(`/api/tasks/${t.id}/approve`, { method: "POST", headers: { origin: "http://localhost" } });
+    expect(own.status).toBe(200);
+    const none = await app.request("/api/stop", { method: "POST" });
+    expect(none.status).toBe(200);
+  });
+  it("does not block reads from another origin", async () => {
+    const { app } = await setup();
+    expect((await app.request("/api/tasks", { headers: foreign })).status).toBe(200);
   });
 });

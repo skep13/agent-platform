@@ -7,7 +7,26 @@ import type { ChatFn, ChatMessage } from "./llm.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
 
-export type TaskStatus = "queued" | "running" | "done" | "failed";
+export type TaskStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "approved"
+  | "rejected"
+  | "stopped"
+  | "failed";
+
+const ACTIVE: TaskStatus[] = ["queued", "running"];
+
+export class TaskStateError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "not_found" | "conflict",
+  ) {
+    super(message);
+    this.name = "TaskStateError";
+  }
+}
 
 export type TaskEvent =
   | { type: "created"; at: string; prompt: string }
@@ -16,6 +35,9 @@ export type TaskEvent =
   | { type: "output"; at: string; model: string; attempt: number; text: string }
   | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
   | { type: "done"; at: string; result: string }
+  | { type: "stopped"; at: string }
+  | { type: "approved"; at: string }
+  | { type: "rejected"; at: string }
   | { type: "failed"; at: string; error: string };
 
 export interface Task {
@@ -61,6 +83,7 @@ const now = () => new Date().toISOString();
 /** Stores tasks, runs them, and emits every event for live views. */
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
+  private running = new Map<string, AbortController>();
   private file: string | null;
 
   constructor(
@@ -84,6 +107,7 @@ export class TaskStore extends EventEmitter {
         t.status = "failed";
         t.events.push({ type: "failed", at: now(), error: "Service restarted while the task ran." });
       }
+      if ((t.status as string) === "done") t.status = "awaiting_approval";
       this.tasks.set(t.id, t);
     }
   }
@@ -129,17 +153,64 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  private async ask(model: Model, messages: ChatMessage[], json = false): Promise<string> {
+  private async ask(model: Model, messages: ChatMessage[], signal: AbortSignal, json = false): Promise<string> {
     const provider = this.registry.provider(model.provider);
     if (!provider) throw new Error(`No provider "${model.provider}"`);
-    return this.chat({ provider, model: model.name, messages, json });
+    return this.chat({ provider, model: model.name, messages, json, signal });
+  }
+
+  private find(id: string): Task {
+    const task = this.tasks.get(id);
+    if (!task) throw new TaskStateError(`Task ${id} not found`, "not_found");
+    return task;
+  }
+
+  private requireStatus(task: Task, allowed: TaskStatus[], action: string): void {
+    if (allowed.includes(task.status)) return;
+    throw new TaskStateError(`Cannot ${action} a task that is ${task.status}`, "conflict");
+  }
+
+  stop(id: string): Task {
+    const task = this.find(id);
+    this.requireStatus(task, ACTIVE, "stop");
+    this.running.get(id)?.abort();
+    this.running.delete(id);
+    task.status = "stopped";
+    this.push(task, { type: "stopped", at: now() });
+    return task;
+  }
+
+  stopAll(): Task[] {
+    return this.list()
+      .filter((t) => ACTIVE.includes(t.status))
+      .map((t) => this.stop(t.id));
+  }
+
+  approve(id: string): Task {
+    const task = this.find(id);
+    this.requireStatus(task, ["awaiting_approval"], "approve");
+    task.status = "approved";
+    this.push(task, { type: "approved", at: now() });
+    return task;
+  }
+
+  reject(id: string): Task {
+    const task = this.find(id);
+    this.requireStatus(task, ["awaiting_approval"], "reject");
+    task.status = "rejected";
+    this.push(task, { type: "rejected", at: now() });
+    return task;
   }
 
   /** Router → worker → overseer review → (revision) → done. */
   async run(task: Task): Promise<void> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.running.set(task.id, controller);
     task.status = "running";
     try {
-      const r = await route(task.prompt, this.registry, this.chat);
+      const r = await route(task.prompt, this.registry, this.chat, signal);
+      if (signal.aborted) return;
       task.skill = r.skill;
       this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
 
@@ -151,7 +222,8 @@ export class TaskStore extends EventEmitter {
         { role: "system", content: WORKER_SYSTEM[r.skill] },
         { role: "user", content: task.prompt },
       ];
-      let answer = await this.ask(worker, messages);
+      let answer = await this.ask(worker, messages, signal);
+      if (signal.aborted) return;
       this.push(task, { type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
 
       // Prefer an overseer that isn't the worker, so the work gets a second opinion.
@@ -163,25 +235,30 @@ export class TaskStore extends EventEmitter {
             await this.ask(overseer, [
               { role: "system", content: OVERSEER_SYSTEM },
               { role: "user", content: `Request:\n${task.prompt}\n\nAnswer from ${worker.id}:\n${answer}` },
-            ], true),
+            ], signal, true),
           );
+          if (signal.aborted) return;
           this.push(task, { type: "review", at: now(), model: overseer.id, ...review });
           if (review.verdict === "approve" || attempt > this.maxRevisions) break;
           messages.push(
             { role: "assistant", content: answer },
             { role: "user", content: `A reviewer asked for changes:\n${review.notes}\n\nGive the full revised answer.` },
           );
-          answer = await this.ask(worker, messages);
+          answer = await this.ask(worker, messages, signal);
+          if (signal.aborted) return;
           this.push(task, { type: "output", at: now(), model: worker.id, attempt: attempt + 1, text: answer });
         }
       }
 
-      task.status = "done";
+      task.status = "awaiting_approval";
       task.result = answer;
       this.push(task, { type: "done", at: now(), result: answer });
     } catch (e) {
+      if (signal.aborted) return;
       task.status = "failed";
       this.push(task, { type: "failed", at: now(), error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (this.running.get(task.id) === controller) this.running.delete(task.id);
     }
   }
 }
