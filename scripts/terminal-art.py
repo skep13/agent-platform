@@ -448,6 +448,85 @@ def other_designs():
 
 OTHER = other_designs()
 
+# ======== the Extension icon: a blue square with a smaller red square added at its corner
+EXT_BLUE, EXT_RED = "#3a67e0", "#c8203e"
+
+
+def ext_grid(w=24, h=22, off=0, blue=EXT_BLUE, red=EXT_RED, show_red=True, scale=1.0):
+    """Pixel grid of the Extension icon. off slides the red square in from the right."""
+    S = lambda v: int(round(v * scale))
+    bx0, by0, bx1, by1 = S(1), S(8), S(15), S(22)
+    rx0, ry0, rx1, ry1 = S(14) + off, S(2), S(22) + off, S(10)
+    g = [[None] * w for _ in range(h)]
+    def corner_cut(x, y, x0, y0, x1, y1):
+        return (x in (x0, x1 - 1)) and (y in (y0, y1 - 1))
+    for y in range(h):
+        for x in range(w):
+            if bx0 <= x < bx1 and by0 <= y < by1 and not corner_cut(x, y, bx0, by0, bx1, by1):
+                g[y][x] = blue
+            if show_red:
+                near = rx0 - 1 <= x < rx1 + 1 and ry0 - 1 <= y < ry1 + 1
+                if near and g[y][x] == blue:
+                    g[y][x] = None          # the gap that separates the extension
+                if rx0 <= x < rx1 and ry0 <= y < ry1 and not corner_cut(x, y, rx0, ry0, rx1, ry1) and x < w:
+                    g[y][x] = red
+    return g
+
+
+EXT = grid_lines(ext_grid())
+EXT_SMALL = grid_lines(ext_grid(12, 11, scale=.5))
+EXT_MONO = grid_lines(ext_grid(blue="#e8e9ec", red="#e8e9ec"))
+
+
+def ext_wordmark():
+    """Block-letter ANNEX in white, with a small red block added at the X's top corner."""
+    rows = ["  ".join(FONT[ch][r] for ch in "ANNEX") for r in range(5)]
+    out = []
+    for i, r in enumerate(rows):
+        line = [("█" if ch == "█" else " ", INK if ch == "█" else None, None) for ch in r]
+        tail = [(" ██", EXT_RED, None)] if i == 0 else [(" ", None, None)] if i == 1 else []
+        out.append(line + tail)
+    return out
+
+
+EXT_STATUS = [
+    text("annex", INK) + text("  v0.0.1", DIM),
+    text("your own AI agent", DIM),
+    [],
+    [("■ ", EXT_BLUE, None)] + text("core     ", DIM) + text("localhost:4400", SKY),
+    [("■ ", EXT_BLUE, None)] + text("models   ", DIM) + text("4 online", INK) + text(" · mac, lab3", DIM),
+    [("■ ", EXT_BLUE, None)] + text("router   ", DIM) + text("llama3.2:3b", INK),
+    [("■ ", EXT_RED, None)] + text("network  ", DIM) + text("not signed in", DIM),
+]
+
+EXTENSION = [
+    ("ext-card", "Extension welcome card",
+     "The icon drawn in crisp terminal pixels beside the status, in a rounded box with the name set into the border. Square blocks are what terminals draw best, so this icon comes out sharp.",
+     card(beside(EXT, [[]] + EXT_STATUS, gap=4), title="annex")),
+    ("ext-open", "Icon and status, no box",
+     "The same, without the frame. Quieter, and fits narrow windows.",
+     beside(EXT, [[], []] + EXT_STATUS, gap=4)),
+    ("ext-wordmark", "ANNEX with its extension",
+     "Big block letters with a small red block added to the top of the X: the icon's idea carried into the name itself.",
+     ext_wordmark() + [[], text("your own AI agent", DIM) + text("  ·  ", DIM) + text("ready on ", DIM) + text("localhost:4400", SKY)]),
+    ("ext-compact", "Small icon, two lines",
+     "A small version of the icon with two lines of status. For when you start it often.",
+     beside(EXT_SMALL, [[], text("annex", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
+                        text("4 models · router llama3.2 · worker qwen4", DIM), [], []], gap=2)),
+    ("ext-oneline", "One line",
+     "The icon shrunk to two characters (a blue block and a raised red one), then the status.",
+     [[("█", EXT_BLUE, None), ("▀", EXT_RED, None), (" annex", INK, None), (" v0.0.1  ·  ready on ", DIM, None), (":4400", SKY, None), ("  ·  4 models", DIM, None)]]),
+    ("ext-mono", "No colour",
+     "The icon in plain white, for terminals or logs without colour. The gap still makes the shape read.",
+     beside(EXT_MONO, [[], [], [], text("annex", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM)], gap=4)),
+]
+
+SNAP = [grid_lines(ext_grid(off=o, show_red=show)) for o, show in ((0, False), (7, True), (4, True), (1, True), (0, True))]
+EXTENSION.append(("ext-snap", "Snap-on start-up",
+                  "While Annex starts, the blue square appears, then the red extension slides in and snaps on, and the welcome card follows. These are the frames. Run with --snap to watch it.",
+                  [sum((f[i] + [("  ", None, None)] for f in SNAP), []) for i in range(len(SNAP[0]))]))
+
+
 def ansi(lines):
     def esc(fg, bg):
         codes = []
@@ -471,6 +550,14 @@ def to_html(lines):
 
 
 def main():
+    if "--snap" in sys.argv:
+        import time
+        h = len(SNAP[0])
+        for i, f in enumerate(SNAP):
+            if i:
+                sys.stdout.write(f"\x1b[{h}A")
+            print(ansi(f)); sys.stdout.flush(); time.sleep(.18)
+        print(); print(ansi(EXTENSION[0][3])); return
     if "--grow" in sys.argv:
         import time
         h = len(FRAMES[0])
@@ -479,7 +566,7 @@ def main():
                 sys.stdout.write(f"\x1b[{h}A")
             print(ansi(f)); sys.stdout.flush(); time.sleep(.25)
         print(ansi(OPTIONS[0][3])); return
-    show = OTHER if "--other" in sys.argv else OPTIONS
+    show = OTHER if "--other" in sys.argv else EXTENSION if "--ext" in sys.argv else OPTIONS
     for key, name, note, lines in show:
         print(f"\n\x1b[1m{name}\x1b[0m  \x1b[2m({key})\x1b[0m\n\x1b[2m{note}\x1b[0m\n")
         print(ansi(lines))
@@ -495,6 +582,11 @@ def main():
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OPTIONS)
+        ext = "".join(
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
+            f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
+            f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
+            for key, name, note, lines in EXTENSION)
         other = "".join(
             f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
@@ -511,8 +603,9 @@ def main():
 .term .cap h3{{margin:0 0 4px;font-size:17px}}.term .cap p{{margin:0;color:#a8adb6;font-size:14px}}
 </style>
 <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Terminal art.</h1>
-<p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, or add <code>--grow</code> to watch the sprout grow.</p>
-<p class="muted">Favourite logo so far: <a href="sprout.html">the sprout</a>.</p></div></section>
+<p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, <code>--ext</code> for the Extension icon, or <code>--snap</code> to watch it snap together.</p>
+<p class="muted">Chosen icon: <a href="fit.html">the Extension</a>.</p></div></section>
+<section><div class="wrap"><div class="section-head"><h2>The Extension icon</h2><p>The chosen icon. Run with <code>--ext</code> to see just these, or <code>--snap</code> to watch it snap together.</p></div>{ext}</div></section>
 <section><div class="wrap"><div class="section-head"><h2>The sprout</h2></div>{cards}</div></section>
 <section><div class="wrap"><div class="section-head"><h2>Other designs</h2><p>Separate from the plant: the other brand-mood logos, each with a start-up screen in its own style. Run with <code>--other</code> to see just these.</p></div>{other}</div></section>
 '''
