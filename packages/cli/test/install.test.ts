@@ -1,10 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join as nativeJoin, posix, sep } from "node:path";
 import { execFile } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildLaunchAgentPlist, buildSystemdUnit, escapeXml, type CommandRunner, type ServiceHost } from "../src/install.js";
 import { cli } from "./harness.js";
+
+const { join } = posix;
+const onWindows = process.platform === "win32";
+const posixPath = (path: string) => path.split(sep).join("/").replace(/^[A-Za-z]:/, "");
 
 let root: string;
 let calls: string[];
@@ -33,7 +37,7 @@ const envFile = () => join(root, "home", ".config", "annex", "env");
 const uninstall = (host: ServiceHost) => cli(["uninstall"], null, { serviceHost: host });
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "annex-install-"));
+  root = posixPath(mkdtempSync(nativeJoin(tmpdir(), "annex-install-")));
   calls = [];
   statuses = {};
   loadedPolls = 0;
@@ -112,7 +116,7 @@ describe("annex install on Linux", () => {
     const host = hostFor("linux");
     await install(host);
     expect(readFileSync(envFile(), "utf8")).toMatch(/^# One NAME='value' per line, in single quotes, with no export/);
-    expect(statSync(envFile()).mode & 0o777).toBe(0o600);
+    if (!onWindows) expect(statSync(envFile()).mode & 0o777).toBe(0o600);
     writeFileSync(envFile(), "LAB_API_KEY=keep\n");
     await install(host);
     expect(readFileSync(envFile(), "utf8")).toBe("LAB_API_KEY=keep\n");
@@ -174,7 +178,9 @@ describe("annex install on Linux", () => {
     const host = hostFor("linux");
     mkdirSync(join(root, "home/.config/annex"), { recursive: true });
     writeFileSync(envFile(), "LAB_API_KEY='sk-abc'\n", { mode: 0o600 });
-    expect((await install(host)).out).not.toContain("Warning");
+    const { out } = await install(host);
+    expect(out).not.toContain("env file line");
+    if (!onWindows) expect(out).not.toContain("Warning");
   });
 
   it("refuses a config path that is a folder", async () => {
@@ -435,7 +441,7 @@ describe("usage", () => {
   });
 });
 
-describe("the macOS wrapper command, run for real", () => {
+describe.skipIf(onWindows)("the macOS wrapper command, run for real", () => {
   const runWrapper = (host: ServiceHost) => {
     const plist = buildLaunchAgentPlist(host, undefined);
     const array = plist.slice(plist.indexOf("<key>ProgramArguments</key>"), plist.indexOf("</array>"));
@@ -462,13 +468,13 @@ describe("the macOS wrapper command, run for real", () => {
 
   it("starts the core in packages/core with no env file", async () => {
     const host = hostWithFakeCore("plain");
-    expect(await runWrapper(host)).toEqual({ key: "", cwd: join(root, "plain", "packages", "core") });
+    expect(await runWrapper(host)).toEqual({ key: "", cwd: realpathSync(join(root, "plain", "packages", "core")) });
   });
 
   it("passes a quoted key from the env file to the core", async () => {
     const host = hostWithFakeCore("keyed");
     withEnvFile(host, "LAB_API_KEY='sk-abc$1 two'\n");
-    expect(await runWrapper(host)).toEqual({ key: "sk-abc$1 two", cwd: join(root, "keyed", "packages", "core") });
+    expect(await runWrapper(host)).toEqual({ key: "sk-abc$1 two", cwd: realpathSync(join(root, "keyed", "packages", "core")) });
   });
 
   it("works when every path has spaces, a dollar sign and quotes", async () => {
