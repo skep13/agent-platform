@@ -141,6 +141,8 @@ const PLAN_MAX_TOKENS = 1500;
 const PLAN_REQUEST_CHARS = 8000;
 const PART_RESULT_CHARS = 8000;
 
+export const DEFAULT_MAX_REVISIONS = 1;
+
 const now = () => new Date().toISOString();
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
@@ -205,7 +207,7 @@ export class TaskStore extends EventEmitter {
     private registry: Registry,
     private chat: ChatFn,
     dataDir: string | null,
-    private maxRevisions = 1,
+    private maxRevisions = DEFAULT_MAX_REVISIONS,
     private split: SplitSettings = NO_SPLIT,
   ) {
     super();
