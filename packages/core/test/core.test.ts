@@ -11,6 +11,7 @@ import { createApp } from "../src/server.js";
 
 function config(extra: Partial<Config> = {}): Config {
   return normalizeConfig({
+    server: { auth: "off" },
     providers: [
       { id: "home", baseUrl: "http://home.test/v1/" },
       { id: "office", baseUrl: "http://office.test/v1" },
@@ -947,7 +948,7 @@ describe("origin guard", () => {
   it("accepts a listed host behind a TLS proxy that keeps the Host header", async () => {
     const r = await registry();
     const store = new TaskStore(r, heldChat(null).chat, null);
-    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["Agents.Example.com"] } }), r, store);
+    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["Agents.Example.com"], auth: "off" } }), r, store);
     const headers = { host: "agents.example.com", origin: "https://agents.example.com" };
     expect((await app.request("http://agents.example.com/api/stop", { method: "POST", headers })).status).toBe(200);
     const other = { host: "agents.example.com", origin: "https://evil.example" };
@@ -956,7 +957,7 @@ describe("origin guard", () => {
   it("accepts a listed origin behind a proxy that rewrites the Host header", async () => {
     const r = await registry();
     const store = new TaskStore(r, heldChat(null).chat, null);
-    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["agents.example.com"] } }), r, store);
+    const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts: ["agents.example.com"], auth: "off" } }), r, store);
     const headers = { host: "127.0.0.1:4400", origin: "https://agents.example.com" };
     expect((await app.request("http://127.0.0.1:4400/api/stop", { method: "POST", headers })).status).toBe(200);
   });

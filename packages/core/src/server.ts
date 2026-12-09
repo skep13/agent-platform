@@ -3,7 +3,9 @@ import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
+import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, type Auth, type Principal } from "./auth.js";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { TaskStateError, type TaskEvent, type TaskStore } from "./tasks.js";
@@ -30,6 +32,23 @@ const MAX_BODY_BYTES = 256 * 1024;
 const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as const;
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+const PUBLIC_ROUTES = [
+  { method: "GET", path: "/api/health" },
+  { method: "POST", path: "/api/login" },
+  { method: "POST", path: "/api/logout" },
+];
+const BEARER = /^Bearer\s+(\S+)\s*$/i;
+const OWNER_ONLY_MESSAGE = "only the owner token can manage tokens";
+
+type Env = { Variables: { principal: Principal } };
+
+function bearerToken(header: string | undefined): string | null {
+  return header === undefined ? null : (BEARER.exec(header)?.[1] ?? null);
+}
+
+function isHttps(c: Context): boolean {
+  return new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
+}
 
 function parsedHost(value: string): { host: string; hostname: string } | null {
   try {
@@ -56,8 +75,10 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore): Hono {
-  const app = new Hono();
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth): Hono<Env> {
+  if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
+  const app = new Hono<Env>();
+  const tokenAuth = config.server.auth === "token" ? auth : undefined;
 
   const { allowedHosts } = config.server;
 
@@ -70,6 +91,29 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
     if (!isOwnOrigin(c.req.header("origin"), requestHost, allowedHosts)) {
       return c.json({ error: "cross-origin request refused" }, 403);
     }
+    return next();
+  });
+
+  const unauthorized = (c: Context, message: string) => {
+    c.header("www-authenticate", "Bearer");
+    return c.json({ error: message }, 401);
+  };
+
+  app.use("/api/*", async (c, next) => {
+    if (!tokenAuth) {
+      c.set("principal", { kind: "owner" });
+      return next();
+    }
+    if (PUBLIC_ROUTES.some((r) => r.method === c.req.method && r.path === c.req.path)) return next();
+    const header = c.req.header("authorization");
+    const presented = bearerToken(header);
+    if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
+    const principal =
+      presented !== null ? tokenAuth.authenticate(presented) : tokenAuth.sessionPrincipal(getCookie(c, SESSION_COOKIE));
+    if (!principal) {
+      return unauthorized(c, presented === null && header === undefined ? "missing token: send Authorization: Bearer <token>" : "invalid token");
+    }
+    c.set("principal", principal);
     return next();
   });
 
@@ -89,8 +133,55 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
 
   app.get("/api/health", (c) => c.json({ ok: true }));
 
+  app.post("/api/login", limitBody, async (c) => {
+    if (!tokenAuth) return c.json({ error: 'token auth is off (server.auth is "off"), there is nothing to log in to' }, 409);
+    const body = (await c.req.json().catch(() => null)) as { token?: unknown } | null;
+    const presented = typeof body?.token === "string" ? body.token.trim() : "";
+    const principal = presented ? tokenAuth.authenticate(presented) : null;
+    if (!principal) return unauthorized(c, "invalid token");
+    setCookie(c, SESSION_COOKIE, tokenAuth.createSession(principal), {
+      httpOnly: true,
+      sameSite: "Strict",
+      path: "/",
+      maxAge: SESSION_SECONDS,
+      secure: isHttps(c),
+    });
+    return c.json({ ok: true });
+  });
+
+  app.post("/api/logout", (c) => {
+    tokenAuth?.endSession(getCookie(c, SESSION_COOKIE));
+    deleteCookie(c, SESSION_COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  const ownerRoutes = (handler: (c: Context<Env>, manager: Auth) => Response | Promise<Response>) => (c: Context<Env>) => {
+    if (!tokenAuth) return c.json({ error: 'token auth is off (server.auth is "off"), there are no tokens' }, 409);
+    if (c.get("principal").kind !== "owner") return c.json({ error: OWNER_ONLY_MESSAGE }, 403);
+    return handler(c, tokenAuth);
+  };
+
+  app.get("/api/tokens", ownerRoutes((c, manager) => c.json({ ownerTokenFile: manager.ownerTokenPath, tokens: manager.listTokens() })));
+
+  app.post("/api/tokens", limitBody, ownerRoutes(async (c, manager) => {
+    const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    if (!name) return c.json({ error: "name is required" }, 400);
+    try {
+      return c.json(manager.createToken(name), 201);
+    } catch (e) {
+      if (!(e instanceof TokenNameError)) throw e;
+      return c.json({ error: e.message }, e.kind === "taken" ? 409 : 400);
+    }
+  }));
+
+  app.delete("/api/tokens/:name", ownerRoutes((c, manager) => {
+    const name = c.req.param("name")!;
+    return manager.revokeToken(name) ? c.json({ revoked: name }) : c.json({ error: "not found" }, 404);
+  }));
+
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: "0.0.1", providers: registry.providers(), slots: registry.slots() }),
+    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots() }),
   );
 
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
@@ -140,15 +231,22 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
       const onEvent = (taskId: string, event: TaskEvent) => {
         void stream.writeSSE({ event: "task", data: JSON.stringify({ taskId, event }) });
       };
+      const principal = c.get("principal");
+      const closeWhenRevoked = (name: string) => {
+        if (principal.kind === "named" && principal.name === name) void stream.close();
+      };
+      const stopWatchingRevocations = tokenAuth?.onRevoked(closeWhenRevoked) ?? (() => {});
       tasks.on("event", onEvent);
       stream.onAbort(() => {
         tasks.off("event", onEvent);
+        stopWatchingRevocations();
       });
       while (!stream.aborted) {
         await stream.writeSSE({ event: "ping", data: "" });
         await stream.sleep(15_000);
       }
       tasks.off("event", onEvent);
+      stopWatchingRevocations();
     }),
   );
 
