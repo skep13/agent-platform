@@ -1,6 +1,7 @@
-// The start-up banner: the Extension icon (a blue square with a smaller red square added at its
-// corner) drawn in half-block pixels, with live status beside it. Plain lines when the output is
+// The start-up banner: an orb with satellites and TETHER in block letters, with live status below. Plain lines when the output is
 // not a terminal or NO_COLOR is set, so logs stay readable.
+
+import { splashLines } from "./splash.js";
 
 const BLUE = "#3a67e0";
 const RED = "#c8203e";
@@ -9,7 +10,6 @@ const DIM = "#8a8f99";
 const SKY = "#7aa2ff";
 const OK = "#4fc58c";
 
-type Px = string | null;
 type Piece = [text: string, fg?: string];
 
 export interface BannerInfo {
@@ -20,44 +20,8 @@ export interface BannerInfo {
   slots: { router?: string | null; worker?: string | null; overseer?: string | null };
 }
 
-function iconGrid(w = 24, h = 22): Px[][] {
-  const g: Px[][] = Array.from({ length: h }, () => Array<Px>(w).fill(null));
-  const inBox = (x: number, y: number, x0: number, y0: number, x1: number, y1: number) =>
-    x >= x0 && x < x1 && y >= y0 && y < y1 && !((x === x0 || x === x1 - 1) && (y === y0 || y === y1 - 1));
-  for (let y = 0; y < h; y++) {
-    const row = g[y]!;
-    for (let x = 0; x < w; x++) {
-      if (inBox(x, y, 1, 8, 15, 22)) row[x] = BLUE;
-      // The gap that separates the extension from the square.
-      if (row[x] && x >= 13 && x < 23 && y >= 1 && y < 11) row[x] = null;
-      if (inBox(x, y, 14, 2, 22, 10)) row[x] = RED;
-    }
-  }
-  return g;
-}
-
 function rgb(hex: string): string {
   return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(";");
-}
-
-/** Two pixel rows per text line, using upper and lower half blocks. */
-function iconLines(): string[] {
-  const g = iconGrid();
-  const out: string[] = [];
-  for (let y = 0; y < g.length; y += 2) {
-    let line = "";
-    for (let x = 0; x < (g[0]?.length ?? 0); x++) {
-      const t = g[y]?.[x] ?? null;
-      const b = g[y + 1]?.[x] ?? null;
-      if (t && b && t === b) line += `\x1b[38;2;${rgb(t)}m█\x1b[0m`;
-      else if (t && b) line += `\x1b[38;2;${rgb(t)};48;2;${rgb(b)}m▀\x1b[0m`;
-      else if (t) line += `\x1b[38;2;${rgb(t)}m▀\x1b[0m`;
-      else if (b) line += `\x1b[38;2;${rgb(b)}m▄\x1b[0m`;
-      else line += " ";
-    }
-    out.push(line);
-  }
-  return out;
 }
 
 function paint(pieces: Piece[]): string {
@@ -98,16 +62,10 @@ export function banner(info: BannerInfo, opts: { tty?: boolean; env?: NodeJS.Pro
   const env = opts.env ?? process.env;
   const tty = opts.tty ?? process.stdout.isTTY === true;
   if (!tty || env.NO_COLOR || env.TERM === "dumb") return plain(info);
-  const icon = iconLines();
-  const status = statusLines(info);
-  const top = 2; // start the text a little below the top of the icon
-  const height = Math.max(icon.length, status.length + top);
   const out: string[] = [""];
-  for (let i = 0; i < height; i++) {
-    const left = icon[i] ?? " ".repeat(24);
-    const right = status[i - top];
-    out.push(`  ${left}    ${right ? paint(right) : ""}`.trimEnd());
-  }
+  for (const l of splashLines(true)) out.push(`  ${l}`);
+  out.push("");
+  for (const r of statusLines(info)) out.push(`  ${paint(r)}`.trimEnd());
   out.push("");
   return out.join("\n");
 }

@@ -302,3 +302,14 @@ describe("review fixes", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("banner", () => {
+  it("draws five lines, with colour only when asked", async () => {
+    const { splashLines } = await import("../src/splash.js");
+    const plain = splashLines(false);
+    expect(plain).toHaveLength(5);
+    expect(plain.join("\n")).not.toContain("\x1b[");
+    expect(plain[0]).toContain("██");
+    expect(splashLines(true)[0]).toContain("\x1b[38;2;");
+  });
+});

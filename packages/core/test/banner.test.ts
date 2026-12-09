@@ -24,11 +24,12 @@ describe("banner", () => {
     expect(banner(info, { tty: true, env: { NO_COLOR: "1" } })).not.toContain("\x1b[");
   });
 
-  it("draws the icon and live status in a terminal", () => {
+  it("draws the orb, the name and live status in a terminal", () => {
     const out = banner(info, { tty: true, env: {} });
     const text = out.replace(/\x1b\[[0-9;]*m/g, "");
-    expect(out).toContain("38;2;58;103;224"); // the blue square
-    expect(out).toContain("38;2;200;32;62"); // the red extension
+    expect(text).toContain("██"); // the block-letter name
+    expect(out).toContain("38;2;58;103;224"); // a healthy line
+    expect(out).toContain("38;2;200;32;62"); // an offline provider
     expect(text).toContain("tether  v0.0.1");
     expect(text).toContain("1 online · mac");
     expect(text).toContain("worker   not set");

@@ -55,6 +55,7 @@ process.exitCode = await runChat(process.argv.slice(2), {
   line: (t) => process.stdout.write(`${t}\n`),
   read,
   readSecret,
+  banner: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
   turnSignal: () => (controller = new AbortController()).signal,
 });
 rl.close();

@@ -7,6 +7,7 @@ import { runAgent } from "./agent.js";
 import { loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
+import { splashLines } from "./splash.js";
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
@@ -29,6 +30,8 @@ export interface ChatIo {
   /** A fresh abort signal for each turn, so Ctrl-C stops the turn and not the session. */
   turnSignal?: () => AbortSignal;
   turn?: TurnFn;
+  /** Show the block-letter banner (a colour terminal). */
+  banner?: boolean;
   /** Where ~/.tether lives. Tests point it at a temporary folder. */
   home?: string;
   /** Provider list to use instead of config and discovery (tests). */
@@ -246,6 +249,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     return `${CHAT_SYSTEM}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
   };
 
+  if (io.banner) for (const l of splashLines(true)) io.line(l);
   io.line(`tether chat  ${choice ? `${choice.provider.id}/${choice.model}` : "(no model: use /delegate)"}  mode ${mode}`);
   io.line(`repo ${sandbox.repo}  working copy ${sandbox.path}  branch ${sandbox.branch}`);
   if (delegates.length) io.line(`delegates: ${delegates.map((d) => d.name).join(", ")}`);
