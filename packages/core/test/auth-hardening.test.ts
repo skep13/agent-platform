@@ -3,7 +3,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Auth, OWNER_TOKEN_FILE, SESSION_SECONDS, TOKENS_FILE } from "../src/auth.js";
+import { Auth, MAX_SESSIONS_PER_TOKEN, OWNER_TOKEN_FILE, SESSION_SECONDS, TOKENS_FILE } from "../src/auth.js";
 import { normalizeConfig } from "../src/config.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
@@ -158,15 +158,15 @@ describe("saving before changing memory (L2)", () => {
 });
 
 describe("session limits (L3)", () => {
-  it("keeps at most 1000 sessions and drops the oldest first", () => {
+  it("keeps at most 1000 sessions in all and drops named sessions first", () => {
     const auth = new Auth(tempDir());
-    const principal = { kind: "owner" } as const;
-    const ids = Array.from({ length: SESSION_CAP + 5 }, () => auth.createSession(principal));
+    const ownerId = auth.createSession({ kind: "owner" });
+    const names = Array.from({ length: SESSION_CAP / MAX_SESSIONS_PER_TOKEN + 5 }, (_, i) => `token-${i}`);
+    const ids = names.flatMap((name) => Array.from({ length: MAX_SESSIONS_PER_TOKEN }, () => auth.createSession({ kind: "named", name })));
     expect(auth.sessionCount()).toBe(SESSION_CAP);
+    expect(auth.sessionPrincipal(ownerId)).toEqual({ kind: "owner" });
     expect(auth.sessionPrincipal(ids[0])).toBeNull();
-    expect(auth.sessionPrincipal(ids[4])).toBeNull();
-    expect(auth.sessionPrincipal(ids[5])).toEqual(principal);
-    expect(auth.sessionPrincipal(ids.at(-1))).toEqual(principal);
+    expect(auth.sessionPrincipal(ids.at(-1))).toEqual({ kind: "named", name: names.at(-1) });
   });
 
   it("prunes expired sessions when someone logs in", () => {
@@ -257,18 +257,24 @@ describe.runIf(posix)("the data directory mode (L5)", () => {
 
 describe("start-up errors from the token files (L9)", () => {
   const coreDir = resolve(import.meta.dirname, "..");
-  const tsx = resolve(coreDir, "../../node_modules/.bin/tsx");
 
   function startCore(dataDir: string): Promise<{ code: number | null; stderr: string; stdout: string }> {
     const work = tempDir();
     writeFileSync(join(work, "config.yaml"), `server:\n  port: 0\ndataDir: ${JSON.stringify(dataDir)}\n`);
     return new Promise((resolveRun) => {
-      const child = spawn(tsx, [join(coreDir, "src/main.ts")], { cwd: work, env: { ...process.env, AGENT_PLATFORM_CONFIG: join(work, "config.yaml") } });
+      const child = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], {
+        cwd: coreDir,
+        env: { ...process.env, AGENT_PLATFORM_CONFIG: join(work, "config.yaml") },
+      });
       let stderr = "";
       let stdout = "";
+      const timer = setTimeout(() => child.kill(), 30_000);
+      child.on("error", (e) => {
+        clearTimeout(timer);
+        resolveRun({ code: null, stderr: `spawn failed: ${e.message}`, stdout });
+      });
       child.stderr.on("data", (d) => (stderr += d));
       child.stdout.on("data", (d) => (stdout += d));
-      const timer = setTimeout(() => child.kill(), 30_000);
       child.on("close", (code) => {
         clearTimeout(timer);
         resolveRun({ code, stderr, stdout });
