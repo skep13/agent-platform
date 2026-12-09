@@ -116,11 +116,22 @@ export type Slots = Record<Role, string | null>;
 export interface Info {
   name: string;
   version: string;
+  auth: "token" | "off";
   providers: ProviderStatus[];
   slots: Slots;
 }
 
+let authRequiredListener: (() => void) | null = null;
+
+export function onAuthRequired(listener: () => void): () => void {
+  authRequiredListener = listener;
+  return () => {
+    authRequiredListener = null;
+  };
+}
+
 async function json<T>(res: Response): Promise<T> {
+  if (res.status === 401) authRequiredListener?.();
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error ?? `HTTP ${res.status}`);
@@ -133,6 +144,13 @@ function post<T>(path: string): Promise<T> {
 }
 
 export const api = {
+  login: (token: string) =>
+    fetch("/api/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    }).then(json<{ ok: true }>),
+  logout: () => post<{ ok: true }>("/api/logout"),
   info: () => fetch("/api/info").then(json<Info>),
   models: () => fetch("/api/models").then(json<{ models: Model[]; slots: Slots }>),
   refreshModels: () =>

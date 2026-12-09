@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onTaskEvents, subtaskStates, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
+import { api, onAuthRequired, onTaskEvents, subtaskStates, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -308,7 +308,49 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
   );
 }
 
+function Login({ onDone }: { onDone: () => void }) {
+  const [token, setToken] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.login(token.trim());
+      setToken("");
+      onDone();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <main className="login">
+      <form className="login-card" onSubmit={(e) => void submit(e)}>
+        <h1>Sign in</h1>
+        <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> to see where the owner token file is.</p>
+        <input
+          type="password"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          placeholder="Token"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          aria-label="Token"
+        />
+        {error && <div className="login-error" role="alert">{error}</div>}
+        <button type="submit" disabled={busy || !token.trim()}>{busy ? "Checking…" : "Sign in"}</button>
+      </form>
+    </main>
+  );
+}
+
 export function App() {
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [slots, setSlots] = useState<Slots | null>(null);
@@ -336,7 +378,10 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => onAuthRequired(() => setNeedsLogin(true)), []);
+
   useEffect(() => {
+    if (needsLogin) return;
     void loadAll();
     return onTaskEvents((taskId, event) => {
       setTasks((list) => {
@@ -369,7 +414,7 @@ export function App() {
         });
       }
     });
-  }, [loadAll]);
+  }, [loadAll, needsLogin]);
 
   useEffect(() => {
     if (info) document.title = info.name;
@@ -445,6 +490,13 @@ export function App() {
     }
   };
 
+  const signOut = async () => {
+    await api.logout().catch(() => {});
+    setNeedsLogin(true);
+  };
+
+  if (needsLogin) return <Login onDone={() => { setError(null); setNeedsLogin(false); }} />;
+
   return (
     <div className={`app view-${view} space-${space}`}>
       <header className="topbar">
@@ -460,6 +512,7 @@ export function App() {
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
           {waiting > 0 && <span className="waiting">{waiting} waiting for approval</span>}
           {running > 0 && <button className="ghost danger" onClick={() => void stopAll()}>Stop all</button>}
+          {info?.auth === "token" && <button className="ghost" onClick={() => void signOut()}>Sign out</button>}
         </div>
         <nav className="tabs">
           <button className={view === "tasks" ? "on" : ""} onClick={() => setView("tasks")}>Tasks</button>

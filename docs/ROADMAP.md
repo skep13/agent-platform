@@ -31,7 +31,8 @@ Each milestone should be useful on its own.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel.
-- Owner account, CLI tokens, single-user mode.
+- Owner token, CLI tokens, web login and single-user mode (built; see
+  [API.md](API.md#authentication)). One owner per install.
 - Safety: tiers, approvals, action log, stop.
 - `annex setup` offers a Cloudflare Tunnel for remote access.
 

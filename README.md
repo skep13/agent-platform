@@ -103,6 +103,9 @@ stage; its service and shared resources are not part of a personal install.
     that instead. The timeline says why.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
+- **Owner token:** one owner per install. Every API call needs the owner
+  token the core makes on first start (or a named token from `annex token
+  new`), and the web UI asks for it once.
 - **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
   task waiting for approval asks the worker for a revision.
@@ -117,7 +120,9 @@ cp config.example.yaml config.yaml   # then point it at your model servers
 npm run dev                          # core on :4400, web UI on :5173
 ```
 
-Open http://localhost:5173.
+Open http://localhost:5173. The first start makes the owner token, a file
+called `owner-token` in the data directory (`./data`, mode 0600), and the web
+UI asks you to paste it once. `cat data/owner-token` shows it.
 
 To use the terminal client, build it and put `annex` on your path:
 
@@ -128,7 +133,20 @@ annex start "Write a haiku about tea" --watch
 ```
 
 `annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
-you pass `--server <url>` or set `ANNEX_SERVER`.
+you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
+the owner token by itself when you run it from the folder that holds `data/`
+(or set `ANNEX_DATA_DIR`). For another device or a script, make a named token
+and pass it with `--token` or `ANNEX_TOKEN`:
+
+```bash
+annex token                 # where the owner token is stored
+annex token new laptop      # prints a new token once
+annex token list            # names and dates only
+annex token revoke laptop
+```
+
+Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
+you use; the core then refuses to listen on anything but loopback.
 
 API keys go in environment variables named in `config.yaml`
 (`apiKeyEnv`), never in the file itself.
