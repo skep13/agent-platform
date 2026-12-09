@@ -174,9 +174,10 @@ function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: Tas
   const state = subtaskStates(events).find((s) => s.id === planned.id);
   const status = state?.status ?? "waiting";
   const inner = events.flatMap((e) => (e.type === "subtask" && e.subtaskId === planned.id ? [e.event] : []));
+  const [open, setOpen] = useState(status === "running" || status === "failed");
   return (
     <li className={`subtask sub-${status}`}>
-      <details open={status === "running" || status === "failed"}>
+      <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
           <StatusDot status={SUBTASK_DOT[status]} />
           <span className="subtask-title">{planned.title}</span>
