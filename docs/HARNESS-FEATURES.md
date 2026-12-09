@@ -1,0 +1,106 @@
+# Annex terminal harness: features and how it works
+
+Companion to `docs/TERMINAL-HARNESS.md` (build order). This file says what the
+product does and how each part behaves. Decisions from the owner:
+
+- **One fits all.** Not a coding tool with extras. One harness, with
+  **packs** (coding, security, research, writing, ops) that add tools,
+  knowledge and defaults. The audience is AI developers, homelabbers and the
+  local-AI community first, then companies.
+- **Plain first, rich on top.** A line-based mode that works everywhere;
+  a fuller interface is an optional view of the same session.
+- **Open shop with trust labels.** Anyone can publish; labels and sandboxing
+  carry the safety.
+- **Local first.** Local models are the main path. Subscriptions and APIs can
+  be connected and used **at the same time** as local models.
+
+## 1. Features
+
+### Core loop
+1. Chat with an agent in any folder (`annex`, or `annex code` for a repo).
+2. Agent plans, calls tools, shows each step and result, and asks when it needs approval.
+3. File changes land on a branch in a separate worktree; you review a diff, then apply, revise or reject.
+4. Sessions are saved. Resume, branch from an earlier point, or rewind.
+5. Interrupt at any moment; the agent stops cleanly and nothing is half-written.
+6. Background jobs: hand a task off, come back later, see what it did.
+
+### Models
+7. **Auto-discovery.** On start it finds Ollama, llama.cpp server, LM Studio, vLLM and GGUF files in common folders, and lists what is downloaded and what can run on this machine.
+8. **Connect providers.** API keys (OpenAI-compatible, Anthropic, OpenRouter) and, where a provider officially allows its subscription to be used by other apps, a sign-in. Where it does not, only API keys; we will not route around a provider's terms.
+9. **Mixed use.** Local and cloud models run side by side. A session has *roles*: main model, fast model (summaries, routing), reviewer, embedder. Each role can be local or cloud, and can be changed mid-session with `/model`.
+10. **Routing rules.** "Private files only go to local models", "use cloud for hard tasks, local for the rest", "fall back to local when the cloud is down or over budget". Rules are visible and editable.
+11. **Model profiles.** Per-model settings for context size, tool-call style and sampling. Abliterated and small models are first-class; tool-call ladder: native calls, JSON in text, grammar-constrained output.
+12. `annex model test` scores tool use on a fixed task set so users can compare models honestly.
+13. Cost and usage shown per session; spend limits for cloud roles.
+
+### Safety (policy in the harness, never in the prompt)
+14. Path confinement, command allowlist, no shell, minimal environment (built).
+15. **Approval tiers** for anything else: once, this session, this project, never. Defaults are cautious and settings are one page.
+16. **Scope files** for network and security work: in-scope hosts and networks, enforced by the tool layer.
+17. **Audit log** of every tool call, approval and file change, readable in the terminal.
+18. **Runners:** `local`, `ssh:<host>` (the Kali VM), `container:<image>`. Some tools can only run on some runners.
+
+### Knowledge
+19. **Knowledge base** of markdown notes, global and per project, editable by hand, searched with full-text and optional embeddings.
+20. The agent can search, read and add notes; added notes are shown to you and can be reverted.
+21. Reads `AGENTS.md` / `CLAUDE.md` and project docs automatically.
+22. **Knowledge packs** (cheat sheets, language docs, tool guides) install from the shop.
+23. Import: a folder, a git repo or a URL list becomes searchable notes.
+
+### Packs
+24. A pack is a bundle: tools, knowledge, default instructions and approval presets. Examples: *coding*, *security (Kali)*, *research*, *homelab ops*, *writing*.
+25. Several packs can be on at once. `annex packs` lists what is active.
+
+### Tool shop
+26. `annex tools search | install | remove | update | info`, and a Tools page in the app.
+27. Every tool page shows what it does, who made it, its permissions, its version and its trust label (**official**, **reviewed**, **community**).
+28. Tools run sandboxed with only the permissions they declared. Updates that widen permissions ask again.
+29. Tools are MCP servers, so existing MCP servers can be added directly.
+30. Publishing: a pull request with a manifest to the public registry; `annex tools new` makes a starter and `annex tools test` checks it.
+
+### Ease of use and accessibility
+31. `annex init` finds models, picks sensible defaults and asks only what it must.
+32. `annex doctor` explains problems in plain words and how to fix them.
+33. `--plain` mode: one event per line, no colour dependence, no animation, usable with a screen reader and over slow ssh. Automatic when output is not a terminal or `NO_COLOR` is set.
+34. Rich view: panels for plan, tools and live diff. Same session, same commands.
+35. Everything has a keyboard path; every prompt can be answered with one key.
+36. Messages read well aloud: plain words, the action first.
+
+### Connected to the rest of Annex
+37. Same core as the app: tasks started in the terminal show in the app and the reverse.
+38. Mobile access through the app, and T3 Code through an `annex acp` command later.
+
+## 2. How it works
+
+**Starting.** `annex` in a folder. First run: `init` scans for models, shows what it found ("Ollama: 3 models; llama.cpp: not running; Anthropic key: not set"), picks a main and a fast model, and writes `~/.annex/config`.
+
+**A turn.** You type a task. The harness builds the prompt from your instructions, project docs, relevant knowledge-base notes and the conversation. The main model replies with text and tool calls. Each call goes through the policy layer (confinement, allowlist, scope, approvals) before it runs, on the chosen runner. Results go back to the model. This repeats until the model says it is done, or hits the turn or time limit.
+
+**Changes.** Writes happen in a worktree on `annex/<id>`. At the end you see the file list and diff. `apply` merges the branch into your checkout; `revise` sends your note to the same worktree; `reject` deletes it.
+
+**Local and cloud together.** Each role resolves through the routing rules to a provider. A single session can run its main model on a cloud API while a local model does summaries, or the other way round. Private-file rules are checked before any text leaves the machine, and the status line always shows which model handled each step.
+
+**Subscriptions.** Supported only through routes the provider officially offers for third-party apps. Otherwise, API key. This is a legal and account-safety line, not a technical limit; each provider is checked before it is added.
+
+**Knowledge.** Notes are files. An index (SQLite) is built from them and rebuilt on change. Before a turn the harness searches the notes for the task and adds the best few; the model can also call `kb_search`. Nothing is sent anywhere except to the model you chose for that role.
+
+**Security work.** The security pack installs the Kali runner and tool guides. You write a scope file; the agent can then run scoped tools on the `kali` runner. Out-of-scope targets are refused by the tool layer. Each engagement gets its own log.
+
+**Tool shop.** Install downloads the manifest and code, shows permissions, pins the hash, and registers the tool as an MCP server. At run time the sandbox gives it only what it declared (paths, hosts, commands). Nothing runs at install time.
+
+**Plain and rich views.** The session emits a stream of events (message, tool call, result, approval, diff). Plain mode prints them as lines. The rich view draws the same events as panels. They never differ in what is possible.
+
+## 3. First release (v0.1) cut
+
+In: core loop, approvals, branch review, auto-discovery, connect API keys, model roles and routing, model profiles, `init` and `doctor`, plain mode, knowledge base with notes and search, coding pack, tool manifest and sandboxed install of a few official tools.
+
+Next (v0.2): Kali runner and scope files, security pack, rich view, subscription sign-in where allowed, public registry and Tools page in the app.
+
+Later: knowledge packs, publishing tools, `annex acp`, more packs.
+
+## 4. Still open
+
+- Provider list for subscription sign-in (needs a check of each provider's terms).
+- Embeddings: local model by default, or optional only.
+- Sandbox on macOS for community tools (container vs `sandbox-exec`).
+- Registry: hosted by us, or only a git repo.

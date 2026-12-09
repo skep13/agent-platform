@@ -21,6 +21,11 @@ order of what makes people stay:
 Plus the **tool shop**: community-made tools anyone can install from the app
 or the terminal.
 
+See `docs/HARNESS-FEATURES.md` for the feature list and how it works.
+Decided by the owner: one-fits-all with packs; plain first, rich on top; open
+shop with trust labels; local first with cloud and subscriptions usable at the
+same time.
+
 ## Where the work happens
 
 - **Develop on the CachyOS laptop** (Linux, Node 22, Ollama/llama.cpp, podman
