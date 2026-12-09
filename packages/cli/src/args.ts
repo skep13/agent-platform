@@ -19,12 +19,19 @@ Commands:
   token new <name>              Make a named token for another device or script
   token list                    List named tokens (names and dates only)
   token revoke <name>           Revoke a named token
+  install [--config <file>]     Start the core on login (systemd user unit on Linux,
+                                LaunchAgent on macOS); safe to run again
+  install --print               Show what install would write, and write nothing
+  uninstall                     Stop the service and remove what install made
 
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
   --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
                    ANNEX_DATA_DIR or ./data, when the server is on loopback).
                    Prefer ANNEX_TOKEN: --token is visible to other local users
+  --config <file>  With install: the config file the service reads (sets
+                   AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)
+  --print          With install: show the service file and write nothing
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
@@ -53,7 +60,9 @@ export type Command =
   | { name: "tokenInfo" }
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
-  | { name: "tokenRevoke"; tokenName: string };
+  | { name: "tokenRevoke"; tokenName: string }
+  | { name: "install"; print: boolean; config?: string }
+  | { name: "uninstall" };
 
 export interface Invocation {
   command: Command;
@@ -68,6 +77,8 @@ const OPTIONS = {
   json: { type: "boolean" },
   watch: { type: "boolean" },
   all: { type: "boolean" },
+  print: { type: "boolean" },
+  config: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -119,6 +130,8 @@ function parseIdleSeconds(value: string): number {
 interface Flags {
   watch: boolean;
   all: boolean;
+  print: boolean;
+  config: string | undefined;
   idleSeconds: number | undefined;
 }
 
@@ -146,6 +159,8 @@ function buildTokenCommand(positionals: string[]): Command {
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
+  onlyFor("--print", !flags.print || name === "install", name);
+  onlyFor("--config", flags.config === undefined || name === "install", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -184,6 +199,13 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     }
     case "token":
       return buildTokenCommand(positionals);
+    case "install": {
+      exactly(positionals, [], name);
+      return { name, print: flags.print, ...(flags.config === undefined ? {} : { config: nonBlank(flags.config, "config path") }) };
+    }
+    case "uninstall":
+      exactly(positionals, [], name);
+      return { name };
     default:
       throw new UsageError(`Unknown command "${name}"`);
   }
@@ -202,7 +224,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, config: values.config, idleSeconds });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();
