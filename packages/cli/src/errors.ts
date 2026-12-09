@@ -11,3 +11,10 @@ export class RequestError extends Error {
     this.name = "RequestError";
   }
 }
+
+export class StreamLostError extends RequestError {
+  constructor(message: string) {
+    super(message);
+    this.name = "StreamLostError";
+  }
+}

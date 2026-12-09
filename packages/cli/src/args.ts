@@ -7,9 +7,10 @@ export const USAGE = `Usage: annex [--server <url>] [--json] <command>
 
 Commands:
   start "<request>" [--watch]   Start a task; --watch follows it until it settles
+                                (--timeout <s> applies to --watch too)
   list                          List tasks, newest first
   show <id>                     Show one task with its timeline and result
-  watch <id>                    Follow a task's timeline live
+  watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
@@ -17,18 +18,26 @@ Commands:
 
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
-  --json           Print JSON instead of text (watch prints one event per line)
-  -h, --help       Show this help
+  --json           Print JSON instead of text (watch prints one event per line;
+                   start --watch prints {"taskId": ...} first)
+  --timeout <s>    With watch: give up on a connection that sends nothing for
+                   this many seconds (off by default; the server pings every 15)
+  -h, --help       Show this help (annex help does the same)
+
+A request or note that starts with a dash needs "--" before it, or it is read
+as an option:
+  annex start -- "-1 is negative"
+  annex message <id> -- "-shorter please"
 
 An <id> can be shortened to any prefix that matches one task.
 Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
-  | { name: "start"; request: string; watch: boolean }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
   | { name: "list" }
   | { name: "show"; id: string }
-  | { name: "watch"; id: string }
+  | { name: "watch"; id: string; idleSeconds?: number }
   | { name: "approve"; id: string }
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
@@ -45,6 +54,7 @@ const OPTIONS = {
   json: { type: "boolean" },
   watch: { type: "boolean" },
   all: { type: "boolean" },
+  timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -79,19 +89,42 @@ function onlyFor(flag: string, allowed: boolean, command: string): void {
   if (!allowed) throw new UsageError(`${flag} does not apply to annex ${command}`);
 }
 
-function buildCommand(name: string, positionals: string[], flags: { watch: boolean; all: boolean }): Command {
+function parseIdleSeconds(value: string): number {
+  const seconds = Number(value);
+  if (value.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
+    throw new UsageError(`--timeout needs a number of seconds above 0, got "${value}"`);
+  }
+  return seconds;
+}
+
+interface Flags {
+  watch: boolean;
+  all: boolean;
+  idleSeconds: number | undefined;
+}
+
+function buildCommand(name: string, positionals: string[], flags: Flags): Command {
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
+  const following = name === "watch" || (name === "start" && flags.watch);
+  onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
+  const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
   switch (name) {
+    case "help":
+      exactly(positionals, [], name);
+      return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle };
     }
     case "list":
       exactly(positionals, [], name);
       return { name };
+    case "watch": {
+      const [id] = exactly(positionals, ["id"], name);
+      return { name, id: id!, ...idle };
+    }
     case "show":
-    case "watch":
     case "approve": {
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id! };
@@ -126,7 +159,8 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   if (values.help) return { command: { name: "help" }, server: DEFAULT_SERVER, json };
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true });
+  const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds });
   const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
   return { command, server: normalizeServer(serverValue), json };
 }
