@@ -76,3 +76,33 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
   await git(sandbox.repo, ["worktree", "remove", "--force", sandbox.path]).catch(() => undefined);
   await git(sandbox.repo, ["branch", "-D", sandbox.branch]).catch(() => undefined);
 }
+
+/** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
+export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
+  await git(sandbox.path, ["add", "-A"], signal);
+  const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);
+  if (!staged.trim()) return false;
+  await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
+  return true;
+}
+
+/**
+ * Brings the job's branch into the owner's current branch with a merge commit, then removes the
+ * worktree. Refuses when the checkout has uncommitted changes, so nothing of the owner's is mixed in.
+ */
+export async function applySandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<{ merged: boolean }> {
+  const dirty = (await git(sandbox.repo, ["status", "--porcelain", "--untracked-files=no"], signal)).trim();
+  if (dirty) throw new Error("Your checkout has uncommitted changes. Commit or stash them, then apply again.");
+  if (!(await commitSandbox(sandbox, message, signal))) {
+    await removeSandbox(sandbox);
+    return { merged: false };
+  }
+  try {
+    await git(sandbox.repo, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "merge", "--no-ff", "-m", message, sandbox.branch], signal);
+  } catch (e) {
+    await git(sandbox.repo, ["merge", "--abort"]).catch(() => undefined);
+    throw new Error(`The branch ${sandbox.branch} does not merge cleanly. It is kept; merge it by hand. (${e instanceof Error ? e.message : String(e)})`);
+  }
+  await removeSandbox(sandbox);
+  return { merged: true };
+}

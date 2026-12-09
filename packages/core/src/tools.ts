@@ -14,6 +14,8 @@ export interface ToolContext {
   signal?: AbortSignal;
   policy: CommandPolicy;
   commandTimeoutMs: number;
+  /** When set, a command outside the allowlist is put to the owner instead of refused. */
+  approve?: ApproveFn;
 }
 
 export interface Tool {
@@ -90,6 +92,34 @@ export interface CommandPolicy {
   allow: Record<string, string[] | true>;
 }
 
+/** Asked before a command outside the allowlist runs. Resolves true to run it. */
+export type ApproveFn = (request: { command: string; reason: string }) => Promise<boolean>;
+
+/**
+ * Names models commonly use instead of ours. Applied only when the real name is missing, so a
+ * correct call is never changed. Small and abliterated models are the reason this exists.
+ */
+const ARG_ALIASES: Record<string, Record<string, string>> = {
+  write_file: { new_text: "content", text: "content", contents: "content", file_text: "content", file: "path", filename: "path", file_path: "path" },
+  edit_file: { file: "path", filename: "path", file_path: "path", old: "old_text", old_string: "old_text", new: "new_text", new_string: "new_text" },
+  read_file: { file: "path", filename: "path", file_path: "path" },
+  list_files: { dir: "path", directory: "path", folder: "path" },
+  run_command: { cmd: "command", shell_command: "command" },
+};
+
+export function normalizeArgs(tool: string, args: Record<string, unknown>): Record<string, unknown> {
+  const aliases = ARG_ALIASES[tool];
+  if (!aliases) return args;
+  const out = { ...args };
+  for (const [alias, real] of Object.entries(aliases)) {
+    if (alias in out && !(real in out)) {
+      out[real] = out[alias];
+      delete out[alias];
+    }
+  }
+  return out;
+}
+
 export const DEFAULT_COMMAND_POLICY: CommandPolicy = {
   allow: {
     node: true,
@@ -143,16 +173,20 @@ export function splitCommand(command: string): string[] {
   return words;
 }
 
-function checkCommand(words: string[], policy: CommandPolicy): void {
+/**
+ * Refuses what no approval can fix (paths outside the folder, git flags that write elsewhere).
+ * Returns why the command is outside the allowlist, or null when it is on it.
+ */
+function checkCommand(words: string[], policy: CommandPolicy): string | null {
   const program = words[0];
   if (!program) throw new Error("The command is empty.");
   if (program.includes("/") || program.includes("\\")) throw new Error("Give a program name, not a path.");
+  let outside: string | null = null;
   const rule = policy.allow[program];
   if (rule === undefined) {
-    throw new Error(`"${program}" is not allowed. Allowed programs: ${Object.keys(policy.allow).sort().join(", ")}.`);
-  }
-  if (rule !== true && !rule.includes(words[1] ?? "")) {
-    throw new Error(`"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`);
+    outside = `"${program}" is not on the allowed list (${Object.keys(policy.allow).sort().join(", ")}).`;
+  } else if (rule !== true && !rule.includes(words[1] ?? "")) {
+    outside = `"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`;
   }
   for (const arg of words.slice(1)) {
     if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
@@ -160,7 +194,7 @@ function checkCommand(words: string[], policy: CommandPolicy): void {
     }
     if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
   }
-  if (program === "node" && words.slice(1).some((a) => a === "-p" || a === "--print")) return;
+  return outside;
 }
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
@@ -288,8 +322,13 @@ const runCommand: Tool = {
     parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
   },
   async run(args, ctx) {
-    const words = splitCommand(str(args, "command"));
-    checkCommand(words, ctx.policy);
+    const command = str(args, "command");
+    const words = splitCommand(command);
+    const outside = checkCommand(words, ctx.policy);
+    if (outside) {
+      if (!ctx.approve) throw new Error(outside);
+      if (!(await ctx.approve({ command, reason: outside }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
+    }
     return runProgram(words, ctx);
   },
 };

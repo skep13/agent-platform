@@ -1,6 +1,6 @@
 import type { ProviderConfig } from "./config.js";
 import { ToolsUnsupportedError, type AgentMessage, type TurnFn } from "./llm.js";
-import { DEFAULT_COMMAND_POLICY, describeCall, TOOLS, type CommandPolicy, type ToolResult } from "./tools.js";
+import { DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type ToolResult } from "./tools.js";
 
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
 Look around first (list_files, read_file), make the smallest change that solves the task, then run the project's tests or checks to confirm it works.
@@ -39,6 +39,8 @@ export interface AgentOptions {
   maxMillis?: number;
   commandTimeoutMs?: number;
   policy?: CommandPolicy;
+  /** Ask the owner before a command outside the allowlist. Without it such commands are refused. */
+  approve?: ApproveFn;
   onStep?: (step: AgentStep) => void;
 }
 
@@ -124,12 +126,13 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   let steps = 0;
   let lastText = "";
 
-  const runTool = async (name: string, args: Record<string, unknown>): Promise<ToolResult> => {
+  const runTool = async (name: string, rawArgs: Record<string, unknown>): Promise<ToolResult> => {
+    const args = normalizeArgs(name, rawArgs);
     const tool = TOOLS.find((t) => t.spec.name === name);
     if (!tool) return { ok: false, output: `There is no tool called "${name}". Tools: ${TOOLS.map((t) => t.spec.name).join(", ")}.` };
     let result: ToolResult;
     try {
-      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs });
+      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve });
     } catch (e) {
       const takes = Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ");
       result = { ok: false, output: `${e instanceof Error ? e.message : String(e)} ${name} takes: ${takes || "no arguments"}.` };

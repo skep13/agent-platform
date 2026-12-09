@@ -187,7 +187,7 @@ describe("the agent loop", () => {
     expect(result.stopReason).toBe("finished");
     expect(steps.every((s) => !s.ok)).toBe(true);
     const toolMessages = seen[2]!.messages.filter((m) => m.role === "tool").map((m) => (m as { content: string }).content);
-    expect(toolMessages[0]).toMatch(/Error: "curl" is not allowed/);
+    expect(toolMessages[0]).toMatch(/Error: "curl" is not on the allowed list/);
     expect(toolMessages[1]).toMatch(/no tool called "nope"/);
   });
 
@@ -196,7 +196,7 @@ describe("the agent loop", () => {
     writeFileSync(join(root, "a.txt"), "the real first line\nsecond\n");
     const seen: TurnRequest[] = [];
     const model = scripted(
-      [call("write_file", { path: "b.txt", new_text: "x" }), call("edit_file", { path: "a.txt", old_text: "guess", new_text: "y" }), { content: "done", toolCalls: [] }],
+      [call("write_file", { path: "b.txt", body: "x" }), call("edit_file", { path: "a.txt", old_text: "guess", new_text: "y" }), { content: "done", toolCalls: [] }],
       seen,
     );
     await runAgent({ provider, model: "m", turn: model, task: "x", root });

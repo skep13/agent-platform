@@ -126,7 +126,7 @@ npm install && npm run check
 
 | Step | What | Done when |
 |---|---|---|
-| H1 | Finish harness basics: argument aliases, approvals, `annex diff` / `annex apply`, `--plain` output | A real task goes from prompt to applied branch in the terminal |
+| H1 | **Built:** argument aliases, approvals for commands off the allowlist, apply/revise/reject, plain output, as `annex-code`. Not yet: remembered per-project approvals, `annex code` as a subcommand of `annex`, `annex diff` for old branches | A real task goes from prompt to applied branch in the terminal |
 | H2 | `annex code` interactive client, sessions, `annex init` and `doctor` | Fresh machine to first edit in a minute |
 | H3 | Model profiles, grammar-constrained tools, `annex model test`; try abliterated models | A table of models and their tool-use scores |
 | H4 | Runners and engagement scope; Kali VM on the Mac | Agent runs `nmap` in Kali against an in-scope host only |
