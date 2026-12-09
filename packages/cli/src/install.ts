@@ -16,6 +16,8 @@ const START_LIMIT_BURST = 5;
 const LAUNCHD_THROTTLE_SECONDS = 10;
 const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
+const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
+const GROUP_OR_WORLD_ACCESS = 0o077;
 const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
 
 export interface RunResult {
@@ -141,6 +143,10 @@ export function buildSystemdUnit(host: ServiceHost, configPath: string | undefin
   ].join("\n");
 }
 
+export function launchWrapperArguments(host: ServiceHost): string[] {
+  return ["/bin/sh", "-c", SOURCE_ENV_AND_RUN, "annex", envFilePath(host), host.nodePath, host.corePath];
+}
+
 export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | undefined): string {
   const logFile = join(launchdLogDir(host), "annex.log");
   const environment =
@@ -156,13 +162,7 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
     `  <string>${LAUNCHD_LABEL}</string>`,
     "  <key>ProgramArguments</key>",
     "  <array>",
-    "    <string>/bin/sh</string>",
-    "    <string>-c</string>",
-    `    <string>${escapeXml(SOURCE_ENV_AND_RUN)}</string>`,
-    "    <string>annex</string>",
-    `    <string>${escapeXml(envFilePath(host))}</string>`,
-    `    <string>${escapeXml(host.nodePath)}</string>`,
-    `    <string>${escapeXml(host.corePath)}</string>`,
+    ...launchWrapperArguments(host).map((argument) => `    <string>${escapeXml(argument)}</string>`),
     "  </array>",
     "  <key>WorkingDirectory</key>",
     `  <string>${escapeXml(dirname(dirname(host.corePath)))}</string>`,
@@ -194,7 +194,7 @@ export function chooseConfigPath(host: ServiceHost, config: string | undefined):
   const fromFlag = config !== undefined;
   const requested = fromFlag ? config : host.env[CONFIG_ENV]?.trim() || undefined;
   if (requested === undefined) return { path: undefined, fromEnv: false };
-  const absolute = resolve(host.cwd, requested);
+  const absolute = resolve(fromFlag ? host.cwd : dirname(dirname(host.corePath)), requested);
   refuseControlCharacters("config path", absolute);
   return { path: absolute, fromEnv: !fromFlag };
 }
@@ -242,8 +242,8 @@ export function describePrint(service: Service, configNote: string): string {
     `# ${service.filePath}`,
     service.content.trimEnd(),
     "",
-    `# ${service.envFilePath} (made empty with mode 0600 if missing; never overwritten)`,
-    "# Put NAME=value lines here for each apiKeyEnv variable your config names.",
+    `# ${service.envFilePath} (made with mode 0600 and a header line if missing; never overwritten)`,
+    "# Put NAME='value' lines here for each apiKeyEnv variable your config names.",
     configNote,
   ].join("\n");
 }
@@ -253,12 +253,49 @@ function describeConfig(configPath: string | undefined, fromEnv: boolean): strin
   return `# Config: ${configPath}${fromEnv ? ` (taken from ${CONFIG_ENV} in your shell; pass --config to choose another)` : ""}`;
 }
 
-async function ensureEnvFile(path: string): Promise<void> {
+async function ensureEnvFile(path: string): Promise<string[]> {
   await mkdir(dirname(path), { recursive: true });
   try {
-    await writeFile(path, "", { flag: "wx", mode: 0o600 });
+    await writeFile(path, ENV_FILE_HEADER, { flag: "wx", mode: 0o600 });
+    return [];
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+  }
+  const warnings: string[] = [];
+  if ((statSync(path).mode & GROUP_OR_WORLD_ACCESS) !== 0) {
+    warnings.push(`Warning: ${path} can be read by other users. Run: chmod 600 ${path}`);
+  }
+  return [...warnings, ...envFileWarnings(await readFile(path, "utf8"))];
+}
+
+export function envFileWarnings(content: string): string[] {
+  const warnings: string[] = [];
+  content.split("\n").forEach((line, index) => {
+    const text = line.trim();
+    if (text === "" || text.startsWith("#")) return;
+    const where = `line ${index + 1}`;
+    if (/^export\s/.test(text)) {
+      warnings.push(`Warning: env file ${where} starts with export, which systemd ignores. Write NAME='value'.`);
+      return;
+    }
+    const value = text.slice(text.indexOf("=") + 1);
+    const quoted = /^'[^']*'$/.test(value);
+    if (!quoted && /[\s$`"\\]/.test(value)) {
+      warnings.push(`Warning: env file ${where} has an unquoted value with a space or special character. Write NAME='value'.`);
+    }
+  });
+  return warnings;
+}
+
+async function refuseBrokenEnvFile(host: ServiceHost, path: string): Promise<void> {
+  try {
+    await readFile(path, "utf8");
+  } catch (e) {
+    throw new RequestError(`The env file ${path} cannot be read: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const syntax = await host.run("/bin/sh", ["-n", path]);
+  if (syntax.status !== 0) {
+    throw new RequestError(`The env file ${path} has a shell syntax error, so the service would not start${syntax.output ? `: ${syntax.output}` : ""}. Fix it, or write NAME='value' lines.`);
   }
 }
 
@@ -291,16 +328,19 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     throw new RequestError(`${service.filePath} exists and was not made by annex install. Move it away, or run annex install --force to replace it.`);
   }
   if (service.logDir) await mkdir(service.logDir, { recursive: true });
-  await ensureEnvFile(service.envFilePath);
+  const envWarnings = await ensureEnvFile(service.envFilePath);
+  if (host.platform === "darwin") await refuseBrokenEnvFile(host, service.envFilePath);
   await writeReplacing(service.filePath, service.content);
   const common = [
     configNote.replace(/^# /, ""),
-    `Provider API keys: put NAME=value lines in ${service.envFilePath} (mode 0600), then run annex install again to restart. Nothing secret is written to the service file.`,
+    `Provider API keys: put NAME='value' lines in ${service.envFilePath} (mode 0600), then run annex install again to restart. Nothing secret is written to the service file.`,
+    ...envWarnings,
     "Run annex install again after changing Node: the service uses the Node that ran this command.",
   ];
   if (host.platform === "linux") {
     await runChecked(host, "systemctl", ["--user", "daemon-reload"]);
     await runChecked(host, "systemctl", ["--user", "enable", SYSTEMD_UNIT_NAME]);
+    await host.run("systemctl", ["--user", "reset-failed", SYSTEMD_UNIT_NAME]);
     await runChecked(host, "systemctl", ["--user", "restart", SYSTEMD_UNIT_NAME]);
     return [
       `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,

@@ -14,7 +14,9 @@ whatever your user can read.
   writes nothing.
 - `annex install --config <file>` sets `AGENT_PLATFORM_CONFIG` for the service.
   Without it, `AGENT_PLATFORM_CONFIG` from your shell is used if set (install
-  says so); otherwise the core looks for `config.yaml` as `npm start` does.
+  says so); otherwise the core looks for `config.yaml` as `npm start` does. A
+  relative path in that variable is read against `packages/core`, as the core
+  does; a relative `--config` is read against where you run the command.
 - `annex uninstall` stops, disables and removes the service file it made. It
   leaves your data directory, tokens and env file alone.
 
@@ -34,19 +36,27 @@ uses the Node that ran `annex install`; run it again after changing Node.
 ## Provider API keys
 
 A service does not see variables exported in your shell. Keys named by
-`apiKeyEnv` in your config go in the env file, one `NAME=value` per line:
+`apiKeyEnv` in your config go in the env file:
 
 - `$XDG_CONFIG_HOME/annex/env` (else `~/.config/annex/env`), on both systems.
-- `annex install` creates it empty with mode 0600 if missing and never
-  overwrites or fills it. You write the values.
-- systemd reads it with `EnvironmentFile`. On macOS the plist starts the core
-  through `/bin/sh`, which sources the file, so keep values simple (no spaces
-  unless quoted for the shell).
+- `annex install` creates it with mode 0600 and a one-line header if missing,
+  and never overwrites or fills it. You write the values.
+- The one supported form is `NAME='value'`: one per line, single quotes, no
+  `export`, and no single quote inside the value. systemd and the macOS shell
+  read that form the same way. Other forms read differently: systemd ignores a
+  line starting with `export`, and the macOS shell cuts an unquoted value at a
+  space or `$`. Install warns about these lines (never printing the values) and
+  about a file that other users can read.
+- On macOS the plist starts the core through `/bin/sh`, which sources the file.
+  Install runs `sh -n` on it first and refuses if it cannot be read or has a
+  syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
 ## Restarts
 
-systemd stops retrying after 5 starts in 60 seconds. launchd restarts only
+systemd stops retrying after 5 starts in 60 seconds; install runs
+`systemctl --user reset-failed` before restarting so a fixed service can start
+again at once. launchd restarts only
 after a failed exit, at most every 10 seconds.
 
 ## Starting at boot on Linux

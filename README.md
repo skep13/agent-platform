@@ -146,6 +146,7 @@ annex token list            # names and dates only
 annex token revoke laptop
 annex install               # start the core on login (systemd user unit or LaunchAgent)
 annex install --print       # show what it would write, write nothing
+annex install --force       # replace a service file of that name that it did not make
 annex uninstall             # stop it and remove what install made
 ```
 
@@ -170,6 +171,7 @@ API keys go in environment variables named in `config.yaml`
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
 | `docs/API.md` | The HTTP API: endpoints, shapes, status codes and errors |
+| `docs/SERVICE.md` | Running the core as a service: `annex install`, API key env file |
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
