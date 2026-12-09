@@ -3,7 +3,7 @@ import { UsageError } from "./errors.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
-export const USAGE = `Usage: annex [--server <url>] [--json] <command>
+export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
   start "<request>" [--watch]   Start a task; --watch follows it until it settles
@@ -15,9 +15,15 @@ Commands:
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
   stop --all                    Stop every queued or running task
+  token                         Show where the owner token is stored
+  token new <name>              Make a named token for another device or script
+  token list                    List named tokens (names and dates only)
+  token revoke <name>           Revoke a named token
 
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
+  --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
+                   ANNEX_DATA_DIR or ./data, when the server is on loopback)
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
@@ -42,16 +48,22 @@ export type Command =
   | { name: "approve"; id: string }
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
-  | { name: "stopAll" };
+  | { name: "stopAll" }
+  | { name: "tokenInfo" }
+  | { name: "tokenNew"; tokenName: string }
+  | { name: "tokenList" }
+  | { name: "tokenRevoke"; tokenName: string };
 
 export interface Invocation {
   command: Command;
   server: string;
+  token?: string;
   json: boolean;
 }
 
 const OPTIONS = {
   server: { type: "string" },
+  token: { type: "string" },
   json: { type: "boolean" },
   watch: { type: "boolean" },
   all: { type: "boolean" },
@@ -109,6 +121,27 @@ interface Flags {
   idleSeconds: number | undefined;
 }
 
+function buildTokenCommand(positionals: string[]): Command {
+  const [sub, ...rest] = positionals;
+  switch (sub) {
+    case undefined:
+      return { name: "tokenInfo" };
+    case "list":
+      exactly(rest, [], "token list");
+      return { name: "tokenList" };
+    case "new": {
+      const [tokenName] = exactly(rest, ["name"], "token new");
+      return { name: "tokenNew", tokenName: nonBlank(tokenName!, "token name") };
+    }
+    case "revoke": {
+      const [tokenName] = exactly(rest, ["name"], "token revoke");
+      return { name: "tokenRevoke", tokenName: nonBlank(tokenName!, "token name") };
+    }
+    default:
+      throw new UsageError(`Unknown token command "${sub}". Use annex token, token new, token list or token revoke`);
+  }
+}
+
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
@@ -148,6 +181,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id! };
     }
+    case "token":
+      return buildTokenCommand(positionals);
     default:
       throw new UsageError(`Unknown command "${name}"`);
   }
@@ -167,6 +202,8 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
   const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds });
+  if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
-  return { command, server: normalizeServer(serverValue), json };
+  const token = values.token?.trim();
+  return { command, server: normalizeServer(serverValue), ...(token ? { token } : {}), json };
 }

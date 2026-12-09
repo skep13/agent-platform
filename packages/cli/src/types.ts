@@ -50,3 +50,17 @@ export interface TaskEventMessage {
   taskId: string;
   event: TaskEvent;
 }
+
+export interface TokenInfo {
+  name: string;
+  createdAt: string;
+}
+
+export interface CreatedToken extends TokenInfo {
+  token: string;
+}
+
+export interface TokenList {
+  ownerTokenFile: string;
+  tokens: TokenInfo[];
+}
