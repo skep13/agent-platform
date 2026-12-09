@@ -313,3 +313,14 @@ describe("banner", () => {
     expect(splashLines(true)[0]).toContain("\x1b[38;2;");
   });
 });
+
+describe("welcome box and status line", () => {
+  it("draws a box whose rows are all the same width, and a status line", async () => {
+    const { welcomeBox, statusLine } = await import("../src/splash.js");
+    const box = welcomeBox({ version: "0.0.1", model: "lab3/narwhal-qwen4", mode: "build", repo: "/r", branch: "tether/x", delegates: ["claude"] }, false);
+    expect(box[0]).toContain("Tether v0.0.1");
+    expect(new Set(box.map((l) => [...l].length)).size).toBe(1);
+    expect(box.join("\n")).toContain("lab3/narwhal-qwen4");
+    expect(statusLine({ mode: "build", model: "m", contextPct: 12, changes: 1 }, false)).toBe("build · m · context 12% · 1 file changed");
+  });
+});

@@ -191,3 +191,17 @@ describe("tether chat", () => {
     expect(await bad.run(["--repo", "/definitely/not/here"])).toBe(1);
   });
 });
+
+describe("tether chat banner", () => {
+  it("shows the welcome box and a status line in a colour terminal, and neither otherwise", async () => {
+    const colour = session(["hello", "/exit"], [say("hi")], { banner: true });
+    await colour.run();
+    const text = colour.out().replace(/\x1b\[[0-9;]*m/g, "");
+    expect(text).toContain("Welcome to Tether");
+    expect(text).toMatch(/build · fake\/m1 · context \d+% · 0 files changed/);
+    const plain = session(["hello", "/exit"], [say("hi")]);
+    await plain.run();
+    expect(plain.out()).not.toContain("Welcome to Tether");
+    expect(plain.out()).not.toContain("context ");
+  });
+});

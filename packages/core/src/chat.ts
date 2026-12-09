@@ -7,7 +7,7 @@ import { runAgent } from "./agent.js";
 import { loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
-import { splashLines } from "./splash.js";
+import { splashLines, statusLine, welcomeBox } from "./splash.js";
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
@@ -249,11 +249,18 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     return `${CHAT_SYSTEM}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
   };
 
-  if (io.banner) for (const l of splashLines(true)) io.line(l);
+  if (io.banner) {
+    for (const l of splashLines(true)) io.line(l);
+    io.line("");
+    const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
+    for (const l of welcomeBox({ version, model: choice ? `${choice.provider.id}/${choice.model}` : "none (use /delegate)", mode, repo: sandbox.repo, branch: sandbox.branch, delegates: delegates.map((d) => d.name) }, true)) io.line(l);
+    io.line("");
+  } else {
   io.line(`tether chat  ${choice ? `${choice.provider.id}/${choice.model}` : "(no model: use /delegate)"}  mode ${mode}`);
   io.line(`repo ${sandbox.repo}  working copy ${sandbox.path}  branch ${sandbox.branch}`);
   if (delegates.length) io.line(`delegates: ${delegates.map((d) => d.name).join(", ")}`);
   io.line('Type /help for commands. Your repository is not changed until you /apply.\n');
+  }
 
   let atLineStart = true;
   const out = (t: string) => {
@@ -341,6 +348,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       if (mode === "build") {
         const changed = await checkpoint(raw);
         if (changed) await showChanges();
+      }
+      if (io.banner && choice) {
+        const d = await diffSandbox(sandbox, undefined, base);
+        io.line(statusLine({ mode, model: `${choice.provider.id}/${choice.model}`, contextPct: Math.min(100, Math.round((estimateTokens(history) / profile.contextTokens) * 100)), changes: d.files.length }, true));
       }
     } catch (e) {
       ensureLine();

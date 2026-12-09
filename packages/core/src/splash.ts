@@ -25,3 +25,44 @@ export function splashLines(colour: boolean): string[] {
     return `${orb}   ${paint(BANDS[r]!, word)}`;
   });
 }
+
+export interface WelcomeInfo {
+  version: string;
+  model: string;
+  mode: string;
+  repo: string;
+  branch: string;
+  delegates: string[];
+}
+
+const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+
+/** A rounded box in the style of a coding-agent terminal: where you are, what is running, and a few tips. */
+export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): string[] {
+  const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
+  const dim = (t: string) => paint("#8b919c", t);
+  const rows = [
+    `${paint("#f2f4f8", "Welcome to Tether")}  ${dim("your own AI agent")}`,
+    "",
+    `${dim("model   ")}${paint("#7aa2ff", info.model)}  ${dim(`mode ${info.mode}`)}`,
+    `${dim("repo    ")}${info.repo}`,
+    `${dim("branch  ")}${info.branch}  ${dim("(your repository is not changed until /apply)")}`,
+    ...(info.delegates.length ? [`${dim("agents  ")}${info.delegates.join(", ")}`] : []),
+    "",
+    `${paint("#ff9f43", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
+  ];
+  const title = ` Tether v${info.version} `;
+  const inner = width - 2;
+  const top = `╭─${title}${"─".repeat(Math.max(0, inner - title.length - 1))}╮`;
+  const body = rows.map((r) => {
+    const pad = Math.max(0, inner - 2 - strip(r).length);
+    return `${paint("#4f7af0", "│")} ${r}${" ".repeat(pad)} ${paint("#4f7af0", "│")}`;
+  });
+  return [paint("#4f7af0", top), ...body, paint("#4f7af0", `╰${"─".repeat(inner)}╯`)];
+}
+
+/** One quiet line under each answer: mode, model, how full the context is, and what changed. */
+export function statusLine(parts: { mode: string; model: string; contextPct: number; changes: number }, colour: boolean): string {
+  const text = `${parts.mode} · ${parts.model} · context ${parts.contextPct}% · ${parts.changes} file${parts.changes === 1 ? "" : "s"} changed`;
+  return colour ? fg("#8b919c", text) : text;
+}
