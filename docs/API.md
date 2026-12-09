@@ -60,7 +60,8 @@ Every error from these endpoints is a JSON object with one field:
 | 403 | Unknown `Host`, or a cross-origin request (see above) |
 | 404 | No task with that id |
 | 409 | The task is not in a state that allows the action |
-| 413 | `prompt` or `note` is longer than 20,000 characters |
+| 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
+| 503 | A message cannot be served because no worker model is online |
 
 A bug in the service produces a 500 with a plain text body, not JSON.
 
@@ -101,14 +102,14 @@ A task is one request and everything done for it.
 | `approved` | The owner approved the result |
 | `rejected` | The owner rejected the result |
 | `stopped` | The owner stopped it |
-| `failed` | It could not finish; the last event says why. A task that was running when the service restarted is `failed` |
+| `failed` | It could not finish; the last event says why. A task that was running when the service restarted is `failed`, unless it was being revised (then it is `awaiting_approval` with its earlier answer) |
 | `done` | Not produced by the current service; may appear on tasks saved by an older version |
 
 Allowed changes:
 
 | Action | Allowed when | Leads to |
 |---|---|---|
-| stop | `queued`, `running` | `stopped` |
+| stop | `queued`, `running` | `stopped`; for a task being revised, `awaiting_approval` with the earlier answer |
 | approve | `awaiting_approval` | `approved` |
 | reject | `awaiting_approval` | `rejected` |
 | message | `awaiting_approval` | `running`, then `awaiting_approval` again |
@@ -134,8 +135,8 @@ event; nothing happens off the timeline.
 | `message` | `note` | The owner sent a message (see [below](#send-a-message-to-a-task)) |
 | `done` | `result` | The task finished and waits for approval. Also recorded when a revision finishes |
 | `approved`, `rejected` | none | The owner decided |
-| `stopped` | none | The task was stopped |
-| `failed` | `error` | The task failed. After a failed revision it is recorded while the status stays `awaiting_approval` |
+| `stopped` | none | The task was stopped. When it cancels a revision, the status goes back to `awaiting_approval` |
+| `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
 
 ## Start a task
 
@@ -153,7 +154,9 @@ event; nothing happens off the timeline.
 [watch live](#watch-live) or poll [get one task](#get-one-task).
 
 Errors: 400 `prompt is required` (missing, blank, not a string, or the body
-is not valid JSON), 413 `prompt is too long`.
+is not valid JSON), 413 `prompt is too long`, or 413 `request body is too
+large` for a body over 256 KB (checked from `Content-Length`, or while the
+body is read, before it is parsed).
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks \
@@ -201,8 +204,9 @@ connect. There is no replay and no per-task filter: to follow one task, read
 it with [get one task](#get-one-task) for what has happened already, and keep
 only the stream messages whose `taskId` matches. Subscribe first and read the
 task second, so no event falls in the gap, and drop events you have already
-seen (an event has no id; the whole object is unique in practice because it
-carries a millisecond timestamp).
+seen (an event has no id, so the only key is the whole object; two identical
+events in the same millisecond would be taken for one, which has not been seen
+to happen).
 
 Two kinds of message:
 
@@ -264,6 +268,11 @@ request, its previous answer and the note, and writes a full revised answer.
 The overseer then reviews it like any draft, and may ask for further changes
 within the revision limit.
 
+The overseer reviews the revision with the owner's notes in front of it: every
+note sent to the task so far, fenced like a sub-task result, and told that
+they are the owner's instruction and that the revised answer should follow
+them.
+
 **200** with the task, now `running`. The `message` event is on the timeline.
 When the revision finishes:
 
@@ -271,16 +280,30 @@ When the revision finishes:
   and the timeline gains `assigned`, `output` (with the next `attempt`
   number), any review events, and a new `done`;
 - if the revision fails, the task is `awaiting_approval` with its earlier
-  `result` unchanged, and the timeline gains a `failed` event saying why.
+  `result` unchanged, and the timeline gains a `failed` event saying why;
+- if the revised draft arrived but its review failed, the draft is kept: the
+  timeline gains a `failed` event saying the review failed, then a `done`
+  with the draft, and the task is `awaiting_approval`;
+- if the service restarts during the revision, the task is `awaiting_approval`
+  with its earlier `result` when it comes back, and the timeline gains a
+  `failed` event saying the revision was interrupted.
 
-A task being revised can be stopped; it then becomes `stopped` and keeps its
-earlier `result`.
+A task being revised is `running` and can be stopped, with
+[stop](#stop-a-task) or [stop all](#stop-all). That cancels the revision only:
+the task goes back to `awaiting_approval` with its earlier `result`, the
+timeline gains a `stopped` event, and the answer can still be approved or sent
+another message.
 
 Errors: 400 `note is required` (missing, blank, not a string, or the body is
 not valid JSON), 404 for an unknown id, 409
 `Cannot send a message to a task that is <status>` unless the task is
-`awaiting_approval`, 413 `note is too long`. Messages to tasks that are still
-running are refused rather than queued.
+`awaiting_approval`, 413 `note is too long` (over 20,000 characters) or
+`request body is too large` (over 256 KB), 503
+`No worker model is online. Check the providers in config.yaml.` when no
+worker could write the revision; the task is left as it was. Messages to
+tasks that are still running are refused rather than queued. Checks run in
+this order: body size, note, then the task, so a missing note on an unknown id
+answers 400, not 404.
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
@@ -294,16 +317,22 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
 
 **200** with the task, now `stopped`. The model call in flight is cancelled,
 unfinished sub-tasks get a `stopped` event, and a reply that arrives late is
-ignored. Errors: 404 for an unknown id, 409 `Cannot stop a task that is
-<status>` unless the task is `queued` or `running`.
+ignored. A task that is only being revised after a
+[message](#send-a-message-to-a-task) is the exception: only the revision is
+cancelled, and the task is `awaiting_approval` again with its earlier
+`result` and a `stopped` event. Errors: 404 for an unknown id, 409
+`Cannot stop a task that is <status>` unless the task is `queued` or
+`running`.
 
 ## Stop all
 
 `POST /api/stop`, no body.
 
 **200** `{ "stopped": [<task>, ...] }`: every `queued` or `running` task, now
-`stopped`. The list is empty when nothing was running. Tasks waiting for
-approval are not touched. It never fails with 404 or 409.
+`stopped`, except that a task being revised goes back to `awaiting_approval`
+with its earlier answer (see [stop a task](#stop-a-task)). The list is empty
+when nothing was running. Tasks waiting for approval are not touched. It never
+fails with 404 or 409.
 
 ## Other endpoints
 

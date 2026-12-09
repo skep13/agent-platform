@@ -491,7 +491,7 @@ describe("messaging a task waiting for approval", () => {
     expect((t.events.at(-1) as { error: string }).error).toMatch(/model fell over/);
     expect(store.approve(task.id).status).toBe("approved");
   });
-  it("can be stopped while it revises", async () => {
+  async function revising() {
     const r = await registry();
     let hold = false;
     const held: Held[] = [];
@@ -507,13 +507,147 @@ describe("messaging a task waiting for approval", () => {
     hold = true;
     store.message(task.id, "change it");
     await until(() => held.length === 1);
-    expect(store.stop(task.id).status).toBe("stopped");
+    return { store, task, held };
+  }
+  it("cancels only the revision when it is stopped, and the earlier answer can still be approved", async () => {
+    const { store, task, held } = await revising();
+    expect(store.stop(task.id).status).toBe("awaiting_approval");
     expect(held[0]!.req.signal?.aborted).toBe(true);
     held[0]!.reply("late");
     await settle();
     const t = store.get(task.id)!;
-    expect(t.status).toBe("stopped");
+    expect(t.status).toBe("awaiting_approval");
     expect(t.result).toBe("first");
+    expect(t.events.at(-1)).toMatchObject({ type: "stopped" });
+    expect(t.events.filter((e) => e.type === "done")).toHaveLength(1);
+    expect(store.approve(task.id).status).toBe("approved");
+  });
+  it("cancels only the revision on stop all", async () => {
+    const { store, task, held } = await revising();
+    expect(store.stopAll().map((t) => t.status)).toEqual(["awaiting_approval"]);
+    held[0]!.reply("late");
+    await settle();
+    expect(store.get(task.id)!.result).toBe("first");
+    expect(store.approve(task.id).status).toBe("approved");
+  });
+  it("accepts another message after a stopped revision", async () => {
+    const { store, task, held } = await revising();
+    store.stop(task.id);
+    held[0]!.reply("late");
+    expect(store.message(task.id, "again").status).toBe("running");
+    await until(() => held.length === 2);
+    held[1]!.reply("second");
+    const t = await waitFor(store, task.id);
+    expect(t.result).toBe("second");
+  });
+  it("still stops a task that has not produced an answer yet", async () => {
+    const r = await registry();
+    const { chat, held } = heldChat("worker");
+    const store = new TaskStore(r, chat, null);
+    const id = store.create("hello").id;
+    await until(() => held.length === 1);
+    expect(store.stop(id).status).toBe("stopped");
+    held[0]!.reply("x");
+  });
+  it("shows the overseer the owner's note, fenced, as the owner's instruction", async () => {
+    const overseerPrompts: string[] = [];
+    let overseerCalls = 0;
+    const r = await registry();
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") {
+        overseerCalls++;
+        const prompt = req.messages.map((m) => m.content).join("\n");
+        overseerPrompts.push(prompt);
+        const seesNote = prompt.includes("only winter please");
+        return overseerCalls === 1 || seesNote
+          ? '{"verdict":"approve","notes":"ok"}'
+          : '{"verdict":"revise","notes":"cover all four seasons"}';
+      }
+      const last = req.messages.at(-1)!.content;
+      if (last.startsWith("A reviewer")) return "four seasons again";
+      if (last.startsWith("The owner")) return "winter only";
+      return "four seasons";
+    };
+    const owned = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(owned, owned.create("tea in the seasons").id);
+    owned.message(first.id, "only winter please");
+    const t = await waitFor(owned, first.id);
+    const reviewOfRevision = overseerPrompts[1]!;
+    expect(reviewOfRevision).toContain("only winter please");
+    expect(reviewOfRevision).toMatch(/<<<part-[0-9a-f]+ [^\n]*>>>\nonly winter please\n<<<end part-[0-9a-f]+>>>/);
+    expect(reviewOfRevision).toMatch(/owner's instruction/);
+    expect(reviewOfRevision).toMatch(/should follow/);
+    expect(overseerPrompts[0]).not.toContain("owner's instruction");
+    expect(t.result).toBe("winter only");
+  });
+  it("shows the overseer every note the owner has sent, in order", async () => {
+    const prompts: string[] = [];
+    const r = await registry();
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") {
+        prompts.push(req.messages.map((m) => m.content).join("\n"));
+        return '{"verdict":"approve","notes":"ok"}';
+      }
+      return "answer";
+    };
+    const store = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(store, store.create("hello").id);
+    store.message(first.id, "note one");
+    await waitFor(store, first.id);
+    store.message(first.id, "note two");
+    await waitFor(store, first.id);
+    const last = prompts.at(-1)!;
+    expect(last.indexOf("note one")).toBeGreaterThan(-1);
+    expect(last.indexOf("note two")).toBeGreaterThan(last.indexOf("note one"));
+  });
+  it("keeps the revised draft with a note when its review fails", async () => {
+    const r = await registry();
+    let overseerCalls = 0;
+    const chat: ChatFn = async (req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") {
+        if (++overseerCalls === 2) throw new Error("overseer fell over");
+        return '{"verdict":"approve","notes":"ok"}';
+      }
+      return req.messages.at(-1)!.content.startsWith("The owner") ? "revised draft" : "first draft";
+    };
+    const store = new TaskStore(r, chat, null, 1);
+    const first = await waitFor(store, store.create("hello").id);
+    store.message(first.id, "shorter");
+    const t = await waitFor(store, first.id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("revised draft");
+    const tail = t.events.slice(t.events.findIndex((e) => e.type === "message")).map((e) => e.type);
+    expect(tail.slice(-2)).toEqual(["failed", "done"]);
+    expect((t.events.findLast((e) => e.type === "failed") as { error: string }).error).toMatch(/overseer fell over.*revised draft is kept/);
+    expect(store.approve(first.id).result).toBe("revised draft");
+  });
+  it("refuses a message when no worker is online and leaves the task unchanged", async () => {
+    let online = true;
+    const r = await registry(config(), async (p) => (online ? await lister(p) : []));
+    const { chat } = fakeChat((req) => {
+      const role = roleOf(req);
+      if (role === "router") return '{"skill":"answer","reason":"x"}';
+      if (role === "overseer") return '{"verdict":"approve","notes":"ok"}';
+      return "answer";
+    });
+    const store = new TaskStore(r, chat, null, 1);
+    const app = createApp(config(), r, store);
+    const task = await waitFor(store, store.create("hello").id);
+    const before = JSON.stringify(store.get(task.id));
+    online = false;
+    await r.refresh();
+    expect(() => store.message(task.id, "shorter")).toThrow(/No worker model is online/);
+    const res = await send(app, task.id, { note: "shorter" });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { error: string }).error).toMatch(/No worker model is online/);
+    expect(JSON.stringify(store.get(task.id))).toBe(before);
+    expect(store.get(task.id)!.status).toBe("awaiting_approval");
   });
   it("refuses a task that is not waiting, and an unknown one", async () => {
     const { store, task } = await waiting();
@@ -753,5 +887,86 @@ describe("old saved tasks", () => {
     const store = new TaskStore(await registry(), heldChat(null).chat, dir);
     expect(store.get("old")!.status).toBe("done");
     expect(() => store.approve("old")).toThrow(TaskStateError);
+  });
+});
+
+describe("a restart during a revision", () => {
+  it("returns the task to approval with the earlier answer", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "tasks-"));
+    const r = await registry();
+    let hold = false;
+    const chat: ChatFn = (req) => {
+      const role = roleOf(req);
+      if (role === "worker" && hold) return new Promise(() => undefined);
+      if (role === "router") return Promise.resolve('{"skill":"answer","reason":"x"}');
+      if (role === "overseer") return Promise.resolve('{"verdict":"approve","notes":"ok"}');
+      return Promise.resolve("first");
+    };
+    const store = new TaskStore(r, chat, dir);
+    const task = await waitFor(store, store.create("hello").id);
+    hold = true;
+    store.message(task.id, "change it");
+    const reloaded = new TaskStore(await registry(), heldChat(null).chat, dir);
+    const t = reloaded.get(task.id)!;
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("first");
+    expect(t.events.at(-1)).toMatchObject({ type: "failed" });
+    expect((t.events.at(-1) as { error: string }).error).toMatch(/revision was interrupted by a restart.*earlier answer still waits/);
+    expect(reloaded.approve(task.id).status).toBe("approved");
+  });
+  it("still fails a first run that was interrupted", async () => {
+    const { mkdtempSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+    const dir = mkdtempSync(join(tmpdir(), "tasks-"));
+    const { chat } = heldChat("worker");
+    const store = new TaskStore(await registry(), chat, dir);
+    const id = store.create("hello").id;
+    await until(() => store.get(id)!.events.some((e) => e.type === "assigned"));
+    const reloaded = new TaskStore(await registry(), heldChat(null).chat, dir);
+    expect(reloaded.get(id)!.status).toBe("failed");
+  });
+});
+
+describe("request size", () => {
+  const post = (app: ReturnType<typeof createApp>, path: string, body: string, headers: Record<string, string> = {}) =>
+    app.request(path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body });
+
+  async function appWithTask() {
+    const r = await registry();
+    const store = new TaskStore(r, heldChat(null).chat, null);
+    const app = createApp(config(), r, store);
+    const task = await waitFor(store, store.create("hello").id);
+    return { app, store, task };
+  }
+
+  it("refuses a huge task body with 413 and starts no task", async () => {
+    const { app, store } = await appWithTask();
+    const before = store.list().length;
+    const res = await post(app, "/api/tasks", JSON.stringify({ prompt: "x".repeat(400_000) }));
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as { error: string }).error).toMatch(/too large/);
+    expect(store.list()).toHaveLength(before);
+  });
+  it("refuses a huge message body with 413 and leaves the task alone", async () => {
+    const { app, store, task } = await appWithTask();
+    const res = await post(app, `/api/tasks/${task.id}/message`, JSON.stringify({ note: "x".repeat(400_000) }));
+    expect(res.status).toBe(413);
+    expect(store.get(task.id)!.status).toBe("awaiting_approval");
+  });
+  it("refuses on the declared Content-Length without reading the body", async () => {
+    const { app, task } = await appWithTask();
+    const res = await post(app, `/api/tasks/${task.id}/message`, "{}", { "content-length": "50000000" });
+    expect(res.status).toBe(413);
+    const created = await post(app, "/api/tasks", "{}", { "content-length": "50000000" });
+    expect(created.status).toBe(413);
+  });
+  it("still accepts a body at the note limit", async () => {
+    const { app, task } = await appWithTask();
+    const res = await post(app, `/api/tasks/${task.id}/message`, JSON.stringify({ note: "x".repeat(20_000) }));
+    expect(res.status).toBe(200);
   });
 });
