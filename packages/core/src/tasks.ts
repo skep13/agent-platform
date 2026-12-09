@@ -368,11 +368,15 @@ export class TaskStore extends EventEmitter {
     return this.refine(lane, { request: task.prompt, author: worker, messages, answer });
   }
 
+  private secondOpinionOverseer(author: Model): Model | undefined {
+    return this.registry.pick("overseer", undefined, [author.id]) ?? this.registry.pick("overseer");
+  }
+
   private async refine(
     lane: Lane,
     { request, author, messages, answer }: { request: string; author: Model; messages: ChatMessage[]; answer: string },
   ): Promise<string> {
-    const overseer = this.registry.pick("overseer", undefined, [author.id]) ?? this.registry.pick("overseer");
+    const overseer = this.secondOpinionOverseer(author);
     if (!overseer) return answer;
     lane.emit({ type: "assigned", at: now(), role: "overseer", model: overseer.id });
     for (let attempt = 1; ; attempt++) {
