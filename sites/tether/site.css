@@ -112,3 +112,40 @@ pre{background:#101114;border-color:#23262c;border-radius:12px}
 footer{background:#0c0d10}
 
 .wordmark{display:block;margin:0 0 18px;image-rendering:pixelated}
+
+/* ---- Tether theme: terminal-flat, white / blue / red with a little orange */
+:root{--orange:#ff9f43;--white:#f2f4f8;--red:#d8304f;--red-hi:#ff6b81;--blue:#3a67e0;--blue-hi:#7aa2ff;--blue-flat:#3a67e0;
+  --bg:#0a0b0d;--panel:#111215;--raised:#16181c;--line:#23262b;--text:#f2f4f8;--muted:#8b919c}
+body::before,.hero::before{display:none}
+body{letter-spacing:0}
+a{color:var(--white);text-decoration:underline;text-decoration-color:var(--blue);text-underline-offset:3px}
+a:hover{text-decoration-color:var(--orange)}
+header.nav{background:rgba(10,11,13,.92);backdrop-filter:none}
+header.nav nav a,.btn,.eyebrow,.tag,.badge{font-family:var(--mono)}
+header.nav nav a{text-decoration:none;font-size:14px}
+.logo,.btn,footer a{text-decoration:none}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;color:var(--white)}
+.eyebrow{color:var(--orange);font-weight:500;letter-spacing:.12em}
+.grad{background:none;color:var(--blue-hi);-webkit-background-clip:border-box}
+.btn{border-radius:6px;background:transparent;border:1px solid #3a3e46;color:var(--white);box-shadow:none;font-weight:500}
+.btn:hover{background:var(--raised);border-color:var(--white)}
+.btn.primary{background:var(--blue);border:1px solid var(--blue);color:#fff;box-shadow:none}
+.btn.primary:hover{background:#4f7af0;border-color:#4f7af0}
+.card,.mock{border-radius:8px;background:var(--panel);border:1px solid var(--line);box-shadow:none}
+.card.feature{border-top:1px solid var(--line)}
+.card.feature::before{left:0;width:100%;height:2px;border-radius:0;background:var(--white)}
+.card.feature:nth-child(4n+2)::before{background:var(--blue)}
+.card.feature:nth-child(4n+3)::before{background:var(--red)}
+.card.feature:nth-child(4n)::before{background:var(--orange)}
+.card.highlight{background:var(--panel);border:1px solid var(--blue)}
+.tag{border-radius:4px;font-weight:500}
+.tag.red{background:rgba(216,48,79,.16);color:var(--red-hi)}
+.tag.blue{background:rgba(58,103,224,.2);color:var(--blue-hi)}
+.steps .card::before{border-radius:4px;background:var(--white);color:#0a0b0d;font-family:var(--mono)}
+ul.checks li::before{border-radius:0;background:var(--blue)}
+ul.checks li:nth-child(3n+2)::before{background:var(--white)}
+ul.checks li:nth-child(3n)::before{background:var(--red)}
+pre{background:#0d0e10;border-color:var(--line);border-radius:6px}
+.badge{border-radius:4px;background:var(--raised)}
+footer{background:var(--bg)}
+.dot{border-radius:2px}
