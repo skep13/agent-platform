@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onTaskEvents, type Info, type Model, type Slots, type Task, type TaskEvent, type TaskSummary } from "./api";
+import { api, onTaskEvents, type Info, type Model, type Slots, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
+
+const STATUS_LABEL: Record<TaskStatus, string> = {
+  queued: "Queued",
+  running: "Working",
+  awaiting_approval: "Waiting for your approval",
+  approved: "Approved",
+  rejected: "Rejected",
+  stopped: "Stopped",
+  failed: "Failed",
+};
+
+function statusAfter(event: TaskEvent, current: TaskStatus): TaskStatus {
+  switch (event.type) {
+    case "done": return "awaiting_approval";
+    case "failed": return "failed";
+    case "stopped": return "stopped";
+    case "approved": return "approved";
+    case "rejected": return "rejected";
+    default: return current === "queued" ? "running" : current;
+  }
+}
+
+const isActive = (status: TaskStatus) => status === "running" || status === "queued";
 
 function time(at: string): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -73,7 +96,13 @@ function EventView({ e }: { e: TaskEvent }) {
         </Step>
       );
     case "done":
-      return <Step icon="★" tone="approve" title="Done" meta={time(e.at)} />;
+      return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
+    case "stopped":
+      return <Step icon="■" tone="revise" title="Stopped" meta={time(e.at)} />;
+    case "approved":
+      return <Step icon="✓" tone="approve" title="Approved by you" meta={time(e.at)} />;
+    case "rejected":
+      return <Step icon="✕" tone="revise" title="Rejected by you" meta={time(e.at)} />;
     case "failed":
       return (
         <Step icon="✕" tone="revise" title="Failed" meta={time(e.at)}>
@@ -83,14 +112,21 @@ function EventView({ e }: { e: TaskEvent }) {
   }
 }
 
-function TaskView({ task }: { task: Task }) {
+interface TaskActions {
+  stop: (id: string) => void;
+  approve: (id: string) => void;
+  reject: (id: string) => void;
+}
+
+function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
   return (
     <article className="task">
       <header className="task-head">
         <div className="task-tags">
           <StatusDot status={task.status} />
-          <span>{task.status === "running" ? "Working" : task.status === "done" ? "Done" : task.status === "failed" ? "Failed" : "Queued"}</span>
+          <span>{STATUS_LABEL[task.status]}</span>
           {task.skill && <span className="tag">{SKILL_LABEL[task.skill]}</span>}
+          {isActive(task.status) && <button className="ghost danger" onClick={() => actions.stop(task.id)}>Stop</button>}
         </div>
         <h1>{task.prompt}</h1>
       </header>
@@ -99,6 +135,12 @@ function TaskView({ task }: { task: Task }) {
         <section className="result">
           <h2>Result</h2>
           <Prose text={task.result} />
+          {task.status === "awaiting_approval" && (
+            <div className="approval">
+              <button className="approve" onClick={() => actions.approve(task.id)}>Approve</button>
+              <button className="ghost danger" onClick={() => actions.reject(task.id)}>Reject</button>
+            </div>
+          )}
         </section>
       )}
 
@@ -201,7 +243,7 @@ export function App() {
           t.id !== taskId ? t : {
             ...t,
             updatedAt: event.at,
-            status: event.type === "done" ? "done" : event.type === "failed" ? "failed" : "running",
+            status: statusAfter(event, t.status),
             skill: event.type === "routed" ? event.skill : t.skill,
             result: event.type === "done" ? event.result : t.result,
           },
@@ -214,7 +256,7 @@ export function App() {
           return {
             ...t,
             events: [...t.events, event],
-            status: event.type === "done" ? "done" : event.type === "failed" ? "failed" : "running",
+            status: statusAfter(event, t.status),
             skill: event.type === "routed" ? event.skill : t.skill,
             result: event.type === "done" ? event.result : t.result,
           };
@@ -268,7 +310,34 @@ export function App() {
     }
   };
 
-  const running = useMemo(() => tasks.filter((t) => t.status === "running" || t.status === "queued").length, [tasks]);
+  const running = useMemo(() => tasks.filter((t) => isActive(t.status)).length, [tasks]);
+  const waiting = useMemo(() => tasks.filter((t) => t.status === "awaiting_approval").length, [tasks]);
+
+  const applyTask = (t: Task) => {
+    const { events: _events, ...summary } = t;
+    setTasks((list) => list.map((x) => (x.id === t.id ? summary : x)));
+    setSelected((cur) => (cur?.id === t.id ? t : cur));
+  };
+
+  const act = (call: (id: string) => Promise<Task>) => async (id: string) => {
+    try {
+      applyTask(await call(id));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const actions: TaskActions = { stop: act(api.stop), approve: act(api.approve), reject: act(api.reject) };
+
+  const stopAll = async () => {
+    try {
+      (await api.stopAll()).stopped.forEach(applyTask);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
 
   return (
     <div className={`app view-${view}`}>
@@ -279,6 +348,8 @@ export function App() {
         </div>
         <div className="top-status">
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
+          {waiting > 0 && <span className="waiting">{waiting} waiting for approval</span>}
+          {running > 0 && <button className="ghost danger" onClick={() => void stopAll()}>Stop all</button>}
         </div>
         <nav className="tabs">
           <button className={view === "tasks" ? "on" : ""} onClick={() => setView("tasks")}>Tasks</button>
@@ -308,7 +379,7 @@ export function App() {
       <main className="main">
         <div className="scroll">
           {selected ? (
-            <TaskView task={selected} />
+            <TaskView task={selected} actions={actions} />
           ) : (
             <div className="hello">
               <h1>What should the agents do?</h1>
