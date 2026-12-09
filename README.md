@@ -91,8 +91,9 @@ stage; its service and shared resources are not part of a personal install.
     `config.yaml`.
   - Each sub-task goes to the best-scoring worker for its skill that has
     room. If that worker is busy it goes to the next best one, even one
-    without the skill. A worker pinned in `slots.worker` is always used
-    instead: sub-tasks wait for it.
+    without the skill. A worker pinned in `slots.worker` is used instead
+    while it is online: sub-tasks wait for it. If it goes offline, they go
+    to the best online worker, as single tasks do.
   - `tasks.split.maxConcurrency` limits sub-task calls at once per model.
     Single tasks, planning and combining are not limited by it.
   - If the combine call fails, the successful sub-task results are listed

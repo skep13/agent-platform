@@ -26,7 +26,8 @@ tasks:
     maxSubtasks: 5      # 2 to 12; a plan with more is not used
     # Sub-task calls at once on any one model, 1 to 16. Single tasks,
     # planning and combining are not limited by it. A worker pinned in
-    # slots.worker is always used for sub-tasks, which wait for it.
+    # slots.worker is used for sub-tasks while it is online, and they wait
+    # for it. If it goes offline, the best online worker is used instead.
     maxConcurrency: 2
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
