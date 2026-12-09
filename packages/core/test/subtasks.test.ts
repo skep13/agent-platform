@@ -951,6 +951,7 @@ describe("saved tasks", () => {
         subtasks: [
           { id: "a", title: "A", instructions: "i", dependsOn: [], skill: null },
           { id: "b", title: "B", instructions: "i", dependsOn: [], skill: null },
+          { id: "c", title: "C", instructions: "i", dependsOn: [], skill: null },
         ],
       },
       { type: "subtask", at, subtaskId: "a", event: { type: "assigned", at, role: "worker", model: "home/big" } },
@@ -962,7 +963,8 @@ describe("saved tasks", () => {
     const store = new TaskStore(await registry(), scripted({}).chat, dir, 1, SPLIT);
     const t = store.get("t1")!;
     expect(t.status).toBe("failed");
-    expect(subtaskStates(t.events).map((s) => [s.id, s.status])).toEqual([["a", "done"], ["b", "failed"]]);
-    expect(subtaskStates(t.events)[1]!.error).toMatch(/restarted/);
+    expect(subtaskStates(t.events).map((s) => [s.id, s.status])).toEqual([["a", "done"], ["b", "failed"], ["c", "failed"]]);
+    expect(subtaskStates(t.events)[1]!.error).toBe("Service restarted while the sub-task ran.");
+    expect(subtaskStates(t.events)[2]!.error).toBe("Service restarted before the sub-task started.");
   });
 });

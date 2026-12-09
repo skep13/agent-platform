@@ -226,7 +226,7 @@ export class TaskStore extends EventEmitter {
         for (const sub of subtaskStates(t.events)) {
           if (FINISHED_SUBTASK.includes(sub.status)) continue;
           const at = now();
-          t.events.push(subtaskEvent(sub.id, { type: "failed", at, error: "Service restarted while the sub-task ran." }));
+          t.events.push(subtaskEvent(sub.id, { type: "failed", at, error: sub.status === "waiting" ? "Service restarted before the sub-task started." : "Service restarted while the sub-task ran." }));
         }
         t.status = "failed";
         t.events.push({ type: "failed", at: now(), error: "Service restarted while the task ran." });
