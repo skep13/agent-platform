@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
@@ -40,7 +42,7 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos } : undefined;
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes") } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const app = createApp(config, registry, tasks, auth);

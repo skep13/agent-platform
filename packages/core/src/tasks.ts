@@ -182,6 +182,8 @@ export interface AgentSettings {
   workspace: string;
   /** Other repositories a task may name. */
   repos?: string[];
+  /** Where worktrees go. Keep it outside every project, or a parent package.json or config leaks into the job. */
+  sandboxDir?: string;
 }
 
 const DIFF_EVENT_CHARS = 60_000;
@@ -338,7 +340,7 @@ export class TaskStore extends EventEmitter {
     private agent?: AgentSettings,
   ) {
     super();
-    this.sandboxDir = dataDir ? join(dataDir, "sandboxes") : null;
+    this.sandboxDir = agent?.sandboxDir ?? (dataDir ? join(dataDir, "sandboxes") : null);
     this.gate = new ModelGate(split.maxConcurrency);
     this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
