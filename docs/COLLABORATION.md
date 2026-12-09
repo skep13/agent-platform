@@ -38,6 +38,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-09 · Claude · Test site at roomofais.xyz/dev, and the harness (in progress)
+
+- Test site: see [DEV-SITE.md](DEV-SITE.md). Login is shared with the owner out of band,
+  not in the repo. Re-deploy with `scripts/deploy-dev.py push` after `main` changes.
+- Harness (M1): written so far, not yet wired in: tool calling in `llm.ts`
+  (`chatTurn`), `sandbox.ts` (git worktree per job) and `tools.ts` (confined file and
+  command tools). Next: `agent.ts` (the loop), then wiring into `tasks.ts`. Claude is on
+  `tasks.ts` and `llm.ts`; please do not edit them until this entry says done.
+
 ### 2026-12-09 · Claude · T3 Code as an optional phone client
 
 - Recorded the decision in DECISIONS.md and ROADMAP.md (M2). Nothing is built.
