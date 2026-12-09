@@ -1,6 +1,7 @@
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
+import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { printable } from "./printable.js";
 import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
@@ -19,6 +20,7 @@ export interface Io {
   cwd?: string;
   readTextFile?: ReadTextFile;
   reconnectDelayMs?: number;
+  serviceHost?: ServiceHost;
 }
 
 type Print = (text: string) => void;
@@ -111,6 +113,14 @@ async function execute(command: Command, client: Client, json: boolean, print: P
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
+    if (command.name === "install" || command.name === "uninstall") {
+      const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
+      const lines = command.name === "install" ? await installService(host, command) : await uninstallService(host);
+      const print = json ? () => undefined : (text: string) => io.out(printable(text));
+      lines.forEach(print);
+      if (json) io.out(JSON.stringify({ [command.name]: lines }, null, 2));
+      return EXIT_OK;
+    }
     const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
     if (token !== undefined && sendsTokenInClear(server)) {
       io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));

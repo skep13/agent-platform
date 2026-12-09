@@ -144,6 +144,9 @@ annex token                 # where the owner token is stored
 annex token new laptop      # prints a new token once
 annex token list            # names and dates only
 annex token revoke laptop
+annex install               # start the core on login (systemd user unit or LaunchAgent)
+annex install --print       # show what it would write, write nothing
+annex uninstall             # stop it and remove what install made
 ```
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
