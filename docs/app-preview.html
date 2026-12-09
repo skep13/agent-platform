@@ -1,0 +1,840 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Annex and Global · App walkthrough</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #111219;
+    --rail: #151720;
+    --surface: #1b1e29;
+    --line: #303344;
+    --ink: #f4f2fa;
+    --muted: #b3b7cb;
+    --subtle: #949ab3;
+    --red: #f97978;
+    --blue: #82acfb;
+    --accent: var(--red);
+    font: 15px/1.55 system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); background: var(--bg); }
+  body[data-scope="global"] { --accent: var(--blue); }
+  button, input, textarea { font: inherit; }
+  button {
+    cursor: pointer; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 8px; padding: 9px 13px;
+  }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 3px;
+  }
+  button:disabled { cursor: default; opacity: .55; }
+  button.primary { color: #171722; background: var(--accent); border-color: var(--accent); font-weight: 700; }
+  input, textarea { accent-color: var(--accent); }
+  button.quiet { border-color: transparent; background: transparent; color: var(--muted); text-align: left; }
+  button.quiet:hover { color: var(--ink); background: var(--surface); }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: clamp(25px, 4vw, 40px); line-height: 1.13; letter-spacing: -.04em; }
+  h2 { font-size: 17px; }
+  h3 { font-size: 15px; }
+  p + p { margin-top: 10px; }
+  .caption { color: var(--muted); font-size: 13px; }
+  .layout { display: grid; grid-template-columns: 214px minmax(0, 1fr); min-height: 100dvh; }
+  .rail { padding: 21px 14px; background: var(--rail); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 24px; }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+  .brand strong { display: block; font-size: 19px; letter-spacing: -.035em; }
+  .mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--accent); color: #171722; font: 800 21px/1 ui-monospace, monospace; }
+  .mark.annex::before {
+    content: ""; width: 20px; height: 20px; background: currentColor;
+    clip-path: polygon(0 100%,0 16%,14% 0,72% 0,86% 16%,86% 45%,100% 45%,100% 100%,74% 100%,74% 62%,25% 62%,25% 100%,0 100%,0 0,25% 25%,25% 43%,61% 43%,61% 25%,25% 25%,0 0);
+  }
+  .rail nav { display: grid; gap: 4px; }
+  .rail button[aria-current="page"] { background: var(--surface); color: var(--ink); border-left: 2px solid var(--accent); border-radius: 4px; }
+  .rail .switch { margin-top: auto; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 23px; border-bottom: 1px solid var(--line); }
+  .scope { color: var(--accent); font-size: 13px; font-weight: 700; }
+  .work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 28%); min-height: calc(100dvh - 62px); }
+  .main { min-width: 0; width: 100%; max-width: 850px; margin-inline: auto; padding: 34px clamp(18px, 4vw, 48px); }
+  .mode-toggle { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: var(--rail); border: 1px solid var(--line); }
+  .mode-toggle button { padding: 4px 9px; font-size: 13px; border-color: transparent; background: transparent; }
+  .mode-toggle button[aria-pressed="true"] { color: var(--accent); background: var(--surface); border-color: var(--line); }
+  .field { display: grid; gap: 7px; }
+  input[type="search"] { width: 100%; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+  .tool-group { margin-top: 22px; }
+  .tool-entry button { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; }
+  .tool-entry strong { display: block; color: var(--ink); }
+  .tool-entry small { display: block; margin-top: 5px; font-size: 13px; }
+  .tool-entry .badge { flex: none; }
+  .search-count { margin-top: 15px; }
+  @media(max-width: 480px) { .tool-entry button { align-items: flex-start; flex-direction: column; gap: 6px; } }
+  .main:focus { outline: none; }
+  .main > header p { margin-top: 8px; color: var(--muted); max-width: 62ch; }
+  .main > header { margin-bottom: 24px; }
+  .inspector { border-left: 1px solid var(--line); padding: 26px 18px; background: var(--rail); }
+  .inspector summary { font-weight: 650; cursor: pointer; }
+  .inspector h3 { margin-top: 22px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 17px; margin-bottom: 13px; }
+  .card > * + * { margin-top: 9px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .chat { min-height: min(650px, 76dvh); display: flex; flex-direction: column; gap: 18px; }
+  .chat-start { margin: auto 0; text-align: center; padding: 20px 2px; }
+  .chat-start .mark { margin: 0 auto 12px; }
+  .chat-start p { color: var(--muted); margin: 9px 0 17px; }
+  .chat-turn { max-width: 68ch; }
+  .chat-user { align-self: flex-end; max-width: min(92%, 54ch); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat-turn .caption { display: block; margin-bottom: 4px; color: var(--accent); }
+  .composer { margin-top: auto; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 15px; }
+  .composer textarea { min-height: 64px; padding: 6px 2px; background: transparent; border: 0; }
+  .rail .recent { display: grid; gap: 3px; }
+  .rail .recent .caption { padding-inline: 6px; }
+  .rail .new-chat { text-align: left; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .between { justify-content: space-between; }
+  .stack { display: grid; gap: 12px; }
+  .badge { border: 1px solid var(--line); padding: 3px 8px; border-radius: 30px; font-size: 12px; color: var(--muted); }
+  .badge.active { color: var(--accent); }
+  .prompt { padding: 12px 14px; border-radius: 8px; color: var(--ink); background: #242735; }
+  .composer { display: grid; gap: 8px; }
+  textarea, input[type="text"] { width: 100%; background: #12141d; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 11px; }
+  textarea { min-height: 90px; resize: vertical; }
+  .details { margin-top: 8px; border-top: 1px solid var(--line); padding-block: 10px; }
+  .details summary { cursor: pointer; color: var(--accent); }
+  .details ul { padding-left: 20px; }
+  .timeline, .list { list-style: none; padding: 0; margin: 10px 0 0; }
+  .timeline li, .list li { padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .timeline strong { display: block; font-size: 13px; }
+  .timeline span { color: var(--muted); font-size: 12px; }
+  .option { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .option input { margin-top: 5px; }
+  .option span { display: block; }
+  .note { color: var(--muted); margin: 12px 0; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  legend { margin-bottom: 8px; font-weight: 650; }
+  code { overflow-wrap: anywhere; }
+  @media(max-width: 960px) {
+    .work { grid-template-columns: 1fr; }
+    .inspector { border-left: 0; border-top: 1px solid var(--line); padding: 15px 23px; }
+  }
+  @media(max-width: 660px) {
+    .layout { grid-template-columns: 1fr; }
+    .rail { border-right: 0; border-bottom: 1px solid var(--line); padding: 11px 14px; gap: 6px; }
+    .rail nav { display: flex; flex-wrap: wrap; gap: 2px; }
+    .rail button { padding: 6px 8px; }
+    .rail .switch { margin-top: 0; }
+    .top { padding: 9px 14px; flex-wrap: wrap; }
+    .main { padding-block: 24px; }
+  }
+  /* Workspace surfaces are separated by thin rules, with colour reserved for actions. */
+  :root {
+    --bg: #1b1b1a;
+    --rail: #151514;
+    --surface: #252523;
+    --line: #3a3935;
+    --ink: #f1eee8;
+    --muted: #b6b3ab;
+    --subtle: #a4a198;
+    --red: #f4877c;
+    --blue: #93b9f5;
+    font-size: 14px;
+  }
+  .layout { grid-template-columns: 198px minmax(0, 1fr); }
+  .rail { gap: 15px; padding: 17px 12px 12px; }
+  .brand strong { font-size: 18px; }
+  .brand .caption { font-size: 11px; }
+  .brand .mark { width: 28px; height: 28px; border-radius: 5px; }
+  .brand .mark.annex::before { width: 16px; height: 16px; }
+  .rail nav { gap: 2px; }
+  .rail button.quiet, .rail .new-chat { padding: 7px 9px; }
+  .rail button[aria-current="page"] { border-left-color: transparent; background: #2a2926; border-radius: 5px; }
+  .rail .recent { border-top: 1px solid var(--line); padding-top: 11px; }
+  .rail .recent button { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail-foot { margin-top: auto; display: grid; gap: 8px; }
+  .rail-foot p { padding: 0 8px; }
+  .top { min-height: 56px; padding: 8px 17px; background: #181817; }
+  .top .quiet { padding-block: 5px; }
+  .mode-toggle { border-radius: 6px; background: #20201e; }
+  .mode-toggle button { border-radius: 4px; }
+  .scope { color: var(--muted); font-weight: 500; }
+  .work { grid-template-columns: minmax(0, 1fr) minmax(280px, 32%); min-height: calc(100dvh - 56px); }
+  .main { padding: 24px clamp(16px, 3vw, 37px); }
+  h1 { font-size: clamp(23px, 3vw, 32px); letter-spacing: -.035em; }
+  .chat { gap: 23px; min-height: calc(100dvh - 105px); }
+  .chat-start { text-align: left; margin-inline: 0; }
+  .chat-start .mark { margin-inline: 0; }
+  .chat-heading { padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  .chat-heading .caption { display: block; margin-top: 5px; }
+  .chat-user { background: #2b2a27; padding: 11px 15px; }
+  .chat-turn { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 11px; }
+  .chat-turn .mark { width: 25px; height: 25px; border-radius: 5px; }
+  .chat-turn .mark.annex::before { width: 15px; height: 15px; }
+  .chat-turn .caption { color: var(--ink); font-weight: 650; }
+  .card, button, .option { border-radius: 6px; }
+  .job-strip { background: none; border: 0; border-block: 1px solid var(--line); border-radius: 0; padding: 11px 0; }
+  .job-strip h2 { font-size: 14px; }
+  .job-strip .row + .row { margin-top: 8px; }
+  .composer { border-radius: 9px; background: #232320; }
+  .composer textarea { min-height: 51px; }
+  .composer .quiet { padding: 5px; }
+  .composer .details { margin: 0; }
+  .badge { border-radius: 4px; }
+  .inspector { padding: 14px 14px 19px; background: #191918; }
+  .inspector summary { font-size: 13px; }
+  .inspector h3 { margin-top: 16px; }
+  .pane-controls { border-bottom: 1px solid var(--line); margin-top: 10px; }
+  .pane-controls button { padding: 6px 8px; border-radius: 0; }
+  .pane-controls button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .diff { background: #111211; border: 1px solid var(--line); border-radius: 5px; margin-top: 12px; overflow: auto; }
+  .diff header { padding: 7px 9px; background: #222220; font-size: 12px; }
+  .diff pre { margin: 0; padding-top: 7px; font: 11px/1.65 ui-monospace, monospace; }
+  .diff pre span { display: block; padding: 0 9px; }
+  .diff .added { background: #232e24; color: #c0dec3; }
+  .result-actions { padding-top: 11px; }
+  .tool-entry .badge { white-space: normal; }
+  @media(max-width: 960px) {
+    .work { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+    .chat { min-height: 440px; }
+    .inspector { border-top: 1px solid var(--line); }
+  }
+  @media(max-width: 660px) {
+    .layout { grid-template-columns: 1fr; }
+    .rail { gap: 7px; }
+    .rail nav { display: flex; flex-wrap: wrap; }
+    .rail-foot .caption { display: none; }
+    .rail .recent { display: none; }
+    .chat { gap: 17px; }
+  }
+  body[data-scope="annex"] {
+    color-scheme: light;
+    --bg: #fcfaf6;
+    --rail: #f1eee8;
+    --surface: #fffdfa;
+    --line: #ded8cf;
+    --ink: #292622;
+    --muted: #625b53;
+    --accent: #a44134;
+  }
+  [data-scope="annex"] .layout { grid-template-columns: 248px minmax(0, 1fr); }
+  [data-scope="annex"] .rail { gap: 20px; padding: 19px 13px 13px; }
+  [data-scope="annex"] .brand { padding-inline: 9px; }
+  [data-scope="annex"] .mark { color: #fffdfa; }
+  [data-scope="annex"] .new-chat { color: var(--ink); background: var(--surface); padding: 9px 12px; font-weight: 600; }
+  [data-scope="annex"] .rail button[aria-current="page"],
+  [data-scope="annex"] .recent button[aria-current="true"] { background: #e7e1d8; color: var(--ink); }
+  [data-scope="annex"] .recent { margin-bottom: auto; border: 0; padding-top: 0; }
+  [data-scope="annex"] .rail-foot { border-top: 1px solid var(--line); padding-top: 12px; }
+  [data-scope="annex"] .top { background: var(--bg); padding-inline: 20px; }
+  [data-scope="annex"] .mode-toggle { background: var(--rail); }
+  [data-scope="annex"] .inspector { background: var(--rail); }
+  [data-scope="annex"] .diff { color: #f1eee8; }
+  [data-scope="annex"] .primary { color: white; }
+  [data-scope="annex"] :is(textarea, input[type="text"]) { background: var(--surface); }
+  [data-chat="true"] .work { grid-template-columns: minmax(0, 1fr); }
+  [data-chat="true"] .inspector { display: none; }
+  [data-chat="true"] .main { max-width: 800px; padding: 0 clamp(16px, 4vw, 36px); }
+  [data-chat="true"] .chat { min-height: calc(100dvh - 56px); gap: 0; }
+  .chat-start { display: grid; justify-items: center; text-align: center; padding: 48px 0 24px; }
+  .chat-start .mark { width: 42px; height: 42px; border-radius: 13px; margin: 0 0 14px; }
+  .chat-start h1 { font: 400 clamp(32px, 5vw, 47px)/1.08 Georgia, serif; letter-spacing: -.045em; }
+  .chat-start button { margin-top: 17px; }
+  .conversation { display: flex; flex-direction: column; gap: 22px; padding: 30px 0; }
+  .conversation .chat-heading { padding: 0; border: 0; }
+  .conversation .chat-heading h1 { font-size: 16px; letter-spacing: normal; }
+  .conversation .chat-user { background: #eee7dd; border-radius: 15px 15px 4px 15px; }
+  .conversation .chat-turn { font-size: 15px; max-width: 100%; }
+  .conversation .job-strip { align-self: start; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .composer-dock { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 16px; background: var(--bg); }
+  [data-chat="true"] .composer { border-radius: 17px; padding: 12px; background: var(--surface); box-shadow: 0 4px 14px #34271c0d; }
+  .composer textarea { min-height: 48px; }
+  .composer select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 5px 7px; }
+  .composer select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .composer .context-picker { position: relative; }
+  .context-picker summary { cursor: pointer; padding: 4px; }
+  .context-picker fieldset { position: absolute; z-index: 1; bottom: calc(100% + 8px); inset-inline-start: 0; width: max-content; max-width: 75vw; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+  .composer-note { margin-top: 7px; text-align: center; font-size: 12px; color: var(--muted); }
+  .chat-start .example-link { border-color: var(--line); border-radius: 20px; padding: 6px 13px; }
+  .conversation .job-strip { width: min(100%, 430px); }
+  .run-steps { color: var(--muted); font-size: 13px; }
+  .run-steps summary { cursor: pointer; }
+  .conversation .result-meta { margin: 5px 0 10px; }
+  .command-key { padding: 1px 4px; border: 1px solid var(--line); border-radius: 4px; font-size: 11px; }
+  .personal-dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); padding: 20px; border-radius: 14px; width: min(440px, calc(100% - 32px)); }
+  .personal-dialog::backdrop { background: #26221c55; }
+  .personal-dialog h2 { font-size: 16px; }
+  .personal-dialog input { margin-top: 12px; }
+  .command-list { display: grid; gap: 3px; margin-top: 10px; }
+  .command-list button:hover, .command-list button:focus-visible { background: var(--rail); }
+  .result-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: none; width: min(460px, 100%); max-width: none; border-radius: 0; }
+  .mobile-menu { display: none; }
+  @media(max-width: 660px) {
+    [data-scope="annex"] .layout { grid-template-columns: minmax(0, 1fr); }
+    [data-scope="annex"] .rail { display: none; gap: 10px; }
+    [data-scope="annex"][data-menu="true"] .rail { display: flex; }
+    [data-scope="annex"] .rail .recent { display: grid; }
+    [data-scope="annex"] .top { padding-inline: 14px; }
+    [data-scope="annex"] .mobile-menu { display: inline-block; }
+    [data-chat="true"] .chat { min-height: calc(100dvh - 56px); }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="rail" id="rail"></aside>
+  <div>
+    <header class="top" id="top"></header>
+    <div class="work">
+      <main class="main" id="screen" aria-labelledby="screen-title" tabindex="-1"></main>
+      <aside class="inspector" aria-label="Activity and scope">
+        <details id="activity" open>
+          <summary>Job details</summary>
+          <div id="activity-content"></div>
+        </details>
+      </aside>
+    </div>
+  </div>
+</div>
+<dialog id="commands" class="personal-dialog" aria-labelledby="command-title">
+  <div class="row between"><h2 id="command-title">Commands</h2><button type="button" class="quiet" data-action="close-dialog">Close</button></div>
+  <label for="command-search" class="sr-only">Search commands</label>
+  <input type="search" id="command-search" placeholder="Search commands" autofocus>
+  <div class="command-list">
+    <button type="button" class="quiet" data-action="new-chat">New chat</button>
+    <button type="button" class="quiet" data-action="sample-chat">Open example chat</button>
+    <button type="button" class="quiet" data-action="page:Jobs">View jobs</button>
+    <button type="button" class="quiet" data-action="page:Models">Manage models</button>
+  </div>
+  <p class="caption" id="command-empty" hidden>No matching commands.</p>
+</dialog>
+<dialog id="job-result" class="personal-dialog result-drawer" aria-labelledby="result-title">
+  <div class="row between"><h2 id="result-title">Import fix</h2><button type="button" class="quiet" data-action="close-dialog" autofocus>Close</button></div>
+  <div id="result-content"></div>
+</dialog>
+<script>
+  const samplePrompt = 'The same Markdown file creates a second note when I import it again. Can you keep the original and skip the duplicate?';
+  const state = {
+    scope: 'annex', page: 'Workbench', provider: 'Local model', setupChecked: false,
+    setupHost: 'This computer', shareDraft: [], contributionType: '',
+    chats: [{ title: 'Fix duplicate imports', messages: [samplePrompt], sample: true }],
+    activeChat: -1, menuOpen: false, revisionNote: '', pane: 'patch',
+    jobContext: ['src/importer.ts', 'src/importer.test.ts'],
+    job: 'Needs review', jobProvider: 'Local model', globalJob: 'Draft', sharing: [], contribution: 'Draft',
+  };
+  const nav = {
+    annex: ['Workbench', 'Jobs', 'Review', 'Models', 'Settings', 'Tools'],
+    global: ['Projects', 'Shared jobs', 'Contributions', 'Tools'],
+  };
+  function escaped(text) {
+    const element = document.createElement('span');
+    element.textContent = text;
+    return element.innerHTML;
+  }
+  const files = ['src/importer.ts', 'src/importer.test.ts'];
+  const contributions = ['Local model', 'API-backed model'];
+  const providers = ['Local model', 'API key', 'Supported subscription'];
+  const title = (heading, text) =>
+    `<header><h1 id="screen-title">${heading}</h1><p>${text}</p></header>`;
+  const button = (label, action, style = '') =>
+    `<button type="button" class="${style}" data-action="${action}">${label}</button>`;
+  const status = (value) => `<span class="badge active">${value}</span>`;
+  const options = (values, kind, name, active) => values.map((value) =>
+    `<label class="option"><input type="${kind}" name="${name}" value="${value}" ${active.includes(value) ? 'checked' : ''}><span>${value}</span></label>`).join('');
+  const scopeName = () => state.scope === 'annex' ? 'Annex · Private' : 'Global · Shared';
+
+  function setPage(page) {
+    state.page = page;
+    state.menuOpen = false;
+    render(true);
+  }
+
+  function workbench() {
+    const chat = state.chats[state.activeChat];
+    const resultReady = ['Needs review', 'Approved'].includes(state.job);
+    const sampleReply = resultReady
+      ? 'The importer now checks the source ID before writing. Reimporting the same file keeps the original note. I also added a regression test.'
+      : 'I can trace the importer, prepare a patch and run the checks in the Notes app workspace.';
+    const demoReply = 'Your message is in this preview conversation. Open the example chat to try reviewing an Annex job.';
+    const steps = jobTimeline(false);
+    return `<div class="chat">
+      ${chat ? `<div class="conversation"><header class="chat-heading"><h1 id="screen-title">${escaped(chat.title)}</h1></header>
+        ${chat.messages.map((message, index) => `<p class="prompt chat-user">${escaped(message)}</p>
+        <div class="chat-turn"><span class="mark annex" aria-hidden="true"></span><div><strong class="caption">Annex</strong>
+          <p>${chat.sample && index === 0 ? sampleReply : demoReply}</p>
+        </div></div>${chat.sample && index === 0 ? `<section class="job-strip" aria-label="Import fix job"><div class="row between"><h2>${resultReady ? 'Import patch' : 'Import fix job'}</h2>${status(state.job)}</div>
+          ${resultReady ? '<p class="caption result-meta">2 files changed · 12 sample checks passed</p>' : ''}
+          <div class="row">
+            ${resultReady ? button('Inspect patch', 'show-result') + button('Run example again', 'restart-example', 'quiet')
+              : ['Draft', 'Stopped'].includes(state.job) ? button('Run sample job', 'run', 'primary') : button('Open job', 'page:Jobs')}
+          </div>
+          ${steps ? `<details class="run-steps"><summary>Run activity</summary>${steps}</details>` : ''}
+        </section>` : ''}`).join('')}</div>` : `<div class="chat-start">
+          <span class="mark annex" aria-hidden="true"></span>
+          <h1 id="screen-title">What are we working on?</h1>
+          ${button('Try an example', 'sample-chat', 'quiet example-link')}
+        </div>`}
+      <div class="composer-dock">
+      <form class="composer" id="chat-form">
+        <label class="sr-only" for="chat-message">Message Annex</label>
+        <textarea maxlength="500" id="chat-message" name="message" placeholder="Message Annex"></textarea>
+        <div class="row between">
+          <div class="row">
+            <details class="context-picker">
+              <summary title="Select files from Notes app">Files · ${state.jobContext.length}</summary>
+              <fieldset class="stack" aria-label="Notes app example files">${options(files, 'checkbox', 'private-context', state.jobContext)}</fieldset>
+            </details>
+            <label class="sr-only" for="chat-provider">Model</label>
+            <select id="chat-provider" name="chat-provider">${providers.map((provider) => `<option ${provider === state.provider ? 'selected' : ''}>${provider}</option>`).join('')}</select>
+          </div>
+          <button type="submit" class="primary">Send</button>
+        </div>
+      </form>
+      <p class="composer-note">Interactive preview · Sample responses</p>
+      </div>
+    </div>`;
+  }
+
+  function jobs() {
+    const canAdvance = ['Queued', 'Running'].includes(state.job);
+    const canReview = state.job === 'Needs review';
+    return title('Jobs', 'See progress, stop work or open the result for review.') +
+      `<div class="card"><div class="row between"><h2>Fix duplicate imports</h2>${status(state.job)}</div>
+        <p class="caption">Notes app · ${state.job === 'Draft' ? state.provider : state.jobProvider}</p>
+        ${['Running', 'Needs review', 'Approved', 'Changes requested'].includes(state.job) ? `<details class="details">
+          <summary>See the plan and subtasks</summary>
+          <ul class="list"><li>Router classified the request as coding.</li>
+            <li>Worker · Check how duplicate records are detected.</li>
+            <li>Worker · Prepare the regression test.</li>
+            <li>Overseer · Review and combine the results.</li></ul>
+        </details>` : ''}
+        <div class="row">
+          ${canAdvance ? button(state.job === 'Queued' ? 'Start sample worker' : 'Finish sample run', 'advance', 'primary') + button('Stop job', 'stop') : ''}
+          ${canReview ? button('Review result', 'page:Review', 'primary') : ''}
+          ${['Draft', 'Stopped'].includes(state.job) ? button('Open workbench', 'page:Workbench') : ''}
+        </div>
+      </div>`;
+  }
+
+  function review() {
+    if (!['Needs review', 'Approved', 'Rejected', 'Changes requested'].includes(state.job)) {
+      return title('Review', 'Proposed changes appear here when a job is ready.') +
+        button('View jobs', 'page:Jobs');
+    }
+    return title('Review the import fix', 'Inspect what changed and decide whether to accept the proposed result.') +
+      `<div class="card"><div class="row between"><h2>Patch and checks</h2>${status(state.job)}</div>
+        <ul class="list"><li><code>src/importer.ts</code> · Skip records that already exist.</li>
+          <li><code>src/importer.test.ts</code> · Verify repeated imports leave one note.</li></ul>
+        <details class="details"><summary>See verification</summary>
+          <p>All 12 checks passed in the example. The review confirms that existing notes stay intact.</p>
+        </details>
+        ${state.revisionNote ? `<p>Revision note: ${escaped(state.revisionNote)}</p>` : ''}
+        ${state.job === 'Needs review' ? `<label class="field">Optional note for the next revision
+          <textarea id="revision-note" maxlength="500"></textarea></label><div class="row">
+          ${button('Approve result', 'approve', 'primary')}${button('Request changes', 'revise')}${button('Reject', 'reject')}
+        </div>` : ''}
+        ${state.job === 'Changes requested' ? button('Queue revision', 'run', 'primary') : ''}
+      </div>`;
+  }
+
+  function setup() {
+    return title(state.page === 'Models' ? 'Models' : 'Set up Annex', 'Choose a model for your private workspace. This prototype checks a sample connection.') +
+      `<div class="card">${state.page === 'Setup' ? `<fieldset class="stack"><legend>Annex host</legend>
+        ${options(['This computer', 'Existing private Annex instance'], 'radio', 'setup-host', [state.setupHost])}
+      </fieldset>` : ''}
+      <fieldset class="stack"><legend>Model connection</legend>
+        ${options(providers, 'radio', 'provider', [state.provider])}
+      </fieldset>
+      <p class="caption">A hosted provider receives the prompts and context sent to its model. A local model can process them on your hardware.</p>
+      <div class="row">${button('Check sample connection', 'check')}
+        ${state.setupChecked ? `${status('Connection ready')}${button('Open workspace', 'page:Workbench', 'primary')}` : ''}
+      </div></div>`;
+  }
+
+  function settings() {
+    return title('Settings', 'Manage the private workspace and the devices it can use.') +
+      `<div class="card"><h2>Workspace access</h2><p>Notes app · Files selected per job</p></div>
+       <div class="card"><h2>Connected machines</h2><p>Link a private Annex instance for remote access.</p></div>`;
+  }
+
+  function projects() {
+    return title('Global projects', 'Create a shared job from the brief and files you choose.') +
+      `<div class="card"><div class="row between"><h2>Notes app</h2><span class="badge">Project members</span></div>
+        <p>A contributed worker and reviewer can look over the importer in the shared sandbox.</p>
+        ${button('Create sample job', 'page:Share context', 'primary')}
+      </div>`;
+  }
+
+  function shareContext() {
+    return title('Share context with Global', 'Choose the exact files assigned models can see in this example.') +
+      `<div class="card"><h2>Review the destination</h2>
+        <ul class="list"><li>Project: Notes app</li><li>Audience: project members and assigned models</li>
+        <li>Brief: Review the duplicate import fix</li><li>Execution: Global sandbox</li></ul>
+      </div>
+      <div class="card"><fieldset class="stack"><legend>Files to share</legend>
+        ${options(files, 'checkbox', 'share', state.shareDraft)}
+      </fieldset>
+      <p class="caption">The task brief and the selected files are the only workspace material included. Annex credentials and history stay private.</p>
+      <div class="row">${button('Queue sample Global job', 'queue-global', 'primary')}${button('Back to projects', 'page:Projects')}</div></div>`;
+  }
+
+  function sharedJobs() {
+    const result = state.globalJob === 'Needs review';
+    return title('Shared jobs', 'Follow the worker, reviewer and sandbox in one timeline.') +
+      `<div class="card"><div class="row between"><h2>Review the duplicate import fix</h2>${status(state.globalJob)}</div>
+        <p class="caption">Shared files: ${state.sharing.length ? state.sharing.join(', ') : 'Task brief only'}</p>
+        ${state.globalJob === 'Queued' ? button('Run sample collaboration', 'finish-global', 'primary') : ''}
+        ${result ? `<details class="details"><summary>Inspect sandbox checks</summary><p>12 checks passed. Repeated imports leave the original note intact.</p></details>
+          ${button('Accept shared result', 'accept-global', 'primary')}` : ''}
+        ${state.globalJob === 'Draft' ? button('Create Global job', 'page:Share context') : ''}
+      </div>`;
+  }
+
+  function contribute() {
+    return title('Contributions', 'Choose what eligible capacity to offer and when Global can use it.') +
+      `<div class="card"><div class="row between"><h2>Sample model</h2>${status(state.contribution)}</div>
+        <fieldset class="stack"><legend>Connection type</legend>${options(contributions, 'radio', 'contribution', [state.contributionType])}</fieldset>
+        <p class="caption">Example limit: 2 concurrent jobs. Contributor credit and priority are still being designed.</p>
+        <div class="row">
+          ${state.contribution === 'Active' ? button('Pause sample contribution', 'pause-contribution') : button('Enable sample contribution', 'publish-contribution', 'primary')}
+        </div></div>`;
+  }
+
+  // Features are grouped by the place users would look for them in the app.
+  const featureGroups = {
+    annex: [
+      ['Workspaces and jobs', [
+        ['private-projects', 'Projects and memory', 'Planned', 'Keep related chats, repositories, files, saved decisions and approval rules in one workspace.',
+          ['Select a repo or folder and set its default model and data policy.', 'Review what Annex remembers and edit or remove saved decisions.', 'Attach files, images, logs or documents to a job and confirm which models may see them.']],
+        ['task-engine', 'Routing and parallel subtasks', 'In GitHub', 'See how Annex decides what kind of work this is and who works on each step.',
+          ['Routing supports answer, code, research and ops, with a keyword fallback.', 'See the overseer’s plan, nested subtasks, independent reviews and combined result in the timeline.', 'View the remaining draft or successful subtasks if combining fails. Use the owner note to request a revision.', 'Open the model registry to inspect scores, slot assignments, worker pins and parallel limits.']],
+        ['queue', 'Queue and recovery', 'Planned', 'Find out why work is waiting, and change its priority when it matters.',
+          ['See position, estimated wait and the next step waiting for a model slot.', 'Set urgent, normal and background priority. Pause, reorder, cancel or stop jobs.', 'Resume from a saved checkpoint and show any replacement model, bottleneck or retry.', 'Set quiet hours and choose when eligible overflow requires approval.']],
+        ['coding', 'Coding, sandboxes and GitHub', 'Planned', 'Start from a local folder or GitHub project and review the resulting work.',
+          ['Isolate each job in a worktree and container where available. Show file edits, tool calls, commands and tests.', 'Review diffs, approve a pull request action, read CI and reply to review comments.', 'Use interactive coding from the terminal. OpenCode and ArtyCode are planned workers.']],
+        ['experiments', 'Training and experiments', 'Planned', 'Track and compare long-running work from one place.',
+          ['Start, watch, compare, fix or stop runs within their permissions.', 'Inspect live metrics and logs. Connect Weights & Biases, MLflow and TensorBoard.']],
+        ['watchers', 'Watchers and schedules', 'Planned', 'Let Annex check for changes in the background.',
+          ['Watch CI, model servers and scheduled events.', 'Choose allowed actions, quiet hours and notification destinations. Send proposed actions to Review.']],
+        ['artifacts', 'Results, previews and sharing', 'Planned', 'Open the work beside a conversation and decide what to do with it.',
+          ['Preview sites, documents, reports, designs and research sources.', 'View diffs and verification, compare versions and leave a revision note.', 'Create a read-only link to an individual task or preview with an explicit audience.']],
+      ]],
+      ['Models, devices and settings', [
+        ['registry', 'Models, slots and benchmarks', 'Core registry in GitHub', 'Choose automatically by skill or pin a model where you need predictable behaviour.',
+          ['Discover local or OpenAI-compatible models and show online state, score and assigned role.', 'Inspect the router, worker and overseer. Show bench scores, speed, cost and model capabilities when available.', 'Configure task splitting and per-model subtask concurrency.']],
+        ['providers', 'Providers, spend and data policy', 'Planned', 'Connect your approved accounts and control where work may go.',
+          ['Connect subscriptions through supported routes, API-key providers or a local endpoint.', 'Show provider, cost, access and data policy per step. Set local-only, allowed cloud or named providers and request approval for exceptions.', 'Manage per-job, project and monthly budgets, subscription usage, warnings, approved overflow and region where supported.', 'Provider roadmap includes Claude Code, Codex, Sign in with ChatGPT, Anthropic, Google, Bedrock, Vertex and Foundry.']],
+        ['connections', 'Connectors and tools', 'Planned', 'Connect only the services a project needs.',
+          ['Enable Slack, Discord, Telegram, GitHub, CI and MCP; pick the account and access level per project.', 'Connect Arty for job dispatch and results, and use compatible ArtyEngine or Arty models in a slot.', 'Email drafts and approvals, calendar, reminders and Cloudflare DNS are after-launch features.']],
+        ['devices', 'Devices, remote access and sign-in', 'Planned', 'Connect your screens and machines to the same private Annex host.',
+          ['Set up the owner account, passkeys or password and 2FA, single-user mode, and scoped terminal or API tokens.', 'Manage connected machines and VM access. Enable Cloudflare Tunnel or choose a reverse proxy, VPN or local network.', 'Desktop and mobile use the same jobs and approvals. The mobile inbox adds push notifications.']],
+        ['safety', 'Permissions and action log', 'Basic controls in GitHub', 'Check what the agent can do and stop it when necessary.',
+          ['Set read, propose and act rules. Show requested actions, destination and impact before approval.', 'Inspect tool calls, permission decisions, revisions and data destinations in the action log.', 'Stop a job or all work. Manage scoped credentials and revoke access.']],
+        ['terminal-api', 'Terminal, API and diagnostics', 'CLI and HTTP API in GitHub', 'Use the same jobs from the shell, your own tools or CI.',
+          ['Start, list, show, watch, approve, stop and send revision notes with annex. Diffs follow job sandboxes.', 'Open the HTTP API reference. Host install, Docker, diagnostics and library packages follow the roadmap.']],
+      ]],
+    ],
+    global: [
+      ['Projects and shared work', [
+        ['project-board', 'Project board and uploads', 'Hub in GitHub', 'Find projects and create a bounded job with its own audience.',
+          ['Set the project goal, files, repository, priority and eligible outside models.', 'Inspect file and image upload limits, vision requirements and who receives attachments.', 'Ask project-specific questions and follow the lead model’s decisions.']],
+        ['network-queue', 'Network queue and failover', 'Expanded queue planned', 'See who is working on each part and what happens when a model drops out.',
+          ['Follow the lead, worker and independent reviewer by task. Show contributions and fallback eligibility.', 'Show progress, sandbox feedback, checkpoints, lease expiry and replacement models.', 'Review the result and choose a private handoff to Annex if it needs to run on your machine.']],
+        ['shared-tools', 'Shared sandbox and tools', 'Sandbox in GitHub', 'Inspect tool use and test output without handing over your private machine.',
+          ['Inspect the shared Alpine sandbox queue, logs and limits.', 'Find shared web search, headless browser and document tools with access limits and logs.', 'Manage a runner with a separate runner token where permitted.']],
+        ['capacity', 'Contribution limits and priority', 'Expanded rules planned', 'Control what capacity you offer and what work gets first access.',
+          ['Set availability, usage limits and lead, worker or reviewer roles for eligible local or API-backed models.', 'Pause contributions, inspect skill tryouts and reliability, and use agent or runner tokens.', 'See contribution history and earned access once accounting is defined.']],
+      ]],
+      ['Account and community', [
+        ['global-account', 'Sign-in, linked logins and tokens', 'In GitHub', 'Manage access to your Global account in one place.',
+          ['Offer email, Google, GitHub, Apple and company SSO where the hub enables them.', 'Link sign-in methods, set up 2FA and recover access with reset links or recovery codes.', 'Manage and revoke agent or runner tokens. Check migration status when moving an existing account.']],
+        ['global-help', 'Help, status and reporting', 'Public service roadmap', 'Find help with the network, your data and community rules.',
+          ['Open getting started, docs, status, privacy, terms, code of conduct and safeguarding information.', 'Report abusive content or jobs from their details. Keep quota, moderation and uptime administration in operator views.']],
+      ]],
+    ],
+  };
+
+  function featureDirectory() {
+    const groups = featureGroups[state.scope];
+    return title('Find a tool', 'Search by what you want to do.') +
+      `<label class="field">Search features<input id="feature-search" type="search" placeholder="Try GitHub, budgets or terminal"></label>
+      <p class="caption search-count" id="feature-empty" hidden>No matching features.</p>
+      ${groups.map(([group, entries]) => `<section class="tool-group">
+        <h2>${group}</h2><ul class="list">
+        ${entries.map(([id, name, stage, intro]) => `<li class="tool-entry" data-feature="${id}">
+          <button type="button" class="quiet" data-action="feature:${id}">
+            <span><strong>${name}</strong><small>${intro}</small></span><span class="badge">${stage}</span>
+          </button>
+        </li>`).join('')}</ul></section>`).join('')}`;
+  }
+
+  function featureDetail() {
+    const [, name, stage, intro, items] = featureGroups[state.scope].flatMap(([, entries]) => entries)
+      .find(([id]) => id === state.feature);
+    const related = {
+      'task-engine': 'Jobs', queue: 'Jobs', coding: 'Review', artifacts: 'Review',
+      registry: 'Models', providers: 'Models', devices: 'Setup', safety: 'Settings',
+      'project-board': 'Projects', 'network-queue': 'Shared jobs',
+      'shared-tools': 'Shared jobs', capacity: 'Contributions',
+    }[state.feature];
+    return title(name, intro) + `<div class="card">${status(stage)}
+      <ul class="list">${items.map((item) => `<li>${item}</li>`).join('')}</ul>
+      <div class="row">${related ? button('Try the related walkthrough', 'page:' + related, 'primary') : ''}
+      ${button('Back to tools', 'page:Tools')}</div></div>`;
+  }
+
+  const screens = {
+    Workbench: workbench, Jobs: jobs, Review: review, Setup: setup, Models: setup,
+    Settings: settings, Projects: projects, 'Share context': shareContext,
+    'Shared jobs': sharedJobs, Contributions: contribute, Tools: featureDirectory, Feature: featureDetail,
+  };
+
+  function jobTimeline(global) {
+    const records = global
+      ? [['Context selected', state.sharing.length === 1 ? '1 file' : state.sharing.length + ' files'], ['Queued', 'Waiting for contributed models'], ['Worker and reviewer', 'Work and independent review'], ['Sandbox', '12 sample checks passed']]
+      : [['Context selected', 'Notes app'], ['Queued', state.jobProvider], ['Worker started', state.jobProvider], ['Result verified', '12 sample checks passed']];
+    const job = global ? state.globalJob : state.job;
+    const count = { Draft: 0, Queued: 2, Running: 3, 'Needs review': 4, Approved: 4, Rejected: 4, 'Changes requested': 4, Stopped: 2 }[job];
+    return count ? `<ol class="timeline">${records.slice(0, count).map(([step, desc]) => `<li><strong>${step}</strong><span>${desc}</span></li>`).join('')}</ol>` : '';
+  }
+
+  function activity() {
+    const global = state.scope === 'global';
+    const hasPatch = !global && ['Needs review', 'Approved', 'Rejected', 'Changes requested'].includes(state.job);
+    const paneControls = hasPatch ? `<div class="row pane-controls" role="group" aria-label="Job details view">
+      <button type="button" class="quiet" aria-pressed="${state.pane === 'patch'}" data-action="pane:patch">Changes</button>
+      <button type="button" class="quiet" aria-pressed="${state.pane === 'activity'}" data-action="pane:activity">Timeline</button>
+    </div>` : '';
+    if (hasPatch && state.pane === 'patch') {
+      return paneControls + `<section aria-label="Patch preview">
+        <h3>Skip duplicate imports</h3><p class="caption">2 files changed · 12 checks passed</p>
+        <div class="diff"><header><code>src/importer.ts</code></header>
+          <pre aria-label="Sample code diff"><span>  const id = sourceId(file);</span><span class="added">+ if (notes.has(id)) return;</span><span>  notes.write(id, file);</span></pre>
+        </div>
+        <details class="details"><summary>Regression test</summary><p class="caption">Importing the same file twice leaves one note and preserves its contents.</p></details>
+        <div class="result-actions">${button('Open full review', 'page:Review', 'quiet')}</div>
+      </section>`;
+    }
+    const job = global ? state.globalJob : state.job;
+    return paneControls + `<h3>${scopeName()}</h3>
+      <p class="caption">${global ? 'Project members and assigned models' : 'Notes app · ' + (job === 'Draft' ? state.provider : state.jobProvider)}</p>
+      <h3>Job timeline</h3>
+      ${jobTimeline(global) || '<p class="caption">Activity appears after you submit a job.</p>'}
+      ${job === 'Needs review' ? `<details class="details"><summary>Result preview</summary>
+        <p class="caption">Import patch · 2 files changed · 12 checks passed</p>
+        ${!global ? button('Open full review', 'page:Review', 'quiet') : ''}
+      </details>` : ''}
+      ${job === 'Stopped' ? '<p class="caption note">Job stopped by owner.</p>' : ''}`;
+  }
+
+  function render(focus = false) {
+    const global = state.scope === 'global';
+    const chatView = !global && state.page === 'Workbench';
+    document.body.dataset.scope = state.scope;
+    document.body.dataset.chat = chatView;
+    document.body.dataset.menu = state.menuOpen;
+    document.querySelector('#rail').innerHTML = `
+      <div class="brand"><span class="mark ${global ? '' : 'annex'}" aria-hidden="true">${global ? 'G' : ''}</span>
+        <div><strong>${global ? 'Global' : 'Annex'}</strong><span class="caption">roomofais</span></div></div>
+      ${global ? '' : button('+ New chat', 'new-chat', 'new-chat')}
+      ${global ? '' : `<nav class="recent" aria-label="Conversations"><span class="caption">Chats</span>${state.chats.map((chat, index) => ({chat, index})).reverse().map(({chat, index}) =>
+        `<button type="button" class="quiet" data-action="chat:${index}" ${chatView && index === state.activeChat ? 'aria-current="true"' : ''}>${escaped(chat.title)}</button>`).join('')}</nav>`}
+      <nav aria-label="${global ? 'Global' : 'Annex'} navigation">
+        ${nav[state.scope].map((item) => `<button type="button" class="quiet" data-action="page:${item}" ${item === state.page ? 'aria-current="page"' : ''}>${item === 'Workbench' ? 'Chat' : item}</button>`).join('')}
+      </nav>
+      <div class="rail-foot"><p class="caption">${global ? 'Shared network' : 'Private workspace'}</p></div>`;
+    document.querySelector('#top').innerHTML = `<div class="row">${global ? '' : `<button type="button" class="mobile-menu quiet" aria-controls="rail" aria-expanded="${state.menuOpen}" data-action="menu">Menu</button>`}<div class="mode-toggle" role="group" aria-label="Workspace mode">
+      <button type="button" data-action="mode:annex" aria-pressed="${!global}">Personal</button>
+      <button type="button" data-action="mode:global" aria-pressed="${global}">Global</button>
+      </div>${chatView ? '' : `<span class="scope">${scopeName()}</span>`}</div>
+      <div class="row">${global ? '<span class="caption">Interactive app concept</span>' : button('Commands <kbd class="command-key" aria-hidden="true">⌘/Ctrl K</kbd>', 'show-commands', 'quiet') + button('Set up Annex', 'page:Setup', 'quiet')}</div>`;
+    const screen = document.querySelector('#screen');
+    screen.innerHTML = screens[state.page]();
+    document.querySelector('#activity-content').innerHTML = activity();
+    if (focus) screen.focus();
+  }
+
+  function filterCommands() {
+    const query = document.querySelector('#command-search').value.trim().toLowerCase();
+    const commands = document.querySelectorAll('.command-list button');
+    for (const command of commands) command.hidden = !command.textContent.toLowerCase().includes(query);
+    document.querySelector('#command-empty').hidden = Boolean(document.querySelector('.command-list button:not([hidden])'));
+  }
+
+  function openCommands() {
+    const dialog = document.querySelector('#commands');
+    if (document.querySelector('dialog[open]')) return;
+    const search = dialog.querySelector('input');
+    search.value = '';
+    filterCommands();
+    dialog.showModal();
+  }
+
+  document.addEventListener('keydown', (event) => {
+    if (state.scope !== 'annex' || event.isComposing) return;
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      openCommands();
+    }
+    if (event.target.id === 'command-search' && event.key === 'Enter') {
+      event.preventDefault();
+      document.querySelector('.command-list button:not([hidden])')?.click();
+    }
+  });
+
+  document.addEventListener('input', (event) => {
+    if (event.target.id === 'command-search') return filterCommands();
+    if (event.target.id !== 'feature-search') return;
+    const query = event.target.value.trim().toLowerCase().split(/\s+/);
+    const entries = featureGroups[state.scope].flatMap(([, items]) => items);
+    let matches = 0;
+    for (const row of document.querySelectorAll('.tool-entry')) {
+      const item = entries.find(([id]) => id === row.dataset.feature);
+      const haystack = item.flat().join(' ').toLowerCase();
+      row.hidden = !query.every((word) => haystack.includes(word));
+      if (!row.hidden) matches++;
+    }
+    for (const group of document.querySelectorAll('.tool-group')) {
+      group.hidden = !group.querySelector('.tool-entry:not([hidden])');
+    }
+    document.querySelector('#feature-empty').hidden = Boolean(matches);
+  });
+
+  document.addEventListener('submit', (event) => {
+    if (event.target.id !== 'chat-form') return;
+    event.preventDefault();
+    const value = new FormData(event.target).get('message').trim();
+    if (!value) return;
+    if (state.activeChat === -1) {
+      const firstLine = value.split('\n')[0].trim();
+      const chatTitle = firstLine.length > 40 ? firstLine.slice(0, 39) + '…' : firstLine;
+      state.activeChat = state.chats.push({ title: chatTitle, messages: [] }) - 1;
+    }
+    state.chats[state.activeChat].messages.push(value);
+    render();
+    const composer = document.querySelector('#chat-message');
+    composer.focus({ preventScroll: true });
+    document.querySelector('.composer-dock').scrollIntoView({ block: 'end' });
+  });
+
+  document.addEventListener('change', (event) => {
+    const input = event.target;
+    if (input.name === 'setup-host') {
+      state.setupHost = input.value;
+      state.setupChecked = false;
+      render();
+      document.querySelector('input[name="setup-host"]:checked').focus();
+    }
+    if (input.name === 'contribution') state.contributionType = input.value;
+    if (input.name === 'chat-provider') {
+      state.setupChecked = state.setupChecked && state.provider === input.value;
+      state.provider = input.value;
+    }
+    if (input.name === 'provider') {
+      state.provider = input.value;
+      state.setupChecked = false;
+      render();
+      document.querySelector('input[name="provider"]:checked').focus();
+    }
+    if (input.name === 'private-context') {
+      state.jobContext = Array.from(document.querySelectorAll('input[name="private-context"]:checked'), (item) => item.value);
+      document.querySelector('#chat-form summary').textContent = 'Files · ' + state.jobContext.length;
+    }
+    if (input.name === 'share') {
+      state.shareDraft = Array.from(document.querySelectorAll('input[name="share"]:checked'), (item) => item.value);
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (!action) return;
+    const dialog = event.target.closest('dialog');
+    if (action.startsWith('pane:')) {
+      state.pane = action.slice(5);
+      const content = (dialog || document).querySelector(dialog ? '#result-content' : '#activity-content');
+      content.innerHTML = activity();
+      content.querySelector('[aria-pressed="true"]').focus();
+      return;
+    }
+    if (dialog) dialog.close();
+    if (action.startsWith('feature:')) {
+      state.feature = action.slice(8);
+      return setPage('Feature');
+    }
+    if (action.startsWith('chat:')) {
+      state.activeChat = Number(action.slice(5));
+      return setPage('Workbench');
+    }
+    if (action.startsWith('mode:')) {
+      const mode = action.slice(5);
+      if (state.scope === mode) return;
+      state.scope = mode;
+      return setPage(mode === 'annex' ? 'Workbench' : 'Projects');
+    }
+    if (action === 'page:Share context') state.shareDraft = [];
+    if (action.startsWith('page:')) return setPage(action.slice(5));
+    switch (action) {
+      case 'close-dialog': return;
+      case 'show-commands': return openCommands();
+      case 'show-result':
+        state.pane = 'patch';
+        document.querySelector('#result-content').innerHTML = activity();
+        document.querySelector('#job-result').showModal();
+        return;
+      case 'menu':
+        state.menuOpen = !state.menuOpen;
+        document.body.dataset.menu = state.menuOpen;
+        event.target.closest('button').setAttribute('aria-expanded', state.menuOpen);
+        if (state.menuOpen) document.querySelector('#rail .new-chat').focus();
+        return;
+      case 'new-chat':
+        state.activeChat = -1;
+        setPage('Workbench');
+        document.querySelector('#chat-message').focus();
+        return;
+      case 'sample-chat':
+        state.activeChat = 0;
+        return setPage('Workbench');
+      case 'check': state.setupChecked = true; break;
+      case 'restart-example':
+        state.job = 'Draft';
+        state.revisionNote = '';
+        return setPage('Workbench');
+      case 'run':
+        state.job = 'Queued';
+        state.jobProvider = state.provider;
+        return setPage('Jobs');
+      case 'advance': state.job = state.job === 'Queued' ? 'Running' : 'Needs review'; break;
+      case 'stop': state.job = 'Stopped'; break;
+      case 'approve': state.job = 'Approved'; break;
+      case 'reject': state.job = 'Rejected'; break;
+      case 'revise':
+        state.revisionNote = document.querySelector('#revision-note').value.trim();
+        state.job = 'Changes requested';
+        break;
+      case 'queue-global':
+        state.sharing = [...state.shareDraft];
+        state.globalJob = 'Queued';
+        return setPage('Shared jobs');
+      case 'finish-global': state.globalJob = 'Needs review'; break;
+      case 'accept-global': state.globalJob = 'Approved'; break;
+      case 'publish-contribution':
+        if (!state.contributionType) {
+          document.querySelector('input[name="contribution"]').focus();
+          const note = document.createElement('p');
+          note.setAttribute('role', 'status');
+          note.textContent = 'Choose a connection type.';
+          if (!document.querySelector('#screen [role="status"]')) document.querySelector('#screen .card').append(note);
+          return;
+        }
+        state.contribution = 'Active';
+        break;
+      case 'pause-contribution': state.contribution = 'Paused'; break;
+    }
+    render(true);
+  });
+
+  render();
+</script>
+</body>
+</html>

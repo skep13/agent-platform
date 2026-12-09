@@ -1,8 +1,9 @@
 # Design plan
 
-A plan only: nothing here is built yet. The product name is a placeholder
-(see [PLAN.md](PLAN.md)); the design uses neutral role names (router, worker,
-overseer) until the name and theme are chosen.
+The [Annex app design and user flows](APP-DESIGN.md) cover Personal and
+Global mode. The [interactive walkthrough](app-preview.html) demonstrates
+both with sample data. The notes below cover additional screens and
+longer-term ideas.
 
 ## Designing from three sides
 
