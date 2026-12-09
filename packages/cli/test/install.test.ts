@@ -295,6 +295,27 @@ describe("annex install on macOS", () => {
     expect(calls.some((c) => c.startsWith("launchctl"))).toBe(false);
   });
 
+  it("never echoes the env file's contents when the syntax check fails", async () => {
+    const leakingRunner: CommandRunner = async (command, args) => {
+      const line = [command, ...args].join(" ");
+      calls.push(line);
+      if (line.startsWith("/bin/sh -n")) return { status: 2, output: "line 3: syntax error near unexpected token `)': `LAB_API_KEY=sk-SECRET123)'" };
+      return runner(command, args);
+    };
+    const r = await install(hostFor("darwin", { run: leakingRunner }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("line 3");
+    expect(r.err).not.toContain("sk-SECRET123");
+  });
+
+  it("quotes the chmod hint so it works for a home path with spaces", async () => {
+    const host = hostFor("linux", { home: join(root, "my home") });
+    mkdirSync(join(root, "my home/.config/annex"), { recursive: true });
+    writeFileSync(join(root, "my home/.config/annex/env"), "C='fine'\n", { mode: 0o644 });
+    const r = await install(host);
+    expect(r.out).toContain(`chmod 600 '${join(root, "my home/.config/annex/env")}'`);
+  });
+
   it("passes --config into the plist environment", async () => {
     writeFileSync(join(root, "c.yaml"), "");
     await install(hostFor("darwin"), ["--config", "c.yaml"]);
