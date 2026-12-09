@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlan } from "../src/plan.js";
+import { MAX_PLAN_CHARS, parsePlan } from "../src/plan.js";
 
 const limits = { maxSubtasks: 5 };
 
@@ -51,6 +51,32 @@ describe("parsePlan", () => {
     const fenced = "```json\n" + split([item("A"), item("B", { dependsOn: ["a"] })]) + "\n```";
     const result = parsePlan(fenced, limits);
     expect(result).toMatchObject({ ok: true, plan: { subtasks: [{ id: "a" }, { id: "b", dependsOn: ["a"] }] } });
+  });
+
+  it("handles a fence followed by a long run of whitespace in well under 100 ms", () => {
+    const filler = (char: string) => char.repeat(MAX_PLAN_CHARS - 20);
+    const replies = [
+      "```json" + filler(" ") + "x",
+      "```json" + filler("\n") + "{",
+      "```" + filler(" ") + "x",
+      "```json\n" + filler(" ") + "\n``",
+    ];
+    for (const reply of replies) {
+      const started = performance.now();
+      const result = parsePlan(reply, limits);
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(result.ok).toBe(false);
+    }
+  });
+
+  it("accepts a fence with the tag in any case, spaces after it and no tag at all", () => {
+    const body = split([item("a"), item("b")]);
+    for (const fenced of ["```JSON\n" + body + "\n```", "```json   \n" + body + "  ```", "```" + body + "```", "  ```\n" + body + "\n```  \n"]) {
+      expect(parsePlan(fenced, limits).ok).toBe(true);
+    }
+    expect(rejected("``````")).toMatch(/empty/);
+    expect(rejected("```")).toMatch(/JSON/);
+    expect(rejected("```json\n" + split([item("a"), item("b")]))).toMatch(/JSON/);
   });
 
   it("rejects text that is not exactly one json object", () => {
