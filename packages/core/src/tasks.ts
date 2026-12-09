@@ -11,6 +11,7 @@ export type TaskStatus =
   | "queued"
   | "running"
   | "awaiting_approval"
+  | "done"
   | "approved"
   | "rejected"
   | "stopped"
@@ -107,7 +108,6 @@ export class TaskStore extends EventEmitter {
         t.status = "failed";
         t.events.push({ type: "failed", at: now(), error: "Service restarted while the task ran." });
       }
-      if ((t.status as string) === "done") t.status = "awaiting_approval";
       this.tasks.set(t.id, t);
     }
   }

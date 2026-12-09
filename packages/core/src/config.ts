@@ -28,7 +28,7 @@ export interface ModelSettings {
 
 export interface Config {
   brand: { name: string };
-  server: { host: string; port: number };
+  server: { host: string; port: number; allowedHosts: string[] };
   dataDir: string;
   providers: ProviderConfig[];
   /** Keyed "provider/model". */
@@ -39,7 +39,7 @@ export interface Config {
 
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
-  server: { host: "127.0.0.1", port: 4400 },
+  server: { host: "127.0.0.1", port: 4400, allowedHosts: [] },
   dataDir: "./data",
   providers: [],
   models: {},
@@ -61,9 +61,13 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     if (ids.has(p.id)) throw new Error(`provider id "${p.id}" is used twice`);
     ids.add(p.id);
   }
+  const allowedHosts = (r.server as { allowedHosts?: unknown } | undefined)?.allowedHosts ?? [];
+  if (!Array.isArray(allowedHosts) || !allowedHosts.every((h) => typeof h === "string" && h.trim())) {
+    throw new Error("server.allowedHosts must be a list of host names");
+  }
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
-    server: { ...DEFAULT_CONFIG.server, ...r.server },
+    server: { ...DEFAULT_CONFIG.server, ...r.server, allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()) },
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
     models: r.models ?? {},

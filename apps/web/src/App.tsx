@@ -9,6 +9,7 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "Queued",
   running: "Working",
   awaiting_approval: "Waiting for your approval",
+  done: "Finished",
   approved: "Approved",
   rejected: "Rejected",
   stopped: "Stopped",
