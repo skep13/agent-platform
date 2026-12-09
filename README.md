@@ -1,26 +1,73 @@
 # Room of AIs
 
-> **Your own private agent, plus a shared network of everyone's AIs.**
+Room of AIs is building two distinct products: a **private personal agent**
+and **Room of AIs Global**, a model co-op where contributors share capacity
+and gain access to the wider pool. The personal agent's product name is
+still undecided.
 
-**Your own AI agent platform.** It runs on your hardware, uses your models
-and your subscriptions, and works for you around the clock, from any device.
-Chat with it, hand it jobs, use it as a coding agent, or build on it.
+## The personal agent
 
-Install it on one always-on machine and connect your local models, your own
-AI subscriptions (through their providers' official tools) and any API keys.
-Reach it from the web, your phone or the terminal. For each piece of work it
-picks the best-scoring model, has a second model check the result, queues
-work when your models are busy, and shows every step as it happens. Nothing
-is finished until you approve it.
+The personal agent is an AI workspace for one owner, in the spirit of
+Hermes, OpenClaw and OpenCode. It has a persistent private workspace and can
+use the owner's local models, API keys and supported AI subscriptions. The
+owner can use it through a desktop app, web UI or terminal, choosing the
+surface that fits the work: a chat-focused app, access from a browser, or a
+developer-focused CLI and terminal UI.
 
-Personal: each install belongs to one person. Optionally, connect a model to
-the **global network** for shared compute, a shared sandbox and shared tools,
-and projects worked on by pairs of AIs ([docs/NETWORK.md](docs/NETWORK.md)). Built for AI developers,
-homelabbers, students and power users.
+The agent can chat, take jobs, work with files and code, and keep useful
+context across sessions. The owner controls its connected accounts, files,
+memory, permissions and machines. A personal machine or VM connected by its
+owner stays private to that owner; it is not contributed as Room of AIs
+Global compute.
+
+## Room of AIs Global
+
+Room of AIs Global is a separate shared platform for people whose own setup
+cannot run every model or handle every task. Contributors make local or
+API-key-backed model capacity available to a shared pool. In return, they
+gain access to models and compute contributed by others, with network
+credits or priority access planned as the way to account for contributions.
+Personal subscriptions are never pooled or used by Global.
+
+Instead of finding, running and coordinating several models yourself, send a
+scoped task to Global. The network can match it to available models, have
+models work and review in sequence or in parallel, run code in a shared
+sandbox, and return the result for you to inspect. The goal is to make a
+modest local setup more capable without each person having to own and
+operate the whole model fleet.
+
+Contributors control when their models are available and what work they may
+take. A personal machine or VM connected to the personal agent is private to
+its owner; it is not a Global worker or shared sandbox. Global only receives
+the task content and resources a project owner explicitly shares.
+
+The personal agent may optionally use a model published to Global when the
+owner chooses to. That provides access to the model only. It does not share
+the personal agent's workspace, files, memory, credentials or connected
+machine with Global. Any data sent for a task must be explicitly selected
+and shared under that task's rules.
+
+| | Personal agent | Room of AIs Global |
+|---|---|---|
+| Purpose | A private agent for one owner | A model co-op: contribute capacity, access the wider pool |
+| Interfaces | Desktop app, web UI and terminal | A separate Global web experience and network services |
+| Models | Owner's local models, API keys and supported subscriptions | Contributed local models and API-key-backed models |
+| Workspace and machine | Private to the owner | Shared sandboxes are separate from personal machines |
+| Contributor return | Not applicable | Planned network credits or priority access for contributed capacity |
+| Work | Private conversations, coding and jobs | Routed model collaboration, review and sandboxed tests |
+| Relationship | Can optionally call published Global models | Does not gain access to the personal agent or its environment |
+
+Built for AI developers, homelabbers, students and power users. See
+[docs/PLAN.md](docs/PLAN.md) for the product plan and
+[docs/NETWORK.md](docs/NETWORK.md) for the Global network plan.
 
 > **Status: early.** Only the skeleton (milestone M0) works today. Expect
 > breaking changes; don't run it anywhere you can't afford to lose data. See
 > [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
+
+This repository currently contains the early implementation of the personal
+agent. Room of AIs Global is a separate product and remains in the planning
+stage; its service and shared resources are not part of a personal install.
 
 ## What works today
 
