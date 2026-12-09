@@ -34,6 +34,7 @@ class IdleLimit {
       this.expired = true;
       this.controller.abort();
     }, this.seconds * 1000);
+    this.timer.unref();
   }
 
   stop(): void {
@@ -135,6 +136,7 @@ export class Client {
 
   async openEvents(signal: AbortSignal, idleSeconds?: number): Promise<AsyncGenerator<TaskEventMessage>> {
     const idle = new IdleLimit(idleSeconds);
+    signal.addEventListener("abort", () => idle.stop(), { once: true });
     idle.touch();
     try {
       const res = await this.requestEvents(signal, idle);
