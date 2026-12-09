@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { UsageError } from "./errors.js";
 
 export const OWNER_TOKEN_FILE = "owner-token";
 const DEFAULT_DATA_DIR = "data";
+const TOKEN_CHARACTERS = /^[A-Za-z0-9_-]+$/;
 
 export type ReadTextFile = (path: string) => string | undefined;
 
@@ -28,6 +30,10 @@ export function isLoopbackServer(server: string): boolean {
   return hostname === "localhost" || hostname === "::1" || /^127(\.\d{1,3}){3}$/.test(hostname);
 }
 
+export function sendsTokenInClear(server: string): boolean {
+  return new URL(server).protocol === "http:" && !isLoopbackServer(server);
+}
+
 export function localTokenFiles(env: Record<string, string | undefined>, cwd: string): string[] {
   const dataDir = env.ANNEX_DATA_DIR?.trim();
   return [
@@ -38,13 +44,22 @@ export function localTokenFiles(env: Record<string, string | undefined>, cwd: st
 
 const nonBlank = (value: string | undefined): string | undefined => (value?.trim() ? value.trim() : undefined);
 
+function checked(token: string, source: string): string {
+  if (!TOKEN_CHARACTERS.test(token)) {
+    throw new UsageError(`The token from ${source} is invalid: a token holds only letters, digits, "-" and "_"`);
+  }
+  return token;
+}
+
 export function resolveToken(sources: TokenSources): string | undefined {
-  const given = nonBlank(sources.flag) ?? nonBlank(sources.env.ANNEX_TOKEN);
-  if (given !== undefined) return given;
+  const flag = nonBlank(sources.flag);
+  if (flag !== undefined) return checked(flag, "--token");
+  const env = nonBlank(sources.env.ANNEX_TOKEN);
+  if (env !== undefined) return checked(env, "ANNEX_TOKEN");
   if (!isLoopbackServer(sources.server)) return undefined;
   for (const file of localTokenFiles(sources.env, sources.cwd)) {
     const found = nonBlank(sources.readTextFile(file));
-    if (found !== undefined) return found;
+    if (found !== undefined) return checked(found, file);
   }
   return undefined;
 }
