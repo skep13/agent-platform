@@ -49,7 +49,7 @@ export type TaskEvent =
   | BaseEvent
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
-  | { type: "combine"; at: string; model: string; used: string[]; failed: string[]; note?: string };
+  | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -186,6 +186,16 @@ function incompleteNote(outcomes: Outcome[]): string {
   if (!failed.length) return "";
   return `\n\n---\nNot completed:\n${failed.map((f) => `- ${f.title}: ${f.error}`).join("\n")}`;
 }
+
+interface RefineInput {
+  request: string;
+  author: Model;
+  messages: ChatMessage[];
+  answer: string;
+  onDraft?: (text: string) => void;
+}
+
+const NO_COMBINER_NOTE = "No overseer is online to combine the sub-task results, so they are listed as they are.";
 
 function plainCombined(outcomes: Outcome[]): string {
   const sections = outcomes.flatMap((o) => (o.ok ? [`## ${o.title}\n\n${o.result}`] : []));
@@ -393,7 +403,7 @@ export class TaskStore extends EventEmitter {
 
   private async refine(
     lane: Lane,
-    { request, author, messages, answer }: { request: string; author: Model; messages: ChatMessage[]; answer: string },
+    { request, author, messages, answer, onDraft }: RefineInput,
   ): Promise<string> {
     const overseer = this.secondOpinionOverseer(author);
     if (!overseer) return answer;
@@ -412,6 +422,7 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: `A reviewer asked for changes:\n${review.notes}\n\nGive the full revised answer.` },
       );
       answer = await lane.call(author, messages);
+      onDraft?.(answer);
       lane.emit({ type: "output", at: now(), model: author.id, attempt: attempt + 1, text: answer });
     }
   }
@@ -481,11 +492,15 @@ export class TaskStore extends EventEmitter {
       const reasons = outcomes.map((o) => (o.ok ? "" : `"${o.title}": ${o.error}`)).join("; ");
       throw new Error(`All ${outcomes.length} sub-tasks failed: ${reasons}`);
     }
-    const combiner = this.registry.pick("overseer");
-    if (!combiner) throw new Error("No overseer is online to combine the sub-task results.");
     const idsWhere = (ok: boolean) => subtasks.filter((_, i) => outcomes[i]!.ok === ok).map((s) => s.id);
-    const combineEvent = { type: "combine", model: combiner.id, used: idsWhere(true), failed: idsWhere(false) } as const;
-    this.push(task, { ...combineEvent, at: now() });
+    const combineEvent = { type: "combine", used: idsWhere(true), failed: idsWhere(false) } as const;
+    const combiner = this.registry.pick("overseer");
+    const fallBackTo = (answer: string, note: string): string => {
+      this.push(task, { ...combineEvent, model: combiner?.id ?? null, at: now(), note });
+      return answer;
+    };
+    if (!combiner) return fallBackTo(plainCombined(outcomes), NO_COMBINER_NOTE);
+    this.push(task, { ...combineEvent, model: combiner.id, at: now() });
 
     const lane = this.lane(task, signal);
     const messages: ChatMessage[] = [
@@ -497,13 +512,27 @@ export class TaskStore extends EventEmitter {
       draft = await lane.call(combiner, messages);
     } catch (e) {
       if (signal.aborted) throw e;
-      const note = `Combining failed (${errorText(e).slice(0, 120)}), so the sub-task results are listed as they are.`;
-      this.push(task, { ...combineEvent, at: now(), note });
-      return plainCombined(outcomes);
+      return fallBackTo(plainCombined(outcomes), `Combining failed (${errorText(e).slice(0, 120)}), so the sub-task results are listed as they are.`);
     }
     lane.emit({ type: "output", at: now(), model: combiner.id, attempt: 1, text: draft });
-    const answer = await this.refine(lane, { request: task.prompt, author: combiner, messages, answer: draft });
-    return answer + incompleteNote(outcomes);
+    let best = draft;
+    try {
+      const answer = await this.refine(lane, {
+        request: task.prompt,
+        author: combiner,
+        messages,
+        answer: draft,
+        onDraft: (text) => (best = text),
+      });
+      return answer + incompleteNote(outcomes);
+    } catch (e) {
+      if (signal.aborted) throw e;
+      const kind = best === draft ? "combined" : "revised";
+      return fallBackTo(
+        best + incompleteNote(outcomes),
+        `Reviewing or revising the ${kind} answer failed (${errorText(e).slice(0, 120)}), so it is used without a completed review.`,
+      );
+    }
   }
 
   private async runSubtask(

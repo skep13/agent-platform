@@ -96,9 +96,11 @@ stage; its service and shared resources are not part of a personal install.
     to the best online worker, as single tasks do.
   - `tasks.split.maxConcurrency` limits sub-task calls at once per model.
     Single tasks, planning and combining are not limited by it.
-  - If the combine call fails, the successful sub-task results are listed
-    under their titles, followed by what did not complete, and you approve
-    that instead.
+  - If combining or reviewing the combined answer fails, or no overseer is
+    online to combine, the best draft available is used (the revised answer,
+    else the combined answer, else the successful sub-task results listed
+    under their titles), followed by what did not complete, and you approve
+    that instead. The timeline says why.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
 

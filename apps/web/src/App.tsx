@@ -131,7 +131,7 @@ function EventView({ e }: { e: TaskEvent }) {
     case "combine":
       if (e.note) {
         return (
-          <Step icon="⊕" tone="revise" title="Combining failed, results listed as they are" meta={time(e.at)}>
+          <Step icon="⊕" tone="revise" title="Combining fell back to the best draft available" meta={time(e.at)}>
             <p className="muted">{e.note}</p>
           </Step>
         );
