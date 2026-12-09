@@ -136,7 +136,8 @@ annex start "Write a haiku about tea" --watch
 you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
 the owner token by itself when you run it from the folder that holds `data/`
 (or set `ANNEX_DATA_DIR`). For another device or a script, make a named token
-and pass it with `--token` or `ANNEX_TOKEN`:
+and pass it with `ANNEX_TOKEN` (or `--token`, which other users of the
+machine can see in the process list):
 
 ```bash
 annex token                 # where the owner token is stored
@@ -146,7 +147,9 @@ annex token revoke laptop
 ```
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
-you use; the core then refuses to listen on anything but loopback.
+you use; the core then refuses to listen on anything but loopback, refuses to
+start with `server.allowedHosts` set, and answers only loopback `Host` names.
+A tunnel or reverse proxy needs token mode: auth off is not safe behind one.
 
 API keys go in environment variables named in `config.yaml`
 (`apiKeyEnv`), never in the file itself.

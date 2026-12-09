@@ -11,10 +11,6 @@ server:
   # example [192.168.1.20:4400, agents.example.com]. Other names are refused,
   # which stops DNS rebinding pages from reaching the API.
   allowedHosts: []
-  # One owner per install. "token" (default): every API call needs the owner
-  # token, made on first start and saved as owner-token in dataDir (mode 0600),
-  # or a named token from "annex token new". "off": no token, and the core
-  # refuses to start unless host is a loopback address.
   auth: token
 
 dataDir: ./data
