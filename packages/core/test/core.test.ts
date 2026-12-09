@@ -62,6 +62,27 @@ describe("config", () => {
     expect(bad({ maxConcurrency: 0 })).toThrow(/tasks.split.maxConcurrency/);
     expect(bad({ maxConcurrency: "2" })).toThrow(/tasks.split.maxConcurrency/);
   });
+  it("rejects a tasks.split that is not a map, with the key in the message", () => {
+    const bad = (split: unknown) => () => normalizeConfig({ tasks: { split } });
+    for (const value of [false, true, "off", 3, ["enabled"]]) expect(bad(value)).toThrow(/tasks\.split must be a map/);
+    expect(normalizeConfig({ tasks: { split: null } }).tasks.split).toEqual({ enabled: true, maxSubtasks: 5, maxConcurrency: 2 });
+    expect(normalizeConfig({ tasks: null }).tasks.split.enabled).toBe(true);
+  });
+  it("rejects a tasks that is not a map", () => {
+    for (const tasks of ["off", false, 4, ["split"]]) {
+      expect(() => normalizeConfig({ tasks })).toThrow(/tasks must be a map/);
+    }
+  });
+  it("rejects unknown keys under tasks and tasks.split, naming the key", () => {
+    expect(() => normalizeConfig({ tasks: { split: { maxConcurency: 8 } } })).toThrow(/tasks\.split\.maxConcurency/);
+    expect(() => normalizeConfig({ tasks: { split: { enabled: true, extra: 1 } } })).toThrow(/tasks\.split\.extra/);
+    expect(() => normalizeConfig({ tasks: { splitt: {} } })).toThrow(/tasks\.splitt/);
+  });
+  it("keeps only the known split keys", () => {
+    const c = normalizeConfig({ tasks: { split: { maxSubtasks: 3 } } });
+    expect(Object.keys(c.tasks.split).sort()).toEqual(["enabled", "maxConcurrency", "maxSubtasks"]);
+    expect(Object.keys(c.tasks)).toEqual(["split"]);
+  });
   it("lowercases allowed hosts and rejects a bad list", () => {
     expect(normalizeConfig({ server: { allowedHosts: ["Box.LAN:4400"] } }).server.allowedHosts).toEqual(["box.lan:4400"]);
     expect(() => normalizeConfig({ server: { allowedHosts: "box.lan" } })).toThrow(/allowedHosts/);

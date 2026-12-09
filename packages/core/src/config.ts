@@ -59,8 +59,22 @@ export const DEFAULT_CONFIG: Config = {
   slots: {},
 };
 
+const TASKS_KEYS = ["split"];
+const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
+
+function readSection(raw: unknown, name: string, allowedKeys: string[]): Record<string, unknown> {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`${name} must be a map with the keys ${allowedKeys.join(", ")}`);
+  }
+  const section = raw as Record<string, unknown>;
+  const unknown = Object.keys(section).find((key) => !allowedKeys.includes(key));
+  if (unknown !== undefined) throw new Error(`${name}.${unknown} is not a known setting (expected ${allowedKeys.join(", ")})`);
+  return section;
+}
+
 function normalizeSplit(raw: unknown): SplitSettings {
-  const given = (raw ?? {}) as Partial<Record<keyof SplitSettings, unknown>>;
+  const given = readSection(raw, "tasks.split", SPLIT_KEYS);
   const split = { ...DEFAULT_CONFIG.tasks.split, ...given };
   if (typeof split.enabled !== "boolean") throw new Error("tasks.split.enabled must be true or false");
   for (const key of ["maxSubtasks", "maxConcurrency"] as const) {
@@ -95,7 +109,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
     server: { ...DEFAULT_CONFIG.server, ...r.server, allowedHosts: allowedHosts.map((h: string) => h.trim().toLowerCase()) },
-    tasks: { split: normalizeSplit((r.tasks as { split?: unknown } | undefined)?.split) },
+    tasks: { split: normalizeSplit(readSection(r.tasks, "tasks", TASKS_KEYS).split) },
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
     models: r.models ?? {},
