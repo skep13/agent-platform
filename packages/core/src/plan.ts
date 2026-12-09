@@ -28,7 +28,8 @@ const MAX_TITLE_CHARS = 120;
 const MAX_INSTRUCTIONS_CHARS = 4000;
 const MAX_REASON_CHARS = 300;
 const ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
-const FENCE_PATTERN = /^```(?:json)?\s*([\s\S]*?)\s*```$/i;
+const FENCE = "```";
+const FENCE_TAG = "json";
 
 class PlanError extends Error {}
 
@@ -141,9 +142,18 @@ function checkDependencies(subtasks: PlannedSubtask[]): void {
   }
 }
 
+function stripFence(text: string): string {
+  const trimmed = text.trim();
+  const fenced = trimmed.length >= 2 * FENCE.length && trimmed.startsWith(FENCE) && trimmed.endsWith(FENCE);
+  if (!fenced) return trimmed;
+  const inner = trimmed.slice(FENCE.length, trimmed.length - FENCE.length);
+  const hasTag = inner.slice(0, FENCE_TAG.length).toLowerCase() === FENCE_TAG;
+  return (hasTag ? inner.slice(FENCE_TAG.length) : inner).trim();
+}
+
 function readPlan(text: string, limits: PlanLimits): Plan {
   if (text.length > MAX_PLAN_CHARS) throw new PlanError(`reply is too long (over ${MAX_PLAN_CHARS} characters)`);
-  const body = FENCE_PATTERN.exec(text.trim())?.[1] ?? text.trim();
+  const body = stripFence(text);
   if (!body) throw new PlanError("reply is empty, expected a JSON object");
   if (exceedsNesting(body, MAX_JSON_DEPTH)) throw new PlanError(`JSON is nested too deeply (over ${MAX_JSON_DEPTH} levels)`);
   let parsed: unknown;
