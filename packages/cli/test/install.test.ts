@@ -11,6 +11,7 @@ const onWindows = process.platform === "win32";
 const posixPath = (path: string) => path.split(sep).join("/").replace(/^[A-Za-z]:/, "");
 
 let root: string;
+let realRoot: string;
 let calls: string[];
 let statuses: Record<string, number>;
 let loadedPolls: number;
@@ -37,13 +38,18 @@ const envFile = () => join(root, "home", ".config", "annex", "env");
 const uninstall = (host: ServiceHost) => cli(["uninstall"], null, { serviceHost: host });
 
 beforeEach(() => {
-  root = posixPath(mkdtempSync(nativeJoin(tmpdir(), "annex-install-")));
+  realRoot = mkdtempSync(nativeJoin(tmpdir(), "annex-install-"));
+  root = posixPath(realRoot);
+  mkdirSync(root, { recursive: true });
   calls = [];
   statuses = {};
   loadedPolls = 0;
   sleeps = [];
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(realRoot, { recursive: true, force: true });
+});
 
 describe("generated files", () => {
   it("builds a systemd unit that runs the core from its package folder", () => {
