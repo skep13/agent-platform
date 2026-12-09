@@ -2,8 +2,10 @@ import { EventEmitter } from "node:events";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import type { Skill } from "./config.js";
+import type { SplitSettings, Skill } from "./config.js";
+import { ModelGate, StoppedError } from "./gate.js";
 import type { ChatFn, ChatMessage } from "./llm.js";
+import { parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
 
@@ -29,7 +31,7 @@ export class TaskStateError extends Error {
   }
 }
 
-export type TaskEvent =
+type BaseEvent =
   | { type: "created"; at: string; prompt: string }
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
@@ -40,6 +42,54 @@ export type TaskEvent =
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
   | { type: "failed"; at: string; error: string };
+
+export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
+
+export type TaskEvent =
+  | BaseEvent
+  | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
+  | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
+  | { type: "combine"; at: string; model: string; used: string[]; failed: string[] };
+
+export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
+
+export interface SubtaskState {
+  id: string;
+  title: string;
+  status: SubtaskStatus;
+  model: string | null;
+  result: string | null;
+  error: string | null;
+}
+
+const FINISHED_SUBTASK: SubtaskStatus[] = ["done", "failed", "stopped"];
+
+export function subtaskStates(events: TaskEvent[]): SubtaskState[] {
+  const states = new Map<string, SubtaskState>();
+  for (const e of events) {
+    if (e.type === "plan") {
+      for (const s of e.subtasks) {
+        states.set(s.id, { id: s.id, title: s.title, status: "waiting", model: null, result: null, error: null });
+      }
+    }
+    const state = e.type === "subtask" ? states.get(e.subtaskId) : undefined;
+    if (!state || e.type !== "subtask") continue;
+    const inner = e.event;
+    if (inner.type === "assigned" && inner.role === "worker") {
+      state.status = "running";
+      state.model = inner.model;
+    } else if (inner.type === "done") {
+      state.status = "done";
+      state.result = inner.result;
+    } else if (inner.type === "failed") {
+      state.status = "failed";
+      state.error = inner.error;
+    } else if (inner.type === "stopped") {
+      state.status = "stopped";
+    }
+  }
+  return [...states.values()];
+}
 
 export interface Task {
   id: string;
@@ -79,21 +129,70 @@ export function parseReview(text: string): { verdict: "approve" | "revise"; note
   return { verdict: "approve", notes: "Review reply was unreadable; passed through." };
 }
 
+const COMBINE_SYSTEM = `You combine the results of several sub-tasks into one answer to the original request.
+Merge them into one coherent reply, remove repetition, keep the substance of each part and add no facts that are not in the results.
+If a sub-task failed, say plainly what is missing and do not make up its content.
+Reply with the answer only.`;
+
+const NO_SPLIT: SplitSettings = { enabled: false, maxSubtasks: 5, maxConcurrency: 1 };
+const PLAN_TIMEOUT_MS = 60_000;
+const PLAN_MAX_TOKENS = 1500;
+const PLAN_REQUEST_CHARS = 8000;
+const PART_RESULT_CHARS = 8000;
+
 const now = () => new Date().toISOString();
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
+
+type Outcome = { ok: true; title: string; result: string; model: string } | { ok: false; title: string; error: string };
+
+interface Lane {
+  emit: (event: SubtaskEvent) => void;
+  call: (model: Model, messages: ChatMessage[], json?: boolean) => Promise<string>;
+}
+
+function subtaskPrompt(request: string, sub: PlannedSubtask, prior: Extract<Outcome, { ok: true }>[]): string {
+  const parts = [`Overall request:\n${request}`, `Your sub-task: ${sub.title}\n${sub.instructions}`];
+  if (prior.length) {
+    const results = prior.map((p) => `### ${p.title}\n${clip(p.result, PART_RESULT_CHARS)}`).join("\n\n");
+    parts.push(`Results of the sub-tasks yours depends on:\n\n${results}`);
+  }
+  return parts.join("\n\n");
+}
+
+function combinePrompt(request: string, outcomes: Outcome[]): string {
+  const parts = outcomes.map((o) =>
+    o.ok ? `### ${o.title} (by ${o.model})\n${clip(o.result, PART_RESULT_CHARS)}` : `### ${o.title}\nFAILED: ${o.error}`,
+  );
+  return `Original request:\n${request}\n\nSub-task results:\n\n${parts.join("\n\n")}`;
+}
+
+function incompleteNote(outcomes: Outcome[]): string {
+  const failed = outcomes.filter((o): o is Extract<Outcome, { ok: false }> => !o.ok);
+  if (!failed.length) return "";
+  return `\n\n---\nNot completed:\n${failed.map((f) => `- ${f.title}: ${f.error}`).join("\n")}`;
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const subtaskEvent = (subtaskId: string, event: SubtaskEvent): TaskEvent => ({ type: "subtask", at: event.at, subtaskId, event });
 
 /** Stores tasks, runs them, and emits every event for live views. */
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
   private running = new Map<string, AbortController>();
   private file: string | null;
+  private gate: ModelGate;
 
   constructor(
     private registry: Registry,
     private chat: ChatFn,
     dataDir: string | null,
     private maxRevisions = 1,
+    private split: SplitSettings = NO_SPLIT,
   ) {
     super();
+    this.gate = new ModelGate(split.maxConcurrency);
     this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
     this.load();
@@ -105,6 +204,11 @@ export class TaskStore extends EventEmitter {
     for (const t of list) {
       // A task that was running when the service stopped can't resume.
       if (t.status === "running" || t.status === "queued") {
+        for (const sub of subtaskStates(t.events)) {
+          if (FINISHED_SUBTASK.includes(sub.status)) continue;
+          const at = now();
+          t.events.push(subtaskEvent(sub.id, { type: "failed", at, error: "Service restarted while the sub-task ran." }));
+        }
         t.status = "failed";
         t.events.push({ type: "failed", at: now(), error: "Service restarted while the task ran." });
       }
@@ -175,6 +279,10 @@ export class TaskStore extends EventEmitter {
     this.requireStatus(task, ACTIVE, "stop");
     this.running.get(id)?.abort();
     this.running.delete(id);
+    for (const sub of subtaskStates(task.events)) {
+      if (FINISHED_SUBTASK.includes(sub.status)) continue;
+      this.push(task, subtaskEvent(sub.id, { type: "stopped", at: now() }));
+    }
     task.status = "stopped";
     this.push(task, { type: "stopped", at: now() });
     return task;
@@ -202,7 +310,6 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  /** Router → worker → overseer review → (revision) → done. */
   async run(task: Task): Promise<void> {
     const controller = new AbortController();
     const { signal } = controller;
@@ -214,41 +321,10 @@ export class TaskStore extends EventEmitter {
       task.skill = r.skill;
       this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
 
-      const worker = this.registry.pick("worker", r.skill);
-      if (!worker) throw new Error("No worker model is online. Check the providers in config.yaml.");
-      this.push(task, { type: "assigned", at: now(), role: "worker", model: worker.id });
-
-      const messages: ChatMessage[] = [
-        { role: "system", content: WORKER_SYSTEM[r.skill] },
-        { role: "user", content: task.prompt },
-      ];
-      let answer = await this.ask(worker, messages, signal);
-      if (signal.aborted) return;
-      this.push(task, { type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
-
-      // Prefer an overseer that isn't the worker, so the work gets a second opinion.
-      const overseer = this.registry.pick("overseer", undefined, [worker.id]) ?? this.registry.pick("overseer");
-      if (overseer) {
-        this.push(task, { type: "assigned", at: now(), role: "overseer", model: overseer.id });
-        for (let attempt = 1; ; attempt++) {
-          const review = parseReview(
-            await this.ask(overseer, [
-              { role: "system", content: OVERSEER_SYSTEM },
-              { role: "user", content: `Request:\n${task.prompt}\n\nAnswer from ${worker.id}:\n${answer}` },
-            ], signal, true),
-          );
-          if (signal.aborted) return;
-          this.push(task, { type: "review", at: now(), model: overseer.id, ...review });
-          if (review.verdict === "approve" || attempt > this.maxRevisions) break;
-          messages.push(
-            { role: "assistant", content: answer },
-            { role: "user", content: `A reviewer asked for changes:\n${review.notes}\n\nGive the full revised answer.` },
-          );
-          answer = await this.ask(worker, messages, signal);
-          if (signal.aborted) return;
-          this.push(task, { type: "output", at: now(), model: worker.id, attempt: attempt + 1, text: answer });
-        }
-      }
+      const subtasks = await this.plan(task, signal);
+      const answer = subtasks
+        ? await this.runSplit(task, r.skill, subtasks, signal)
+        : await this.runSingle(task, r.skill, signal);
 
       task.status = "awaiting_approval";
       task.result = answer;
@@ -256,9 +332,193 @@ export class TaskStore extends EventEmitter {
     } catch (e) {
       if (signal.aborted) return;
       task.status = "failed";
-      this.push(task, { type: "failed", at: now(), error: e instanceof Error ? e.message : String(e) });
+      this.push(task, { type: "failed", at: now(), error: errorText(e) });
     } finally {
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
     }
+  }
+
+  private lane(task: Task, signal: AbortSignal, subtaskId?: string): Lane {
+    return {
+      emit: (event) => {
+        if (signal.aborted) return;
+        this.push(task, subtaskId ? subtaskEvent(subtaskId, event) : event);
+      },
+      call: async (model, messages, json = false) => {
+        const reply = subtaskId
+          ? await this.gate.run(model.id, signal, () => this.ask(model, messages, signal, json))
+          : await this.ask(model, messages, signal, json);
+        if (signal.aborted) throw new StoppedError();
+        return reply;
+      },
+    };
+  }
+
+  private async runSingle(task: Task, skill: Skill, signal: AbortSignal): Promise<string> {
+    const worker = this.registry.pick("worker", skill);
+    if (!worker) throw new Error("No worker model is online. Check the providers in config.yaml.");
+    const lane = this.lane(task, signal);
+    lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
+    const messages: ChatMessage[] = [
+      { role: "system", content: WORKER_SYSTEM[skill] },
+      { role: "user", content: task.prompt },
+    ];
+    const answer = await lane.call(worker, messages);
+    lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
+    return this.refine(lane, { request: task.prompt, author: worker, messages, answer });
+  }
+
+  private async refine(
+    lane: Lane,
+    { request, author, messages, answer }: { request: string; author: Model; messages: ChatMessage[]; answer: string },
+  ): Promise<string> {
+    const overseer = this.registry.pick("overseer", undefined, [author.id]) ?? this.registry.pick("overseer");
+    if (!overseer) return answer;
+    lane.emit({ type: "assigned", at: now(), role: "overseer", model: overseer.id });
+    for (let attempt = 1; ; attempt++) {
+      const review = parseReview(
+        await lane.call(overseer, [
+          { role: "system", content: OVERSEER_SYSTEM },
+          { role: "user", content: `Request:\n${request}\n\nAnswer from ${author.id}:\n${answer}` },
+        ], true),
+      );
+      lane.emit({ type: "review", at: now(), model: overseer.id, ...review });
+      if (review.verdict === "approve" || attempt > this.maxRevisions) return answer;
+      messages.push(
+        { role: "assistant", content: answer },
+        { role: "user", content: `A reviewer asked for changes:\n${review.notes}\n\nGive the full revised answer.` },
+      );
+      answer = await lane.call(author, messages);
+      lane.emit({ type: "output", at: now(), model: author.id, attempt: attempt + 1, text: answer });
+    }
+  }
+
+  private async plan(task: Task, signal: AbortSignal): Promise<PlannedSubtask[] | null> {
+    if (!this.split.enabled) return null;
+    const overseer = this.registry.pick("overseer");
+    const single = (by: string | null, reason: string): null => {
+      this.push(task, { type: "plan", at: now(), by, split: false, reason, subtasks: [] });
+      return null;
+    };
+    if (!overseer) return single(null, "No overseer is online, so the task ran as a single task.");
+    let reply: string;
+    try {
+      const provider = this.registry.provider(overseer.provider);
+      if (!provider) throw new Error(`No provider "${overseer.provider}"`);
+      reply = await this.chat({
+        provider,
+        model: overseer.name,
+        messages: [
+          { role: "system", content: planSystemPrompt(this.split) },
+          { role: "user", content: `Request to plan:\n"""\n${task.prompt.slice(0, PLAN_REQUEST_CHARS)}\n"""` },
+        ],
+        json: true,
+        temperature: 0,
+        maxTokens: PLAN_MAX_TOKENS,
+        timeoutMs: PLAN_TIMEOUT_MS,
+        signal,
+      });
+    } catch (e) {
+      if (signal.aborted) throw new StoppedError();
+      return single(overseer.id, `Planning failed (${errorText(e).slice(0, 120)}), so the task ran as a single task.`);
+    }
+    if (signal.aborted) throw new StoppedError();
+    const parsed = parsePlan(reply, this.split);
+    if (!parsed.ok) {
+      return single(overseer.id, `The overseer's plan was not used: ${parsed.error}. The task ran as a single task.`);
+    }
+    const { plan } = parsed;
+    this.push(task, {
+      type: "plan",
+      at: now(),
+      by: overseer.id,
+      split: plan.split,
+      reason: plan.reason || (plan.split ? "The overseer split the task." : "The overseer decided the task needs no split."),
+      subtasks: plan.subtasks,
+    });
+    return plan.split ? plan.subtasks : null;
+  }
+
+  private async runSplit(task: Task, skill: Skill, subtasks: PlannedSubtask[], signal: AbortSignal): Promise<string> {
+    const byId = new Map(subtasks.map((s) => [s.id, s]));
+    const started = new Map<string, Promise<Outcome>>();
+    const start = (sub: PlannedSubtask): Promise<Outcome> => {
+      let outcome = started.get(sub.id);
+      if (!outcome) {
+        outcome = this.runSubtask(task, skill, sub, signal, (id) => start(byId.get(id)!));
+        started.set(sub.id, outcome);
+      }
+      return outcome;
+    };
+    const outcomes = await Promise.all(subtasks.map(start));
+    if (signal.aborted) throw new StoppedError();
+
+    const finished = outcomes.filter((o) => o.ok);
+    if (!finished.length) {
+      const reasons = outcomes.map((o) => (o.ok ? "" : `"${o.title}": ${o.error}`)).join("; ");
+      throw new Error(`All ${outcomes.length} sub-tasks failed: ${reasons}`);
+    }
+    const combiner = this.registry.pick("overseer");
+    if (!combiner) throw new Error("No overseer is online to combine the sub-task results.");
+    const idsWhere = (ok: boolean) => subtasks.filter((_, i) => outcomes[i]!.ok === ok).map((s) => s.id);
+    this.push(task, { type: "combine", at: now(), model: combiner.id, used: idsWhere(true), failed: idsWhere(false) });
+
+    const lane = this.lane(task, signal);
+    const messages: ChatMessage[] = [
+      { role: "system", content: COMBINE_SYSTEM },
+      { role: "user", content: combinePrompt(task.prompt, outcomes) },
+    ];
+    const draft = await lane.call(combiner, messages);
+    lane.emit({ type: "output", at: now(), model: combiner.id, attempt: 1, text: draft });
+    const answer = await this.refine(lane, { request: task.prompt, author: combiner, messages, answer: draft });
+    return answer + incompleteNote(outcomes);
+  }
+
+  private async runSubtask(
+    task: Task,
+    skill: Skill,
+    sub: PlannedSubtask,
+    signal: AbortSignal,
+    outcomeOf: (id: string) => Promise<Outcome>,
+  ): Promise<Outcome> {
+    const lane = this.lane(task, signal, sub.id);
+    const prior = await Promise.all(sub.dependsOn.map(outcomeOf));
+    const fail = (error: string): Outcome => {
+      lane.emit({ type: "failed", at: now(), error });
+      return { ok: false, title: sub.title, error };
+    };
+    const blocked = sub.dependsOn.find((_, i) => !prior[i]!.ok);
+    if (blocked) return fail(`Skipped because sub-task "${blocked}" failed.`);
+    try {
+      const workerSkill = sub.skill ?? skill;
+      const request = subtaskPrompt(task.prompt, sub, prior.filter((p) => p.ok));
+      const messages: ChatMessage[] = [
+        { role: "system", content: WORKER_SYSTEM[workerSkill] },
+        { role: "user", content: request },
+      ];
+      const { worker, draft } = await this.gate.runOnBest(
+        (full) => this.pickWorker(workerSkill, full),
+        signal,
+        async (model) => {
+          lane.emit({ type: "assigned", at: now(), role: "worker", model: model.id });
+          return { worker: model, draft: await this.ask(model, messages, signal) };
+        },
+      );
+      if (signal.aborted) throw new StoppedError();
+      lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: draft });
+      const result = await this.refine(lane, { request: `${sub.title}\n${sub.instructions}`, author: worker, messages, answer: draft });
+      lane.emit({ type: "done", at: now(), result });
+      return { ok: true, title: sub.title, result, model: worker.id };
+    } catch (e) {
+      if (signal.aborted) return { ok: false, title: sub.title, error: "Stopped" };
+      return fail(errorText(e));
+    }
+  }
+
+  private pickWorker(skill: Skill, full: string[]): Model | undefined {
+    const model = this.registry.pick("worker", skill, full);
+    if (model) return model;
+    if (!this.registry.pick("worker", skill)) throw new Error("No worker model is online. Check the providers in config.yaml.");
+    return undefined;
   }
 }

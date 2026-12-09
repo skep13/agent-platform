@@ -14,6 +14,16 @@ server:
 
 dataDir: ./data
 
+tasks:
+  split:
+    # Let the overseer split a task into sub-tasks that several workers run at
+    # once. Needs an overseer online; without one, or if its plan is unusable,
+    # the task runs with one worker. Turning this off also skips the planning
+    # call the overseer makes for every task.
+    enabled: true
+    maxSubtasks: 5      # 2 to 12; a plan with more is not used
+    maxConcurrency: 2   # 1 to 16 calls at once on any one model
+
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.
 providers:

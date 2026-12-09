@@ -81,8 +81,12 @@ stage; its service and shared resources are not part of a personal install.
   research, ops), with a keyword fallback when no router model is up.
 - **Review loop:** a worker answers, the overseer reviews, and the worker
   gets one revision if the overseer asks for it.
+- **Sub-tasks:** the overseer can split a task into a few sub-tasks. Independent
+  ones run at once on the best-scoring workers, each reviewed on its own, and
+  the overseer combines the results into one answer for you to approve. With no
+  overseer, or a plan it cannot use, the task runs with one worker as before.
 - **Timeline:** every step of every task is recorded and streamed live to the
-  web UI.
+  web UI, with each sub-task nested under its parent.
 
 ## Quick start
 

@@ -13,6 +13,9 @@ Each milestone should be useful on its own.
   slot picking by score, router with a model and a keyword fallback, tasks
   with worker → overseer review → one revision, a timeline per task, a live
   event stream.
+- The overseer splits a task into sub-tasks that several workers run at once,
+  each reviewed on its own, then combines the results (switch off or tune in
+  `tasks.split`).
 - Web UI: ask, watch the timeline live, see models and slots.
 - CI on Linux, macOS and Windows.
 
@@ -37,7 +40,6 @@ Each milestone should be useful on its own.
 - API-key providers: Anthropic and Google adapters, data policies, budgets,
   overflow when allowed.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
-- The overseer splits work into sub-tasks and runs several workers at once.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
 - File and image uploads on tasks (screenshots, logs, documents), sent only

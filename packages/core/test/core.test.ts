@@ -48,6 +48,20 @@ describe("config", () => {
       normalizeConfig({ providers: [{ id: "a", baseUrl: "u" }, { id: "a", baseUrl: "v" }] }),
     ).toThrow(/twice/);
   });
+  it("defaults the splitting settings and accepts overrides", () => {
+    expect(config().tasks.split).toEqual({ enabled: true, maxSubtasks: 5, maxConcurrency: 2 });
+    const c = normalizeConfig({ tasks: { split: { enabled: false, maxConcurrency: 4 } } });
+    expect(c.tasks.split).toEqual({ enabled: false, maxSubtasks: 5, maxConcurrency: 4 });
+  });
+  it("rejects bad splitting settings", () => {
+    const bad = (split: unknown) => () => normalizeConfig({ tasks: { split } });
+    expect(bad({ enabled: "yes" })).toThrow(/tasks.split.enabled/);
+    expect(bad({ maxSubtasks: 1 })).toThrow(/tasks.split.maxSubtasks/);
+    expect(bad({ maxSubtasks: 50 })).toThrow(/tasks.split.maxSubtasks/);
+    expect(bad({ maxSubtasks: 2.5 })).toThrow(/tasks.split.maxSubtasks/);
+    expect(bad({ maxConcurrency: 0 })).toThrow(/tasks.split.maxConcurrency/);
+    expect(bad({ maxConcurrency: "2" })).toThrow(/tasks.split.maxConcurrency/);
+  });
   it("lowercases allowed hosts and rejects a bad list", () => {
     expect(normalizeConfig({ server: { allowedHosts: ["Box.LAN:4400"] } }).server.allowedHosts).toEqual(["box.lan:4400"]);
     expect(() => normalizeConfig({ server: { allowedHosts: "box.lan" } })).toThrow(/allowedHosts/);
