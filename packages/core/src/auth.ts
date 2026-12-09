@@ -16,7 +16,8 @@ const TOKEN_TEXT = /^[A-Za-z0-9_-]{43,}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const TOKEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const RESERVED_NAME = "owner";
-const MAX_SESSIONS = 1000;
+export const MAX_SESSIONS = 1000;
+export const MAX_SESSIONS_PER_TOKEN = 20;
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 const SESSION_ENDED = "session-ended";
 
@@ -58,6 +59,25 @@ export class TokenSaveError extends Error {
 }
 
 const isPosix = () => process.platform !== "win32";
+
+const principalKey = (p: Principal): string => (p.kind === "owner" ? "owner" : `named:${p.name}`);
+
+const modeText = (stat: Stats): string => (stat.mode & 0o777).toString(8).padStart(3, "0");
+
+function tightenDataDir(dataDir: string): void {
+  if (!isPosix()) return;
+  const stat = statSync(dataDir);
+  if ((stat.mode & GROUP_AND_OTHER_BITS) === 0) return;
+  const warn = (reason: string) =>
+    console.warn(`warning: data directory ${dataDir} has mode ${modeText(stat)} and ${reason}; other users may be able to read it`);
+  if (stat.uid !== process.getuid?.()) return warn("is owned by another user, so it was left as it is");
+  try {
+    chmodSync(dataDir, PRIVATE_DIR_MODE);
+  } catch (e) {
+    if (errorCode(e) !== "EPERM") throw e;
+    warn("could not be tightened (permission denied)");
+  }
+}
 
 const sha256 = (text: string): Buffer => createHash("sha256").update(text).digest();
 
@@ -184,7 +204,7 @@ export class Auth {
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: PRIVATE_DIR_MODE });
-    if (isPosix() && (statSync(dataDir).mode & GROUP_AND_OTHER_BITS) !== 0) chmodSync(dataDir, PRIVATE_DIR_MODE);
+    tightenDataDir(dataDir);
     this.ownerTokenPath = join(dataDir, OWNER_TOKEN_FILE);
     this.tokensPath = join(dataDir, TOKENS_FILE);
     this.ownerDigest = sha256(loadOrCreateOwnerToken(this.ownerTokenPath));
@@ -241,7 +261,8 @@ export class Auth {
 
   createSession(principal: Principal): string {
     this.pruneExpiredSessions();
-    while (this.sessions.size >= MAX_SESSIONS) this.dropSession(this.sessions.keys().next().value!);
+    this.dropOldestOf(principal);
+    this.makeRoomForSession();
     const id = newSecret();
     this.sessions.set(sessionKey(id), { principal, expiresAt: Date.now() + SESSION_SECONDS * 1000 });
     return id;
@@ -278,6 +299,19 @@ export class Auth {
 
   private dropSession(key: string): void {
     if (this.sessions.delete(key)) this.revocations.emit(SESSION_ENDED, key);
+  }
+
+  private dropOldestOf(principal: Principal): void {
+    const key = principalKey(principal);
+    const own = [...this.sessions].filter(([, s]) => principalKey(s.principal) === key).map(([k]) => k);
+    for (const oldest of own.slice(0, Math.max(0, own.length - MAX_SESSIONS_PER_TOKEN + 1))) this.dropSession(oldest);
+  }
+
+  private makeRoomForSession(): void {
+    while (this.sessions.size >= MAX_SESSIONS) {
+      const oldestNamed = [...this.sessions].find(([, s]) => s.principal.kind === "named");
+      this.dropSession((oldestNamed ?? [...this.sessions][0]!)[0]);
+    }
   }
 
   private pruneExpiredSessions(): void {
