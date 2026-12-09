@@ -204,3 +204,40 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .login-card button { border: 0; border-radius: 8px; padding: 9px 14px; background: var(--accent); color: #fff; font-weight: 600; }
 .login-card button:disabled { opacity: 0.5; cursor: default; }
 .login-error { color: var(--bad); font-size: 13px; }
+/* ---- Annex: matte finish (shared look with the network and websites) */
+:root {
+  --bg: #0e0f12; --panel: #141619; --raised: #1b1d22; --line: #24272d;
+  --text: #e8e9ec; --muted: #8a8f99; --accent: #7aa2ff; --accent-2: #ff6b81;
+  --accent-soft: rgba(58, 103, 224, 0.14); --red: #c8203e; --blue: #2f5bd3;
+}
+@media (prefers-color-scheme: light) {
+  :root { --bg: #f4f4f2; --panel: #fbfbfa; --raised: #efefec; --line: #e2e2de; --text: #17181b; --muted: #676b73; --accent: #2f5bd3; --blue: #2f5bd3; }
+}
+body { letter-spacing: -0.006em; }
+body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 100; opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.topbar { background: var(--panel); box-shadow: 0 1px 0 rgba(255,255,255,.02) inset; padding: 10px 18px; }
+.brand { font-weight: 650; letter-spacing: -0.02em; }
+.space-switch { background: var(--bg); border-color: var(--line); border-radius: 11px; padding: 3px; }
+.space-switch button { border-radius: 8px; padding: 6px 14px; }
+.space-switch button.on { background: var(--blue); box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 1px 2px rgba(0,0,0,.35); }
+.space-switch button.on:last-child { background: var(--red); }
+.tabs button.on { box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
+.new { margin: 14px; padding: 10px 14px; border-radius: 10px; background: var(--blue); border: 0; color: #fff; font-weight: 550;
+  box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 -1px 0 rgba(0,0,0,.25) inset; }
+.new:hover { background: #3866e0; border: 0; }
+.tasklist button { border-radius: 10px; padding: 9px 11px; }
+.tasklist button.on { background: var(--raised); box-shadow: 0 0 0 1px var(--line) inset; }
+.hello h1 { letter-spacing: -0.03em; font-weight: 650; }
+.composer { background: linear-gradient(180deg, transparent, var(--bg) 30%); border-top: 0; }
+.composer textarea { background: var(--panel); border-color: var(--line); border-radius: 14px; padding: 13px 16px;
+  box-shadow: 0 1px 0 rgba(255,255,255,.02) inset, 0 12px 30px -18px rgba(0,0,0,.6); }
+.composer textarea:focus { border-color: #4a6fd6; box-shadow: 0 0 0 3px rgba(58,103,224,.18); }
+.composer button { border-radius: 12px; background: var(--blue); font-weight: 550;
+  box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 -1px 0 rgba(0,0,0,.25) inset; }
+.composer button:hover:not(:disabled) { background: #3866e0; }
+.ghost { border-radius: 8px; background: var(--raised); border-color: var(--line); }
+.panel h3 { letter-spacing: .06em; font-weight: 500; }
+.step, .subtask, .result { border-radius: 12px; }
+.approve { border-radius: 9px; box-shadow: 0 1px 0 rgba(255,255,255,.15) inset; }
+.global .hello h1 { font-size: 28px; }

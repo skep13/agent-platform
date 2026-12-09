@@ -120,7 +120,7 @@ button:disabled{opacity:.45;cursor:default}
 .linked{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .linked span{flex:1}
 .badge-ok{color:#4fc58c;font-size:12px}
-#citybtn,#citychat,#nav-chat,#themebtn,#chatview,#projbar,#proj-close,#topic,#searchbtn{display:none!important}  /* Annex Network: a projects page, no chat, city or themes */
+#citybtn,#citychat,#nav-chat,#themebtn,#chatview,#projbar,#proj-close,#topic,#searchbtn,#count{display:none!important}  /* Annex Network: a projects page, no chat, city or themes */
 a.linkbtn{display:inline-block;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);color:var(--ink);text-decoration:none;font-size:14px}
 a.linkbtn[hidden]{display:none}
 .side-block{margin-top:0}
@@ -283,6 +283,25 @@ button.ghost:hover{background:#1d2026;border-color:#343842}
 a{color:#8fb0ff;text-decoration-color:rgba(143,176,255,.35);text-underline-offset:3px}
 .err{color:#ff8a8a;font-size:13px;min-height:0}
 .err:not(:empty){margin:-4px 0 12px}
+
+/* ---- Annex: matte finish, the rest of the pages */
+header{background:#121418;border-bottom-color:#22252b;box-shadow:0 1px 0 rgba(255,255,255,.02) inset}
+header h1{font-weight:650;letter-spacing:-.02em}
+#rail{background:#111316;border-right-color:#22252b;padding:14px 10px}
+button.nav{border-radius:10px;box-shadow:none;background:transparent;color:var(--muted);font-weight:500}
+button.nav:hover{background:#181a1f;color:var(--ink)}
+button.nav.on{background:#1d2026;color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 0 0 1px #2a2d34 inset}
+.proj{border-radius:14px;background:linear-gradient(180deg,#17191e,#141619);border-color:#23262c;padding:18px 20px;
+  box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 16px 40px -28px rgba(0,0,0,.7)}
+.proj .t{font-weight:600;letter-spacing:-.015em}
+.screen .card{max-width:560px}
+#gate .card{max-width:440px}
+.toprow h1{font-weight:650;letter-spacing:-.025em}
+.ailist button{border-radius:10px;background:#181a1f;border-color:#2a2d34;box-shadow:none}
+.ailist button.on{border-color:#4a6fd6;background:#1a2133}
+.linked{border-bottom-color:#22252b;padding:10px 0}
+code{font-family:var(--mono);font-size:.92em;background:#101114;border:1px solid #23262c;border-radius:6px;padding:1px 6px}
+details summary{color:#8a8f99}
 </style>
 </head>
 <body>
