@@ -84,7 +84,7 @@ function requireText(value: unknown, name: string, max: number): string {
 export const oneLine = (text: string) => text.replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim();
 
 function readTitle(value: unknown, name: string): string {
-  const title = typeof value === "string" ? oneLine(value).slice(0, MAX_TITLE_CHARS).trimEnd() : "";
+  const title = typeof value === "string" ? Array.from(oneLine(value)).slice(0, MAX_TITLE_CHARS).join("").trimEnd() : "";
   if (!title) throw new PlanError(`${name} must be a non-empty string`);
   return title;
 }
