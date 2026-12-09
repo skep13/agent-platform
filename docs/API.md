@@ -57,8 +57,11 @@ new`.
 **Token mode.** On first start the core makes the owner token: 32 random
 bytes, base64url, saved as `owner-token` in the data directory (`dataDir`,
 `./data` by default). On Linux and macOS the file is mode 0600 and the
-directory 0700, and at start the core tightens the data directory and
-`owner-token` if it finds them with looser permissions. It refuses to start
+directory 0700, and at start the core tightens `owner-token` if it finds it
+with looser permissions. It tightens an existing data directory to 0700 only
+when the user running the core owns it; if another user owns it, or the
+chmod is refused (EPERM), it still starts and prints one warning that names
+the directory and its mode. It refuses to start
 if `owner-token` or `tokens.json` is a symbolic link or not a regular file,
 and refuses to save the token list while `tokens.json.tmp` is one, each with a
 one-line error naming the path. On Windows Node cannot set access control
@@ -93,8 +96,11 @@ one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
 `SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
 https. The cookie is a random session id, not the token, and the server keeps
 sessions in memory: restarting the core signs everyone out, and revoking a
-named token ends its sessions. The core keeps at most 1,000 sessions, drops
-the oldest when a new login would pass that, and removes expired ones at each
+named token ends its sessions. Each token (the owner token or a named one)
+keeps at most 20 sessions, and a new login past that drops that token's own
+oldest, so one token cannot sign another out. The core also keeps at most
+1,000 sessions in all: past that it drops the oldest named-token session
+first and never the owner's newest. Expired sessions are removed at each
 login. Any `/api` route, `/api/events` included,
 accepts the cookie instead of the header; the browser sends it by itself. A
 `Authorization` header, if present, wins. `POST /api/logout` ends the session,
