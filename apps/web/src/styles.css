@@ -241,3 +241,7 @@ body::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-i
 .step, .subtask, .result { border-radius: 12px; }
 .approve { border-radius: 9px; box-shadow: 0 1px 0 rgba(255,255,255,.15) inset; }
 .global .hello h1 { font-size: 28px; }
+
+/* ---- coding agent: tool output and diffs on the timeline */
+.tool-output { margin: 6px 0 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; }

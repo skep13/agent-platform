@@ -439,3 +439,17 @@ describe("a closed pipe", () => {
     expect(() => s.emit("error", Object.assign(new Error("disk full"), { code: "ENOSPC" }))).toThrow("disk full");
   });
 });
+
+describe("coding agent events", () => {
+  it("renders the sandbox, tool calls and diff", () => {
+    const sandbox = renderEvent({ type: "sandbox", at: AT, repo: "/r", path: "/r/s", branch: "annex/abc" });
+    expect(sandbox).toContain("own copy of the repository, on branch annex/abc");
+    const tool = renderEvent({ type: "tool", at: AT, model: "home/coder", call: "run_command node test.js", ok: false, output: "sum(2, 3) gave -1" });
+    expect(tool).toContain("failed: run_command node test.js");
+    expect(tool).toContain("sum(2, 3) gave -1");
+    const diff = renderEvent({ type: "diff", at: AT, files: ["M sum.js", "A notes.md"], patch: "" });
+    expect(diff).toContain("2 files");
+    expect(diff).toContain("M sum.js");
+    expect(renderEvent({ type: "diff", at: AT, files: [], patch: "" })).toContain("No files changed so far");
+  });
+});

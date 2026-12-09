@@ -3,7 +3,7 @@ import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
-import { chat } from "./llm.js";
+import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
@@ -40,7 +40,9 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split);
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace } : undefined;
+console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
+const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const app = createApp(config, registry, tasks, auth);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(

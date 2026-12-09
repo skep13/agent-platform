@@ -75,6 +75,14 @@ function describe(e: TaskEvent): string {
     case "combine":
       if (e.note) return `Combining fell back to the best draft available: ${e.note}`;
       return `Combining ${e.used.length} ${e.used.length === 1 ? "result" : "results"} by ${e.model}${e.failed.length ? ` (without ${e.failed.join(", ")}, which failed)` : ""}`;
+    case "sandbox":
+      return `Working in its own copy of the repository, on branch ${e.branch}`;
+    case "tool": {
+      const out = e.output.trim() ? `\n${indent(preview(e.output), 4)}` : "";
+      return `  ${e.ok ? "ran" : "failed"}: ${e.call}${out}`;
+    }
+    case "diff":
+      return e.files.length ? `Changes so far, ${e.files.length} ${e.files.length === 1 ? "file" : "files"}:\n${indent(e.files.join("\n"), 2)}` : "No files changed so far";
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":

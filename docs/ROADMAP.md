@@ -27,6 +27,13 @@ Each milestone should be useful on its own.
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
 - Sandboxes per job (git worktree + container), carrying over the Room of
   AIs test bench; tools to read/edit files, run commands and tests.
+  **First slice built:** with `tasks.workspace` set, a coding task runs a worker
+  with tools (list, read, write and edit files; run allowlisted commands) in its
+  own git worktree, every call goes on the timeline, the overseer reviews the
+  diff, and reviewer or owner notes send the worker back into the same
+  worktree. Tool calling falls back to JSON actions for models that refuse
+  `tools`. Not yet: containers, approval tiers for commands outside the
+  allowlist, `annex diff`, and applying an approved branch.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait

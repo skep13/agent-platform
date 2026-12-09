@@ -143,6 +143,34 @@ function EventView({ e }: { e: TaskEvent }) {
           {e.failed.length > 0 && <p className="muted">Without: {e.failed.join(", ")} (failed)</p>}
         </Step>
       );
+    case "sandbox":
+      return (
+        <Step icon="⎇" title="Working in its own copy of the repository" meta={time(e.at)}>
+          <p className="muted">Branch <code>{e.branch}</code>. Your checkout is not touched.</p>
+        </Step>
+      );
+    case "tool":
+      return (
+        <Step icon={e.ok ? "›" : "✕"} tone={e.ok ? undefined : "revise"} title={<><code>{e.call}</code></>} meta={time(e.at)}>
+          {e.output.trim() && (
+            <details open={false}>
+              <summary>{e.ok ? "Show output" : "Show error"}</summary>
+              <pre className="tool-output">{e.output}</pre>
+            </details>
+          )}
+        </Step>
+      );
+    case "diff":
+      return (
+        <Step icon="±" title={e.files.length ? <>Changes so far: <b>{e.files.length}</b> {e.files.length === 1 ? "file" : "files"}</> : "No files changed so far"} meta={time(e.at)}>
+          {e.files.length > 0 && (
+            <details open={false}>
+              <summary>{e.files.join(", ")}</summary>
+              <pre className="tool-output">{e.patch}</pre>
+            </details>
+          )}
+        </Step>
+      );
     case "done":
       return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":

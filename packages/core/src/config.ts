@@ -44,7 +44,7 @@ export const AUTH_MODES: AuthMode[] = ["token", "off"];
 export interface Config {
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
-  tasks: { split: SplitSettings };
+  tasks: { split: SplitSettings; /** A git repository that coding jobs work on in their own worktree. Unset: no coding agent. */ workspace: string | null };
   dataDir: string;
   providers: ProviderConfig[];
   /** Keyed "provider/model". */
@@ -56,14 +56,14 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 } },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split"];
+const TASKS_KEYS = ["split", "workspace"];
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
 
 function readSection(raw: unknown, name: string, allowedKeys: string[]): Record<string, unknown> {
@@ -89,6 +89,14 @@ function normalizeSplit(raw: unknown): SplitSettings {
     }
   }
   return split as SplitSettings;
+}
+
+function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
+  const workspace = section.workspace;
+  if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
+    throw new Error("tasks.workspace must be the path of a git repository");
+  }
+  return { split: normalizeSplit(section.split), workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null };
 }
 
 export function isLoopbackHost(host: string): boolean {
@@ -142,7 +150,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
       allowedHosts: listedHosts,
       auth: normalizeAuth((r.server as { auth?: unknown } | undefined)?.auth, String(server.host), listedHosts),
     },
-    tasks: { split: normalizeSplit(readSection(r.tasks, "tasks", TASKS_KEYS).split) },
+    tasks: normalizeTasks(readSection(r.tasks, "tasks", TASKS_KEYS), baseDir),
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
     models: r.models ?? {},

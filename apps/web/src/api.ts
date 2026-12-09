@@ -37,7 +37,10 @@ export type TaskEvent =
   | BaseEvent
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
-  | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string };
+  | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
+  | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
+  | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
+  | { type: "diff"; at: string; files: string[]; patch: string };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 

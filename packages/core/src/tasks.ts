@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
-import type { ChatFn, ChatMessage } from "./llm.js";
+import { runAgent } from "./agent.js";
+import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
+import { createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
@@ -50,7 +52,13 @@ export type TaskEvent =
   | BaseEvent
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
-  | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string };
+  | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
+  /** A coding job's own worktree, made from the workspace repository. */
+  | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
+  /** One tool call a coding worker made, and what came back. */
+  | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
+  /** What the job changed so far, against where it started. */
+  | { type: "diff"; at: string; files: string[]; patch: string };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -144,6 +152,21 @@ const PART_RESULT_CHARS = 8000;
 
 export const DEFAULT_MAX_REVISIONS = 1;
 
+/** Turns on the coding agent: coding tasks run with tools in a worktree of this repository. */
+export interface AgentSettings {
+  turn: TurnFn;
+  workspace: string;
+}
+
+const DIFF_EVENT_CHARS = 60_000;
+const DIFF_ANSWER_CHARS = 12_000;
+
+const agentReworkRequest = (notes: string) =>
+  `A reviewer asked for changes:\n${notes}\n\nThe files in the folder already hold your earlier work. Make the changes, run the checks again, and reply with a short summary.`;
+
+const agentOwnerRequest = (note: string) =>
+  `The owner asked for changes:\n${note}\n\n${LATEST_NOTE_WINS} The files in the folder already hold your earlier work. Make the changes, run the checks again, and reply with a short summary.`;
+
 const now = () => new Date().toISOString();
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
@@ -197,6 +220,8 @@ interface RefineInput {
   answer: string;
   onDraft?: (text: string) => void;
   onStage?: (stage: RefineStage) => void;
+  /** Produces the revised answer from the reviewer's notes. Coding jobs use it to change files again. */
+  rework?: (notes: string) => Promise<string>;
   attemptsBefore?: number;
   ownerNotes?: string[];
 }
@@ -274,6 +299,7 @@ export class TaskStore extends EventEmitter {
   private running = new Map<string, AbortController>();
   private file: string | null;
   private gate: ModelGate;
+  private sandboxDir: string | null;
 
   constructor(
     private registry: Registry,
@@ -281,8 +307,10 @@ export class TaskStore extends EventEmitter {
     dataDir: string | null,
     private maxRevisions = DEFAULT_MAX_REVISIONS,
     private split: SplitSettings = NO_SPLIT,
+    private agent?: AgentSettings,
   ) {
     super();
+    this.sandboxDir = dataDir ? join(dataDir, "sandboxes") : null;
     this.gate = new ModelGate(split.maxConcurrency);
     this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
@@ -407,6 +435,8 @@ export class TaskStore extends EventEmitter {
     this.requireStatus(task, ["awaiting_approval"], "reject");
     task.status = "rejected";
     this.push(task, { type: "rejected", at: now() });
+    const sandbox = this.sandboxOf(task);
+    if (sandbox) void removeSandbox(sandbox);
     return task;
   }
 
@@ -444,7 +474,8 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: ownerRevisionRequest(note) },
       ];
       const attemptsBefore = task.events.filter((e) => e.type === "output").length;
-      draft = await lane.call(worker, messages);
+      const sandbox = this.sandboxOf(task);
+      draft = sandbox ? await this.agentPass(task, worker, sandbox, signal, agentOwnerRequest(note)) : await lane.call(worker, messages);
       lane.emit({ type: "output", at: now(), model: worker.id, attempt: attemptsBefore + 1, text: draft });
       const answer = await this.refine(lane, {
         request: task.prompt,
@@ -452,6 +483,7 @@ export class TaskStore extends EventEmitter {
         messages,
         answer: draft,
         attemptsBefore,
+        rework: sandbox ? (notes) => this.agentPass(task, worker, sandbox, signal, agentReworkRequest(notes)) : undefined,
         ownerNotes: ownerNotesOf(task),
         onDraft: (text) => (draft = text),
         onStage: (next) => (stage = next),
@@ -486,10 +518,13 @@ export class TaskStore extends EventEmitter {
       task.skill = r.skill;
       this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
 
-      const subtasks = await this.plan(task, signal);
-      const answer = subtasks
-        ? await this.runSplit(task, r.skill, subtasks, signal)
-        : await this.runSingle(task, r.skill, signal);
+      const agentic = r.skill === "code" && this.agent !== undefined && this.sandboxDir !== null;
+      const subtasks = agentic ? null : await this.plan(task, signal);
+      const answer = agentic
+        ? await this.runAgentic(task, signal)
+        : subtasks
+          ? await this.runSplit(task, r.skill, subtasks, signal)
+          : await this.runSingle(task, r.skill, signal);
 
       task.status = "awaiting_approval";
       task.result = answer;
@@ -533,13 +568,67 @@ export class TaskStore extends EventEmitter {
     return this.refine(lane, { request: task.prompt, author: worker, messages, answer });
   }
 
+  /** A coding job's worktree, if it has one that still exists. */
+  private sandboxOf(task: Task): Sandbox | null {
+    const made = task.events.findLast((e) => e.type === "sandbox");
+    return made?.type === "sandbox" && existsSync(made.path) ? { path: made.path, branch: made.branch, repo: made.repo } : null;
+  }
+
+  /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
+  private async runAgentic(task: Task, signal: AbortSignal): Promise<string> {
+    const worker = this.registry.pick("worker", "code");
+    if (!worker) throw new Error(NO_WORKER_MESSAGE);
+    const lane = this.lane(task, signal);
+    lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
+    const sandbox = await createSandbox(this.agent!.workspace, task.id, this.sandboxDir!, signal);
+    this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch });
+    const answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
+    lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
+    const messages: ChatMessage[] = [{ role: "user", content: task.prompt }];
+    return this.refine(lane, {
+      request: task.prompt,
+      author: worker,
+      messages,
+      answer,
+      rework: (notes) => this.agentPass(task, worker, sandbox, signal, agentReworkRequest(notes)),
+    });
+  }
+
+  /** One run of the worker with tools. Puts every tool call and the resulting diff on the timeline. */
+  private async agentPass(task: Task, worker: Model, sandbox: Sandbox, signal: AbortSignal, instruction: string): Promise<string> {
+    const provider = this.registry.provider(worker.provider);
+    if (!provider) throw new Error(`No provider "${worker.provider}"`);
+    const result = await runAgent({
+      provider,
+      model: worker.name,
+      turn: this.agent!.turn,
+      task: instruction,
+      root: sandbox.path,
+      signal,
+      onStep: (step) => {
+        if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
+      },
+    });
+    if (signal.aborted) throw new StoppedError();
+    const diff = await diffSandbox(sandbox, signal);
+    this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
+    const limit =
+      result.stopReason === "max_turns" ? `Stopped after ${result.turns} steps without finishing.\n\n`
+      : result.stopReason === "out_of_time" ? "Stopped because it ran out of time.\n\n"
+      : "";
+    const changes = diff.files.length
+      ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
+      : "No files were changed.";
+    return `${limit}${result.summary}\n\n${changes}`;
+  }
+
   private secondOpinionOverseer(author: Model): Model | undefined {
     return this.registry.pick("overseer", undefined, [author.id]) ?? this.registry.pick("overseer");
   }
 
   private async refine(
     lane: Lane,
-    { request, author, messages, answer, onDraft, onStage, attemptsBefore = 0, ownerNotes = [] }: RefineInput,
+    { request, author, messages, answer, onDraft, onStage, rework, attemptsBefore = 0, ownerNotes = [] }: RefineInput,
   ): Promise<string> {
     const overseer = this.secondOpinionOverseer(author);
     if (!overseer) return answer;
@@ -559,7 +648,7 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: revisionRequest("A reviewer", review.notes) },
       );
       onStage?.("rework");
-      answer = await lane.call(author, messages);
+      answer = rework ? await rework(review.notes) : await lane.call(author, messages);
       onDraft?.(answer);
       lane.emit({ type: "output", at: now(), model: author.id, attempt: attemptsBefore + attempt + 1, text: answer });
     }

@@ -1,0 +1,305 @@
+import { execFile } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { ToolSpec } from "./llm.js";
+
+export interface ToolResult {
+  ok: boolean;
+  output: string;
+}
+
+export interface ToolContext {
+  /** The job's worktree. Every path a tool touches must stay inside it. */
+  root: string;
+  signal?: AbortSignal;
+  policy: CommandPolicy;
+  commandTimeoutMs: number;
+}
+
+export interface Tool {
+  spec: ToolSpec;
+  run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
+}
+
+const READ_CHARS = 30_000;
+const WRITE_CHARS = 200_000;
+const LIST_LIMIT = 300;
+const OUTPUT_CHARS = 8_000;
+const HIDDEN_DIRS = new Set([".git", "node_modules"]);
+
+const fail = (output: string): ToolResult => ({ ok: false, output });
+const ok = (output: string): ToolResult => ({ ok: true, output });
+
+function str(args: Record<string, unknown>, key: string, required = true): string {
+  const v = args[key];
+  if (typeof v === "string") return v;
+  if (!required && v === undefined) return "";
+  throw new Error(`"${key}" must be text`);
+}
+
+function int(args: Record<string, unknown>, key: string): number | undefined {
+  const v = args[key];
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "number" || !Number.isInteger(v) || v < 0) throw new Error(`"${key}" must be a whole number`);
+  return v;
+}
+
+function inside(root: string, abs: string): boolean {
+  const rel = relative(root, abs);
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * Turns a path the model gave into an absolute path inside the worktree, or throws.
+ * Rejects `..` escapes, absolute paths elsewhere, symlinks that lead outside, and anything in `.git`.
+ */
+export function resolveInside(root: string, given: string): string {
+  if (given.includes("\0")) throw new Error("That path is not allowed.");
+  const realRoot = realpathSync(root);
+  const abs = resolve(realRoot, given || ".");
+  if (!inside(realRoot, abs)) throw new Error(`"${given}" is outside the job's folder.`);
+  // Follow symlinks on the part that exists, so a link inside the folder can't lead out of it.
+  let probe = abs;
+  while (!existsSync(probe) && probe !== realRoot) probe = dirname(probe);
+  if (!inside(realRoot, realpathSync(probe))) throw new Error(`"${given}" leads outside the job's folder.`);
+  const first = relative(realRoot, abs).split(sep)[0];
+  if (first === ".git") throw new Error("The .git folder is off limits.");
+  return abs;
+}
+
+/** A path for the model to read: relative to the job's folder, whatever symlinks the folder sits behind. */
+const shown = (root: string, file: string): string => relative(realpathSync(root), file) || ".";
+
+const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
+
+/** Keeps the start and the end of long output, where errors and summaries usually are. */
+function headTail(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const half = Math.floor(max / 2);
+  return `${text.slice(0, half)}\n[… ${text.length - max} characters left out …]\n${text.slice(-half)}`;
+}
+
+// ---- Commands -------------------------------------------------------------------------
+
+/**
+ * Which programs a job may run, and for some, which first argument. There is no shell, so
+ * pipes, redirects and substitutions do not exist. These programs still run as the service's
+ * user, and a project's own tests can run any code: this limits mistakes, not a hostile project.
+ */
+export interface CommandPolicy {
+  allow: Record<string, string[] | true>;
+}
+
+export const DEFAULT_COMMAND_POLICY: CommandPolicy = {
+  allow: {
+    node: true,
+    python: true,
+    python3: true,
+    pytest: true,
+    vitest: true,
+    tsc: true,
+    make: true,
+    ls: true,
+    cat: true,
+    head: true,
+    tail: true,
+    wc: true,
+    grep: true,
+    rg: true,
+    npm: ["test", "t", "run", "run-script", "ls"],
+    cargo: ["test", "check", "build", "fmt", "clippy"],
+    go: ["test", "build", "vet", "fmt"],
+    git: ["status", "diff", "log", "show", "ls-files", "grep", "rev-parse"],
+  },
+};
+
+const SHELL_CHARS = new Set([";", "|", "&", "<", ">", "`", "$", "(", ")", "\\", "\n", "\r"]);
+
+/** Splits a command into words, honouring quotes, and refuses anything a shell would act on. */
+export function splitCommand(command: string): string[] {
+  const words: string[] = [];
+  let word = "";
+  let started = false;
+  let quote: string | null = null;
+  for (const ch of command) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else word += ch;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      started = true;
+    } else if (ch === " " || ch === "\t") {
+      if (started || word) words.push(word);
+      word = "";
+      started = false;
+    } else if (SHELL_CHARS.has(ch)) {
+      throw new Error(`Shell syntax ("${ch.trim() || "\\n"}") is not available. Run one program with plain arguments.`);
+    } else {
+      word += ch;
+    }
+  }
+  if (quote) throw new Error("A quote is not closed.");
+  if (started || word) words.push(word);
+  return words;
+}
+
+function checkCommand(words: string[], policy: CommandPolicy): void {
+  const program = words[0];
+  if (!program) throw new Error("The command is empty.");
+  if (program.includes("/") || program.includes("\\")) throw new Error("Give a program name, not a path.");
+  const rule = policy.allow[program];
+  if (rule === undefined) {
+    throw new Error(`"${program}" is not allowed. Allowed programs: ${Object.keys(policy.allow).sort().join(", ")}.`);
+  }
+  if (rule !== true && !rule.includes(words[1] ?? "")) {
+    throw new Error(`"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`);
+  }
+  for (const arg of words.slice(1)) {
+    if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
+      throw new Error(`The argument "${arg}" points outside the job's folder.`);
+    }
+    if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
+  }
+  if (program === "node" && words.slice(1).some((a) => a === "-p" || a === "--print")) return;
+}
+
+function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
+  const env: Record<string, string> = { CI: "1", LANG: process.env.LANG ?? "C.UTF-8" };
+  for (const key of ["PATH", "HOME", "TMPDIR", "SystemRoot"]) {
+    const v = process.env[key];
+    if (v) env[key] = v;
+  }
+  return new Promise((resolveResult) => {
+    execFile(
+      words[0]!,
+      words.slice(1),
+      { cwd: ctx.root, env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal },
+      (error, stdout, stderr) => {
+        const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
+        if (!error) return resolveResult(ok(text || "(no output)"));
+        const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
+        if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
+        if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
+        if (e.code === "ENOENT") return resolveResult(fail(`"${words[0]}" is not installed on this machine.`));
+        resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
+      },
+    );
+  });
+}
+
+// ---- The tools -------------------------------------------------------------------------
+
+const listFiles: Tool = {
+  spec: {
+    name: "list_files",
+    description: "List the files and folders in a folder of the project. Folders end with /. Start with the project root (path \".\").",
+    parameters: { type: "object", properties: { path: { type: "string", description: "Folder, relative to the project root. Default \".\"" } } },
+  },
+  async run(args, ctx) {
+    const dir = resolveInside(ctx.root, str(args, "path", false) || ".");
+    if (!statSync(dir).isDirectory()) return fail("That is a file, not a folder.");
+    const entries = readdirSync(dir, { withFileTypes: true })
+      .filter((e) => !HIDDEN_DIRS.has(e.name))
+      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name))
+      .sort();
+    const shown = entries.slice(0, LIST_LIMIT);
+    return ok(shown.join("\n") + (entries.length > shown.length ? `\n[${entries.length - shown.length} more not shown]` : "") || "(empty folder)");
+  },
+};
+
+const readFile: Tool = {
+  spec: {
+    name: "read_file",
+    description: "Read a text file. Long files are cut; use offset and limit (in lines) to read further.",
+    parameters: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        offset: { type: "integer", description: "First line to read, counting from 1." },
+        limit: { type: "integer", description: "How many lines to read." },
+      },
+      required: ["path"],
+    },
+  },
+  async run(args, ctx) {
+    const file = resolveInside(ctx.root, str(args, "path"));
+    if (!existsSync(file) || !statSync(file).isFile()) return fail("That file does not exist.");
+    const text = readFileSync(file, "utf8");
+    if (text.includes("\0")) return fail("That looks like a binary file.");
+    const offset = int(args, "offset");
+    const limit = int(args, "limit");
+    if (offset === undefined && limit === undefined) return ok(clip(text, READ_CHARS) || "(empty file)");
+    const lines = text.split("\n");
+    const start = Math.max(1, offset ?? 1);
+    const picked = lines.slice(start - 1, limit === undefined ? undefined : start - 1 + limit);
+    return ok(clip(picked.map((l, i) => `${start + i}\t${l}`).join("\n"), READ_CHARS));
+  },
+};
+
+const writeFile: Tool = {
+  spec: {
+    name: "write_file",
+    description: "Create a file, or replace a whole file, with the given content. For a small change to an existing file use edit_file.",
+    parameters: { type: "object", properties: { path: { type: "string" }, content: { type: "string" } }, required: ["path", "content"] },
+  },
+  async run(args, ctx) {
+    const file = resolveInside(ctx.root, str(args, "path"));
+    const content = str(args, "content");
+    if (content.length > WRITE_CHARS) return fail(`That file is longer than ${WRITE_CHARS} characters.`);
+    if (existsSync(file) && statSync(file).isDirectory()) return fail("That is a folder.");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    return ok(`Wrote ${shown(ctx.root, file)} (${content.length} characters).`);
+  },
+};
+
+const editFile: Tool = {
+  spec: {
+    name: "edit_file",
+    description: "Change part of an existing file: replace old_text, which must appear exactly once, with new_text. Include enough surrounding lines to make old_text unique.",
+    parameters: {
+      type: "object",
+      properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" } },
+      required: ["path", "old_text", "new_text"],
+    },
+  },
+  async run(args, ctx) {
+    const file = resolveInside(ctx.root, str(args, "path"));
+    const oldText = str(args, "old_text");
+    const newText = str(args, "new_text");
+    if (!oldText) return fail("old_text is empty. To create a file use write_file.");
+    if (!existsSync(file) || !statSync(file).isFile()) return fail("That file does not exist. To create it use write_file.");
+    const text = readFileSync(file, "utf8");
+    const first = text.indexOf(oldText);
+    if (first === -1) return fail(`old_text was not found. Copy the lines exactly, including spaces. The file begins:\n${clip(text, 1200)}`);
+    if (text.indexOf(oldText, first + 1) !== -1) return fail("old_text appears more than once. Add surrounding lines so it matches once.");
+    const next = text.slice(0, first) + newText + text.slice(first + oldText.length);
+    if (next.length > WRITE_CHARS) return fail(`The file would be longer than ${WRITE_CHARS} characters.`);
+    writeFileSync(file, next);
+    return ok(`Edited ${shown(ctx.root, file)}.`);
+  },
+};
+
+const runCommand: Tool = {
+  spec: {
+    name: "run_command",
+    description:
+      "Run one program in the project folder and see its output, for example \"npm test\" or \"python3 -m pytest\". There is no shell: no pipes, redirects, && or $variables. Only some programs are allowed; the error lists them.",
+    parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+  },
+  async run(args, ctx) {
+    const words = splitCommand(str(args, "command"));
+    checkCommand(words, ctx.policy);
+    return runProgram(words, ctx);
+  },
+};
+
+export const TOOLS: Tool[] = [listFiles, readFile, writeFile, editFile, runCommand];
+
+/** A short line for the timeline: the tool and its main argument. */
+export function describeCall(name: string, args: Record<string, unknown>): string {
+  const main = typeof args.command === "string" ? args.command : typeof args.path === "string" ? args.path : "";
+  return clip(`${name}${main ? ` ${main}` : ""}`, 160);
+}
+
+export { join as joinPath };

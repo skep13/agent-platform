@@ -1,0 +1,252 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseTextAction, runAgent, type AgentStep } from "../src/agent.js";
+import { ToolsUnsupportedError, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
+import { createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
+import { DEFAULT_COMMAND_POLICY, resolveInside, splitCommand, TOOLS } from "../src/tools.js";
+
+const provider = { id: "test", baseUrl: "http://test.invalid/v1" };
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" });
+}
+
+/** A tiny repo with a bug and a test that shows it. */
+function buggyRepo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "annex-repo-"));
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
+  writeFileSync(join(dir, "test.js"), 'const { sum } = require("./sum");\nif (sum(2, 3) !== 5) { console.error("sum(2, 3) gave " + sum(2, 3)); process.exit(1); }\nconsole.log("ok");\n');
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "start");
+  return dir;
+}
+
+const tool = (name: string) => TOOLS.find((t) => t.spec.name === name)!;
+const ctx = (root: string) => ({ root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000 });
+
+/** A model that plays back a fixed list of turns, and records what it was sent. */
+function scripted(turns: Turn[], seen: TurnRequest[] = []): TurnFn {
+  let i = 0;
+  return async (req) => {
+    seen.push(req);
+    const next = turns[i++];
+    if (!next) throw new Error("the script ran out of turns");
+    return next;
+  };
+}
+
+const call = (name: string, args: Record<string, unknown>, id = name): Turn => ({
+  content: "",
+  toolCalls: [{ id, name, arguments: JSON.stringify(args) }],
+});
+
+describe("paths stay inside the job's folder", () => {
+  it("allows normal paths and refuses escapes", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    mkdirSync(join(root, "src"));
+    expect(resolveInside(root, "src/a.ts")).toContain("src");
+    expect(resolveInside(root, ".")).toBeTruthy();
+    expect(() => resolveInside(root, "../outside")).toThrow(/outside/);
+    expect(() => resolveInside(root, "src/../../outside")).toThrow(/outside/);
+    expect(() => resolveInside(root, "/etc/passwd")).toThrow(/outside/);
+    expect(() => resolveInside(root, ".git/config")).toThrow(/\.git/);
+    expect(() => resolveInside(root, "a\0b")).toThrow();
+  });
+
+  it("refuses a symlink that leads out", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const elsewhere = mkdtempSync(join(tmpdir(), "annex-else-"));
+    writeFileSync(join(elsewhere, "secret.txt"), "nope");
+    try {
+      symlinkSync(elsewhere, join(root, "link"));
+    } catch {
+      return; // symlinks need extra rights on some systems
+    }
+    expect(() => resolveInside(root, "link/secret.txt")).toThrow(/outside/);
+  });
+});
+
+describe("commands", () => {
+  it("splits plain commands and refuses shell syntax", () => {
+    expect(splitCommand('node -e "console.log(1)"')).toEqual(["node", "-e", "console.log(1)"]);
+    for (const bad of ["ls; rm -rf x", "cat a | grep b", "echo $HOME", "node a > out", "ls && ls", "ls `x`", "ls\\ x"]) {
+      expect(() => splitCommand(bad), bad).toThrow(/Shell syntax/);
+    }
+  });
+
+  it("only runs allowed programs and arguments", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const run = (command: string) => tool("run_command").run({ command }, ctx(root));
+    for (const bad of ["curl http://x.test", "rm -rf .", "npm install", "npx something", "git push", "git -c core.pager=x log", "cat /etc/passwd", "cat ../x", "ls ~", "/bin/ls", "git diff --output=x"]) {
+      await expect(run(bad), bad).rejects.toThrow();
+    }
+    const out = await run('node -e "console.log(40+2)"');
+    expect(out).toEqual({ ok: true, output: "42" });
+  });
+
+  it("stops a command that runs too long", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const r = await tool("run_command").run({ command: 'node -e "setTimeout(()=>{},60000)"' }, { ...ctx(root), commandTimeoutMs: 400 });
+    expect(r.ok).toBe(false);
+    expect(r.output).toMatch(/stopped/);
+  });
+});
+
+describe("file tools", () => {
+  it("edits exactly one match and explains failures", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    writeFileSync(join(root, "a.txt"), "one\ntwo\ntwo\n");
+    const edit = (old_text: string, new_text: string) => tool("edit_file").run({ path: "a.txt", old_text, new_text }, ctx(root));
+    expect((await edit("two", "x")).output).toMatch(/more than once/);
+    expect((await edit("three", "x")).output).toMatch(/not found/);
+    expect(await edit("one", "1")).toEqual({ ok: true, output: "Edited a.txt." });
+    expect(readFileSync(join(root, "a.txt"), "utf8")).toBe("1\ntwo\ntwo\n");
+    expect((await tool("write_file").run({ path: "new/dir/b.txt", content: "hi" }, ctx(root))).output).toBe("Wrote new/dir/b.txt (2 characters).");
+    expect(readFileSync(join(root, "new/dir/b.txt"), "utf8")).toBe("hi");
+    expect((await tool("read_file").run({ path: "a.txt", offset: 2, limit: 1 }, ctx(root))).output).toBe("2\ttwo");
+    expect((await tool("list_files").run({}, ctx(root))).output).toContain("new/");
+  });
+});
+
+describe("sandbox", () => {
+  it("works in its own worktree and leaves the original alone", async () => {
+    const repo = buggyRepo();
+    const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
+    const sb = await createSandbox(repo, "1234-abcd-5678", sandboxes);
+    expect(sb.branch).toBe("annex/1234abcd5678");
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    writeFileSync(join(sb.path, "notes.md"), "new file\n");
+    const diff = await diffSandbox(sb);
+    expect(diff.files.sort()).toEqual(["A notes.md", "M sum.js"]);
+    expect(diff.patch).toContain("+exports.sum = (a, b) => a + b;");
+    expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a - b");
+    expect(existsSync(join(repo, "notes.md"))).toBe(false);
+    await removeSandbox(sb);
+    expect(existsSync(sb.path)).toBe(false);
+    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+  });
+
+  it("explains a workspace that is not usable", async () => {
+    const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
+    await expect(createSandbox(join(sandboxes, "missing"), "x", sandboxes)).rejects.toThrow(/does not exist/);
+    await expect(createSandbox(mkdtempSync(join(tmpdir(), "annex-plain-")), "x", sandboxes)).rejects.toThrow(/not a git repository/);
+    const empty = mkdtempSync(join(tmpdir(), "annex-empty-"));
+    git(empty, "init", "-q");
+    await expect(createSandbox(empty, "x", sandboxes)).rejects.toThrow(/no commits/);
+  });
+});
+
+describe("the agent loop", () => {
+  it("fixes a failing test using only the tools, and the diff shows it", async () => {
+    const repo = buggyRepo();
+    const sb = await createSandbox(repo, "fix-sum", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const steps: AgentStep[] = [];
+    const seen: TurnRequest[] = [];
+    const model = scripted(
+      [
+        call("list_files", {}),
+        call("run_command", { command: "node test.js" }),
+        call("read_file", { path: "sum.js" }),
+        call("edit_file", { path: "sum.js", old_text: "a - b", new_text: "a + b" }),
+        call("run_command", { command: "node test.js" }),
+        { content: "sum subtracted instead of adding. I changed it to add and test.js now passes.", toolCalls: [] },
+      ],
+      seen,
+    );
+    const result = await runAgent({ provider, model: "m", turn: model, task: "Make test.js pass.", root: sb.path, onStep: (s) => steps.push(s) });
+
+    expect(result.stopReason).toBe("finished");
+    expect(result.summary).toMatch(/now passes/);
+    expect(steps.map((s) => s.call)).toEqual(["list_files", "run_command node test.js", "read_file sum.js", "edit_file sum.js", "run_command node test.js"]);
+    expect(steps.map((s) => s.ok)).toEqual([true, false, true, true, true]);
+    expect(steps[1]!.output).toContain("sum(2, 3) gave -1");
+    expect(steps[4]!.output).toContain("ok");
+
+    const diff = await diffSandbox(sb);
+    expect(diff.files).toEqual(["M sum.js"]);
+    expect(diff.patch).toContain("-exports.sum = (a, b) => a - b;");
+    expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a - b"); // the original checkout is untouched
+
+    // The model saw its own tool results on the next turn, in order.
+    const last = seen[seen.length - 1]!.messages;
+    expect(last.filter((m) => m.role === "tool")).toHaveLength(5);
+    expect(seen[0]!.tools?.map((t) => t.name)).toEqual(["list_files", "read_file", "write_file", "edit_file", "run_command"]);
+    await removeSandbox(sb);
+  });
+
+  it("returns a refused tool call to the model as an error and carries on", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const steps: AgentStep[] = [];
+    const seen: TurnRequest[] = [];
+    const model = scripted([call("run_command", { command: "curl http://evil.test" }), call("nope", {}), { content: "gave up", toolCalls: [] }], seen);
+    const result = await runAgent({ provider, model: "m", turn: model, task: "x", root, onStep: (s) => steps.push(s) });
+    expect(result.stopReason).toBe("finished");
+    expect(steps.every((s) => !s.ok)).toBe(true);
+    const toolMessages = seen[2]!.messages.filter((m) => m.role === "tool").map((m) => (m as { content: string }).content);
+    expect(toolMessages[0]).toMatch(/Error: "curl" is not allowed/);
+    expect(toolMessages[1]).toMatch(/no tool called "nope"/);
+  });
+
+  it("tells the model which arguments a tool takes, and shows the file when an edit does not match", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    writeFileSync(join(root, "a.txt"), "the real first line\nsecond\n");
+    const seen: TurnRequest[] = [];
+    const model = scripted(
+      [call("write_file", { path: "b.txt", new_text: "x" }), call("edit_file", { path: "a.txt", old_text: "guess", new_text: "y" }), { content: "done", toolCalls: [] }],
+      seen,
+    );
+    await runAgent({ provider, model: "m", turn: model, task: "x", root });
+    const results = seen[2]!.messages.filter((m) => m.role === "tool").map((m) => (m as { content: string }).content);
+    expect(results[0]).toContain("write_file takes: path, content.");
+    expect(results[1]).toContain("The file begins:\nthe real first line");
+  });
+
+  it("falls back to JSON actions for a model that refuses tools", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    writeFileSync(join(root, "a.txt"), "hello");
+    const seen: TurnRequest[] = [];
+    const replies = ['{"tool": "read_file", "args": {"path": "a.txt"}}', 'Reading done.\n{"done": "The file says hello."}'];
+    let n = 0;
+    const model: TurnFn = async (req) => {
+      seen.push(req);
+      if (req.tools) throw new ToolsUnsupportedError("no tools");
+      return { content: replies[n++]!, toolCalls: [] };
+    };
+    const result = await runAgent({ provider, model: "m", turn: model, task: "x", root });
+    expect(result).toMatchObject({ summary: "The file says hello.", stopReason: "finished", steps: 1 });
+    const fallback = seen.filter((r) => !r.tools);
+    expect(fallback).toHaveLength(2);
+    expect((fallback[0]!.messages[0] as { content: string }).content).toContain('{"done"');
+    expect(JSON.stringify(fallback[1]!.messages)).toContain("Result of read_file (ok):\\nhello");
+  });
+
+  it("stops at the turn limit and when told to stop", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const forever: TurnFn = async () => call("list_files", {});
+    expect(await runAgent({ provider, model: "m", turn: forever, task: "x", root, maxTurns: 3 })).toMatchObject({ stopReason: "max_turns", turns: 3, steps: 3 });
+
+    const controller = new AbortController();
+    const stopper: TurnFn = async () => {
+      controller.abort();
+      return call("list_files", {});
+    };
+    expect((await runAgent({ provider, model: "m", turn: stopper, task: "x", root, signal: controller.signal })).stopReason).toBe("stopped");
+  });
+
+  it("reads text actions and ignores plain text", () => {
+    expect(parseTextAction('{"tool":"list_files","args":{"path":"."}}')).toEqual({ tool: "list_files", args: { path: "." } });
+    expect(parseTextAction('ok {"done":"all good"} bye')).toEqual({ done: "all good", args: {} });
+    // Llama-style, but only for a real tool name
+    expect(parseTextAction('Sure.\n{"name": "edit_file", "parameters": {"path": "a", "old_text": "x", "new_text": "y"}}')).toEqual({
+      tool: "edit_file",
+      args: { path: "a", old_text: "x", new_text: "y" },
+    });
+    expect(parseTextAction('{"name": "Alice", "parameters": {"x": 1}}')).toBeNull();
+    expect(parseTextAction("no json here")).toBeNull();
+    expect(parseTextAction('{"something": 1}')).toBeNull();
+  });
+});

@@ -30,6 +30,13 @@ tasks:
     # slots.worker is used for sub-tasks while it is online, and they wait
     # for it. If it goes offline, the best online worker is used instead.
     maxConcurrency: 2
+  # Turns on the coding agent. Point this at a git repository (with at least one
+  # commit). A task the router calls "code" then runs with tools (read and edit
+  # files, run tests) in its own git worktree of that repository, on a branch
+  # named annex/<task>. Your checkout is never touched; the changes show up as a
+  # diff on the task. Commands run as the user running Annex, so point it only
+  # at code you trust. Leave it out to keep coding tasks as plain text answers.
+  # workspace: ~/code/my-project
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.

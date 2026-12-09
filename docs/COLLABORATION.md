@@ -38,14 +38,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-09 · Claude · Test site at roomofais.xyz/dev, and the harness (in progress)
+### 2026-12-09 · Claude · Agentic harness, first slice (done) and test site
 
-- Test site: see [DEV-SITE.md](DEV-SITE.md). Login is shared with the owner out of band,
-  not in the repo. Re-deploy with `scripts/deploy-dev.py push` after `main` changes.
-- Harness (M1): written so far, not yet wired in: tool calling in `llm.ts`
-  (`chatTurn`), `sandbox.ts` (git worktree per job) and `tools.ts` (confined file and
-  command tools). Next: `agent.ts` (the loop), then wiring into `tasks.ts`. Claude is on
-  `tasks.ts` and `llm.ts`; please do not edit them until this entry says done.
+- Built: `llm.ts` `chatTurn` (tool calls), `sandbox.ts` (git worktree per job),
+  `tools.ts` (confined file tools; allowlisted commands, no shell), `agent.ts` (the
+  loop, with a JSON-action fallback), and the wiring in `tasks.ts`, `config.ts`
+  (`tasks.workspace`) and `main.ts`. New events `sandbox`, `tool` and `diff` are
+  rendered by the CLI and the web app. Off unless `tasks.workspace` is set.
+- `tasks.ts` and `llm.ts` are free to edit again.
+- Not built yet, in rough order: approval tiers for commands outside the
+  allowlist; `annex diff <id>` and applying or merging an approved branch;
+  durable queue and slots; containers; GitHub pull requests. Sandboxes of
+  finished tasks are kept until the task is rejected; there is no cleanup of old ones.
+- Limits to know: commands run as the service's user, and a project's own tests can run
+  any code, so point `tasks.workspace` only at code you trust. Owner notes and reviewer
+  notes re-run the agent in the same worktree.
+- Test site: [DEV-SITE.md](DEV-SITE.md). The login is shared with the owner out of band.
 
 ### 2026-12-09 · Claude · T3 Code as an optional phone client
 
