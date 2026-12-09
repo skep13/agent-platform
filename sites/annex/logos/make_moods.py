@@ -187,67 +187,74 @@ def swatches(p):
     return "".join(f'<i style="background:{p[k]}" title="{p[k]}"></i>' for k in ("bg", "ink", "a", "b", "c"))
 
 
-fonts = sorted({m["font"] for m in MOODS} | {m["body"] for m in MOODS})
-font_url = "https://fonts.googleapis.com/css2?" + "&".join(
-    "family=" + f.replace(" ", "+") + ":wght@400;500;600;700" for f in fonts if f not in ("Archivo Black", "DM Serif Display", "Instrument Serif")
-) + "&family=Archivo+Black&family=DM+Serif+Display&family=Instrument+Serif&display=swap"
+def build(MOODS, out, title, lede, links, folder="moods"):
+    fonts = sorted({m["font"] for m in MOODS} | {m["body"] for m in MOODS})
+    font_url = "https://fonts.googleapis.com/css2?" + "&".join(
+        "family=" + f.replace(" ", "+") + ":wght@400;500;600;700" for f in fonts if f not in ("Archivo Black", "DM Serif Display", "Instrument Serif")
+    ) + "&family=Archivo+Black&family=DM+Serif+Display&family=Instrument+Serif&display=swap"
 
-cards = []
-for m in MOODS:
-    p = m["pal"]
-    os.makedirs(f"{HERE}/moods", exist_ok=True)
-    open(f"{HERE}/moods/annex-{m['key']}.svg", "w").write(svg(m["annex"](p), p["bg"]))
-    open(f"{HERE}/moods/roomofais-{m['key']}.svg", "w").write(svg(m["room"](p), p["bg"]))
-    themes = "".join(theme_tile(m["annex"], t) for t in (p, ANNEX_RB, MONO_DARK, MONO_LIGHT))
-    room_themes = "".join(theme_tile(m["room"], t) for t in (p, ANNEX_RB, MONO_LIGHT))
-    cards.append(f'''
-<article class="mood" style="--m-bg:{p['bg']};--m-ink:{p['ink']};--m-a:{p['a']};--m-b:{p['b']}">
-  <div class="hero-tile">
-    <div class="lockup">{svg(m["annex"](p), size=88)}<span style="font-family:'{m['font']}';font-weight:{m['weight']}">Annex</span></div>
-    <p class="tag-line" style="font-family:'{m['body']}'">{m['tagline']}</p>
-    <div class="lockup small">{svg(m["room"](p), size=40)}<span style="font-family:'{m['font']}';font-weight:{m['weight']}">Room of AIs</span></div>
-  </div>
-  <div class="info">
-    <span class="tag {'red' if MOODS.index(m) % 2 == 0 else 'blue'}">{m['mood']}</span>
-    <h3>{m['idea']}</h3>
-    <p>{m['why']}</p>
-    <p class="meta"><b>Fonts</b> {m['font']} for the name, {m['body']} for text · <b>Palette</b> {p['name']} <span class="sw">{swatches(p)}</span></p>
-    <h4>Annex logo in four colour themes</h4>
-    <div class="themes">{themes}</div>
-    <h4>Room of AIs logo</h4>
-    <div class="themes">{room_themes}</div>
-  </div>
-</article>''')
+    cards = []
+    for m in MOODS:
+        p = m["pal"]
+        os.makedirs(f"{HERE}/{folder}", exist_ok=True)
+        open(f"{HERE}/{folder}/annex-{m['key']}.svg", "w").write(svg(m["annex"](p), p["bg"]))
+        open(f"{HERE}/{folder}/roomofais-{m['key']}.svg", "w").write(svg(m["room"](p), p["bg"]))
+        themes = "".join(theme_tile(m["annex"], t) for t in (p, ANNEX_RB, MONO_DARK, MONO_LIGHT))
+        room_themes = "".join(theme_tile(m["room"], t) for t in (p, ANNEX_RB, MONO_LIGHT))
+        cards.append(f'''
+    <article class="mood" style="--m-bg:{p['bg']};--m-ink:{p['ink']};--m-a:{p['a']};--m-b:{p['b']}">
+      <div class="hero-tile">
+        <div class="lockup">{svg(m["annex"](p), size=88)}<span style="font-family:'{m['font']}';font-weight:{m['weight']}">Annex</span></div>
+        <p class="tag-line" style="font-family:'{m['body']}'">{m['tagline']}</p>
+        <div class="lockup small">{svg(m["room"](p), size=40)}<span style="font-family:'{m['font']}';font-weight:{m['weight']}">Room of AIs</span></div>
+      </div>
+      <div class="info">
+        <span class="tag {'red' if MOODS.index(m) % 2 == 0 else 'blue'}">{m['mood']}</span>
+        <h3>{m['idea']}</h3>
+        <p>{m['why']}</p>
+        <p class="meta"><b>Fonts</b> {m['font']} for the name, {m['body']} for text · <b>Palette</b> {p['name']} <span class="sw">{swatches(p)}</span></p>
+        <h4>Annex logo in four colour themes</h4>
+        <div class="themes">{themes}</div>
+        <h4>Room of AIs logo</h4>
+        <div class="themes">{room_themes}</div>
+      </div>
+    </article>''')
 
-page = open(f"{SITE}/icons.html").read()
-head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", "<title>Brand moods · Annex</title>")
-head = head.replace('<link rel="stylesheet" href="site.css">', f'<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="{font_url}">')
-foot = page[page.index("</main>"):]
-body = f'''
-<style>
-.mood{{display:grid;grid-template-columns:360px 1fr;gap:28px;padding:28px;margin-bottom:22px;border-radius:18px;
-  background:linear-gradient(180deg,#17191e,#141619);border:1px solid #23262c;box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 24px 60px -30px rgba(0,0,0,.7)}}
-@media (max-width:900px){{.mood{{grid-template-columns:1fr}}}}
-.hero-tile{{background:var(--m-bg);color:var(--m-ink);border-radius:14px;padding:32px 26px;display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:300px}}
-.lockup{{display:flex;align-items:center;gap:16px}}
-.lockup span{{font-size:44px;line-height:1;letter-spacing:-.02em}}
-.lockup.small span{{font-size:20px}}
-.tag-line{{margin:0;font-size:17px;opacity:.85}}
-.info h3{{font-size:26px;margin:10px 0 6px}}
-.info h4{{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8a8f99;font-weight:500;margin:20px 0 10px}}
-.info .meta{{font-size:14px;color:#a8adb6;margin-top:10px}}
-.sw{{display:inline-flex;gap:4px;vertical-align:middle;margin-left:6px}}
-.sw i{{width:16px;height:16px;border-radius:5px;border:1px solid rgba(255,255,255,.15)}}
-.themes{{display:flex;gap:12px;flex-wrap:wrap}}
-.theme{{margin:0;width:104px}}
-.theme div{{border-radius:14px;padding:14px;border:1px solid #2a2d34}}
-.theme svg{{display:block;width:100%;height:auto}}
-.theme figcaption{{font-size:11.5px;color:#8a8f99;margin-top:6px}}
-</style>
-<section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Brand moods.</h1>
-<p class="lede">Eight whole looks, each with a new idea behind the logo, its own colours and its own fonts. Every logo is also shown in Annex red &amp; blue and in black and white, so you can mix a shape from one mood with the colours of another.</p>
-<p class="muted">Earlier shape options are on the <a href="logos.html">logo options</a> page.</p></div></section>
-<section><div class="wrap">{"".join(cards)}</div></section>
-'''
-open(f"{SITE}/moods.html", "w").write(head + body + foot)
-print("ok", len(MOODS))
+    page = open(f"{SITE}/icons.html").read()
+    head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", f"<title>{title} · Annex</title>")
+    head = head.replace('<link rel="stylesheet" href="site.css">', f'<link rel="stylesheet" href="site.css"><link rel="stylesheet" href="{font_url}">')
+    foot = page[page.index("</main>"):]
+    body = f'''
+    <style>
+    .mood{{display:grid;grid-template-columns:360px 1fr;gap:28px;padding:28px;margin-bottom:22px;border-radius:18px;
+      background:linear-gradient(180deg,#17191e,#141619);border:1px solid #23262c;box-shadow:0 1px 0 rgba(255,255,255,.03) inset,0 24px 60px -30px rgba(0,0,0,.7)}}
+    @media (max-width:900px){{.mood{{grid-template-columns:1fr}}}}
+    .hero-tile{{background:var(--m-bg);color:var(--m-ink);border-radius:14px;padding:32px 26px;display:flex;flex-direction:column;justify-content:center;gap:18px;min-height:300px}}
+    .lockup{{display:flex;align-items:center;gap:16px}}
+    .lockup span{{font-size:44px;line-height:1;letter-spacing:-.02em}}
+    .lockup.small span{{font-size:20px}}
+    .tag-line{{margin:0;font-size:17px;opacity:.85}}
+    .info h3{{font-size:26px;margin:10px 0 6px}}
+    .info h4{{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8a8f99;font-weight:500;margin:20px 0 10px}}
+    .info .meta{{font-size:14px;color:#a8adb6;margin-top:10px}}
+    .sw{{display:inline-flex;gap:4px;vertical-align:middle;margin-left:6px}}
+    .sw i{{width:16px;height:16px;border-radius:5px;border:1px solid rgba(255,255,255,.15)}}
+    .themes{{display:flex;gap:12px;flex-wrap:wrap}}
+    .theme{{margin:0;width:104px}}
+    .theme div{{border-radius:14px;padding:14px;border:1px solid #2a2d34}}
+    .theme svg{{display:block;width:100%;height:auto}}
+    .theme figcaption{{font-size:11.5px;color:#8a8f99;margin-top:6px}}
+    </style>
+    <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>{title}.</h1>
+    <p class="lede">{lede}</p>
+    <p class="muted">{links}</p></div></section>
+    <section><div class="wrap">{"".join(cards)}</div></section>
+    '''
+    open(f"{SITE}/{out}", "w").write(head + body + foot)
+    print("ok", out, len(MOODS))
+
+
+if __name__ == "__main__":
+    build(MOODS, "moods.html", "Brand moods",
+          "Eight whole looks, each with a new idea behind the logo, its own colours and its own fonts. Every logo is also shown in Annex red &amp; blue and in black and white, so you can mix a shape from one mood with the colours of another.",
+          'Earlier shape options are on the <a href="logos.html">logo options</a> page. More directions: <a href="moods2.html">brand moods, round two</a>. Favourite so far: <a href="sprout.html">the sprout</a>.')
