@@ -1,6 +1,13 @@
 export type Skill = "answer" | "code" | "research" | "ops";
 export type Role = "router" | "worker" | "overseer";
-export type TaskStatus = "queued" | "running" | "done" | "failed";
+export type TaskStatus =
+  | "queued"
+  | "running"
+  | "awaiting_approval"
+  | "approved"
+  | "rejected"
+  | "stopped"
+  | "failed";
 
 export type TaskEvent =
   | { type: "created"; at: string; prompt: string }
@@ -9,6 +16,9 @@ export type TaskEvent =
   | { type: "output"; at: string; model: string; attempt: number; text: string }
   | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
   | { type: "done"; at: string; result: string }
+  | { type: "stopped"; at: string }
+  | { type: "approved"; at: string }
+  | { type: "rejected"; at: string }
   | { type: "failed"; at: string; error: string };
 
 export interface TaskSummary {
@@ -61,6 +71,10 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+function post<T>(path: string): Promise<T> {
+  return fetch(path, { method: "POST" }).then(json<T>);
+}
+
 export const api = {
   info: () => fetch("/api/info").then(json<Info>),
   models: () => fetch("/api/models").then(json<{ models: Model[]; slots: Slots }>),
@@ -76,6 +90,10 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ prompt }),
     }).then(json<Task>),
+  stop: (id: string) => post<Task>(`/api/tasks/${id}/stop`),
+  stopAll: () => post<{ stopped: Task[] }>("/api/stop"),
+  approve: (id: string) => post<Task>(`/api/tasks/${id}/approve`),
+  reject: (id: string) => post<Task>(`/api/tasks/${id}/reject`),
 };
 
 /** Subscribes to every task event. Returns an unsubscribe function. */
