@@ -129,6 +129,13 @@ function EventView({ e }: { e: TaskEvent }) {
     case "subtask":
       return null;
     case "combine":
+      if (e.note) {
+        return (
+          <Step icon="⊕" tone="revise" title="Combining failed, results listed as they are" meta={time(e.at)}>
+            <p className="muted">{e.note}</p>
+          </Step>
+        );
+      }
       return (
         <Step icon="⊕" title={<>Combining {e.used.length} {e.used.length === 1 ? "result" : "results"} by <code>{e.model}</code></>} meta={time(e.at)}>
           {e.failed.length > 0 && <p className="muted">Without: {e.failed.join(", ")} (failed)</p>}
