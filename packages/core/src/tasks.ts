@@ -41,6 +41,7 @@ type BaseEvent =
   | { type: "stopped"; at: string }
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
+  | { type: "message"; at: string; note: string }
   | { type: "failed"; at: string; error: string };
 
 export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
@@ -193,7 +194,10 @@ interface RefineInput {
   messages: ChatMessage[];
   answer: string;
   onDraft?: (text: string) => void;
+  attemptsBefore?: number;
 }
+
+const revisionRequest = (asker: string, notes: string) => `${asker} asked for changes:\n${notes}\n\nGive the full revised answer.`;
 
 const NO_COMBINER_NOTE = "No overseer is online to combine the sub-task results, so they are listed as they are.";
 
@@ -339,6 +343,54 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
+  message(id: string, note: string): Task {
+    const task = this.find(id);
+    this.requireStatus(task, ["awaiting_approval"], "send a message to");
+    task.status = "running";
+    this.push(task, { type: "message", at: now(), note });
+    void this.revise(task, note);
+    return task;
+  }
+
+  private reviser(task: Task, skill: Skill): Model | undefined {
+    const authorId = task.events.findLast((e) => e.type === "assigned" && e.role === "worker");
+    const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && m.online) : undefined;
+    return author ?? this.registry.pick("worker", skill);
+  }
+
+  private async revise(task: Task, note: string): Promise<void> {
+    const controller = new AbortController();
+    const { signal } = controller;
+    this.running.set(task.id, controller);
+    try {
+      const skill = task.skill ?? "answer";
+      const worker = this.reviser(task, skill);
+      if (!worker) throw new Error("No worker model is online. Check the providers in config.yaml.");
+      const lane = this.lane(task, signal);
+      lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
+      const messages: ChatMessage[] = [
+        { role: "system", content: WORKER_SYSTEM[skill] },
+        { role: "user", content: task.prompt },
+        { role: "assistant", content: task.result ?? "" },
+        { role: "user", content: revisionRequest("The owner", note) },
+      ];
+      const attemptsBefore = task.events.filter((e) => e.type === "output").length;
+      const draft = await lane.call(worker, messages);
+      lane.emit({ type: "output", at: now(), model: worker.id, attempt: attemptsBefore + 1, text: draft });
+      const answer = await this.refine(lane, { request: task.prompt, author: worker, messages, answer: draft, attemptsBefore });
+      if (signal.aborted) return;
+      task.status = "awaiting_approval";
+      task.result = answer;
+      this.push(task, { type: "done", at: now(), result: answer });
+    } catch (e) {
+      if (signal.aborted) return;
+      task.status = "awaiting_approval";
+      this.push(task, { type: "failed", at: now(), error: `The revision failed: ${errorText(e)}. The earlier answer still waits for your approval.` });
+    } finally {
+      if (this.running.get(task.id) === controller) this.running.delete(task.id);
+    }
+  }
+
   async run(task: Task): Promise<void> {
     const controller = new AbortController();
     const { signal } = controller;
@@ -403,7 +455,7 @@ export class TaskStore extends EventEmitter {
 
   private async refine(
     lane: Lane,
-    { request, author, messages, answer, onDraft }: RefineInput,
+    { request, author, messages, answer, onDraft, attemptsBefore = 0 }: RefineInput,
   ): Promise<string> {
     const overseer = this.secondOpinionOverseer(author);
     if (!overseer) return answer;
@@ -419,11 +471,11 @@ export class TaskStore extends EventEmitter {
       if (review.verdict === "approve" || attempt > this.maxRevisions) return answer;
       messages.push(
         { role: "assistant", content: answer },
-        { role: "user", content: `A reviewer asked for changes:\n${review.notes}\n\nGive the full revised answer.` },
+        { role: "user", content: revisionRequest("A reviewer", review.notes) },
       );
       answer = await lane.call(author, messages);
       onDraft?.(answer);
-      lane.emit({ type: "output", at: now(), model: author.id, attempt: attempt + 1, text: answer });
+      lane.emit({ type: "output", at: now(), model: author.id, attempt: attemptsBefore + attempt + 1, text: answer });
     }
   }
 
