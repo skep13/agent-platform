@@ -17,12 +17,17 @@ dataDir: ./data
 tasks:
   split:
     # Let the overseer split a task into sub-tasks that several workers run at
-    # once. Needs an overseer online; without one, or if its plan is unusable,
-    # the task runs with one worker. Turning this off also skips the planning
-    # call the overseer makes for every task.
+    # once. On by default: with an overseer online, every task costs one extra
+    # overseer call (up to 60 seconds) before any work starts, even a short
+    # question. Set enabled to false to skip that call; every task then runs
+    # with one worker. Without an overseer, or if its plan is unusable, a task
+    # runs with one worker anyway.
     enabled: true
     maxSubtasks: 5      # 2 to 12; a plan with more is not used
-    maxConcurrency: 2   # 1 to 16 calls at once on any one model
+    # Sub-task calls at once on any one model, 1 to 16. Single tasks,
+    # planning and combining are not limited by it. A worker pinned in
+    # slots.worker is always used for sub-tasks, which wait for it.
+    maxConcurrency: 2
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.
