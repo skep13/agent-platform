@@ -37,7 +37,8 @@ apply to every `/api` path and run before the token check:
 
 - **Host.** The `Host` header must be `localhost`, `127.0.0.1`, `[::1]` (any
   port) or an entry in `server.allowedHosts`. Anything else is refused with
-  403. This stops DNS rebinding.
+  403. This stops DNS rebinding. With `server.auth: "off"` only the loopback
+  names are accepted and `server.allowedHosts` is not used.
 - **Origin.** A request that is not `GET`, `HEAD` or `OPTIONS` and carries an
   `Origin` header must come from the service's own origin (same host and port
   as the request) or from a host listed in `server.allowedHosts`. Anything
@@ -49,13 +50,19 @@ device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 
 ## Authentication
 
-`server.auth` in `config.yaml` is `"token"` (the default) or `"off"`.
+`server.auth` in `config.yaml` is `"token"` (the default) or `"off"`. In token
+mode every API call needs the owner token or a named token from `annex token
+new`.
 
 **Token mode.** On first start the core makes the owner token: 32 random
 bytes, base64url, saved as `owner-token` in the data directory (`dataDir`,
 `./data` by default). On Linux and macOS the file is mode 0600 and the
-directory 0700, and a file found with looser permissions is tightened at
-start. On Windows Node cannot set access control lists, so the file gets
+directory 0700, and at start the core tightens the data directory and
+`owner-token` if it finds them with looser permissions. It refuses to start
+if `owner-token` or `tokens.json` is a symbolic link or not a regular file,
+and refuses to save the token list while `tokens.json.tmp` is one, each with a
+one-line error naming the path. On Windows Node cannot set access control
+lists, so the file gets
 whatever the data directory already grants: keep `dataDir` inside your user
 profile, which only you and administrators can read by default. Send the
 token on every request:
@@ -86,15 +93,37 @@ one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
 `SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
 https. The cookie is a random session id, not the token, and the server keeps
 sessions in memory: restarting the core signs everyone out, and revoking a
-named token ends its sessions. Any `/api` route, `/api/events` included,
+named token ends its sessions. The core keeps at most 1,000 sessions, drops
+the oldest when a new login would pass that, and removes expired ones at each
+login. Any `/api` route, `/api/events` included,
 accepts the cookie instead of the header; the browser sends it by itself. A
-`Authorization` header, if present, wins. `POST /api/logout` ends the session
-and clears the cookie.
+`Authorization` header, if present, wins. `POST /api/logout` ends the session,
+closes the event streams that session opened, and clears the cookie.
 
 **Auth off.** With `server.auth: "off"` no token is asked for and the token
-routes answer 409. To make that safe the core refuses to start unless
-`server.host` is a loopback address (`127.0.0.1`, `::1`, `localhost`), with an
-error naming both settings. The Host and Origin checks still apply.
+routes answer 409. Use it only for one person on one machine, with the core
+bound to loopback:
+
+- The core refuses to start unless `server.host` is a loopback address
+  (`127.0.0.1`, `::1`, `localhost`), and refuses to start when
+  `server.allowedHosts` is not empty. Each error names both settings.
+- Every `/api` request must carry a loopback `Host` header (`localhost`,
+  `127.0.0.1` or `[::1]`, with or without a port). Any other `Host` gets 403,
+  so a name that reaches the core through a tunnel or reverse proxy is
+  refused.
+- A proxy or tunnel that rewrites `Host` to a loopback value gets past that
+  check, and then nothing asks for a token. Auth off is not safe behind a
+  tunnel or reverse proxy of any kind. For a Cloudflare Tunnel, Caddy, nginx
+  or similar, use `server.auth: "token"` and list the public name in
+  `server.allowedHosts`.
+- The Origin check still applies.
+
+**Sending a token.** The `annex` client sends the token in a header. Over plain
+`http://` to a machine that is not this one, anyone on the network path can
+read it; the client prints one warning to stderr when that happens. Put such a
+server behind https. Prefer the `ANNEX_TOKEN` environment variable to
+`--token`: a command-line argument is visible to every local user in the
+process list.
 
 ## Tokens
 
@@ -120,8 +149,11 @@ curl -s -X POST http://127.0.0.1:4400/api/tokens -H "Authorization: Bearer $OWNE
 
 The terminal client wraps these as `annex token`, `annex token new <name>`,
 `annex token list` and `annex token revoke <name>`. It takes its token from
-`--token`, else `ANNEX_TOKEN`, else the owner token file when the server is on
-loopback: `$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`.
+`--token`, else `ANNEX_TOKEN` (preferred, since `--token` shows in the process
+list), else the owner token file when the server is on loopback:
+`$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
+character other than a letter, digit, `-` or `_` is refused with an error that
+does not repeat it.
 
 ## Errors
 
@@ -141,7 +173,11 @@ Every error from these endpoints is a JSON object with one field:
 | 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
 | 503 | A message cannot be served because no worker model is online |
 
-A bug in the service produces a 500 with a plain text body, not JSON.
+A token that cannot be saved (disk full, read-only directory) gets a 500 with
+a JSON `error` that starts "Could not save" and ends "nothing was changed": a
+failed create adds no token and a failed revoke leaves the token, its sessions
+and its streams as they were. Any other bug in the service produces a 500 with
+a plain text body, not JSON.
 
 ## Tasks
 
