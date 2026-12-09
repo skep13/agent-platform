@@ -1,0 +1,324 @@
+# HTTP API
+
+The core service answers on `http://127.0.0.1:4400` by default (`server.host`
+and `server.port` in `config.yaml`). Everything is under `/api`. Requests and
+replies are JSON (`content-type: application/json`) except the event stream,
+which is Server-Sent Events. The terminal client `annex` is a thin client of
+this API: anything it does, you can do with `curl`.
+
+This page describes the API as it is today (milestone M1, in progress). It is
+early and will change; see [ROADMAP.md](ROADMAP.md).
+
+- [Who may call it](#who-may-call-it)
+- [Errors](#errors)
+- [Tasks](#tasks)
+- [Start a task](#start-a-task)
+- [List tasks](#list-tasks)
+- [Get one task](#get-one-task)
+- [Watch live](#watch-live)
+- [Approve a task](#approve-a-task)
+- [Reject a task](#reject-a-task)
+- [Send a message to a task](#send-a-message-to-a-task)
+- [Stop a task](#stop-a-task)
+- [Stop all](#stop-all)
+- [Other endpoints](#other-endpoints)
+- [Not there yet](#not-there-yet)
+
+## Who may call it
+
+There are no accounts or tokens yet. Any process on the host that can reach
+the port can use the whole API, so keep `server.host` at `127.0.0.1` unless
+you mean to open it to your network. Owner accounts and CLI tokens are
+planned for M1 (see [PLAN.md](PLAN.md)).
+
+Two checks protect the service from web pages open in your browser. They apply
+to every `/api` path:
+
+- **Host.** The `Host` header must be `localhost`, `127.0.0.1`, `[::1]` (any
+  port) or an entry in `server.allowedHosts`. Anything else is refused with
+  403. This stops DNS rebinding.
+- **Origin.** A request that is not `GET`, `HEAD` or `OPTIONS` and carries an
+  `Origin` header must come from the service's own origin (same host and port
+  as the request) or from a host listed in `server.allowedHosts`. Anything
+  else is refused with 403. A request with no `Origin` header, which is what
+  `curl` and `annex` send, passes.
+
+To reach the service through a name other than the loopback ones (another
+device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
+
+## Errors
+
+Every error from these endpoints is a JSON object with one field:
+
+```json
+{ "error": "Cannot approve a task that is running" }
+```
+
+| Status | When |
+|---|---|
+| 400 | A required field is missing, blank, or not a string, or the body is not JSON |
+| 403 | Unknown `Host`, or a cross-origin request (see above) |
+| 404 | No task with that id |
+| 409 | The task is not in a state that allows the action |
+| 413 | `prompt` or `note` is longer than 20,000 characters |
+
+A bug in the service produces a 500 with a plain text body, not JSON.
+
+## Tasks
+
+A task is one request and everything done for it.
+
+```json
+{
+  "id": "0b0c8f2e-5f2a-4a52-9a0e-6d1d3e0c9a11",
+  "prompt": "Write a haiku about tea",
+  "status": "awaiting_approval",
+  "skill": "answer",
+  "createdAt": "2026-12-09T12:00:00.000Z",
+  "updatedAt": "2026-12-09T12:00:04.000Z",
+  "result": "Steam curls from the cup...",
+  "events": []
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | UUID |
+| `prompt` | The request, trimmed |
+| `status` | See below |
+| `skill` | `answer`, `code`, `research` or `ops` once the router has chosen; `null` before |
+| `createdAt`, `updatedAt` | ISO 8601 times; `updatedAt` is the time of the latest event |
+| `result` | The answer the worker and overseer settled on; `null` until the task first finishes |
+| `events` | The timeline, oldest first (see [events](#events)) |
+
+### Status
+
+| `status` | Meaning |
+|---|---|
+| `queued` | Created, not started. Brief; a new task is normally already `running` when you first see it |
+| `running` | Being worked on, including a revision asked for with a message |
+| `awaiting_approval` | Finished; the owner can approve, reject, or send a message |
+| `approved` | The owner approved the result |
+| `rejected` | The owner rejected the result |
+| `stopped` | The owner stopped it |
+| `failed` | It could not finish; the last event says why. A task that was running when the service restarted is `failed` |
+| `done` | Not produced by the current service; may appear on tasks saved by an older version |
+
+Allowed changes:
+
+| Action | Allowed when | Leads to |
+|---|---|---|
+| stop | `queued`, `running` | `stopped` |
+| approve | `awaiting_approval` | `approved` |
+| reject | `awaiting_approval` | `rejected` |
+| message | `awaiting_approval` | `running`, then `awaiting_approval` again |
+
+Any other combination answers 409 with a message naming the current status.
+`approved`, `rejected`, `stopped` and `failed` are final.
+
+### Events
+
+Each event has a `type` and an `at` time. Every step an agent takes is an
+event; nothing happens off the timeline.
+
+| `type` | Extra fields | Recorded when |
+|---|---|---|
+| `created` | `prompt` | The task is created |
+| `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
+| `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
+| `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
+| `output` | `model`, `attempt`, `text` | A draft. `attempt` counts drafts, starting at 1 |
+| `review` | `model`, `verdict` (`approve` or `revise`), `notes` | The overseer judged a draft |
+| `subtask` | `subtaskId`, `event` | An event of a sub-task. `event` is one of `assigned`, `output`, `review`, `done`, `stopped`, `failed`, in the shapes of this table. Sub-tasks nest under their parent this way; there is no separate sub-task endpoint |
+| `combine` | `model`, `used`, `failed`, `note?` | The sub-task results were combined. `model` is `null` when no overseer was online. `note` says why a fallback answer was used |
+| `message` | `note` | The owner sent a message (see [below](#send-a-message-to-a-task)) |
+| `done` | `result` | The task finished and waits for approval. Also recorded when a revision finishes |
+| `approved`, `rejected` | none | The owner decided |
+| `stopped` | none | The task was stopped |
+| `failed` | `error` | The task failed. After a failed revision it is recorded while the status stays `awaiting_approval` |
+
+## Start a task
+
+`POST /api/tasks`
+
+```json
+{ "prompt": "Write a haiku about tea" }
+```
+
+- `prompt` (string, required): the request. Surrounding whitespace is
+  trimmed. At most 20,000 characters.
+
+**201** with the new task. The task starts at once, so `status` is normally
+`running` and `events` holds only `created`. Follow it with
+[watch live](#watch-live) or poll [get one task](#get-one-task).
+
+Errors: 400 `prompt is required` (missing, blank, not a string, or the body
+is not valid JSON), 413 `prompt is too long`.
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tasks \
+  -H 'content-type: application/json' \
+  -d '{"prompt":"Write a haiku about tea"}'
+```
+
+## List tasks
+
+`GET /api/tasks`
+
+**200**, newest first, without the events:
+
+```json
+{
+  "tasks": [
+    {
+      "id": "0b0c8f2e-5f2a-4a52-9a0e-6d1d3e0c9a11",
+      "prompt": "Write a haiku about tea",
+      "status": "awaiting_approval",
+      "skill": "answer",
+      "createdAt": "2026-12-09T12:00:00.000Z",
+      "updatedAt": "2026-12-09T12:00:04.000Z",
+      "result": "Steam curls from the cup..."
+    }
+  ]
+}
+```
+
+There is no paging or filtering yet.
+
+## Get one task
+
+`GET /api/tasks/:id`
+
+**200** with the task, including its full `events` timeline. **404**
+`{ "error": "not found" }` for an unknown id.
+
+## Watch live
+
+`GET /api/events`
+
+A Server-Sent Events stream of every event of every task, from the moment you
+connect. There is no replay and no per-task filter: to follow one task, read
+it with [get one task](#get-one-task) for what has happened already, and keep
+only the stream messages whose `taskId` matches. Subscribe first and read the
+task second, so no event falls in the gap, and drop events you have already
+seen (an event has no id; the whole object is unique in practice because it
+carries a millisecond timestamp).
+
+Two kinds of message:
+
+```
+event: task
+data: {"taskId":"0b0c8f2e-...","event":{"type":"assigned","at":"...","role":"worker","model":"fake/big"}}
+
+event: ping
+data:
+```
+
+- `task`: `data` is JSON, `{ "taskId": string, "event": <event> }`. Sub-task
+  events arrive as `subtask` events of the parent, as on the timeline.
+- `ping`: empty `data`, sent on connect and every 15 seconds so a proxy keeps
+  the connection open.
+
+A task has settled when its status is not `queued` or `running`. After an
+event of type `done`, `failed`, `stopped`, `approved` or `rejected`, read the
+task to see its status: a task that finished and was then sent a message
+settles again after the revision.
+
+```bash
+curl -N http://127.0.0.1:4400/api/events
+```
+
+## Approve a task
+
+`POST /api/tasks/:id/approve`, no body.
+
+**200** with the task, now `approved`. Approving records the owner's decision;
+it does not do anything else yet.
+
+Errors: 404 for an unknown id, 409 `Cannot approve a task that is <status>`
+unless the task is `awaiting_approval`.
+
+## Reject a task
+
+`POST /api/tasks/:id/reject`, no body.
+
+**200** with the task, now `rejected`. Errors as for approve, with
+`Cannot reject ...`.
+
+## Send a message to a task
+
+`POST /api/tasks/:id/message`
+
+```json
+{ "note": "Make it shorter and mention green tea" }
+```
+
+- `note` (string, required): what the owner wants changed. Trimmed. At most
+  20,000 characters.
+
+Asks for a revision of a task that is waiting for approval. The same path
+runs as when an overseer asks for changes: the model that wrote the answer
+(the last worker on the timeline, or the best online worker for the skill if
+none is recorded, as for a task that was split) is given the original
+request, its previous answer and the note, and writes a full revised answer.
+The overseer then reviews it like any draft, and may ask for further changes
+within the revision limit.
+
+**200** with the task, now `running`. The `message` event is on the timeline.
+When the revision finishes:
+
+- the task is `awaiting_approval` again, `result` holds the revised answer,
+  and the timeline gains `assigned`, `output` (with the next `attempt`
+  number), any review events, and a new `done`;
+- if the revision fails, the task is `awaiting_approval` with its earlier
+  `result` unchanged, and the timeline gains a `failed` event saying why.
+
+A task being revised can be stopped; it then becomes `stopped` and keeps its
+earlier `result`.
+
+Errors: 400 `note is required` (missing, blank, not a string, or the body is
+not valid JSON), 404 for an unknown id, 409
+`Cannot send a message to a task that is <status>` unless the task is
+`awaiting_approval`, 413 `note is too long`. Messages to tasks that are still
+running are refused rather than queued.
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
+  -H 'content-type: application/json' \
+  -d '{"note":"Make it shorter"}'
+```
+
+## Stop a task
+
+`POST /api/tasks/:id/stop`, no body.
+
+**200** with the task, now `stopped`. The model call in flight is cancelled,
+unfinished sub-tasks get a `stopped` event, and a reply that arrives late is
+ignored. Errors: 404 for an unknown id, 409 `Cannot stop a task that is
+<status>` unless the task is `queued` or `running`.
+
+## Stop all
+
+`POST /api/stop`, no body.
+
+**200** `{ "stopped": [<task>, ...] }`: every `queued` or `running` task, now
+`stopped`. The list is empty when nothing was running. Tasks waiting for
+approval are not touched. It never fails with 404 or 409.
+
+## Other endpoints
+
+These exist for the web UI and are not covered by the terminal client.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/health` | `{ "ok": true }` |
+| `GET /api/info` | `{ "name", "version", "providers", "slots" }`: the brand name, the version, each provider's status, and the model chosen for each slot |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
+| `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
+
+## Not there yet
+
+- **Diff.** The ROADMAP lists a job's diff. Tasks produce text answers only;
+  there are no sandboxes, worktrees or file edits yet, so a diff has no
+  meaning today. It comes with the sandboxes.
+- **Accounts and tokens**, per-task event streams, and paging.

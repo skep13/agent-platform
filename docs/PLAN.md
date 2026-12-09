@@ -126,7 +126,7 @@ Every feature is designed for all three:
   [PROVIDERS.md](PROVIDERS.md)). Big models live on model servers, not on
   the host.
 - **Ways in** are thin clients of the same service: the web panel, the phone
-  app, the terminal client (`agentp`), the HTTP API, and optional chat
+  app, the terminal client (`annex`), the HTTP API, and optional chat
   connectors. None of them need a GPU.
 - **Reaching the host from outside:** the service has its own login, so any
   path works. The default is a Cloudflare Tunnel to a subdomain you control
@@ -226,10 +226,10 @@ subscription's limit is used, and can pause, reorder or stop everything.
 
 ## You and your devices
 
-- **Owner:** the first person to run `agentp setup` on the host owns the
+- **Owner:** the first person to run `annex setup` on the host owns the
   install. Until then the service only answers on the host itself.
 - **Signing in:** a passkey or password plus two-factor on the web and phone;
-  `agentp login` opens the browser once and stores a token; personal API
+  `annex login` opens the browser once and stores a token; personal API
   tokens with limited scope for scripts and CI; each chat connector linked
   to your account.
 - **Single-user mode** skips logins entirely when you only use it on the
@@ -271,7 +271,7 @@ gives agents tools, not later:
 3. **Act:** anything outbound or destructive (merge to main, push to a shared
    branch, spend money, delete, send) needs your approval.
 
-Plus: an action log of every tool call, `agentp stop` and a Stop all button,
+Plus: an action log of every tool call, `annex stop` and a Stop all button,
 a separate system account for the service, sandboxes with no network by
 default, and secrets kept out of the repo and out of logs. Keys are read from
 environment variables or the encrypted store, never `config.yaml`.
@@ -289,7 +289,7 @@ on their own machines and accounts. A milestone is only done when its work:
 - **Is tested:** unit and end-to-end tests in CI on Linux, macOS and Windows.
 - **Is documented:** quick start, setup guides for a homelab and a single
   machine, API reference, and how it works inside.
-- **Explains itself:** clear errors, `agentp doctor` for setup problems,
+- **Explains itself:** clear errors, `annex doctor` for setup problems,
   metrics when it's slow.
 - **Is released properly:** versioned releases, a changelog, no breaking
   changes without warning.

@@ -86,8 +86,8 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 
 | Idea | Source | Where |
 |---|---|---|
-| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `agentp login` |
-| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `agentp doctor` |
+| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `annex login` |
+| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex doctor` |
 | Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install |
 | Permission questions with yes / always / no, and "what should it do instead?" after a no, so the agent changes course instead of stopping | [permissions](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/permissions.md) | Approvals |
 | Checks after every edit (syntax, the project's linter), using only programs from outside the project, with a time limit | [checks and sandbox](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checks-and-sandbox.md) | Workers' tools |
