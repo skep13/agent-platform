@@ -88,6 +88,10 @@ function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
+function quoteShellArgument(text: string): string {
+  return `'${text.replace(/'/g, `'\\''`)}'`;
+}
+
 function quoteSystemdEnvironment(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 }
@@ -263,7 +267,7 @@ async function ensureEnvFile(path: string): Promise<string[]> {
   }
   const warnings: string[] = [];
   if ((statSync(path).mode & GROUP_OR_WORLD_ACCESS) !== 0) {
-    warnings.push(`Warning: ${path} can be read by other users. Run: chmod 600 ${path}`);
+    warnings.push(`Warning: ${path} can be read by other users. Run: chmod 600 ${quoteShellArgument(path)}`);
   }
   return [...warnings, ...envFileWarnings(await readFile(path, "utf8"))];
 }
@@ -295,7 +299,8 @@ async function refuseBrokenEnvFile(host: ServiceHost, path: string): Promise<voi
   }
   const syntax = await host.run("/bin/sh", ["-n", path]);
   if (syntax.status !== 0) {
-    throw new RequestError(`The env file ${path} has a shell syntax error, so the service would not start${syntax.output ? `: ${syntax.output}` : ""}. Fix it, or write NAME='value' lines.`);
+    const line = /line (\d+)/.exec(syntax.output)?.[1];
+    throw new RequestError(`The env file ${path} has a shell syntax error${line ? ` on line ${line}` : ""}, so the service would not start. Fix it, or write NAME='value' lines.`);
   }
 }
 
