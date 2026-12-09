@@ -520,6 +520,8 @@ export class TaskStore extends EventEmitter {
   }
 
   private pickWorker(skill: Skill, full: string[]): Model | undefined {
+    const pinned = this.registry.pinned("worker");
+    if (pinned) return full.includes(pinned.id) ? undefined : pinned;
     const model = this.registry.pick("worker", skill, full);
     if (model) return model;
     if (!this.registry.pick("worker", skill)) throw new Error("No worker model is online. Check the providers in config.yaml.");

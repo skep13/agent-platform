@@ -116,6 +116,12 @@ export class Registry {
     return ranked[0];
   }
 
+  pinned(role: Role): Model | undefined {
+    const id = this.config.slots[role];
+    const model = id ? this.models.get(id) : undefined;
+    return model?.online ? model : undefined;
+  }
+
   slots(): Record<Role, string | null> {
     return {
       router: this.pick("router")?.id ?? null,

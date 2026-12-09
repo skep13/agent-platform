@@ -420,6 +420,38 @@ describe("running sub-tasks at once", () => {
   });
 });
 
+describe("a pinned worker", () => {
+  it("is the only worker sub-tasks use: they wait for it instead of moving to another model", async () => {
+    const { worker, held } = hold();
+    const { chat } = scripted({ worker });
+    const store = storeFor(await registry(config({ slots: { worker: "office/coder" } })), chat, { ...SPLIT, maxConcurrency: 1 });
+    const id = store.create("go").id;
+    await until(() => held.length === 1);
+    await settle();
+    expect(held).toHaveLength(1);
+    expect(subtaskStates(store.get(id)!.events).map((s) => s.status)).toEqual(["running", "waiting", "waiting"]);
+    held[0]!.reply("first");
+    await until(() => held.length === 2);
+    held[1]!.reply("second");
+    await until(() => held.length === 3);
+    held[2]!.reply("third");
+    const t = await waitFor(store, id);
+    expect(held.map((h) => h.req.model)).toEqual(["coder", "coder", "coder"]);
+    expect(t.status).toBe("awaiting_approval");
+  });
+
+  it("falls back to the best online worker when the pinned model is offline", async () => {
+    const { worker, held } = hold();
+    const { chat } = scripted({ worker });
+    const r = await registry(config({ slots: { worker: "office/coder" } }));
+    r.list().find((m) => m.id === "office/coder")!.online = false;
+    const store = storeFor(r, chat, { ...SPLIT, maxConcurrency: 1 });
+    store.create("go");
+    await until(() => held.length === 2);
+    expect(held.map((h) => h.req.model)).toEqual(["big", "unlisted"]);
+  });
+});
+
 describe("stopping sub-tasks", () => {
   it("stops every running sub-task with the parent and drops late replies", async () => {
     const { worker, held } = hold();
