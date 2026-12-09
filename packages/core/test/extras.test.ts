@@ -258,3 +258,47 @@ describe("delegates", () => {
     expect(streamed.join("")).toContain("task: do it");
   });
 });
+
+describe("review fixes", () => {
+  it("prefers providers on the owner's own machines over hosted ones, and keys 'always' by the full command for fetch, git and MCP", async () => {
+    const { isLocalProvider, approvalKey } = await import("../src/chat.js");
+    expect(isLocalProvider({ id: "a", baseUrl: "http://127.0.0.1:11434/v1" })).toBe(true);
+    expect(isLocalProvider({ id: "b", baseUrl: "http://192.168.1.15:8080/v1" })).toBe(true);
+    expect(isLocalProvider({ id: "c", baseUrl: "https://api.anthropic.com/v1" })).toBe(false);
+    expect(approvalKey("uname -s")).toBe("uname");
+    expect(approvalKey("fetch https://docs.test/x")).toBe("fetch https://docs.test/x");
+    expect(approvalKey("git push origin main")).toBe("git push origin main");
+    expect(approvalKey('srv:tool {"a":1}')).toBe('srv:tool {"a":1}');
+  });
+
+  it("refuses a regular expression that could backtrack forever", async () => {
+    const root = tmp();
+    writeFileSync(join(root, "a.txt"), "a".repeat(40) + "!\n");
+    const r = await tool("search_text").run({ pattern: "(a+)+$" }, ctx(root));
+    expect(r.ok).toBe(false);
+    expect(r.output).toMatch(/could hang/);
+    expect((await tool("search_text").run({ pattern: "a{3,}" }, ctx(root))).ok).toBe(true);
+  });
+
+  it("fails cleanly, without crashing, when an MCP server has exited", async () => {
+    const script = join(tmp(), "dies.mjs");
+    writeFileSync(
+      script,
+      'import {createInterface} from "node:readline";const rl=createInterface({input:process.stdin});rl.on("line",l=>{const m=JSON.parse(l);if(m.method==="initialize"){console.log(JSON.stringify({jsonrpc:"2.0",id:m.id,result:{}}));}else if(m.method==="tools/list"){console.log(JSON.stringify({jsonrpc:"2.0",id:m.id,result:{tools:[{name:"t",inputSchema:{type:"object"}}]}}));setTimeout(()=>process.exit(0),20);}});',
+    );
+    const { tools, stop } = await startMcp([{ name: "dies", command: process.execPath, args: [script], trusted: true }], () => undefined);
+    await new Promise((r) => setTimeout(r, 200));
+    await expect(tools[0]!.run({}, ctx(tmp()))).rejects.toThrow(/not running|exited|closed/);
+    stop();
+  });
+
+  it("reads a plain JSON reply to a streamed request, and errors on an empty stream", async () => {
+    const json = JSON.stringify({ choices: [{ message: { content: "plain answer" } }] });
+    vi.stubGlobal("fetch", async () => new Response(json, { status: 200, headers: { "content-type": "application/json" } }));
+    const t = await chatTurn({ provider, model: "m", messages: [{ role: "user", content: "x" }], onText: () => undefined });
+    expect(t.content).toBe("plain answer");
+    vi.stubGlobal("fetch", async () => new Response("", { status: 200, headers: { "content-type": "text/event-stream" } }));
+    await expect(chatTurn({ provider, model: "m", messages: [{ role: "user", content: "x" }], onText: () => undefined })).rejects.toThrow(/ended before/);
+    vi.unstubAllGlobals();
+  });
+});

@@ -104,6 +104,22 @@ export function expandMentions(text: string, root: string): { text: string; atta
   return { text: blocks.length ? `${text}\n\n${blocks.join("\n\n")}` : text, attached };
 }
 
+/** A provider on this machine or the owner's own network, as opposed to a hosted service. */
+export function isLocalProvider(p: ProviderConfig): boolean {
+  try {
+    const h = new URL(p.baseUrl).hostname;
+    return h === "localhost" || h === "::1" || h === "[::1]" || /^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || h.endsWith(".local");
+  } catch {
+    return false;
+  }
+}
+
+/** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
+export function approvalKey(command: string): string {
+  const program = command.trim().split(/\s+/)[0] ?? "";
+  return program === "fetch" || program === "git" || program.includes(":") ? command.trim() : program;
+}
+
 async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<ProviderConfig[]> {
   if (io.providers) return io.providers;
   const all = new Map<string, ProviderConfig>();
@@ -165,7 +181,9 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const pick = async (): Promise<Choice | null> => {
     const prefs = readPrefs(home);
     const wantedProvider = flags.providerId ?? prefs.provider;
-    const ordered = wantedProvider ? [...providers.filter((p) => p.id === wantedProvider), ...providers.filter((p) => p.id !== wantedProvider)] : providers;
+    // Named provider first, then machines the owner controls, then hosted services (which receive the code).
+    const rest = providers.filter((p) => p.id !== wantedProvider);
+    const ordered = [...providers.filter((p) => p.id === wantedProvider), ...rest.filter(isLocalProvider), ...rest.filter((p) => !isLocalProvider(p))];
     for (const p of ordered) {
       const models = await modelsFor(p);
       const want = flags.model ?? (p.id === prefs.provider ? prefs.model : undefined);
@@ -211,7 +229,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   };
 
   const ask = async (req: { command: string; reason: string }): Promise<boolean> => {
-    const program = req.command.trim().split(/\s+/)[0] ?? "";
+    const program = approvalKey(req.command);
     if (always.has(program)) return true;
     io.line(`approval needed: ${req.command}\n  ${req.reason}`);
     const a = ((await io.read("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();

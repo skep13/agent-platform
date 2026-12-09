@@ -36,6 +36,7 @@ export class McpClient {
     this.child = spawn(this.config.command, this.config.args ?? [], { env: { ...env, ...this.config.env }, stdio: ["pipe", "pipe", "pipe"] });
     this.child.stdout.on("data", (d: Buffer) => this.onData(d.toString("utf8")));
     this.child.stderr.on("data", (d: Buffer) => (this.stderr = (this.stderr + d.toString("utf8")).slice(-2000)));
+    this.child.stdin.on("error", () => this.failAll(new Error(`MCP server "${this.config.name}" closed its input. ${this.stderr.trim().slice(-300)}`)));
     this.child.on("error", (e) => this.failAll(new Error(`MCP server "${this.config.name}" could not start: ${e.message}`)));
     this.child.on("exit", (code) => this.failAll(new Error(`MCP server "${this.config.name}" exited (code ${code}). ${this.stderr.trim().slice(-300)}`)));
     await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "annex", version: "0.0.1" } });
@@ -79,6 +80,9 @@ export class McpClient {
   request(method: string, params?: unknown): Promise<unknown> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
+      if (!this.child || this.child.exitCode !== null || this.child.killed || !this.child.stdin.writable) {
+        return reject(new Error(`MCP server "${this.config.name}" is not running. ${this.stderr.trim().slice(-300)}`));
+      }
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`MCP "${this.config.name}" did not answer ${method} in time`));

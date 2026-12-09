@@ -210,9 +210,15 @@ interface StreamDelta {
 async function readStream(res: Response, onText: (delta: string) => void): Promise<Turn> {
   const filter = new ThinkFilter();
   let content = "";
+  let sawData = false;
+  let finished = false;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   for await (const data of sseData(res.body!)) {
-    if (data === "[DONE]") break;
+    if (data === "[DONE]") {
+      finished = true;
+      break;
+    }
+    sawData = true;
     let parsed: StreamDelta;
     try {
       parsed = JSON.parse(data) as StreamDelta;
@@ -234,6 +240,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
       calls.set(c.index ?? 0, slot);
     }
   }
+  if (!sawData && !finished) throw new Error("The model's reply ended before it said anything. The server may have dropped the connection.");
   const tail = filter.flush();
   if (tail) onText(tail);
   const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ id: c.id || `call_${i}`, name: c.name, arguments: c.arguments || "{}" }));
@@ -264,7 +271,8 @@ export const chatTurn: TurnFn = async (req) => {
     }
     throw new Error(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`);
   }
-  if (req.onText) return readStream(res, req.onText);
+  if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
+  if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
   const data = (await res.json()) as {
     choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
   };

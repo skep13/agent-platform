@@ -520,7 +520,8 @@ export class TaskStore extends EventEmitter {
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
   private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string }): Promise<boolean> {
-    const program = req.command.trim().split(/\s+/)[0] ?? "";
+    const first = req.command.trim().split(/\s+/)[0] ?? "";
+    const program = first === "fetch" || first === "git" || first.includes(":") ? req.command.trim() : first;
     const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();
     this.alwaysAllowed.set(task.id, always);
     if (always.has(program)) return true;

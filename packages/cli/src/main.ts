@@ -7,7 +7,18 @@ exitOnBrokenPipe(process.stdout, process.exit);
 exitOnBrokenPipe(process.stderr, process.exit);
 
 // Only `annex code` asks questions, so only it needs a prompt on the terminal.
-const interactive = process.argv[2] === "code" && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+const VALUE_OPTIONS = new Set(["--server", "--token", "--timeout", "--repo", "--model"]);
+/** The first word that is not an option or an option's value: the command, wherever the options sit. */
+const commandName = (argv: string[]): string | undefined => {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") return argv[i + 1];
+    if (VALUE_OPTIONS.has(a)) i++;
+    else if (!a.startsWith("-")) return a;
+  }
+  return undefined;
+};
+const interactive = commandName(process.argv.slice(2)) === "code" && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
 const abort = new AbortController();
 process.on("SIGINT", () => {

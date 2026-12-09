@@ -61,8 +61,11 @@ const searchText: Tool = {
   },
   async run(args, ctx) {
     let re: RegExp;
+    const source = str(args, "pattern");
+    // A group repeated by a quantifier, itself holding a quantifier, can backtrack without end and freeze the process.
+    if (/\([^)]*[+*][^)]*\)[+*]|\([^)]*[+*][^)]*\)\{\d*,?\d*\}/.test(source)) return fail("That pattern repeats a repeated group and could hang. Use a simpler pattern.");
     try {
-      re = new RegExp(str(args, "pattern"), args.ignore_case === true ? "i" : "");
+      re = new RegExp(source, args.ignore_case === true ? "i" : "");
     } catch (e) {
       return fail(`That is not a valid regular expression: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -82,7 +85,7 @@ const searchText: Tool = {
       filesSearched++;
       const lines = text.split("\n");
       for (let i = 0; i < lines.length && hits.length < MAX_MATCHES; i++) {
-        if (re.test(lines[i]!)) hits.push(`${rel}:${i + 1}: ${clip(lines[i]!.trim(), LINE_CHARS)}`);
+        if (re.test(lines[i]!.slice(0, 2000))) hits.push(`${rel}:${i + 1}: ${clip(lines[i]!.trim(), LINE_CHARS)}`);
       }
       if (hits.length >= MAX_MATCHES) break;
     }
