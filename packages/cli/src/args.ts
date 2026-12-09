@@ -21,7 +21,8 @@ Options:
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
-                   this many seconds (off by default; the server pings every 15)
+                   this many seconds, counted from the request (off by default,
+                   at most 86400; the server pings every 15)
   -h, --help       Show this help (annex help does the same)
 
 A request or note that starts with a dash needs "--" before it, or it is read
@@ -89,10 +90,15 @@ function onlyFor(flag: string, allowed: boolean, command: string): void {
   if (!allowed) throw new UsageError(`${flag} does not apply to annex ${command}`);
 }
 
+const MAX_IDLE_SECONDS = 24 * 60 * 60;
+
 function parseIdleSeconds(value: string): number {
   const seconds = Number(value);
   if (value.trim() === "" || !Number.isFinite(seconds) || seconds <= 0) {
     throw new UsageError(`--timeout needs a number of seconds above 0, got "${value}"`);
+  }
+  if (seconds > MAX_IDLE_SECONDS) {
+    throw new UsageError(`--timeout must be at most ${MAX_IDLE_SECONDS} seconds (24 hours), got "${value}"`);
   }
   return seconds;
 }

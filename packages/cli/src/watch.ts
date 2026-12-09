@@ -4,8 +4,12 @@ import type { Task, TaskEvent, TaskStatus } from "./types.js";
 
 const SETTLED: TaskStatus[] = ["awaiting_approval", "done", "approved", "rejected", "stopped", "failed"];
 const CLOSING_EVENTS: TaskEvent["type"][] = ["done", "failed", "stopped", "approved", "rejected"];
-const MAX_RECONNECTS = 2;
 const RECONNECT_DELAY_MS = 1000;
+const RECONNECT_ATTEMPTS = 4;
+const BACKOFF_FACTOR = 2;
+
+export const reconnectDelays = (baseMs: number): number[] =>
+  Array.from({ length: RECONNECT_ATTEMPTS }, (_, i) => baseMs * BACKOFF_FACTOR ** i);
 
 export interface WatchOptions {
   idleSeconds?: number;
@@ -18,6 +22,7 @@ const pause = (ms: number) => (ms > 0 ? new Promise((resolve) => setTimeout(reso
 
 export async function watchTask(client: Client, id: string, show: (event: TaskEvent) => void, options: WatchOptions = {}): Promise<Task> {
   const { idleSeconds, reconnectDelayMs = RECONNECT_DELAY_MS } = options;
+  const delays = reconnectDelays(reconnectDelayMs);
   const seen = new Set<string>();
   const showOnce = (event: TaskEvent) => {
     const key = JSON.stringify(event);
@@ -26,8 +31,8 @@ export async function watchTask(client: Client, id: string, show: (event: TaskEv
     show(event);
   };
   let lost!: RequestError;
-  for (let reconnects = 0; reconnects <= MAX_RECONNECTS; reconnects++) {
-    if (reconnects > 0) await pause(reconnectDelayMs);
+  for (let reconnects = 0; reconnects <= delays.length; reconnects++) {
+    if (reconnects > 0) await pause(delays[reconnects - 1]!);
     const controller = new AbortController();
     try {
       const stream = await client.openEvents(controller.signal, idleSeconds);

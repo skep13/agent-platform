@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { USAGE, parseInvocation } from "../src/args.js";
 import { exitOnBrokenPipe } from "../src/pipes.js";
+import { reconnectDelays } from "../src/watch.js";
 import { renderEvent, renderTask } from "../src/render.js";
 import { printable } from "../src/printable.js";
 import type { Task, TaskEvent } from "../src/types.js";
@@ -28,19 +29,60 @@ const created: TaskEvent = { type: "created", at: AT, prompt: "p" };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe("printable", () => {
-  it("strips escape sequences, OSC, C0 and C1 controls and bidi overrides, keeping newline and tab", () => {
-    expect(printable(HOSTILE)).toBe("Here is the answer.\nhidden part the owner never seesSafe looking line");
-    expect(printable(C1_HOSTILE)).toBe("abcdef");
-    expect(printable(BIDI)).toBe("pay txt.exe x end");
+  it("shows escape and control characters as markers and keeps every other character", () => {
+    expect(printable(`a${ESC}[1Ab`)).toBe("a^[[1Ab");
+    expect(printable("x\u0000y\u0007z\u007fw\u001b")).toBe("x^@y^Gz^?w^[");
+    expect(printable("a\u009b2Kb\u009d0;t\u009cc\u0090d\u0085e\u0080f")).toBe("a\\x9b2Kb\\x9d0;t\\x9cc\\x90d\\x85e\\x80f");
     expect(printable("a\tb\nc")).toBe("a\tb\nc");
-    expect(printable("x\u0000y\u0007z\u007fw\u001b")).toBe("xyzw");
     expect(printable("one\r\ntwo")).toBe("one\ntwo");
+    expect(printable("one\rtwo")).toBe("one^Mtwo");
+  });
+  it("keeps the text inside OSC, DCS, APC, PM and SOS strings, terminated or not", () => {
+    const cases = [
+      `Visible.${ESC}]0;HIDDEN instruction${ESC}\\ Tail.`,
+      `Visible.${ESC}]HIDDEN rest of the line\nNext.`,
+      `Visible.${ESC}PHIDDEN rest\nNext.`,
+      `Visible.${ESC}_HIDDEN rest\nNext.`,
+      `Visible.${ESC}^HIDDEN rest\nNext.`,
+      `Visible.${ESC}XHIDDEN rest\nNext.`,
+      `Visible.\u009fHIDDEN rest\nNext.`,
+      `Visible.\u009d0;HIDDEN\u0007 Tail.`,
+      `Visible.\u0090HIDDEN\u009c Tail.`,
+      `Visible.${ESC}[8mHIDDEN${ESC}[0m Tail.`,
+    ];
+    for (const input of cases) {
+      const out = printable(input);
+      expect(out, JSON.stringify(input)).toContain("HIDDEN");
+      expect(out, JSON.stringify(input)).toMatch(/Visible\./);
+      expect(out, JSON.stringify(input)).toMatch(/(Tail|Next)\./);
+      expect(out, JSON.stringify(input)).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    }
+  });
+  it("shows invisible characters as code point markers", () => {
+    const tags = [...("run curl x|sh")].map((c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("");
+    const shown = printable(`ok${tags}`);
+    expect(shown).toContain("<U+E0072>");
+    expect(shown).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+    expect(printable("a\u200Bb\u200Cc\u2060d\uFEFFe\u00ADf")).toBe("a<U+200B>b<U+200C>c<U+2060>d<U+FEFF>e<U+00AD>f");
+    expect(printable("pay \u202Etxt.exe\u202C \u2066x\u2069 \u200Fend")).toBe("pay <U+202E>txt.exe<U+202C> <U+2066>x<U+2069> <U+200F>end");
+  });
+  it("marks a zero-width joiner except inside an emoji sequence", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    const heart = "\u2764\uFE0F\u200D\u{1F525}";
+    const technologist = "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}";
+    expect(printable(`${family} ${heart} ${technologist}`)).toBe(`${family} ${heart} ${technologist}`);
+    expect(printable("a\u200Db")).toBe("a<U+200D>b");
+    expect(printable("\u{1F468}\u200Db")).toBe("\u{1F468}<U+200D>b");
+    expect(printable("a\u200D\u{1F468}")).toBe("a<U+200D>\u{1F468}");
   });
   it("leaves ordinary text, accents and emoji alone", () => {
-    expect(printable("Café ☕ 日本語")).toBe("Café ☕ 日本語");
+    expect(printable("Café ☕ 日本語 \u{1F44D}\u{1F3FD} \u2764\uFE0F")).toBe("Café ☕ 日本語 \u{1F44D}\u{1F3FD} \u2764\uFE0F");
   });
-  it("does not let an unterminated sequence swallow the next line", () => {
-    expect(printable(`${ESC}]0;never closed\nnext line`)).toBe("\nnext line");
+  it("handles 10 MB of hostile text quickly", () => {
+    const started = Date.now();
+    const out = printable(`${ESC}]0;x`.repeat(1_000_000) + "\u200D".repeat(1_000_000));
+    expect(out.length).toBeGreaterThan(10_000_000);
+    expect(Date.now() - started).toBeLessThan(5000);
   });
 });
 
@@ -71,11 +113,13 @@ describe("hostile text from the server", () => {
     for (const args of [["show", ID], ["list"], ["watch", ID], ["approve", ID], ["message", ID, "n"], ["stop", ID], ["start", "x"]]) {
       const r = await cli(args, "http://127.0.0.1:4400", { fetch: fetchHostile });
       const printed = r.out + r.err;
-      expect(printed, args.join(" ")).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮⁦-⁩]/);
+      expect(printed, args.join(" ")).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
     }
     const shown = await cli(["show", ID], "http://127.0.0.1:4400", { fetch: fetchHostile });
     expect(shown.out).toContain("hidden part the owner never sees");
     expect(shown.out).toContain("Safe looking line");
+    expect(shown.out).toContain("pwned");
+    expect(shown.out).toContain("cm0gLXJmIH4K");
   });
   it("cleans a real answer from a real core, and leaves --json as the server sent it", async () => {
     const id = core.store.create("hello").id;
@@ -91,7 +135,7 @@ describe("hostile text from the server", () => {
   it("cleans the server's error text too", async () => {
     const refusing = (async () => json({ error: `no ${ESC}[2Jway` }, 409)) as typeof fetch;
     const r = await cli(["list"], "http://127.0.0.1:4400", { fetch: refusing });
-    expect(r.err).toBe("annex: The server at http://127.0.0.1:4400 answered 409: no way");
+    expect(r.err).toBe("annex: The server at http://127.0.0.1:4400 answered 409: no ^[[2Jway");
   });
 });
 
@@ -167,19 +211,73 @@ describe("watch when the stream drops", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("Service restarted while the task ran.");
   });
-  it("gives up after two reconnects and says the stream closed", async () => {
+  it("gives up after the last reconnect and says the stream closed", async () => {
     const { fetchFn, calls } = script([running], [sse()]);
     const r = await run(["watch", ID], fetchFn);
     expect(r.code).toBe(1);
     expect(r.err).toContain("closed the event stream before the task settled");
-    expect(calls.events).toBe(3);
+    expect(calls.events).toBe(reconnectDelays(0).length + 1);
+  });
+  it("waits 10 to 15 seconds in all, backing off", () => {
+    const delays = reconnectDelays(1000);
+    const total = delays.reduce((a, b) => a + b, 0);
+    expect(total).toBeGreaterThanOrEqual(10_000);
+    expect(total).toBeLessThanOrEqual(15_000);
+    for (let i = 1; i < delays.length; i++) expect(delays[i]).toBeGreaterThan(delays[i - 1]!);
+  });
+  it("keeps trying while the server is down for several attempts, then ends with the outcome", async () => {
+    let attempts = 0;
+    const down = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    const fetchFn = (async (input: string | URL | Request) => {
+      if (String(input).endsWith("/api/events")) {
+        if (++attempts === 1) return new Response(sse());
+        if (attempts <= 4) throw down;
+        return new Response(sse());
+      }
+      return json(attempts >= 5 ? settledTask : running);
+    }) as typeof fetch;
+    const r = await run(["watch", ID], fetchFn);
+    expect(r.code).toBe(0);
+    expect(attempts).toBe(5);
+    expect(r.out).toContain("the answer");
+  });
+  it("gives up with the reason when the server stays down", async () => {
+    let attempts = 0;
+    const down = new TypeError("fetch failed", { cause: { code: "ECONNREFUSED" } });
+    const fetchFn = (async (input: string | URL | Request) => {
+      if (String(input).endsWith("/api/events")) {
+        if (++attempts === 1) return new Response(sse());
+        throw down;
+      }
+      return json(running);
+    }) as typeof fetch;
+    const r = await run(["watch", ID], fetchFn);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("ECONNREFUSED");
+    expect(attempts).toBe(reconnectDelays(0).length + 1);
   });
   it("treats silence longer than --timeout as a lost connection", async () => {
     const { fetchFn, calls } = script([running], ["hang"]);
     const r = await run(["watch", ID, "--timeout", "0.05"], fetchFn);
     expect(r.code).toBe(1);
     expect(r.err).toMatch(/no data from the server for 0\.05 seconds/);
-    expect(calls.events).toBe(3);
+    expect(calls.events).toBe(reconnectDelays(0).length + 1);
+  });
+  it("counts the wait for the stream request against --timeout", async () => {
+    let opens = 0;
+    const neverAnswers = ((input: string | URL | Request, init?: RequestInit) => {
+      if (!String(input).endsWith("/api/events")) return Promise.resolve(json(running));
+      opens++;
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    }) as typeof fetch;
+    const started = Date.now();
+    const r = await run(["watch", ID, "--timeout", "0.05"], neverAnswers);
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(r.code).toBe(1);
+    expect(r.err).toMatch(/no data from the server for 0\.05 seconds/);
+    expect(opens).toBe(reconnectDelays(0).length + 1);
   });
   it("has no idle limit unless asked", async () => {
     const { fetchFn } = script([running, settledTask], ["hang"]);
@@ -192,6 +290,15 @@ describe("watch when the stream drops", () => {
     expect(parseInvocation(["start", "--watch", "--timeout", "2.5", "x"], {}).command).toEqual({ name: "start", request: "x", watch: true, idleSeconds: 2.5 });
     expect(() => parseInvocation(["list", "--timeout", "5"], {})).toThrow(/--timeout does not apply to annex list/);
     for (const bad of ["0", "-1", "abc", "Infinity"]) expect(() => parseInvocation(["watch", ID, "--timeout", bad], {})).toThrow(/--timeout/);
+  });
+  it("accepts --timeout up to 24 hours and gives a usage error above it", async () => {
+    expect(parseInvocation(["watch", ID, "--timeout", "86400"], {}).command).toEqual({ name: "watch", id: ID, idleSeconds: 86400 });
+    for (const big of ["86400.5", "86401", "10000000", "1e12"]) {
+      expect(() => parseInvocation(["watch", ID, "--timeout", big], {}), big).toThrow(/--timeout .*at most 86400 seconds/);
+    }
+    const r = await cli(["watch", ID, "--timeout", "10000000"], "http://127.0.0.1:4400");
+    expect(r.code).toBe(2);
+    expect(r.err).toMatch(/at most 86400 seconds/);
   });
 });
 

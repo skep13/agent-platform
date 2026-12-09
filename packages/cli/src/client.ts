@@ -135,15 +135,32 @@ export class Client {
 
   async openEvents(signal: AbortSignal, idleSeconds?: number): Promise<AsyncGenerator<TaskEventMessage>> {
     const idle = new IdleLimit(idleSeconds);
+    idle.touch();
+    try {
+      const res = await this.requestEvents(signal, idle);
+      idle.touch();
+      return this.taskMessages(res.body!, signal, idle);
+    } catch (e) {
+      idle.stop();
+      throw e;
+    }
+  }
+
+  private async requestEvents(signal: AbortSignal, idle: IdleLimit): Promise<Response> {
     let res: Response;
     try {
       res = await this.fetchFn(`${this.server}/api/events`, { signal: AbortSignal.any([signal, idle.signal]) });
     } catch (e) {
+      if (idle.expired) throw this.idleExpired(idle);
       throw this.unreachable(e);
     }
     if (!res.ok) throw await this.refused(res);
     if (!res.body) throw new RequestError(`The server at ${this.server} sent no event stream`);
-    return this.taskMessages(res.body, signal, idle);
+    return res;
+  }
+
+  private idleExpired(idle: IdleLimit): StreamLostError {
+    return new StreamLostError(`Lost the connection to the server at ${this.server} (no data from the server for ${idle.seconds} seconds)`);
   }
 
   private async *taskMessages(body: ReadableStream<Uint8Array>, signal: AbortSignal, idle: IdleLimit): AsyncGenerator<TaskEventMessage> {
@@ -154,7 +171,7 @@ export class Client {
         if (message.event === "task") yield JSON.parse(message.data) as TaskEventMessage;
       }
     } catch (e) {
-      if (idle.expired) throw new StreamLostError(`Lost the connection to the server at ${this.server} (no data from the server for ${idle.seconds} seconds)`);
+      if (idle.expired) throw this.idleExpired(idle);
       if (signal.aborted) return;
       throw new StreamLostError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
     } finally {
