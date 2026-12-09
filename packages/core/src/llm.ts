@@ -12,6 +12,7 @@ export interface ChatRequest {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  signal?: AbortSignal;
   /** Ask for a JSON object (OpenAI response_format). Small models need this to stay on format. */
   json?: boolean;
 }
@@ -31,6 +32,11 @@ export function stripThinking(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^[\s\S]*<\/think>/, "").trim();
 }
 
+function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 /** One non-streaming chat completion over the OpenAI-compatible API. */
 export const chat: ChatFn = async (req) => {
   const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
@@ -44,7 +50,7 @@ export const chat: ChatFn = async (req) => {
       stream: false,
       ...(req.json ? { response_format: { type: "json_object" } } : {}),
     }),
-    signal: AbortSignal.timeout(req.timeoutMs ?? 300_000),
+    signal: withTimeout(req.signal, req.timeoutMs ?? 300_000),
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");

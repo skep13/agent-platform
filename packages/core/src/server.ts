@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
-import type { TaskEvent, TaskStore } from "./tasks.js";
+import { TaskStateError, type TaskEvent, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -24,8 +24,31 @@ function webDist(): string | null {
   return existsSync(join(dir, "index.html")) ? dir : null;
 }
 
+const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
+
+function isForeignOrigin(origin: string | undefined, ownOrigin: string): boolean {
+  return origin !== undefined && origin !== ownOrigin;
+}
+
 export function createApp(config: Config, registry: Registry, tasks: TaskStore): Hono {
   const app = new Hono();
+
+  app.use("/api/*", async (c, next) => {
+    if (SAFE_METHODS.includes(c.req.method)) return next();
+    if (isForeignOrigin(c.req.header("origin"), new URL(c.req.url).origin)) {
+      return c.json({ error: "cross-origin request refused" }, 403);
+    }
+    return next();
+  });
+
+  const transition = (action: (id: string) => unknown) => (c: Context) => {
+    try {
+      return c.json(action(c.req.param("id")!));
+    } catch (e) {
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message }, e.kind === "not_found" ? 404 : 409);
+    }
+  };
 
   app.get("/api/health", (c) => c.json({ ok: true }));
 
@@ -59,6 +82,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore):
     const t = tasks.create(prompt);
     return c.json(t, 201);
   });
+
+  app.post("/api/tasks/:id/stop", transition((id) => tasks.stop(id)));
+  app.post("/api/tasks/:id/approve", transition((id) => tasks.approve(id)));
+  app.post("/api/tasks/:id/reject", transition((id) => tasks.reject(id)));
+
+  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll() }));
 
   /** Live stream of every task event, for the timeline and the host screen. */
   app.get("/api/events", (c) =>
