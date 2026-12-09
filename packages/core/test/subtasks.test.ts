@@ -766,18 +766,23 @@ describe("combining", () => {
     expect(t.status).toBe("awaiting_approval");
   });
 
-  it("fails the parent when no overseer is left to combine", async () => {
+  it("lists the results as they are, with a note, when no overseer is left to combine", async () => {
     const r = await registry();
     const { chat } = scripted({
-      worker: async () => {
+      worker: async (req) => {
         for (const m of r.list()) if (m.roles.includes("overseer")) m.online = false;
-        return "ok";
+        return `RESULT ${userText(req).split("Your sub-task: ")[1]!.split("\n")[0]}`;
       },
     });
     const store = storeFor(r, chat);
     const t = await waitFor(store, store.create("go").id);
-    expect(t.status).toBe("failed");
-    expect((t.events.at(-1) as { error: string }).error).toMatch(/overseer/i);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toContain("## Part A\n\nRESULT Part A");
+    expect(t.result).toContain("## Part C\n\nRESULT Part C");
+    const combines = t.events.filter((e) => e.type === "combine");
+    expect(combines).toHaveLength(1);
+    expect(combines[0]).toMatchObject({ model: null, used: ["a", "b", "c"], failed: [], note: expect.stringMatching(/No overseer is online/) });
+    expect(topTypes(t).at(-1)).toBe("done");
   });
 });
 
@@ -829,6 +834,90 @@ describe("a failed combine call", () => {
     const store = storeFor(await registry(), chat);
     const t = await waitFor(store, store.create("go").id);
     expect(t.status).toBe("failed");
+  });
+});
+
+describe("a failed review or revision of the combined answer", () => {
+  const reviewOf = (marker: string, onCombined: () => string) => (req: ChatRequest) =>
+    userText(req).includes(marker) ? onCombined() : APPROVE;
+  const failingReview = () => {
+    throw new Error("HTTP 500 from reviewer");
+  };
+  const combineNote = (t: Task) => (t.events.filter((e) => e.type === "combine").at(-1) as { note?: string }).note;
+
+  it("uses the combined answer when its review fails", async () => {
+    const { chat } = scripted({
+      combine: () => "the combined answer",
+      review: reviewOf("the combined answer", failingReview),
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("the combined answer");
+    expect(combineNote(t)).toMatch(/HTTP 500 from reviewer/);
+    expect(topTypes(t).at(-1)).toBe("done");
+  });
+
+  it("uses the combined answer when the revision call fails", async () => {
+    let combines = 0;
+    const { chat } = scripted({
+      combine: () => {
+        if (++combines > 1) throw new Error("HTTP 503 on revision");
+        return "combined v1";
+      },
+      review: reviewOf("combined v", () => '{"verdict":"revise","notes":"merge better"}'),
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("combined v1");
+    expect(combineNote(t)).toMatch(/HTTP 503 on revision/);
+  });
+
+  it("uses the revised answer when the review of the revision fails", async () => {
+    let combines = 0;
+    let reviews = 0;
+    const { chat } = scripted({
+      combine: () => `combined v${++combines}`,
+      review: (req) => {
+        if (!userText(req).includes("combined v")) return APPROVE;
+        if (++reviews > 1) return failingReview();
+        return '{"verdict":"revise","notes":"merge better"}';
+      },
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toBe("combined v2");
+    expect(combineNote(t)).toMatch(/HTTP 500 from reviewer/);
+  });
+
+  it("keeps the Not completed list on the fallback answer", async () => {
+    const { chat } = scripted({
+      combine: () => "the combined answer",
+      review: reviewOf("the combined answer", failingReview),
+      worker: (req) => {
+        if (userText(req).includes("Part B")) throw new Error("worker B broke");
+        return "fine";
+      },
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("awaiting_approval");
+    expect(t.result).toMatch(/^the combined answer\n\n---\nNot completed:\n- Part B: worker B broke$/);
+  });
+
+  it("still fails the parent when every sub-task failed", async () => {
+    const { chat } = scripted({
+      worker: () => {
+        throw new Error("everything is down");
+      },
+      review: failingReview,
+    });
+    const store = storeFor(await registry(), chat);
+    const t = await waitFor(store, store.create("go").id);
+    expect(t.status).toBe("failed");
+    expect(t.result).toBeNull();
   });
 });
 
