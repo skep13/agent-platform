@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onTaskEvents, type Info, type Model, type Slots, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
+import { api, onTaskEvents, subtaskStates, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -28,6 +28,26 @@ function statusAfter(event: TaskEvent, current: TaskStatus): TaskStatus {
 }
 
 const isActive = (status: TaskStatus) => status === "running" || status === "queued";
+
+const SUBTASK_LABEL: Record<SubtaskStatus, string> = {
+  waiting: "Waiting",
+  running: "Working",
+  done: "Finished",
+  failed: "Failed",
+  stopped: "Stopped",
+};
+
+const SUBTASK_DOT: Record<SubtaskStatus, TaskStatus> = {
+  waiting: "queued",
+  running: "running",
+  done: "done",
+  failed: "failed",
+  stopped: "stopped",
+};
+
+function sameEvent(a: TaskEvent, b: TaskEvent): boolean {
+  return a.at === b.at && a.type === b.type && JSON.stringify(a) === JSON.stringify(b);
+}
 
 function time(at: string): string {
   return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -96,6 +116,24 @@ function EventView({ e }: { e: TaskEvent }) {
           {e.notes && <p className="muted">{e.notes}</p>}
         </Step>
       );
+    case "plan":
+      return e.split ? (
+        <Step icon="⑂" title={<>Split into <b>{e.subtasks.length}</b> sub-tasks</>} meta={time(e.at)}>
+          <p className="muted">{e.reason}{e.by ? ` · ${e.by}` : ""}</p>
+        </Step>
+      ) : (
+        <Step icon="⑂" title="Not split, one worker does it" meta={time(e.at)}>
+          <p className="muted">{e.reason}{e.by ? ` · ${e.by}` : ""}</p>
+        </Step>
+      );
+    case "subtask":
+      return null;
+    case "combine":
+      return (
+        <Step icon="⊕" title={<>Combining {e.used.length} {e.used.length === 1 ? "result" : "results"} by <code>{e.model}</code></>} meta={time(e.at)}>
+          {e.failed.length > 0 && <p className="muted">Without: {e.failed.join(", ")} (failed)</p>}
+        </Step>
+      );
     case "done":
       return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":
@@ -111,6 +149,42 @@ function EventView({ e }: { e: TaskEvent }) {
         </Step>
       );
   }
+}
+
+function SubtaskEventView({ e }: { e: SubtaskEvent }) {
+  if (e.type !== "done") return <EventView e={e} />;
+  return (
+    <Step icon="✓" tone="approve" title="Sub-task finished" meta={time(e.at)}>
+      <details>
+        <summary>Show result</summary>
+        <Prose text={e.result} />
+      </details>
+    </Step>
+  );
+}
+
+function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: TaskEvent[] }) {
+  const state = subtaskStates(events).find((s) => s.id === planned.id);
+  const status = state?.status ?? "waiting";
+  const inner = events.flatMap((e) => (e.type === "subtask" && e.subtaskId === planned.id ? [e.event] : []));
+  return (
+    <li className={`subtask sub-${status}`}>
+      <details open={status === "running" || status === "failed"}>
+        <summary>
+          <StatusDot status={SUBTASK_DOT[status]} />
+          <span className="subtask-title">{planned.title}</span>
+          {state?.model && <code>{state.model}</code>}
+          <span className="subtask-status">{SUBTASK_LABEL[status]}</span>
+        </summary>
+        {planned.dependsOn.length > 0 && <p className="muted">Waits for: {planned.dependsOn.join(", ")}</p>}
+        {state?.error && <p className="subtask-error" role="alert">{state.error}</p>}
+        <ol className="timeline">
+          {inner.map((e, i) => <SubtaskEventView key={i} e={e} />)}
+          {status === "running" && <li className="step pending"><div className="step-icon"><span className="spinner" /></div><div className="step-body"><span className="muted">Working…</span></div></li>}
+        </ol>
+      </details>
+    </li>
+  );
 }
 
 interface TaskActions {
@@ -148,7 +222,18 @@ function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
       <section>
         <h2>Timeline</h2>
         <ol className="timeline">
-          {task.events.map((e, i) => <EventView key={i} e={e} />)}
+          {task.events.map((e, i) => (
+            <Fragment key={i}>
+              <EventView e={e} />
+              {e.type === "plan" && e.split && (
+                <li className="subtasks-item">
+                  <ul className="subtasks">
+                    {e.subtasks.map((planned) => <SubtaskCard key={planned.id} planned={planned} events={task.events} />)}
+                  </ul>
+                </li>
+              )}
+            </Fragment>
+          ))}
           {task.status === "running" && <li className="step pending"><div className="step-icon"><span className="spinner" /></div><div className="step-body"><span className="muted">Working…</span></div></li>}
         </ol>
       </section>
@@ -254,7 +339,7 @@ export function App() {
       if (selectedId.current === taskId) {
         setSelected((t) => {
           if (!t) return t;
-          if (t.events.some((x) => x.at === event.at && x.type === event.type)) return t;
+          if (t.events.some((x) => sameEvent(x, event))) return t;
           return {
             ...t,
             events: [...t.events, event],
