@@ -5,7 +5,8 @@ const FONT: Record<string, string[]> = {
   H: ["101", "101", "111", "101", "101"],
   R: ["110", "101", "110", "101", "101"],
 };
-const BANDS = ["#9bb5ff", "#9bb5ff", "#4f7af0", "#4f7af0", "#34528f"];
+// Mostly white, red and blue (Marina and Arty together), with a touch of orange.
+const BANDS = ["#f2f4f8", "#f2f4f8", "#4f7af0", "#4f7af0", "#d8304f"];
 const ART = ["  ·     ·  ", "   ╲   ╱   ", "·──( ● )──·", "   ╱   ╲   ", "  ·     ·  "];
 
 const fg = (hex: string, text: string): string => {
@@ -17,7 +18,9 @@ const fg = (hex: string, text: string): string => {
 export function splashLines(colour: boolean): string[] {
   const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
   return ART.map((art, r) => {
-    const orb = [...art].map((c) => (c === "●" ? paint("#9bb5ff", c) : c === "·" ? paint("#e8ecf5", c) : c === " " ? c : paint("#5b84f0", c))).join("");
+    const dots = ["#f2f4f8", "#d8304f", "#f2f4f8", "#ff9f43"];
+    let d = 0;
+    const orb = [...art].map((c) => (c === "●" ? paint("#4f7af0", c) : c === "·" ? paint(dots[d++ % dots.length]!, c) : c === " " ? c : paint("#7aa2ff", c))).join("");
     const word = [..."TETHER"].map((ch) => [...FONT[ch]![r]!].map((b) => (b === "1" ? "██" : "  ")).join("")).join("  ");
     return `${orb}   ${paint(BANDS[r]!, word)}`;
   });
