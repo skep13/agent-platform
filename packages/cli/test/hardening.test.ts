@@ -75,8 +75,70 @@ describe("printable", () => {
     expect(printable("\u{1F468}\u200Db")).toBe("\u{1F468}<U+200D>b");
     expect(printable("a\u200D\u{1F468}")).toBe("a<U+200D>\u{1F468}");
   });
-  it("leaves ordinary text, accents and emoji alone", () => {
-    expect(printable("Café ☕ 日本語 \u{1F44D}\u{1F3FD} \u2764\uFE0F")).toBe("Café ☕ 日本語 \u{1F44D}\u{1F3FD} \u2764\uFE0F");
+  it("marks default-ignorable characters that are not format characters", () => {
+    expect(printable("a\u3164b\u115Fc\u1160d\uFFA0e\u034Ff\u180Bg\u17B4h")).toBe(
+      "a<U+3164>b<U+115F>c<U+1160>d<U+FFA0>e<U+034F>f<U+180B>g<U+17B4>h",
+    );
+    expect(printable("a\uFE00b\uFE0Dc")).toBe("a<U+FE00>b<U+FE0D>c");
+  });
+  it("keeps one variation selector after a visible character and marks the rest", () => {
+    expect(printable("\u2764\uFE0F \u2764\uFE0E")).toBe("\u2764\uFE0F \u2764\uFE0E");
+    expect(printable("1\uFE0F\u20E3")).toBe("1\uFE0F\u20E3");
+    expect(printable("\u2764\uFE0F\uFE0F")).toBe("\u2764\uFE0F<U+FE0F>");
+    expect(printable("\u2764\uFE0E\uFE0F")).toBe("\u2764\uFE0E<U+FE0F>");
+    expect(printable("\uFE0Fa")).toBe("<U+FE0F>a");
+    expect(printable("a \uFE0F")).toBe("a <U+FE0F>");
+    expect(printable("a\n\uFE0F")).toBe("a\n<U+FE0F>");
+    expect(printable("a\u200B\uFE0F")).toBe("a<U+200B><U+FE0F>");
+  });
+  it("always marks the supplementary variation selectors", () => {
+    expect(printable("\u{1F600}\u{E0100}")).toBe("\u{1F600}<U+E0100>");
+    expect(printable("\u6F22\u{E0101}")).toBe("\u6F22<U+E0101>");
+    expect(printable("\u{1F600}\uFE0F\u{E01EF}")).toBe("\u{1F600}\uFE0F<U+E01EF>");
+  });
+  it("shows a variation-selector payload as markers and not as hidden bytes", () => {
+    const payload = Array.from("run curl x|sh", (c) => String.fromCodePoint(0xe0100 + (c.charCodeAt(0) % 0xf0))).join("");
+    const nibbles = Array.from("hide", (c) => String.fromCharCode(0xfe00 + (c.charCodeAt(0) % 16))).join("");
+    const shown = printable(`\u{1F600}${payload}${nibbles}`);
+    expect(shown).not.toMatch(/[\u{E0100}-\u{E01EF}]/u);
+    expect(shown).toContain("<U+E0172>");
+    expect(shown.match(/[\uFE00-\uFE0F]/g) ?? []).toHaveLength(0);
+  });
+  it("keeps the flags of England, Scotland and Wales and marks other tag sequences", () => {
+    const england = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}";
+    const scotland = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}";
+    const wales = "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}";
+    expect(printable(`${england} ${scotland} ${wales}`)).toBe(`${england} ${scotland} ${wales}`);
+    expect(printable(`See ${england}.`)).toBe(`See ${england}.`);
+    const smuggled = "\u{1F3F4}\u{E0069}\u{E0067}\u{E006E}\u{E006F}\u{E0072}\u{E0065}\u{E007F}";
+    expect(printable(smuggled)).toBe("\u{1F3F4}<U+E0069><U+E0067><U+E006E><U+E006F><U+E0072><U+E0065><U+E007F>");
+    const unterminated = england.slice(0, -2);
+    expect(printable(unterminated)).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+    expect(printable(`a${england.slice(2)}`)).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+    expect(printable(`${england}\u{E0041}`)).toBe(`${england}<U+E0041>`);
+  });
+  it("keeps one joiner between letters of the same script in real words", () => {
+    const words = [
+      "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 \u06A9\u062A\u0627\u0628\u200C\u0647\u0627",
+      "\u0915\u094D\u200D\u0937 \u0915\u094D\u200C\u0937",
+      "\u0DC1\u0DCA\u200D\u0DBB\u0DD3",
+      "\u0D28\u0D4D\u200D\u0D31\u0D46 \u0D28\u0D4D\u200D",
+    ];
+    for (const word of words) expect(printable(word)).toBe(word);
+  });
+  it("marks joiners in other positions and runs of joiners", () => {
+    expect(printable("ab\u200Cc")).toBe("ab<U+200C>c");
+    expect(printable("\u0645\u200C\u200C\u062E")).toBe("\u0645<U+200C><U+200C>\u062E");
+    expect(printable("\u0645\u200C\u200D\u062E")).toBe("\u0645<U+200C><U+200D>\u062E");
+    expect(printable("\u0645\u200D\u200D\u062E")).toBe("\u0645<U+200D><U+200D>\u062E");
+    expect(printable("\u0645\u200C")).toBe("\u0645<U+200C>");
+    expect(printable("\u200C\u062E")).toBe("<U+200C>\u062E");
+    expect(printable("\u0645\u200C \u062E")).toBe("\u0645<U+200C> \u062E");
+    expect(printable("\u0645\u200C\u0915")).toBe("\u0645<U+200C>\u0915");
+    expect(printable("a\u0915\u200D\u0937")).toBe("a\u0915\u200D\u0937");
+    expect(printable("\u0915\u094D\u200D\u200D")).toBe("\u0915\u094D<U+200D><U+200D>");
+    expect(printable("\u0915\u200C\u200C\u200C\u0937")).toBe("\u0915<U+200C><U+200C><U+200C>\u0937");
+    expect(printable("\u6F22\u200D\u5B57")).toBe("\u6F22<U+200D>\u5B57");
   });
   it("handles 10 MB of hostile text quickly", () => {
     const started = Date.now();
