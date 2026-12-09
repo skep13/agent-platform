@@ -346,6 +346,108 @@ OPTIONS = BETTER + [("grow", "Growing on start-up",
                      [sum((f[i] + [("  ", None, None)] for f in FRAMES), []) for i in range(len(FRAMES[0]))])]
 
 
+# ======== other designs, separate from the plant: the brand-mood logos as pixel art
+import json as _json
+
+def _lum(h):
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return .2126 * r + .7152 * g + .0722 * b
+
+
+def mood_art(key, keep_tile):
+    d = _json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "terminal-logos.json")))[key]
+    p = d["pal"]
+    cols = {"i": p["ink"], "a": p["a"], "b": p["b"], "c": p["c"]}
+    if keep_tile:
+        cols["o"] = p["bg"]
+    grid = [[cols.get(ch) for ch in row] for row in d["grid"]]
+    if not keep_tile:  # trim the empty tile margin
+        rows = [r for r in grid if any(r)]
+        xs = [x for r in rows for x, v in enumerate(r) if v]
+        grid = [r[min(xs):max(xs) + 1] for r in rows]
+    accent = max((p[k] for k in ("a", "b", "c")), key=_lum)
+    return grid_lines(grid), p, accent, d
+
+
+def status(acc, style="dots"):
+    if style == "log":
+        return [text("[ ok ] ", acc) + text("core on localhost:4400", INK),
+                text("[ ok ] ", acc) + text("4 models online", INK),
+                text("[ ok ] ", acc) + text("router llama3.2:3b · worker qwen4", INK),
+                text("[ -- ] ", DIM) + text("network not signed in", DIM)]
+    return [dot(True) + text("core     ", DIM) + text("localhost:4400", acc),
+            dot(True) + text("models   ", DIM) + text("4 online", INK),
+            dot(False) + text("network  ", DIM) + text("not signed in", DIM)]
+
+
+def framed(lines, colour, style):
+    w = max(sum(len(t) for t, _, _ in l) for l in lines)
+    tl, tr, bl, br, hz, vt = {"double": "╔╗╚╝═║", "heavy": "┏┓┗┛━┃", "round": "╭╮╰╯─│"}[style]
+    mid = [[(vt + "  ", colour, None)] + l + [(" " * (w - sum(len(t) for t, _, _ in l)) + "  " + vt, colour, None)] for l in lines]
+    return [[(tl + hz * (w + 4) + tr, colour, None)]] + mid + [[(bl + hz * (w + 4) + br, colour, None)]]
+
+
+def other_designs():
+    out = []
+    # Luxury key: quiet, spaced capitals and thin gold rules
+    art, p, acc, d = mood_art("luxury", False)
+    right = [[], [], text("A N N E X", acc), text("─" * 24, "#5e4c2a"), text("private by design", p["ink"]), [],
+             text("ready  ·  localhost:4400  ·  4 models", DIM)]
+    out.append(("key", "The key, luxury", "Gold key, letter-spaced capitals and thin rules. Quiet and expensive-looking.", beside(art, right, gap=4)))
+    # Techy hive: boot log
+    art, p, acc, d = mood_art("techy", False)
+    right = [text("annex", acc) + text(" v0.0.1 // many models, one agent", DIM), []] + status(acc, "log") + [[], text("> ", acc) + text("_", INK)]
+    out.append(("hive", "The hive, techy", "Lime hexagons with a boot log beside them, ending at a prompt.", beside(art, right, gap=3)))
+    # Retro lighthouse: double-line frame
+    art, p, acc, d = mood_art("retro", True)
+    right = [[], text("Annex", p["c"]), text("Always on. Always watching out.", INK), []] + status(p["a"])
+    out.append(("lighthouse", "The lighthouse, retro", "The lighthouse on its cream tile in a double-line frame, warm tomato and gold.",
+                framed(beside(art, right, gap=3), p["a"], "double")))
+    # Brutalist prompt: a solid yellow bar
+    art, p, acc, d = mood_art("brutal", True)
+    bar = lambda t: [(f" {t:<34}", p["ink"], p["bg"])]
+    right = [[], [], bar("ANNEX"), bar("HAND IT THE JOB."), [], text("READY ", p["bg"]) + text("localhost:4400 · 4 models", INK)]
+    out.append(("prompt", "The prompt, brutalist", "The [>_] tile with black-on-yellow bars. Loud and blunt.", beside(art, right, gap=2)))
+    # Cosmic planet: stars around it
+    art, p, acc, d = mood_art("cosmic", False)
+    stars = [("  ·      ✦         ·", "#6b5fa8", None)]
+    right = [stars, [], text("annex", p["c"]) + text("  your world, and everyone's", DIM), []] + status(p["b"]) + [[("        ·        ✦    ", "#6b5fa8", None)]]
+    out.append(("planet", "The planet, cosmic", "Violet planet with its ring, a few stars and the status in sky blue.", beside(art, right, gap=3)))
+    # Compass in red and blue: rounded card
+    art, p, acc, d = mood_art("house", False)
+    right = [[], text("annex", INK) + text("  points your work the right way", DIM), []] + status(SKY)
+    out.append(("compass", "The compass, red and blue", "Red-and-blue compass needle in a rounded card. Closest to today's colours.",
+                framed(beside(art, right, gap=3), "#3a3f47", "round")))
+    # Owl: night shift
+    art, p, acc, d = mood_art("owl", False)
+    right = [text("annex", p["c"]) + text("  ☾ night shift", DIM), [], text("While you were away:", INK),
+             text("  ✓ ", OK) + text("reviewed 2 pull requests", DIM), text("  ✓ ", OK) + text("tidied the notes folder", DIM),
+             text("  … ", p["b"]) + text("1 job still running", DIM)]
+    out.append(("owl", "The owl, night shift", "The owl greets you with what it did while you were away.", beside(art, right, gap=3)))
+    # Paper plane: a trail
+    art, p, acc, d = mood_art("plane", True)
+    right = [[], [], text("annex", INK) + text("  hand it off, watch it fly", DIM), text("· · · · · · · · · ", p["c"]) + text("ready on :4400", SKY)]
+    out.append(("plane", "The paper plane", "The plane on its sky tile with a dotted flight trail leading to the status.", beside(art, right, gap=3)))
+    # Lantern: cosy
+    art, p, acc, d = mood_art("lantern", False)
+    right = [[], text("annex", p["c"]), text("the light stays on", p["ink"]), []] + status(p["a"])
+    out.append(("lantern", "The lantern, cosy", "Candle-lit lantern with warm amber text.", beside(art, right, gap=4)))
+    # Bee: busy
+    art, p, acc, d = mood_art("bee", True)
+    right = [[], text("annex", p["a"]) + text("  busy so you don't have to be", DIM), [],
+             text("jobs  ", DIM) + [("■■■", p["a"], None), ("□□", DIM, None)] + text("  3 running", INK), text("ready ", DIM) + text("localhost:4400", SKY)]
+    out.append(("bee", "The bee, busy", "The bee on its honey tile, with a little bar showing how many jobs it's working on.", beside(art, right, gap=3)))
+    # Fox: speech bubble
+    art, p, acc, d = mood_art("playful", True)
+    right = [text("╭──────────────────────────╮", DIM), text("│ ", DIM) + text("hi! ready when you are.", INK) + text("  │", DIM),
+             text("╰─┬────────────────────────╯", DIM), text("  annex", p["a"]) + text("  your clever little helper", DIM), [],
+             dot(True) + text("localhost:4400 · 4 models", DIM)]
+    out.append(("fox", "The fox, playful", "The fox on its cream tile saying hello in a speech bubble.", beside(art, right, gap=1)))
+    return out
+
+
+OTHER = other_designs()
+
 def ansi(lines):
     def esc(fg, bg):
         codes = []
@@ -377,7 +479,8 @@ def main():
                 sys.stdout.write(f"\x1b[{h}A")
             print(ansi(f)); sys.stdout.flush(); time.sleep(.25)
         print(ansi(OPTIONS[0][3])); return
-    for key, name, note, lines in OPTIONS:
+    show = OTHER if "--other" in sys.argv else OPTIONS
+    for key, name, note, lines in show:
         print(f"\n\x1b[1m{name}\x1b[0m  \x1b[2m({key})\x1b[0m\n\x1b[2m{note}\x1b[0m\n")
         print(ansi(lines))
     print()
@@ -392,6 +495,11 @@ def main():
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OPTIONS)
+        other = "".join(
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
+            f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
+            f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
+            for key, name, note, lines in OTHER)
         body = f'''
 <style>
 .term{{border-radius:14px;overflow:hidden;border:1px solid #23262c;margin-bottom:18px;background:#0b0c0e;box-shadow:0 24px 60px -30px rgba(0,0,0,.7)}}
@@ -405,7 +513,8 @@ def main():
 <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Terminal art.</h1>
 <p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, or add <code>--grow</code> to watch the sprout grow.</p>
 <p class="muted">Favourite logo so far: <a href="sprout.html">the sprout</a>.</p></div></section>
-<section><div class="wrap">{cards}</div></section>
+<section><div class="wrap"><div class="section-head"><h2>The sprout</h2></div>{cards}</div></section>
+<section><div class="wrap"><div class="section-head"><h2>Other designs</h2><p>Separate from the plant: the other brand-mood logos, each with a start-up screen in its own style. Run with <code>--other</code> to see just these.</p></div>{other}</div></section>
 '''
         open(os.path.join(site, "terminal.html"), "w").write(head + body + foot)
         print("wrote sites/annex/terminal.html")
