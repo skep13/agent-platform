@@ -66,3 +66,35 @@ export function statusLine(parts: { mode: string; model: string; contextPct: num
   const text = `${parts.mode} · ${parts.model} · context ${parts.contextPct}% · ${parts.changes} file${parts.changes === 1 ? "" : "s"} changed`;
   return colour ? fg("#8b919c", text) : text;
 }
+
+const FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+
+/** A spinner on the current line. start() shows it, stop() wipes it. Safe to call either twice. */
+export function createSpinner(write: (t: string) => void, label = "thinking", setTimer = setInterval, clearTimer = clearInterval) {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let i = 0;
+  let shown = false;
+  const draw = () => {
+    shown = true;
+    write(`\r\x1b[2K${fg("#7aa2ff", FRAMES[i++ % FRAMES.length]!)} ${fg("#8b919c", label)}`);
+  };
+  return {
+    start() {
+      if (timer) return;
+      draw();
+      timer = setTimer(draw, 90);
+      (timer as { unref?: () => void }).unref?.();
+    },
+    stop() {
+      if (timer) clearTimer(timer);
+      timer = undefined;
+      if (shown) write("\r\x1b[2K");
+      shown = false;
+    },
+  };
+}
+
+/** The line above the input: a quiet rule, so the prompt stands apart from the output. */
+export function inputRule(width = 76): string {
+  return fg("#3a3e46", "─".repeat(width));
+}

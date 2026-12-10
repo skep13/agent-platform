@@ -7,7 +7,7 @@ import { runAgent } from "./agent.js";
 import { loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
-import { splashLines, statusLine, welcomeBox } from "./splash.js";
+import { createSpinner, inputRule, splashLines, statusLine, welcomeBox } from "./splash.js";
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
@@ -225,6 +225,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
   const always = new Set<string>();
+  let spin: ReturnType<typeof createSpinner> | undefined;
 
   const printTodos = () => {
     if (!todos.length) return io.line("(no steps listed)");
@@ -234,8 +235,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const ask = async (req: { command: string; reason: string }): Promise<boolean> => {
     const program = approvalKey(req.command);
     if (always.has(program)) return true;
+    spin?.stop();
     io.line(`approval needed: ${req.command}\n  ${req.reason}`);
     const a = ((await io.read("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
+    if (io.banner) spin?.start();
     if (a === "a" || a === "always") {
       always.add(program);
       return true;
@@ -315,6 +318,9 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const profile = profileFor(choice.model);
     const signal = io.turnSignal?.();
     let streamed = false;
+    const spinner = io.banner ? createSpinner(io.write) : undefined;
+    spin = spinner;
+    spinner?.start();
     try {
       const result = await runAgent({
         provider: choice.provider,
@@ -331,15 +337,19 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         onText: (d) => {
+          spinner?.stop();
           streamed = true;
           out(d);
         },
         onStep: (s) => {
+          spinner?.stop();
           ensureLine();
           io.line(formatStep(s));
+          spinner?.start();
         },
         onCompact: (before, after) => io.line(`(older messages summarised: ~${before} to ~${after} tokens)`),
       });
+      spinner?.stop();
       ensureLine();
       history = result.messages.slice(1);
       if (!streamed && result.summary) io.line(result.summary);
@@ -354,6 +364,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         io.line(statusLine({ mode, model: `${choice.provider.id}/${choice.model}`, contextPct: Math.min(100, Math.round((estimateTokens(history) / profile.contextTokens) * 100)), changes: d.files.length }, true));
       }
     } catch (e) {
+      spinner?.stop();
       ensureLine();
       io.line(`error: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -509,7 +520,8 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   // ---- loop
   try {
     for (;;) {
-      const line = await io.read(`${mode === "plan" ? "plan" : "you"}> `);
+      if (io.banner) io.line(inputRule());
+      const line = await io.read(io.banner ? `${mode === "plan" ? "plan " : ""}❯ ` : `${mode === "plan" ? "plan" : "you"}> `);
       if (line === null) break;
       const text = line.trim();
       if (!text) continue;

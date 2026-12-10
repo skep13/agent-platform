@@ -324,3 +324,20 @@ describe("welcome box and status line", () => {
     expect(statusLine({ mode: "build", model: "m", contextPct: 12, changes: 1 }, false)).toBe("build · m · context 12% · 1 file changed");
   });
 });
+
+describe("spinner and input rule", () => {
+  it("draws frames, wipes the line when stopped, and ignores a second stop", async () => {
+    const { createSpinner, inputRule } = await import("../src/splash.js");
+    const wrote: string[] = [];
+    let tick: (() => void) | undefined;
+    const s = createSpinner((t) => wrote.push(t), "thinking", ((f: () => void) => ((tick = f), 1)) as never, (() => undefined) as never);
+    s.start();
+    tick!();
+    s.stop();
+    s.stop();
+    expect(wrote[0]).toContain("thinking");
+    expect(wrote.length).toBe(3);
+    expect(wrote.at(-1)).toBe("\r\x1b[2K");
+    expect(inputRule(5).replace(/\x1b\[[0-9;]*m/g, "")).toBe("─────");
+  });
+});
