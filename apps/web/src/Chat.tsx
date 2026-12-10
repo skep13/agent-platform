@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Memory, Messaging, Schedules, Skills } from "./panels";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | null;
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "schedules" | "telegram" | null;
+const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", schedules: "Scheduled jobs", telegram: "Telegram" };
 interface Command {
   name: string;
   hint: string;
@@ -176,6 +178,10 @@ export function Chat() {
     { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
     { name: "stop", hint: "Stop the agent", run: () => act("stop") },
+    { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
+    { name: "skills", hint: "Written how-tos", run: () => setPanel("skills") },
+    { name: "schedule", hint: "Scheduled jobs", run: () => setPanel("schedules") },
+    { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
 
@@ -345,6 +351,10 @@ export function Chat() {
         <div className="rail-links">
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
+          <button onClick={() => setPanel("memory")}>Memory</button>
+          <button onClick={() => setPanel("skills")}>Skills</button>
+          <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
+          <button onClick={() => setPanel("telegram")}>Telegram</button>
           <a href="#tasks">Tasks</a>
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
@@ -481,9 +491,13 @@ export function Chat() {
       {panel && (
         <aside className="drawer">
           <header>
-            <h2>{panel === "files" ? "Shared files" : panel === "changes" ? "Changes" : "Models"}</h2>
+            <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
+          {panel === "memory" && <Memory fail={fail} />}
+          {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
+          {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
+          {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "files" && (
             <>
               <label className="drop">

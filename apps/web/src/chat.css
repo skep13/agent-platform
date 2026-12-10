@@ -153,3 +153,11 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
   .tether .menu-button { display: block; }
   .meter { display: none; }
 }
+
+.tether .field { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100%; box-sizing: border-box; font: inherit; }
+.tether textarea.field { min-height: 80px; resize: vertical; }
+.tether textarea.field.tall { min-height: 320px; font: 12.5px var(--mono); }
+.card { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--bg); }
+.card p, .card ol { margin: 0; }
+.card ol { padding-left: 18px; }
+.drawer > * { flex-shrink: 0; }

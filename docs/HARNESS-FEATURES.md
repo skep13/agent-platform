@@ -134,3 +134,14 @@ Terminal client: `tether chat [--repo] [--model] [--plan] [--continue | --resume
 `tether` with no arguments chats about the current folder (owner, same machine only; the home folder and its
 hidden folders are refused). In a git repository, edits happen in a copy until `/apply`; plan mode reads the real
 folder, so uncommitted files are visible. A folder without git is read only.
+
+## Memory, skills, scheduled jobs and Telegram (core)
+
+All under `~/.tether` of the user the core runs as; owner-only API.
+
+- Memory: `memory.md`, added to every chat's prompt; the agent appends with `remember`.
+- Skills: `skills/<name>/SKILL.md`; names and descriptions are in the prompt, loaded with `use_skill`.
+- Schedules: `schedules.json`, checked every 30 s. Unattended runs are read-only chats on the shared folder,
+  refuse every approval and cannot save memory.
+- Telegram: `telegram.json` (bot token, paired chats), long polling, pairing code approved in the app.
+  Same limits as schedules.

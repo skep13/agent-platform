@@ -10,6 +10,10 @@ import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type A
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
+import type { Assistant } from "./assistant.js";
+import { KnowledgeError, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { ScheduleError } from "./schedules.js";
+import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
@@ -78,7 +82,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -422,6 +426,43 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         detachers.forEach((d) => d());
       });
     });
+  }
+
+  // ---- memory, skills, schedules and Telegram: the owner's only
+  if (assistant) {
+    const { home, scheduler, telegram } = assistant;
+    const owned = (action: (c: Context<Env>, body: Record<string, unknown>) => unknown) => async (c: Context<Env>) => {
+      if (c.get("principal").kind !== "owner") return c.json({ error: "only the owner can use this" }, 403);
+      const body = c.req.method === "GET" || c.req.method === "DELETE" ? {} : (((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
+      try {
+        return c.json(((await action(c, body)) ?? { ok: true }) as object);
+      } catch (e) {
+        if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError) return c.json({ error: e.message }, 400);
+        throw e;
+      }
+    };
+    const param = (c: Context<Env>, name: string) => c.req.param(name)!;
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+    app.get("/api/memory", owned(() => ({ text: readMemory(home) })));
+    app.put("/api/memory", limitBody, owned((_, b) => writeMemory(home, text(b.text))));
+    app.get("/api/skills", owned(() => ({ skills: listSkills(home) })));
+    app.get("/api/skills/:name", owned((c) => ({ body: readSkill(home, param(c, "name")) })));
+    app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
+    app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
+
+    app.get("/api/schedules", owned(() => ({ schedules: scheduler.list() })));
+    app.post("/api/schedules", limitBody, owned((_, b) => scheduler.add(b)));
+    app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
+    app.post("/api/schedules/:id/run", owned((c) => {
+      if (!scheduler.list().some((s) => s.id === param(c, "id"))) throw new ScheduleError("No such job.");
+      void scheduler.fire(param(c, "id")).catch(() => undefined);
+    }));
+
+    app.get("/api/telegram", owned(() => telegram.status()));
+    app.put("/api/telegram", limitBody, owned((_, b) => telegram.setToken(text(b.token).trim())));
+    app.post("/api/telegram/pair", limitBody, owned((_, b) => telegram.approve(text(b.code))));
+    app.delete("/api/telegram/chats/:id", owned((c) => telegram.unpair(Number(param(c, "id")))));
   }
 
   const dist = webDist();

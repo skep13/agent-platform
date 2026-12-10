@@ -7,6 +7,7 @@ import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
+import { createAssistant } from "./assistant.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
@@ -64,14 +65,19 @@ const chats = agent
       extraTools: () => mcp?.tools ?? [],
     })
   : undefined;
+const assistant = chats ? createAssistant(chats, tetherHome) : undefined;
+assistant?.scheduler.start();
+void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    assistant?.scheduler.stop();
+    assistant?.telegram.stop();
     chats?.stopAll();
     mcp?.stop();
     process.exit(0);
   });
 }
-const app = createApp(config, registry, tasks, auth, chats);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: tetherHome });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

@@ -22,6 +22,7 @@ import {
   type DiffResult,
   type Sandbox,
 } from "./sandbox.js";
+import { knowledgePrompt, knowledgeTools } from "./knowledge.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -115,6 +116,8 @@ interface Live {
   seq: number;
   /** The number of the last event before the running turn. */
   turnSeq: number;
+  /** Started by a schedule or a message: no one is watching, so questions are refused. */
+  unattended: boolean;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
 }
@@ -216,7 +219,7 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, log: [], listeners: new Set() };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -232,7 +235,7 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean }): Promise<ChatSummary> {
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
     if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
@@ -248,7 +251,8 @@ export class ChatService {
       : await this.freshSandbox(repo).catch((e) => {
           throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
         });
-    const l = this.blank(newSessionId(), sandbox, "New chat", new Date().toISOString());
+    const l = this.blank(newSessionId(), sandbox, opts.title ?? "New chat", new Date().toISOString());
+    l.unattended = opts.unattended === true;
     l.model = model;
     l.mode = plain ? "plan" : (opts.mode ?? "build");
     l.base = plain ? "" : await headSha(sandbox);
@@ -317,6 +321,25 @@ export class ChatService {
     return l.mode === "plan" && !l.checkpoints.length ? l.sandbox.repo : l.sandbox.path;
   }
 
+  /** Sends a message and waits for the whole answer. */
+  async ask(id: string, text: string): Promise<string> {
+    const l = await this.open(id);
+    const from = l.seq;
+    return new Promise((resolve, reject) => {
+      const listen = (seq: number, e: ChatEvent) => {
+        if (seq <= from || (e.type !== "done" && e.type !== "error")) return;
+        // The status goes idle just after, once the chat is saved.
+        const settle = () => (l.status === "idle" ? (l.listeners.delete(listen), e.type === "done" ? resolve(e.summary) : reject(new Error(e.message))) : setTimeout(settle, 5));
+        settle();
+      };
+      l.listeners.add(listen);
+      this.send(id, text).catch((err) => {
+        l.listeners.delete(listen);
+        reject(err);
+      });
+    });
+  }
+
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
@@ -325,7 +348,8 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all;
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended)];
+    const known = knowledgePrompt(this.deps.home);
     try {
       const result = await runAgent({
         provider,
@@ -333,7 +357,7 @@ export class ChatService {
         turn: this.deps.turn,
         task: expanded,
         root: this.rootOf(l),
-        system: chatSystemPrompt(l.mode, this.rootOf(l)),
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l))}${known ? `\n\n${known}` : ""}`,
         history: l.history,
         tools,
         signal,
@@ -359,6 +383,7 @@ export class ChatService {
   }
 
   private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
+    if (l.unattended) return false;
     const key = approvalKey(req.command);
     if (l.always.has(key)) return true;
     const id = randomUUID();
