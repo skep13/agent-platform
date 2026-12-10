@@ -68,6 +68,12 @@ changes that touch the same files should be done one at a time, not in parallel.
   or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
   a shell. Real Windows delegate support is a separate piece of work.
 
+### 2026-12-10 · Claude · Plan and roadmap brought up to date
+
+- ROADMAP.md now starts with what is built and what is not; PLAN.md records the
+  unattended access levels, the missing containers, the `agent` account and
+  Qwen4 as the only model for now. The name is Annex again (see DECISIONS.md).
+
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 
 - Added `annex install`, `annex install --print` and `annex uninstall` in

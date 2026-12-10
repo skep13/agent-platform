@@ -36,11 +36,11 @@ so anyone can run their own.
 The pitch: **private like self-hosting, powerful like the cloud, free if you
 contribute.**
 
-### How it differs from Hermes Agent and OpenClaw
+### How it differs from other personal agents
 
-Like them, the personal agent is self-hosted, chats from many apps, and has
-memory, schedules and tools. That alone would be a copy. The difference, and
-what gets built first:
+Like other self-hosted agents, it chats from several apps and has memory,
+schedules and tools. That alone would be a copy. The difference, which is what
+the plan builds towards:
 
 1. **A team of models, not one assistant:** a router, local workers, a
    frontier planner and a reviewer working at once, each placed by its score
@@ -54,8 +54,9 @@ what gets built first:
 6. **The global network:** shared compute, a sandbox and tools just by
    connecting a model.
 
-Chat, memory and connectors come after these, because there we would only
-be catching up.
+Chat, memory, schedules and the first connectors were built early, so that it
+is useful every day; the six above are what sets it apart. What exists today is
+marked in [ROADMAP.md](ROADMAP.md).
 
 Its defining quality is **flexibility**, built on one solid core.
 
@@ -79,9 +80,8 @@ Rules that keep the flexibility from becoming vagueness:
    workers.
 3. **Good defaults.** Installed as-is it is a job runner plus chat with safe
    settings. Everything else is opt-in.
-4. **Built in order.** Job runner and terminal first, then your models and
-   subscriptions and the phone, then chat and runs, then coding-agent mode,
-   then library packages.
+4. **Built by milestone.** [ROADMAP.md](ROADMAP.md) has the order and what is
+   done; daily-use pieces (chat, memory, schedules) came forward.
 
 ### Who it's for
 
@@ -151,7 +151,8 @@ Every feature is designed for all three:
 | Subscriptions | Used only for your own jobs, only through routes their providers allow: Claude through your own Claude Code, ChatGPT through "Sign in with ChatGPT" or your Codex CLI. Gemini by API key only. See PROVIDERS.md. |
 | How agent slots get models | A model registry. Every model is registered, scored on evals, and the best-scoring model fills each slot. You can pin a model to a slot. |
 | v1 jobs | Coding + GitHub, then watching AI experiments, training runs and CI, then research + docs. Email, calendar and domains come later. |
-| Host | The service runs in the background on one always-on machine, under its own system account. |
+| Host | The service runs in the background on one always-on machine, under its own system account. Today: a MacBook Air, as the `agent` user, reading and writing a shared folder. |
+| Model (2026-12-10) | One model for now: Qwen4 on the home server, as worker and overseer. The registry still supports several; roles are filled by score once more are added. |
 | Ways in | Web panel, phone app (installable web app first, native later), terminal client, HTTP API. Slack, Discord and Telegram are optional connectors. |
 | Personal and global | One app. A switch in the top bar moves between the personal agent and the global network; the old Room of AIs desktop app is retired. |
 | Other people's AIs | Not pulled into your install. Reached through the global network (the Annex Network' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
@@ -270,6 +271,15 @@ gives agents tools, not later:
    requests, run changes outside the allowed list, draft replies.
 3. **Act:** anything outbound or destructive (merge to main, push to a shared
    branch, spend money, delete, send) needs your approval.
+
+**Unattended work** (scheduled jobs and messages from Telegram) is read only
+unless the owner chooses otherwise, per job: *ask first* edits and asks on
+Discord or Telegram before commands outside the allowed list; *full* never
+asks. The shared folder is backed up before either runs.
+
+**Not yet true of the above:** there are no containers, so commands have network
+access, and a job at *full* is limited only by what the service's account can
+do. The separate account and the backup are the protection today.
 
 Plus: an action log of every tool call, `annex stop` and a Stop all button,
 a separate system account for the service, sandboxes with no network by

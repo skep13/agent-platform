@@ -8,6 +8,21 @@ The design behind it is in [PLAN.md](PLAN.md) (personal agent) and
 
 Each milestone should be useful on its own.
 
+### Where it stands (2026-12-10)
+
+Some later pieces were built first, to make it usable every day.
+
+- **Built:** chat in the web page and `annex chat` (history, search, files,
+  commands, tool output, approvals); a Tauri desktop window; memory, skills the
+  agent can propose and the owner approves, and search over past chats;
+  scheduled jobs and Telegram, with read only, ask first and full access;
+  Discord for approvals and results; running on a Mac under its own account.
+- **In use:** one model, Qwen4, on the home server.
+- **Not tried against the real service:** Telegram and Discord (tested with
+  fakes only).
+- **Still to build:** containers, the durable queue, GitHub pull requests,
+  `annex diff`, `annex setup`, the phone app, subscriptions as workers.
+
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
   slot picking by score, router with a model and a keyword fallback, tasks
@@ -60,11 +75,14 @@ Each milestone should be useful on its own.
   command before building it.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows.
-- Projects with memory and approval rules.
-- Connectors framework, with Discord, Slack, Arty and the Annex Network first.
+- Projects with memory and approval rules (install-wide memory is built;
+  per-project is not).
+- Connectors framework, with Slack, Arty and the Annex Network first (simple
+  Telegram and Discord links are built).
 - SQLite storage.
 
 ### M3 – Chat, runs and watchers
+- Already built: chat, schedules, memory (see above). Remaining:
 - Chat mode: conversations that hand off to jobs when they become work.
 - Training runs and experiments: start, watch logs and metrics, fix or stop
   within allowed actions, compare runs; Weights & Biases, MLflow and
@@ -78,7 +96,8 @@ Each milestone should be useful on its own.
 - opencode and ArtyCode as workers too.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
-- Tauri desktop app; one-command Docker install.
+- Tauri desktop app (a first window is built; it opens the hub's sign-in
+  by default, and has not been tried with the new chat page); one-command Docker install.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.
@@ -133,4 +152,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the GitHub repo and packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- Whether the packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
