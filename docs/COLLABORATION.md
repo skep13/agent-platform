@@ -38,6 +38,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-09 · Claude · `annex install` and `annex uninstall`
+
+- Added `annex install`, `annex install --print` and `annex uninstall` in
+  `packages/cli/src/install.ts`, wired into the existing CLI. Linux gets a
+  systemd user unit, macOS a LaunchAgent, Windows a "not supported yet" message
+  with the manual command. Details and the API-key env file: [SERVICE.md](SERVICE.md).
+- This is a per-user service, a step towards the M1 item. That item asks for
+  the service to run under its own account, which is not done, so the M1 line
+  in ROADMAP.md should not be ticked yet (not edited here).
+- It runs the existing core from `packages/core`, so config and data directory
+  lookup are unchanged. No secrets are written. systemctl and launchctl go
+  through an injectable runner; tests use a fake.
+- Left: a dedicated account, Windows, `annex setup`. Only `--print` was run on
+  a real machine; a real install, especially on macOS, is untested.
+- `tasks.ts` and `llm.ts` were not touched, nor was any other harness file.
+
 ### 2026-12-09 · Claude · Agentic harness, first slice (done) and test site
 
 - Built: `llm.ts` `chatTurn` (tool calls), `sandbox.ts` (git worktree per job),
