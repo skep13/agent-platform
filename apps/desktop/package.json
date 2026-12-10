@@ -1,0 +1,13 @@
+{
+  "name": "@agent-platform/desktop",
+  "version": "0.0.1",
+  "license": "Apache-2.0",
+  "private": true,
+  "scripts": {
+    "build": "tauri build --bundles app",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0"
+  }
+}
