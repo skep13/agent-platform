@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
@@ -182,6 +182,20 @@ describe("chat API", () => {
     expect((await api("DELETE", `/api/chats/${id}`)).status).toBe(200);
     expect(existsSync(join(home, "sessions", `${id}.json`))).toBe(false);
     expect((await api("GET", `/api/chats/${id}`)).status).toBe(404);
+  });
+
+  it("opens a folder that is not on the list only for the owner on this machine", async () => {
+    const { reg, home } = await setup();
+    const plain = mkdtempSync(join(tmpdir(), "tether-chatapi-docs-"));
+    const other = repo();
+    const chats = new ChatService({ registry: reg, turn: coder, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => null });
+    await expect(chats.create({ repo: plain })).rejects.toThrow(/not on this server's list/);
+    await expect(chats.create({ repo: homedir(), anyFolder: true })).rejects.toThrow(/too wide/);
+    await expect(chats.create({ repo: "/", anyFolder: true })).rejects.toThrow(/too wide/);
+    const docs = await chats.create({ repo: plain, anyFolder: true });
+    expect(docs).toMatchObject({ mode: "plan", branch: "" });
+    await expect(chats.setMode(docs.id, "build")).rejects.toThrow(/only read/);
+    expect((await chats.create({ repo: other, anyFolder: true })).branch).toMatch(/^tether\//);
   });
 
   it("says why when it cannot start", async () => {

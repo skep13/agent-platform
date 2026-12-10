@@ -332,7 +332,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.repo !== undefined && (typeof b.repo !== "string" || b.repo.length > 500)) return c.json({ error: "repo must be a repository name" }, 400);
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
-      return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined }), 201);
+      // A folder that is not on the list is opened only for the owner, from this machine.
+      const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+      const anyFolder = c.get("principal").kind === "owner" && (from === "127.0.0.1" || from === "::1" || from === "::ffff:127.0.0.1");
+      return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder }), 201);
     });
     app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));
     app.delete("/api/chats/:id", (c) => chatCall(c, () => chats.remove(id(c))));

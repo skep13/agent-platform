@@ -128,3 +128,7 @@ up in the other (`~/.tether/sessions`, same format as standalone `tether-chat`).
 - `POST /api/chats/:id/{stop,mode,model,undo,apply,discard,compact,clear}`, `GET /api/chats/:id/diff`
 
 Terminal client: `tether chat [--repo] [--model] [--plan] [--continue | --resume <id>]`.
+
+`tether` with no arguments chats about the current folder (owner, same machine only; the home folder and its
+hidden folders are refused). In a git repository, edits happen in a copy until `/apply`; plan mode reads the real
+folder, so uncommitted files are visible. A folder without git is read only.

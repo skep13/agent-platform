@@ -46,6 +46,7 @@ process.exitCode = await run(process.argv.slice(2), {
   turnSignal: () => (turn = new AbortController()).signal,
   write: (text) => process.stdout.write(text),
   env: process.env,
+  cwd: process.cwd(),
   out: (text) => process.stdout.write(`${text}\n`),
   err: (text) => process.stderr.write(`${text}\n`),
 });

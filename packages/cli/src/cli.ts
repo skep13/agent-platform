@@ -26,6 +26,8 @@ export interface Io {
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
   turnSignal?: () => AbortSignal;
+  /** The folder `tether chat` works in when --repo is not given. Only for a server on this machine. */
+  folder?: string;
   /** Writes text with no newline added. */
   write?: (text: string) => void;
 }
@@ -111,7 +113,7 @@ export async function codeSession(client: Client, request: string, options: { re
   }
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write"> = {}): Promise<void> {
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder"> = {}): Promise<void> {
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
     case "help":
@@ -131,7 +133,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await codeSession(client, command.request, { repo: command.repo, model: command.model }, print, io, watchOptions);
       return;
     case "chat":
-      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
+      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
     case "repos": {
       const repos = await client.repos();
@@ -216,7 +218,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.err(printable(`tether: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

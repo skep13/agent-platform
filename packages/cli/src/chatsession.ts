@@ -36,25 +36,27 @@ export async function findChat(client: Client, given: string): Promise<ChatSumma
  * `tether chat`: an interactive chat with the agent on the server. The conversation, its working
  * copy and every approval live on the server, so the desktop app shows and can continue the same chat.
  */
-export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean }, print: (t: string) => void, io: ChatIo): Promise<void> {
+export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string }, print: (t: string) => void, io: ChatIo): Promise<void> {
   if (!io.ask) throw new RequestError("tether chat needs a terminal to talk in.");
   const ask = io.ask;
+  const where = opts.repo ?? opts.folder;
+  const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || opts.folder === repo || opts.folder.startsWith(`${repo}/`));
   let chat: ChatSummary;
   if (opts.resume) {
     const all = await client.chats();
-    const found = opts.resume === "latest" ? all.find((c) => !opts.repo || c.repo.split(/[\\/]/).pop() === opts.repo) : await findChat(client, opts.resume);
+    const found = opts.resume === "latest" ? all.find((c) => here(c.repo)) : await findChat(client, opts.resume);
     if (!found) print("No earlier chat found. Starting a new one.");
-    chat = found ?? (await client.createChat({ repo: opts.repo, model: opts.model, mode: opts.plan ? "plan" : "build" }));
+    chat = found ?? (await client.createChat({ repo: where, model: opts.model, mode: opts.plan ? "plan" : "build" }));
     if (found && opts.model) await client.chatAction(found.id, "model", { model: opts.model });
     if (found && opts.plan) await client.chatAction(found.id, "mode", { mode: "plan" });
   } else {
-    chat = await client.createChat({ repo: opts.repo, model: opts.model, mode: opts.plan ? "plan" : "build" });
+    chat = await client.createChat({ repo: where, model: opts.model, mode: opts.plan ? "plan" : "build" });
   }
   const view = await client.chat(chat.id);
   chat = view.chat;
   print(`tether chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
-  print(`repo ${chat.repo}  branch ${chat.branch}`);
-  print('Type /help for commands. The repository on the server is not changed until you /apply.\n');
+  print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only)`);
+  print(chat.branch ? "Type /help for commands. Your files are not changed until you /apply.\n" : "Type /help for commands.\n");
   if (view.messages.length) {
     const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
     print(`Resumed "${chat.title}". Last messages:`);

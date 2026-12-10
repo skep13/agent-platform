@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent, type AgentStep } from "./agent.js";
@@ -14,6 +17,7 @@ import {
   headSha,
   removeSandbox,
   reopenSandbox,
+  repoRoot,
   resetSandbox,
   type DiffResult,
   type Sandbox,
@@ -117,6 +121,28 @@ const TOOL_VIEW_CHARS = 1_500;
  * Chats that live in the core, so the terminal and the desktop app work on the same ones. A chat is
  * a saved conversation plus its own working copy of a repository; the owner's checkout changes only on apply.
  */
+/**
+ * A folder the owner points at from this machine. The home folder itself, anything above it and the
+ * hidden folders in it (keys, tokens) are refused.
+ */
+export function checkFolder(given: string, home = homedir()): string {
+  let real: string;
+  try {
+    real = realpathSync(given);
+    if (!statSync(real).isDirectory()) throw new Error("not a folder");
+  } catch {
+    throw new ChatStateError(`"${given}" is not a folder on this machine.`, "invalid");
+  }
+  const inHome = relative(real, realpathSync(home));
+  if (!inHome || !(inHome === ".." || inHome.startsWith(`..${sep}`) || isAbsolute(inHome))) throw new ChatStateError("That folder is too wide (your home folder or above it). Go into a project or documents folder first.", "invalid");
+  const fromHome = relative(realpathSync(home), real);
+  if (fromHome.split(sep).some((part) => part.startsWith(".") && part !== "..")) throw new ChatStateError("Hidden folders in your home folder are off limits.", "invalid");
+  return real;
+}
+
+/** A chat on a plain folder (not a git repository) has no working copy, so it can only read. */
+const readOnlyFolder = (s: Sandbox): boolean => s.branch === "";
+
 export class ChatService {
   private live = new Map<string, Live>();
   private store: SessionStore;
@@ -168,13 +194,13 @@ export class ChatService {
     if (hit) return hit;
     const saved = this.store.load(id);
     if (!saved) throw new ChatStateError("No such chat.", "not_found");
-    const sandbox = (await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo));
+    const sandbox = saved.branch === "" ? { path: checkFolder(saved.repo), repo: saved.repo, branch: "" } : ((await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo)));
     const reopened = sandbox.branch === saved.branch;
     const l = this.blank(id, sandbox, saved.title, saved.created);
     l.mode = saved.mode;
     l.history = saved.history;
     l.todos = saved.todos ?? [];
-    l.base = reopened ? saved.base : await headSha(sandbox);
+    l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
@@ -198,17 +224,26 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode }): Promise<ChatSummary> {
-    const repo = this.deps.resolveRepo(opts.repo);
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean }): Promise<ChatSummary> {
+    let repo = this.deps.resolveRepo(opts.repo);
+    let plain = false;
+    if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
+      const folder = checkFolder(opts.repo);
+      const top = await repoRoot(folder);
+      repo = top ? checkFolder(top) : folder;
+      plain = !top;
+    }
     if (!repo) throw new ChatStateError(opts.repo ? `"${opts.repo}" is not on this server's list of repositories.` : "This server has no coding repository set (tasks.workspace).", "invalid");
     const model = this.pickModel(opts.model);
-    const sandbox = await this.freshSandbox(repo).catch((e) => {
-      throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
-    });
+    const sandbox = plain
+      ? { path: repo, repo, branch: "" }
+      : await this.freshSandbox(repo).catch((e) => {
+          throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
+        });
     const l = this.blank(newSessionId(), sandbox, "New chat", new Date().toISOString());
     l.model = model;
-    l.mode = opts.mode ?? "build";
-    l.base = await headSha(sandbox);
+    l.mode = plain ? "plan" : (opts.mode ?? "build");
+    l.base = plain ? "" : await headSha(sandbox);
     this.live.set(l.id, l);
     return this.summary(l);
   }
@@ -218,7 +253,7 @@ export class ChatService {
     if (!l) throw new ChatStateError("No such chat.", "not_found");
     l.abort?.abort();
     for (const p of l.pending.values()) p.resolve("deny");
-    await removeSandbox(l.sandbox);
+    if (!readOnlyFolder(l.sandbox)) await removeSandbox(l.sandbox);
     this.live.delete(id);
     this.store.remove(id);
   }
@@ -257,12 +292,17 @@ export class ChatService {
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
     if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
-    const { text: expanded, attached } = expandMentions(text, l.sandbox.path);
+    const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
     if (l.title === "New chat") l.title = clip(text.replace(/\s+/g, " "), 60);
     l.abort = new AbortController();
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     void this.runTurn(l, provider, model, expanded, text);
+  }
+
+  /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
+  private rootOf(l: Live): string {
+    return l.mode === "plan" && !l.checkpoints.length ? l.sandbox.repo : l.sandbox.path;
   }
 
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
@@ -280,8 +320,8 @@ export class ChatService {
         model: model.name,
         turn: this.deps.turn,
         task: expanded,
-        root: l.sandbox.path,
-        system: chatSystemPrompt(l.mode, l.sandbox.path),
+        root: this.rootOf(l),
+        system: chatSystemPrompt(l.mode, this.rootOf(l)),
         history: l.history,
         tools,
         signal,
@@ -354,8 +394,13 @@ export class ChatService {
     if (l.status !== "idle") throw new ChatStateError("Wait for the agent to finish, or stop it first.", "conflict");
   }
 
+  private writable(l: Live): void {
+    if (readOnlyFolder(l.sandbox)) throw new ChatStateError("This folder is not a git repository, so the chat can only read it. Run git init and commit first to let it edit.", "conflict");
+  }
+
   async diff(id: string): Promise<DiffResult> {
     const l = await this.open(id);
+    if (readOnlyFolder(l.sandbox)) return { files: [], patch: "" };
     return diffSandbox(l.sandbox, undefined, l.base);
   }
 
@@ -374,6 +419,7 @@ export class ChatService {
   async apply(id: string): Promise<{ merged: boolean }> {
     const l = await this.open(id);
     this.idle(l);
+    this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
       const r = await applySandbox(l.sandbox, "Tether chat session");
@@ -391,6 +437,7 @@ export class ChatService {
   async discard(id: string): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
+    this.writable(l);
     const repo = l.sandbox.repo;
     await removeSandbox(l.sandbox);
     l.sandbox = await this.freshSandbox(repo);
@@ -405,6 +452,7 @@ export class ChatService {
   async setMode(id: string, mode: Mode): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
+    if (mode === "build") this.writable(l);
     l.mode = mode;
     this.emit(l, { type: "mode", mode });
     this.persist(l);
