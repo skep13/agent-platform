@@ -3229,8 +3229,9 @@ class Handler(BaseHTTPRequestHandler):
     oauth_saved = {}                 # state -> (saved, link account id or None, expires)
     auth_lock = threading.Lock()
 
-    def finish_login(self, acct_id, redirect=None, extra=None):
-        """Password (or provider) checked: sign in, or ask for the 2FA code first."""
+    def finish_login(self, acct_id, redirect=None, extra=None, app=False):
+        """Password (or provider) checked: sign in, or ask for the 2FA code first.
+        app: the person started in the desktop app, so hand them back to it (tether://) from this browser."""
         s = self.room.s
         on = s.q("SELECT totp_secret FROM accounts WHERE id=?", (acct_id,)).fetchone()["totp_secret"]
         if on:
@@ -3240,9 +3241,16 @@ class Handler(BaseHTTPRequestHandler):
                 for k in [k for k, v in self.tickets.items() if v[1] < now]:
                     del self.tickets[k]
                 self.tickets[t] = (acct_id, now + TICKET_SECONDS)
+            if app:
+                return self.redirect("tether://auth?" + urlencode({"ticket": t}))
             if redirect:
                 return self.redirect("/room#2fa=" + t)
             return self.send(200, dict(extra or {}, need_2fa=True, ticket=t))
+        if app:                                      # one-time code the app swaps for a session at /auth/handoff
+            code = secrets.token_urlsafe(24)
+            with self.handoff_lock:
+                self.handoffs[code] = (acct_id, time.time() + 60)
+            return self.redirect("tether://auth?" + urlencode({"code": code}), extra_cookie=self.oauth_cookie("", 0))
         cookie = self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400)
         if redirect:
             return self.redirect(redirect, cookie)
@@ -3389,17 +3397,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.limiter.blocked(self.ip()):
                 return self.redirect("/room#auth-error=too+many+attempts")
             url, state, saved = auth.start(prov, redirect_uri)
+            saved["app"] = bool(q.get("app")) and not link     # started from the desktop app (not for linking)
             with self.auth_lock:
                 now = time.time()
                 for k in [k for k, v in self.oauth_saved.items() if v[2] < now]:
                     del self.oauth_saved[k]
                 self.oauth_saved[state] = (saved, link, now + 600)
             return self.redirect(url, extra_cookie=self.oauth_cookie(state, 600))
-        fail = lambda m: self.redirect("/room#auth-error=" + urlencode({"m": m})[2:], extra_cookie=self.oauth_cookie("", 0))
         state = (q.get("state") or [""])[0]
         c = SimpleCookie(self.headers.get("Cookie") or "")
         with self.auth_lock:
             hit = self.oauth_saved.pop(state, None) if state else None
+        app = bool(hit and hit[0].get("app"))
+        fail = (lambda m: self.redirect("tether://auth?" + urlencode({"error": m}), extra_cookie=self.oauth_cookie("", 0))) if app else \
+            (lambda m: self.redirect("/room#auth-error=" + urlencode({"m": m})[2:], extra_cookie=self.oauth_cookie("", 0)))
         if not hit or hit[2] < time.time() or "ar_oauth" not in c or not hmac.compare_digest(c["ar_oauth"].value, state) \
                 or hit[0]["p"] != prov:
             self.limiter.fail(self.ip())
@@ -3433,7 +3444,7 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(acct, str):
                     return fail(acct)
             s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct, who_["email"], time.time()))
-        return self.finish_login(acct, redirect="/room")
+        return self.finish_login(acct, redirect="/room", app=app)
 
     def free_name(self, want):
         """An unused internal handle from an email or login."""

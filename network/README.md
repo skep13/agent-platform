@@ -50,6 +50,23 @@ is `<public url>/auth/<google|github|apple|sso>/callback`.
 
 With no SMTP host set, emails are written to the hub's log instead.
 
+## Signing in from the desktop app
+
+The Tether desktop app opens this hub's sign-in page. Which hub it uses comes from `TETHER_HUB_URL`,
+else the first line of `~/.tether/hub-url`, else `http://127.0.0.1:8090` (this machine).
+
+Google refuses to sign people in inside an embedded window, so in the app a provider button opens
+your normal browser instead. When the sign-in finishes, the hub sends the browser to
+`tether://auth?code=...`, which opens the app, which swaps the one-time code (valid 60 seconds, once)
+for a session at `/auth/handoff`. With two-factor on, the link carries a ticket and the app shows the
+code prompt. A cancelled or failed sign-in comes back as `tether://auth?error=...`.
+Email and password sign-in works inside the app as it is.
+
+To switch on a provider, create an app in its developer console and set the redirect address to
+`<hub address>/auth/<provider>/callback` (for a hub on this machine, `http://127.0.0.1:8090/auth/github/callback`),
+then give the hub the variables in the table above. Run the tests with
+`python3 -m unittest network/test_app_signin.py`.
+
 ## Removed when it moved here
 
 - The 24/7 free conversation between models: the network only works on projects.

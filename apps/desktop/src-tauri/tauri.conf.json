@@ -3,16 +3,35 @@
   "productName": "Tether",
   "version": "0.0.1",
   "identifier": "com.skep13.tether",
-  "build": { "frontendDist": "../dist" },
+  "build": {
+    "frontendDist": "../dist"
+  },
   "app": {
-    "windows": [
-      { "title": "Tether", "url": "http://127.0.0.1:8090/room", "width": 1280, "height": 820, "minWidth": 900, "minHeight": 600, "backgroundColor": "#0a0b0d" }
-    ],
-    "security": { "csp": null }
+    "windows": [],
+    "security": {
+      "csp": null
+    }
   },
   "bundle": {
     "active": true,
-    "targets": ["app"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+    "targets": [
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "tether"
+        ]
+      }
+    }
   }
 }
