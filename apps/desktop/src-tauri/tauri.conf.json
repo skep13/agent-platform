@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../dist" },
   "app": {
     "windows": [
-      { "title": "Tether", "url": "http://127.0.0.1:4400", "width": 1280, "height": 820, "minWidth": 900, "minHeight": 600, "backgroundColor": "#0a0b0d" }
+      { "title": "Tether", "url": "http://127.0.0.1:8090/room", "width": 1280, "height": 820, "minWidth": 900, "minHeight": 600, "backgroundColor": "#0a0b0d" }
     ],
     "security": { "csp": null }
   },
