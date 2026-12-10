@@ -1,0 +1,37 @@
+import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, extname, join } from "node:path";
+
+/** The one folder people hand files to the agent through. Shared between macOS users when it exists. */
+export function dropDir(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.TETHER_DROP_DIR) return env.TETHER_DROP_DIR;
+  return existsSync("/Users/Shared/agent-work") ? "/Users/Shared/agent-work" : join(homedir(), "tether-files");
+}
+
+export const MAX_FILE_BYTES = 25 * 1024 * 1024;
+
+export function listDrop(dir: string): { name: string; size: number }[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && !e.name.startsWith("."))
+    .map((e) => ({ name: e.name, size: statSync(join(dir, e.name)).size }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Saves a file under its own name, never over an existing one. Returns the name used. */
+export function saveDrop(dir: string, given: string, data: Uint8Array): string {
+  const name = basename(given.replace(/\\/g, "/")).replace(/[\u0000-\u001f]/g, "").trim().slice(-200);
+  if (!name || name.startsWith(".")) throw new Error("That file name is not allowed.");
+  mkdirSync(dir, { recursive: true });
+  const ext = extname(name);
+  for (let i = 1; i < 1000; i++) {
+    const candidate = i === 1 ? name : `${name.slice(0, name.length - ext.length)} (${i})${ext}`;
+    try {
+      writeFileSync(join(dir, candidate), data, { flag: "wx", mode: 0o664 });
+      return candidate;
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+  throw new Error("Too many files with that name.");
+}

@@ -127,6 +127,8 @@ up in the other (`~/.tether/sessions`, same format as standalone `tether-chat`).
 - `POST /api/chats/:id/approvals/:aid {decision: once|always|deny}`
 - `POST /api/chats/:id/{stop,mode,model,undo,apply,discard,compact,clear}`, `GET /api/chats/:id/diff`
 
+Web page: the core's front page is a chat with drag-and-drop into the shared folder (`/api/files`); tasks are at `#tasks`.
+
 Terminal client: `tether chat [--repo] [--model] [--plan] [--continue | --resume <id>]`.
 
 `tether` with no arguments chats about the current folder (owner, same machine only; the home folder and its

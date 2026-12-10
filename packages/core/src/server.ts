@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,6 +9,7 @@ import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
+import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
@@ -326,6 +328,19 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const bodyOf = async (c: Context) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
     const id = (c: Context) => c.req.param("id")!;
 
+    // The shared folder: the web page and the desktop app hand files to the agent through it.
+    const ownerOnly = (c: Context<Env>) => c.get("principal").kind === "owner";
+    app.get("/api/files", (c) => (ownerOnly(c) ? c.json({ folder: dropDir(), files: listDrop(dropDir()) }) : c.json({ error: "only the owner can see the files" }, 403)));
+    app.post("/api/files", bodyLimit({ maxSize: MAX_FILE_BYTES, onError: (c) => c.json({ error: "That file is over 25 MB." }, 413) }), async (c) => {
+      if (!ownerOnly(c)) return c.json({ error: "only the owner can add files" }, 403);
+      const data = new Uint8Array(await c.req.arrayBuffer());
+      try {
+        return c.json({ name: saveDrop(dropDir(), c.req.query("name") ?? "", data) }, 201);
+      } catch (e) {
+        return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      }
+    });
+
     app.get("/api/chats", (c) => c.json({ chats: chats.list() }));
     app.post("/api/chats", limitBody, async (c) => {
       const b = await bodyOf(c);
@@ -335,6 +350,11 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       // A folder that is not on the list is opened only for the owner, from this machine.
       const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
       const anyFolder = c.get("principal").kind === "owner" && (from === "127.0.0.1" || from === "::1" || from === "::ffff:127.0.0.1");
+      // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
+      if (b.repo === "shared" && c.get("principal").kind === "owner") {
+        mkdirSync(dropDir(), { recursive: true });
+        return chatCall(c, () => chats.create({ repo: dropDir(), model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder: true }), 201);
+      }
       return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder }), 201);
     });
     app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));

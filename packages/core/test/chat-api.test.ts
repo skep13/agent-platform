@@ -77,7 +77,7 @@ async function setup(turn: TurnFn = coder, withModel = true) {
     }
     return seen;
   };
-  return { api, events, workspace, home, make, reg };
+  return { api, events, workspace, home, make, reg, app };
 }
 
 const done = (e: ChatEvent) => e.type === "done" || e.type === "error";
@@ -209,5 +209,26 @@ describe("chat API", () => {
     const id = (await ok.api("POST", "/api/chats", {})).json.id as string;
     expect((await ok.api("POST", `/api/chats/${id}/messages`, { text: "   " })).status).toBe(400);
     expect((await ok.api("POST", `/api/chats/${id}/messages`, {})).status).toBe(400);
+  });
+});
+
+describe("shared folder", () => {
+  it("takes files without overwriting or escaping, and opens a read-only chat on it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "tether-drop-"));
+    process.env.TETHER_DROP_DIR = dir;
+    try {
+      const { app } = await setup();
+      const put = async (name: string) => (await app.request(`/api/files?name=${encodeURIComponent(name)}`, { method: "POST", body: "hi" })).json() as Promise<{ name?: string; error?: string }>;
+      expect((await put("a.txt")).name).toBe("a.txt");
+      expect((await put("a.txt")).name).toBe("a (2).txt");
+      expect((await put("../../escape.txt")).name).toBe("escape.txt");
+      expect((await put(".zshrc")).error).toMatch(/not allowed/);
+      const list = (await (await app.request("/api/files")).json()) as { files: { name: string }[] };
+      expect(list.files.map((f) => f.name)).toEqual(["a (2).txt", "a.txt", "escape.txt"]);
+      const made = await app.request("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo: "shared" }) });
+      expect(await made.json()).toMatchObject({ branch: "", mode: "plan" });
+    } finally {
+      delete process.env.TETHER_DROP_DIR;
+    }
   });
 });

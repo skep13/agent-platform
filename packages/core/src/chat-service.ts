@@ -109,6 +109,8 @@ interface Live {
   pending: Map<string, Pending>;
   always: Set<string>;
   seq: number;
+  /** The number of the last event before the running turn. */
+  turnSeq: number;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
 }
@@ -164,9 +166,10 @@ export class ChatService {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[] }> {
+  /** `since` is where to start following: the messages cover everything before it. */
+  async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number }> {
     const l = await this.open(id);
-    return { chat: this.summary(l), messages: viewOf(l.history) };
+    return { chat: this.summary(l), messages: viewOf(l.history), since: l.status === "idle" ? l.seq : l.turnSeq };
   }
 
   private summary(l: Live): ChatSummary {
@@ -208,7 +211,7 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, log: [], listeners: new Set() };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, log: [], listeners: new Set() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -295,6 +298,7 @@ export class ChatService {
     const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
     if (l.title === "New chat") l.title = clip(text.replace(/\s+/g, " "), 60);
     l.abort = new AbortController();
+    l.turnSeq = l.seq;
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     void this.runTurn(l, provider, model, expanded, text);

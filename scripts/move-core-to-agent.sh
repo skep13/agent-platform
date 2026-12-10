@@ -36,7 +36,7 @@ if [ ! -d "$A/agent-platform" ]; then
   sed -i '' "s#$O/#$A/#g" "$A/agent-platform/config.yaml"
 else
   rsync -a "$O/agent-platform/node_modules/" "$A/agent-platform/node_modules/"
-  for p in core cli; do rsync -a --delete "$O/agent-platform/packages/$p/dist/" "$A/agent-platform/packages/$p/dist/"; done
+  for p in packages/core packages/cli apps/web; do rsync -a --delete "$O/agent-platform/$p/dist/" "$A/agent-platform/$p/dist/"; done
 fi
 chown -R "$AGENT:staff" "$A/agent-platform" "$A/.tether"
 [ -d "$A/annex-demo-repo" ] && chown -R "$AGENT:staff" "$A/annex-demo-repo"
