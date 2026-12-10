@@ -27,12 +27,29 @@ export function Memory({ fail }: Props) {
   );
 }
 
+type Access = "read" | "ask" | "full";
+const ACCESS: Record<Access, string> = { read: "Read only", ask: "Can edit, asks you before unusual commands", full: "Full: edits and runs anything without asking" };
+
+function AccessChoice({ value, onChange }: { value: Access; onChange: (a: Access) => void }) {
+  return (
+    <>
+      <select className="field" value={value} onChange={(e) => onChange(e.target.value as Access)} aria-label="Access">
+        {(Object.keys(ACCESS) as Access[]).map((a) => (
+          <option key={a} value={a}>{ACCESS[a]}</option>
+        ))}
+      </select>
+      {value === "full" && <p className="notice">Nothing is checked with you. A file or message that tricks the model could make it delete things or reach other machines on your network.</p>}
+    </>
+  );
+}
+
 const SKILL_TEMPLATE = "---\ndescription: When to use this skill, in one line\n---\n\nSteps the agent should follow.\n";
 
 export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
-  const [data, load] = useLoaded<{ skills: { name: string; description: string }[] }>("/api/skills", fail);
+  const [data, load] = useLoaded<{ skills: { name: string; description: string }[]; pending: { name: string; description: string; body: string }[] }>("/api/skills", fail);
   const [edit, setEdit] = useState<{ name: string; body: string; fresh: boolean } | null>(null);
   const open = (name: string) => call<{ body: string }>(`/api/skills/${name}`).then((s) => setEdit({ name, body: s.body, fresh: false }), fail);
+  const decide = (name: string, approve: boolean) => call(`/api/skills/${name}/decision`, { approve }).then(load, fail);
   const save = () => call(`/api/skills/${encodeURIComponent(edit!.name)}`, { body: edit!.body }, "PUT").then(load).then(() => setEdit(null), fail);
 
   if (edit)
@@ -55,6 +72,17 @@ export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
     <>
       <p className="dim">Written how-tos the agent loads when a task matches. Uses the same SKILL.md files as other agents.</p>
       <button className="primary" onClick={() => setEdit({ name: "", body: SKILL_TEMPLATE, fresh: true })}>New skill</button>
+      {data?.pending.map((s) => (
+        <div key={s.name} className="card proposal">
+          <b>Proposed by the agent: {s.name}</b>
+          <pre>{s.body}</pre>
+          {data.skills.some((x) => x.name === s.name) && <p className="notice">This replaces your skill of the same name.</p>}
+          <div className="actions">
+            <button className="primary" onClick={() => void decide(s.name, true)}>Approve</button>
+            <button className="danger" onClick={() => void decide(s.name, false)}>Reject</button>
+          </div>
+        </div>
+      ))}
       {data?.skills.map((s) => (
         <div key={s.name} className="card">
           <b>{s.name}</b>
@@ -78,6 +106,7 @@ interface Schedule {
   minutes?: number;
   next: string;
   telegram: boolean;
+  access?: Access;
   lastChat?: string;
   lastError?: string;
 }
@@ -86,7 +115,7 @@ const when = (s: Schedule) => (s.every === "minutes" ? `Every ${s.minutes} minut
 
 export function Schedules({ fail, show }: Props & { show: (chat: string) => void }) {
   const [data, load] = useLoaded<{ schedules: Schedule[] }>("/api/schedules", fail);
-  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false });
+  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access });
   const [started, setStarted] = useState("");
   const set = (p: Partial<typeof form>) => setForm({ ...form, ...p });
   const add = (e: FormEvent) => {
@@ -95,11 +124,11 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
   };
   return (
     <>
-      <p className="dim">The agent runs these by itself on the shared folder. They only read: nothing is changed or run. Each result is saved as a chat.</p>
+      <p className="dim">The agent runs these by itself on the shared folder, with the access you give each one. Before a job that can edit, the folder is backed up. Each result is saved as a chat.</p>
       {data?.schedules.map((s) => (
         <div key={s.id} className="card">
           <b>{s.name}</b>
-          <p className="dim">{when(s)} · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</p>
+          <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)} · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</p>
           {s.lastError && <p className="notice">{s.lastError}</p>}
           <div className="actions">
             <button onClick={() => call(`/api/schedules/${s.id}/run`, {}).then(() => setStarted(s.id), fail)}>{started === s.id ? "Started" : "Run now"}</button>
@@ -130,8 +159,9 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
         ) : (
           <input className="field" type="time" required value={form.time} onChange={(e) => set({ time: e.target.value })} aria-label="Time" />
         )}
+        <AccessChoice value={form.access} onChange={(access) => set({ access })} />
         <label>
-          <input type="checkbox" checked={form.telegram} onChange={(e) => set({ telegram: e.target.checked })} /> Send the result to Telegram
+          <input type="checkbox" checked={form.telegram} onChange={(e) => set({ telegram: e.target.checked })} /> Send the result to me (Discord or Telegram)
         </label>
         <button type="submit" className="primary">Add job</button>
       </form>
@@ -144,6 +174,7 @@ interface TelegramStatus {
   bot?: string;
   error?: string;
   allowed: { id: number; name: string }[];
+  access: Access;
   waiting: { code: string; name: string }[];
 }
 
@@ -154,7 +185,7 @@ export function Messaging({ fail }: Props) {
   if (!s) return null;
   return (
     <>
-      <p className="dim">Message the agent from Telegram. Your messages and its answers pass through Telegram's servers. It only reads from there: no edits or commands.</p>
+      <p className="dim">Message the agent from Telegram. Your messages and its answers pass through Telegram's servers.</p>
       {s.error && <p className="notice">{s.error}</p>}
       {!s.configured ? (
         <form
@@ -174,6 +205,10 @@ export function Messaging({ fail }: Props) {
       ) : (
         <>
           <p>Connected{s.bot ? <> as <b>@{s.bot}</b></> : ""}.</p>
+          <div className="card">
+            <b>What messages may do</b>
+            <AccessChoice value={s.access} onChange={(access) => void call("/api/telegram/access", { access }, "PUT").then(load, fail)} />
+          </div>
           {s.allowed.map((a) => (
             <div key={a.id} className="card">
               <b>{a.name}</b>
@@ -198,6 +233,41 @@ export function Messaging({ fail }: Props) {
             <button className="danger" onClick={() => confirm("Disconnect Telegram and forget paired phones?") && void call("/api/telegram", { token: "" }, "PUT").then(load, fail)}>Disconnect</button>
           </div>
         </>
+      )}
+    </>
+  );
+}
+
+export function DiscordSetup({ fail }: Props) {
+  const [s, load] = useLoaded<{ configured: boolean; user?: string; error?: string }>("/api/discord", fail);
+  const [token, setToken] = useState("");
+  const [user, setUser] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!s) return null;
+  const save = (token: string, user: string) => {
+    setBusy(true);
+    return call("/api/discord", { token, user }, "PUT").then(load).then(() => setToken(""), fail).finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <p className="dim">Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too.</p>
+      {s.error && <p className="notice">{s.error}</p>}
+      {s.configured ? (
+        <>
+          <p>Connected. Messages go to user {s.user}.</p>
+          <button className="danger" onClick={() => confirm("Disconnect Discord?") && void save("", "")}>Disconnect</button>
+        </>
+      ) : (
+        <form className="card" onSubmit={(e) => (e.preventDefault(), void save(token, user))}>
+          <ol>
+            <li>At discord.com/developers, make a New Application, open Bot and copy its token.</li>
+            <li>Under OAuth2, make an invite link with the <code>bot</code> scope and add the bot to a server you are in.</li>
+            <li>In Discord, turn on Settings → Advanced → Developer Mode, right-click your name and Copy User ID.</li>
+          </ol>
+          <input className="field" type="password" required value={token} onChange={(e) => setToken(e.target.value)} placeholder="Bot token" aria-label="Bot token" />
+          <input className="field" required inputMode="numeric" value={user} onChange={(e) => setUser(e.target.value)} placeholder="Your user ID" aria-label="Your user ID" />
+          <button type="submit" className="primary" disabled={busy}>{busy ? "Sending a test message…" : "Connect"}</button>
+        </form>
       )}
     </>
   );

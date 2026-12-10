@@ -141,7 +141,13 @@ All under `~/.tether` of the user the core runs as; owner-only API.
 
 - Memory: `memory.md`, added to every chat's prompt; the agent appends with `remember`.
 - Skills: `skills/<name>/SKILL.md`; names and descriptions are in the prompt, loaded with `use_skill`.
-- Schedules: `schedules.json`, checked every 30 s. Unattended runs are read-only chats on the shared folder,
-  refuse every approval and cannot save memory.
+- Schedules: `schedules.json`, checked every 30 s, run on the shared folder. Access per job: `read` (default),
+  `ask` (edits; other commands need a yes from a paired phone) or `full` (never asks). The folder is copied to
+  `backups/` before a run that can edit. Unattended runs cannot save memory.
 - Telegram: `telegram.json` (bot token, paired chats), long polling, pairing code approved in the app.
-  Same limits as schedules.
+  One access level for all messages, same three choices.
+
+- Past chats: `search_chats` searches saved sessions.
+- Skill proposals: `propose_skill` writes to `skills-pending/`; only an approval in the app puts one in use.
+- Discord: `discord.json` (bot token, one user ID). `ask` jobs send a direct message and wait for ✅ or ❌
+  (Discord first, else a paired Telegram phone).

@@ -1,33 +1,51 @@
-import type { ChatService } from "./chat-service.js";
+import { backupFolder } from "./backup.js";
+import type { Approver, ChatService } from "./chat-service.js";
+import { Discord } from "./discord.js";
 import { dropDir } from "./dropbox.js";
-import { Scheduler } from "./schedules.js";
+import { Scheduler, type Access } from "./schedules.js";
 import { Telegram } from "./telegram.js";
 
 /** The parts that work while nobody is at the screen: scheduled jobs and Telegram. */
 export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir) {
-  const telegramChats = new Map<number, string>();
+  const discord = new Discord(home);
+  /** Discord when it is set up, otherwise a paired Telegram phone. With neither, the answer is no. */
+  const ask = (question: string) => (discord.configured ? discord.confirm(question) : telegram.confirm(question));
+  const tell = async (text: string) => (discord.configured ? discord.send(text) : telegram.broadcast(text));
+  const telegramChats = new Map<number, { id: string; access: Access }>();
 
-  /** A read-only chat on the shared folder, marked so it cannot save memory. */
-  const unattended = async (title: string) => (await chats.create({ repo: folder(), anyFolder: true, mode: "plan", title, unattended: true })).id;
+  /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
+  const unattended = async (title: string, access: Access) => {
+    const approver: Approver | undefined =
+      access === "full" ? async () => true : access === "ask" ? (req) => ask(`"${title}" wants to run:\n${req.command}\n(${req.reason})`) : undefined;
+    return (await chats.create({ repo: folder(), anyFolder: true, mode: "plan", title, unattended: true, writes: access !== "read", approver })).id;
+  };
+
+  const run = async (chat: string, text: string, access: Access) => {
+    if (access !== "read") backupFolder(folder(), home);
+    return chats.ask(chat, text);
+  };
 
   const telegram: Telegram = new Telegram(home, async (from, text) => {
     if (text === "/new" || text === "/start") {
       telegramChats.delete(from);
       return "New chat. Ask me something.";
     }
-    let id = telegramChats.get(from);
-    if (!id) telegramChats.set(from, (id = await unattended("Telegram")));
-    return chats.ask(id, text);
+    const access = telegram.status().access;
+    let chat = telegramChats.get(from);
+    // Changing the access level starts a new chat, so old rights never carry over.
+    if (!chat || chat.access !== access) telegramChats.set(from, (chat = { id: await unattended("Telegram", access), access }));
+    return run(chat.id, text, access);
   });
 
   const scheduler = new Scheduler(home, async (s) => {
-    const chat = await unattended(`⏰ ${s.name}`);
-    const answer = await chats.ask(chat, s.prompt);
-    if (s.telegram) await telegram.broadcast(`${s.name}\n\n${answer}`);
+    const access = s.access ?? "read";
+    const chat = await unattended(`⏰ ${s.name}`, access);
+    const answer = await run(chat, s.prompt, access);
+    if (s.telegram) await tell(`${s.name}\n\n${answer}`);
     return { chat };
   });
 
-  return { telegram, scheduler };
+  return { telegram, discord, scheduler };
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;

@@ -15,11 +15,16 @@ export interface Schedule {
   minutes?: number;
   /** Also send the answer to the paired Telegram chats. */
   telegram: boolean;
+  access?: Access;
   next: string;
   last?: string;
   lastChat?: string;
   lastError?: string;
 }
+
+/** "read" changes nothing; "ask" edits and asks before unusual commands; "full" never asks. */
+export type Access = "read" | "ask" | "full";
+export const isAccess = (v: unknown): v is Access => v === "read" || v === "ask" || v === "full";
 
 export class ScheduleError extends Error {}
 
@@ -75,7 +80,7 @@ export class Scheduler {
     const every = given.every;
     if (!name || !prompt || prompt.length > 4000) throw new ScheduleError("Give the job a name and say what to do.");
     if (every !== "daily" && every !== "weekly" && every !== "minutes") throw new ScheduleError('every must be "daily", "weekly" or "minutes".');
-    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, next: "" };
+    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "" };
     if (every === "minutes") {
       if (typeof given.minutes !== "number" || !Number.isInteger(given.minutes) || given.minutes < MIN_MINUTES || given.minutes > 10_080) throw new ScheduleError(`Choose a number of minutes from ${MIN_MINUTES} to 10080.`);
       s.minutes = given.minutes;

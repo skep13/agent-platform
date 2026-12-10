@@ -11,7 +11,8 @@ import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
-import { KnowledgeError, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { DiscordError } from "./discord.js";
+import { decideSkill, KnowledgeError, listPending, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { ScheduleError } from "./schedules.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
@@ -430,14 +431,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   // ---- memory, skills, schedules and Telegram: the owner's only
   if (assistant) {
-    const { home, scheduler, telegram } = assistant;
+    const { home, scheduler, telegram, discord } = assistant;
     const owned = (action: (c: Context<Env>, body: Record<string, unknown>) => unknown) => async (c: Context<Env>) => {
       if (c.get("principal").kind !== "owner") return c.json({ error: "only the owner can use this" }, 403);
       const body = c.req.method === "GET" || c.req.method === "DELETE" ? {} : (((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
       try {
         return c.json(((await action(c, body)) ?? { ok: true }) as object);
       } catch (e) {
-        if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError) return c.json({ error: e.message }, 400);
+        if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError || e instanceof DiscordError) return c.json({ error: e.message }, 400);
         throw e;
       }
     };
@@ -446,7 +447,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
     app.get("/api/memory", owned(() => ({ text: readMemory(home) })));
     app.put("/api/memory", limitBody, owned((_, b) => writeMemory(home, text(b.text))));
-    app.get("/api/skills", owned(() => ({ skills: listSkills(home) })));
+    app.get("/api/skills", owned(() => ({ skills: listSkills(home), pending: listPending(home) })));
+    app.post("/api/skills/:name/decision", limitBody, owned((c, b) => decideSkill(home, param(c, "name"), b.approve === true)));
     app.get("/api/skills/:name", owned((c) => ({ body: readSkill(home, param(c, "name")) })));
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
@@ -459,8 +461,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       void scheduler.fire(param(c, "id")).catch(() => undefined);
     }));
 
+    app.get("/api/discord", owned(() => discord.status()));
+    app.put("/api/discord", limitBody, owned(async (_, b) => {
+      await discord.connect(text(b.token).trim(), text(b.user).trim());
+      return discord.status();
+    }));
+
     app.get("/api/telegram", owned(() => telegram.status()));
     app.put("/api/telegram", limitBody, owned((_, b) => telegram.setToken(text(b.token).trim())));
+    app.put("/api/telegram/access", limitBody, owned((_, b) => telegram.setAccess(b.access)));
     app.post("/api/telegram/pair", limitBody, owned((_, b) => telegram.approve(text(b.code))));
     app.delete("/api/telegram/chats/:id", owned((c) => telegram.unpair(Number(param(c, "id")))));
   }

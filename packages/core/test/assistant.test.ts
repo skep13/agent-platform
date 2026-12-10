@@ -1,14 +1,16 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAssistant } from "../src/assistant.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
-import { knowledgePrompt, knowledgeTools, listSkills, readMemory, writeMemory, writeSkill } from "../src/knowledge.js";
+import { decideSkill, knowledgePrompt, knowledgeTools, listPending, listSkills, proposeSkill, searchChats, readMemory, writeMemory, writeSkill } from "../src/knowledge.js";
 import type { TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { nextRun, Scheduler } from "../src/schedules.js";
+import { Discord } from "../src/discord.js";
+import { SessionStore } from "../src/sessions.js";
 import { Telegram } from "../src/telegram.js";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "tether-assist-"));
@@ -16,8 +18,7 @@ const tmp = () => mkdtempSync(join(tmpdir(), "tether-assist-"));
 describe("memory and skills", () => {
   it("keeps notes and skills as files and puts them in the prompt", async () => {
     const home = tmp();
-    expect(knowledgePrompt(home)).toBe("");
-    const [remember] = knowledgeTools(home, true);
+    const remember = knowledgeTools(home, true).find((t) => t.spec.name === "remember");
     await remember!.run({ note: "Prefers short answers" }, {} as never);
     expect(readMemory(home)).toBe("- Prefers short answers\n");
     writeSkill(home, "release-notes", "---\ndescription: Write release notes\n---\nList changes.");
@@ -25,7 +26,7 @@ describe("memory and skills", () => {
     expect(knowledgePrompt(home)).toContain("release-notes: Write release notes");
     expect(() => writeSkill(home, "../escape", "x")).toThrow(/lower-case/);
     expect(() => writeMemory(home, "x".repeat(7000))).toThrow(/limited/);
-    expect(knowledgeTools(home, false).map((t) => t.spec.name)).toEqual(["use_skill"]);
+    expect(knowledgeTools(home, false).map((t) => t.spec.name)).toEqual(["search_chats", "propose_skill", "use_skill"]);
   });
 });
 
@@ -99,5 +100,119 @@ describe("a scheduled job", () => {
     expect(seen[0]).toContain("read_file");
     expect(seen[0]).not.toContain("remember");
     expect(seen[0]).not.toContain("run_command");
+  });
+});
+
+describe("a job that may act", () => {
+  const call = (name: string, args: Record<string, unknown>) => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
+  const turn: TurnFn = async (req) => {
+    const done = req.messages.filter((m) => m.role === "tool").length;
+    if (done === 0) return call("write_file", { path: "report.txt", content: "new" });
+    if (done === 1) return call("run_command", { command: "uname -s" });
+    return { content: String(req.messages.filter((m) => m.role === "tool").at(-1)!.content).slice(0, 200), toolCalls: [] };
+  };
+
+  async function run(access: string) {
+    const reg = new Registry(normalizeConfig({ providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"], skills: ["code"] } } }), async () => ["m"]);
+    await reg.refresh();
+    const home = tmp();
+    const folder = tmp();
+    writeFileSync(join(folder, "report.txt"), "old");
+    const chats = new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => null });
+    const a = createAssistant(chats, home, () => folder);
+    const job = a.scheduler.add({ name: "write", prompt: "go", every: "daily", time: "09:00", access });
+    await a.scheduler.fire(job.id);
+    const done = a.scheduler.list()[0]!;
+    expect(done.lastError).toBeUndefined();
+    const answer = (await chats.get(done.lastChat!)).messages.at(-1)!.text;
+    return { answer, file: readFileSync(join(folder, "report.txt"), "utf8"), home };
+  }
+
+  it("edits and runs without asking at full access, after backing the folder up", async () => {
+    const r = await run("full");
+    expect(r.file).toBe("new");
+    expect(r.answer).toMatch(/Darwin|Linux/);
+    const [copy] = readdirSync(join(r.home, "backups"));
+    expect(readFileSync(join(r.home, "backups", copy!, "report.txt"), "utf8")).toBe("old");
+  });
+
+  it("edits but refuses the unusual command when asked to ask and no phone is paired", async () => {
+    const r = await run("ask");
+    expect(r.file).toBe("new");
+    expect(r.answer).not.toMatch(/Darwin|Linux/);
+  });
+
+  it("changes nothing by default", async () => {
+    const r = await run("read");
+    expect(r.file).toBe("old");
+    expect(existsSync(join(r.home, "backups"))).toBe(false);
+  });
+});
+
+describe("telegram questions", () => {
+  it("takes a yes from a paired phone while a turn is waiting", async () => {
+    const sent: string[] = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) sent.push(JSON.parse(init!.body as string).text);
+      if (String(url).endsWith("/getUpdates")) return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      return new Response(JSON.stringify({ ok: true, result: { username: "mybot" } }));
+    }) as typeof fetch;
+    const t: Telegram = new Telegram(tmp(), async () => String(await t.confirm("Run it?")), fakeFetch);
+    await t.setToken(`123456:${"a".repeat(35)}`);
+    expect(await t.confirm("nobody paired")).toBe(false);
+    await t.receive({ chat: { id: 7 }, text: "hi" });
+    t.approve(t.status().waiting[0]!.code);
+    const turnDone = t.receive({ chat: { id: 7 }, text: "do it" });
+    for (let i = 0; i < 100 && !sent.some((s) => s.includes("Run it?")); i++) await new Promise((r) => setTimeout(r, 5));
+    const code = /yes (\d{4})/.exec(sent.find((s) => s.includes("Run it?"))!)![1]!;
+    await t.receive({ chat: { id: 7 }, text: `yes ${code}` });
+    await turnDone;
+    expect(sent.at(-1)).toBe("true");
+    t.stop();
+  });
+});
+
+describe("proposed skills and past chats", () => {
+  it("uses a proposed skill only after approval", () => {
+    const home = tmp();
+    proposeSkill(home, "backup", "When asked to back up\n1. Copy.");
+    expect(listSkills(home)).toEqual([]);
+    expect(listPending(home)[0]).toMatchObject({ name: "backup", description: "When asked to back up" });
+    decideSkill(home, "backup", true);
+    expect(listSkills(home).map((s) => s.name)).toEqual(["backup"]);
+    proposeSkill(home, "other", "x");
+    decideSkill(home, "other", false);
+    expect(listPending(home)).toEqual([]);
+    expect(() => proposeSkill(home, "../x", "y")).toThrow();
+  });
+
+  it("finds what was said in an earlier chat", () => {
+    const home = tmp();
+    new SessionStore(home).save({ id: "old1", repo: "/r", sandboxPath: "/r", branch: "", base: "", checkpoints: [], mode: "plan", todos: [], title: "Printer", created: new Date().toISOString(), updated: new Date().toISOString(), history: [{ role: "user", content: "The printer address is 10.0.0.9" }] });
+    expect(searchChats(home, "printer address")).toContain("10.0.0.9");
+    expect(searchChats(home, "printer", "old1")).toBe("");
+    expect(searchChats(home, "zebra")).toBe("");
+  });
+});
+
+describe("discord", () => {
+  const fake = (reactor: string) => (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = decodeURIComponent(String(url));
+    if (init?.method === "PUT") return new Response(null, { status: 204 });
+    if (init?.method === "GET") return new Response(JSON.stringify(u.endsWith("✅") ? [{ id: "bot" }, { id: reactor }] : [{ id: "bot" }]));
+    return new Response(JSON.stringify({ id: "1" }));
+  }) as typeof fetch;
+  const token = `${"a".repeat(24)}.abcdef.${"b".repeat(27)}`;
+
+  it("takes a yes only from the owner's own account", async () => {
+    const owner = "123456789012345678";
+    const mine = new Discord(tmp(), fake(owner), 1);
+    expect(await mine.confirm("not set up")).toBe(false);
+    await expect(mine.connect("nope", owner)).rejects.toThrow(/token/);
+    await mine.connect(token, owner);
+    expect(await mine.confirm("Run it?", 200)).toBe(true);
+    const stranger = new Discord(tmp(), fake("999999999999999999"), 1);
+    await stranger.connect(token, owner);
+    expect(await stranger.confirm("Run it?", 30)).toBe(false);
   });
 });

@@ -47,6 +47,8 @@ export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
+export type Approver = (req: { command: string; reason: string }) => Promise<boolean>;
+
 export class ChatStateError extends Error {
   constructor(
     message: string,
@@ -118,6 +120,8 @@ interface Live {
   turnSeq: number;
   /** Started by a schedule or a message: no one is watching, so questions are refused. */
   unattended: boolean;
+  /** For unattended chats: answers a command that is not on the allowed list. */
+  approver?: Approver;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
 }
@@ -208,7 +212,7 @@ export class ChatService {
     const sandbox = saved.branch === "" ? { path: checkFolder(saved.repo), repo: saved.repo, branch: "" } : ((await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo)));
     const reopened = sandbox.branch === saved.branch;
     const l = this.blank(id, sandbox, saved.title, saved.created);
-    l.mode = saved.mode;
+    l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
@@ -235,7 +239,7 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver }): Promise<ChatSummary> {
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
     if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
@@ -254,7 +258,9 @@ export class ChatService {
     const l = this.blank(newSessionId(), sandbox, opts.title ?? "New chat", new Date().toISOString());
     l.unattended = opts.unattended === true;
     l.model = model;
-    l.mode = plain ? "plan" : (opts.mode ?? "build");
+    // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
+    l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
+    l.approver = opts.approver;
     l.base = plain ? "" : await headSha(sandbox);
     this.live.set(l.id, l);
     return this.summary(l);
@@ -348,7 +354,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended)];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id)];
     const known = knowledgePrompt(this.deps.home);
     try {
       const result = await runAgent({
@@ -370,7 +376,7 @@ export class ChatService {
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
       });
       l.history = result.messages.slice(1);
-      if (l.mode === "build" && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
       this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason });
     } catch (e) {
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
@@ -383,7 +389,7 @@ export class ChatService {
   }
 
   private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
-    if (l.unattended) return false;
+    if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
     const key = approvalKey(req.command);
     if (l.always.has(key)) return true;
     const id = randomUUID();

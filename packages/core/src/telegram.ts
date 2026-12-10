@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isAccess, type Access } from "./schedules.js";
 
 /**
  * Talking to the agent from Telegram. Only chats the owner has approved with a pairing code are
@@ -9,9 +10,11 @@ import { join } from "node:path";
 interface Saved {
   token?: string;
   allowed: { id: number; name: string }[];
+  access?: Access;
 }
 
 export interface TelegramStatus {
+  access: Access;
   configured: boolean;
   bot?: string;
   error?: string;
@@ -28,6 +31,8 @@ export class Telegram {
   private bot: string | undefined;
   private error: string | undefined;
   private waiting = new Map<string, { id: number; name: string }>();
+  private questions = new Map<string, (yes: boolean) => void>();
+  private queues = new Map<number, Promise<void>>();
 
   constructor(
     private home: string,
@@ -55,7 +60,7 @@ export class Telegram {
 
   status(): TelegramStatus {
     const s = this.load();
-    return { configured: Boolean(s.token), bot: this.bot, error: this.error, allowed: s.allowed, waiting: [...this.waiting].map(([code, w]) => ({ code, name: w.name })) };
+    return { access: s.access ?? "read", configured: Boolean(s.token), bot: this.bot, error: this.error, allowed: s.allowed, waiting: [...this.waiting].map(([code, w]) => ({ code, name: w.name })) };
   }
 
   private async api<T>(method: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -80,6 +85,25 @@ export class Telegram {
     this.save(token ? { ...before, token } : { allowed: [] });
     if (token) await this.start();
     return this.status();
+  }
+
+  setAccess(access: unknown): TelegramStatus {
+    if (!isAccess(access)) throw new TelegramError('access must be "read", "ask" or "full".');
+    this.save({ ...this.load(), access });
+    return this.status();
+  }
+
+  /** Asks the paired phones to allow something. No answer in time, or nobody paired, means no. */
+  async confirm(question: string, waitMs = 15 * 60_000): Promise<boolean> {
+    if (!this.load().allowed.length || !this.load().token) return false;
+    const code = String(randomInt(1000, 10_000));
+    const answer = new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => (this.questions.delete(code), resolve(false)), waitMs);
+      timer.unref();
+      this.questions.set(code, (yes) => (clearTimeout(timer), this.questions.delete(code), resolve(yes)));
+    });
+    await this.broadcast(`${question}\n\nReply "yes ${code}" or "no ${code}".`);
+    return answer;
   }
 
   approve(code: string): TelegramStatus {
@@ -120,8 +144,22 @@ export class Telegram {
       await this.send(id, `This is a private agent. To pair, enter this code in Tether: ${code}`);
       return;
     }
+    const reply = /^\s*(yes|no)\s+(\d{4})\s*$/i.exec(message.text);
+    const question = reply && this.questions.get(reply[2]!);
+    if (question) {
+      question(reply[1]!.toLowerCase() === "yes");
+      await this.send(id, reply[1]!.toLowerCase() === "yes" ? "Allowed." : "Refused.");
+      return;
+    }
+    // One message at a time per phone; answers to questions above skip the line.
+    const next = (this.queues.get(id) ?? Promise.resolve()).then(() => this.answer(id, message.text!));
+    this.queues.set(id, next.catch(() => undefined));
+    await next;
+  }
+
+  private async answer(id: number, text: string): Promise<void> {
     await this.api("sendChatAction", { chat_id: id, action: "typing" }).catch(() => undefined);
-    const answer = await this.ask(id, message.text).catch((e) => `Something went wrong: ${e instanceof Error ? e.message : String(e)}`);
+    const answer = await this.ask(id, text).catch((e) => `Something went wrong: ${e instanceof Error ? e.message : String(e)}`);
     await this.send(id, answer || "(no answer)");
   }
 
@@ -146,7 +184,8 @@ export class Telegram {
         this.error = undefined;
         for (const u of updates) {
           offset = u.update_id + 1;
-          if (u.message) await this.receive(u.message).catch((e) => (this.error = e instanceof Error ? e.message : String(e)));
+          // Not awaited: a turn may be waiting for a yes that arrives in a later update.
+          if (u.message) void this.receive(u.message).catch((e) => (this.error = e instanceof Error ? e.message : String(e)));
         }
       } catch (e) {
         if (signal.aborted) break;
