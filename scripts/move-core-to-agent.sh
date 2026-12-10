@@ -7,6 +7,7 @@ set -euo pipefail
 OWNER="${SUDO_USER:?run with sudo from your own account}"
 AGENT=agent
 id "$AGENT" >/dev/null
+cd /   # commands run as "agent" fail if started from a folder it cannot read
 O="/Users/$OWNER"; A="/Users/$AGENT"; OID=$(id -u "$OWNER")
 DAEMON=/Library/LaunchDaemons/com.tether.core.plist
 LOGIN="$O/Library/LaunchAgents/com.tether.core.plist"
