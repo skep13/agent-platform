@@ -1,0 +1,211 @@
+import { RequestError } from "./errors.js";
+import { printable } from "./printable.js";
+import type { Client } from "./client.js";
+import type { ChatEvent, ChatSummary } from "./types.js";
+
+export interface ChatIo {
+  /** Asks one question; null when input has ended. */
+  ask?: (question: string) => Promise<string | null>;
+  /** A fresh signal for each turn, so Ctrl-C stops the turn and not the session. */
+  turnSignal?: () => AbortSignal;
+  /** Text with no newline added, for streamed answers. */
+  write: (text: string) => void;
+}
+
+export const CHAT_HELP = `Type a request. Commands:
+  /mode plan|build    plan: read only; build: can edit and run
+  /model <name>       switch model        /diff    what changed so far
+  /undo               undo the last change
+  /apply              merge the changes into the repository on the server
+  /discard            throw the changes away      /compact   summarise older messages
+  /clear              forget this conversation    /stop      stop what it is doing
+  /chats              chats on the server (resume one with: tether chat --resume <id>)
+  /todo  /help  /exit`;
+
+const short = (id: string) => id.slice(0, 8);
+
+/** Finds a chat by its id or the start of it. */
+export async function findChat(client: Client, given: string): Promise<ChatSummary> {
+  const all = await client.chats();
+  const hit = all.filter((c) => c.id.startsWith(given));
+  if (hit.length === 1) return hit[0]!;
+  throw new RequestError(hit.length ? `"${given}" matches ${hit.length} chats. Give more of the id.` : `No chat starts with "${given}". See /chats.`);
+}
+
+/**
+ * `tether chat`: an interactive chat with the agent on the server. The conversation, its working
+ * copy and every approval live on the server, so the desktop app shows and can continue the same chat.
+ */
+export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean }, print: (t: string) => void, io: ChatIo): Promise<void> {
+  if (!io.ask) throw new RequestError("tether chat needs a terminal to talk in.");
+  const ask = io.ask;
+  let chat: ChatSummary;
+  if (opts.resume) {
+    const all = await client.chats();
+    const found = opts.resume === "latest" ? all.find((c) => !opts.repo || c.repo.split(/[\\/]/).pop() === opts.repo) : await findChat(client, opts.resume);
+    if (!found) print("No earlier chat found. Starting a new one.");
+    chat = found ?? (await client.createChat({ repo: opts.repo, model: opts.model, mode: opts.plan ? "plan" : "build" }));
+    if (found && opts.model) await client.chatAction(found.id, "model", { model: opts.model });
+    if (found && opts.plan) await client.chatAction(found.id, "mode", { mode: "plan" });
+  } else {
+    chat = await client.createChat({ repo: opts.repo, model: opts.model, mode: opts.plan ? "plan" : "build" });
+  }
+  const view = await client.chat(chat.id);
+  chat = view.chat;
+  print(`tether chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
+  print(`repo ${chat.repo}  branch ${chat.branch}`);
+  print('Type /help for commands. The repository on the server is not changed until you /apply.\n');
+  if (view.messages.length) {
+    const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
+    print(`Resumed "${chat.title}". Last messages:`);
+    for (const m of last) print(`  ${m.role === "user" ? "you" : "tether"}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
+    print("");
+  }
+
+  let seen = 0;
+  // Catch up the counter so only new events are shown for each turn.
+  {
+    const cut = new AbortController();
+    const stream = client.chatEvents(chat.id, 0, cut.signal);
+    const timer = setTimeout(() => cut.abort(), 400);
+    try {
+      for await (const e of stream) seen = Math.max(seen, e.seq);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const turn = async (text: string): Promise<void> => {
+    const signal = io.turnSignal?.() ?? new AbortController().signal;
+    await client.chatSend(chat.id, text);
+    const stop = new AbortController();
+    const onAbort = () => void client.chatAction(chat.id, "stop").catch(() => undefined);
+    signal.addEventListener("abort", onAbort, { once: true });
+    let streamed = false;
+    let atLineStart = true;
+    const line = (t: string) => {
+      if (!atLineStart) print("");
+      atLineStart = true;
+      print(t);
+    };
+    try {
+      for await (const { seq, event } of client.chatEvents(chat.id, seen, stop.signal)) {
+        seen = Math.max(seen, seq);
+        const e: ChatEvent = event;
+        if (e.type === "text") {
+          streamed = true;
+          io.write(printable(e.delta));
+          atLineStart = e.delta.endsWith("\n");
+        } else if (e.type === "step") {
+          line(`${e.ok ? "ok  " : "FAIL"} ${printable(e.call)}${e.output.trim() ? `\n${printable(e.output.trim()).split("\n").map((l) => `    ${l}`).join("\n")}` : ""}`);
+        } else if (e.type === "approval") {
+          line(`approval needed: ${printable(e.command)}\n  ${printable(e.reason)}`);
+          const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
+          const decision = a === "a" || a === "always" ? "always" : a === "y" || a === "yes" ? "once" : "deny";
+          await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
+        } else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
+        else if (e.type === "changes") {
+          if (e.files.length) line(`changed: ${e.files.join(", ")}`);
+        } else if (e.type === "error") {
+          line(`error: ${printable(e.message)}`);
+          break;
+        } else if (e.type === "done") {
+          if (!streamed && e.summary) line(printable(e.summary));
+          else if (!atLineStart) line("");
+          if (e.stopReason === "max_turns") print('(stopped after many steps. Say "continue" to go on.)');
+          if (e.stopReason === "stopped") print("(stopped)");
+          break;
+        }
+      }
+    } finally {
+      stop.abort();
+      signal.removeEventListener("abort", onAbort);
+    }
+  };
+
+  const showDiff = async () => {
+    const d = await client.chatAction<{ files: string[]; patch: string }>(chat.id, "diff", undefined, "GET");
+    print(d.files.length ? `${d.files.join("\n")}\n\n${printable(d.patch)}` : "No changes yet.");
+  };
+
+  const command = async (text: string): Promise<boolean> => {
+    const [name, ...rest] = text.slice(1).split(/\s+/);
+    const arg = rest.join(" ").trim();
+    switch (name) {
+      case "exit":
+      case "quit":
+        return true;
+      case "help":
+        print(CHAT_HELP);
+        return false;
+      case "mode": {
+        if (arg !== "plan" && arg !== "build") return print("Use /mode plan or /mode build."), false;
+        await client.chatAction(chat.id, "mode", { mode: arg });
+        print(`mode: ${arg}${arg === "plan" ? " (read only)" : ""}`);
+        return false;
+      }
+      case "model": {
+        if (!arg) return print((await client.chat(chat.id)).chat.model ?? "none"), false;
+        await client.chatAction(chat.id, "model", { model: arg });
+        print(`model: ${arg}`);
+        return false;
+      }
+      case "diff":
+        await showDiff();
+        return false;
+      case "undo":
+        await client.chatAction(chat.id, "undo");
+        print("Undone.");
+        return false;
+      case "apply": {
+        const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
+        print(r.merged ? "Applied. The changes were merged into the repository on the server." : "Nothing to apply.");
+        return false;
+      }
+      case "discard":
+        await client.chatAction(chat.id, "discard");
+        print("Discarded. Fresh working copy.");
+        return false;
+      case "compact": {
+        const r = await client.chatAction<{ before: number; after: number; nothing?: boolean }>(chat.id, "compact");
+        print(r.nothing ? "Nothing to summarise yet." : `summarised: ~${r.before} to ~${r.after} tokens`);
+        return false;
+      }
+      case "clear":
+        await client.chatAction(chat.id, "clear");
+        print("Conversation cleared (your changes stay).");
+        return false;
+      case "stop":
+        await client.chatAction(chat.id, "stop").then(() => print("Stopping."), (e) => print(e instanceof Error ? e.message : String(e)));
+        return false;
+      case "todo": {
+        const todos = (await client.chat(chat.id)).chat.todos;
+        print(todos.length ? todos.map((t) => `  [${t.status === "done" ? "x" : t.status === "doing" ? "~" : " "}] ${t.text}`).join("\n") : "(no steps listed)");
+        return false;
+      }
+      case "chats": {
+        const all = await client.chats();
+        print(all.length ? all.map((c) => `${short(c.id)}${c.id === chat.id ? " (this one)" : ""}  ${c.updated.slice(0, 16).replace("T", " ")}  ${c.model ?? "-"}  ${c.title}`).join("\n") : "No chats.");
+        return false;
+      }
+      default:
+        print(`Unknown command /${name}. Try /help.`);
+        return false;
+    }
+  };
+
+  for (;;) {
+    const line = await ask("you> ");
+    if (line === null) break;
+    const text = line.trim();
+    if (!text) continue;
+    try {
+      if (text.startsWith("/")) {
+        if (await command(text)) break;
+      } else await turn(text);
+    } catch (e) {
+      print(e instanceof RequestError ? e.message : `error: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: tether chat --resume ${short(chat.id)}`);
+}

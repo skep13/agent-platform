@@ -1,0 +1,491 @@
+import { randomUUID } from "node:crypto";
+import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
+import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
+import { runAgent, type AgentStep } from "./agent.js";
+import type { ProviderConfig } from "./config.js";
+import type { AgentMessage, TurnFn } from "./llm.js";
+import { profileFor } from "./profiles.js";
+import type { Registry, Model } from "./registry.js";
+import {
+  applySandbox,
+  commitSandbox,
+  createSandbox,
+  diffSandbox,
+  headSha,
+  removeSandbox,
+  reopenSandbox,
+  resetSandbox,
+  type DiffResult,
+  type Sandbox,
+} from "./sandbox.js";
+import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
+import { clip, type Tool } from "./tools.js";
+import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
+
+/** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
+export type ChatEvent =
+  | { type: "status"; status: ChatStatus }
+  | { type: "user"; text: string; attached: string[] }
+  | { type: "text"; delta: string }
+  | { type: "step"; call: string; ok: boolean; output: string }
+  | { type: "approval"; id: string; command: string; reason: string }
+  | { type: "approval_answer"; id: string; decision: Decision }
+  | { type: "todo"; items: TodoItem[] }
+  | { type: "compact"; before: number; after: number }
+  | { type: "changes"; files: string[] }
+  | { type: "done"; summary: string; stopReason: string }
+  | { type: "error"; message: string }
+  | { type: "mode"; mode: Mode }
+  | { type: "model"; model: string };
+
+export type ChatStatus = "idle" | "running" | "waiting";
+export type Mode = "plan" | "build";
+export type Decision = "once" | "always" | "deny";
+
+export class ChatStateError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "not_found" | "conflict" | "unavailable" | "invalid",
+  ) {
+    super(message);
+  }
+}
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  repo: string;
+  branch: string;
+  model: string | null;
+  mode: Mode;
+  status: ChatStatus;
+  updated: string;
+  created: string;
+  todos: TodoItem[];
+}
+
+export interface ChatMessageView {
+  role: "user" | "assistant" | "tool";
+  text: string;
+}
+
+export interface ChatServiceDeps {
+  registry: Registry;
+  turn: TurnFn;
+  /** Folder for saved chats (the same one the terminal uses, ~/.tether). */
+  home: string;
+  /** Where working copies are made. */
+  sandboxDir: string;
+  repos: () => { name: string; path: string }[];
+  resolveRepo: (given?: string) => string | null;
+  /** Tools from MCP servers, offered next to the built-in ones. */
+  extraTools?: () => Tool[];
+}
+
+interface Pending {
+  id: string;
+  command: string;
+  reason: string;
+  resolve: (d: Decision) => void;
+}
+
+interface Live {
+  id: string;
+  sandbox: Sandbox;
+  base: string;
+  checkpoints: string[];
+  history: AgentMessage[];
+  todos: TodoItem[];
+  mode: Mode;
+  model: Model | null;
+  title: string;
+  created: string;
+  status: ChatStatus;
+  abort: AbortController | null;
+  pending: Map<string, Pending>;
+  always: Set<string>;
+  seq: number;
+  log: { seq: number; event: ChatEvent }[];
+  listeners: Set<(seq: number, event: ChatEvent) => void>;
+}
+
+const LOG_KEPT = 600;
+const MAX_TEXT = 20_000;
+const TOOL_VIEW_CHARS = 1_500;
+
+/**
+ * Chats that live in the core, so the terminal and the desktop app work on the same ones. A chat is
+ * a saved conversation plus its own working copy of a repository; the owner's checkout changes only on apply.
+ */
+export class ChatService {
+  private live = new Map<string, Live>();
+  private store: SessionStore;
+
+  constructor(private deps: ChatServiceDeps) {
+    this.store = new SessionStore(deps.home);
+  }
+
+  // ---- lookup
+
+  list(): ChatSummary[] {
+    const seen = new Set<string>();
+    const out: ChatSummary[] = [];
+    for (const l of this.live.values()) {
+      seen.add(l.id);
+      out.push(this.summary(l));
+    }
+    for (const s of this.store.list()) if (!seen.has(s.id)) out.push(this.savedSummary(s));
+    return out.sort((a, b) => b.updated.localeCompare(a.updated));
+  }
+
+  async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[] }> {
+    const l = await this.open(id);
+    return { chat: this.summary(l), messages: viewOf(l.history) };
+  }
+
+  private summary(l: Live): ChatSummary {
+    return {
+      id: l.id,
+      title: l.title,
+      repo: l.sandbox.repo,
+      branch: l.sandbox.branch,
+      model: l.model?.id ?? null,
+      mode: l.mode,
+      status: l.status,
+      updated: new Date().toISOString(),
+      created: l.created,
+      todos: l.todos,
+    };
+  }
+
+  private savedSummary(s: SavedSession): ChatSummary {
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [] };
+  }
+
+  /** A chat in memory, loading it from its saved file if the core was restarted. */
+  private async open(id: string): Promise<Live> {
+    const hit = this.live.get(id);
+    if (hit) return hit;
+    const saved = this.store.load(id);
+    if (!saved) throw new ChatStateError("No such chat.", "not_found");
+    const sandbox = (await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo));
+    const reopened = sandbox.branch === saved.branch;
+    const l = this.blank(id, sandbox, saved.title, saved.created);
+    l.mode = saved.mode;
+    l.history = saved.history;
+    l.todos = saved.todos ?? [];
+    l.base = reopened ? saved.base : await headSha(sandbox);
+    l.checkpoints = reopened ? saved.checkpoints : [];
+    l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
+    this.live.set(id, l);
+    return l;
+  }
+
+  private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, log: [], listeners: new Set() };
+  }
+
+  private freshSandbox(repo: string): Promise<Sandbox> {
+    return createSandbox(repo, `chat${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, this.deps.sandboxDir);
+  }
+
+  private pickModel(given?: string): Model {
+    const online = this.deps.registry.list().filter((m) => m.online);
+    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code") ?? online[0];
+    if (!found) throw new ChatStateError(given ? `No online model called "${given}".` : "No model is online. Connect one first.", given ? "invalid" : "unavailable");
+    return found;
+  }
+
+  // ---- create and delete
+
+  async create(opts: { repo?: string; model?: string; mode?: Mode }): Promise<ChatSummary> {
+    const repo = this.deps.resolveRepo(opts.repo);
+    if (!repo) throw new ChatStateError(opts.repo ? `"${opts.repo}" is not on this server's list of repositories.` : "This server has no coding repository set (tasks.workspace).", "invalid");
+    const model = this.pickModel(opts.model);
+    const sandbox = await this.freshSandbox(repo).catch((e) => {
+      throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
+    });
+    const l = this.blank(newSessionId(), sandbox, "New chat", new Date().toISOString());
+    l.model = model;
+    l.mode = opts.mode ?? "build";
+    l.base = await headSha(sandbox);
+    this.live.set(l.id, l);
+    return this.summary(l);
+  }
+
+  async remove(id: string): Promise<void> {
+    const l = this.live.get(id) ?? (this.store.load(id) ? await this.open(id) : null);
+    if (!l) throw new ChatStateError("No such chat.", "not_found");
+    l.abort?.abort();
+    for (const p of l.pending.values()) p.resolve("deny");
+    await removeSandbox(l.sandbox);
+    this.live.delete(id);
+    this.store.remove(id);
+  }
+
+  // ---- events
+
+  private emit(l: Live, event: ChatEvent): void {
+    const seq = ++l.seq;
+    l.log.push({ seq, event });
+    if (l.log.length > LOG_KEPT) l.log.splice(0, l.log.length - LOG_KEPT);
+    for (const fn of l.listeners) fn(seq, event);
+  }
+
+  private setStatus(l: Live, status: ChatStatus): void {
+    l.status = status;
+    this.emit(l, { type: "status", status });
+  }
+
+  /** Events after a number (0 for all that are kept), then live ones. Returns a function that stops listening. */
+  async subscribe(id: string, since: number, fn: (seq: number, event: ChatEvent) => void): Promise<() => void> {
+    const l = await this.open(id);
+    for (const e of l.log) if (e.seq > since) fn(e.seq, e.event);
+    l.listeners.add(fn);
+    return () => l.listeners.delete(fn);
+  }
+
+  // ---- a turn
+
+  async send(id: string, rawText: string): Promise<void> {
+    const l = await this.open(id);
+    if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
+    const text = rawText.trim();
+    if (!text) throw new ChatStateError("Say something first.", "invalid");
+    if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
+    const model = l.model ?? this.pickModel();
+    l.model = model;
+    const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
+    if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    const { text: expanded, attached } = expandMentions(text, l.sandbox.path);
+    if (l.title === "New chat") l.title = clip(text.replace(/\s+/g, " "), 60);
+    l.abort = new AbortController();
+    this.setStatus(l, "running");
+    this.emit(l, { type: "user", text, attached });
+    void this.runTurn(l, provider, model, expanded, text);
+  }
+
+  private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
+    const signal = l.abort!.signal;
+    const profile = profileFor(model.name);
+    const todoTool = createTodoTool((items) => {
+      l.todos = items;
+      this.emit(l, { type: "todo", items });
+    });
+    const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
+    const tools = l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all;
+    try {
+      const result = await runAgent({
+        provider,
+        model: model.name,
+        turn: this.deps.turn,
+        task: expanded,
+        root: l.sandbox.path,
+        system: chatSystemPrompt(l.mode, l.sandbox.path),
+        history: l.history,
+        tools,
+        signal,
+        maxTurns: 40,
+        contextTokens: profile.contextTokens,
+        temperature: profile.temperature,
+        approve: (req) => this.askOwner(l, req),
+        onText: (delta) => this.emit(l, { type: "text", delta }),
+        onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
+        onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
+      });
+      l.history = result.messages.slice(1);
+      if (l.mode === "build" && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason });
+    } catch (e) {
+      this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
+    } finally {
+      for (const p of l.pending.values()) p.resolve("deny");
+      l.abort = null;
+      this.persist(l);
+      this.setStatus(l, "idle");
+    }
+  }
+
+  private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
+    const key = approvalKey(req.command);
+    if (l.always.has(key)) return true;
+    const id = randomUUID();
+    const decision = await new Promise<Decision>((resolve) => {
+      l.pending.set(id, { id, command: req.command, reason: req.reason, resolve });
+      this.setStatus(l, "waiting");
+      this.emit(l, { type: "approval", id, command: req.command, reason: req.reason });
+      l.abort?.signal.addEventListener("abort", () => resolve("deny"), { once: true });
+    });
+    l.pending.delete(id);
+    this.emit(l, { type: "approval_answer", id, decision });
+    if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
+    if (decision === "always") l.always.add(key);
+    return decision !== "deny";
+  }
+
+  answerApproval(id: string, approvalId: string, decision: Decision): void {
+    const l = this.live.get(id);
+    const p = l?.pending.get(approvalId);
+    if (!l || !p) throw new ChatStateError("That question was already answered.", "not_found");
+    p.resolve(decision);
+  }
+
+  stop(id: string): void {
+    const l = this.live.get(id);
+    if (!l) throw new ChatStateError("No such chat.", "not_found");
+    if (!l.abort) throw new ChatStateError("Nothing is running.", "conflict");
+    l.abort.abort();
+  }
+
+  // ---- changes
+
+  private async checkpoint(l: Live, label: string): Promise<boolean> {
+    const committed = await commitSandbox(l.sandbox, `Tether chat: ${label.slice(0, 60)}`);
+    if (committed) l.checkpoints.push(await headSha(l.sandbox));
+    return committed;
+  }
+
+  private async announceChanges(l: Live): Promise<void> {
+    const d = await diffSandbox(l.sandbox, undefined, l.base);
+    this.emit(l, { type: "changes", files: d.files });
+  }
+
+  private idle(l: Live): void {
+    if (l.status !== "idle") throw new ChatStateError("Wait for the agent to finish, or stop it first.", "conflict");
+  }
+
+  async diff(id: string): Promise<DiffResult> {
+    const l = await this.open(id);
+    return diffSandbox(l.sandbox, undefined, l.base);
+  }
+
+  async undo(id: string): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    if (!l.checkpoints.length) throw new ChatStateError("Nothing to undo.", "conflict");
+    l.checkpoints.pop();
+    await resetSandbox(l.sandbox, l.checkpoints.at(-1) ?? l.base);
+    l.history.push({ role: "user", content: "(The owner undid your last changes. The files are back as they were before that request.)" });
+    await this.announceChanges(l);
+    this.persist(l);
+  }
+
+  /** Merges the work into the owner's checkout, then starts a fresh working copy. */
+  async apply(id: string): Promise<{ merged: boolean }> {
+    const l = await this.open(id);
+    this.idle(l);
+    await this.checkpoint(l, "before apply");
+    try {
+      const r = await applySandbox(l.sandbox, "Tether chat session");
+      l.sandbox = await this.freshSandbox(l.sandbox.repo);
+      l.base = await headSha(l.sandbox);
+      l.checkpoints = [];
+      this.emit(l, { type: "changes", files: [] });
+      this.persist(l);
+      return r;
+    } catch (e) {
+      throw new ChatStateError(e instanceof Error ? e.message : String(e), "conflict");
+    }
+  }
+
+  async discard(id: string): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    const repo = l.sandbox.repo;
+    await removeSandbox(l.sandbox);
+    l.sandbox = await this.freshSandbox(repo);
+    l.base = await headSha(l.sandbox);
+    l.checkpoints = [];
+    this.emit(l, { type: "changes", files: [] });
+    this.persist(l);
+  }
+
+  // ---- settings and history
+
+  async setMode(id: string, mode: Mode): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    l.mode = mode;
+    this.emit(l, { type: "mode", mode });
+    this.persist(l);
+  }
+
+  async setModel(id: string, given: string): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    l.model = this.pickModel(given);
+    this.emit(l, { type: "model", model: l.model.id });
+    this.persist(l);
+  }
+
+  async clear(id: string): Promise<void> {
+    const l = await this.open(id);
+    this.idle(l);
+    l.history = [];
+    this.store.remove(id);
+  }
+
+  async compact(id: string): Promise<{ before: number; after: number } | null> {
+    const l = await this.open(id);
+    this.idle(l);
+    const model = l.model;
+    const provider = model ? this.deps.registry.provider(model.provider) : undefined;
+    if (!model || !provider) throw new ChatStateError("No model is selected.", "unavailable");
+    const before = estimateTokens(l.history);
+    const compacted = await compactMessages(
+      [{ role: "system", content: "" }, ...l.history],
+      async (t) => (await this.deps.turn({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
+      4,
+    ).catch(() => null);
+    if (!compacted) return null;
+    l.history = compacted.slice(1);
+    const after = estimateTokens(l.history);
+    this.emit(l, { type: "compact", before, after });
+    this.persist(l);
+    return { before, after };
+  }
+
+  // ---- saving
+
+  private persist(l: Live): void {
+    try {
+      if (!l.history.length) return;
+      this.store.save({
+        id: l.id,
+        repo: l.sandbox.repo,
+        sandboxPath: l.sandbox.path,
+        branch: l.sandbox.branch,
+        base: l.base,
+        checkpoints: l.checkpoints,
+        provider: l.model?.provider,
+        model: l.model?.name,
+        mode: l.mode,
+        history: l.history,
+        todos: l.todos,
+        title: l.title,
+        created: l.created,
+        updated: new Date().toISOString(),
+      });
+    } catch {
+      /* a chat that cannot be saved must not stop the work */
+    }
+  }
+
+  /** Stops every running turn. Called when the core shuts down. */
+  stopAll(): void {
+    for (const l of this.live.values()) l.abort?.abort();
+  }
+}
+
+/** The conversation as a client shows it: what was said, and one line per tool result. */
+export function viewOf(history: AgentMessage[]): ChatMessageView[] {
+  const out: ChatMessageView[] = [];
+  for (const m of history) {
+    if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
+    else if (m.role === "assistant") {
+      if (m.content) out.push({ role: "assistant", text: m.content });
+      for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: `${c.name} ${clip(c.arguments, 200)}` });
+    } else if (m.role === "tool") out.push({ role: "tool", text: clip(String(m.content), TOOL_VIEW_CHARS) });
+  }
+  return out;
+}

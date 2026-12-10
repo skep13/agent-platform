@@ -1,16 +1,19 @@
 export interface SseMessage {
   event: string;
   data: string;
+  id?: string;
 }
 
 function parseBlock(block: string): SseMessage | null {
   let event = "message";
+  let id: string | undefined;
   const data: string[] = [];
   for (const line of block.split("\n")) {
-    if (line.startsWith("event:")) event = line.slice(6).trim();
+    if (line.startsWith("id:")) id = line.slice(3).trim();
+    else if (line.startsWith("event:")) event = line.slice(6).trim();
     else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
   }
-  return data.length || event !== "message" ? { event, data: data.join("\n") } : null;
+  return data.length || event !== "message" ? { event, data: data.join("\n"), ...(id === undefined ? {} : { id }) } : null;
 }
 
 export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<SseMessage> {

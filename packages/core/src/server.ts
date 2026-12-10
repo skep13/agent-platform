@@ -8,6 +8,7 @@ import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import type { Config } from "./config.js";
 import type { Registry } from "./registry.js";
+import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
@@ -75,7 +76,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -309,6 +310,96 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       stopWatching();
     }),
   );
+
+  // ---- chats: the same conversations for the terminal and the desktop app
+  if (chats) {
+    const CHAT_STATUS = { not_found: 404, conflict: 409, unavailable: 503, invalid: 400 } as const;
+    const chatCall = async (c: Context, action: () => unknown | Promise<unknown>, status = 200) => {
+      try {
+        const result = await action();
+        return c.json(result === undefined ? { ok: true } : (result as object), status as 200);
+      } catch (e) {
+        if (!(e instanceof ChatStateError)) throw e;
+        return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
+      }
+    };
+    const bodyOf = async (c: Context) => ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+    const id = (c: Context) => c.req.param("id")!;
+
+    app.get("/api/chats", (c) => c.json({ chats: chats.list() }));
+    app.post("/api/chats", limitBody, async (c) => {
+      const b = await bodyOf(c);
+      if (b.repo !== undefined && (typeof b.repo !== "string" || b.repo.length > 500)) return c.json({ error: "repo must be a repository name" }, 400);
+      if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
+      if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
+      return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined }), 201);
+    });
+    app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));
+    app.delete("/api/chats/:id", (c) => chatCall(c, () => chats.remove(id(c))));
+    app.post("/api/chats/:id/messages", limitBody, async (c) => {
+      const b = await bodyOf(c);
+      if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
+      return chatCall(c, () => chats.send(id(c), b.text as string), 202);
+    });
+    app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
+      const b = await bodyOf(c);
+      if (b.decision !== "once" && b.decision !== "always" && b.decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+      return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny"));
+    });
+    app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));
+    app.post("/api/chats/:id/mode", limitBody, async (c) => {
+      const b = await bodyOf(c);
+      if (b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
+      return chatCall(c, () => chats.setMode(id(c), b.mode as Mode));
+    });
+    app.post("/api/chats/:id/model", limitBody, async (c) => {
+      const b = await bodyOf(c);
+      if (typeof b.model !== "string" || !b.model) return c.json({ error: "model is required" }, 400);
+      return chatCall(c, () => chats.setModel(id(c), b.model as string));
+    });
+    app.get("/api/chats/:id/diff", (c) => chatCall(c, () => chats.diff(id(c))));
+    app.post("/api/chats/:id/undo", (c) => chatCall(c, () => chats.undo(id(c))));
+    app.post("/api/chats/:id/apply", (c) => chatCall(c, () => chats.apply(id(c))));
+    app.post("/api/chats/:id/discard", (c) => chatCall(c, () => chats.discard(id(c))));
+    app.post("/api/chats/:id/compact", (c) => chatCall(c, async () => (await chats.compact(id(c))) ?? { before: 0, after: 0, nothing: true }));
+    app.post("/api/chats/:id/clear", (c) => chatCall(c, () => chats.clear(id(c))));
+
+    /** Everything that happens in one chat, in order. A client that reconnects sends the last number it saw (Last-Event-ID or ?since=). */
+    app.get("/api/chats/:id/events", async (c) => {
+      const since = Number(c.req.header("last-event-id") ?? c.req.query("since") ?? 0) || 0;
+      const chatId = id(c);
+      const principal = c.get("principal");
+      const sessionId = c.req.header("authorization") === undefined ? getCookie(c, SESSION_COOKIE) : undefined;
+      let unsubscribe: (() => void) | undefined;
+      try {
+        // Check the chat exists before the stream starts, so a wrong id is a plain 404.
+        await chats.get(chatId);
+      } catch (e) {
+        if (!(e instanceof ChatStateError)) throw e;
+        return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
+      }
+      return streamSSE(c, async (stream) => {
+        const send = (seq: number, event: ChatEvent) => void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        const detachers = tokenAuth
+          ? [
+              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && void stream.close()),
+              ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => void stream.close())] : []),
+            ]
+          : [];
+        unsubscribe = await chats.subscribe(chatId, since, send);
+        stream.onAbort(() => {
+          unsubscribe?.();
+          detachers.forEach((d) => d());
+        });
+        while (!stream.aborted) {
+          await stream.writeSSE({ event: "ping", data: "" });
+          await stream.sleep(15_000);
+        }
+        unsubscribe();
+        detachers.forEach((d) => d());
+      });
+    });
+  }
 
   const dist = webDist();
   if (dist) {

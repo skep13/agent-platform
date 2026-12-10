@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { CreatedToken, Task, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -108,6 +108,54 @@ export class Client {
       return (await res.json()) as T;
     } catch {
       throw new RequestError(`The server at ${this.server} did not answer like an Tether server (the reply was not JSON)`);
+    }
+  }
+
+  // ---- chats (the same ones the desktop app shows)
+
+  async chats(): Promise<ChatSummary[]> {
+    return (await this.call<{ chats: ChatSummary[] }>("GET", "/api/chats")).chats;
+  }
+
+  createChat(options: { repo?: string; model?: string; mode?: "plan" | "build" }): Promise<ChatSummary> {
+    return this.call("POST", "/api/chats", options);
+  }
+
+  chat(id: string): Promise<{ chat: ChatSummary; messages: ChatMessage[] }> {
+    return this.call("GET", `/api/chats/${id}`);
+  }
+
+  chatSend(id: string, text: string): Promise<unknown> {
+    return this.call("POST", `/api/chats/${id}/messages`, { text });
+  }
+
+  chatAnswer(id: string, approvalId: string, decision: "once" | "always" | "deny"): Promise<unknown> {
+    return this.call("POST", `/api/chats/${id}/approvals/${encodeURIComponent(approvalId)}`, { decision });
+  }
+
+  /** The other chat actions: stop, undo, apply, discard, compact, clear, mode, model, diff. */
+  chatAction<T = Record<string, unknown>>(id: string, action: string, body?: unknown, method: "GET" | "POST" = "POST"): Promise<T> {
+    return this.call(method, `/api/chats/${id}/${action}`, body);
+  }
+
+  /** What happens in a chat, after a number (0 for everything the server kept). Ends when the signal aborts or the stream closes. */
+  async *chatEvents(id: string, since: number, signal: AbortSignal): AsyncGenerator<{ seq: number; event: ChatEvent }> {
+    let res: Response;
+    try {
+      res = await this.fetchFn(`${this.server}/api/chats/${id}/events`, { headers: { ...this.authHeaders(), "last-event-id": String(since) }, signal });
+    } catch (e) {
+      if (signal.aborted) return;
+      throw this.unreachable(e);
+    }
+    if (!res.ok) throw await this.refused(res);
+    if (!res.body) throw new RequestError(`The server at ${this.server} sent no event stream`);
+    try {
+      for await (const m of readSse(res.body)) {
+        if (m.event === "chat") yield { seq: Number(m.id ?? 0), event: JSON.parse(m.data) as ChatEvent };
+      }
+    } catch (e) {
+      if (signal.aborted) return;
+      throw new StreamLostError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
     }
   }
 

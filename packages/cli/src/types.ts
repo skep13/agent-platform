@@ -70,3 +70,38 @@ export interface TokenList {
   ownerTokenFile: string;
   tokens: TokenInfo[];
 }
+
+export type ChatStatus = "idle" | "running" | "waiting";
+
+export interface ChatSummary {
+  id: string;
+  title: string;
+  repo: string;
+  branch: string;
+  model: string | null;
+  mode: "plan" | "build";
+  status: ChatStatus;
+  updated: string;
+  created: string;
+  todos: { text: string; status: string }[];
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant" | "tool";
+  text: string;
+}
+
+export type ChatEvent =
+  | { type: "status"; status: ChatStatus }
+  | { type: "user"; text: string; attached: string[] }
+  | { type: "text"; delta: string }
+  | { type: "step"; call: string; ok: boolean; output: string }
+  | { type: "approval"; id: string; command: string; reason: string }
+  | { type: "approval_answer"; id: string; decision: string }
+  | { type: "todo"; items: { text: string; status: string }[] }
+  | { type: "compact"; before: number; after: number }
+  | { type: "changes"; files: string[] }
+  | { type: "done"; summary: string; stopReason: string }
+  | { type: "error"; message: string }
+  | { type: "mode"; mode: "plan" | "build" }
+  | { type: "model"; model: string };

@@ -10,6 +10,9 @@ Commands:
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject
+  chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
+                                An interactive chat with the agent on the server. The same
+                                chats show up in the desktop app. /help lists its commands
   repos                         List the repositories the server lets you work on
   start "<request>" [--watch]   Start a task; --watch follows it until it settles
                                 (--timeout <s> applies to --watch too)
@@ -51,6 +54,7 @@ export type Command =
   | { name: "help" }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
   | { name: "code"; request: string; repo?: string; model?: string }
+  | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
   | { name: "repos" }
   | { name: "list" }
   | { name: "show"; id: string }
@@ -81,6 +85,9 @@ const OPTIONS = {
   all: { type: "boolean" },
   repo: { type: "string" },
   model: { type: "string" },
+  continue: { type: "boolean", short: "c" },
+  resume: { type: "string" },
+  plan: { type: "boolean" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -135,6 +142,8 @@ interface Flags {
   idleSeconds: number | undefined;
   repo?: string;
   model?: string;
+  resume?: string;
+  plan?: boolean;
 }
 
 function buildTokenCommand(positionals: string[]): Command {
@@ -161,8 +170,10 @@ function buildTokenCommand(positionals: string[]): Command {
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
-  onlyFor("--repo", flags.repo === undefined || name === "code", name);
-  onlyFor("--model", flags.model === undefined || name === "code", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat", name);
+  onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
+  onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
+  onlyFor("--plan", !flags.plan || name === "chat", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -178,6 +189,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [request] = exactly(positionals, ["request"], name);
       return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}) };
     }
+    case "chat":
+      exactly(positionals, [], name);
+      return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
     case "repos":
       exactly(positionals, [], name);
       return { name };
@@ -228,7 +242,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim() });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   const serverValue = values.server ?? (env.TETHER_SERVER?.trim() ? env.TETHER_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();

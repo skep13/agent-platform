@@ -114,3 +114,17 @@ Later: knowledge packs, publishing tools, `tether acp`, more packs.
 - If you kept the branch, the working copy and its undo points come back. If it was applied, discarded or removed, you get a fresh working copy with the same conversation.
 - `/clear` forgets the saved conversation. Sessions untouched for 60 days are deleted.
 - Saved sessions can contain file contents you attached or the model read, so treat `~/.tether` like any other private folder.
+
+## One agent, two front ends (chat API)
+
+Chats live in the core (`packages/core/src/chat-service.ts`), so the terminal and the desktop app share
+sessions, working copies, provider keys, MCP tools, to-do lists and approvals. A chat started in one shows
+up in the other (`~/.tether/sessions`, same format as standalone `tether-chat`).
+
+- `GET/POST /api/chats`, `GET/DELETE /api/chats/:id`
+- `POST /api/chats/:id/messages` (202; the answer arrives on the event stream)
+- `GET /api/chats/:id/events` (SSE; resume with `Last-Event-ID` or `?since=`)
+- `POST /api/chats/:id/approvals/:aid {decision: once|always|deny}`
+- `POST /api/chats/:id/{stop,mode,model,undo,apply,discard,compact,clear}`, `GET /api/chats/:id/diff`
+
+Terminal client: `tether chat [--repo] [--model] [--plan] [--continue | --resume <id>]`.

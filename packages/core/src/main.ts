@@ -7,6 +7,9 @@ import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
+import { ChatService } from "./chat-service.js";
+import { loadMcpConfig } from "./chat.js";
+import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
 import { adoptLegacy } from "./legacy.js";
@@ -48,7 +51,27 @@ console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth
 const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".tether", "sandboxes") } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
-const app = createApp(config, registry, tasks, auth);
+const tetherHome = join(homedir(), ".tether");
+const mcp = agent ? await startMcp(loadMcpConfig(tetherHome), (l) => console.log(l)) : undefined;
+const chats = agent
+  ? new ChatService({
+      registry,
+      turn: chatTurn,
+      home: tetherHome,
+      sandboxDir: agent.sandboxDir,
+      repos: () => tasks.repos(),
+      resolveRepo: (given) => tasks.resolveRepo(given),
+      extraTools: () => mcp?.tools ?? [],
+    })
+  : undefined;
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.on(signal, () => {
+    chats?.stopAll();
+    mcp?.stop();
+    process.exit(0);
+  });
+}
+const app = createApp(config, registry, tasks, auth, chats);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

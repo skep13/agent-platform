@@ -1,0 +1,199 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ChatService, type ChatEvent } from "../src/chat-service.js";
+import { normalizeConfig } from "../src/config.js";
+import type { Turn, TurnFn } from "../src/llm.js";
+import { Registry } from "../src/registry.js";
+import { createApp } from "../src/server.js";
+import { DEFAULT_MAX_REVISIONS, TaskStore } from "../src/tasks.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
+
+function repo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "tether-chatapi-repo-"));
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "start");
+  return dir;
+}
+
+/** Streams a greeting, asks to run `uname -s`, fixes sum.js, then says it is done. */
+const coder: TurnFn = async (req) => {
+  const results = req.messages.filter((m) => m.role === "tool").length;
+  const say = (t: string): Turn => (req.onText?.(t), { content: t, toolCalls: [] });
+  if (results === 0) return call("run_command", { command: "uname -s" });
+  if (results === 1) return call("edit_file", { path: "sum.js", old_text: "a - b", new_text: "a + b" });
+  return say("Fixed sum.");
+};
+
+async function setup(turn: TurnFn = coder, withModel = true) {
+  const workspace = repo();
+  const home = mkdtempSync(join(tmpdir(), "tether-chatapi-home-"));
+  const cfg = normalizeConfig({
+    server: { auth: "off" },
+    providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
+    models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9 } },
+  });
+  const reg = new Registry(cfg, async () => (withModel ? ["coder"] : []));
+  await reg.refresh();
+  const tasks = new TaskStore(reg, async () => "", mkdtempSync(join(tmpdir(), "tether-chatapi-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn, workspace, repos: [] });
+  const make = () => new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "sandboxes"), repos: () => tasks.repos(), resolveRepo: (g) => tasks.resolveRepo(g) });
+  const chats = make();
+  const app = createApp(cfg, reg, tasks, undefined, chats);
+  const api = async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: res.status, json: (await res.json().catch(() => ({}))) as Record<string, any> };
+  };
+  /** Reads the event stream until `stop` says so, and returns what it saw. */
+  const events = async (id: string, stop: (e: ChatEvent) => boolean, lastEventId?: number) => {
+    const res = await app.request(`/api/chats/${id}/events`, { headers: lastEventId === undefined ? {} : { "last-event-id": String(lastEventId) } });
+    const reader = res.body!.getReader();
+    const seen: { seq: number; event: ChatEvent }[] = [];
+    let buf = "";
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value);
+      let i: number;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        if (!block.includes("event: chat")) continue;
+        const data = block.split("\n").find((l) => l.startsWith("data:"))!.slice(5).trim();
+        const seq = Number(block.split("\n").find((l) => l.startsWith("id:"))!.slice(3));
+        const event = JSON.parse(data) as ChatEvent;
+        seen.push({ seq, event });
+        if (stop(event)) {
+          await reader.cancel();
+          return seen;
+        }
+      }
+    }
+    return seen;
+  };
+  return { api, events, workspace, home, make, reg };
+}
+
+const done = (e: ChatEvent) => e.type === "done" || e.type === "error";
+
+describe("chat API", () => {
+  it("runs a whole conversation: streams text, asks about a command, shows the change, applies it", async () => {
+    const { api, events, workspace } = await setup();
+    const made = await api("POST", "/api/chats", {});
+    expect(made.status).toBe(201);
+    expect(made.json.model).toBe("home/coder");
+    const id = made.json.id as string;
+
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "fix sum" })).status).toBe(202);
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "again" })).status).toBe(409); // still working
+
+    const waiting = await events(id, (e) => e.type === "approval");
+    const ask = waiting.at(-1)!.event as Extract<ChatEvent, { type: "approval" }>;
+    expect(ask.command).toBe("uname -s");
+    expect((await api("GET", "/api/chats")).json.chats[0].status).toBe("waiting");
+    expect((await api("POST", `/api/chats/${id}/approvals/${ask.id}`, { decision: "once" })).status).toBe(200);
+    expect((await api("POST", `/api/chats/${id}/approvals/${ask.id}`, { decision: "once" })).status).toBe(404); // already answered
+
+    const all = await events(id, done);
+    const kinds = all.map((e) => e.event.type);
+    expect(kinds).toEqual(expect.arrayContaining(["status", "user", "approval", "approval_answer", "step", "text", "changes", "done"]));
+    expect(all.map((e) => e.seq)).toEqual([...all.map((e) => e.seq)].sort((a, b) => a - b));
+    expect(all.find((e) => e.event.type === "changes")!.event).toMatchObject({ files: ["M sum.js"] });
+    expect(all.filter((e) => e.event.type === "text").map((e) => (e.event as { delta: string }).delta).join("")).toBe("Fixed sum.");
+
+    // after the done event the chat settles back to idle
+    for (let i = 0; i < 100 && (await api("GET", "/api/chats")).json.chats[0].status !== "idle"; i++) await new Promise((r) => setTimeout(r, 10));
+    const view = await api("GET", `/api/chats/${id}`);
+    expect(view.json.chat.title).toBe("fix sum");
+    expect(view.json.messages.map((m: { role: string }) => m.role)).toEqual(expect.arrayContaining(["user", "assistant", "tool"]));
+    expect((await api("GET", `/api/chats/${id}/diff`)).json.patch).toContain("+exports.sum = (a, b) => a + b;");
+
+    expect(readFileSync(join(workspace, "sum.js"), "utf8")).toContain("a - b"); // not changed yet
+    expect((await api("POST", `/api/chats/${id}/apply`)).json.merged).toBe(true);
+    expect(readFileSync(join(workspace, "sum.js"), "utf8")).toContain("a + b");
+    expect((await api("GET", `/api/chats/${id}/diff`)).json.files).toEqual([]);
+  });
+
+  it("lets a reconnecting client catch up from the last number it saw", async () => {
+    const { api, events } = await setup();
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "fix sum" });
+    const first = await events(id, (e) => e.type === "approval");
+    const last = first.at(-1)!;
+    const ask = last.event as Extract<ChatEvent, { type: "approval" }>;
+    await api("POST", `/api/chats/${id}/approvals/${ask.id}`, { decision: "once" });
+    const rest = await events(id, done, last.seq);
+    expect(rest[0]!.seq).toBeGreaterThan(last.seq);
+    expect(rest.some((e) => e.event.type === "approval")).toBe(false);
+    expect(rest.at(-1)!.event.type).toBe("done");
+  });
+
+  it("denies a pending question when stopped, and refuses a second stop", async () => {
+    const { api, events } = await setup();
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "fix sum" });
+    await events(id, (e) => e.type === "approval");
+    expect((await api("POST", `/api/chats/${id}/stop`)).status).toBe(200);
+    const end = await events(id, done);
+    expect(end.at(-1)!.event).toMatchObject({ type: "done", stopReason: "stopped" });
+    expect(end.some((e) => e.event.type === "approval_answer" && e.event.decision === "deny")).toBe(true);
+    for (let i = 0; i < 100 && (await api("GET", "/api/chats")).json.chats[0].status !== "idle"; i++) await new Promise((r) => setTimeout(r, 10));
+    expect((await api("POST", `/api/chats/${id}/stop`)).status).toBe(409);
+  });
+
+  it("offers only reading tools in plan mode", async () => {
+    const seen: string[][] = [];
+    const { api, events } = await setup(async (req) => {
+      seen.push((req.tools ?? []).map((t) => t.name));
+      return { content: "Plan: change the sign.", toolCalls: [] };
+    });
+    const id = (await api("POST", "/api/chats", { mode: "plan" })).json.id as string;
+    expect((await api("POST", `/api/chats/${id}/mode`, { mode: "bogus" })).status).toBe(400);
+    await api("POST", `/api/chats/${id}/messages`, { text: "plan it" });
+    await events(id, done);
+    expect(seen[0]).toEqual(expect.arrayContaining(["read_file", "search_text"]));
+    expect(seen[0]).not.toContain("edit_file");
+    expect(seen[0]).not.toContain("run_command");
+  });
+
+  it("keeps chats across a restart and removes them on delete", async () => {
+    const { api, events, make, home } = await setup();
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "fix sum" });
+    const ask = (await events(id, (e) => e.type === "approval")).at(-1)!.event as Extract<ChatEvent, { type: "approval" }>;
+    await api("POST", `/api/chats/${id}/approvals/${ask.id}`, { decision: "always" });
+    await events(id, done);
+    for (let i = 0; i < 100 && (await api("GET", "/api/chats")).json.chats[0].status !== "idle"; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(readdirSync(join(home, "sessions"))).toEqual([`${id}.json`]);
+
+    const reborn = make(); // a new core process on the same folder
+    expect(reborn.list().map((c) => c.id)).toEqual([id]);
+    const again = await reborn.get(id);
+    expect(again.messages.length).toBeGreaterThan(2);
+    expect(again.chat.model).toBe("home/coder");
+    expect((await reborn.diff(id)).files).toEqual(["M sum.js"]); // its working copy came back
+
+    expect((await api("DELETE", `/api/chats/${id}`)).status).toBe(200);
+    expect(existsSync(join(home, "sessions", `${id}.json`))).toBe(false);
+    expect((await api("GET", `/api/chats/${id}`)).status).toBe(404);
+  });
+
+  it("says why when it cannot start", async () => {
+    const none = await setup(coder, false);
+    expect((await none.api("POST", "/api/chats", {})).status).toBe(503);
+    const ok = await setup();
+    expect((await ok.api("POST", "/api/chats", { repo: "nope" })).status).toBe(400);
+    expect((await ok.api("POST", "/api/chats", { model: "ghost" })).status).toBe(400);
+    expect((await ok.api("GET", "/api/chats/abcd1234")).status).toBe(404);
+    expect((await ok.api("GET", "/api/chats/abcd1234/events")).status).toBe(404);
+    const id = (await ok.api("POST", "/api/chats", {})).json.id as string;
+    expect((await ok.api("POST", `/api/chats/${id}/messages`, { text: "   " })).status).toBe(400);
+    expect((await ok.api("POST", `/api/chats/${id}/messages`, {})).status).toBe(400);
+  });
+});
