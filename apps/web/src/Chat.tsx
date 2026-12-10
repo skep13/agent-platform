@@ -1,141 +1,271 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { api } from "./api";
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { api, type Info, type Model } from "./api";
+import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import "./chat.css";
 
-interface Summary {
-  id: string;
-  title: string;
-  repo: string;
-  branch: string;
-  model: string | null;
-  mode: "plan" | "build";
-  status: "idle" | "running" | "waiting";
-}
-type Line = { kind: "you" | "agent" | "tool" | "note"; text: string };
-type Ask = { id: string; command: string; reason: string };
-
-class Unauthorized extends Error {}
-
-async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
-  const res = await fetch(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-  if (res.status === 401) throw new Unauthorized();
-  const json = (await res.json().catch(() => ({}))) as { error?: string };
-  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
-  return json as T;
+type Panel = "files" | "changes" | "models" | null;
+interface Command {
+  name: string;
+  hint: string;
+  run: (arg: string) => void | Promise<void>;
 }
 
-const folderName = (p: string) => p.split("/").filter(Boolean).pop() ?? p;
+const IDEAS = [
+  ["Summarise my files", "Read the shared files and summarise what each one is."],
+  ["Find a problem", "Look through the shared files and tell me about anything that looks wrong."],
+  ["Plan some work", "Read the project and propose a short plan before changing anything: "],
+];
 
 export function Chat() {
   const [signedOut, setSignedOut] = useState(false);
   const [token, setToken] = useState("");
   const [chats, setChats] = useState<Summary[]>([]);
-  const [files, setFiles] = useState<{ name: string; size: number }[]>([]);
+  const [files, setFiles] = useState<SharedFile[]>([]);
   const [folder, setFolder] = useState("");
+  const [models, setModels] = useState<Model[]>([]);
+  const [info, setInfo] = useState<Info | null>(null);
   const [open, setOpen] = useState<Summary | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
-  const [patch, setPatch] = useState<string | null>(null);
+  const [patch, setPatch] = useState("");
   const [text, setText] = useState("");
-  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [search, setSearch] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [palette, setPalette] = useState<string | null>(null);
+  const [pick, setPick] = useState(0);
+  const [newModel, setNewModel] = useState("");
   const stream = useRef<EventSource | null>(null);
-  const end = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const stuck = useRef(true);
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) setSignedOut(true);
-    else setError(e instanceof Error ? e.message : String(e));
+    else setNotice(e instanceof Error ? e.message : String(e));
   }, []);
 
   const refresh = useCallback(async () => {
-    const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: { name: string; size: number }[] }>("/api/files")]);
+    const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
     setSignedOut(false);
+    const [m, i] = await Promise.all([api.models(), api.info()]);
+    setModels(m.models);
+    setInfo(i);
   }, []);
 
   useEffect(() => {
     refresh().catch(fail);
     return () => stream.current?.close();
   }, [refresh, fail]);
+
   useEffect(() => {
-    // A block, not an expression: newer browsers return a promise here, which React would treat as a cleanup.
-    end.current?.scrollIntoView({ block: "end" });
+    // Follow the answer only while the reader is at the bottom.
+    const el = scroller.current;
+    if (el && stuck.current) el.scrollTop = el.scrollHeight;
   }, [lines, ask]);
 
-  /** Shows one chat and follows it from where its saved messages end. */
+  useEffect(() => {
+    const box = input.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 180)}px`;
+  }, [text]);
+
+  const loadDiff = useCallback(
+    (id: string) =>
+      call<{ files: string[]; patch: string }>(`/api/chats/${id}/diff`).then((d) => {
+        setChanged(d.files);
+        setPatch(d.patch);
+      }, fail),
+    [fail],
+  );
+
   const show = async (id: string) => {
     stream.current?.close();
-    setError("");
+    setNotice("");
     setAsk(null);
-    setPatch(null);
     setChanged([]);
-    const view = await call<{ chat: Summary; messages: { role: string; text: string }[]; since: number }>(`/api/chats/${id}`);
+    setPatch("");
+    setMenu(false);
+    stuck.current = true;
+    const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number }>(`/api/chats/${id}`);
     setOpen(view.chat);
-    setLines(view.messages.map((m) => ({ kind: m.role === "user" ? "you" : m.role === "assistant" ? "agent" : "tool", text: m.text })));
+    setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
+    if (view.chat.branch) void loadDiff(id);
     const es = new EventSource(`/api/chats/${id}/events?since=${view.since}`);
     stream.current = es;
-    if (view.chat.branch) call<{ files: string[] }>(`/api/chats/${id}/diff`).then((d) => setChanged(d.files), fail);
     es.addEventListener("chat", (raw) => {
       const e = JSON.parse((raw as MessageEvent<string>).data);
       const add = (line: Line) => setLines((all) => [...all, line]);
+      const patchOpen = (p: Partial<Summary>) => setOpen((o) => (o ? { ...o, ...p } : o));
       if (e.type === "user") add({ kind: "you", text: e.text });
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
-      else if (e.type === "step") add({ kind: "tool", text: `${e.ok ? "" : "failed: "}${e.call}` });
+      else if (e.type === "step") add({ kind: "tool", text: e.call, output: e.output, ok: e.ok });
       else if (e.type === "approval") setAsk(e);
       else if (e.type === "approval_answer") setAsk(null);
-      else if (e.type === "changes") setChanged(e.files);
+      else if (e.type === "changes") void loadDiff(id);
+      else if (e.type === "todo") patchOpen({ todos: e.items });
+      else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
-      else if (e.type === "done") setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
-      else if (e.type === "status") setOpen((o) => (o ? { ...o, status: e.status } : o));
-      else if (e.type === "mode") setOpen((o) => (o ? { ...o, mode: e.mode } : o));
+      else if (e.type === "done") {
+        setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
+        call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
+        refresh().catch(fail);
+      } else if (e.type === "status") patchOpen({ status: e.status });
+      else if (e.type === "mode") patchOpen({ mode: e.mode });
+      else if (e.type === "model") patchOpen({ model: e.model });
     });
   };
 
-  const start = async (repo: string | undefined) => {
-    const made = await call<Summary>("/api/chats", repo ? { repo } : {});
+  const start = async (repo: "shared" | "project") => {
+    const made = await call<Summary>("/api/chats", { ...(repo === "shared" ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     await refresh();
     await show(made.id);
+    input.current?.focus();
+    return made.id;
   };
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    const message = text.trim();
-    if (!message) return;
+  const blank = () => {
+    stream.current?.close();
+    setOpen(null);
+    setLines([]);
+    setAsk(null);
+    setChanged([]);
+    setNotice("");
+    setMenu(false);
+    input.current?.focus();
+  };
+
+  const act = async (action: string, body: unknown = {}, said = "") => {
+    if (!open) return setNotice("Start a chat first.");
     try {
-      setError("");
-      let id = open?.id;
-      if (!id) {
-        const made = await call<Summary>("/api/chats", { repo: "shared" });
-        id = made.id;
-        await show(id);
-      }
-      await call(`/api/chats/${id}/messages`, { text: message });
-      setText("");
-      await refresh();
-    } catch (err) {
-      fail(err);
+      setNotice("");
+      await call(`/api/chats/${open.id}/${action}`, body);
+      if (said) setNotice(said);
+    } catch (e) {
+      fail(e);
     }
   };
 
-  const act = (action: string, body: unknown = {}) =>
-    call(`/api/chats/${open!.id}/${action}`, body)
-      .then(() => setError(""))
-      .catch(fail);
+  const setModel = (id: string) => (open ? act("model", { model: id }) : setNewModel(id));
+
+  const remove = async (c: Summary) => {
+    if (!confirm(`Delete "${c.title}" and its working copy? This cannot be undone.`)) return;
+    await call(`/api/chats/${c.id}`, undefined, "DELETE").catch(fail);
+    if (open?.id === c.id) blank();
+    await refresh().catch(fail);
+  };
+
+  const commands: Command[] = [
+    { name: "new", hint: "Start a new chat", run: blank },
+    { name: "code", hint: "New chat on the project", run: () => start("project").then(() => undefined, fail) },
+    { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
+    { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
+    { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
+    { name: "files", hint: "Show shared files", run: () => setPanel("files") },
+    { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
+    { name: "apply", hint: "Merge the changes", run: () => act("apply", {}, "Applied.") },
+    { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
+    { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
+    { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
+    { name: "stop", hint: "Stop the agent", run: () => act("stop") },
+    { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
+  ];
+
+  const run = (c: Command, arg = "") => {
+    setText("");
+    setPalette(null);
+    void c.run(arg);
+  };
+
+  const slash = /^\/(\S*)$/.exec(text);
+  const mention = /(?:^|\s)@([^\s@]*)$/.exec(text);
+  const suggestions = slash
+    ? commands.filter((c) => c.name.startsWith(slash[1]!)).map((c) => ({ key: `/${c.name}`, hint: c.hint, choose: () => run(c) }))
+    : mention
+      ? files
+          .filter((f) => f.name.toLowerCase().includes(mention[1]!.toLowerCase()))
+          .slice(0, 8)
+          .map((f) => ({ key: `@${f.name}`, hint: size(f.size), choose: () => setText((t) => t.replace(/@[^\s@]*$/, `@${f.name} `)) }))
+      : [];
+  useEffect(() => setPick(0), [text]);
+
+  const busy = open !== null && open.status !== "idle";
+
+  const send = async () => {
+    const message = text.trim();
+    if (!message || busy) return;
+    const typed = /^\/(\S+)\s*(.*)$/.exec(message);
+    if (typed) {
+      const c = commands.find((x) => x.name === typed[1]);
+      if (c) return run(c, typed[2]);
+      return setNotice(`No command /${typed[1]}. Type / to see them.`);
+    }
+    try {
+      setNotice("");
+      stuck.current = true;
+      const id = open?.id ?? (await start("shared"));
+      await call(`/api/chats/${id}/messages`, { text: message });
+      setText("");
+      await refresh();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        setPick((p) => (p + (e.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
+        return;
+      }
+      if (e.key === "Tab" || e.key === "Enter") {
+        e.preventDefault();
+        suggestions[pick]?.choose();
+        return;
+      }
+      if (e.key === "Escape") return setText("");
+    }
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      void send();
+    }
+  };
+
+  useEffect(() => {
+    const press = (e: globalThis.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPick(0);
+        setPalette((p) => (p === null ? "" : null));
+      } else if (e.key === "Escape") {
+        setPalette(null);
+        setPanel(null);
+        setMenu(false);
+      }
+    };
+    addEventListener("keydown", press);
+    return () => removeEventListener("keydown", press);
+  }, []);
 
   const upload = async (list: FileList) => {
     try {
-      setError("");
+      setNotice("");
       for (const file of Array.from(list)) {
         const res = await fetch(`/api/files?name=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
         if (res.status === 401) throw new Unauthorized();
         if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Could not add ${file.name}.`);
       }
       await refresh();
+      setPanel("files");
     } catch (e) {
       fail(e);
     }
@@ -147,27 +277,40 @@ export function Chat() {
     if (e.dataTransfer.files.length) void upload(e.dataTransfer.files);
   };
 
+  const groups = useMemo(() => {
+    const out = new Map<string, Summary[]>();
+    for (const c of chats.filter((c) => `${c.title} ${folderName(c.repo)}`.toLowerCase().includes(search.toLowerCase()))) {
+      const day = dayOf(c.updated);
+      out.set(day, [...(out.get(day) ?? []), c]);
+    }
+    return [...out];
+  }, [chats, search]);
+
   if (signedOut)
     return (
       <form
-        className="chat-signin"
+        className="tether signin"
         onSubmit={(e) => {
           e.preventDefault();
           api.login(token.trim()).then(refresh).catch(fail);
         }}
       >
-        <h1>Sign in to Tether</h1>
-        <p className="muted">Paste your owner token.</p>
-        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus />
-        <button type="submit">Sign in</button>
-        {error && <p className="chat-error">{error}</p>}
+        <img src="/orb.svg" alt="" />
+        <Wordmark />
+        <p>Paste your owner token to sign in.</p>
+        <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
+        <button type="submit" className="primary">Sign in</button>
+        {notice && <p className="notice">{notice}</p>}
       </form>
     );
 
-  const busy = open !== null && open.status !== "idle";
+  const online = models.filter((m) => m.online);
+  const current = open?.model ?? newModel;
+  const matches = commands.filter((c) => `${c.name} ${c.hint}`.toLowerCase().includes((palette ?? "").toLowerCase()));
+
   return (
     <div
-      className={`chat ${dragging ? "dragging" : ""}`}
+      className={`tether app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -175,96 +318,257 @@ export function Chat() {
       onDragLeave={(e) => e.currentTarget === e.target && setDragging(false)}
       onDrop={drop}
     >
-      <aside className="chat-side">
-        <div className="brand">
-          <span className="mark" /> Tether
+      <aside className="rail">
+        <div className="rail-brand">
+          <img src="/orb.svg" alt="" /> Tether
         </div>
-        <button className="chat-primary" onClick={() => start("shared").catch(fail)}>
-          New chat about my files
-        </button>
-        <button onClick={() => start(undefined).catch(fail)}>New coding chat</button>
-        <h2>Chats</h2>
-        <ul>
-          {chats.map((c) => (
-            <li key={c.id}>
-              <button className={open?.id === c.id ? "on" : ""} onClick={() => show(c.id).catch(fail)}>
-                {c.title}
-                <small>{folderName(c.repo)}</small>
-              </button>
-            </li>
+        <button className="primary" onClick={blank}>＋ New chat</button>
+        <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
+        <nav className="history">
+          {groups.map(([day, list]) => (
+            <section key={day}>
+              <h2>{day}</h2>
+              {list.map((c) => (
+                <div key={c.id} className={`row ${open?.id === c.id ? "tc-on" : ""}`}>
+                  <button className="row-open" onClick={() => show(c.id).catch(fail)}>
+                    {c.status !== "idle" && <span className="tool-dot tc-live" />}
+                    <span>{c.title}</span>
+                    <small>{folderName(c.repo)}</small>
+                  </button>
+                  <button className="row-delete" onClick={() => void remove(c)} aria-label={`Delete ${c.title}`}>✕</button>
+                </div>
+              ))}
+            </section>
           ))}
-        </ul>
-        <a href="#tasks">Tasks and models</a>
+          {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
+        </nav>
+        <div className="rail-links">
+          <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
+          <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
+          <a href="#tasks">Tasks</a>
+          <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
+        </div>
       </aside>
 
-      <main className="chat-main">
-        <div className="chat-lines">
-          {!lines.length && <p className="muted chat-empty">Drop files anywhere on this page, then ask about them.</p>}
-          {lines.map((l, i) =>
-            l.kind === "agent" ? (
-              <div key={i} className="chat-agent prose">
-                <Markdown remarkPlugins={[remarkGfm]}>{l.text}</Markdown>
+      <main className="tc-main">
+        <header className="head">
+          <button className="menu-button" onClick={() => setMenu(!menu)} aria-label="Chats">☰</button>
+          <div className="head-title">
+            <strong>{open?.title ?? "New chat"}</strong>
+            {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : " · read only"}</small>}
+          </div>
+          {open && changed.length > 0 && (
+            <button className="chip warm" onClick={() => setPanel("changes")}>{changed.length} changed</button>
+          )}
+        </header>
+
+        <div
+          className="tc-scroll"
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            stuck.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          }}
+        >
+          <div className="column">
+            {!lines.length && (
+              <div className="tc-hello">
+                <img src="/orb.svg" alt="" />
+                <Wordmark />
+                <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
+                <div className="ideas">
+                  {IDEAS.map(([title, prompt]) => (
+                    <button key={title} onClick={() => (setText(prompt!), input.current?.focus())}>
+                      <b>{title}</b>
+                      <small>{prompt}</small>
+                    </button>
+                  ))}
+                </div>
               </div>
-            ) : (
-              <div key={i} className={`chat-${l.kind}`}>
-                {l.kind === "tool" ? l.text.split("\n")[0]!.slice(0, 160) : l.text}
+            )}
+            {lines.map((l, i) =>
+              l.kind === "tool" ? (
+                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} />
+              ) : l.kind === "agent" ? (
+                <div key={i} className="agent">
+                  <img src="/orb.svg" alt="" />
+                  <Answer text={l.text} />
+                </div>
+              ) : (
+                <div key={i} className={l.kind}>{l.text}</div>
+              ),
+            )}
+            {ask && (
+              <div className="ask">
+                <h3>The agent wants to run a command</h3>
+                <pre>{ask.command}</pre>
+                <p className="dim">{ask.reason}</p>
+                <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
+                <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>
+                <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
-            ),
-          )}
-          {ask && (
-            <div className="chat-ask">
-              <p>The agent wants to run:</p>
-              <pre>{ask.command}</pre>
-              <p className="muted">{ask.reason}</p>
-              <button className="chat-primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-              <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>
-              <button onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>No</button>
-            </div>
-          )}
-          {changed.length > 0 && open && (
-            <div className="chat-ask">
-              <p>Changed: {changed.join(", ")}</p>
-              <button onClick={() => call<{ patch: string }>(`/api/chats/${open.id}/diff`).then((d) => setPatch(d.patch), fail)}>Show changes</button>
-              <button className="chat-primary" disabled={busy} onClick={() => act("apply")}>Apply</button>
-              <button disabled={busy} onClick={() => act("undo")}>Undo last</button>
-              <button disabled={busy} onClick={() => act("discard")}>Discard</button>
-              {patch && <pre className="tool-output">{patch}</pre>}
-            </div>
-          )}
-          {busy && !ask && <p className="muted">Working…</p>}
-          <div ref={end} />
+            )}
+            {busy && !ask && (
+              <div className="working">
+                <span className="orbit" /> Working
+              </div>
+            )}
+          </div>
         </div>
-        {error && <p className="chat-error">{error}</p>}
-        <form className="chat-input" onSubmit={send}>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Ask the agent" aria-label="Message" />
-          {open && open.branch !== "" && (
-            <button type="button" disabled={busy} onClick={() => act("mode", { mode: open.mode === "plan" ? "build" : "plan" })}>
-              {open.mode === "plan" ? "Read only" : "Can edit"}
-            </button>
-          )}
-          {busy ? (
-            <button type="button" onClick={() => act("stop")}>Stop</button>
-          ) : (
-            <button type="submit" className="chat-primary">Send</button>
-          )}
-        </form>
+
+        <div className="dock">
+          <div className="column">
+            {notice && (
+              <p className="notice" onClick={() => setNotice("")}>{notice}</p>
+            )}
+            {open && open.todos.length > 0 && (
+              <details className="todos" open={busy}>
+                <summary>Steps {open.todos.filter((t) => t.status === "done").length}/{open.todos.length}</summary>
+                <ul>
+                  {open.todos.map((t, i) => (
+                    <li key={i} className={t.status}>{t.text}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <div className="tc-composer">
+              {suggestions.length > 0 && (
+                <ul className="suggest">
+                  {suggestions.map((s, i) => (
+                    <li key={s.key}>
+                      <button className={i === pick ? "tc-on" : ""} onMouseDown={(e) => (e.preventDefault(), s.choose())}>
+                        <b>{s.key}</b> <span>{s.hint}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Tether" aria-label="Message" />
+              <div className="composer-row">
+                <label className="chip">
+                  ＋ Files
+                  <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
+                </label>
+                <select className="chip" value={current} disabled={busy} onChange={(e) => void setModel(e.target.value)} aria-label="Model">
+                  {!open && <option value="">Automatic model</option>}
+                  {online.map((m) => (
+                    <option key={m.id} value={m.id}>{m.id}</option>
+                  ))}
+                </select>
+                {open && open.branch !== "" && (
+                  <button className={`chip ${open.mode === "plan" ? "" : "warm"}`} disabled={busy} onClick={() => act("mode", { mode: open.mode === "plan" ? "build" : "plan" })}>
+                    {open.mode === "plan" ? "Read only" : "Can edit"}
+                  </button>
+                )}
+                <span className="spacer" />
+                {open && (
+                  <span className="meter" title="How full the model's memory of this chat is">
+                    <i style={{ width: `${open.contextPct}%` }} />
+                    {open.contextPct}%
+                  </span>
+                )}
+                {busy ? (
+                  <button className="send stop" onClick={() => act("stop")} aria-label="Stop">■</button>
+                ) : (
+                  <button className="send" disabled={!text.trim()} onClick={() => void send()} aria-label="Send">↑</button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
       </main>
 
-      <aside className="chat-files">
-        <h2>Shared files</h2>
-        <label className="chat-add">
-          Add files
-          <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
-        </label>
-        <ul>
-          {files.map((f) => (
-            <li key={f.name}>
-              <button onClick={() => setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${f.name} `)} title="Mention in your message">{f.name}</button>
-            </li>
-          ))}
-        </ul>
-        <p className="muted">The agent can read only what is here. On this Mac: {folder}</p>
-      </aside>
+      {panel && (
+        <aside className="drawer">
+          <header>
+            <h2>{panel === "files" ? "Shared files" : panel === "changes" ? "Changes" : "Models"}</h2>
+            <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
+          </header>
+          {panel === "files" && (
+            <>
+              <label className="drop">
+                Drop files here or choose them
+                <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
+              </label>
+              <ul>
+                {files.map((f) => (
+                  <li key={f.name}>
+                    <button onClick={() => (setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${f.name} `), input.current?.focus())}>
+                      <span>{f.name}</span>
+                      <small>{size(f.size)}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p className="dim">The agent can read only what is in {folder}</p>
+            </>
+          )}
+          {panel === "changes" &&
+            (changed.length ? (
+              <>
+                <div className="actions">
+                  <button className="primary" disabled={busy} onClick={() => act("apply", {}, "Applied.")}>Apply</button>
+                  <button disabled={busy} onClick={() => act("undo", {}, "Undone.")}>Undo last</button>
+                  <button className="tc-danger" disabled={busy} onClick={() => confirm("Throw away this chat's changes?") && void act("discard", {}, "Discarded.")}>Discard</button>
+                </div>
+                <ul className="changed">
+                  {changed.map((f) => (
+                    <li key={f}>{f}</li>
+                  ))}
+                </ul>
+                <Diff patch={patch} />
+              </>
+            ) : (
+              <p className="dim">No changes in this chat. Your project is only touched when you apply.</p>
+            ))}
+          {panel === "models" && (
+            <>
+              {info?.providers.map((p) => (
+                <div key={p.id} className="provider">
+                  <span className={`tool-dot ${p.online ? "ok" : "bad"}`} />
+                  <b>{p.id}</b>
+                  <small>{p.online ? `${p.models} models` : (p.error ?? "offline")}</small>
+                </div>
+              ))}
+              <ul>
+                {online.map((m) => (
+                  <li key={m.id}>
+                    <button className={current === m.id ? "tc-on" : ""} disabled={busy} onClick={() => void setModel(m.id)}>
+                      <span>{m.id}</span>
+                      <small>{m.skills.join(", ") || m.roles.join(", ")}</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <button onClick={() => api.refreshModels().then(() => refresh()).catch(fail)}>Check again</button>
+            </>
+          )}
+        </aside>
+      )}
+
+      {palette !== null && (
+        <div className="scrim" onClick={() => setPalette(null)}>
+          <div className="palette" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Commands">
+            <input
+              autoFocus
+              placeholder="Search commands"
+              value={palette}
+              onChange={(e) => (setPalette(e.target.value), setPick(0))}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setPick((p) => (p + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % Math.max(1, matches.length));
+                } else if (e.key === "Enter" && matches[pick]) run(matches[pick]);
+              }}
+            />
+            {matches.map((c, i) => (
+              <button key={c.name} className={i === pick ? "tc-on" : ""} onClick={() => run(c)}>
+                <b>/{c.name}</b> <span>{c.hint}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

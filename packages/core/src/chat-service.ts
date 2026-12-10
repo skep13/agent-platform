@@ -66,11 +66,15 @@ export interface ChatSummary {
   updated: string;
   created: string;
   todos: TodoItem[];
+  /** How full the model's context is, 0 to 100. */
+  contextPct: number;
 }
 
 export interface ChatMessageView {
   role: "user" | "assistant" | "tool";
+  /** For a tool, the call; its result is in `output`. */
   text: string;
+  output?: string;
 }
 
 export interface ChatServiceDeps {
@@ -184,11 +188,12 @@ export class ChatService {
       updated: new Date().toISOString(),
       created: l.created,
       todos: l.todos,
+      contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
     };
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [] };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0 };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -296,7 +301,10 @@ export class ChatService {
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
     if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
     const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
-    if (l.title === "New chat") l.title = clip(text.replace(/\s+/g, " "), 60);
+    if (l.title === "New chat") {
+      const line = text.replace(/\s+/g, " ");
+      l.title = line.length > 60 ? `${line.slice(0, 57)}…` : line;
+    }
     l.abort = new AbortController();
     l.turnSeq = l.seq;
     this.setStatus(l, "running");
@@ -537,7 +545,10 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
       for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: `${c.name} ${clip(c.arguments, 200)}` });
-    } else if (m.role === "tool") out.push({ role: "tool", text: clip(String(m.content), TOOL_VIEW_CHARS) });
+    } else if (m.role === "tool") {
+      const waiting = out.find((v) => v.role === "tool" && v.output === undefined);
+      if (waiting) waiting.output = clip(String(m.content), TOOL_VIEW_CHARS);
+    }
   }
   return out;
 }
