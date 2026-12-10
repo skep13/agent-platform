@@ -104,3 +104,13 @@ Later: knowledge packs, publishing tools, `tether acp`, more packs.
 - Embeddings: local model by default, or optional only.
 - Sandbox on macOS for community tools (container vs `sandbox-exec`).
 - Registry: hosted by us, or only a git repo.
+
+## Saved sessions
+
+`tether-chat` saves each chat after every turn to `~/.tether/sessions/<id>.json` (owner-only file permissions): the conversation, the model, the mode, the todo list and where its working copy is.
+
+- `tether-chat --continue` (or `-c`) reopens the newest chat for this repository.
+- `tether-chat --resume <id>` reopens a particular one; `tether-chat --sessions` and `/sessions` list them.
+- If you kept the branch, the working copy and its undo points come back. If it was applied, discarded or removed, you get a fresh working copy with the same conversation.
+- `/clear` forgets the saved conversation. Sessions untouched for 60 days are deleted.
+- Saved sessions can contain file contents you attached or the model read, so treat `~/.tether` like any other private folder.

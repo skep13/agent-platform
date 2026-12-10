@@ -12,7 +12,8 @@ import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
-import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, removeSandbox, resetSandbox, type Sandbox } from "./sandbox.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
+import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 
@@ -51,6 +52,7 @@ export const CHAT_HELP = `Type a request. Useful extras:
   /diff               what changed so far      /undo   undo the last change
   /apply              merge the changes into your repository
   /discard            throw the changes away and start fresh
+  /sessions           saved chats for this repository (resume: tether-chat --continue)
   /todo  /tools  /compact  /clear  /help  /exit`;
 
 const CHAT_SYSTEM = `You are Tether, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
@@ -147,6 +149,8 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   let repoArg = ".";
   let mode: "plan" | "build" = "build";
   const flags: { providerId?: string; model?: string; baseUrl?: string; keyEnv?: string } = {};
+  let resume: "latest" | string | undefined;
+  let listOnly = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const next = () => {
@@ -161,8 +165,11 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       else if (a === "--base-url") flags.baseUrl = next();
       else if (a === "--api-key-env") flags.keyEnv = next();
       else if (a === "--plan") mode = "plan";
+      else if (a === "--continue" || a === "-c") resume = "latest";
+      else if (a === "--resume") resume = argv[i + 1] && !argv[i + 1]!.startsWith("-") ? argv[++i]! : "latest";
+      else if (a === "--sessions") listOnly = true;
       else if (a === "-h" || a === "--help") {
-        io.line(`Usage: tether-chat [--repo DIR] [--model NAME] [--provider ID] [--base-url URL --model NAME] [--plan]\n\n${CHAT_HELP}`);
+        io.line(`Usage: tether-chat [--repo DIR] [--model NAME] [--provider ID] [--base-url URL --model NAME] [--plan]\n       tether-chat --continue | --resume [ID] | --sessions\n\n${CHAT_HELP}`);
         return 0;
       } else throw new Error(`Unknown option ${a}.`);
     } catch (e) {
@@ -170,6 +177,30 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       return 2;
     }
   }
+
+  // ---- saved sessions
+  const store = new SessionStore(home);
+  const when = (iso: string) => iso.slice(0, 16).replace("T", " ");
+  const top = await repoRoot(resolve(io.cwd, repoArg));
+  if (listOnly) {
+    const all = store.list(top ?? undefined);
+    io.line(all.length ? all.map((s) => `${s.id}  ${when(s.updated)}  ${s.model ?? "-"}  ${s.title}`).join("\n") : "No saved sessions.");
+    return 0;
+  }
+  let saved: SavedSession | null = null;
+  if (resume) {
+    saved = resume === "latest" ? (top ? store.latest(top) : null) : store.load(resume);
+    if (!saved) {
+      io.line(resume === "latest" ? "No saved session for this repository. Starting a new one." : `tether-chat: no saved session "${resume}". See tether-chat --sessions.`);
+      if (resume !== "latest") return 1;
+    } else if (!flags.model) {
+      flags.providerId ??= saved.provider;
+      flags.model = saved.model;
+    }
+    if (saved) repoArg = saved.repo;
+  }
+  const sessionId = saved?.id ?? newSessionId();
+  const created = saved?.created ?? new Date().toISOString();
 
   // ---- model
   let providers = await gatherProviders(io, book);
@@ -205,14 +236,17 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   // ---- worktree
   let sandbox: Sandbox;
   const newSandbox = async (): Promise<Sandbox> => createSandbox(resolve(io.cwd, repoArg), `chat${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, join(home, "sandboxes"));
+  let resumedWorkingCopy = false;
   try {
-    sandbox = await newSandbox();
+    const reopened = saved ? await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch) : null;
+    resumedWorkingCopy = reopened !== null;
+    sandbox = reopened ?? (await newSandbox());
   } catch (e) {
     io.line(`tether-chat: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
-  let base = await headSha(sandbox);
-  let checkpoints: string[] = [];
+  let base = resumedWorkingCopy && saved ? saved.base : await headSha(sandbox);
+  let checkpoints: string[] = resumedWorkingCopy && saved ? saved.checkpoints : [];
 
   // ---- tools and session state
   let todos: TodoItem[] = [];
@@ -224,6 +258,39 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools];
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
+  if (saved) {
+    history = saved.history;
+    todos = saved.todos ?? [];
+    if (mode === "build") mode = saved.mode;
+  }
+  const persist = () => {
+    try {
+      if (!history.length) {
+        store.remove(sessionId);
+        return;
+      }
+      const first = history.find((m) => m.role === "user");
+      const title = saved?.title ?? clip(String(first && "content" in first ? first.content : "chat").replace(/\s+/g, " "), 60);
+      store.save({
+        id: sessionId,
+        repo: sandbox.repo,
+        sandboxPath: sandbox.path,
+        branch: sandbox.branch,
+        base,
+        checkpoints,
+        provider: choice?.provider.id,
+        model: choice?.model,
+        mode,
+        history,
+        todos,
+        title,
+        created,
+        updated: new Date().toISOString(),
+      });
+    } catch {
+      /* a session that cannot be saved must not stop the chat */
+    }
+  };
   const always = new Set<string>();
   let spin: ReturnType<typeof createSpinner> | undefined;
 
@@ -263,6 +330,10 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   io.line(`repo ${sandbox.repo}  working copy ${sandbox.path}  branch ${sandbox.branch}`);
   if (delegates.length) io.line(`delegates: ${delegates.map((d) => d.name).join(", ")}`);
   io.line('Type /help for commands. Your repository is not changed until you /apply.\n');
+  }
+  if (saved) {
+    const n = history.filter((m) => m.role === "user").length;
+    io.line(`Resumed "${saved.title}" (${n} message${n === 1 ? "" : "s"})${resumedWorkingCopy ? "" : ". Its working copy is gone, so this is a fresh one with the same conversation."}\n`);
   }
 
   let atLineStart = true;
@@ -493,6 +564,11 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       case "todo":
         printTodos();
         return "ok";
+      case "sessions": {
+        const all = store.list(sandbox.repo);
+        io.line(all.length ? all.map((s) => `${s.id}${s.id === sessionId ? " (this one)" : ""}  ${when(s.updated)}  ${s.title}`).join("\n") + "\nResume one with: tether-chat --resume <id>" : "No saved sessions for this repository.");
+        return "ok";
+      }
       case "tools":
         io.line(toolsFor().map((t) => t.spec.name).join(", "));
         return "ok";
@@ -526,10 +602,16 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       const text = line.trim();
       if (!text) continue;
       if (text.startsWith("/")) {
-        if ((await command(text)) === "exit") break;
-      } else await runTurn(text);
+        const r = await command(text);
+        persist();
+        if (r === "exit") break;
+      } else {
+        await runTurn(text);
+        persist();
+      }
     }
     await finish();
+    persist();
   } finally {
     mcp.stop();
   }

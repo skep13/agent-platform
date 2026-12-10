@@ -122,3 +122,16 @@ export async function resetSandbox(sandbox: Sandbox, sha: string, signal?: Abort
   await git(sandbox.path, ["reset", "--hard", "-q", sha], signal);
   await git(sandbox.path, ["clean", "-fdq"], signal);
 }
+
+/** The top folder of the repository that holds a directory, or null when it is not in one. */
+export async function repoRoot(dir: string): Promise<string | null> {
+  if (!existsSync(dir)) return null;
+  return (await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim() || null;
+}
+
+/** Re-opens a working copy made earlier, if its folder and branch are both still there. */
+export async function reopenSandbox(repo: string, path: string, branch: string): Promise<Sandbox | null> {
+  if (!existsSync(path)) return null;
+  const ok = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]).then(() => true, () => false);
+  return ok ? { path, branch, repo } : null;
+}

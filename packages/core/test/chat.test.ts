@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -205,5 +205,55 @@ describe("tether chat banner", () => {
     await plain.run();
     expect(plain.out()).not.toContain("Welcome to Tether");
     expect(plain.out()).not.toContain("context ");
+  });
+});
+
+describe("saved sessions", () => {
+  it("saves a chat and brings it back with --continue, working copy included, and leaves new chats alone", async () => {
+    const first = session(["fix it", "/exit", "k"], FIX);
+    await first.run();
+    const files = readdirSync(join(first.home, "sessions"));
+    expect(files).toHaveLength(1);
+    expect(statSync(join(first.home, "sessions", files[0]!)).mode & 0o077).toBe(0);
+
+    const again = session(["/diff", "/exit", "x"], [say("still here")], { cwd: first.repoDir, home: first.home });
+    await again.run(["--continue"]);
+    const text = again.out();
+    expect(text).toContain('Resumed "fix it"');
+    expect(text).toContain("+exports.sum = (a, b) => a + b;");
+
+    const next = session(["hello", "/exit"], [say("hi")], { cwd: first.repoDir, home: first.home });
+    await next.run(["--continue"]);
+    const second = next.requests[0]!.messages.map((m) => ("content" in m ? m.content : "")).join("\n");
+    expect(second).toContain("fix it");
+  });
+
+  it("keeps the conversation when the working copy is gone, and a fresh chat does not resume", async () => {
+    const first = session(["remember the word kiwi", "/exit"], [say("noted")]);
+    await first.run();
+    const again = session(["what word?", "/exit"], [say("kiwi")], { cwd: first.repoDir, home: first.home });
+    await again.run(["--continue"]);
+    expect(again.out()).toContain("Its working copy is gone");
+    expect(JSON.stringify(again.requests[0]!.messages)).toContain("kiwi");
+    const fresh = session(["hi", "/exit"], [say("hello")], { cwd: first.repoDir, home: first.home });
+    await fresh.run();
+    expect(JSON.stringify(fresh.requests[0]!.messages)).not.toContain("kiwi");
+  });
+
+  it("lists sessions, refuses an unknown id, and rejects a path-like id", async () => {
+    const first = session(["hello there", "/exit"], [say("hi")]);
+    await first.run();
+    const list = session(["/exit"], [], { cwd: first.repoDir, home: first.home });
+    await list.run(["--sessions"]);
+    expect(list.out()).toContain("hello there");
+    const bad = session([], [], { cwd: first.repoDir, home: first.home });
+    expect(await bad.run(["--resume", "nope1234"])).toBe(1);
+    expect(await session([], [], { cwd: first.repoDir, home: first.home }).run(["--resume", "../../etc/passwd"])).toBe(1);
+  });
+
+  it("forgets a session when its conversation is cleared", async () => {
+    const s = session(["hello", "/clear", "/exit"], [say("hi")]);
+    await s.run();
+    expect(existsSync(join(s.home, "sessions")) ? readdirSync(join(s.home, "sessions")) : []).toHaveLength(0);
   });
 });
