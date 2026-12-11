@@ -1,0 +1,33 @@
+name: Desktop
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, bundles: deb, artifact: desktop-linux, path: apps/desktop/src-tauri/target/release/bundle/deb }
+          - { os: macos-latest, bundles: app, artifact: desktop-macos, path: apps/desktop/src-tauri/target/release/bundle/macos }
+          - { os: windows-latest, bundles: nsis, artifact: desktop-windows, path: apps/desktop/src-tauri/target/release/bundle/nsis }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri }
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: npm ci
+      - run: npx tauri build --bundles ${{ matrix.bundles }} -- --locked
+        working-directory: apps/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
