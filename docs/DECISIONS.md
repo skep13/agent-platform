@@ -17,7 +17,7 @@ decided. Add new decisions at the bottom with the date.
   the websites. Never use "roomofais" as a visible name or label.
 - Models get no personal names. Refer to them by role (router, worker,
   overseer) or their model id.
-- The name went back to Cteno on Jacob's call (Dec 2026).
+- The name went back to Annex on Jacob's call (Dec 2026), then became Cteno (below).
 
 ## Icon
 

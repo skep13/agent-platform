@@ -38,20 +38,33 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-11 · drew-codes-things · Cteno name restored, README brought up to date
+### 2026-12-11 · Claude · Renamed to Cteno; sandbox and skills store
 
-- The product is Cteno again, on Jacob's call, everywhere in the repository:
-  the `cteno` command, CTENO_* settings, the `~/.cteno` folder, the `cteno://`
-  sign-in link, `cteno/` task branches and `sites/cteno`. The alias for the
+- The product is Cteno now (DECISIONS.md). `~/.annex` and ANNEX_* settings
+  carry over on first start (`packages/core/src/legacy.ts`); the move script
+  retires the old `com.annex.core` service. Icon: a red comb jelly.
+- Unattended commands and store checks run in a macOS sandbox
+  (`packages/core/src/jail.ts`): no network, no writes outside the job folder,
+  no reading secret folders. Without it (Linux, Windows) they are refused.
+- Skills store with 104 entries; a decision is refused if the entry changed
+  since it was read, and an install will not replace a different skill unasked.
+- Not done: the desktop app was not rebuilt; `cteno uninstall` does not remove
+  a service installed under the old name.
+
+### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
+
+- The product is Annex again, on Jacob's call, everywhere in the repository:
+  the `annex` command, ANNEX_* settings, the `~/.annex` folder, the `annex://`
+  sign-in link, `annex/` task branches and `sites/annex`. The alias for the
   earlier name, the settings mapping and the folder migration are removed, so
   an install that used the earlier names needs its folder and settings renamed
   by hand. DECISIONS.md has a one-line note in place of the old name-check
   bullet.
 - The block-letter wordmarks (start-up banner, web page, `index.html` hero,
-  `logo-pixel.svg`) are redrawn as CTENO. The `N` is 4 wide with a diagonal in
+  `logo-pixel.svg`) are redrawn as ANNEX. The `N` is 4 wide with a diagonal in
   the banner, web page, hero and SVG; `terminal-art.py` keeps its 5-wide `N`.
-- README now describes what works today (chat page and `cteno chat`, memory,
-  skills, jobs, Telegram and Discord, `cteno code`, `cteno install`, desktop
+- README now describes what works today (chat page and `annex chat`, memory,
+  skills, jobs, Telegram and Discord, `annex code`, `annex install`, desktop
   app, `network/`).
 - Not done: the Cargo lock for `apps/desktop` was edited by hand (package
   name only) and not rebuilt; the desktop app was not built. The Windows CI
@@ -72,7 +85,7 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 - ROADMAP.md now starts with what is built and what is not; PLAN.md records the
   unattended access levels, the missing containers, the `agent` account and
-  Qwen4 as the only model for now. The name is Cteno again (see DECISIONS.md).
+  Qwen4 as the only model for now. The name was Annex again at the time (see DECISIONS.md).
 
 ### 2026-12-09 · Claude · `cteno install` and `cteno uninstall`
 
