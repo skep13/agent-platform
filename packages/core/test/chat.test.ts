@@ -149,9 +149,9 @@ describe("tether chat", () => {
   it("hands a task to a signed-in CLI agent and checkpoints what it changed", async () => {
     const bin = tmp("tether-chat-bin-");
     const script = join(bin, "fakeclaude");
-    writeFileSync(script, '#!/bin/sh\necho "worked on: $1"; echo hi > from-delegate.txt\n');
+    writeFileSync(script, 'console.log("worked on: " + process.argv[2]);\nrequire("node:fs").writeFileSync("from-delegate.txt", "hi");\n');
     chmodSync(script, 0o755);
-    const s = session(["/delegate fakeclaude add a file", "/diff", "/exit", "x"], [], { delegates: [{ name: "fakeclaude", command: script, args: ["{task}"], description: "test agent" }] });
+    const s = session(["/delegate fakeclaude add a file", "/diff", "/exit", "x"], [], { delegates: [{ name: "fakeclaude", command: process.execPath, args: [script, "{task}"], description: "test agent" }] });
     await s.run();
     expect(s.out()).toContain("worked on: add a file");
     expect(s.out()).toContain("changed: A from-delegate.txt");
@@ -214,7 +214,7 @@ describe("saved sessions", () => {
     await first.run();
     const files = readdirSync(join(first.home, "sessions"));
     expect(files).toHaveLength(1);
-    expect(statSync(join(first.home, "sessions", files[0]!)).mode & 0o077).toBe(0);
+    if (process.platform !== "win32") expect(statSync(join(first.home, "sessions", files[0]!)).mode & 0o077).toBe(0);
 
     const again = session(["/diff", "/exit", "x"], [say("still here")], { cwd: first.repoDir, home: first.home });
     await again.run(["--continue"]);

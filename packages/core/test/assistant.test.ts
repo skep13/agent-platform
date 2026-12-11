@@ -104,6 +104,7 @@ describe("a scheduled job", () => {
 });
 
 describe("a job that may act", () => {
+  const UNAME_OUTPUT = /Darwin|Linux|MSYS_NT/;
   const call = (name: string, args: Record<string, unknown>) => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
   const turn: TurnFn = async (req) => {
     const done = req.messages.filter((m) => m.role === "tool").length;
@@ -131,7 +132,7 @@ describe("a job that may act", () => {
   it("edits and runs without asking at full access, after backing the folder up", async () => {
     const r = await run("full");
     expect(r.file).toBe("new");
-    expect(r.answer).toMatch(/Darwin|Linux/);
+    expect(r.answer).toMatch(UNAME_OUTPUT);
     const [copy] = readdirSync(join(r.home, "backups"));
     expect(readFileSync(join(r.home, "backups", copy!, "report.txt"), "utf8")).toBe("old");
   });
@@ -139,7 +140,7 @@ describe("a job that may act", () => {
   it("edits but refuses the unusual command when asked to ask and no phone is paired", async () => {
     const r = await run("ask");
     expect(r.file).toBe("new");
-    expect(r.answer).not.toMatch(/Darwin|Linux/);
+    expect(r.answer).not.toMatch(UNAME_OUTPUT);
   });
 
   it("changes nothing by default", async () => {

@@ -38,6 +38,17 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Windows CI fixes
+
+- Fixed the Windows-only test failures from the chat, jobs and delegates work. One
+  product change: `shown()` in `tools.ts` reports paths with `/` on every platform.
+  The rest are test changes: private-file mode checks only on POSIX, delegates in
+  tests run through `node` instead of a `#!/bin/sh` script, the "too wide" test uses
+  the drive root of the home folder, and `uname -s` may answer `MSYS_NT`.
+- Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
+  or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
+  a shell. Real Windows delegate support is a separate piece of work.
+
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 
 - Added `annex install`, `annex install --print` and `annex uninstall` in
