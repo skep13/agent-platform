@@ -48,15 +48,25 @@ changes that touch the same files should be done one at a time, not in parallel.
   by hand. DECISIONS.md has a one-line note in place of the old name-check
   bullet.
 - The block-letter wordmarks (start-up banner, web page, `index.html` hero,
-  `logo-pixel.svg`) are redrawn as ANNEX. The `N` is a 3-wide approximation
-  in the banner and web page; the 5-wide glyph in `terminal-art.py` is the
-  proper one.
+  `logo-pixel.svg`) are redrawn as ANNEX. The `N` is 4 wide with a diagonal in
+  the banner, web page, hero and SVG; `terminal-art.py` keeps its 5-wide `N`.
 - README now describes what works today (chat page and `annex chat`, memory,
   skills, jobs, Telegram and Discord, `annex code`, `annex install`, desktop
   app, `network/`).
 - Not done: the Cargo lock for `apps/desktop` was edited by hand (package
   name only) and not rebuilt; the desktop app was not built. The Windows CI
-  failures that were already on main are untouched.
+  failures are fixed separately (entry below).
+
+### 2026-12-11 · drew-codes-things · Windows CI fixes
+
+- Fixed the Windows-only test failures from the chat, jobs and delegates work. One
+  product change: `shown()` in `tools.ts` reports paths with `/` on every platform.
+  The rest are test changes: private-file mode checks only on POSIX, delegates in
+  tests run through `node` instead of a `#!/bin/sh` script, the "too wide" test uses
+  the drive root of the home folder, and `uname -s` may answer `MSYS_NT`.
+- Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
+  or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
+  a shell. Real Windows delegate support is a separate piece of work.
 
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 

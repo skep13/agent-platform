@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, parse } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
@@ -191,7 +191,7 @@ describe("chat API", () => {
     const chats = new ChatService({ registry: reg, turn: coder, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => null });
     await expect(chats.create({ repo: plain })).rejects.toThrow(/not on this server's list/);
     await expect(chats.create({ repo: homedir(), anyFolder: true })).rejects.toThrow(/too wide/);
-    await expect(chats.create({ repo: "/", anyFolder: true })).rejects.toThrow(/too wide/);
+    await expect(chats.create({ repo: parse(homedir()).root, anyFolder: true })).rejects.toThrow(/too wide/);
     const docs = await chats.create({ repo: plain, anyFolder: true });
     expect(docs).toMatchObject({ mode: "plan", branch: "" });
     await expect(chats.setMode(docs.id, "build")).rejects.toThrow(/only read/);

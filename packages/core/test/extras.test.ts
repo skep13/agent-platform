@@ -227,7 +227,7 @@ describe("providers", () => {
     expect(p.baseUrl).toBe("https://api.example.com/v1");
     expect(readFileSync(join(dir, "providers.json"), "utf8")).not.toContain("sk-secret-123");
     expect(readFileSync(p.apiKeyFile!, "utf8").trim()).toBe("sk-secret-123");
-    expect(statSync(p.apiKeyFile!).mode & 0o077).toBe(0);
+    if (process.platform !== "win32") expect(statSync(p.apiKeyFile!).mode & 0o077).toBe(0);
     expect(book.list().map((x) => x.id)).toEqual(["mine"]);
     book.add({ id: "mine", baseUrl: "https://other.example.com/v1" });
     expect(book.list()).toHaveLength(1);
@@ -242,14 +242,14 @@ describe("delegates", () => {
   it("finds programs on the path and runs one in the working copy without our keys", async () => {
     const bin = tmp("annex-bin-");
     const script = join(bin, "fakeagent");
-    writeFileSync(script, '#!/bin/sh\necho "task: $1"; echo "key: ${SECRET_KEY:-none}"; pwd; echo made > made.txt\n');
+    writeFileSync(script, 'console.log("task: " + process.argv[2]);\nconsole.log("key: " + (process.env.SECRET_KEY ?? "none"));\nconsole.log(process.cwd());\nrequire("node:fs").writeFileSync("made.txt", "made");\n');
     chmodSync(script, 0o755);
     expect(findOnPath("fakeagent", bin)).toBe(script);
     expect(findOnPath("nope", bin)).toBeNull();
     const cwd = tmp("annex-cwd-");
     process.env.SECRET_KEY = "leak";
     const streamed: string[] = [];
-    const r = await runDelegate({ name: "fake", command: script, args: ["{task}"], description: "" }, "do it", cwd, { onText: (t) => streamed.push(t) });
+    const r = await runDelegate({ name: "fake", command: process.execPath, args: [script, "{task}"], description: "" }, "do it", cwd, { onText: (t) => streamed.push(t) });
     delete process.env.SECRET_KEY;
     expect(r.code).toBe(0);
     expect(r.output).toContain("task: do it");

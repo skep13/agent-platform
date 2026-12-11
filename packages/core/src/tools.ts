@@ -70,7 +70,7 @@ export function resolveInside(root: string, given: string): string {
 }
 
 /** A path for the model to read: relative to the job's folder, whatever symlinks the folder sits behind. */
-const shown = (root: string, file: string): string => relative(realpathSync(root), file) || ".";
+const shown = (root: string, file: string): string => relative(realpathSync(root), file).split(sep).join("/") || ".";
 
 export const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 
