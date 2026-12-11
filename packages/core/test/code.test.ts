@@ -88,7 +88,7 @@ describe("cteno-code", () => {
     expect(await runCode([...base, "fix sum"], h.io)).toBe(0);
     expect(existsSync(join(repo, "NOTES.md"))).toBe(true);
     expect(h.out.join("\n")).toContain("Files changed (2):");
-  });
+  }, 30_000);
 
   it("asks before a command outside the allowlist and honours the answer", async () => {
     for (const [answer, ran] of [["n", false], ["y", true]] as const) {

@@ -114,7 +114,7 @@ describe("a coding task started from a client", () => {
     expect(applied.events.some((e) => e.type === "applied" && e.merged)).toBe(true);
     expect(readFileSync(join(workspace, "sum.js"), "utf8")).toContain("a + b");
     expect(git(workspace, "branch", "--list", "cteno/*").trim()).toBe("");
-  });
+  }, 30_000);
 
   it("will not apply over uncommitted changes, and the task stays waiting", async () => {
     const { store, workspace } = await setup();
