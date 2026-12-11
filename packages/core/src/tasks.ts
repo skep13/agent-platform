@@ -629,7 +629,7 @@ export class TaskStore extends EventEmitter {
     const asked = `${options.mode ?? "merge"}${options.target ? ` into ${options.target}` : ""}`;
     let outcome;
     try {
-      outcome = await applySandbox(sandbox, `Cteno: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`, undefined, options);
+      outcome = await applySandbox(sandbox, `Annex: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`, undefined, options);
     } catch (e) {
       this.record(task, by, null, "apply", asked, `refused: ${errorText(e)}`);
       throw new TaskStateError(errorText(e), "conflict", e instanceof ApplyConflictError ? { conflicts: e.conflicts } : {});
@@ -655,7 +655,7 @@ export class TaskStore extends EventEmitter {
       const token = await (this.agent?.githubToken ?? readToken)(settings);
       if (!token) throw new TaskStateError(NO_TOKEN, "unavailable");
       const { url, slug } = await remoteOf(sandbox, settings);
-      await commitSandbox(sandbox, `Cteno: ${oneLine(task.prompt).slice(0, 60)}`);
+      await commitSandbox(sandbox, `Annex: ${oneLine(task.prompt).slice(0, 60)}`);
       if (sandbox.base && !(await commitsSince(sandbox, sandbox.base))) throw new TaskStateError("The job changed nothing, so there is nothing to send.", "conflict");
       const api = new GitHubApi(settings, token);
       await pushBranch(sandbox, settings, url, token);
@@ -667,7 +667,7 @@ export class TaskStore extends EventEmitter {
       const base = options.base ?? (await api.defaultBranch(slug));
       const made = await api.open(slug, {
         title: options.title ?? oneLine(task.prompt).slice(0, PR_TITLE_CHARS),
-        body: options.body ?? `${task.prompt}\n\nOpened by Cteno from task ${task.id}.`,
+        body: options.body ?? `${task.prompt}\n\nOpened by Annex from task ${task.id}.`,
         head: sandbox.branch,
         base,
         draft: options.draft === true,

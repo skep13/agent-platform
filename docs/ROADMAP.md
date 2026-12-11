@@ -12,7 +12,7 @@ Each milestone should be useful on its own.
 
 Some later pieces were built first, to make it usable every day.
 
-- **Built:** chat in the web page and `cteno chat` (history, search, files,
+- **Built:** chat in the web page and `annex chat` (history, search, files,
   commands, tool output, approvals); a Tauri desktop window; memory, skills the
   agent can propose and the owner approves, and search over past chats;
   scheduled jobs and Telegram, with read only, ask first and full access;
@@ -21,16 +21,16 @@ Some later pieces were built first, to make it usable every day.
 - **Not tried against the real service:** Telegram and Discord (tested with
   fakes only).
 - **Built since (2026-12-11):** web search (DuckDuckGo, or your own SearXNG
-  with `CTENO_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
+  with `ANNEX_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
-  webhook; web search and chosen sites for jobs; `cteno doctor`;
-  `cteno import hermes`; the sandbox for unattended commands (macOS, and Linux
+  webhook; web search and chosen sites for jobs; `annex doctor`;
+  `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
-- **Built on `m1-complete-cteno`:** `cteno diff` and apply modes; containers
+- **Built on `m1-complete-cteno`:** `annex diff` and apply modes; containers
   as an optional runner per coding job (Docker or Podman; on a host with no
   sandbox, such as Windows, they also let unattended commands run); safety
   tiers, approvals and an action log; GitHub pull requests, CI and review
-  comments from a job; the durable queue; `cteno setup` with a Cloudflare
+  comments from a job; the durable queue; `annex setup` with a Cloudflare
   Tunnel.
 - **Still to build:** the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
@@ -49,11 +49,11 @@ Some later pieces were built first, to make it usable every day.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`cteno install`: launchd or systemd).
-- Terminal client `cteno` and a documented HTTP API ([API.md](API.md)):
+  (`annex install`: launchd or systemd).
+- Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, apply, stop. Built:
-  `cteno diff` shows a coding job's changes against the commit it started
-  from, and `cteno apply` brings an approved branch in as a merge, a
+  `annex diff` shows a coding job's changes against the commit it started
+  from, and `annex apply` brings an approved branch in as a merge, a
   fast-forward or a patch, into a named branch or the checked-out one,
   reporting conflicts and never touching a checkout with uncommitted changes.
 - Sandboxes per job (git worktree + container), carrying over the Room of
@@ -70,23 +70,23 @@ Some later pieces were built first, to make it usable every day.
   on with a notice. Approval tiers are built (see the Safety item below).
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI. **Built:**
-  `cteno pr` pushes a coding job's branch and opens (or updates) a pull
-  request, `cteno checks` reads its CI, and `cteno reviews` sends new review
+  `annex pr` pushes a coding job's branch and opens (or updates) a pull
+  request, `annex checks` reads its CI, and `annex reviews` sends new review
   comments to the worker as a note; a token from the environment or `gh`.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel. **Built:** `tasks.queue` slots per worker model,
   `low`/`normal`/`high` priority, the place and estimated wait on every
-  waiting task (`cteno list`, `cteno show`, `cteno queue`, the web app),
-  `cteno cancel`, and waiting tasks survive a restart.
+  waiting task (`annex list`, `annex show`, `annex queue`, the web app),
+  `annex cancel`, and waiting tasks survive a restart.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
 - Safety: tiers, approvals, action log, stop. **Built:** a coding job's tool
   calls fall in read-only, workspace-write, allowlisted, outside-the-allowlist
   (ask the owner) and network-or-publish (ask every time) tiers, capped per
   task; approvals go to the timeline, the terminal, the web app and the
-  Discord or Telegram bot; an append-only action log per job (`cteno log`);
+  Discord or Telegram bot; an append-only action log per job (`annex log`);
   stop kills the job's command and its container.
-- `cteno setup` offers a Cloudflare Tunnel for remote access. **Built:** it
+- `annex setup` offers a Cloudflare Tunnel for remote access. **Built:** it
   refuses unless token auth is on and you hold the owner token; `--quick`
   opens a public try-out tunnel with a warning; `--tunnel` writes a named
   tunnel's ingress config and prints the account steps it never runs;
@@ -100,9 +100,9 @@ Some later pieces were built first, to make it usable every day.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
-- Optional phone and remote client: `cteno acp`, a command that speaks ACP
+- Optional phone and remote client: `annex acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
-  [T3 Code](https://github.com/pingdotgg/t3code) can drive Cteno from its
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
@@ -111,7 +111,7 @@ Some later pieces were built first, to make it usable every day.
   to models the task allows.
 - Projects with memory and approval rules (install-wide memory is built;
   per-project is not).
-- Connectors framework, with Slack, Arty and the Cteno Network first (simple
+- Connectors framework, with Slack, Arty and the Annex Network first (simple
   Telegram and Discord links are built).
 - SQLite storage.
 
@@ -123,7 +123,7 @@ Some later pieces were built first, to make it usable every day.
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `cteno doctor`.
+- Quiet hours, bottleneck warnings, `annex doctor`.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
@@ -186,4 +186,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the packages are renamed to match Cteno, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- Whether the packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.

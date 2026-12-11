@@ -17,34 +17,34 @@ function fakeServer(reply: (method: string, path: string, body: unknown) => unkn
   return { fetch, seen };
 }
 
-async function cteno(argv: string[], server: ReturnType<typeof fakeServer>) {
+async function annex(argv: string[], server: ReturnType<typeof fakeServer>) {
   const out: string[] = [];
-  const code = await run(argv, { env: { CTENO_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch: server.fetch, cwd: "/nowhere" });
+  const code = await run(argv, { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch: server.fetch, cwd: "/nowhere" });
   return { code, out: out.join("\n") };
 }
 
-describe("cteno pr, checks and reviews", () => {
+describe("annex pr, checks and reviews", () => {
   it("takes --base, --title and --draft on pr only", () => {
     expect(parseInvocation(["pr", "ab12", "--base", "dev", "--title", "Fix sum", "--draft"], {}).command).toEqual({ name: "pr", id: "ab12", base: "dev", title: "Fix sum", draft: true });
     expect(parseInvocation(["checks", "ab12"], {}).command).toEqual({ name: "checks", id: "ab12" });
-    expect(() => parseInvocation(["apply", "ab12", "--draft"], {})).toThrow(/--draft does not apply to cteno apply/);
+    expect(() => parseInvocation(["apply", "ab12", "--draft"], {})).toThrow(/--draft does not apply to annex apply/);
     expect(() => parseInvocation(["pr", "ab12", "--base", " "], {})).toThrow(/base branch/);
   });
 
   it("opens the pull request and prints where it is", async () => {
-    const server = fakeServer(() => ({ id: ID, prompt: "fix", status: "awaiting_approval", created: at, updated: at, events: [{ type: "pull_request", at, repo: "o/r", number: 7, url: "https://github.test/o/r/pull/7", branch: "cteno/111", base: "main", updated: false }] }));
-    const r = await cteno(["pr", ID, "--draft"], server);
+    const server = fakeServer(() => ({ id: ID, prompt: "fix", status: "awaiting_approval", created: at, updated: at, events: [{ type: "pull_request", at, repo: "o/r", number: 7, url: "https://github.test/o/r/pull/7", branch: "annex/111", base: "main", updated: false }] }));
+    const r = await annex(["pr", ID, "--draft"], server);
     expect(r.code).toBe(0);
     expect(server.seen[0]).toEqual({ method: "POST", path: `/api/tasks/${ID}/pr`, body: { draft: true } });
-    expect(r.out).toContain("Opened pull request #7 on o/r (cteno/111 into main): https://github.test/o/r/pull/7");
+    expect(r.out).toContain("Opened pull request #7 on o/r (annex/111 into main): https://github.test/o/r/pull/7");
   });
 
   it("prints CI checks and sends review comments", async () => {
     const status = { number: 7, url: "https://github.test/o/r/pull/7", state: "open", draft: false, head: "f".repeat(40), ci: "failing", checks: [{ name: "test", state: "failing", url: "https://ci.test/2" }] };
-    const checks = await cteno(["checks", ID], fakeServer(() => status));
+    const checks = await annex(["checks", ID], fakeServer(() => status));
     expect(checks.out).toContain("Pull request #7 is open: https://github.test/o/r/pull/7\nCI failing:\n  FAILED  test  https://ci.test/2");
     const server = fakeServer(() => ({ task: { id: ID }, sent: 2 }));
-    const reviews = await cteno(["reviews", ID], server);
+    const reviews = await annex(["reviews", ID], server);
     expect(server.seen[0]).toMatchObject({ method: "POST", path: `/api/tasks/${ID}/pr/comments` });
     expect(reviews.out).toContain("Sent 2 new review comments to the worker");
   });

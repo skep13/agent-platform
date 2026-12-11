@@ -18,30 +18,30 @@ function fakeServer(reply: (method: string, path: string) => unknown) {
   return { fetch, seen };
 }
 
-async function cteno(argv: string[], server: ReturnType<typeof fakeServer>) {
+async function annex(argv: string[], server: ReturnType<typeof fakeServer>) {
   const out: string[] = [];
-  const code = await run(argv, { env: { CTENO_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch: server.fetch, cwd: "/nowhere" });
+  const code = await run(argv, { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch: server.fetch, cwd: "/nowhere" });
   return { code, out: out.join("\n") };
 }
 
-describe("cteno queue, cancel and --priority", () => {
+describe("annex queue, cancel and --priority", () => {
   it("takes --priority on start and code only", () => {
     expect(parseInvocation(["start", "x", "--priority", "high"], {}).command).toMatchObject({ name: "start", priority: "high" });
     expect(parseInvocation(["code", "x", "--priority", "low"], {}).command).toMatchObject({ name: "code", priority: "low" });
     expect(() => parseInvocation(["start", "x", "--priority", "now"], {})).toThrow(/--priority must be low, normal, high/);
-    expect(() => parseInvocation(["list", "--priority", "low"], {})).toThrow(/--priority does not apply to cteno list/);
+    expect(() => parseInvocation(["list", "--priority", "low"], {})).toThrow(/--priority does not apply to annex list/);
     expect(parseInvocation(["cancel", "ab12"], {}).command).toEqual({ name: "cancel", id: "ab12" });
   });
 
   it("sends the priority when starting a task", async () => {
     const server = fakeServer(() => ({ id: ID, prompt: "x", status: "queued", skill: null, createdAt: at, updatedAt: at, result: null, events: [] }));
-    await cteno(["start", "x", "--priority", "high"], server);
+    await annex(["start", "x", "--priority", "high"], server);
     expect(server.seen[0]).toMatchObject({ method: "POST", path: "/api/tasks", body: { prompt: "x", priority: "high" } });
   });
 
   it("shows the queue, and a waiting task's place in the list", async () => {
     const snapshot = { slots: [{ model: "home/coder", limit: 1, running: [OTHER] }], waiting: [{ id: ID, model: "home/coder", priority: "normal", position: 1, estimatedWaitSeconds: 150 }] };
-    const r = await cteno(["queue"], fakeServer(() => snapshot));
+    const r = await annex(["queue"], fakeServer(() => snapshot));
     expect(r.out).toBe("home/coder: 1 of 1 slots in use (99999999)\nWaiting:\n  #1 11111111 for home/coder, normal priority, about 3 min");
     const list = renderList([{ id: ID, prompt: "x", status: "queued", skill: null, createdAt: at, updatedAt: at, result: null, queue: { model: "home/coder", priority: "normal", position: 2, estimatedWaitSeconds: null } }]);
     expect(list).toContain("queued, #2 for home/coder, wait unknown");
@@ -49,7 +49,7 @@ describe("cteno queue, cancel and --priority", () => {
 
   it("cancels a waiting task", async () => {
     const server = fakeServer(() => ({ id: ID, prompt: "x", status: "stopped", skill: null, createdAt: at, updatedAt: at, result: null, events: [] }));
-    const r = await cteno(["cancel", ID], server);
+    const r = await annex(["cancel", ID], server);
     expect(server.seen.at(-1)).toMatchObject({ method: "POST", path: `/api/tasks/${ID}/cancel` });
     expect(r.out).toContain("Cancelled task 11111111 before it started");
   });

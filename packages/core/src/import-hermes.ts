@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { listPending, listSkills, MEMORY_MAX, proposeSkill, readMemory, writeMemory } from "./knowledge.js";
 
 /**
- * Brings a Hermes Agent setup over, so Cteno can replace it:
+ * Brings a Hermes Agent setup over, so Annex can replace it:
  * - memories (memories/MEMORY.md and USER.md, entries split by "§") become remembered notes;
  * - skills Hermes or its owner wrote (not the ones Hermes ships) wait under Skills for approval;
  * - scheduled jobs are listed, to set up again, because their prompts may assume Hermes' tools.

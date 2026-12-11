@@ -19,7 +19,7 @@ export const CHAT_HELP = `Type a request. Commands:
   /apply              merge the changes into the repository on the server
   /discard            throw the changes away      /compact   summarise older messages
   /clear              forget this conversation    /stop      stop what it is doing
-  /chats              chats on the server (resume one with: cteno chat --resume <id>)
+  /chats              chats on the server (resume one with: annex chat --resume <id>)
   /todo  /help  /exit`;
 
 const short = (id: string) => id.slice(0, 8);
@@ -33,11 +33,11 @@ export async function findChat(client: Client, given: string): Promise<ChatSumma
 }
 
 /**
- * `cteno chat`: an interactive chat with the agent on the server. The conversation, its working
+ * `annex chat`: an interactive chat with the agent on the server. The conversation, its working
  * copy and every approval live on the server, so the desktop app shows and can continue the same chat.
  */
 export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string }, print: (t: string) => void, io: ChatIo): Promise<void> {
-  if (!io.ask) throw new RequestError("cteno chat needs a terminal to talk in.");
+  if (!io.ask) throw new RequestError("annex chat needs a terminal to talk in.");
   const ask = io.ask;
   const where = opts.repo ?? opts.folder;
   const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || opts.folder === repo || opts.folder.startsWith(`${repo}/`));
@@ -54,13 +54,13 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   }
   const view = await client.chat(chat.id);
   chat = view.chat;
-  print(`cteno chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
+  print(`annex chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
   print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only)`);
   print(chat.branch ? "Type /help for commands. Your files are not changed until you /apply.\n" : "Type /help for commands.\n");
   if (view.messages.length) {
     const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
     print(`Resumed "${chat.title}". Last messages:`);
-    for (const m of last) print(`  ${m.role === "user" ? "you" : "cteno"}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
+    for (const m of last) print(`  ${m.role === "user" ? "you" : "annex"}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
     print("");
   }
 
@@ -209,5 +209,5 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       print(e instanceof RequestError ? e.message : `error: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: cteno chat --resume ${short(chat.id)}`);
+  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: annex chat --resume ${short(chat.id)}`);
 }

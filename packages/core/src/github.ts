@@ -9,7 +9,7 @@ export interface GitHubSettings {
   gh: boolean;
 }
 
-export const DEFAULT_GITHUB: GitHubSettings = { remote: "origin", repo: null, apiUrl: "https://api.github.com", tokenEnv: "CTENO_GITHUB_TOKEN", gh: true };
+export const DEFAULT_GITHUB: GitHubSettings = { remote: "origin", repo: null, apiUrl: "https://api.github.com", tokenEnv: "ANNEX_GITHUB_TOKEN", gh: true };
 
 export const REPO_SLUG = /^[\w.-]+\/[\w.-]+$/;
 export const REMOTE_NAME = /^[\w.-]+$/;
@@ -56,7 +56,7 @@ export class GitHubError extends Error {
 }
 
 export const NO_TOKEN =
-  "No GitHub token: set the variable named by tasks.github.tokenEnv (CTENO_GITHUB_TOKEN by default) or GITHUB_TOKEN for the service, or sign in with gh.";
+  "No GitHub token: set the variable named by tasks.github.tokenEnv (ANNEX_GITHUB_TOKEN by default) or GITHUB_TOKEN for the service, or sign in with gh.";
 
 const GH_TIMEOUT_MS = 10_000;
 const PUSH_TIMEOUT_MS = 120_000;
@@ -129,7 +129,7 @@ export class GitHubApi {
           authorization: `Bearer ${this.token}`,
           accept: "application/vnd.github+json",
           "x-github-api-version": "2022-11-28",
-          "user-agent": "cteno",
+          "user-agent": "annex",
           ...(body === undefined ? {} : { "content-type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),

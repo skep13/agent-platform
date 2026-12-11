@@ -53,7 +53,7 @@ const PROBE_TIMEOUT_MS = 10_000;
 const REMOVE_TIMEOUT_MS = 30_000;
 const PIDS_LIMIT = "512";
 const WORK_DIR = "/work";
-const TASK_LABEL = "cteno.task";
+const TASK_LABEL = "annex.task";
 
 export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job nobody is watching may not run it where there is no sandbox. Nothing was run.";
 
@@ -73,7 +73,7 @@ export async function detectRuntime(choice: RuntimeChoice, probe: Probe = probeC
   return null;
 }
 
-export const containerName = (taskId: string) => `cteno-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job"}-${randomBytes(4).toString("hex")}`;
+export const containerName = (taskId: string) => `annex-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job"}-${randomBytes(4).toString("hex")}`;
 
 function userArgs(runtime: ContainerRuntime): string[] {
   if (runtime.name === "podman") return ["--userns=keep-id"];

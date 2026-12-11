@@ -14,7 +14,7 @@ const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: `${name}-${Math.random()}`, name, arguments: JSON.stringify(args) }] });
 
 function repo(): string {
-  const dir = tmp("cteno-pub-repo-");
+  const dir = tmp("annex-pub-repo-");
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "a.txt"), "a\n");
   git(dir, "add", "-A");
@@ -30,7 +30,7 @@ const twice = (command: string): TurnFn => async (req) => {
 async function askedInChat(command: string): Promise<number> {
   const reg = new Registry(normalizeConfig({ providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"], skills: ["code"] } } }), async () => ["m"]);
   await reg.refresh();
-  const home = tmp("cteno-pub-home-");
+  const home = tmp("annex-pub-home-");
   const folder = repo();
   const chats = new ChatService({ registry: reg, turn: twice(command), home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => folder });
   const chat = await chats.create({ repo: folder, anyFolder: true });
@@ -54,7 +54,7 @@ async function askedInTerminal(command: string): Promise<string[]> {
     line: () => undefined,
     read: async (p) => (prompts.push(p), p.includes("Allow?") ? "a" : (said.shift() ?? null)),
     turn: twice(command),
-    home: tmp("cteno-pub-thome-"),
+    home: tmp("annex-pub-thome-"),
     providers: [{ id: "fake", baseUrl: "http://fake.invalid/v1" }],
     modelsFor: async () => ["m1"],
     delegates: [],

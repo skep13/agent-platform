@@ -168,7 +168,7 @@ export function createFetchTool(fetchFn: FetchFn = (url, init) => fetch(url, ini
           approvedHosts.add(url.host);
         }
         const signal = ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS);
-        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "cteno-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "annex-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
         if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
           url = new URL(res.headers.get("location")!, url);
           continue;
@@ -279,10 +279,10 @@ export function parseSearx(json: unknown): SearchHit[] {
 }
 
 /**
- * Builds the web_search tool. With `searxUrl` (or CTENO_SEARCH_URL) it asks your own SearXNG server;
+ * Builds the web_search tool. With `searxUrl` (or ANNEX_SEARCH_URL) it asks your own SearXNG server;
  * otherwise DuckDuckGo. The owner approves searching, and can say "always" once.
  */
-export function createSearchTool(fetchFn: typeof fetch = fetch, searxUrl = process.env.CTENO_SEARCH_URL): Tool {
+export function createSearchTool(fetchFn: typeof fetch = fetch, searxUrl = process.env.ANNEX_SEARCH_URL): Tool {
   return {
     spec: {
       name: "web_search",
@@ -309,7 +309,7 @@ export function createSearchTool(fetchFn: typeof fetch = fetch, searxUrl = proce
           const r = await fetchFn("https://html.duckduckgo.com/html/", {
             method: "POST",
             signal,
-            headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0 (compatible; Cteno)" },
+            headers: { "content-type": "application/x-www-form-urlencoded", "user-agent": "Mozilla/5.0 (compatible; Annex)" },
             body: new URLSearchParams({ q: query }).toString(),
           });
           if (!r.ok) return fail(`DuckDuckGo answered ${r.status}.`);

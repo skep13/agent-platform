@@ -952,7 +952,7 @@ describe("origin guard", () => {
   async function proxied(allowedHosts: string[]) {
     const r = await registry();
     const store = new TaskStore(r, heldChat(null).chat, null);
-    const auth = new Auth(mkdtempSync(join(tmpdir(), "cteno-core-")));
+    const auth = new Auth(mkdtempSync(join(tmpdir(), "annex-core-")));
     const authorization = `Bearer ${readFileSync(auth.ownerTokenPath, "utf8").trim()}`;
     const app = createApp(config({ server: { host: "127.0.0.1", port: 4400, allowedHosts, auth: "token" } }), r, store, auth);
     return { app, authorization };

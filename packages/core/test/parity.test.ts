@@ -17,7 +17,7 @@ import { TaskStore } from "../src/tasks.js";
 import { DEFAULT_COMMAND_POLICY, type ToolContext } from "../src/tools.js";
 import { createSearchTool, htmlToText, parseDuckDuckGo, parseSearx } from "../src/tools-extra.js";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "cteno-parity-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "annex-parity-"));
 const ctx = (approve?: ToolContext["approve"]): ToolContext => ({ root: tmp(), policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 1000, approve });
 const yes: ToolContext["approve"] = async () => true;
 
@@ -47,8 +47,8 @@ describe("web_search", () => {
     const asked: string[] = [];
     const fetchFn = (async () => new Response(ddg)) as unknown as typeof fetch;
     const tool = createSearchTool(fetchFn, undefined);
-    const r = await tool.run({ query: "cteno" }, ctx(async (q) => (asked.push(q.command), true)));
-    expect(asked).toEqual(["search cteno"]);
+    const r = await tool.run({ query: "annex" }, ctx(async (q) => (asked.push(q.command), true)));
+    expect(asked).toEqual(["search annex"]);
     expect(r.ok).toBe(true);
     expect(r.output).toContain("https://example.org/a");
   });
@@ -74,10 +74,10 @@ describe("web_search", () => {
 describe("owner tools", () => {
   it("forget removes matching notes only", async () => {
     const home = tmp();
-    writeMemory(home, "- likes tea\n- works on Cteno\n- tea is green\n");
+    writeMemory(home, "- likes tea\n- works on Annex\n- tea is green\n");
     const r = await forgetTool(home).run({ text: "TEA" }, ctx());
     expect(r.output).toContain("2 notes");
-    expect(readMemory(home)).toBe("- works on Cteno\n");
+    expect(readMemory(home)).toBe("- works on Annex\n");
     expect((await forgetTool(home).run({ text: "ab" }, ctx())).ok).toBe(false);
   });
 
@@ -158,6 +158,7 @@ describe("webhook jobs", () => {
     expect(second).not.toBe(first.hook);
     expect(a.scheduler.byHook(job.id, first.hook)).toBeUndefined();
     expect(a.scheduler.byHook(job.id, second)?.id).toBe(job.id);
+    expect(a.scheduler.byHook(job.id, `${second.slice(0, -1)}é`)).toBeUndefined(); // same length in letters, not bytes
   });
 
   it("doctor reports each part", async () => {

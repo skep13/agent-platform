@@ -1,6 +1,6 @@
 # Relevant ideas from other projects
 
-Ideas Cteno can take from projects its contributors have already
+Ideas Annex can take from projects its contributors have already
 built, each linked to where it came from. Plan only: nothing here is built
 yet.
 
@@ -18,8 +18,8 @@ The **Where** column says which part of the plan it feeds (see
 
 ## From skep13's projects
 
-### Cteno ([skep13/agent-room](https://github.com/skep13/agent-room))
-The original Cteno, which this project replaces.
+### Annex ([skep13/agent-room](https://github.com/skep13/agent-room))
+The original Annex, which this project replaces.
 
 | Idea | Source | Where |
 |---|---|---|
@@ -86,8 +86,8 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 
 | Idea | Source | Where |
 |---|---|---|
-| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `cteno login` |
-| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `cteno doctor` |
+| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `annex login` |
+| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex doctor` |
 | Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install |
 | Permission questions with yes / always / no, and "what should it do instead?" after a no, so the agent changes course instead of stopping | [permissions](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/permissions.md) | Approvals |
 | Action receipts: every step that changes something leaves an append-only line next to the saved session, with what it was and how it ended | [long jobs](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/long-jobs.md) | Action log; built from the idea only: an append-only log per job of who did what, when and the result (`packages/core/src/actions.ts`) |

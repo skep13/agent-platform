@@ -26,7 +26,7 @@ export interface DiffResult {
 const GIT_TIMEOUT_MS = 60_000;
 const MAX_PATCH_CHARS = 200_000;
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/;
-const CTENO_COMMITTER = ["-c", "user.name=Cteno", "-c", "user.email=cteno@localhost"];
+const ANNEX_COMMITTER = ["-c", "user.name=Annex", "-c", "user.email=annex@localhost"];
 
 export type ApplyMode = "merge" | "ff" | "patch";
 
@@ -83,7 +83,7 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   mkdirSync(sandboxesDir, { recursive: true });
   const name = slug(taskId);
   const path = join(sandboxesDir, name);
-  const branch = `cteno/${name}`;
+  const branch = `annex/${name}`;
   const base = (await git(top, ["rev-parse", "HEAD"], signal)).trim();
   await git(top, ["worktree", "add", "-b", branch, path, base], signal);
   return { path, branch, repo: top, base };
@@ -118,7 +118,7 @@ export async function commitSandbox(sandbox: Sandbox, message: string, signal?: 
   await git(sandbox.path, ["add", "-A"], signal);
   const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
-  await git(sandbox.path, ["-c", "user.name=Cteno", "-c", "user.email=cteno@localhost", "commit", "-q", "-m", message], signal);
+  await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
   return true;
 }
 
@@ -202,7 +202,7 @@ async function fastForward(sandbox: Sandbox, target: string, checkedOut: boolean
 
 async function mergeIn(checkout: string, branch: string, message: string, signal?: AbortSignal): Promise<void> {
   try {
-    await git(checkout, [...CTENO_COMMITTER, "merge", "--no-ff", "-m", message, branch], signal);
+    await git(checkout, [...ANNEX_COMMITTER, "merge", "--no-ff", "-m", message, branch], signal);
   } catch (e) {
     const conflicts = (await git(checkout, ["diff", "--name-only", "--diff-filter=U"]).catch(() => ""))
       .split("\n")
@@ -218,7 +218,7 @@ async function mergeIn(checkout: string, branch: string, message: string, signal
 }
 
 async function mergeElsewhere(sandbox: Sandbox, target: string, message: string, signal?: AbortSignal): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), "cteno-apply-"));
+  const scratch = mkdtempSync(join(tmpdir(), "annex-apply-"));
   try {
     await git(sandbox.repo, ["worktree", "add", "--quiet", scratch, target], signal);
     await mergeIn(scratch, sandbox.branch, message, signal);

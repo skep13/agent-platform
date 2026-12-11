@@ -5,10 +5,10 @@ import { renderEvent } from "../src/render.js";
 const at = "2026-12-11T10:00:00.000Z";
 
 describe("containers in the terminal client", () => {
-  it("takes --container on cteno code only", () => {
+  it("takes --container on annex code only", () => {
     expect(parseInvocation(["code", "fix it", "--container"], {}).command).toEqual({ name: "code", request: "fix it", container: true });
     expect(parseInvocation(["code", "fix it"], {}).command).toEqual({ name: "code", request: "fix it" });
-    expect(() => parseInvocation(["start", "x", "--container"], {})).toThrow(/--container does not apply to cteno start/);
+    expect(() => parseInvocation(["start", "x", "--container"], {})).toThrow(/--container does not apply to annex start/);
   });
 
   it("says where a job's commands run", () => {

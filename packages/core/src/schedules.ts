@@ -134,8 +134,10 @@ export class Scheduler {
   /** The job a webhook address names, if its secret matches. */
   byHook(id: string, secret: string): Schedule | undefined {
     const s = this.list().find((x) => x.id === id);
-    if (!s?.hook || secret.length !== s.hook.length) return undefined;
-    return timingSafeEqual(Buffer.from(secret), Buffer.from(s.hook)) ? s : undefined;
+    if (!s?.hook) return undefined;
+    const given = Buffer.from(secret);
+    const want = Buffer.from(s.hook);
+    return given.length === want.length && timingSafeEqual(given, want) ? s : undefined;
   }
 
   /** Runs one job now. A job already running is not started twice. */

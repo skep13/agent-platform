@@ -58,9 +58,9 @@ const fixer: TurnFn = async (req) => {
 };
 
 function repoWithRemote() {
-  const remote = mkdtempSync(join(tmpdir(), "cteno-gh-remote-"));
+  const remote = mkdtempSync(join(tmpdir(), "annex-gh-remote-"));
   execFileSync("git", ["init", "-q", "--bare", "-b", "main", remote]);
-  const dir = mkdtempSync(join(tmpdir(), "cteno-gh-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "annex-gh-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   git(dir, "add", "-A");
@@ -100,10 +100,10 @@ async function setup(opts: { api: string; token?: string | null }) {
   await reg.refresh();
   const chat: ChatFn = async () => '{"verdict":"approve","notes":"ok"}';
   const github: GitHubSettings = { ...DEFAULT_GITHUB, repo: "o/r", apiUrl: opts.api, gh: false };
-  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "cteno-gh-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, {
+  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "annex-gh-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, {
     turn: fixer,
     workspace: dir,
-    sandboxDir: mkdtempSync(join(tmpdir(), "cteno-gh-sbx-")),
+    sandboxDir: mkdtempSync(join(tmpdir(), "annex-gh-sbx-")),
     github,
     githubToken: async () => (opts.token === undefined ? TOKEN : opts.token),
   });

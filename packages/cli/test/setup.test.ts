@@ -18,7 +18,7 @@ process.exit(3);
 `;
 
 function fakeBin(withCloudflared: boolean) {
-  const bin = mkdtempSync(join(tmpdir(), "cteno-setup-bin-"));
+  const bin = mkdtempSync(join(tmpdir(), "annex-setup-bin-"));
   if (withCloudflared) {
     writeFileSync(join(bin, "cloudflared"), FAKE_CLOUDFLARED);
     chmodSync(join(bin, "cloudflared"), 0o755);
@@ -32,7 +32,7 @@ function fakeServer(opts: { auth?: "token" | "off"; tokensStatus?: number } = {}
   const fetch = (async (url: string | URL | Request) => {
     const path = new URL(String(url)).pathname;
     seen.push(path);
-    if (path === "/api/info") return Response.json({ name: "Cteno", version: "0", auth: opts.auth ?? "token", providers: [], slots: {} });
+    if (path === "/api/info") return Response.json({ name: "Annex", version: "0", auth: opts.auth ?? "token", providers: [], slots: {} });
     if (path === "/api/tokens") return Response.json(opts.tokensStatus === 403 ? { error: "only the owner" } : { tokens: [] }, { status: opts.tokensStatus ?? 200 });
     return Response.json({ error: "not found" }, { status: 404 });
   }) as typeof globalThis.fetch;
@@ -40,9 +40,9 @@ function fakeServer(opts: { auth?: "token" | "off"; tokensStatus?: number } = {}
 }
 
 function fakeHost(bin: string) {
-  const home = mkdtempSync(join(tmpdir(), "cteno-setup-home-"));
+  const home = mkdtempSync(join(tmpdir(), "annex-setup-home-"));
   const services: string[][] = [];
-  const env = { PATH: bin, XDG_CONFIG_HOME: join(home, ".config"), CTENO_TOKEN: "owner-t0k3n" };
+  const env = { PATH: bin, XDG_CONFIG_HOME: join(home, ".config"), ANNEX_TOKEN: "owner-t0k3n" };
   const host: ServiceHost = {
     platform: "linux",
     home,
@@ -69,18 +69,18 @@ async function setup(argv: string[], opts: { cloudflared?: boolean; auth?: "toke
 
 const isWindows = process.platform === "win32";
 
-describe("cteno setup arguments", () => {
+describe("annex setup arguments", () => {
   it("takes the tunnel options only on setup, and checks them", () => {
-    expect(parseInvocation(["setup", "--tunnel", "home", "--hostname", "Cteno.Example.com"], {}).command).toEqual({ name: "setup", quick: false, service: false, print: false, tunnel: "home", hostname: "cteno.example.com" });
+    expect(parseInvocation(["setup", "--tunnel", "home", "--hostname", "Annex.Example.com"], {}).command).toEqual({ name: "setup", quick: false, service: false, print: false, tunnel: "home", hostname: "annex.example.com" });
     expect(() => parseInvocation(["setup", "--quick", "--tunnel", "x"], {})).toThrow(/--quick takes no other/);
     expect(() => parseInvocation(["setup", "--tunnel", "x"], {})).toThrow(/needs --hostname/);
     expect(() => parseInvocation(["setup", "--tunnel", "bad name", "--hostname", "a.example.com"], {})).toThrow(/--tunnel must be/);
     expect(() => parseInvocation(["setup", "--hostname", "a.example.com"], {})).toThrow(/go with --tunnel/);
-    expect(() => parseInvocation(["list", "--quick"], {})).toThrow(/--quick does not apply to cteno list/);
+    expect(() => parseInvocation(["list", "--quick"], {})).toThrow(/--quick does not apply to annex list/);
   });
 });
 
-describe.skipIf(isWindows)("cteno setup", () => {
+describe.skipIf(isWindows)("annex setup", () => {
   it("refuses when server.auth is off, and says why", async () => {
     const r = await setup(["--quick"], { auth: "off" });
     expect(r.code).not.toBe(0);
@@ -114,8 +114,8 @@ describe.skipIf(isWindows)("cteno setup", () => {
   it("shows both ways when no mode is given", async () => {
     const r = await setup([]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("cteno setup --quick");
-    expect(r.out).toContain("cteno setup --tunnel <name> --hostname");
+    expect(r.out).toContain("annex setup --quick");
+    expect(r.out).toContain("annex setup --tunnel <name> --hostname");
     expect(r.calls).toEqual([["--version"]]);
   });
 
@@ -128,40 +128,40 @@ describe.skipIf(isWindows)("cteno setup", () => {
   });
 
   it("writes a named tunnel's ingress config and prints, never runs, the account steps", async () => {
-    const r = await setup(["--tunnel", "home", "--hostname", "cteno.example.com"]);
+    const r = await setup(["--tunnel", "home", "--hostname", "annex.example.com"]);
     expect(r.code).toBe(0);
-    const file = join(r.home, ".config", "cteno", "cloudflared.yml");
-    expect(readFileSync(file, "utf8")).toBe("tunnel: home\ningress:\n  - hostname: cteno.example.com\n    service: http://127.0.0.1:4400\n  - service: http_status:404\n");
+    const file = join(r.home, ".config", "annex", "cloudflared.yml");
+    expect(readFileSync(file, "utf8")).toBe("tunnel: home\ningress:\n  - hostname: annex.example.com\n    service: http://127.0.0.1:4400\n  - service: http_status:404\n");
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    for (const step of ["cloudflared tunnel login", "cloudflared tunnel create home", "cloudflared tunnel route dns home cteno.example.com", `cloudflared tunnel --config ${file} run home`]) expect(r.out).toContain(step);
+    for (const step of ["cloudflared tunnel login", "cloudflared tunnel create home", "cloudflared tunnel route dns home annex.example.com", `cloudflared tunnel --config ${file} run home`]) expect(r.out).toContain(step);
     expect(r.calls).toEqual([["--version"]]);
     expect(r.services).toEqual([]);
   });
 
   it("prints only, with --print", async () => {
-    const r = await setup(["--tunnel", "home", "--hostname", "cteno.example.com", "--print"]);
+    const r = await setup(["--tunnel", "home", "--hostname", "annex.example.com", "--print"]);
     expect(r.out).toContain("tunnel: home");
     expect(r.out).toContain("sudo");
-    expect(existsSync(join(r.home, ".config", "cteno", "cloudflared.yml"))).toBe(false);
+    expect(existsSync(join(r.home, ".config", "annex", "cloudflared.yml"))).toBe(false);
   });
 
   it("installs the tunnel as a user service through the install path, only with a credentials file", async () => {
-    const without = await setup(["--tunnel", "home", "--hostname", "cteno.example.com", "--service"]);
+    const without = await setup(["--tunnel", "home", "--hostname", "annex.example.com", "--service"]);
     expect(without.code).not.toBe(0);
     expect(without.err).toContain("--service needs --credentials");
     expect(without.services).toEqual([]);
 
-    const credentials = join(mkdtempSync(join(tmpdir(), "cteno-setup-cred-")), "abc.json");
+    const credentials = join(mkdtempSync(join(tmpdir(), "annex-setup-cred-")), "abc.json");
     writeFileSync(credentials, "{}");
-    const r = await setup(["--tunnel", "home", "--hostname", "cteno.example.com", "--credentials", credentials, "--service"]);
+    const r = await setup(["--tunnel", "home", "--hostname", "annex.example.com", "--credentials", credentials, "--service"]);
     expect(r.code).toBe(0);
-    const unit = readFileSync(join(r.home, ".config", "systemd", "user", "cteno-tunnel.service"), "utf8");
-    expect(unit).toContain(`"tunnel" "--config" "${join(r.home, ".config", "cteno", "cloudflared.yml")}" "run" "home"`);
-    expect(readFileSync(join(r.home, ".config", "cteno", "cloudflared.yml"), "utf8")).toContain(`credentials-file: ${JSON.stringify(credentials)}`);
+    const unit = readFileSync(join(r.home, ".config", "systemd", "user", "annex-tunnel.service"), "utf8");
+    expect(unit).toContain(`"tunnel" "--config" "${join(r.home, ".config", "annex", "cloudflared.yml")}" "run" "home"`);
+    expect(readFileSync(join(r.home, ".config", "annex", "cloudflared.yml"), "utf8")).toContain(`credentials-file: ${JSON.stringify(credentials)}`);
     expect(r.services).toEqual([
       ["systemctl", "--user", "daemon-reload"],
-      ["systemctl", "--user", "enable", "cteno-tunnel.service"],
-      ["systemctl", "--user", "restart", "cteno-tunnel.service"],
+      ["systemctl", "--user", "enable", "annex-tunnel.service"],
+      ["systemctl", "--user", "restart", "annex-tunnel.service"],
     ]);
   });
 });

@@ -18,7 +18,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const FAKE_RUNTIME = fileURLToPath(new URL("./fixtures/fake-runtime.mjs", import.meta.url));
 
 function repo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "cteno-safety-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "annex-safety-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   writeFileSync(join(dir, "make.js"), 'require("fs").writeFileSync("made.txt", "made");\n');
@@ -39,7 +39,7 @@ const READ: Step = ["read_file", { path: "sum.js" }];
 const EDIT: Step = ["edit_file", { path: "sum.js", old_text: "a - b", new_text: "a + b" }];
 const run = (command: string): Step => ["run_command", { command }];
 
-async function setup(steps: Step[], dataDir = mkdtempSync(join(tmpdir(), "cteno-safety-data-")), runtime?: ContainerRuntime) {
+async function setup(steps: Step[], dataDir = mkdtempSync(join(tmpdir(), "annex-safety-data-")), runtime?: ContainerRuntime) {
   const workspace = repo();
   const cfg = normalizeConfig({
     providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
@@ -51,7 +51,7 @@ async function setup(steps: Step[], dataDir = mkdtempSync(join(tmpdir(), "cteno-
   const store = new TaskStore(reg, chat, dataDir, DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, {
     turn: scripted(steps),
     workspace,
-    sandboxDir: mkdtempSync(join(tmpdir(), "cteno-safety-sbx-")),
+    sandboxDir: mkdtempSync(join(tmpdir(), "annex-safety-sbx-")),
     ...(runtime ? { detectRuntime: async () => runtime } : {}),
   });
   return { store, workspace, dataDir, reg, cfg };
@@ -191,7 +191,7 @@ describe("the action log", () => {
 
 describe("stop", () => {
   it("kills the job and sweeps its containers", async () => {
-    const state = mkdtempSync(join(tmpdir(), "cteno-safety-rt-"));
+    const state = mkdtempSync(join(tmpdir(), "annex-safety-rt-"));
     const runtime: ContainerRuntime = { name: "docker", command: process.execPath, prefix: [FAKE_RUNTIME, state] };
     const { store } = await setup([run("node hang.js")], undefined, runtime);
     const task = store.create("hang", { ...CODE, container: true });
@@ -206,7 +206,7 @@ describe("stop", () => {
     });
     const stopped = store.stop(task.id, "token phone");
     expect(stopped.status).toBe("stopped");
-    await until(() => calls().some((c) => c[0] === "ps" && c.includes(`label=cteno.task=${task.id}`)));
+    await until(() => calls().some((c) => c[0] === "ps" && c.includes(`label=annex.task=${task.id}`)));
     await until(() => calls().some((c) => c[0] === "rm"));
     expect(store.actionsOf(task.id).find((a) => a.action === "stop")).toMatchObject({ who: "token phone", result: "stopped" });
   });

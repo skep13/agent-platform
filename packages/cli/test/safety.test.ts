@@ -11,7 +11,7 @@ describe("safety tiers and the action log in the terminal client", () => {
     expect(parseInvocation(["start", "x", "--tier", "read-only"], {}).command).toMatchObject({ name: "start", tier: "read-only" });
     expect(parseInvocation(["code", "x", "--tier", "commands"], {}).command).toMatchObject({ name: "code", tier: "commands" });
     expect(() => parseInvocation(["start", "x", "--tier", "root"], {})).toThrow(/--tier must be read-only, workspace-write, commands, ask/);
-    expect(() => parseInvocation(["list", "--tier", "ask"], {})).toThrow(/--tier does not apply to cteno list/);
+    expect(() => parseInvocation(["list", "--tier", "ask"], {})).toThrow(/--tier does not apply to annex list/);
     expect(parseInvocation(["log", "ab12"], {}).command).toEqual({ name: "log", id: "ab12" });
   });
 
@@ -26,7 +26,7 @@ describe("safety tiers and the action log in the terminal client", () => {
       return new Response(JSON.stringify({ actions }), { status: 200, headers: { "content-type": "application/json" } });
     }) as typeof globalThis.fetch;
     const out: string[] = [];
-    const code = await run(["log", ID], { env: { CTENO_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch, cwd: "/nowhere" });
+    const code = await run(["log", ID], { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch, cwd: "/nowhere" });
     expect(code).toBe(0);
     expect(paths).toEqual([`/api/tasks/${ID}/actions`]);
     const lines = out.join("\n").split("\n");

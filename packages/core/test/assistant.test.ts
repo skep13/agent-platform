@@ -14,7 +14,7 @@ import { Discord } from "../src/discord.js";
 import { SessionStore } from "../src/sessions.js";
 import { Telegram } from "../src/telegram.js";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "cteno-assist-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "annex-assist-"));
 
 describe("memory and skills", () => {
   it("keeps notes and skills as files and puts them in the prompt", async () => {

@@ -23,7 +23,7 @@ const FAKE_RUNTIME = fileURLToPath(new URL("./fixtures/fake-runtime.mjs", import
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
 function repo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "cteno-ctr-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "annex-ctr-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "make.js"), 'require("fs").writeFileSync("made.txt", String(process.env.HOME));\n');
   writeFileSync(join(dir, "hang.js"), 'require("fs").writeFileSync("pid.txt", String(process.pid));\nsetTimeout(() => {}, 60000);\n');
@@ -33,7 +33,7 @@ function repo(): string {
 }
 
 function fakeRuntime(): { runtime: ContainerRuntime; calls: () => string[][] } {
-  const state = mkdtempSync(join(tmpdir(), "cteno-ctr-state-"));
+  const state = mkdtempSync(join(tmpdir(), "annex-ctr-state-"));
   mkdirSync(join(state, "running"), { recursive: true });
   const log = join(state, "calls.jsonl");
   return {
@@ -59,10 +59,10 @@ async function setup(opts: { commands: string[]; runtime: ContainerRuntime | nul
   const reg = new Registry(cfg, async () => ["coder"]);
   await reg.refresh();
   const chat: ChatFn = async () => '{"verdict":"approve","notes":"ok"}';
-  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "cteno-ctr-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, {
+  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "annex-ctr-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, {
     turn: script(opts.commands),
     workspace,
-    sandboxDir: mkdtempSync(join(tmpdir(), "cteno-ctr-sbx-")),
+    sandboxDir: mkdtempSync(join(tmpdir(), "annex-ctr-sbx-")),
     container: { ...DEFAULT_CONTAINER, ...opts.settings?.(workspace.split(/[\\/]/).pop()!) },
     detectRuntime: async () => opts.runtime,
   });
@@ -87,7 +87,7 @@ describe("the container a job's commands run in", () => {
   const job: JobContainer = { runtime: { name: "docker", command: "docker", prefix: [] }, settings: DEFAULT_CONTAINER, taskId: "0b0c8f2e-5f2a" };
 
   it("mounts only the worktree, cuts the network, limits CPU and memory, and keeps the host home out", () => {
-    const args = runArgs(job, "/srv/sandboxes/abc", "cteno-abc-1", ["npm", "test"]);
+    const args = runArgs(job, "/srv/sandboxes/abc", "annex-abc-1", ["npm", "test"]);
     expect(args.slice(0, 3)).toEqual(["run", "--rm", "--name"]);
     expect(args.join(" ")).toContain("--network none");
     expect(args.join(" ")).toContain("--cpus 2 --memory 2g");
@@ -95,7 +95,7 @@ describe("the container a job's commands run in", () => {
     expect(args).toContain("type=bind,source=/srv/sandboxes/abc,target=/work");
     expect(args.filter((a) => a.startsWith("type=bind"))).toHaveLength(1);
     expect(args).toContain("HOME=/tmp");
-    expect(args).toContain("cteno.task=0b0c8f2e-5f2a");
+    expect(args).toContain("annex.task=0b0c8f2e-5f2a");
     expect(args.slice(-3)).toEqual(["node:22-bookworm-slim", "npm", "test"]);
   });
 
@@ -187,11 +187,11 @@ describe("a coding job in a container", () => {
   });
 });
 
-describe.skipIf(!process.env.CTENO_CONTAINER_SMOKE)("a real container runtime (CTENO_CONTAINER_SMOKE)", () => {
+describe.skipIf(!process.env.ANNEX_CONTAINER_SMOKE)("a real container runtime (ANNEX_CONTAINER_SMOKE)", () => {
   it("runs a command in the image with the worktree mounted and no network", async (ctx) => {
     const runtime = await detectRuntime("auto");
     if (!runtime) return ctx.skip();
-    const root = mkdtempSync(join(tmpdir(), "cteno-ctr-smoke-"));
+    const root = mkdtempSync(join(tmpdir(), "annex-ctr-smoke-"));
     writeFileSync(join(root, "hello.txt"), "hi\n");
     const run = TOOLS.find((t) => t.spec.name === "run_command")!;
     const ctxFor: ToolContext = { root, policy: { allow: { ls: true, cat: true, wget: true, id: true } }, commandTimeoutMs: 300_000, approve: async () => true, container: { runtime, settings: { ...DEFAULT_CONTAINER, image: "alpine:3" }, taskId: "smoke" } as JobContainer };
@@ -248,7 +248,7 @@ describe("a container where there is no sandbox", () => {
     const folder = repo();
     const reg = new Registry(normalizeConfig({ providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"], skills: ["code"] } } }), async () => ["m"]);
     await reg.refresh();
-    const home = mkdtempSync(join(tmpdir(), "cteno-ctr-home-"));
+    const home = mkdtempSync(join(tmpdir(), "annex-ctr-home-"));
     const outputs: string[] = [];
     const turn: TurnFn = async (req) => {
       const results = req.messages.filter((m) => m.role === "tool");

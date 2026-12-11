@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
-import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
+import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
@@ -25,15 +25,22 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { knowledgePrompt, knowledgeTools } from "./knowledge.js";
+import type { Browser } from "./browser.js";
+import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
+/** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
+const READ_ONLY_OWNER = new Set(["list_jobs"]);
+
 export type ChatEvent =
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
+  | { type: "step_start"; call: string }
+  | BrowserEvent
   | { type: "step"; call: string; ok: boolean; output: string }
   | { type: "approval"; id: string; command: string; reason: string }
   | { type: "approval_answer"; id: string; decision: Decision }
@@ -85,7 +92,7 @@ export interface ChatMessageView {
 export interface ChatServiceDeps {
   registry: Registry;
   turn: TurnFn;
-  /** Folder for saved chats (the same one the terminal uses, ~/.cteno). */
+  /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
   home: string;
   /** Where working copies are made. */
   sandboxDir: string;
@@ -93,6 +100,8 @@ export interface ChatServiceDeps {
   resolveRepo: (given?: string) => string | null;
   /** Tools from MCP servers, offered next to the built-in ones. */
   extraTools?: () => Tool[];
+  /** A browser the agent drives in chats the owner is in, and the owner can take over. */
+  browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: () => Tool[];
   container?: ContainerSettings;
@@ -360,7 +369,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []))];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home);
     try {
       const container = l.unattended ? await this.containerFor(l) : undefined;
@@ -381,6 +390,7 @@ export class ChatService {
         jail: l.unattended,
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
+        onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
       });
@@ -409,7 +419,7 @@ export class ChatService {
   private async askOwner(l: Live, req: { command: string; reason: string; tier?: Tier }): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
     const key = approvalKey(req.command);
-    const everyTime = asksEveryTime(req.tier);
+    const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
     if (!everyTime && l.always.has(key)) return true;
     const id = randomUUID();
     const decision = await new Promise<Decision>((resolve) => {
@@ -423,6 +433,10 @@ export class ChatService {
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
     if (decision === "always" && !everyTime) l.always.add(key);
     return decision !== "deny";
+  }
+
+  get browser(): Browser | undefined {
+    return this.deps.browser?.available ? this.deps.browser : undefined;
   }
 
   answerApproval(id: string, approvalId: string, decision: Decision): void {
@@ -442,7 +456,7 @@ export class ChatService {
   // ---- changes
 
   private async checkpoint(l: Live, label: string): Promise<boolean> {
-    const committed = await commitSandbox(l.sandbox, `Cteno chat: ${label.slice(0, 60)}`);
+    const committed = await commitSandbox(l.sandbox, `Annex chat: ${label.slice(0, 60)}`);
     if (committed) l.checkpoints.push(await headSha(l.sandbox));
     return committed;
   }
@@ -484,7 +498,7 @@ export class ChatService {
     this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
-      const r = await applySandbox(l.sandbox, "Cteno chat session");
+      const r = await applySandbox(l.sandbox, "Annex chat session");
       l.sandbox = await this.freshSandbox(l.sandbox.repo);
       l.base = await headSha(l.sandbox);
       l.checkpoints = [];

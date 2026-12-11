@@ -12,7 +12,7 @@ import { DEFAULT_MAX_REVISIONS, TaskStore, TaskStateError, type Task } from "../
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
 function repo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "cteno-apply-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "annex-apply-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   writeFileSync(join(dir, "other.txt"), "one\n");
@@ -39,7 +39,7 @@ async function setup() {
   const reg = new Registry(cfg, async () => ["coder"]);
   await reg.refresh();
   const chat: ChatFn = async () => '{"verdict":"approve","notes":"ok"}';
-  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "cteno-apply-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, { turn: fixer, workspace, sandboxDir: mkdtempSync(join(tmpdir(), "cteno-apply-sbx-")) });
+  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "annex-apply-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 2, maxConcurrency: 1 }, { turn: fixer, workspace, sandboxDir: mkdtempSync(join(tmpdir(), "annex-apply-sbx-")) });
   return { store, workspace, app: createApp(cfg, reg, store) };
 }
 
@@ -63,7 +63,7 @@ async function finishedJob() {
 const branchOf = (t: Task) => (t.events.find((e) => e.type === "sandbox") as { branch: string }).branch;
 const request = (path: string, init?: RequestInit) => new Request(`http://127.0.0.1:4400${path}`, { ...init, headers: { host: "127.0.0.1:4400", "content-type": "application/json" } });
 
-describe("cteno diff", () => {
+describe("annex diff", () => {
   it("shows what the job changed against the commit it started from, even after the checkout moved on", async () => {
     const { store, workspace, id } = await finishedJob();
     writeFileSync(join(workspace, "other.txt"), "two\n");
@@ -131,7 +131,7 @@ describe("applying an approved branch", () => {
 
   it("refuses a target branch checked out in another worktree, and an unknown branch", async () => {
     const { store, workspace, id } = await finishedJob();
-    git(workspace, "worktree", "add", "-q", "-b", "elsewhere", mkdtempSync(join(tmpdir(), "cteno-apply-wt-")) + "/wt");
+    git(workspace, "worktree", "add", "-q", "-b", "elsewhere", mkdtempSync(join(tmpdir(), "annex-apply-wt-")) + "/wt");
     await expect(store.apply(id, { target: "elsewhere" })).rejects.toThrow(/checked out in/);
     await expect(store.apply(id, { target: "nope" })).rejects.toThrow(/no branch called "nope"/);
     expect(store.get(id)!.status).toBe("awaiting_approval");

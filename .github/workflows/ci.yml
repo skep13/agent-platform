@@ -16,5 +16,5 @@ jobs:
       - run: npm ci
       - run: npm run check
         env:
-          CTENO_CONTAINER_SMOKE: ${{ runner.os == 'Linux' && '1' || '' }}
+          ANNEX_CONTAINER_SMOKE: ${{ runner.os == 'Linux' && '1' || '' }}
       - run: npm run build

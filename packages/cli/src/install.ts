@@ -8,9 +8,9 @@ import { RequestError, UsageError } from "./errors.js";
 
 const { dirname, join, resolve } = posix;
 
-export const SYSTEMD_UNIT_NAME = "cteno.service";
-export const LAUNCHD_LABEL = "ai.cteno.core";
-const SYSTEMD_DESCRIPTION = "Cteno job runner";
+export const SYSTEMD_UNIT_NAME = "annex.service";
+export const LAUNCHD_LABEL = "ai.annex.core";
+const SYSTEMD_DESCRIPTION = "Annex job runner";
 const CONFIG_ENV = "AGENT_PLATFORM_CONFIG";
 const RESTART_DELAY_SECONDS = 5;
 const START_LIMIT_INTERVAL_SECONDS = 60;
@@ -115,7 +115,7 @@ export function systemdUnitPath(host: ServiceHost): string {
 }
 
 export function envFilePath(host: ServiceHost): string {
-  return join(configHome(host), "cteno", "env");
+  return join(configHome(host), "annex", "env");
 }
 
 export function launchAgentPath(host: ServiceHost): string {
@@ -123,7 +123,7 @@ export function launchAgentPath(host: ServiceHost): string {
 }
 
 export function launchdLogDir(host: ServiceHost): string {
-  return join(host.home, "Library", "Logs", "cteno");
+  return join(host.home, "Library", "Logs", "annex");
 }
 
 export function buildSystemdUnit(host: ServiceHost, configPath: string | undefined): string {
@@ -150,11 +150,11 @@ export function buildSystemdUnit(host: ServiceHost, configPath: string | undefin
 }
 
 export function launchWrapperArguments(host: ServiceHost): string[] {
-  return ["/bin/sh", "-c", SOURCE_ENV_AND_RUN, "cteno", envFilePath(host), host.nodePath, host.corePath];
+  return ["/bin/sh", "-c", SOURCE_ENV_AND_RUN, "annex", envFilePath(host), host.nodePath, host.corePath];
 }
 
 export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | undefined): string {
-  const logFile = join(launchdLogDir(host), "cteno.log");
+  const logFile = join(launchdLogDir(host), "annex.log");
   const environment =
     configPath === undefined
       ? []
@@ -193,7 +193,7 @@ export function buildLaunchAgentPlist(host: ServiceHost, configPath: string | un
 }
 
 export function manualStartMessage(host: ServiceHost, command: string): string {
-  return `cteno ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:\n  node dist/main.js`;
+  return `annex ${command} is not supported on ${host.platform === "win32" ? "Windows" : host.platform} yet.\nStart the core by hand from ${nativeDirname(nativeDirname(host.corePath))}:\n  node dist/main.js`;
 }
 
 export function chooseConfigPath(host: ServiceHost, config: string | undefined): { path: string | undefined; fromEnv: boolean } {
@@ -332,7 +332,7 @@ export async function installService(host: ServiceHost, options: InstallOptions)
   if (chosen.path !== undefined) assertConfigIsFile(chosen.path);
   const existing = await readIfPresent(service.filePath);
   if (existing !== undefined && !isOurs(existing) && !options.force) {
-    throw new RequestError(`${service.filePath} exists and was not made by cteno install. Move it away, or run cteno install --force to replace it.`);
+    throw new RequestError(`${service.filePath} exists and was not made by annex install. Move it away, or run annex install --force to replace it.`);
   }
   if (service.logDir) await mkdir(service.logDir, { recursive: true });
   const envWarnings = await ensureEnvFile(service.envFilePath);
@@ -340,9 +340,9 @@ export async function installService(host: ServiceHost, options: InstallOptions)
   await writeReplacing(service.filePath, service.content);
   const common = [
     configNote.replace(/^# /, ""),
-    `Provider API keys: put NAME='value' lines in ${service.envFilePath} (mode 0600), then run cteno install again to restart. Nothing secret is written to the service file.`,
+    `Provider API keys: put NAME='value' lines in ${service.envFilePath} (mode 0600), then run annex install again to restart. Nothing secret is written to the service file.`,
     ...envWarnings,
-    "Run cteno install again after changing Node: the service uses the Node that ran this command.",
+    "Run annex install again after changing Node: the service uses the Node that ran this command.",
   ];
   if (host.platform === "linux") {
     await runChecked(host, "systemctl", ["--user", "daemon-reload"]);
@@ -360,7 +360,7 @@ export async function installService(host: ServiceHost, options: InstallOptions)
   await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath]);
   return [
     `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,
-    `Logs: ${join(service.logDir!, "cteno.log")}`,
+    `Logs: ${join(service.logDir!, "annex.log")}`,
     ...common,
   ];
 }
@@ -369,7 +369,7 @@ export async function uninstallService(host: ServiceHost): Promise<string[]> {
   const service = planService(host, undefined, "uninstall");
   const existing = await readIfPresent(service.filePath);
   if (existing === undefined) return [`Nothing to remove: ${service.filePath} does not exist.`];
-  if (!isOurs(existing)) throw new RequestError(`${service.filePath} was not made by cteno install, so it was left alone`);
+  if (!isOurs(existing)) throw new RequestError(`${service.filePath} was not made by annex install, so it was left alone`);
   if (host.platform === "linux") {
     await runChecked(host, "systemctl", ["--user", "disable", "--now", SYSTEMD_UNIT_NAME]);
     await rm(service.filePath);

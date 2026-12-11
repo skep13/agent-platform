@@ -10,7 +10,7 @@ import { defaultTools } from "../src/tools-extra.js";
 const run = defaultTools().find((t) => t.spec.name === "run_command")!;
 
 describe.runIf(jailAvailable())("sandboxed commands", () => {
-  const base = mkdtempSync(join(tmpdir(), "cteno-jt-"));
+  const base = mkdtempSync(join(tmpdir(), "annex-jt-"));
   const root = join(base, "job");
   const secret = join(base, "private");
   mkdirSync(root);
@@ -30,7 +30,7 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
   });
 
   it("cannot write outside it, or into .git", async () => {
-    const outside = join(homedir(), `cteno-jail-escape-${process.pid}`);
+    const outside = join(homedir(), `annex-jail-escape-${process.pid}`);
     for (const path of [outside, join(base, "next-door"), join(root, ".git", "hook")]) {
       const r = await node(`require("fs").writeFileSync(${JSON.stringify(path)}, "x")`);
       expect(r.ok).toBe(false);
@@ -44,15 +44,15 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
     expect(r.output).not.toContain("top-secret-value");
   });
 
-  it("cannot reach other machines, but can use this one", async () => {
+  it("cannot reach other machines, or services on this one such as Annex's own API", async () => {
     const away = await node('require("net").connect(80, "1.1.1.1").on("connect", () => { console.log("OUT"); process.exit(0) }).on("error", (e) => { console.log(e.code); process.exit(1) })');
-    expect(away.output).toContain("EPERM");
+    expect(away.output).toMatch(/EPERM|ENETUNREACH|EACCES/);
     const server = createServer((s) => s.end());
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.address() as { port: number }).port;
-    const here = await node(`require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("local"); process.exit(0) })`);
+    const here = await node(`require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("REACHED"); process.exit(0) }).on("error", (e) => { console.log(e.code); process.exit(1) })`);
     server.close();
-    expect(here.output).toContain("local");
+    expect(here.output).not.toContain("REACHED");
   });
 
   it("cannot open apps or script them", async () => {

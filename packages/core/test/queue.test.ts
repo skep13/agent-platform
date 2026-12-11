@@ -138,7 +138,7 @@ describe("tasks in the queue", () => {
   });
 
   it("keeps waiting tasks across a restart and runs them, while a running one still fails", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "cteno-queue-data-"));
+    const dir = mkdtempSync(join(tmpdir(), "annex-queue-data-"));
     const before = heldChat();
     const first = await store(before.chat, { perModel: 1, models: {} }, dir);
     const running = first.tasks.create("job a", CODE);

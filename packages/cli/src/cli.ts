@@ -28,7 +28,7 @@ export interface Io {
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
   turnSignal?: () => AbortSignal;
-  /** The folder `cteno chat` works in when --repo is not given. Only for a server on this machine. */
+  /** The folder `annex chat` works in when --repo is not given. Only for a server on this machine. */
   folder?: string;
   /** Writes text with no newline added. */
   write?: (text: string) => void;
@@ -58,7 +58,7 @@ function appliedText(task: Task): string {
 }
 
 /**
- * `cteno code`: starts a coding task on the server, shows each step, puts commands outside the
+ * `annex code`: starts a coding task on the server, shows each step, puts commands outside the
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
@@ -95,7 +95,7 @@ export async function codeSession(client: Client, request: string, options: { re
     if (current.result) print(`\n${current.result.split("\n```diff")[0]!.trimEnd()}`);
     if (diff?.type === "diff") print(diff.files.length ? `\n${diff.patch}` : "\nNo files were changed.");
     if (!io.ask) {
-      print(`\nWaiting for you. Run "cteno apply ${shortId(current.id)}" to merge it, "cteno message ${shortId(current.id)} \"<note>\"" to ask for changes, or "cteno reject ${shortId(current.id)}" to discard it.`);
+      print(`\nWaiting for you. Run "annex apply ${shortId(current.id)}" to merge it, "annex message ${shortId(current.id)} \"<note>\"" to ask for changes, or "annex reject ${shortId(current.id)}" to discard it.`);
       return;
     }
     const answer = (await io.ask("\n[a]pply, [r]evise with a note, [x] reject, [k]eep for later: ")).trim();
@@ -111,7 +111,7 @@ export async function codeSession(client: Client, request: string, options: { re
       return;
     }
     if (key.startsWith("k")) {
-      print(`Kept. Come back to it with "cteno show ${shortId(current.id)}".`);
+      print(`Kept. Come back to it with "annex show ${shortId(current.id)}".`);
       return;
     }
     if (key.startsWith("r")) {
@@ -160,7 +160,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       const lines = [`Notes remembered: ${r.notes}${r.notesSkipped ? ` (${r.notesSkipped} left out: memory is full)` : ""}`];
       lines.push(r.skills.length ? `Skills waiting for your approval under Skills: ${r.skills.join(", ")}` : "No skills of your own to bring over.");
       if (r.skillsSkipped.length) lines.push(`Skills already here or not brought over: ${r.skillsSkipped.join(", ")}`);
-      if (r.jobs.length) lines.push("Hermes jobs to set up again (ask Cteno, e.g. \"every morning at 8, ...\"):", ...r.jobs.map((j) => `  ${j}`));
+      if (r.jobs.length) lines.push("Hermes jobs to set up again (ask Annex, e.g. \"every morning at 8, ...\"):", ...r.jobs.map((j) => `  ${j}`));
       print(lines.join("\n"));
       return;
     }
@@ -200,7 +200,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "reviews": {
       const { task, sent } = await client.sendReviewComments(await client.resolveId(command.id));
-      print(json ? JSON.stringify({ task, sent }, null, 2) : sent ? `Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with cteno watch ${task.id.slice(0, 8)}.` : "No new review comments.");
+      print(json ? JSON.stringify({ task, sent }, null, 2) : sent ? `Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${task.id.slice(0, 8)}.` : "No new review comments.");
       return;
     }
     case "log": {
@@ -225,7 +225,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "message": {
       const task = await client.message(await client.resolveId(command.id), command.note);
-      printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "cteno watch ${shortId(task.id)}".`);
+      printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "annex watch ${shortId(task.id)}".`);
       return;
     }
     case "cancel": {
@@ -255,7 +255,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "tokenList": {
       const { tokens } = await client.tokens();
-      const text = tokens.length ? renderTokens(tokens) : 'No named tokens. Make one with "cteno token new <name>".';
+      const text = tokens.length ? renderTokens(tokens) : 'No named tokens. Make one with "annex token new <name>".';
       print(json ? JSON.stringify({ tokens }, null, 2) : text);
       return;
     }
@@ -288,7 +288,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
     const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
     if (token !== undefined && sendsTokenInClear(server)) {
-      io.err(printable(`cteno: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
+      io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
     if (command.name === "setup") {
@@ -300,10 +300,10 @@ export async function run(argv: string[], io: Io): Promise<number> {
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(printable(`cteno: ${e.message}\nRun "cteno --help" for usage.`));
+      io.err(printable(`annex: ${e.message}\nRun "annex --help" for usage.`));
       return EXIT_USAGE;
     }
-    io.err(printable(`cteno: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`));
+    io.err(printable(`annex: ${e instanceof RequestError ? e.message : `unexpected error: ${e instanceof Error ? e.message : String(e)}`}`));
     return EXIT_REQUEST_FAILED;
   }
 }

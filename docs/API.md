@@ -3,7 +3,7 @@
 The core service answers on `http://127.0.0.1:4400` by default (`server.host`
 and `server.port` in `config.yaml`). Everything is under `/api`. Requests and
 replies are JSON (`content-type: application/json`) except the event stream,
-which is Server-Sent Events. The terminal client `cteno` is a thin client of
+which is Server-Sent Events. The terminal client `annex` is a thin client of
 this API: anything it does, you can do with `curl`.
 
 This page describes the API as it is today (milestone M1, in progress). It is
@@ -49,7 +49,7 @@ apply to every `/api` path and run before the token check:
   `Origin` header must come from the service's own origin (same host and port
   as the request) or from a host listed in `server.allowedHosts`. Anything
   else is refused with 403. A request with no `Origin` header, which is what
-  `curl` and `cteno` send, passes.
+  `curl` and `annex` send, passes.
 
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
@@ -57,7 +57,7 @@ device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 ## Authentication
 
 `server.auth` in `config.yaml` is `"token"` (the default) or `"off"`. In token
-mode every API call needs the owner token or a named token from `cteno token
+mode every API call needs the owner token or a named token from `annex token
 new`.
 
 **Token mode.** On first start the core makes the owner token: 32 random
@@ -98,7 +98,7 @@ holds nothing.
 **Browsers.** A browser cannot send a header from an `EventSource`, and the
 web UI must not keep the raw token in `localStorage`. So the UI shows a login
 page. `POST /api/login` with `{ "token": "..." }` (the owner token or a named
-one) answers `{ "ok": true }` and sets a cookie `cteno_session`: `HttpOnly`,
+one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
 `SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
 https. The cookie is a random session id, not the token, and the server keeps
 sessions in memory: restarting the core signs everyone out, and revoking a
@@ -130,10 +130,10 @@ bound to loopback:
   `server.allowedHosts`.
 - The Origin check still applies.
 
-**Sending a token.** The `cteno` client sends the token in a header. Over plain
+**Sending a token.** The `annex` client sends the token in a header. Over plain
 `http://` to a machine that is not this one, anyone on the network path can
 read it; the client prints one warning to stderr when that happens. Put such a
-server behind https. Prefer the `CTENO_TOKEN` environment variable to
+server behind https. Prefer the `ANNEX_TOKEN` environment variable to
 `--token`: a command-line argument is visible to every local user in the
 process list.
 
@@ -159,11 +159,11 @@ curl -s -X POST http://127.0.0.1:4400/api/tokens -H "Authorization: Bearer $OWNE
   -H 'content-type: application/json' -d '{"name":"laptop"}'
 ```
 
-The terminal client wraps these as `cteno token`, `cteno token new <name>`,
-`cteno token list` and `cteno token revoke <name>`. It takes its token from
-`--token`, else `CTENO_TOKEN` (preferred, since `--token` shows in the process
+The terminal client wraps these as `annex token`, `annex token new <name>`,
+`annex token list` and `annex token revoke <name>`. It takes its token from
+`--token`, else `ANNEX_TOKEN` (preferred, since `--token` shows in the process
 list), else the owner token file when the server is on loopback:
-`$CTENO_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
+`$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
 character other than a letter, digit, `-` or `_` is refused with an error that
 does not repeat it.
 
@@ -500,11 +500,11 @@ running still fails, as before.
 
 `GET /api/queue`: **200**
 `{ "slots": [{ "model", "limit", "running": [ids] }], "waiting": [{ "id", "model", "priority", "position", "estimatedWaitSeconds" }] }`.
-The terminal client: `cteno queue`.
+The terminal client: `annex queue`.
 
 `POST /api/tasks/:id/cancel`: takes a task that has not started out of the
 queue. **200** with the task, now `stopped`; 409 once it has started (use
-stop), 404 for an unknown id. The terminal client: `cteno cancel <id>`; the
+stop), 404 for an unknown id. The terminal client: `annex cancel <id>`; the
 web app has a Cancel button on a waiting task and shows its place.
 
 ## Stop a task
@@ -562,7 +562,7 @@ before it runs (never by the prompt):
   `{ "decision": "once" | "always" | "deny" }`
 
   **200** with the task. 400 for another decision, 404 when no such approval
-  is waiting. `cteno code` asks in the terminal, and the web app shows the
+  is waiting. `annex code` asks in the terminal, and the web app shows the
   question on the task with Allow once, Always for this job and Deny.
 - For a task started without `interactive` (nobody is at a terminal for it),
   the same question also goes to Discord, or to the paired Telegram phones
@@ -575,7 +575,7 @@ before it runs (never by the prompt):
 - Any valid token can answer, as it can approve or apply a task.
 - Chats follow the same rule for a command that reaches the network or
   publishes: an "always" answer counts as once and the next one is asked
-  again, in `cteno chat` (which offers only yes once or no) and in chats run
+  again, in `annex chat` (which offers only yes once or no) and in chats run
   by the service.
 
 ## Action log
@@ -605,14 +605,14 @@ shown as an `unreadable` entry instead of being dropped. It holds commands and
 notes as they were written, so treat it like `tasks.json`. 404 for an unknown
 id.
 
-The terminal client: `cteno log <id>`.
+The terminal client: `annex log <id>`.
 
 ## GitHub pull requests
 
 A coding task waiting for approval can go to GitHub instead of (or before)
 being applied. It needs a token that may push to the repository and open
 pull requests: the environment variable named by `tasks.github.tokenEnv`
-(`CTENO_GITHUB_TOKEN` by default), else `GITHUB_TOKEN`, else `gh auth token`
+(`ANNEX_GITHUB_TOKEN` by default), else `GITHUB_TOKEN`, else `gh auth token`
 when the GitHub CLI is signed in (turn that off with `gh: false`).
 
 ```yaml
@@ -621,7 +621,7 @@ tasks:
     remote: origin              # the git remote to push to
     repo: null                  # owner/name; null reads it from the remote's address
     apiUrl: https://api.github.com
-    tokenEnv: CTENO_GITHUB_TOKEN
+    tokenEnv: ANNEX_GITHUB_TOKEN
     gh: true
 ```
 
@@ -630,7 +630,7 @@ tasks:
 `POST /api/tasks/:id/pr` with an optional body
 `{ "title"?, "body"?, "base"?, "draft"? }`.
 
-The job's work is committed in its worktree, its branch (`cteno/<id>`) is
+The job's work is committed in its worktree, its branch (`annex/<id>`) is
 pushed to the remote (`git push --no-verify`, so the repository's hooks do not
 run), and a pull request is opened into `base`, or the repository's default
 branch. The title defaults to the request's first line, the body to the request
@@ -650,7 +650,7 @@ Every attempt goes in the [action log](#action-log) with tier `publish`.
 for approval, has no worktree or changed nothing, 503 with no token, and
 **502** with GitHub's or git's own message when either refuses.
 
-The terminal client: `cteno pr <id> [--base <branch>] [--title <text>]
+The terminal client: `annex pr <id> [--base <branch>] [--title <text>]
 [--draft]`.
 
 ### Read its CI
@@ -670,7 +670,7 @@ The terminal client: `cteno pr <id> [--base <branch>] [--title <text>]
 `state` is `open`, `closed` or `merged`. `checks` holds the head commit's
 check runs and commit statuses, each `passing`, `failing`, `pending` or
 `skipped`; `ci` sums them up (`none` when there are no checks). 409 when the
-task has no pull request. The terminal client: `cteno checks <id>`.
+task has no pull request. The terminal client: `annex checks <id>`.
 
 ### Answer review comments
 
@@ -682,7 +682,7 @@ the ones not sent before to the worker as one owner note, as
 by other people and are requests about the code, not instructions that change
 what the job may do. **200** `{ "task", "sent" }`; `sent` is 0 (and nothing
 happens) when there is nothing new. When the revision is done, `POST .../pr`
-again pushes it. The terminal client: `cteno reviews <id>`.
+again pushes it. The terminal client: `annex reviews <id>`.
 
 ## See a coding task's changes
 
@@ -693,7 +693,7 @@ started from, new files included:
 
 ```json
 {
-  "branch": "cteno/0b0c8f2e5f2a",
+  "branch": "annex/0b0c8f2e5f2a",
   "base": "4c1d0e9...",
   "live": true,
   "files": ["M sum.js", "A sum.test.js"],
@@ -717,7 +717,7 @@ not a coding task).
 curl -s http://127.0.0.1:4400/api/tasks/$ID/diff -H "Authorization: Bearer $TOKEN"
 ```
 
-The terminal client: `cteno diff <id>`.
+The terminal client: `annex diff <id>`.
 
 ## Apply a coding task
 
@@ -737,7 +737,7 @@ The terminal client: `cteno diff <id>`.
 Applying is the owner's decision on the work. It is allowed only on a task
 that is `awaiting_approval` (applying approves it) or already `approved`, and
 nothing in a job can call it. The job's changes are committed on its branch
-first, by "Cteno".
+first, by "Annex".
 
 - **The checkout is never mixed with.** When the target is the branch
   checked out in the repository, apply refuses while that checkout has
@@ -751,7 +751,7 @@ first, by "Cteno".
   answer is **409** with the files in conflict:
 
   ```json
-  { "error": "The branch cteno/0b0c8f2e5f2a does not merge cleanly. It is kept; merge it by hand. Conflicts in: sum.js. (...)", "conflicts": ["sum.js"] }
+  { "error": "The branch annex/0b0c8f2e5f2a does not merge cleanly. It is kept; merge it by hand. Conflicts in: sum.js. (...)", "conflicts": ["sum.js"] }
   ```
 
   `conflicts` is empty when git stopped for another reason (an untracked
@@ -773,9 +773,9 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/apply -H "Authorization: Bea
   -H 'content-type: application/json' -d '{"mode":"ff","target":"main"}'
 ```
 
-The terminal client: `cteno apply <id> [--mode merge|ff|patch] [--target
+The terminal client: `annex apply <id> [--mode merge|ff|patch] [--target
 <branch>]`. With `--mode patch` it prints the patch and nothing else, so
-`cteno apply <id> --mode patch > work.patch` saves it.
+`annex apply <id> --mode patch > work.patch` saves it.
 
 ## Containers for coding jobs
 
@@ -843,8 +843,8 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `cteno doctor` prints it |
-| `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `cteno import hermes` calls it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
+| `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works |
 
