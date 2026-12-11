@@ -75,10 +75,12 @@ const assistant = chats ? createAssistant(chats, ctenoHome) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
 assistant?.scheduler.start();
 void assistant?.telegram.start();
+void assistant?.discord.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     assistant?.scheduler.stop();
     assistant?.telegram.stop();
+    assistant?.discord.stop();
     chats?.stopAll();
     mcp?.stop();
     process.exit(0);

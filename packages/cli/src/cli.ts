@@ -3,6 +3,7 @@ import { chatSession } from "./chatsession.js";
 import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
+import { installSystemService, uninstallSystemService } from "./system-service.js";
 import { printable } from "./printable.js";
 import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
@@ -229,12 +230,17 @@ async function execute(command: Command, client: Client, json: boolean, print: P
   }
 }
 
+function runServiceCommand(host: ServiceHost, command: Extract<Command, { name: "install" | "uninstall" }>): Promise<string[]> {
+  if (command.name === "install") return command.system ? installSystemService(host, command) : installService(host, command);
+  return command.system ? uninstallSystemService(host, command) : uninstallService(host);
+}
+
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
     if (command.name === "install" || command.name === "uninstall") {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
-      const lines = command.name === "install" ? await installService(host, command) : await uninstallService(host);
+      const lines = await runServiceCommand(host, command);
       const print = json ? () => undefined : (text: string) => io.out(printable(text));
       lines.forEach(print);
       if (json) io.out(JSON.stringify({ [command.name]: lines }, null, 2));

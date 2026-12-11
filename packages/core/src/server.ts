@@ -44,6 +44,10 @@ const MAX_BODY_BYTES = 256 * 1024;
 const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as const;
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
+const FORWARDED_WITH_AUTH_OFF =
+  'refused: this request came through a proxy or tunnel (it carries a forwarding header such as X-Forwarded-For, Forwarded or CF-Connecting-IP), and with server.auth "off" nobody is asked for a token. Set server.auth "token" to reach Cteno through a proxy or tunnel';
 const PUBLIC_ROUTES = [
   { method: "GET", path: "/api/health" },
   { method: "POST", path: "/api/login" },
@@ -60,6 +64,15 @@ function bearerToken(header: string | undefined): string | null {
 
 function isHttps(c: Context): boolean {
   return new URL(c.req.url).protocol === "https:" || c.req.header("x-forwarded-proto") === "https";
+}
+
+function isForwarded(c: Context): boolean {
+  return FORWARDING_HEADERS.some((name) => c.req.header(name) !== undefined);
+}
+
+function isDirectFromThisMachine(c: Context): boolean {
+  const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+  return from !== undefined && LOOPBACK_ADDRESSES.includes(from) && !isForwarded(c);
 }
 
 function parsedHost(value: string): { host: string; hostname: string } | null {
@@ -102,6 +115,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (!isKnownHost(requestHost, allowedHosts)) {
       return c.json({ error: `unknown host ${requestHost}: ${unknownHostHelp}` }, 403);
     }
+    if (!tokenAuth && isForwarded(c)) return c.json({ error: FORWARDED_WITH_AUTH_OFF }, 403);
     if (SAFE_METHODS.includes(c.req.method)) return next();
     if (!isOwnOrigin(c.req.header("origin"), requestHost, allowedHosts)) {
       return c.json({ error: "cross-origin request refused" }, 403);
@@ -359,8 +373,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
       // A folder that is not on the list is opened only for the owner, from this machine.
-      const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
-      const anyFolder = c.get("principal").kind === "owner" && (from === "127.0.0.1" || from === "::1" || from === "::ffff:127.0.0.1");
+      const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
       if (b.repo === "shared" && c.get("principal").kind === "owner") {
         mkdirSync(dropDir(), { recursive: true });
@@ -510,6 +523,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       await discord.connect(text(b.token).trim(), text(b.user).trim());
       return discord.status();
     }));
+    app.put("/api/discord/access", limitBody, owned((_, b) => discord.setAccess(b.access)));
 
     app.get("/api/telegram", owned(() => telegram.status()));
     app.put("/api/telegram", limitBody, owned((_, b) => telegram.setToken(text(b.token).trim())));

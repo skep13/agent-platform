@@ -38,6 +38,80 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Combined fixes: own system account, Windows delegates, owner is not loopback, Discord chat, hub sync, desktop and macOS CI, credits
+
+One branch, `annex-fixes-11dec`, with the open branches merged in order
+(network-hub-sync, desktop-build, mac-move-script-ci, discord-complete,
+windows-delegates, owner-not-loopback, arty-credits, service-own-account), then
+merged onto `cteno-parity` as `annex-fixes-cteno` with every name moved to Cteno.
+Squash at merge time.
+
+- **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
+  fallback. npm shims resolve to their target. Other `.cmd` and `.bat` files
+  run through `cmd.exe /d /e:ON /v:OFF /s /c` with verbatim arguments and
+  BatBadBut quoting. `.ps1` runs through `powershell -NoProfile -File`, by its
+  full path under `SystemRoot`, and delegates get
+  `NoDefaultCurrentDirectoryInExePath=1`. `shell: true` is never
+  used. CR, LF and NUL in an argument throw. `PASS_ENV` gains the Windows
+  variables. This replaces the "Left" note of the Windows CI fixes entry.
+- **Owner is not loopback:** with `server.auth: "off"`, a request carrying
+  `Forwarded`, `X-Forwarded-*`, `Via`, `X-Real-IP`, `CF-Connecting-IP` or
+  `True-Client-IP` gets 403. A reverse proxy must send `X-Forwarded-For`. An unlisted folder in `POST /api/chats` needs the
+  owner token and a direct local connection. API.md, SECURITY.md and README
+  say so.
+- **Discord chat:** the bot polls its direct-message channel with the owner
+  (REST, no gateway), answers like Telegram (one chat at a time, `/new` and
+  `/start`, a typing sign, no mentions), and keeps an access level in
+  `discord.json` (`PUT /api/discord/access`, a choice in the panel). Only the
+  saved user ID is answered. Approvals by reaction keep working while a chat
+  turn waits. `start()` and `stop()` are wired into `main.ts`. Files are not
+  handled, same as Telegram. The comment about a new chat on an access
+  change is back, now on `rightsChanged`.
+- **Credits:** checked main and the branches for code or ideas from Arty,
+  ArtyCode, ArtyBox, ArtyEngine and starfire.ai. No code from any of them is
+  in the repository, so no NOTICE is needed; the `Host` and `Origin` guard was
+  written from the idea only. RELEVANT-IDEAS.md has two new rows (owner-only
+  Discord chat, private settings file check) and the **Where** column names
+  the file for ideas already built. The forwarded-request check in
+  owner-not-loopback is part of the already credited "checks behind proxies"
+  idea.
+- **Own system account (Linux):** `cteno install --system` is a root script;
+  with `--print` it only shows what it would do and it never calls `sudo`
+  itself. It makes a `cteno` system account, the program in `/opt/cteno`, a
+  read-only config copy in `/var/lib/cteno`, a root-only `/etc/cteno/env`, a
+  shared `/srv/cteno-work` and a hardened unit, and leaves a copy of the owner
+  token in `~/.config/cteno/owner-token`, which the CLI reads for port 4400. `cteno uninstall
+  --system [--purge]` never deletes `/srv/cteno-work`. macOS points to the
+  move script; Windows is not supported yet. Tested without root (unit and
+  script text, `sh -n`, `systemd-analyze verify`, a stubbed run), not yet on a
+  real machine. Containers will need `RestrictNamespaces` loosened.
+- **Review fixes:** git config and the token copy no longer run as root
+  inside the `cteno` home (git runs as `cteno`; the token is read as `cteno`,
+  written as the owner, and a linked token is refused). Install marks what it
+  made in `/etc/cteno/.cteno-install`, refuses an unmarked account or folder
+  unless `--force`, never replaces a foreign `/opt/cteno`, and `--purge` only
+  removes marked things. The script checks for git 2.46 before trusting
+  `/srv/cteno-work/*`. The per-user `cteno install` refuses while the system
+  unit exists. Workflows get `permissions: contents: read`.
+- **For Jacob, the shared folder:** the service can write `.git/config` and
+  `.git/hooks` in `/srv/cteno-work`, so git run there as the owner can run
+  code the service wrote. Options: keep it and document it (done in
+  SERVICE.md and SECURITY.md); make the folder service-only and have the
+  owner fetch from it into their own clone with hooks off; or have the
+  service work only in its own clones and hand back branches through a bare
+  repository the owner pulls from.
+- **Cteno rename:** conflicts resolved in favour of the rename. The system
+  account, folders, marker, token copy and docs use cteno names
+  (`cteno install --system`, the `cteno` account, `/opt/cteno`,
+  `/var/lib/cteno`, `/etc/cteno`, `/srv/cteno-work`). An own-account service
+  installed under the old name is not carried over (renaming a system account
+  and its folders under a running service is not safe to automate);
+  `cteno install --system` stops while the old unit is installed and says how
+  to remove it. SERVICE.md explains the manual move.
+- **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
+  no conflicts.
+- Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match
+  the above.
 ### 2026-12-11 · Claude · Closing the gap with Hermes and OpenClaw
 
 - `web_search` (`tools-extra.ts`): DuckDuckGo's HTML page, or SearXNG with
@@ -93,9 +167,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   The rest are test changes: private-file mode checks only on POSIX, delegates in
   tests run through `node` instead of a `#!/bin/sh` script, the "too wide" test uses
   the drive root of the home folder, and `uname -s` may answer `MSYS_NT`.
-- Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
-  or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
-  a shell. Real Windows delegate support is a separate piece of work.
+- Windows delegates were fixed afterwards (see the combined fixes entry above).
 
 ### 2026-12-10 · Claude · Plan and roadmap brought up to date
 

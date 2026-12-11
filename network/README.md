@@ -65,7 +65,8 @@ Email and password sign-in works inside the app as it is.
 To switch on a provider, create an app in its developer console and set the redirect address to
 `<hub address>/auth/<provider>/callback` (for a hub on this machine, `http://127.0.0.1:8090/auth/github/callback`),
 then give the hub the variables in the table above. Run the tests with
-`python3 -m unittest network/test_app_signin.py`.
+`python3 -m unittest network/test_app_signin.py`, and the hub tests with
+`python3 -m unittest discover -s network/tests`.
 
 ## Removed when it moved here
 

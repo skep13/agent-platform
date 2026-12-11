@@ -4,7 +4,7 @@
   "version": "0.0.1",
   "identifier": "com.skep13.cteno",
   "build": {
-    "frontendDist": "../dist"
+    "frontendDist": "../frontend"
   },
   "app": {
     "windows": [],

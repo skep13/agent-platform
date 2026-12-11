@@ -220,3 +220,143 @@ describe("discord", () => {
     expect(await stranger.confirm("Run it?", 30)).toBe(false);
   });
 });
+
+describe("discord conversation", () => {
+  const owner = "123456789012345678";
+  const token = `${"a".repeat(24)}.abcdef.${"b".repeat(27)}`;
+  const message = (id: string, author: string, content: string, extra: Record<string, unknown> = {}) => ({ id, content, author: { id: author, bot: false }, ...extra });
+
+  const bot = (inbox: ReturnType<typeof message>[]) => {
+    const posted: string[] = [];
+    const urls: string[] = [];
+    let typing = 0;
+    const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = decodeURIComponent(String(url));
+      urls.push(`${init?.method} ${u}`);
+      if (u.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "bot", username: "ctenobot" }));
+      if (u.endsWith("/typing")) return typing++, new Response(null, { status: 204 });
+      if (init?.method === "PUT") return new Response(null, { status: 204 });
+      if (init?.method === "GET" && u.includes("/messages?")) {
+        const after = /after=(\d+)/.exec(u)?.[1];
+        const fresh = inbox.filter((m) => !after || BigInt(m.id) > BigInt(after));
+        return new Response(JSON.stringify(u.includes("limit=1") && !after ? inbox.slice(-1) : [...fresh].reverse()));
+      }
+      if (init?.method === "POST" && u.endsWith("/messages")) {
+        posted.push(JSON.parse(init.body as string).content);
+        return new Response(JSON.stringify({ id: "900" }));
+      }
+      return new Response(JSON.stringify({ id: "1" }));
+    }) as typeof fetch;
+    return { fetchFn, posted, urls, typing: () => typing };
+  };
+
+  const until = async (check: () => boolean) => {
+    for (let i = 0; i < 400 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
+    expect(check()).toBe(true);
+  };
+
+  it("answers only the owner and ignores bots, other channels and guilds", async () => {
+    const inbox = [message("100", owner, "old message")];
+    const b = bot(inbox);
+    const heard: string[] = [];
+    const d = new Discord(tmp(), b.fetchFn, 1, async (text) => (heard.push(text), `echo ${text}`));
+    await d.connect(token, owner);
+    await d.start();
+    expect(d.status().bot).toBe("ctenobot");
+    inbox.push(message("101", "999999999999999999", "from a stranger"));
+    inbox.push({ ...message("102", owner, "from a bot"), author: { id: owner, bot: true } });
+    inbox.push(message("103", owner, "in a server", { guild_id: "5" }));
+    inbox.push(message("104", owner, "   "));
+    inbox.push(message("105", owner, "hello"));
+    await until(() => b.posted.some((p) => p === "echo hello"));
+    d.stop();
+    expect(heard).toEqual(["hello"]);
+    expect(b.posted.some((p) => p.includes("stranger") || p.includes("old message"))).toBe(false);
+    expect(b.typing()).toBeGreaterThan(0);
+  });
+
+  it("does nothing when it is not configured and stops when told to", async () => {
+    const b = bot([]);
+    const d = new Discord(tmp(), b.fetchFn, 1, async () => "x");
+    await d.start();
+    expect(b.urls).toEqual([]);
+    await d.connect(token, owner);
+    await d.start();
+    d.stop();
+    await new Promise((r) => setTimeout(r, 30));
+    const seen = b.urls.length;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(b.urls.length).toBe(seen);
+  });
+
+  it("keeps listening after Discord is unreachable", async () => {
+    const inbox = [message("100", owner, "old")];
+    const b = bot(inbox);
+    let failures = 2;
+    const flaky = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "GET" && String(url).includes("after=") && failures-- > 0) throw new Error("offline");
+      return b.fetchFn(url, init);
+    }) as typeof fetch;
+    const d = new Discord(tmp(), flaky, 1, async (text) => `echo ${text}`, 5);
+    await d.connect(token, owner);
+    await d.start();
+    inbox.push(message("101", owner, "again"));
+    await until(() => b.posted.includes("echo again"));
+    expect(d.status().error).toBeUndefined();
+    d.stop();
+  });
+
+  it("keeps the access level, rejects a bad one and survives reconnecting", async () => {
+    const d = new Discord(tmp(), bot([]).fetchFn, 1, async () => "x");
+    expect(d.status().access).toBe("read");
+    await d.connect(token, owner);
+    expect(d.setAccess("ask").access).toBe("ask");
+    expect(() => d.setAccess("root")).toThrow(/access/);
+    await d.connect(token, owner);
+    expect(d.status().access).toBe("ask");
+    await d.connect("", "");
+    expect(d.status()).toMatchObject({ configured: false, access: "read" });
+  });
+
+  it("takes a yes by reaction while a chat turn is waiting for it", async () => {
+    const inbox = [message("100", owner, "old")];
+    const b = bot(inbox);
+    const reacting = (async (url: string | URL | Request, init?: RequestInit) => {
+      const u = decodeURIComponent(String(url));
+      if (init?.method === "GET" && u.endsWith("✅")) return new Response(JSON.stringify([{ id: "bot" }, { id: owner }]));
+      if (init?.method === "GET" && u.includes("/reactions/")) return new Response(JSON.stringify([]));
+      return b.fetchFn(url, init);
+    }) as typeof fetch;
+    const d: Discord = new Discord(tmp(), reacting, 1, async () => String(await d.confirm("Run it?", 2000)), 5);
+    await d.connect(token, owner);
+    await d.start();
+    inbox.push(message("101", owner, "do it"));
+    await until(() => b.posted.includes("true"));
+    expect(b.posted.some((p) => p.includes("Run it?"))).toBe(true);
+    d.stop();
+  });
+
+  it("runs the owner's messages as an unattended Discord chat that /new restarts", async () => {
+    const home = tmp();
+    const created: { title: string; writes: boolean }[] = [];
+    const chats = {
+      create: async (o: { title: string; writes: boolean }) => (created.push(o), { id: `c${created.length}` }),
+      ask: async (id: string, text: string) => `${id}:${text}`,
+    } as unknown as ChatService;
+    const inbox = [message("100", owner, "old")];
+    const wired = bot(inbox);
+    const { discord: link } = createAssistant(chats, home, () => home, wired.fetchFn, 1);
+    await link.connect(token, owner);
+    await link.start();
+    inbox.push(message("101", owner, "first"));
+    await until(() => wired.posted.includes("c1:first"));
+    inbox.push(message("102", owner, "/new"));
+    await until(() => wired.posted.includes("New chat. Ask me something."));
+    inbox.push(message("103", owner, "second"));
+    await until(() => wired.posted.includes("c2:second"));
+    link.stop();
+    expect(created.map((c) => c.title)).toEqual(["Discord", "Discord"]);
+    expect(created.every((c) => !c.writes)).toBe(true);
+  });
+});
+

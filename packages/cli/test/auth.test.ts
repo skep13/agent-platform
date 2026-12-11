@@ -45,6 +45,34 @@ describe("where the token comes from", () => {
     expect(resolveToken(given)).toBe("dir");
   });
 
+  it("reads the system service's copy in ~/.config/cteno before ./data", () => {
+    const given = {
+      ...base,
+      env: { HOME: "/home/alice" },
+      readTextFile: files({ [join("/home/alice", ".config", "cteno", "owner-token")]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
+    };
+    expect(resolveToken(given)).toBe("copy");
+  });
+
+  it("falls back to ~/.config/cteno when XDG_CONFIG_HOME is set but holds no copy", () => {
+    const given = { ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [join("/home/alice", ".config", "cteno", "owner-token")]: "copy\n" }) };
+    expect(resolveToken(given)).toBe("copy");
+  });
+
+  it("reads the system service's copy only for its port, never for a core on another port", () => {
+    const copy = join("/home/alice", ".config", "cteno", "owner-token");
+    const devCore = { ...base, server: "http://127.0.0.1:4401", env: { HOME: "/home/alice" } };
+    expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n" }) })).toBeUndefined();
+    expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }) })).toBe("cwd");
+  });
+
+  it("looks for the system service's copy under XDG_CONFIG_HOME, after CTENO_DATA_DIR", () => {
+    const copy = join("/cfg", "cteno", "owner-token");
+    expect(resolveToken({ ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
+    const both = { [copy]: "copy\n", [join("/srv/cteno", "owner-token")]: "dir\n" };
+    expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", CTENO_DATA_DIR: "/srv/cteno" }, readTextFile: files(both) })).toBe("dir");
+  });
+
   it("never reads the local file for a server that is not on loopback", () => {
     const given = { ...base, server: "http://box.lan:4400", readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBeUndefined();

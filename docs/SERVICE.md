@@ -1,9 +1,13 @@
 # Running the core as a service
 
-`cteno install` runs the core in the background as your own user. It is a
-first step towards the M1 item "the service runs under its own account": a
-separate, dedicated account is not built yet, so the service can still read
-whatever your user can read.
+There are two ways to run the core in the background:
+
+- `cteno install` runs it as your own user (a systemd user unit or a
+  LaunchAgent). Simple, but the service can read whatever you can read.
+- `cteno install --system` runs it under its own locked-down `cteno` account,
+  so agents cannot read your personal files. This is the M1 setup. It is built
+  for Linux; on macOS it points you to `scripts/move-core-to-agent.sh`;
+  Windows is not supported yet. See [Own account](#own-account-cteno-install---system).
 
 ## Commands
 
@@ -63,3 +67,127 @@ after a failed exit, at most every 10 seconds.
 
 A user service starts at login. To start it at boot without logging in, run
 `loginctl enable-linger` once.
+
+## Own account: `cteno install --system`
+
+### Linux
+
+`cteno install --system` makes a script that needs root, and either prints it
+or runs it:
+
+- `cteno install --system --print` prints the script and changes nothing.
+  Read it, then run it with `cteno install --system --print | sudo sh`.
+- `sudo cteno install --system` runs the same script. Run as a normal user
+  without `--print`, it stops and shows both commands. It never calls sudo
+  itself.
+
+The owner is the user who ran sudo (`SUDO_USER`), or you when you print the
+script. Run as root without sudo, it refuses, because it cannot tell who owns
+the install. Run `cteno uninstall` first if you used the per-user service:
+the script refuses while `~/.config/systemd/user/cteno.service` exists, since
+both would take the same port. The other way round, `cteno install` refuses
+while `/etc/systemd/system/cteno.service` exists. It is safe to run again;
+that refreshes the program, the config copy and the unit, and restarts the
+service.
+
+Install marks what it made with `/etc/cteno/.cteno-install`. If a `cteno`
+account, `/var/lib/cteno` or `/etc/cteno` already exists without that mark,
+install stops; `--force` takes them over (and lets a later `--purge` remove
+them). `--force` also replaces a unit file of the same name. It never
+replaces an `/opt/cteno` or `/opt/cteno.new` that install did not make: move
+those away yourself.
+
+What the script does:
+
+| Step | Result |
+|---|---|
+| Account | System user and group `cteno`, home `/var/lib/cteno` (mode 0700), shell `/usr/sbin/nologin`, no password |
+| Program | The built core (`package.json`, `node_modules`, `packages/core`, and `apps/web/dist` if built) copied to `/opt/cteno`, owned by root. Node is used in place, or copied to `/opt/cteno/bin/node` if it lives under `/home`, `/root` or `/run/user`, which the service cannot see |
+| Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository) copied to `/var/lib/cteno/config.yaml`, root-owned, mode 0640, read-only to the service |
+| Keys | `/etc/cteno/env`, root-only (0600), read by systemd before it drops to `cteno`. Made from your `~/.config/cteno/env` the first time, else with the header line; never overwritten |
+| Shared folder | `/srv/cteno-work` (yours, group `cteno`, mode 2770, plus default ACLs when `setfacl` is installed). You join the `cteno` group, and git in the service trusts repositories there (see below) |
+| Service | `/etc/systemd/system/cteno.service`, enabled at boot and (re)started |
+| Token | Once the core has made its owner token, a copy goes to `~/.config/cteno/owner-token` (yours, 0600) |
+
+The data directory is `/var/lib/cteno/data` and the core's own folder is
+`/var/lib/cteno/.cteno` (sessions, providers, sandboxes). Relative paths in
+the config are read against `/var/lib/cteno`. Point `tasks.workspace` at a
+repository in `/srv/cteno-work`: the service cannot see anything under
+`/home`. Log out and back in once after the first install so your account
+picks up the `cteno` group.
+
+Git in the service trusts every repository in `/srv/cteno-work` through one
+`safe.directory` line ending in `/*`, which needs git 2.46 or later. With an
+older git, install prints a warning and the command to trust each
+repository you add, run as `cteno`:
+`sudo runuser -u cteno -- env HOME=/var/lib/cteno git config --global --add safe.directory /srv/cteno-work/<repo>`.
+
+**The shared folder is a trust boundary.** The service can write everything
+in `/srv/cteno-work`, including `.git/config` and `.git/hooks` of the
+repositories you put there. A git command you run there as yourself can
+then run code the service wrote, with your rights. Treat those repositories
+as untrusted: do not run git in them as yourself (look at the service's
+branches from a separate clone outside the folder, with hooks off), or
+review `.git/config` and `.git/hooks` before you do.
+
+The unit runs as `cteno` with `NoNewPrivileges`, `ProtectSystem=strict`,
+`ProtectHome=yes`, `PrivateTmp`, `PrivateDevices`, no capabilities, the
+kernel, clock, hostname, control group and `/proc` protections,
+`RestrictNamespaces`, `RestrictSUIDSGID`, `LockPersonality`, a
+`@system-service` system call filter and only Unix, IP and netlink sockets.
+It may write only `/var/lib/cteno` and `/srv/cteno-work`. It does not set
+`MemoryDenyWriteExecute`, which Node's JIT cannot run under.
+`systemd-analyze security cteno.service` rates it about 1.5 (OK). If a
+command an agent runs fails with "Operation not permitted", the system call
+filter or the namespace rule is the first place to look.
+
+How the CLI finds the token: `cteno` reads `CTENO_TOKEN`, then
+`$CTENO_DATA_DIR/owner-token`, then `$XDG_CONFIG_HOME/cteno/owner-token` and
+`~/.config/cteno/owner-token`, then `./data/owner-token`, the last three only
+for a server on this machine. The two copies in the config folder are read
+only for port 4400, the service's default, so a development core on another
+port never gets the service's token; if you move the service to another port,
+set `CTENO_TOKEN`. If your config turns auth off or moves `dataDir`, there is
+no token to copy and install says so. Install reads the token as `cteno` and
+writes the copy as you, and refuses a token file that is a link.
+
+After changing your config or keys, or updating and rebuilding the
+repository, run `sudo cteno install --system` again. Logs:
+`journalctl -u cteno.service`.
+
+`cteno uninstall --system` (with `--print` to see it, or under sudo) stops,
+disables and removes the unit, `/opt/cteno` and your token copy. It keeps the
+`cteno` account, `/var/lib/cteno`, `/etc/cteno` and `/srv/cteno-work`.
+`cteno uninstall --system --purge` also removes the account, its group,
+`/var/lib/cteno` and `/etc/cteno`, but only when `/etc/cteno/.cteno-install`
+shows install made them; otherwise it changes nothing and says why. It never
+removes `/srv/cteno-work`, which holds your work; its files keep the old
+group id. Uninstall removes `/opt/cteno` only when install made it.
+
+### macOS
+
+`cteno install --system --print` shows the steps for
+[`scripts/move-core-to-agent.sh`](../scripts/move-core-to-agent.sh), which
+moves the core to a standard user called `agent` and starts it as a
+LaunchDaemon with `UserName` set to `agent`. `cteno install --system` without
+`--print` shows the same steps and exits with status 1, because it does not
+run the script for you. Run `cteno uninstall` first if you used the per-user
+LaunchAgent. The script expects Node at `/opt/homebrew/bin/node`, the
+repository at `~/agent-platform` and `~/.cteno/lab3-key`. Undo it with
+`sudo bash scripts/move-core-to-agent.sh --undo`.
+
+### Windows
+
+Not supported yet. Start the core by hand as described above.
+
+### An own-account service from before the rename
+
+An own-account service installed under the old name (`annex.service`, the
+`annex` account, `/var/lib/annex`, `/etc/annex`, `/opt/annex`,
+`/srv/annex-work`) is not carried over: renaming a system account and moving
+its folders while the service runs, and with configs that name those paths,
+is not safe to do automatically. `cteno install --system` stops while the old
+unit is installed and shows how to remove it. Copy what you want to keep by
+hand (for example `/var/lib/annex/data` to `/var/lib/cteno/data` and the
+repositories in `/srv/annex-work`), then remove the old account with
+`userdel annex` and `groupdel annex`.
