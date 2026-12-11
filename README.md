@@ -116,9 +116,9 @@ stage; its service and shared resources are not part of a personal install.
 - **Chat in the terminal:** `annex chat` is the same conversation from a
   terminal, using the same saved chats. It can start in plan mode (read
   only), shows diffs, and can undo, apply or discard changes. Sessions can be
-  resumed with `--continue`, `--resume <id>` or by listing chats with `/chats`. Run it in a
-  folder on the machine that runs the core to work there; outside a git
-  repository it is read only.
+  resumed with `--continue`, `--resume <id>` or by listing chats with
+  `/chats`. Run it in a folder on the machine that runs the core to work
+  there; outside a git repository it is read only.
 - **Memory and skills:** the agent keeps short notes (memory) and how-to
   files (skills) as plain text you can edit in the web UI. It can propose a
   skill, but nothing is used until you approve it. It can also search your
