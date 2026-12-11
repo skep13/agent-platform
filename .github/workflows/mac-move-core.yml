@@ -2,6 +2,8 @@ name: Mac move core
 on:
   push: { branches: [main] }
   pull_request:
+permissions:
+  contents: read
 jobs:
   move-core:
     runs-on: macos-latest
