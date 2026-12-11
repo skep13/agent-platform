@@ -38,9 +38,10 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-11 · drew-codes-things · M1: diff and apply, containers, safety, GitHub, queue
+### 2026-12-11 · drew-codes-things · M1: diff and apply, containers, safety, GitHub, queue, setup
 
-On `m1-complete-cteno`, from `cteno-parity`. No pull request yet.
+On `m1-complete-cteno`, from `cteno-parity`. Draft PR #16 is only for CI;
+do not merge it.
 
 - `cteno diff` and apply modes (`merge`, `ff`, `patch`, `--target`) extend
   `applySandbox`/`diffSandbox`, the path chats and `cteno code` already use;
@@ -61,11 +62,19 @@ On `m1-complete-cteno`, from `cteno-parity`. No pull request yet.
   place and estimated wait on waiting tasks, `cteno queue`, `cteno cancel`,
   waiting tasks survive a restart. The start time is `task.started`, not a new
   event, so existing event sequences are unchanged.
+- `cteno setup` (`packages/cli/src/tunnel.ts`, docs/REMOTE.md): refuses
+  unless token auth is on and the caller holds the owner token; `--quick`
+  try-out tunnel with a warning; `--tunnel` writes the ingress config and
+  prints the Cloudflare account steps, never runs them; `--service` installs
+  through the `cteno install` paths (a few install.ts helpers are now
+  exported). Tested with a fake cloudflared.
+- Chats (`chat-service.ts`, `chat.ts`) no longer remember "always" for a
+  network or publish command, the same rule as jobs.
 - Changed in your code only where a feature needed it: `agent.ts` sends calls
   to tools a job was not offered through `onStep`; `tools.ts` picks one runner
   (sandbox, container or host); `core.test.ts` expects the new `tasks` keys.
-- Not done: `cteno setup` (item 6); chats still remember "always" for
-  publish commands; GitHub and the queue are tested against fakes only.
+- Not done: GitHub, the queue and the tunnel are tested against fakes only;
+  no real tunnel was opened.
   `jail.test.ts` (2) and `skill-store.test.ts` (2) already failed on Linux on
   6d49ab8 and still do.
 

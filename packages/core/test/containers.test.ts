@@ -194,7 +194,7 @@ describe.skipIf(!process.env.CTENO_CONTAINER_SMOKE)("a real container runtime (C
     const root = mkdtempSync(join(tmpdir(), "cteno-ctr-smoke-"));
     writeFileSync(join(root, "hello.txt"), "hi\n");
     const run = TOOLS.find((t) => t.spec.name === "run_command")!;
-    const ctxFor: ToolContext = { root, policy: { allow: { ls: true, cat: true, wget: true, id: true } }, commandTimeoutMs: 300_000, container: { runtime, settings: { ...DEFAULT_CONTAINER, image: "alpine:3" }, taskId: "smoke" } as JobContainer };
+    const ctxFor: ToolContext = { root, policy: { allow: { ls: true, cat: true, wget: true, id: true } }, commandTimeoutMs: 300_000, approve: async () => true, container: { runtime, settings: { ...DEFAULT_CONTAINER, image: "alpine:3" }, taskId: "smoke" } as JobContainer };
     const listed = await run.run({ command: "ls" }, ctxFor);
     expect(listed).toMatchObject({ ok: true });
     expect(listed.output).toContain("hello.txt");
