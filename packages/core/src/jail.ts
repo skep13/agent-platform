@@ -14,7 +14,7 @@ export const jailAvailable = (): boolean => process.platform === "darwin" && exi
 
 export const NO_JAIL = "This needs a sandbox, which Annex only has on macOS, so nothing was run.";
 
-const SECRET_PATHS = [".annex", ".tether", ".ssh", ".aws", ".gnupg", ".netrc", ".hermes", ".config/gh", "Library/Keychains"];
+const SECRET_PATHS = [".annex", ".tether", ".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", "Library/Keychains"];
 const extraSecrets = new Set<string>();
 
 /** Folders the server knows to be private, such as the one holding the owner's token. */
