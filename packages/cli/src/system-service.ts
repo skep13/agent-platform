@@ -34,6 +34,8 @@ const SYSTEM_CORE_PATH = join(SYSTEM_PROGRAM_DIR, "packages", "core", "dist", "m
 const MARKER_NAME = ".cteno-install";
 const LEGACY_UNIT_PATH = "/etc/systemd/system/annex.service";
 const LEGACY_DESCRIPTION = "Description=Annex job runner, own account";
+const LEGACY_USER_UNIT = join(".config", "systemd", "user", "annex.service");
+const CONFIG_STAGING_TEMPLATE = join(SYSTEM_CONFIG_DIR, "config.XXXXXX");
 const INSTALL_MARKER = join(SYSTEM_CONFIG_DIR, MARKER_NAME);
 const INSTALL_MARKER_TEXT = "Made by cteno install. While this file is here, cteno uninstall --system --purge removes the cteno account, /var/lib/cteno and /etc/cteno.";
 const STAGING_DIR = `${SYSTEM_PROGRAM_DIR}.new`;
@@ -117,16 +119,15 @@ export function buildSystemUnit(nodePath: string): string {
     "ProtectClock=yes",
     "ProtectHostname=yes",
     "ProtectProc=invisible",
-    "RestrictSUIDSGID=yes",
     "RestrictRealtime=yes",
-    "RestrictNamespaces=yes",
+    "RestrictNamespaces=user mnt pid net ipc uts cgroup",
     "LockPersonality=yes",
     "RemoveIPC=yes",
     "CapabilityBoundingSet=",
     "AmbientCapabilities=",
     "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
     "SystemCallArchitectures=native",
-    "SystemCallFilter=@system-service",
+    "SystemCallFilter=@system-service @mount",
     "SystemCallErrorNumber=EPERM",
     "",
     "[Install]",
@@ -174,11 +175,26 @@ function refuseForeignProgram(): string[] {
   ]);
 }
 
-function refuseLegacyService(): string[] {
+export function refuseLegacyService(systemUnit = LEGACY_UNIT_PATH): string[] {
   return [
-    `if [ -f ${LEGACY_UNIT_PATH} ] && grep -qx ${quoteShellArgument(LEGACY_DESCRIPTION)} ${LEGACY_UNIT_PATH}; then`,
-    `  echo "The own-account service from before the rename (${LEGACY_UNIT_PATH}) is installed and takes the same port. Remove it first: systemctl disable --now annex.service && rm ${LEGACY_UNIT_PATH} && systemctl daemon-reload. Its account and data are not carried over; see SERVICE.md." >&2; exit 1`,
+    `if [ -f ${systemUnit} ] && grep -qx ${quoteShellArgument(LEGACY_DESCRIPTION)} ${systemUnit}; then`,
+    `  echo "The own-account service from before the rename (${systemUnit}) is installed and takes the same port. Remove it first: systemctl disable --now annex.service && rm ${systemUnit} && systemctl daemon-reload. Its account and data are not carried over; see SERVICE.md." >&2; exit 1`,
     "fi",
+    `if [ -e "$OWNER_HOME/${LEGACY_USER_UNIT}" ] || [ -L "$OWNER_HOME/${LEGACY_USER_UNIT}" ]; then`,
+    `  echo "$OWNER still has the per-user service from before the rename ($OWNER_HOME/${LEGACY_USER_UNIT}), which takes the same port. As $OWNER, run: systemctl --user disable --now annex.service && rm ~/${LEGACY_USER_UNIT} && systemctl --user daemon-reload" >&2; exit 1`,
+    "fi",
+  ];
+}
+
+export function refuseUnsafeConfig(sharedDir = SHARED_WORK_DIR): string[] {
+  return [
+    `if [ -L "$CONFIG" ] || { [ -e "$CONFIG" ] && [ ! -f "$CONFIG" ]; }; then`,
+    `  echo "Refusing the config $CONFIG: it is a link or not a regular file. Pass the file itself with --config." >&2; exit 1`,
+    "fi",
+    `case "$(realpath -m -- "$CONFIG")/" in`,
+    `  ${quoteShellArgument(sharedDir)}/${EVERY_REPO})`,
+    `    echo "Refusing the config $CONFIG: it is in ${sharedDir}, where the service can change it. Keep it outside that folder." >&2; exit 1;;`,
+    "esac",
   ];
 }
 
@@ -221,7 +237,10 @@ function copyConfigAndKeys(): string[] {
   return [
     `echo "3/6 Config in ${SYSTEM_CONFIG_PATH}, provider keys in ${SYSTEM_ENV_FILE}"`,
     `if [ -f "$CONFIG" ]; then`,
-    `  install -o root -g ${SYSTEM_ACCOUNT} -m 0640 "$CONFIG" ${SYSTEM_CONFIG_PATH}`,
+    `  CONFIG_COPY=$(mktemp ${CONFIG_STAGING_TEMPLATE})`,
+    `  runuser -u "$OWNER" -- cat "$CONFIG" > "$CONFIG_COPY" || { rm -f "$CONFIG_COPY"; echo "$OWNER cannot read the config $CONFIG." >&2; exit 1; }`,
+    `  install -o root -g ${SYSTEM_ACCOUNT} -m 0640 "$CONFIG_COPY" ${SYSTEM_CONFIG_PATH}`,
+    `  rm -f "$CONFIG_COPY"`,
     "else",
     `  echo "No config at $CONFIG, so the core keeps ${SYSTEM_CONFIG_PATH} if there is one, else starts with defaults."`,
     "fi",
@@ -329,6 +348,7 @@ export function buildSystemInstallScript(host: ServiceHost, options: SystemInsta
     `[ -f "$SOURCE/packages/core/dist/main.js" ] || { echo "The core is not built: run npm run build in $SOURCE first." >&2; exit 1; }`,
     `if [ -f "$OWNER_HOME/.config/systemd/user/${SYSTEM_UNIT_NAME}" ]; then echo "$OWNER still has the per-user service. Run cteno uninstall as $OWNER first." >&2; exit 1; fi`,
     ...refuseLegacyService(),
+    ...refuseUnsafeConfig(),
     ...refuseForeignFiles(options.force),
     ...makeAccount(),
     ...copyProgram(nodePath === SYSTEM_NODE_COPY),

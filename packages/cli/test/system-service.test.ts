@@ -1,14 +1,15 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
-import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, refuseLinkedToken, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
+import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, refuseLegacyService, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
 import { cli } from "./harness.js";
 
 const { join } = posix;
 const onWindows = process.platform === "win32";
+const onLinux = process.platform === "linux";
 const posixPath = (path: string) => path.split(sep).join("/").replace(/^[A-Za-z]:/, "");
 
 let root: string;
@@ -57,11 +58,18 @@ describe("the system unit", () => {
   });
 
   it("is locked down", () => {
-    for (const line of ["NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes", "CapabilityBoundingSet=", "RestrictSUIDSGID=yes", "SystemCallFilter=@system-service"]) {
+    for (const line of ["NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes", "CapabilityBoundingSet=", "SystemCallFilter=@system-service @mount"]) {
       expect(lines).toContain(line);
     }
     expect(lines).toContain(`ReadWritePaths=${SYSTEM_HOME} -${SHARED_WORK_DIR}`);
     expect(lines).toContain("ReadOnlyPaths=-/var/lib/cteno/config.yaml");
+  });
+
+  it("lets the bubblewrap jail make its namespaces and mounts", () => {
+    expect(lines).toContain("RestrictNamespaces=user mnt pid net ipc uts cgroup");
+    expect(lines).toContain("SystemCallFilter=@system-service @mount");
+    expect(unit).not.toContain("RestrictNamespaces=yes");
+    expect(unit).not.toContain("RestrictSUIDSGID");
   });
 
   it("leaves out MemoryDenyWriteExecute, which Node's JIT cannot run under", () => {
@@ -114,6 +122,16 @@ describe("cteno install --system --print", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: true });
     expect(script).toContain("if [ -f /etc/systemd/system/annex.service ] && grep -qx 'Description=Annex job runner, own account' /etc/systemd/system/annex.service; then");
     expect(script.indexOf("/etc/systemd/system/annex.service")).toBeLessThan(script.indexOf("useradd"));
+  });
+
+  it("checks the config before making anything, and reads it as the owner", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeGreaterThan(-1);
+    expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeLessThan(script.indexOf("useradd"));
+    expect(script).toContain("CONFIG_COPY=$(mktemp /etc/cteno/config.XXXXXX)");
+    expect(script).toContain('runuser -u "$OWNER" -- cat "$CONFIG" > "$CONFIG_COPY"');
+    expect(script).toContain('install -o root -g cteno -m 0640 "$CONFIG_COPY" /var/lib/cteno/config.yaml');
+    expect(script).not.toContain('"$CONFIG" /var/lib/cteno/config.yaml');
   });
 
   it("marks what it made, and the staging folder before anything goes in it", () => {
@@ -188,6 +206,76 @@ describe.skipIf(onWindows)("the token guard, run for real", () => {
     expect(refused.err).toContain("it is a link or not a regular file");
     expect((await runShell([...refuseLinkedToken(regular), "true"].join("\n"))).code).toBe(0);
     expect((await runShell([...refuseLinkedToken(realRoot), "true"].join("\n"))).code).toBe(1);
+  });
+});
+
+describe.skipIf(!onLinux)("the config guard, run for real", () => {
+  const guard = (config: string, sharedDir: string) => runShell([`CONFIG='${config}'`, ...refuseUnsafeConfig(sharedDir), "echo passed"].join("\n"));
+
+  it("refuses a linked config and leaves the file it points to alone", async () => {
+    const victim = nativeJoin(realRoot, "victim");
+    const link = nativeJoin(realRoot, "config.yaml");
+    writeFileSync(victim, "secret");
+    symlinkSync(victim, link);
+    const refused = await guard(link, nativeJoin(realRoot, "srv"));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("it is a link or not a regular file");
+    expect(readFileSync(victim, "utf8")).toBe("secret");
+  });
+
+  it("refuses a folder in place of the config", async () => {
+    expect((await guard(realRoot, nativeJoin(realRoot, "srv"))).code).toBe(1);
+  });
+
+  it("refuses a config in the shared folder, also through a linked parent", async () => {
+    const shared = nativeJoin(realRoot, "srv");
+    mkdirSync(shared);
+    writeFileSync(nativeJoin(shared, "config.yaml"), "x");
+    symlinkSync(shared, nativeJoin(realRoot, "elsewhere"));
+    const direct = await guard(nativeJoin(shared, "config.yaml"), shared);
+    expect(direct.code).toBe(1);
+    expect(direct.err).toContain("where the service can change it");
+    expect((await guard(nativeJoin(realRoot, "elsewhere", "config.yaml"), shared)).code).toBe(1);
+  });
+
+  it("passes a regular config outside the shared folder, and a missing one", async () => {
+    const config = nativeJoin(realRoot, "config.yaml");
+    writeFileSync(config, "x");
+    expect((await guard(config, nativeJoin(realRoot, "srv"))).code).toBe(0);
+    expect((await guard(nativeJoin(realRoot, "missing.yaml"), nativeJoin(realRoot, "srv"))).code).toBe(0);
+  });
+});
+
+describe.skipIf(onWindows)("the old-name guard, run for real", () => {
+  const guard = (systemUnit: string, ownerHome: string) =>
+    runShell([`OWNER=alice`, `OWNER_HOME='${ownerHome}'`, ...refuseLegacyService(systemUnit), "echo passed"].join("\n"));
+  const userUnit = (home: string) => nativeJoin(home, ".config", "systemd", "user", "annex.service");
+
+  it("stops while the old own-account unit is installed", async () => {
+    const unit = nativeJoin(realRoot, "annex.service");
+    writeFileSync(unit, "[Unit]\nDescription=Annex job runner, own account\n");
+    const refused = await guard(unit, nativeJoin(realRoot, "home"));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("systemctl disable --now annex.service");
+  });
+
+  it("goes on when an annex.service there was not ours", async () => {
+    const unit = nativeJoin(realRoot, "annex.service");
+    writeFileSync(unit, "[Unit]\nDescription=Something else\n");
+    expect((await guard(unit, nativeJoin(realRoot, "home"))).code).toBe(0);
+  });
+
+  it("stops while the owner still has the old per-user unit", async () => {
+    const home = nativeJoin(realRoot, "home");
+    mkdirSync(nativeJoin(home, ".config", "systemd", "user"), { recursive: true });
+    writeFileSync(userUnit(home), "[Unit]\n");
+    const refused = await guard(nativeJoin(realRoot, "missing.service"), home);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("systemctl --user disable --now annex.service");
+  });
+
+  it("goes on when neither old unit is there", async () => {
+    expect((await guard(nativeJoin(realRoot, "missing.service"), nativeJoin(realRoot, "home"))).code).toBe(0);
   });
 });
 
