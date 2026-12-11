@@ -54,6 +54,18 @@ describe("where the token comes from", () => {
     expect(resolveToken(given)).toBe("copy");
   });
 
+  it("falls back to ~/.config/annex when XDG_CONFIG_HOME is set but holds no copy", () => {
+    const given = { ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [join("/home/alice", ".config", "annex", "owner-token")]: "copy\n" }) };
+    expect(resolveToken(given)).toBe("copy");
+  });
+
+  it("reads the system service's copy only for its port, never for a core on another port", () => {
+    const copy = join("/home/alice", ".config", "annex", "owner-token");
+    const devCore = { ...base, server: "http://127.0.0.1:4401", env: { HOME: "/home/alice" } };
+    expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n" }) })).toBeUndefined();
+    expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }) })).toBe("cwd");
+  });
+
   it("looks for the system service's copy under XDG_CONFIG_HOME, after ANNEX_DATA_DIR", () => {
     const copy = join("/cfg", "annex", "owner-token");
     expect(resolveToken({ ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
