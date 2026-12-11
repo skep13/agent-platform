@@ -111,12 +111,12 @@ stage; its service and shared resources are not part of a personal install.
   and history, step-by-step tool output, slash commands, a models panel, a
   changes panel and a shared-files panel. Chats that edit code work in their
   own git worktree, and nothing reaches your repository until you apply it.
-  Files dropped on the page go to a shared folder (`ANNEX_DROP_DIR`, else
-  `~/annex-files`).
+  Files dropped on the page go to a shared folder: `ANNEX_DROP_DIR` if
+  set, else `/Users/Shared/agent-work` when it exists, else `~/annex-files`.
 - **Chat in the terminal:** `annex chat` is the same conversation from a
   terminal, using the same saved chats. It can start in plan mode (read
   only), shows diffs, and can undo, apply or discard changes. Sessions can be
-  resumed with `--continue`, `--resume <id>` or `/sessions`. Run it in a
+  resumed with `--continue`, `--resume <id>` or by listing chats with `/chats`. Run it in a
   folder on the machine that runs the core to work there; outside a git
   repository it is read only.
 - **Memory and skills:** the agent keeps short notes (memory) and how-to
@@ -207,7 +207,8 @@ annex code --repo myapp "fix the failing test"
 annex apply <id>                             # merge a finished task's branch
 ```
 
-The desktop app needs Rust and the Tauri prerequisites for your system:
+The desktop app needs Rust and the Tauri prerequisites for your system. The
+bundle build (`tauri build --bundles app`) makes a macOS app bundle:
 
 ```bash
 npm -w @agent-platform/desktop run dev       # run it

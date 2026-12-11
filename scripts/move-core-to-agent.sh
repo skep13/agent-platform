@@ -38,9 +38,11 @@ else
   rsync -a "$O/agent-platform/node_modules/" "$A/agent-platform/node_modules/"
   for p in packages/core packages/cli apps/web; do rsync -a --delete "$O/agent-platform/$p/dist/" "$A/agent-platform/$p/dist/"; done
 fi
+mkdir -p "$A/.annex"
 chown -R "$AGENT:staff" "$A/agent-platform" "$A/.annex"
 [ -d "$A/annex-demo-repo" ] && chown -R "$AGENT:staff" "$A/annex-demo-repo"
-chmod 700 "$A" "$A/.annex"; chmod 600 "$A/.annex/lab3-key"
+chmod 700 "$A" "$A/.annex"
+[ -f "$A/.annex/lab3-key" ] && chmod 600 "$A/.annex/lab3-key"
 as_agent git -C "$A/agent-platform" worktree prune
 
 echo "3/5 Making the shared folder $SHARED"

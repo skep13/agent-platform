@@ -14,7 +14,6 @@ import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
 
-
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   try {
     return loadConfig();

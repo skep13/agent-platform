@@ -3,7 +3,6 @@ import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { runChat } from "./chat.js";
 
-
 let muted = false;
 const output = new Writable({
   write(chunk, _enc, cb) {

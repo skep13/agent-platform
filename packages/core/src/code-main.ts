@@ -2,7 +2,6 @@
 import { createInterface } from "node:readline/promises";
 import { runCode } from "./code.js";
 
-
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
 const abort = new AbortController();

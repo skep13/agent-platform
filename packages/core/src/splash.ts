@@ -1,7 +1,7 @@
 /** The orb with satellites and ANNEX in block letters, drawn with coloured text. */
 const FONT: Record<string, string[]> = {
   A: ["010", "101", "111", "101", "101"],
-  N: ["111", "101", "101", "101", "101"],
+  N: ["1001", "1101", "1011", "1001", "1001"],
   X: ["101", "101", "010", "101", "101"],
   E: ["111", "100", "110", "100", "111"],
 };

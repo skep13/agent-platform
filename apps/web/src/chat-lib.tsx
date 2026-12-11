@@ -40,17 +40,21 @@ export function dayOf(at: string): string {
 /** The block-letter ANNEX from the terminal: white on top, blue in the middle, red at the bottom. */
 const FONT: Record<string, string[]> = {
   A: ["010", "101", "111", "101", "101"],
-  N: ["111", "101", "101", "101", "101"],
+  N: ["1001", "1101", "1011", "1001", "1001"],
   X: ["101", "101", "010", "101", "101"],
   E: ["111", "100", "111", "100", "111"],
 };
 const BANDS = ["var(--ink)", "var(--ink)", "var(--blue)", "var(--blue)", "var(--red)"];
+const LETTER_GAP = 1;
+const NAME = [..."ANNEX"];
+const LEFT_EDGES = NAME.map((_, i) => NAME.slice(0, i).reduce((edge, letter) => edge + FONT[letter]![0]!.length + LETTER_GAP, 0));
+const NAME_WIDTH = NAME.reduce((width, letter) => width + FONT[letter]![0]!.length + LETTER_GAP, -LETTER_GAP);
 
 export function Wordmark() {
   return (
-    <svg className="wordmark" viewBox="0 0 19 5" role="img" aria-label="Annex">
-      {[..."ANNEX"].map((letter, i) =>
-        FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={i * 4 + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
+    <svg className="wordmark" viewBox={`0 0 ${NAME_WIDTH} 5`} role="img" aria-label="Annex">
+      {NAME.map((letter, i) =>
+        FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={LEFT_EDGES[i]! + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
       )}
     </svg>
   );
