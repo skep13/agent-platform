@@ -578,17 +578,17 @@ def main():
         head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", "<title>Terminal art · Annex</title>")
         foot = page[page.index("</main>"):]
         cards = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OPTIONS)
         ext = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in EXTENSION)
         other = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex — zsh</span></div>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
             f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OTHER)

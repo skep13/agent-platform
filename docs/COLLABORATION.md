@@ -38,6 +38,26 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
+
+- The product is Annex again, on Jacob's call, everywhere in the repository:
+  the `annex` command, ANNEX_* settings, the `~/.annex` folder, the `annex://`
+  sign-in link, `annex/` task branches and `sites/annex`. The alias for the
+  earlier name, the settings mapping and the folder migration are removed, so
+  an install that used the earlier names needs its folder and settings renamed
+  by hand. DECISIONS.md has a one-line note in place of the old name-check
+  bullet.
+- The block-letter wordmarks (start-up banner, web page, `index.html` hero,
+  `logo-pixel.svg`) are redrawn as ANNEX. The `N` is a 3-wide approximation
+  in the banner and web page; the 5-wide glyph in `terminal-art.py` is the
+  proper one.
+- README now describes what works today (chat page and `annex chat`, memory,
+  skills, jobs, Telegram and Discord, `annex code`, `annex install`, desktop
+  app, `network/`).
+- Not done: the Cargo lock for `apps/desktop` was edited by hand (package
+  name only) and not rebuilt; the desktop app was not built. The Windows CI
+  failures that were already on main are untouched.
+
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 
 - Added `annex install`, `annex install --print` and `annex uninstall` in
