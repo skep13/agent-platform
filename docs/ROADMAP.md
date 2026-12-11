@@ -21,7 +21,13 @@ Each milestone should be useful on its own.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`annex install`: launchd or systemd).
+  (`annex install`: launchd or systemd). **Built for Linux, not yet tried on a
+  real machine:** `annex install --system` makes an `annex` system account and
+  a hardened systemd system unit, and gives the owner's CLI a copy of the
+  token ([SERVICE.md](SERVICE.md#own-account-annex-install---system)). Left:
+  a real Linux install test; macOS still goes through
+  `scripts/move-core-to-agent.sh` by hand (no `annex install --system` of its
+  own); Windows; Docker.
 - Delegates (your own coding CLIs) also run on
   Windows: `PATHEXT` is honoured, npm shims run their target, and `.cmd`,
   `.bat` and `.ps1` files run without a shell.

@@ -38,11 +38,11 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-11 · drew-codes-things · Combined fixes: Windows delegates, owner is not loopback, Discord chat, hub sync, desktop and macOS CI, credits
+### 2026-12-11 · drew-codes-things · Combined fixes: own system account, Windows delegates, owner is not loopback, Discord chat, hub sync, desktop and macOS CI, credits
 
 One branch, `annex-fixes-11dec`, with the open branches merged in order
 (network-hub-sync, desktop-build, mac-move-script-ci, discord-complete,
-windows-delegates, owner-not-loopback, arty-credits). Squash at merge time.
+windows-delegates, owner-not-loopback, arty-credits, service-own-account). Squash at merge time.
 
 - **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
   fallback. npm shims resolve to their target. Other `.cmd` and `.bat` files
@@ -71,11 +71,20 @@ windows-delegates, owner-not-loopback, arty-credits). Squash at merge time.
   the file for ideas already built. The forwarded-request check in
   owner-not-loopback is part of the already credited "checks behind proxies"
   idea.
+- **Own system account (Linux):** `annex install --system` is a root script;
+  with `--print` it only shows what it would do and it never calls `sudo`
+  itself. It makes an `annex` system account, `/opt/annex` with read-only
+  config, a root-only `/etc/annex/env`, a shared `/srv/annex-work` and a
+  hardened unit, and leaves a copy of the owner token in
+  `~/.config/annex/owner-token`, which the CLI now reads. `annex uninstall
+  --system [--purge]` never deletes `/srv/annex-work`. macOS points to the
+  move script; Windows is not supported yet. Tested without root (unit and
+  script text, `sh -n`, `systemd-analyze verify`, a stubbed run), not yet on a
+  real machine. Containers will need `RestrictNamespaces` loosened.
 - **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
   no conflicts.
 - Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match
   the above.
-- Not done: `service-own-account` joins this branch later.
 
 ### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
 

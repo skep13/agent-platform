@@ -45,6 +45,22 @@ describe("where the token comes from", () => {
     expect(resolveToken(given)).toBe("dir");
   });
 
+  it("reads the system service's copy in ~/.config/annex before ./data", () => {
+    const given = {
+      ...base,
+      env: { HOME: "/home/alice" },
+      readTextFile: files({ [join("/home/alice", ".config", "annex", "owner-token")]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
+    };
+    expect(resolveToken(given)).toBe("copy");
+  });
+
+  it("looks for the system service's copy under XDG_CONFIG_HOME, after ANNEX_DATA_DIR", () => {
+    const copy = join("/cfg", "annex", "owner-token");
+    expect(resolveToken({ ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
+    const both = { [copy]: "copy\n", [join("/srv/annex", "owner-token")]: "dir\n" };
+    expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", ANNEX_DATA_DIR: "/srv/annex" }, readTextFile: files(both) })).toBe("dir");
+  });
+
   it("never reads the local file for a server that is not on loopback", () => {
     const given = { ...base, server: "http://box.lan:4400", readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBeUndefined();

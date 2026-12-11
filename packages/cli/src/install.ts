@@ -18,7 +18,7 @@ const START_LIMIT_BURST = 5;
 const LAUNCHD_THROTTLE_SECONDS = 10;
 const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
-const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
+export const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
 const GROUP_OR_WORLD_ACCESS = 0o077;
 const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
 
@@ -86,15 +86,15 @@ export function escapeXml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-function quoteSystemd(text: string): string {
+export function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
-function quoteShellArgument(text: string): string {
+export function quoteShellArgument(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-function quoteSystemdEnvironment(text: string): string {
+export function quoteSystemdEnvironment(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 }
 
@@ -102,7 +102,7 @@ function escapeSystemdPath(path: string): string {
   return path.replace(/%/g, "%%");
 }
 
-function refuseControlCharacters(what: string, value: string): void {
+export function refuseControlCharacters(what: string, value: string): void {
   if (CONTROL_CHARACTERS.test(value)) throw new UsageError(`The ${what} contains a control character, which a service file cannot hold`);
 }
 

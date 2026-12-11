@@ -34,10 +34,17 @@ export function sendsTokenInClear(server: string): boolean {
   return new URL(server).protocol === "http:" && !isLoopbackServer(server);
 }
 
+function systemServiceTokenCopy(env: Record<string, string | undefined>): string | undefined {
+  const configHome = env.XDG_CONFIG_HOME?.trim() || (env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined);
+  return configHome === undefined ? undefined : join(configHome, "annex", OWNER_TOKEN_FILE);
+}
+
 export function localTokenFiles(env: Record<string, string | undefined>, cwd: string): string[] {
   const dataDir = env.ANNEX_DATA_DIR?.trim();
+  const systemCopy = systemServiceTokenCopy(env);
   return [
     ...(dataDir ? [join(dataDir, OWNER_TOKEN_FILE)] : []),
+    ...(systemCopy ? [systemCopy] : []),
     join(cwd, DEFAULT_DATA_DIR, OWNER_TOKEN_FILE),
   ];
 }

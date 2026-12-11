@@ -34,6 +34,11 @@ Commands:
   install --force               Replace a service file annex install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
+  install --system [--print]    Linux: run the core as its own locked-down "annex"
+                                account under a hardened systemd system unit (needs
+                                sudo; --print shows the script and changes nothing)
+  uninstall --system [--purge]  Remove the system service; --purge also removes the
+                                annex account, its data and /etc/annex
 
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
@@ -44,6 +49,8 @@ Options:
                    AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)
   --force          With install: replace a file of the same name that it did not make
   --print          With install: show the service file and write nothing
+  --system         With install or uninstall: the own-account system service
+  --purge          With uninstall --system: also remove the account and its data
   --json           Print JSON instead of text (watch prints one event per line;
                    start --watch prints {"taskId": ...} first)
   --timeout <s>    With watch: give up on a connection that sends nothing for
@@ -78,8 +85,8 @@ export type Command =
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
-  | { name: "install"; print: boolean; force: boolean; config?: string }
-  | { name: "uninstall" };
+  | { name: "install"; print: boolean; force: boolean; system: boolean; config?: string }
+  | { name: "uninstall"; system: boolean; print: boolean; purge: boolean };
 
 export interface Invocation {
   command: Command;
@@ -101,6 +108,8 @@ const OPTIONS = {
   plan: { type: "boolean" },
   print: { type: "boolean" },
   force: { type: "boolean" },
+  system: { type: "boolean" },
+  purge: { type: "boolean" },
   config: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
@@ -155,6 +164,8 @@ interface Flags {
   all: boolean;
   print: boolean;
   force: boolean;
+  system: boolean;
+  purge: boolean;
   config: string | undefined;
   idleSeconds: number | undefined;
   repo?: string;
@@ -191,7 +202,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
-  onlyFor("--print", !flags.print || name === "install", name);
+  onlyFor("--print", !flags.print || name === "install" || (name === "uninstall" && flags.system), name);
+  onlyFor("--system", !flags.system || name === "install" || name === "uninstall", name);
+  onlyFor("--purge", !flags.purge || (name === "uninstall" && flags.system), name);
   onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
   const following = name === "watch" || (name === "start" && flags.watch);
@@ -246,11 +259,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return buildTokenCommand(positionals);
     case "install": {
       exactly(positionals, [], name);
-      return { name, print: flags.print, force: flags.force, ...(flags.config === undefined ? {} : { config: nonBlank(flags.config, "config path") }) };
+      return { name, print: flags.print, force: flags.force, system: flags.system, ...(flags.config === undefined ? {} : { config: nonBlank(flags.config, "config path") }) };
     }
     case "uninstall":
       exactly(positionals, [], name);
-      return { name };
+      return { name, system: flags.system, print: flags.print, purge: flags.purge };
     default:
       throw new UsageError(`Unknown command "${name}"`);
   }
@@ -269,7 +282,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);
