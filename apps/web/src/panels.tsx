@@ -238,6 +238,155 @@ export function Messaging({ fail }: Props) {
   );
 }
 
+interface StoreCheck {
+  status: "pass" | "fail" | "error";
+  at: string;
+  output: string;
+  durationMs: number;
+}
+
+interface StoreEntry {
+  name: string;
+  description: string;
+  category: string;
+  status: "request" | "published" | "rejected";
+  modified: boolean;
+  hasCheck: boolean;
+  check: StoreCheck | null;
+}
+
+const STORE_LABEL = { request: "Request", published: "Published", rejected: "Rejected" } as const;
+
+/** The skills store: repository entries, published one by one with the owner's decision. */
+export function SkillsStore({ fail }: Props) {
+  const [data, load] = useLoaded<{ entries: StoreEntry[] }>("/api/store?status=all", fail);
+  const [q, setQ] = useState("");
+  const [category, setCategory] = useState("");
+  const [status, setStatus] = useState<"active" | "request" | "published" | "rejected">("active");
+  const [detail, setDetail] = useState<{ entry: StoreEntry; body: string; check: string | null; hash: string; installed: "no" | "same" | "different" } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const entries = (data?.entries ?? []).filter((e) => {
+    if (status === "active" ? e.status === "rejected" : e.status !== status) return false;
+    if (category && e.category !== category) return false;
+    return !q || `${e.name} ${e.description} ${e.category}`.toLowerCase().includes(q.toLowerCase());
+  });
+  const categories = [...new Set((data?.entries ?? []).map((e) => e.category))].sort();
+
+  const show = (name: string) => call<NonNullable<typeof detail>>(`/api/store/${encodeURIComponent(name)}`).then(setDetail, fail);
+  const run = (action: () => Promise<unknown>, after?: () => void) => {
+    setBusy(true);
+    action()
+      .then(() => load())
+      .then(() => after?.(), fail)
+      .finally(() => setBusy(false));
+  };
+
+  if (detail) {
+    const e = detail.entry;
+    const url = `/api/store/${encodeURIComponent(e.name)}`;
+    return (
+      <>
+        <button onClick={() => setDetail(null)}>← Back to the store</button>
+        <div className="card">
+          <b>{e.name}</b>
+          <p className="dim">{e.description}</p>
+          <div className="store-badges">
+            <span className={`store-badge ${e.status}`}>{STORE_LABEL[e.status]}</span>
+            {e.modified && <span className="store-badge changed">changed since your last decision</span>}
+            <span className="tag">{e.category}</span>
+            {e.check && <span className={`store-badge ${e.check.status}`}>check: {e.check.status}</span>}
+            {!e.hasCheck && <span className="store-badge">no check</span>}
+          </div>
+          <pre>{detail.body}</pre>
+          {detail.check && (
+            <details>
+              <summary>check.sh</summary>
+              <pre>{detail.check}</pre>
+            </details>
+          )}
+          {e.check && (
+            <details>
+              <summary>
+                Last check: {e.check.status} ({new Date(e.check.at).toLocaleString()})
+              </summary>
+              <pre>{e.check.output}</pre>
+            </details>
+          )}
+          {e.status === "rejected" && <p className="notice">Rejected. It stays hidden unless it changes, and then it comes back as a request.</p>}
+          <div className="actions">
+            {e.hasCheck && (
+              <button disabled={busy} onClick={() => run(() => call(`${url}/check`, {}), () => void show(e.name))}>
+                Run check
+              </button>
+            )}
+            {e.status === "request" && (
+              <>
+                <button className="primary" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: true, hash: detail.hash }), () => void show(e.name))}>
+                  Accept
+                </button>
+                <button className="danger" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: false, hash: detail.hash }), () => void show(e.name))}>
+                  Reject
+                </button>
+              </>
+            )}
+            {e.status === "published" && (
+              <button className="primary" disabled={busy} onClick={() => {
+                const replace = detail.installed === "different";
+                if (replace && !window.confirm(`You already have a different skill called "${e.name}". Replace it?`)) return;
+                run(() => call(`${url}/install`, { replace }), () => void show(e.name));
+              }}>
+                {detail.installed === "same" ? "Installed" : "Install as a skill"}
+              </button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p className="dim">
+        Ready-made skills from the repository. Each one waits for your decision: accept publishes it and makes it installable, reject keeps it hidden. The agent cannot accept anything.
+      </p>
+      <input className="field" placeholder="Search the store" value={q} onChange={(ev) => setQ(ev.target.value)} aria-label="Search the store" />
+      <div className="store-filters">
+        <select value={status} onChange={(ev) => setStatus(ev.target.value as typeof status)} aria-label="Status">
+          <option value="active">Waiting and published</option>
+          <option value="request">Requests</option>
+          <option value="published">Published</option>
+          <option value="rejected">Rejected</option>
+        </select>
+        <select value={category} onChange={(ev) => setCategory(ev.target.value)} aria-label="Category">
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </div>
+      {entries.map((e) => (
+        <div key={e.name} className="card">
+          <b>{e.name}</b>
+          <p className="dim">{e.description}</p>
+          <div className="store-badges">
+            <span className={`store-badge ${e.status}`}>{STORE_LABEL[e.status]}</span>
+            {e.modified && <span className="store-badge changed">changed</span>}
+            <span className="tag">{e.category}</span>
+            {e.check && <span className={`store-badge ${e.check.status}`}>check: {e.check.status}</span>}
+          </div>
+          <div className="actions">
+            <button onClick={() => void show(e.name)}>Open</button>
+          </div>
+        </div>
+      ))}
+      {data && !entries.length && <p className="dim">Nothing matches.</p>}
+    </>
+  );
+}
+
 export function DiscordSetup({ fail }: Props) {
   const [s, load] = useLoaded<{ configured: boolean; user?: string; error?: string }>("/api/discord", fail);
   const [token, setToken] = useState("");

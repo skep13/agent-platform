@@ -1,6 +1,6 @@
 # Test site (`/dev`)
 
-A password-protected preview of the Annex website, the Room of AIs website and the app
+A password-protected preview of the Cteno website, the Room of AIs website and the app
 walkthrough, built from this repo. Public address: `https://roomofais.xyz/dev/`. It is static
 files only: no models, no keys, and nothing on it can run commands.
 

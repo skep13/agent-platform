@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
-import { DiscordSetup, Memory, Messaging, Schedules, Skills } from "./panels";
+import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "schedules" | "telegram" | "discord" | null;
-const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", schedules: "Scheduled jobs", telegram: "Telegram", discord: "Discord" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
+const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -296,7 +296,7 @@ export function Chat() {
   if (signedOut)
     return (
       <form
-        className="annex signin"
+        className="cteno signin"
         onSubmit={(e) => {
           e.preventDefault();
           api.login(token.trim()).then(refresh).catch(fail);
@@ -317,7 +317,7 @@ export function Chat() {
 
   return (
     <div
-      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`cteno app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -327,7 +327,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Annex
+          <img src="/orb.svg" alt="" /> Cteno
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -354,6 +354,7 @@ export function Chat() {
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
           <button onClick={() => setPanel("memory")}>Memory</button>
           <button onClick={() => setPanel("skills")}>Skills</button>
+          <button onClick={() => setPanel("store")}>Store</button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
           <button onClick={() => setPanel("discord")}>Discord</button>
           <button onClick={() => setPanel("telegram")}>Telegram</button>
@@ -455,7 +456,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Annex" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Cteno" aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files
@@ -498,6 +499,7 @@ export function Chat() {
           </header>
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
+          {panel === "store" && <SkillsStore fail={fail} />}
           {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
           {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "discord" && <DiscordSetup fail={fail} />}

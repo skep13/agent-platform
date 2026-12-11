@@ -6,7 +6,7 @@ import { exitOnBrokenPipe } from "./pipes.js";
 exitOnBrokenPipe(process.stdout, process.exit);
 exitOnBrokenPipe(process.stderr, process.exit);
 
-// Only `annex code` asks questions, so only it needs a prompt on the terminal.
+// Only `cteno code` asks questions, so only it needs a prompt on the terminal.
 const VALUE_OPTIONS = new Set(["--server", "--token", "--timeout", "--repo", "--model", "--resume"]);
 /** The first word that is not an option or an option's value: the command, wherever the options sit. */
 const commandName = (argv: string[]): string | undefined => {

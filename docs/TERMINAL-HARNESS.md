@@ -1,4 +1,4 @@
-# Terminal harness (`annex code`)
+# Terminal harness (`cteno code`)
 
 Status: plan, agreed direction from the owner. Nothing here is built yet except
 the first harness slice (worktree sandbox, confined tools, agent loop; commit
@@ -9,8 +9,8 @@ the first harness slice (worktree sandbox, confined tools, agent loop; commit
 The best open agent harness in the terminal, judged on four things, in this
 order of what makes people stay:
 
-1. **Ease of use.** `annex init` finds your local model server, picks a model,
-   and you are coding in under a minute. `annex doctor` explains what is wrong.
+1. **Ease of use.** `cteno init` finds your local model server, picks a model,
+   and you are coding in under a minute. `cteno doctor` explains what is wrong.
 2. **Works with any model, abliterated ones included.** The harness never
    relies on a model refusing things. Safety is policy in the harness, so an
    uncensored model is as safe to run as a tame one.
@@ -31,9 +31,9 @@ same time.
 - **Develop on the CachyOS laptop** (Linux, Node 22, Ollama/llama.cpp, podman
   or docker, bubblewrap). Linux is also the platform the sandbox work needs.
 - **Run on the MacBook** with a **Kali Linux VM** as a remote execution target.
-  The same repo and the same `annex` binary; only the config differs.
+  The same repo and the same `cteno` binary; only the config differs.
 - Sync is plain git. No machine holds state the other needs, except
-  `~/.annex/` (config, knowledge base, installed tools), which is per machine.
+  `~/.cteno/` (config, knowledge base, installed tools), which is per machine.
 
 Bootstrap on CachyOS:
 
@@ -45,16 +45,16 @@ npm install && npm run check
 
 ## Pieces
 
-### 1. `annex code` (the terminal client)
+### 1. `cteno code` (the terminal client)
 
 - Interactive session in a folder: streaming output, the plan, each tool call
   and diff shown as it happens, interrupt with Ctrl-C, resume a session.
 - Runs the core's agent loop in the same process by default; `--remote URL`
-  talks to a running Annex core instead.
+  talks to a running Cteno core instead.
 - Slash commands: `/model`, `/mode`, `/diff`, `/undo`, `/kb`, `/tools`,
   `/approve`, `/scope`.
-- Every change lands on an `annex/<id>` worktree branch first (already built).
-  `annex diff` and `annex apply` bring it into your checkout.
+- Every change lands on an `cteno/<id>` worktree branch first (already built).
+  `cteno diff` and `cteno apply` bring it into your checkout.
 - Approval tiers for commands outside the allowlist: ask once, always for this
   session, always for this project, never.
 
@@ -70,7 +70,7 @@ npm install && npm run check
   built; argument aliases next).
 - Abliterated models are usually worse at tool use, not better. A profile
   system lets us ship tested settings per model family and a
-  `annex model test` that scores tool calling on a fixed set of small tasks.
+  `cteno model test` that scores tool calling on a fixed set of small tasks.
 - Policy lives in the harness: path confinement, command policy, approvals,
   network scope, audit log. No prompt text is trusted as a safety control.
 
@@ -87,7 +87,7 @@ npm install && npm run check
 
 ### 4. Knowledge base
 
-- Plain markdown in `~/.annex/kb/` and `<project>/.annex/kb/`, git-friendly,
+- Plain markdown in `~/.cteno/kb/` and `<project>/.cteno/kb/`, git-friendly,
   editable by hand. Indexed in SQLite (FTS5 first, embeddings optional).
 - Tools `kb_search`, `kb_read`, `kb_add`. The agent writes down what it
   learned about a project; you can read, edit and delete it.
@@ -106,12 +106,12 @@ npm install && npm run check
 
 ### 6. Tool shop
 
-- A **tool** is a folder with `annex-tool.json`: name, version, description,
+- A **tool** is a folder with `cteno-tool.json`: name, version, description,
   author, licence, the **permissions it asks for** (read paths, write paths,
   network hosts, commands), and an entry point. The entry point is an **MCP
   server** over stdio, so existing MCP servers work as tools and ours are not
   a new silo. Scripts are wrapped as MCP automatically.
-- Install: `annex tools search|install|remove|update`, and a Tools page in the
+- Install: `cteno tools search|install|remove|update`, and a Tools page in the
   app. The registry starts as a public git repo of manifests (a pull request
   to add a tool), with a static JSON index and a site. No server to run.
 - Trust: install shows the permissions and the source. The version is pinned by
@@ -126,12 +126,12 @@ npm install && npm run check
 
 | Step | What | Done when |
 |---|---|---|
-| H1 | **Built:** argument aliases, approvals for commands off the allowlist, apply/revise/reject, plain output, as `annex-code`. Not yet: remembered per-project approvals, `annex code` as a subcommand of `annex`, `annex diff` for old branches | A real task goes from prompt to applied branch in the terminal |
-| H2 | `annex code` interactive client, sessions, `annex init` and `doctor` | Fresh machine to first edit in a minute |
-| H3 | Model profiles, grammar-constrained tools, `annex model test`; try abliterated models | A table of models and their tool-use scores |
+| H1 | **Built:** argument aliases, approvals for commands off the allowlist, apply/revise/reject, plain output, as `cteno-code`. Not yet: remembered per-project approvals, `cteno code` as a subcommand of `cteno`, `cteno diff` for old branches | A real task goes from prompt to applied branch in the terminal |
+| H2 | `cteno code` interactive client, sessions, `cteno init` and `doctor` | Fresh machine to first edit in a minute |
+| H3 | Model profiles, grammar-constrained tools, `cteno model test`; try abliterated models | A table of models and their tool-use scores |
 | H4 | Runners and engagement scope; Kali VM on the Mac | Agent runs `nmap` in Kali against an in-scope host only |
 | H5 | Knowledge base | Agent finds and cites a note; you can edit it |
-| H6 | Tool manifest, sandboxed MCP runner, `annex tools` | Install a sample community tool, see its permissions enforced |
+| H6 | Tool manifest, sandboxed MCP runner, `cteno tools` | Install a sample community tool, see its permissions enforced |
 | H7 | Registry repo and the Tools page in the app | Someone else's tool installs from the app |
 
 H1 to H3 can all be done on the CachyOS laptop. H4 needs the Mac and the VM.

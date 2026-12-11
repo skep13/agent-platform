@@ -53,7 +53,7 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   mkdirSync(sandboxesDir, { recursive: true });
   const name = slug(taskId);
   const path = join(sandboxesDir, name);
-  const branch = `annex/${name}`;
+  const branch = `cteno/${name}`;
   await git(top, ["worktree", "add", "-b", branch, path, "HEAD"], signal);
   return { path, branch, repo: top };
 }
@@ -83,7 +83,7 @@ export async function commitSandbox(sandbox: Sandbox, message: string, signal?: 
   await git(sandbox.path, ["add", "-A"], signal);
   const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
-  await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
+  await git(sandbox.path, ["-c", "user.name=Cteno", "-c", "user.email=cteno@localhost", "commit", "-q", "-m", message], signal);
   return true;
 }
 
@@ -102,7 +102,7 @@ export async function applySandbox(sandbox: Sandbox, message: string, signal?: A
     return { merged: false };
   }
   try {
-    await git(sandbox.repo, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "merge", "--no-ff", "-m", message, sandbox.branch], signal);
+    await git(sandbox.repo, ["-c", "user.name=Cteno", "-c", "user.email=cteno@localhost", "merge", "--no-ff", "-m", message, sandbox.branch], signal);
   } catch (e) {
     await git(sandbox.repo, ["merge", "--abort"]).catch(() => undefined);
     throw new Error(`The branch ${sandbox.branch} does not merge cleanly. It is kept; merge it by hand. (${e instanceof Error ? e.message : String(e)})`);

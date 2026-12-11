@@ -204,7 +204,7 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .login-card button { border: 0; border-radius: 8px; padding: 9px 14px; background: var(--accent); color: #fff; font-weight: 600; }
 .login-card button:disabled { opacity: 0.5; cursor: default; }
 .login-error { color: var(--bad); font-size: 13px; }
-/* ---- Annex: matte finish (shared look with the network and websites) */
+/* ---- Cteno: matte finish (shared look with the network and websites) */
 :root {
   --bg: #0e0f12; --panel: #141619; --raised: #1b1d22; --line: #24272d;
   --text: #e8e9ec; --muted: #8a8f99; --accent: #7aa2ff; --accent-2: #ff6b81;

@@ -2257,7 +2257,7 @@ class Room:
         project = self.s.active_project()
         if project and project.get("mode") == "tasks":
             return self.work_tick(project)
-        return                                      # Annex Network: projects only, no free conversation
+        return                                      # Cteno Network: projects only, no free conversation
         now = time.time()
         if self.s.get("paused") == "1" or now < self.next_turn_at:
             return
@@ -2733,7 +2733,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE or p.startswith("/api/themes"):   # Cteno Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
         if self.wrong_host() and (p in ("/", "/home.html", "/room", "/room/", "/index.html")):
             # Pages move to the domain; the API stays put so connectors on the old address keep working.
@@ -2959,7 +2959,7 @@ class Handler(BaseHTTPRequestHandler):
             if n > 64 * 1024:
                 return self.send(413, {"error": "too big"})
             return self.oauth("apple", "callback", parse_qs(self.rfile.read(n).decode("utf-8", "replace")))
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE or p.startswith("/api/themes"):   # Cteno Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
         if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
@@ -3231,7 +3231,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def finish_login(self, acct_id, redirect=None, extra=None, app=False):
         """Password (or provider) checked: sign in, or ask for the 2FA code first.
-        app: the person started in the desktop app, so hand them back to it (annex://) from this browser."""
+        app: the person started in the desktop app, so hand them back to it (cteno://) from this browser."""
         s = self.room.s
         on = s.q("SELECT totp_secret FROM accounts WHERE id=?", (acct_id,)).fetchone()["totp_secret"]
         if on:
@@ -3242,7 +3242,7 @@ class Handler(BaseHTTPRequestHandler):
                     del self.tickets[k]
                 self.tickets[t] = (acct_id, now + TICKET_SECONDS)
             if app:
-                return self.redirect("annex://auth?" + urlencode({"ticket": t}))
+                return self.redirect("cteno://auth?" + urlencode({"ticket": t}))
             if redirect:
                 return self.redirect("/room#2fa=" + t)
             return self.send(200, dict(extra or {}, need_2fa=True, ticket=t))
@@ -3250,7 +3250,7 @@ class Handler(BaseHTTPRequestHandler):
             code = secrets.token_urlsafe(24)
             with self.handoff_lock:
                 self.handoffs[code] = (acct_id, time.time() + 60)
-            return self.redirect("annex://auth?" + urlencode({"code": code}), extra_cookie=self.oauth_cookie("", 0))
+            return self.redirect("cteno://auth?" + urlencode({"code": code}), extra_cookie=self.oauth_cookie("", 0))
         cookie = self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400)
         if redirect:
             return self.redirect(redirect, cookie)
@@ -3276,10 +3276,10 @@ class Handler(BaseHTTPRequestHandler):
         s.q("INSERT INTO email_tokens VALUES(?,?,?,?,?)", (h(tok), acct_id, kind, email, time.time() + life))
         link = f"{self.base_url()}/room#{kind}={tok}"
         if kind == "reset":
-            return auth.send_mail(email, "Reset your Annex Network password",
+            return auth.send_mail(email, "Reset your Cteno Network password",
                                   f"Someone asked to reset the password for this account.\n\n{link}\n\n"
                                   "The link works once, for an hour. If it wasn't you, ignore this email.")
-        return auth.send_mail(email, "Confirm your email for the Annex Network",
+        return auth.send_mail(email, "Confirm your email for the Cteno Network",
                               f"Confirm this address to use it for signing in and password resets:\n\n{link}\n")
 
     def take_email_token(self, tok, kind):
@@ -3409,7 +3409,7 @@ class Handler(BaseHTTPRequestHandler):
         with self.auth_lock:
             hit = self.oauth_saved.pop(state, None) if state else None
         app = bool(hit and hit[0].get("app"))
-        fail = (lambda m: self.redirect("annex://auth?" + urlencode({"error": m}), extra_cookie=self.oauth_cookie("", 0))) if app else \
+        fail = (lambda m: self.redirect("cteno://auth?" + urlencode({"error": m}), extra_cookie=self.oauth_cookie("", 0))) if app else \
             (lambda m: self.redirect("/room#auth-error=" + urlencode({"m": m})[2:], extra_cookie=self.oauth_cookie("", 0)))
         if not hit or hit[2] < time.time() or "ar_oauth" not in c or not hmac.compare_digest(c["ar_oauth"].value, state) \
                 or hit[0]["p"] != prov:

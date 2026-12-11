@@ -14,7 +14,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
 
 function repo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "annex-chatapi-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "cteno-chatapi-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   git(dir, "add", "-A");
@@ -33,7 +33,7 @@ const coder: TurnFn = async (req) => {
 
 async function setup(turn: TurnFn = coder, withModel = true) {
   const workspace = repo();
-  const home = mkdtempSync(join(tmpdir(), "annex-chatapi-home-"));
+  const home = mkdtempSync(join(tmpdir(), "cteno-chatapi-home-"));
   const cfg = normalizeConfig({
     server: { auth: "off" },
     providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
@@ -41,7 +41,7 @@ async function setup(turn: TurnFn = coder, withModel = true) {
   });
   const reg = new Registry(cfg, async () => (withModel ? ["coder"] : []));
   await reg.refresh();
-  const tasks = new TaskStore(reg, async () => "", mkdtempSync(join(tmpdir(), "annex-chatapi-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn, workspace, repos: [] });
+  const tasks = new TaskStore(reg, async () => "", mkdtempSync(join(tmpdir(), "cteno-chatapi-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn, workspace, repos: [] });
   const make = () => new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "sandboxes"), repos: () => tasks.repos(), resolveRepo: (g) => tasks.resolveRepo(g) });
   const chats = make();
   const app = createApp(cfg, reg, tasks, undefined, chats);
@@ -186,7 +186,7 @@ describe("chat API", () => {
 
   it("opens a folder that is not on the list only for the owner on this machine", async () => {
     const { reg, home } = await setup();
-    const plain = mkdtempSync(join(tmpdir(), "annex-chatapi-docs-"));
+    const plain = mkdtempSync(join(tmpdir(), "cteno-chatapi-docs-"));
     const other = repo();
     const chats = new ChatService({ registry: reg, turn: coder, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => null });
     await expect(chats.create({ repo: plain })).rejects.toThrow(/not on this server's list/);
@@ -195,7 +195,7 @@ describe("chat API", () => {
     const docs = await chats.create({ repo: plain, anyFolder: true });
     expect(docs).toMatchObject({ mode: "plan", branch: "" });
     await expect(chats.setMode(docs.id, "build")).rejects.toThrow(/only read/);
-    expect((await chats.create({ repo: other, anyFolder: true })).branch).toMatch(/^annex\//);
+    expect((await chats.create({ repo: other, anyFolder: true })).branch).toMatch(/^cteno\//);
   });
 
   it("says why when it cannot start", async () => {
@@ -214,8 +214,8 @@ describe("chat API", () => {
 
 describe("shared folder", () => {
   it("takes files without overwriting or escaping, and opens a read-only chat on it", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "annex-drop-"));
-    process.env.ANNEX_DROP_DIR = dir;
+    const dir = mkdtempSync(join(tmpdir(), "cteno-drop-"));
+    process.env.CTENO_DROP_DIR = dir;
     try {
       const { app } = await setup();
       const put = async (name: string) => (await app.request(`/api/files?name=${encodeURIComponent(name)}`, { method: "POST", body: "hi" })).json() as Promise<{ name?: string; error?: string }>;
@@ -228,7 +228,7 @@ describe("shared folder", () => {
       const made = await app.request("/api/chats", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ repo: "shared" }) });
       expect(await made.json()).toMatchObject({ branch: "", mode: "plan" });
     } finally {
-      delete process.env.ANNEX_DROP_DIR;
+      delete process.env.CTENO_DROP_DIR;
     }
   });
 });

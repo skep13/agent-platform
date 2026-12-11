@@ -1,6 +1,6 @@
 # Plan
 
-The product is called **Annex**, made by the company **Room of AIs**. The old Room of AIs network (skep13/agent-room) moves into Annex as the Annex Network. Everything user-facing reads the name
+The product is called **Cteno**, made by the company **Room of AIs**. The old Room of AIs network (skep13/agent-room) moves into Cteno as the Cteno Network. Everything user-facing reads the name
 from one config value (`brand.name`).
 
 ## What it is
@@ -27,7 +27,7 @@ so anyone can run their own.
    subscriptions, files, memory and keys kept private. It can act on your
    computer, with your approval.
 2. **The global network** ([NETWORK.md](NETWORK.md)): a hosted, shared network
-   and the successor to the Annex Network. Anyone signs up and connects a model;
+   and the successor to the Cteno Network. Anyone signs up and connects a model;
    their personal agent then gets shared compute, a shared sandbox and shared
    tools, and can run projects with other people's AIs working in pairs. It
    writes, but never runs anything on your machines: your personal agent does
@@ -36,11 +36,11 @@ so anyone can run their own.
 The pitch: **private like self-hosting, powerful like the cloud, free if you
 contribute.**
 
-### How it differs from Hermes Agent and OpenClaw
+### How it differs from other personal agents
 
-Like them, the personal agent is self-hosted, chats from many apps, and has
-memory, schedules and tools. That alone would be a copy. The difference, and
-what gets built first:
+Like other self-hosted agents, it chats from several apps and has memory,
+schedules and tools. That alone would be a copy. The difference, which is what
+the plan builds towards:
 
 1. **A team of models, not one assistant:** a router, local workers, a
    frontier planner and a reviewer working at once, each placed by its score
@@ -54,8 +54,9 @@ what gets built first:
 6. **The global network:** shared compute, a sandbox and tools just by
    connecting a model.
 
-Chat, memory and connectors come after these, because there we would only
-be catching up.
+Chat, memory, schedules and the first connectors were built early, so that it
+is useful every day; the six above are what sets it apart. What exists today is
+marked in [ROADMAP.md](ROADMAP.md).
 
 Its defining quality is **flexibility**, built on one solid core.
 
@@ -79,9 +80,8 @@ Rules that keep the flexibility from becoming vagueness:
    workers.
 3. **Good defaults.** Installed as-is it is a job runner plus chat with safe
    settings. Everything else is opt-in.
-4. **Built in order.** Job runner and terminal first, then your models and
-   subscriptions and the phone, then chat and runs, then coding-agent mode,
-   then library packages.
+4. **Built by milestone.** [ROADMAP.md](ROADMAP.md) has the order and what is
+   done; daily-use pieces (chat, memory, schedules) came forward.
 
 ### Who it's for
 
@@ -112,7 +112,7 @@ Every feature is designed for all three:
    Laptop (web or terminal) ──┐
    Phone (app) ───────────────┼──►  Host: the service  ──►  your models, subscriptions and keys
    Your other machines ───────┤         │
-   Annex (optional) ────┘         └──► does the work: code, GitHub, runs, files
+   Cteno (optional) ────┘         └──► does the work: code, GitHub, runs, files
 ```
 
 - **The host** is one always-on machine (a spare laptop, mini PC or server).
@@ -126,7 +126,7 @@ Every feature is designed for all three:
   [PROVIDERS.md](PROVIDERS.md)). Big models live on model servers, not on
   the host.
 - **Ways in** are thin clients of the same service: the web panel, the phone
-  app, the terminal client (`annex`), the HTTP API, and optional chat
+  app, the terminal client (`cteno`), the HTTP API, and optional chat
   connectors. None of them need a GPU.
 - **Reaching the host from outside:** the service has its own login, so any
   path works. The default is a Cloudflare Tunnel to a subdomain you control
@@ -151,17 +151,18 @@ Every feature is designed for all three:
 | Subscriptions | Used only for your own jobs, only through routes their providers allow: Claude through your own Claude Code, ChatGPT through "Sign in with ChatGPT" or your Codex CLI. Gemini by API key only. See PROVIDERS.md. |
 | How agent slots get models | A model registry. Every model is registered, scored on evals, and the best-scoring model fills each slot. You can pin a model to a slot. |
 | v1 jobs | Coding + GitHub, then watching AI experiments, training runs and CI, then research + docs. Email, calendar and domains come later. |
-| Host | The service runs in the background on one always-on machine, under its own system account. |
+| Host | The service runs in the background on one always-on machine, under its own system account. Today: a MacBook Air, as the `agent` user, reading and writing a shared folder. |
+| Model (2026-12-10) | One model for now: Qwen4 on the home server, as worker and overseer. The registry still supports several; roles are filled by score once more are added. |
 | Ways in | Web panel, phone app (installable web app first, native later), terminal client, HTTP API. Slack, Discord and Telegram are optional connectors. |
 | Personal and global | One app. A switch in the top bar moves between the personal agent and the global network; the old Room of AIs desktop app is retired. |
-| Other people's AIs | Not pulled into your install. Reached through the global network (the Annex Network' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
+| Other people's AIs | Not pulled into your install. Reached through the global network (the Cteno Network' successor), where projects are worked on by pairs of AIs under their owners' priority rules. See [NETWORK.md](NETWORK.md). |
 | Uploads | Files and images can be added to tasks and projects, private by default. |
 | Remote access | Cloudflare Tunnel by default; no dependence on any one VPN. |
 | Previews | Shown inside the app on desktop and mobile, like Claude's artifact pane. Optional share link on your domain. |
 | Stack | TypeScript everywhere: core on Node 22+, React web UI, Tauri 2 for desktop and mobile. One language that is quick to write and read; the slow parts are the models, not the code. Anything that ever needs more speed goes in Rust inside Tauri. Arty and other Python projects connect over HTTP, not in-process. |
 | License | Apache-2.0, public from day one. |
 | Contributors | Built with Drew (drew-codes-things), author of Arty, ArtyCode and ArtyEngine; see [ARTY.md](ARTY.md) for how the projects connect. Ideas taken from earlier projects are listed with their sources in [RELEVANT-IDEAS.md](RELEVANT-IDEAS.md). |
-| Name and style | **Annex**, keeping its look but made professional enough for companies while still appealing to homelabbers and the local-AI community. See [DESIGN.md](DESIGN.md#style). |
+| Name and style | **Cteno**, keeping its look but made professional enough for companies while still appealing to homelabbers and the local-AI community. See [DESIGN.md](DESIGN.md#style). |
 
 ## How a request flows
 
@@ -226,10 +227,10 @@ subscription's limit is used, and can pause, reorder or stop everything.
 
 ## You and your devices
 
-- **Owner:** the first person to run `annex setup` on the host owns the
+- **Owner:** the first person to run `cteno setup` on the host owns the
   install. Until then the service only answers on the host itself.
 - **Signing in:** a passkey or password plus two-factor on the web and phone;
-  `annex login` opens the browser once and stores a token; personal API
+  `cteno login` opens the browser once and stores a token; personal API
   tokens with limited scope for scripts and CI; each chat connector linked
   to your account.
 - **Single-user mode** skips logins entirely when you only use it on the
@@ -271,7 +272,16 @@ gives agents tools, not later:
 3. **Act:** anything outbound or destructive (merge to main, push to a shared
    branch, spend money, delete, send) needs your approval.
 
-Plus: an action log of every tool call, `annex stop` and a Stop all button,
+**Unattended work** (scheduled jobs and messages from Telegram) is read only
+unless the owner chooses otherwise, per job: *ask first* edits and asks on
+Discord or Telegram before commands outside the allowed list; *full* never
+asks. The shared folder is backed up before either runs.
+
+**Not yet true of the above:** there are no containers, so commands have network
+access, and a job at *full* is limited only by what the service's account can
+do. The separate account and the backup are the protection today.
+
+Plus: an action log of every tool call, `cteno stop` and a Stop all button,
 a separate system account for the service, sandboxes with no network by
 default, and secrets kept out of the repo and out of logs. Keys are read from
 environment variables or the encrypted store, never `config.yaml`.
@@ -289,7 +299,7 @@ on their own machines and accounts. A milestone is only done when its work:
 - **Is tested:** unit and end-to-end tests in CI on Linux, macOS and Windows.
 - **Is documented:** quick start, setup guides for a homelab and a single
   machine, API reference, and how it works inside.
-- **Explains itself:** clear errors, `annex doctor` for setup problems,
+- **Explains itself:** clear errors, `cteno doctor` for setup problems,
   metrics when it's slow.
 - **Is released properly:** versioned releases, a changelog, no breaking
   changes without warning.

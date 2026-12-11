@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
 
 export interface ToolResult {
@@ -16,6 +17,8 @@ export interface ToolContext {
   commandTimeoutMs: number;
   /** When set, a command outside the allowlist is put to the owner instead of refused. */
   approve?: ApproveFn;
+  /** Nobody is watching: commands run in the sandbox, including ones the owner approved. */
+  jail?: boolean;
 }
 
 export interface Tool {
@@ -203,10 +206,13 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
     const v = process.env[key];
     if (v) env[key] = v;
   }
-  return new Promise((resolveResult) => {
+  if (ctx.jail && !jailAvailable()) return Promise.resolve(fail(NO_JAIL));
+  const jailed = ctx.jail ? jail(words[0]!, words.slice(1), ctx.root) : undefined;
+  Object.assign(env, jailed?.env);
+  return new Promise<ToolResult>((resolveResult) => {
     execFile(
-      words[0]!,
-      words.slice(1),
+      jailed?.file ?? words[0]!,
+      jailed?.args ?? words.slice(1),
       { cwd: ctx.root, env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal },
       (error, stdout, stderr) => {
         const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
@@ -218,7 +224,7 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
         resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
       },
     );
-  });
+  }).finally(() => jailed?.done());
 }
 
 // ---- The tools -------------------------------------------------------------------------

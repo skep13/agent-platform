@@ -8,6 +8,21 @@ The design behind it is in [PLAN.md](PLAN.md) (personal agent) and
 
 Each milestone should be useful on its own.
 
+### Where it stands (2026-12-10)
+
+Some later pieces were built first, to make it usable every day.
+
+- **Built:** chat in the web page and `cteno chat` (history, search, files,
+  commands, tool output, approvals); a Tauri desktop window; memory, skills the
+  agent can propose and the owner approves, and search over past chats;
+  scheduled jobs and Telegram, with read only, ask first and full access;
+  Discord for approvals and results; running on a Mac under its own account.
+- **In use:** one model, Qwen4, on the home server.
+- **Not tried against the real service:** Telegram and Discord (tested with
+  fakes only).
+- **Still to build:** containers, the durable queue, GitHub pull requests,
+  `cteno diff`, `cteno setup`, the phone app, subscriptions as workers.
+
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
   slot picking by score, router with a model and a keyword fallback, tasks
@@ -21,8 +36,8 @@ Each milestone should be useful on its own.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`annex install`: launchd or systemd).
-- Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
+  (`cteno install`: launchd or systemd).
+- Terminal client `cteno` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, stop. Everything but
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
 - Sandboxes per job (git worktree + container), carrying over the Room of
@@ -33,7 +48,7 @@ Each milestone should be useful on its own.
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
   `tools`. Not yet: containers, approval tiers for commands outside the
-  allowlist, `annex diff`, and applying an approved branch.
+  allowlist, `cteno diff`, and applying an approved branch.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait
@@ -41,7 +56,7 @@ Each milestone should be useful on its own.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
 - Safety: tiers, approvals, action log, stop.
-- `annex setup` offers a Cloudflare Tunnel for remote access.
+- `cteno setup` offers a Cloudflare Tunnel for remote access.
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and
@@ -51,34 +66,38 @@ Each milestone should be useful on its own.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
-- Optional phone and remote client: `annex acp`, a command that speaks ACP
+- Optional phone and remote client: `cteno acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
-  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Cteno from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
   command before building it.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows.
-- Projects with memory and approval rules.
-- Connectors framework, with Discord, Slack, Arty and the Annex Network first.
+- Projects with memory and approval rules (install-wide memory is built;
+  per-project is not).
+- Connectors framework, with Slack, Arty and the Cteno Network first (simple
+  Telegram and Discord links are built).
 - SQLite storage.
 
 ### M3 – Chat, runs and watchers
+- Already built: chat, schedules, memory (see above). Remaining:
 - Chat mode: conversations that hand off to jobs when they become work.
 - Training runs and experiments: start, watch logs and metrics, fix or stop
   within allowed actions, compare runs; Weights & Biases, MLflow and
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `annex doctor`.
+- Quiet hours, bottleneck warnings, `cteno doctor`.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
 - opencode and ArtyCode as workers too.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
-- Tauri desktop app; one-command Docker install.
+- Tauri desktop app (a first window is built; it opens the hub's sign-in
+  by default, and has not been tried with the new chat page); one-command Docker install.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.
@@ -133,4 +152,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the GitHub repo and packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- Whether the packages are renamed to match Cteno, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.

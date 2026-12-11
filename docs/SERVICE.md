@@ -1,45 +1,45 @@
 # Running the core as a service
 
-`annex install` runs the core in the background as your own user. It is a
+`cteno install` runs the core in the background as your own user. It is a
 first step towards the M1 item "the service runs under its own account": a
 separate, dedicated account is not built yet, so the service can still read
 whatever your user can read.
 
 ## Commands
 
-- `annex install` writes the service file, reloads and (re)starts it. Run it
+- `cteno install` writes the service file, reloads and (re)starts it. Run it
   again to replace and reload. It refuses to replace a file of the same name
   that it did not make, unless you pass `--force`.
-- `annex install --print` shows the service file and the env file path and
+- `cteno install --print` shows the service file and the env file path and
   writes nothing.
-- `annex install --config <file>` sets `AGENT_PLATFORM_CONFIG` for the service.
+- `cteno install --config <file>` sets `AGENT_PLATFORM_CONFIG` for the service.
   Without it, `AGENT_PLATFORM_CONFIG` from your shell is used if set (install
   says so); otherwise the core looks for `config.yaml` as `npm start` does. A
   relative path in that variable is read against `packages/core`, as the core
   does; a relative `--config` is read against where you run the command.
-- `annex uninstall` stops, disables and removes the service file it made. It
+- `cteno uninstall` stops, disables and removes the service file it made. It
   leaves your data directory, tokens and env file alone.
 
 ## Where it goes
 
 | System | File |
 |---|---|
-| Linux | `$XDG_CONFIG_HOME/systemd/user/annex.service` (else `~/.config/...`) |
-| macOS | `~/Library/LaunchAgents/ai.annex.core.plist`, logs in `~/Library/Logs/annex/annex.log` |
+| Linux | `$XDG_CONFIG_HOME/systemd/user/cteno.service` (else `~/.config/...`) |
+| macOS | `~/Library/LaunchAgents/ai.cteno.core.plist`, logs in `~/Library/Logs/cteno/cteno.log` |
 | Windows | Not supported yet. Start the core by hand: `node dist/main.js` in `packages/core` |
 
 The service runs `node dist/main.js` from `packages/core`, so the config lookup
 and the data directory are the same as with `npm start`. The owner token stays
 in the data directory and is never written to the service file. The service
-uses the Node that ran `annex install`; run it again after changing Node.
+uses the Node that ran `cteno install`; run it again after changing Node.
 
 ## Provider API keys
 
 A service does not see variables exported in your shell. Keys named by
 `apiKeyEnv` in your config go in the env file:
 
-- `$XDG_CONFIG_HOME/annex/env` (else `~/.config/annex/env`), on both systems.
-- `annex install` creates it with mode 0600 and a one-line header if missing,
+- `$XDG_CONFIG_HOME/cteno/env` (else `~/.config/cteno/env`), on both systems.
+- `cteno install` creates it with mode 0600 and a one-line header if missing,
   and never overwrites or fills it. You write the values.
 - The one supported form is `NAME='value'`: one per line, single quotes, no
   `export`, and no single quote inside the value. systemd and the macOS shell
@@ -50,7 +50,7 @@ A service does not see variables exported in your shell. Keys named by
 - On macOS the plist starts the core through `/bin/sh`, which sources the file.
   Install runs `sh -n` on it first and refuses if it cannot be read or has a
   syntax error, since the core would not start.
-- Run `annex install` again after editing it to restart the service.
+- Run `cteno install` again after editing it to restart the service.
 
 ## Restarts
 

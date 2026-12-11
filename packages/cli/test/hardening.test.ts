@@ -197,7 +197,7 @@ describe("hostile text from the server", () => {
   it("cleans the server's error text too", async () => {
     const refusing = (async () => json({ error: `no ${ESC}[2Jway` }, 409)) as typeof fetch;
     const r = await cli(["list"], "http://127.0.0.1:4400", { fetch: refusing });
-    expect(r.err).toBe("annex: The server at http://127.0.0.1:4400 answered 409: no ^[[2Jway");
+    expect(r.err).toBe("cteno: The server at http://127.0.0.1:4400 answered 409: no ^[[2Jway");
   });
 });
 
@@ -350,7 +350,7 @@ describe("watch when the stream drops", () => {
   it("applies --timeout to start --watch and rejects it elsewhere or when not a positive number", () => {
     expect(parseInvocation(["watch", ID, "--timeout", "30"], {}).command).toEqual({ name: "watch", id: ID, idleSeconds: 30 });
     expect(parseInvocation(["start", "--watch", "--timeout", "2.5", "x"], {}).command).toEqual({ name: "start", request: "x", watch: true, idleSeconds: 2.5 });
-    expect(() => parseInvocation(["list", "--timeout", "5"], {})).toThrow(/--timeout does not apply to annex list/);
+    expect(() => parseInvocation(["list", "--timeout", "5"], {})).toThrow(/--timeout does not apply to cteno list/);
     for (const bad of ["0", "-1", "abc", "Infinity"]) expect(() => parseInvocation(["watch", ID, "--timeout", bad], {})).toThrow(/--timeout/);
   });
   it("accepts --timeout up to 24 hours and gives a usage error above it", async () => {
@@ -405,22 +405,22 @@ describe("a port that fetch refuses", () => {
 });
 
 describe("help", () => {
-  it("accepts annex help and explains --", () => {
+  it("accepts cteno help and explains --", () => {
     expect(parseInvocation(["help"], {}).command).toEqual({ name: "help" });
-    expect(USAGE).toContain('annex message <id> -- "-shorter please"');
+    expect(USAGE).toContain('cteno message <id> -- "-shorter please"');
     expect(USAGE).toMatch(/starts with a dash/);
   });
-  it("prints the help for annex help with exit 0", async () => {
+  it("prints the help for cteno help with exit 0", async () => {
     const r = await cli(["help"], null);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("Usage: annex");
+    expect(r.out).toContain("Usage: cteno");
   });
   it("accepts a note that starts with a dash after --", () => {
     expect(parseInvocation(["message", ID, "--", "-shorter please"], {}).command).toEqual({ name: "message", id: ID, note: "-shorter please" });
     expect(parseInvocation(["start", "--", "-1 is negative"], {}).command).toEqual({ name: "start", request: "-1 is negative", watch: false });
   });
   it("rejects extra words after help", () => {
-    expect(() => parseInvocation(["help", "me"], {})).toThrow(/annex help takes no arguments/);
+    expect(() => parseInvocation(["help", "me"], {})).toThrow(/cteno help takes no arguments/);
   });
 });
 
@@ -442,8 +442,8 @@ describe("a closed pipe", () => {
 
 describe("coding agent events", () => {
   it("renders the sandbox, tool calls and diff", () => {
-    const sandbox = renderEvent({ type: "sandbox", at: AT, repo: "/r", path: "/r/s", branch: "annex/abc" });
-    expect(sandbox).toContain("own copy of the repository, on branch annex/abc");
+    const sandbox = renderEvent({ type: "sandbox", at: AT, repo: "/r", path: "/r/s", branch: "cteno/abc" });
+    expect(sandbox).toContain("own copy of the repository, on branch cteno/abc");
     const tool = renderEvent({ type: "tool", at: AT, model: "home/coder", call: "run_command node test.js", ok: false, output: "sum(2, 3) gave -1" });
     expect(tool).toContain("failed: run_command node test.js");
     expect(tool).toContain("sum(2, 3) gave -1");

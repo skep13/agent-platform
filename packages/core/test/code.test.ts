@@ -10,7 +10,7 @@ import { normalizeArgs } from "../src/tools.js";
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
 function buggyRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "annex-code-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "cteno-code-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   writeFileSync(join(dir, "check.js"), 'const {sum}=require("./sum");if(sum(2,3)!==5){console.error("sum is wrong");process.exit(1)}console.log("ok")\n');
@@ -30,7 +30,7 @@ function harness(repo: string, answers: string[], turns: Turn[]) {
   const err: string[] = [];
   const asked: string[] = [];
   const io: CodeIo = {
-    env: { ANNEX_DATA_DIR: mkdtempSync(join(tmpdir(), "annex-code-data-")) },
+    env: { CTENO_DATA_DIR: mkdtempSync(join(tmpdir(), "cteno-code-data-")) },
     cwd: repo,
     out: (l) => out.push(l),
     err: (l) => err.push(l),
@@ -52,7 +52,7 @@ const FIX = [
 
 const base = ["--base-url", "http://test.invalid/v1", "--model", "m"];
 
-describe("annex-code", () => {
+describe("cteno-code", () => {
   it("parses options and the task", () => {
     expect(parseCodeArgs(["--repo", "x", "--no-ask", "fix", "the", "bug"])).toMatchObject({ repo: "x", noAsk: true, task: "fix the bug" });
     expect(() => parseCodeArgs(["--max-turns", "0"])).toThrow(/whole number/);
@@ -70,8 +70,8 @@ describe("annex-code", () => {
     expect(text).toContain("M sum.js");
     expect(text).toContain("Applied.");
     expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a + b");
-    expect(git(repo, "log", "--oneline")).toContain("Annex: fix sum");
-    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(repo, "log", "--oneline")).toContain("Cteno: fix sum");
+    expect(git(repo, "branch", "--list", "cteno/*").trim()).toBe("");
   });
 
   it("leaves the checkout alone when rejected", async () => {
@@ -79,7 +79,7 @@ describe("annex-code", () => {
     const h = harness(repo, ["x"], FIX);
     expect(await runCode([...base, "fix sum"], h.io)).toBe(0);
     expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a - b");
-    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(repo, "branch", "--list", "cteno/*").trim()).toBe("");
   });
 
   it("revises with a note, then applies", async () => {
@@ -117,9 +117,9 @@ describe("annex-code", () => {
     const h = harness(repo, [], FIX);
     h.io.ask = undefined;
     expect(await runCode([...base, "fix sum"], h.io)).toBe(0);
-    expect(h.out.join("\n")).toMatch(/git -C .* merge --no-ff annex\//);
+    expect(h.out.join("\n")).toMatch(/git -C .* merge --no-ff cteno\//);
     expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a - b");
-    expect(git(repo, "branch", "--list", "annex/*")).toContain("annex/");
+    expect(git(repo, "branch", "--list", "cteno/*")).toContain("cteno/");
   });
 
   it("refuses to apply over uncommitted changes in the checkout", async () => {

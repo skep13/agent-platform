@@ -13,6 +13,7 @@ import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
 import { decideSkill, KnowledgeError, listPending, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
@@ -83,7 +84,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -472,6 +473,39 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.put("/api/telegram/access", limitBody, owned((_, b) => telegram.setAccess(b.access)));
     app.post("/api/telegram/pair", limitBody, owned((_, b) => telegram.approve(text(b.code))));
     app.delete("/api/telegram/chats/:id", owned((c) => telegram.unpair(Number(param(c, "id")))));
+  }
+
+  // ---- the skills store: repository entries the owner publishes one by one.
+  // Only the signed-in owner decides; there is no tool or route by which the agent can accept anything.
+  // Deliberately outside the assistant block: the store works even with the coding agent off.
+  const storeHome = home ?? (assistant ? assistant.home : undefined);
+  if (storeHome) {
+    const store = storeDir ?? defaultStoreDir();
+    const STORE_STATUS = ["all", "active", "request", "published", "rejected"] as const;
+    const storeOwned = (action: (c: Context<Env>, body: Record<string, unknown>) => unknown) => async (c: Context<Env>) => {
+      if (c.get("principal").kind !== "owner") return c.json({ error: "only the owner can use this" }, 403);
+      const body = c.req.method === "GET" ? {} : (((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
+      try {
+        return c.json(((await action(c, body)) ?? { ok: true }) as object);
+      } catch (e) {
+        if (e instanceof KnowledgeError) return c.json({ error: e.message }, 400);
+        throw e;
+      }
+    };
+    const param = (c: Context<Env>, name: string) => c.req.param(name)!;
+    const text = (v: unknown) => (typeof v === "string" ? v : "");
+    app.get("/api/store", storeOwned((c) => {
+      const status = text(c.req.query("status") ?? "") || "active";
+      if (!(STORE_STATUS as readonly string[]).includes(status)) throw new KnowledgeError(`status must be one of: ${STORE_STATUS.join(", ")}.`);
+      return { entries: listStore(store, storeHome, { q: text(c.req.query("q") ?? ""), category: text(c.req.query("category") ?? "") || undefined, status: status as (typeof STORE_STATUS)[number] }) };
+    }));
+    app.get("/api/store/:name", storeOwned((c) => readStoreEntry(store, storeHome, param(c, "name"))));
+    app.post("/api/store/:name/decision", limitBody, storeOwned((c, b) => {
+      if (b.approve !== true && b.approve !== false) throw new KnowledgeError('approve must be true or false.');
+      return { entry: decideStoreEntry(store, storeHome, param(c, "name"), b.approve === true, text(b.hash)) };
+    }));
+    app.post("/api/store/:name/install", limitBody, storeOwned((c, b) => installStoreEntry(store, storeHome, param(c, "name"), b.replace === true)));
+    app.post("/api/store/:name/check", storeOwned(async (c) => ({ check: await runStoreCheck(store, storeHome, param(c, "name")) })));
   }
 
   const dist = webDist();

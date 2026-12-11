@@ -83,7 +83,7 @@ export interface ChatMessageView {
 export interface ChatServiceDeps {
   registry: Registry;
   turn: TurnFn;
-  /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
+  /** Folder for saved chats (the same one the terminal uses, ~/.cteno). */
   home: string;
   /** Where working copies are made. */
   sandboxDir: string;
@@ -371,6 +371,7 @@ export class ChatService {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
+        jail: l.unattended,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
@@ -423,7 +424,7 @@ export class ChatService {
   // ---- changes
 
   private async checkpoint(l: Live, label: string): Promise<boolean> {
-    const committed = await commitSandbox(l.sandbox, `Annex chat: ${label.slice(0, 60)}`);
+    const committed = await commitSandbox(l.sandbox, `Cteno chat: ${label.slice(0, 60)}`);
     if (committed) l.checkpoints.push(await headSha(l.sandbox));
     return committed;
   }
@@ -465,7 +466,7 @@ export class ChatService {
     this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
-      const r = await applySandbox(l.sandbox, "Annex chat session");
+      const r = await applySandbox(l.sandbox, "Cteno chat session");
       l.sandbox = await this.freshSandbox(l.sandbox.repo);
       l.base = await headSha(l.sandbox);
       l.checkpoints = [];

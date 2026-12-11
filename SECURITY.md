@@ -1,6 +1,6 @@
 # Security
 
-Annex can run commands on your machine, so security reports matter
+Cteno can run commands on your machine, so security reports matter
 to us.
 
 ## Reporting a problem

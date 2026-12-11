@@ -10,7 +10,7 @@ import { DEFAULT_MAX_REVISIONS, TaskStore, TaskStateError, type Task, type TaskE
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
-function repo(name = "annex-remote-repo-"): string {
+function repo(name = "cteno-remote-repo-"): string {
   const dir = mkdtempSync(join(tmpdir(), name));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
@@ -42,7 +42,7 @@ async function setup(extraRepos: string[] = []) {
     chatCalls.push(req.messages[0]!.content.includes("route") ? "router" : "other");
     return '{"verdict":"approve","notes":"ok"}';
   };
-  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "annex-remote-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn: coder, workspace, repos: extraRepos });
+  const store = new TaskStore(reg, chat, mkdtempSync(join(tmpdir(), "cteno-remote-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn: coder, workspace, repos: extraRepos });
   return { store, workspace, chatCalls };
 }
 
@@ -113,7 +113,7 @@ describe("a coding task started from a client", () => {
     expect(applied.status).toBe("approved");
     expect(applied.events.some((e) => e.type === "applied" && e.merged)).toBe(true);
     expect(readFileSync(join(workspace, "sum.js"), "utf8")).toContain("a + b");
-    expect(git(workspace, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(workspace, "branch", "--list", "cteno/*").trim()).toBe("");
   });
 
   it("will not apply over uncommitted changes, and the task stays waiting", async () => {
@@ -127,7 +127,7 @@ describe("a coding task started from a client", () => {
   });
 
   it("only lets a client pick repositories on the server's list", async () => {
-    const other = repo("annex-other-");
+    const other = repo("cteno-other-");
     const { store, workspace } = await setup([other]);
     const name = other.split("/").pop()!;
     expect(store.repos().map((r) => r.path)).toEqual([workspace, other]);
