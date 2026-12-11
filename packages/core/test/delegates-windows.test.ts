@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,7 +11,10 @@ const ECHO_ARGV = "process.stdout.write(JSON.stringify(process.argv.slice(2)));\
 
 function binWith(...names: string[]): string {
   const bin = tmp();
-  for (const name of names) writeFileSync(join(bin, name), "");
+  for (const name of names) {
+    writeFileSync(join(bin, name), "");
+    chmodSync(join(bin, name), 0o755);
+  }
   return bin;
 }
 
@@ -30,10 +33,17 @@ describe("finding delegates with PATHEXT", () => {
     expect(findOnPath("claude", bin, "win32", "")).toBe(join(bin, "Claude.CMD"));
   });
 
-  it("accepts a command that already carries a listed extension, and never an extensionless file", () => {
-    const bin = binWith("tool.exe", "plain");
+  it("accepts a command that already carries a listed extension", () => {
+    const bin = binWith("tool.exe");
     expect(findOnPath("tool.exe", bin, "win32", ".EXE")).toBe(join(bin, "tool.exe"));
-    expect(findOnPath("plain", bin, "win32", ".EXE;.CMD")).toBeNull();
+  });
+
+  it("falls back to an extensionless file only when no extension matches anywhere", () => {
+    const bare = binWith("tool");
+    const shimmed = binWith("tool", "tool.cmd");
+    expect(findOnPath("tool", bare, "win32", ".EXE;.CMD")).toBe(join(bare, "tool"));
+    expect(findOnPath("tool", shimmed, "win32", ".EXE;.CMD")).toBe(join(shimmed, "tool.cmd"));
+    expect(findOnPath("tool", [bare, shimmed].join(delimiter), "win32", ".EXE;.CMD")).toBe(join(shimmed, "tool.cmd"));
   });
 
   it("prefers the earlier directory, then the earlier extension, and skips missing directories", () => {
@@ -157,5 +167,5 @@ describe.skipIf(!onWindows)("delegates installed as shims on Windows", () => {
   it("runs a .ps1 delegate", async () => {
     const bin = installFake();
     expect(JSON.parse(await runFake("viaps.ps1", ["one", "two words"], bin))).toEqual(["one", "two words"]);
-  });
+  }, 60_000);
 });

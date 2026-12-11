@@ -57,7 +57,10 @@ function findOnWindowsPath(command: string, path: string, pathext: string | unde
 }
 
 export function findOnPath(command: string, path = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform, pathext: string | undefined = process.env.PATHEXT): string | null {
-  if (platform === "win32") return findOnWindowsPath(command, path, pathext);
+  if (platform === "win32") {
+    const withExtension = findOnWindowsPath(command, path, pathext);
+    if (withExtension) return withExtension;
+  }
   for (const dir of path.split(delimiter)) {
     if (!dir) continue;
     const file = join(dir, command);
