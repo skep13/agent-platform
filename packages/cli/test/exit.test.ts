@@ -17,11 +17,11 @@ interface Finished {
   msFromLastOutputToExit: number;
 }
 
-function runAnnex(args: string[], server: string): Promise<Finished> {
+function runCteno(args: string[], server: string): Promise<Finished> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, ["--import", "tsx", MAIN, ...args], {
       cwd: PACKAGE_DIR,
-      env: { ...process.env, ANNEX_SERVER: server },
+      env: { ...process.env, CTENO_SERVER: server },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "";
@@ -56,7 +56,7 @@ describe("exit after the outcome", () => {
     async () => {
       const id = core.store.create("what is tea").id;
       await settled(core, id);
-      const r = await runAnnex(["watch", id, "--timeout", IDLE_LIMIT_SECONDS], core.url);
+      const r = await runCteno(["watch", id, "--timeout", IDLE_LIMIT_SECONDS], core.url);
       expect(r.killed).toBe(false);
       expect(r.code).toBe(0);
       expect(r.out).toContain("answer");
@@ -67,7 +67,7 @@ describe("exit after the outcome", () => {
   it(
     "start --watch --timeout on a fast task exits at once instead of waiting out the limit",
     async () => {
-      const r = await runAnnex(["start", "--watch", "--timeout", IDLE_LIMIT_SECONDS, "what is tea"], core.url);
+      const r = await runCteno(["start", "--watch", "--timeout", IDLE_LIMIT_SECONDS, "what is tea"], core.url);
       expect(r.killed).toBe(false);
       expect(r.code).toBe(0);
       expect(r.out).toContain("answer");
@@ -80,7 +80,7 @@ describe("exit after the outcome", () => {
     async () => {
       const id = core.store.create("what is tea").id;
       await settled(core, id);
-      const r = await runAnnex(["watch", id], core.url);
+      const r = await runCteno(["watch", id], core.url);
       expect(r.killed).toBe(false);
       expect(r.code).toBe(0);
       expect(r.msFromLastOutputToExit).toBeLessThan(EXIT_GRACE_MS);

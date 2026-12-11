@@ -14,6 +14,9 @@ import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
+import { adoptLegacy } from "./legacy.js";
+
+adoptLegacy();
 
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   try {
@@ -47,24 +50,24 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes") } : undefined;
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".cteno", "sandboxes") } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
-const annexHome = join(homedir(), ".annex");
-protectFromJail(annexHome, config.dataDir);
-const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
+const ctenoHome = join(homedir(), ".cteno");
+protectFromJail(ctenoHome, config.dataDir);
+const mcp = agent ? await startMcp(loadMcpConfig(ctenoHome), (l) => console.log(l)) : undefined;
 const chats = agent
   ? new ChatService({
       registry,
       turn: chatTurn,
-      home: annexHome,
+      home: ctenoHome,
       sandboxDir: agent.sandboxDir,
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
     })
   : undefined;
-const assistant = chats ? createAssistant(chats, annexHome) : undefined;
+const assistant = chats ? createAssistant(chats, ctenoHome) : undefined;
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -76,7 +79,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.exit(0);
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: ctenoHome }, undefined, ctenoHome);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

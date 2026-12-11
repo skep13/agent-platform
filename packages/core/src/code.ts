@@ -7,7 +7,7 @@ import { Registry } from "./registry.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
 
 /**
- * `annex-code`: give a task, watch the agent work in its own worktree, then apply, revise or
+ * `cteno-code`: give a task, watch the agent work in its own worktree, then apply, revise or
  * reject the result. Output is plain lines: no colour, no cursor movement, nothing that depends
  * on a screen being redrawn, so it reads well with a screen reader and over a slow ssh link.
  */
@@ -22,7 +22,7 @@ export interface CodeIo {
   signal?: AbortSignal;
 }
 
-export const CODE_USAGE = `Usage: annex-code [options] "what you want done"
+export const CODE_USAGE = `Usage: cteno-code [options] "what you want done"
 
 Runs a coding agent on a copy of your repository (a git worktree on a new branch). Your
 checkout is not touched until you apply the result.
@@ -122,13 +122,13 @@ async function chooseModel(args: Parsed, io: CodeIo): Promise<{ provider: Provid
   return { provider, model: first };
 }
 
-/** Runs `annex-code`. Returns the process exit code. */
+/** Runs `cteno-code`. Returns the process exit code. */
 export async function runCode(argv: string[], io: CodeIo): Promise<number> {
   let args: Parsed;
   try {
     args = parseCodeArgs(argv);
   } catch (e) {
-    io.err(`annex-code: ${e instanceof Error ? e.message : String(e)}`);
+    io.err(`cteno-code: ${e instanceof Error ? e.message : String(e)}`);
     return 2;
   }
   if (args.help) {
@@ -136,7 +136,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
     return 0;
   }
   if (!args.task) {
-    io.err(`annex-code: say what you want done.\n\n${CODE_USAGE}`);
+    io.err(`cteno-code: say what you want done.\n\n${CODE_USAGE}`);
     return 2;
   }
 
@@ -145,7 +145,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
     const { provider, model } = await chooseModel(args, io);
     const repo = resolve(io.cwd, args.repo ?? ".");
     const id = randomBytes(6).toString("hex");
-    const dataDir = io.env.ANNEX_DATA_DIR ?? join(io.env.HOME ?? ".", ".annex");
+    const dataDir = io.env.CTENO_DATA_DIR ?? join(io.env.HOME ?? ".", ".cteno");
     sandbox = await createSandbox(repo, id, join(dataDir, "sandboxes"), io.signal);
     io.out(`repo:   ${sandbox.repo}`);
     io.out(`branch: ${sandbox.branch}`);
@@ -197,7 +197,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
       }
 
       if (!io.ask) {
-        const kept = diff.files.length ? await commitSandbox(sandbox, `Annex: ${args.task.slice(0, 60)}`) : false;
+        const kept = diff.files.length ? await commitSandbox(sandbox, `Cteno: ${args.task.slice(0, 60)}`) : false;
         io.out(
           kept
             ? `Nothing was applied. Review it with:\n  git -C ${sandbox.repo} diff HEAD...${sandbox.branch}\nApply it with:\n  git -C ${sandbox.repo} merge --no-ff ${sandbox.branch}\nDiscard it with:\n  git -C ${sandbox.repo} worktree remove --force ${sandbox.path} && git -C ${sandbox.repo} branch -D ${sandbox.branch}`
@@ -210,7 +210,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
       const answer = (await io.ask("\n[a]pply, [r]evise with a note, [x] reject, [k]eep the branch: ")).trim();
       const key = answer.toLowerCase();
       if (key.startsWith("a")) {
-        const done = await applySandbox(sandbox, `Annex: ${args.task.slice(0, 60)}`, io.signal);
+        const done = await applySandbox(sandbox, `Cteno: ${args.task.slice(0, 60)}`, io.signal);
         io.out(done.merged ? `Applied. ${sandbox.branch} was merged into your current branch and its worktree removed.` : "Nothing to apply.");
         return 0;
       }
@@ -220,7 +220,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
         return 0;
       }
       if (key.startsWith("k")) {
-        await commitSandbox(sandbox, `Annex: ${args.task.slice(0, 60)}`);
+        await commitSandbox(sandbox, `Cteno: ${args.task.slice(0, 60)}`);
         io.out(`Kept. The work is on ${sandbox.branch} in ${sandbox.path}.`);
         return 0;
       }
@@ -237,7 +237,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
       for (;;) {
         const again = (await io.ask("[a]pply, [r]evise, [x] reject, [k]eep: ")).trim().toLowerCase();
         if (again.startsWith("a")) {
-          const done = await applySandbox(sandbox, `Annex: ${args.task.slice(0, 60)}`, io.signal);
+          const done = await applySandbox(sandbox, `Cteno: ${args.task.slice(0, 60)}`, io.signal);
           io.out(done.merged ? "Applied." : "Nothing to apply.");
           return 0;
         }
@@ -247,7 +247,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
           return 0;
         }
         if (again.startsWith("k")) {
-          await commitSandbox(sandbox, `Annex: ${args.task.slice(0, 60)}`);
+          await commitSandbox(sandbox, `Cteno: ${args.task.slice(0, 60)}`);
           io.out(`Kept on ${sandbox.branch}.`);
           return 0;
         }
@@ -255,7 +255,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
       }
     }
   } catch (e) {
-    io.err(`annex-code: ${e instanceof Error ? e.message : String(e)}`);
+    io.err(`cteno-code: ${e instanceof Error ? e.message : String(e)}`);
     if (sandbox) io.err(`The worktree is still at ${sandbox.path} on ${sandbox.branch}.`);
     return 1;
   }

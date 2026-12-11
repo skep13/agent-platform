@@ -166,7 +166,7 @@ export function createFetchTool(fetchFn: FetchFn = (url, init) => fetch(url, ini
           approvedHosts.add(url.host);
         }
         const signal = ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS);
-        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "annex-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "cteno-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
         if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
           url = new URL(res.headers.get("location")!, url);
           continue;

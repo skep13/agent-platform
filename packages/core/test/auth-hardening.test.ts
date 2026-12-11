@@ -11,7 +11,7 @@ import { TaskStore } from "../src/tasks.js";
 
 const posix = process.platform !== "win32";
 const SESSION_CAP = 1000;
-const tempDir = () => mkdtempSync(join(tmpdir(), "annex-hard-"));
+const tempDir = () => mkdtempSync(join(tmpdir(), "cteno-hard-"));
 const ownerToken = (auth: Auth) => readFileSync(auth.ownerTokenPath, "utf8").trim();
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const json = { "content-type": "application/json" };
@@ -36,24 +36,24 @@ afterEach(() => {
 
 describe("auth off and a public name (M1)", () => {
   it("refuses auth off while allowedHosts is not empty, naming both settings", () => {
-    const attempt = () => normalizeConfig({ server: { auth: "off", allowedHosts: ["annex.example.com"] } });
+    const attempt = () => normalizeConfig({ server: { auth: "off", allowedHosts: ["cteno.example.com"] } });
     expect(attempt).toThrow(/server\.auth is "off"/);
     expect(attempt).toThrow(/server\.allowedHosts/);
   });
 
   it("still allows auth off with an empty allowedHosts, and token mode with names", () => {
     expect(normalizeConfig({ server: { auth: "off", allowedHosts: [] } }).server.auth).toBe("off");
-    expect(normalizeConfig({ server: { auth: "token", allowedHosts: ["annex.example.com"] } }).server.allowedHosts).toEqual(["annex.example.com"]);
+    expect(normalizeConfig({ server: { auth: "token", allowedHosts: ["cteno.example.com"] } }).server.allowedHosts).toEqual(["cteno.example.com"]);
   });
 
   const offConfig = () => {
     const base = normalizeConfig({ server: { auth: "off" } });
-    return { ...base, server: { ...base.server, allowedHosts: ["annex.example.com", "192.168.1.20:4400"] } };
+    return { ...base, server: { ...base.server, allowedHosts: ["cteno.example.com", "192.168.1.20:4400"] } };
   };
 
   it("answers 403 to every Host that is not loopback, even one listed in allowedHosts", async () => {
     const app = build(offConfig());
-    for (const host of ["annex.example.com", "192.168.1.20:4400", "192.168.1.20", "evil.test", "127.0.0.1.nip.io", "localhost.evil.com", "10.0.0.5:4400"]) {
+    for (const host of ["cteno.example.com", "192.168.1.20:4400", "192.168.1.20", "evil.test", "127.0.0.1.nip.io", "localhost.evil.com", "10.0.0.5:4400"]) {
       const res = await app.request("/api/tasks", { headers: { host } });
       expect(res.status, host).toBe(403);
     }
@@ -61,7 +61,7 @@ describe("auth off and a public name (M1)", () => {
 
   it("refuses a state-changing request from a tunnel name too", async () => {
     const app = build(offConfig());
-    const res = await app.request("/api/tasks", { method: "POST", headers: { ...json, host: "annex.example.com" }, body: JSON.stringify({ prompt: "x" }) });
+    const res = await app.request("/api/tasks", { method: "POST", headers: { ...json, host: "cteno.example.com" }, body: JSON.stringify({ prompt: "x" }) });
     expect(res.status).toBe(403);
   });
 
@@ -77,8 +77,8 @@ describe("auth off and a public name (M1)", () => {
     const dir = tempDir();
     const auth = new Auth(dir);
     const base = normalizeConfig({});
-    const app = build({ ...base, server: { ...base.server, allowedHosts: ["annex.example.com"] } }, auth);
-    const res = await app.request("/api/tasks", { headers: { ...bearer(ownerToken(auth)), host: "annex.example.com" } });
+    const app = build({ ...base, server: { ...base.server, allowedHosts: ["cteno.example.com"] } }, auth);
+    const res = await app.request("/api/tasks", { headers: { ...bearer(ownerToken(auth)), host: "cteno.example.com" } });
     expect(res.status).toBe(200);
   });
 });

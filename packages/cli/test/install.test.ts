@@ -34,11 +34,11 @@ function hostFor(platform: NodeJS.Platform, overrides: Partial<ServiceHost> = {}
 
 const install = (host: ServiceHost, args: string[] = []) => cli(["install", ...args], null, { serviceHost: host });
 const coreDir = () => join(root, "repo", "packages", "core");
-const envFile = () => join(root, "home", ".config", "annex", "env");
+const envFile = () => join(root, "home", ".config", "cteno", "env");
 const uninstall = (host: ServiceHost) => cli(["uninstall"], null, { serviceHost: host });
 
 beforeEach(() => {
-  realRoot = mkdtempSync(nativeJoin(tmpdir(), "annex-install-"));
+  realRoot = mkdtempSync(nativeJoin(tmpdir(), "cteno-install-"));
   root = posixPath(realRoot);
   mkdirSync(root, { recursive: true });
   calls = [];
@@ -66,10 +66,10 @@ describe("generated files", () => {
 
   it("quotes paths with spaces and systemd specifiers", () => {
     const host = hostFor("linux", { nodePath: "/opt/my node/bin/node", corePath: "/srv/50% off/$app/core/dist/main.js" });
-    const unit = buildSystemdUnit(host, "/etc/my annex/config.yaml");
+    const unit = buildSystemdUnit(host, "/etc/my cteno/config.yaml");
     expect(unit).toContain('ExecStart="/opt/my node/bin/node" "/srv/50%% off/$$app/core/dist/main.js"');
     expect(unit).toContain("WorkingDirectory=/srv/50%% off/$app/core");
-    expect(unit).toContain('Environment="AGENT_PLATFORM_CONFIG=/etc/my annex/config.yaml"');
+    expect(unit).toContain('Environment="AGENT_PLATFORM_CONFIG=/etc/my cteno/config.yaml"');
   });
 
   it("does not double a dollar sign inside Environment", () => {
@@ -79,7 +79,7 @@ describe("generated files", () => {
 
   it("builds a LaunchAgent plist with the label, run at load and keep alive", () => {
     const plist = buildLaunchAgentPlist(hostFor("darwin"), undefined);
-    expect(plist).toContain("<key>Label</key>\n  <string>ai.annex.core</string>");
+    expect(plist).toContain("<key>Label</key>\n  <string>ai.cteno.core</string>");
     expect(plist).toContain("<key>RunAtLoad</key>\n  <true/>");
     expect(plist).toContain(`<key>WorkingDirectory</key>\n  <string>${coreDir()}</string>`);
     expect(plist).toContain(`<string>${envFile()}</string>`);
@@ -100,21 +100,21 @@ describe("generated files", () => {
   });
 });
 
-describe("annex install on Linux", () => {
+describe("cteno install on Linux", () => {
   it("writes the unit and reloads, enables and restarts it through the runner", async () => {
     const host = hostFor("linux");
     const r = await install(host);
     expect(r.code).toBe(0);
-    const unitPath = join(root, "home/.config/systemd/user/annex.service");
-    expect(readFileSync(unitPath, "utf8")).toContain("Description=Annex job runner");
+    const unitPath = join(root, "home/.config/systemd/user/cteno.service");
+    expect(readFileSync(unitPath, "utf8")).toContain("Description=Cteno job runner");
     expect(calls).toEqual([
       "systemctl --user daemon-reload",
-      "systemctl --user enable annex.service",
-      "systemctl --user reset-failed annex.service",
-      "systemctl --user restart annex.service",
+      "systemctl --user enable cteno.service",
+      "systemctl --user reset-failed cteno.service",
+      "systemctl --user restart cteno.service",
     ]);
     expect(r.out).toContain("loginctl enable-linger");
-    expect(r.out).toContain("Run annex install again after changing Node");
+    expect(r.out).toContain("Run cteno install again after changing Node");
     expect(r.out).toContain(envFile());
   });
 
@@ -132,7 +132,7 @@ describe("annex install on Linux", () => {
     const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: "rel.yaml" } });
     writeFileSync(join(coreDir(), "rel.yaml"), "");
     expect((await install(host)).code).toBe(0);
-    expect(readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(coreDir(), "rel.yaml")}`);
+    expect(readFileSync(join(root, "home/.config/systemd/user/cteno.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(coreDir(), "rel.yaml")}`);
   });
 
   it("uses AGENT_PLATFORM_CONFIG from the shell when --config is absent, and says so", async () => {
@@ -140,7 +140,7 @@ describe("annex install on Linux", () => {
     const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: join(root, "shell.yaml") } });
     const r = await install(host);
     expect(r.code).toBe(0);
-    expect(readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "shell.yaml")}`);
+    expect(readFileSync(join(root, "home/.config/systemd/user/cteno.service"), "utf8")).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "shell.yaml")}`);
     expect(r.out).toContain("taken from AGENT_PLATFORM_CONFIG");
   });
 
@@ -148,14 +148,14 @@ describe("annex install on Linux", () => {
     writeFileSync(join(root, "flag.yaml"), "");
     const host = hostFor("linux", { env: { AGENT_PLATFORM_CONFIG: join(root, "shell.yaml") } });
     await install(host, ["--config", "flag.yaml"]);
-    const unit = readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8");
+    const unit = readFileSync(join(root, "home/.config/systemd/user/cteno.service"), "utf8");
     expect(unit).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "flag.yaml")}`);
     expect(unit).not.toContain("shell.yaml");
   });
 
   it("refuses to replace a unit it did not make, unless --force", async () => {
     const host = hostFor("linux");
-    const path = join(root, "home/.config/systemd/user/annex.service");
+    const path = join(root, "home/.config/systemd/user/cteno.service");
     mkdirSync(join(root, "home/.config/systemd/user"), { recursive: true });
     writeFileSync(path, "[Service]\nExecStart=/bin/true\n");
     const refused = await install(host);
@@ -164,12 +164,12 @@ describe("annex install on Linux", () => {
     expect(readFileSync(path, "utf8")).toBe("[Service]\nExecStart=/bin/true\n");
     expect(calls).toEqual([]);
     expect((await install(host, ["--force"])).code).toBe(0);
-    expect(readFileSync(path, "utf8")).toContain("Description=Annex job runner");
+    expect(readFileSync(path, "utf8")).toContain("Description=Cteno job runner");
   });
 
   it("warns about an env file that others can read and about lines the two systems read differently", async () => {
     const host = hostFor("linux");
-    mkdirSync(join(root, "home/.config/annex"), { recursive: true });
+    mkdirSync(join(root, "home/.config/cteno"), { recursive: true });
     writeFileSync(envFile(), "export A='x'\nB=has space\nC='fine'\n# note\nD=ab$cd\n", { mode: 0o644 });
     const r = await install(host);
     expect(r.out).toContain("can be read by other users");
@@ -182,7 +182,7 @@ describe("annex install on Linux", () => {
 
   it("does not warn about a private, well formed env file", async () => {
     const host = hostFor("linux");
-    mkdirSync(join(root, "home/.config/annex"), { recursive: true });
+    mkdirSync(join(root, "home/.config/cteno"), { recursive: true });
     writeFileSync(envFile(), "LAB_API_KEY='sk-abc'\n", { mode: 0o600 });
     const { out } = await install(host);
     expect(out).not.toContain("env file line");
@@ -206,7 +206,7 @@ describe("annex install on Linux", () => {
   it("honours XDG_CONFIG_HOME", async () => {
     const host = hostFor("linux", { env: { XDG_CONFIG_HOME: join(root, "xdg") } });
     await install(host);
-    expect(existsSync(join(root, "xdg/systemd/user/annex.service"))).toBe(true);
+    expect(existsSync(join(root, "xdg/systemd/user/cteno.service"))).toBe(true);
   });
 
   it("is safe to run twice: one file, replaced, and reloaded each time", async () => {
@@ -214,7 +214,7 @@ describe("annex install on Linux", () => {
     writeFileSync(join(root, "other.yaml"), "");
     await install(host);
     await install(host, ["--config", "other.yaml"]);
-    const unit = readFileSync(join(root, "home/.config/systemd/user/annex.service"), "utf8");
+    const unit = readFileSync(join(root, "home/.config/systemd/user/cteno.service"), "utf8");
     expect(unit.match(/ExecStart=/g)).toHaveLength(1);
     expect(unit).toContain(`AGENT_PLATFORM_CONFIG=${join(root, "other.yaml")}`);
     expect(calls.filter((c) => c.endsWith("daemon-reload"))).toHaveLength(2);
@@ -224,7 +224,7 @@ describe("annex install on Linux", () => {
     statuses = { "systemctl --user enable": 1 };
     const r = await install(hostFor("linux"));
     expect(r.code).toBe(1);
-    expect(r.err).toContain("systemctl --user enable annex.service failed with exit status 1: boom");
+    expect(r.err).toContain("systemctl --user enable cteno.service failed with exit status 1: boom");
   });
 
   it("refuses when the core is not built", async () => {
@@ -245,21 +245,21 @@ describe("annex install on Linux", () => {
     const host = hostFor("linux", { home: join(root, "my home") });
     const r = await install(host);
     expect(r.code).toBe(0);
-    expect(existsSync(join(root, "my home/.config/systemd/user/annex.service"))).toBe(true);
+    expect(existsSync(join(root, "my home/.config/systemd/user/cteno.service"))).toBe(true);
   });
 });
 
-describe("annex install on macOS", () => {
-  const target = "gui/501/ai.annex.core";
+describe("cteno install on macOS", () => {
+  const target = "gui/501/ai.cteno.core";
 
   it("writes the plist, unloads any loaded copy, then bootstraps it", async () => {
     const host = hostFor("darwin");
     const r = await install(host);
     expect(r.code).toBe(0);
-    const plistPath = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
-    expect(readFileSync(plistPath, "utf8")).toContain("ai.annex.core");
+    const plistPath = join(root, "home/Library/LaunchAgents/ai.cteno.core.plist");
+    expect(readFileSync(plistPath, "utf8")).toContain("ai.cteno.core");
     expect(calls).toEqual([`/bin/sh -n ${envFile()}`, `launchctl bootout ${target}`, `launchctl print ${target}`, `launchctl bootstrap gui/501 ${plistPath}`]);
-    expect(existsSync(join(root, "home/Library/Logs/annex"))).toBe(true);
+    expect(existsSync(join(root, "home/Library/Logs/cteno"))).toBe(true);
     expect(existsSync(envFile())).toBe(true);
   });
 
@@ -290,7 +290,7 @@ describe("annex install on macOS", () => {
   });
 
   it("refuses to replace a plist it did not make, unless --force", async () => {
-    const path = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
+    const path = join(root, "home/Library/LaunchAgents/ai.cteno.core.plist");
     mkdirSync(join(root, "home/Library/LaunchAgents"), { recursive: true });
     writeFileSync(path, "<plist>mine</plist>");
     expect((await install(hostFor("darwin"))).code).toBe(1);
@@ -303,7 +303,7 @@ describe("annex install on macOS", () => {
     const r = await install(hostFor("darwin"));
     expect(r.code).toBe(1);
     expect(r.err).toContain("shell syntax error");
-    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(false);
+    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.cteno.core.plist"))).toBe(false);
     expect(calls.some((c) => c.startsWith("launchctl"))).toBe(false);
   });
 
@@ -322,26 +322,26 @@ describe("annex install on macOS", () => {
 
   it("quotes the chmod hint so it works for a home path with spaces", async () => {
     const host = hostFor("linux", { home: join(root, "my home") });
-    mkdirSync(join(root, "my home/.config/annex"), { recursive: true });
-    writeFileSync(join(root, "my home/.config/annex/env"), "C='fine'\n", { mode: 0o644 });
+    mkdirSync(join(root, "my home/.config/cteno"), { recursive: true });
+    writeFileSync(join(root, "my home/.config/cteno/env"), "C='fine'\n", { mode: 0o644 });
     const r = await install(host);
-    expect(r.out).toContain(`chmod 600 '${join(root, "my home/.config/annex/env")}'`);
+    expect(r.out).toContain(`chmod 600 '${join(root, "my home/.config/cteno/env")}'`);
   });
 
   it("passes --config into the plist environment", async () => {
     writeFileSync(join(root, "c.yaml"), "");
     await install(hostFor("darwin"), ["--config", "c.yaml"]);
-    const plist = readFileSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"), "utf8");
+    const plist = readFileSync(join(root, "home/Library/LaunchAgents/ai.cteno.core.plist"), "utf8");
     expect(plist).toContain(`<key>AGENT_PLATFORM_CONFIG</key>\n    <string>${join(root, "c.yaml")}</string>`);
   });
 });
 
-describe("annex install --print", () => {
+describe("cteno install --print", () => {
   it("shows the path and content and writes and runs nothing", async () => {
     const host = hostFor("linux");
     const r = await install(host, ["--print"]);
     expect(r.code).toBe(0);
-    expect(r.out).toContain(join(root, "home/.config/systemd/user/annex.service"));
+    expect(r.out).toContain(join(root, "home/.config/systemd/user/cteno.service"));
     expect(r.out).toContain("[Service]");
     expect(r.out).toContain(`# ${envFile()}`);
     expect(r.out).toContain("# Config: none given");
@@ -367,7 +367,7 @@ describe("unsupported platforms", () => {
       for (const args of [["install"], ["install", "--print"], ["uninstall"]]) {
         const r = await cli(args, null, { serviceHost: hostFor(platform) });
         expect(r.code).toBe(1);
-        expect(r.err).toContain(`annex ${args[0]} is not supported`);
+        expect(r.err).toContain(`cteno ${args[0]} is not supported`);
         expect(r.err).toContain("node dist/main.js");
       }
       expect(calls).toEqual([]);
@@ -375,15 +375,15 @@ describe("unsupported platforms", () => {
   }
 });
 
-describe("annex uninstall", () => {
+describe("cteno uninstall", () => {
   it("stops, disables and removes the unit it made, then reloads", async () => {
     const host = hostFor("linux");
     await install(host);
     calls = [];
     const r = await uninstall(host);
     expect(r.code).toBe(0);
-    expect(existsSync(join(root, "home/.config/systemd/user/annex.service"))).toBe(false);
-    expect(calls).toEqual(["systemctl --user disable --now annex.service", "systemctl --user daemon-reload"]);
+    expect(existsSync(join(root, "home/.config/systemd/user/cteno.service"))).toBe(false);
+    expect(calls).toEqual(["systemctl --user disable --now cteno.service", "systemctl --user daemon-reload"]);
   });
 
   it("boots out and removes the plist on macOS", async () => {
@@ -391,8 +391,8 @@ describe("annex uninstall", () => {
     await install(host);
     calls = [];
     expect((await uninstall(host)).code).toBe(0);
-    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(false);
-    expect(calls).toEqual(["launchctl bootout gui/501/ai.annex.core", "launchctl print gui/501/ai.annex.core"]);
+    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.cteno.core.plist"))).toBe(false);
+    expect(calls).toEqual(["launchctl bootout gui/501/ai.cteno.core", "launchctl print gui/501/ai.cteno.core"]);
   });
 
   it("fails and keeps the plist when the job is still loaded after bootout", async () => {
@@ -401,7 +401,7 @@ describe("annex uninstall", () => {
     loadedPolls = 1000;
     const r = await uninstall(host);
     expect(r.code).toBe(1);
-    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.annex.core.plist"))).toBe(true);
+    expect(existsSync(join(root, "home/Library/LaunchAgents/ai.cteno.core.plist"))).toBe(true);
   });
 
   it("succeeds and runs nothing when the service is missing", async () => {
@@ -413,7 +413,7 @@ describe("annex uninstall", () => {
 
   it("leaves a file of the same name that install did not make", async () => {
     const host = hostFor("linux");
-    const path = join(root, "home/.config/systemd/user/annex.service");
+    const path = join(root, "home/.config/systemd/user/cteno.service");
     mkdirSync(join(root, "home/.config/systemd/user"), { recursive: true });
     writeFileSync(path, "[Service]\nExecStart=/bin/true\n");
     const r = await uninstall(host);
@@ -427,7 +427,7 @@ describe("annex uninstall", () => {
     await install(host);
     statuses = { "systemctl --user disable": 1 };
     expect((await uninstall(host)).code).toBe(1);
-    expect(existsSync(join(root, "home/.config/systemd/user/annex.service"))).toBe(true);
+    expect(existsSync(join(root, "home/.config/systemd/user/cteno.service"))).toBe(true);
   });
 });
 
@@ -468,8 +468,8 @@ describe.skipIf(onWindows)("the macOS wrapper command, run for real", () => {
   };
 
   const withEnvFile = (host: ServiceHost, content: string) => {
-    mkdirSync(join(host.home, ".config", "annex"), { recursive: true });
-    writeFileSync(join(host.home, ".config", "annex", "env"), content);
+    mkdirSync(join(host.home, ".config", "cteno"), { recursive: true });
+    writeFileSync(join(host.home, ".config", "cteno", "env"), content);
   };
 
   it("starts the core in packages/core with no env file", async () => {

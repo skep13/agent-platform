@@ -13,7 +13,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function buggyRepo(): string {
-  const dir = mkdtempSync(join(tmpdir(), "annex-task-repo-"));
+  const dir = mkdtempSync(join(tmpdir(), "cteno-task-repo-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   writeFileSync(join(dir, "test.js"), 'const { sum } = require("./sum");\nif (sum(2, 3) !== 5) process.exit(1);\nconsole.log("ok");\n');
@@ -62,7 +62,7 @@ interface Setup {
 
 async function setup(reviews: string[] = ['{"verdict":"approve","notes":"ok"}'], workspace?: string): Promise<Setup> {
   const repo = workspace ?? buggyRepo();
-  const dataDir = mkdtempSync(join(tmpdir(), "annex-task-data-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "cteno-task-data-"));
   const chatCalls: string[] = [];
   let review = 0;
   const chat: ChatFn = async (req) => {
@@ -107,14 +107,14 @@ describe("a coding task with the agent on", () => {
     expect(chatCalls).toEqual(["router", "reviewer"]); // the worker never used the text-only path
 
     const [sandbox] = ofType(task, "sandbox");
-    expect(sandbox!.branch).toMatch(/^annex\//);
+    expect(sandbox!.branch).toMatch(/^cteno\//);
     expect(existsSync(sandbox!.path)).toBe(true);
     expect(ofType(task, "tool")[0]).toMatchObject({ call: "edit_file sum.js", ok: true, model: "home/coder" });
     const [diff] = ofType(task, "diff");
     expect(diff!.files).toEqual(["M sum.js"]);
     expect(diff!.patch).toContain("+exports.sum = (a, b) => a + b;");
 
-    expect(task.result).toContain("Files changed (on branch annex/");
+    expect(task.result).toContain("Files changed (on branch cteno/");
     expect(task.result).toContain("+exports.sum = (a, b) => a + b;");
     expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a - b"); // the owner's checkout is untouched
   });
@@ -151,13 +151,13 @@ describe("a coding task with the agent on", () => {
     const task = await waitFor(store, store.create("Fix the bug in sum so that test.js passes").id);
     const [sandbox] = ofType(task, "sandbox");
     store.reject(task.id);
-    for (let i = 0; i < 100 && (existsSync(sandbox!.path) || git(repo, "branch", "--list", "annex/*").trim()); i++) await new Promise((r) => setTimeout(r, 20));
+    for (let i = 0; i < 100 && (existsSync(sandbox!.path) || git(repo, "branch", "--list", "cteno/*").trim()); i++) await new Promise((r) => setTimeout(r, 20));
     expect(existsSync(sandbox!.path)).toBe(false);
-    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+    expect(git(repo, "branch", "--list", "cteno/*").trim()).toBe("");
   });
 
   it("fails with a clear message when the workspace is not a git repository", async () => {
-    const { store } = await setup(undefined, mkdtempSync(join(tmpdir(), "annex-plain-")));
+    const { store } = await setup(undefined, mkdtempSync(join(tmpdir(), "cteno-plain-")));
     const task = await waitFor(store, store.create("Fix the bug in sum so that test.js passes").id);
     expect(task.status).toBe("failed");
     expect(ofType(task, "failed")[0]!.error).toMatch(/not a git repository/);

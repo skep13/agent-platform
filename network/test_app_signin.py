@@ -1,4 +1,4 @@
-"""Signing in from the desktop app: the browser is sent back to annex://, never left signed in on its own.
+"""Signing in from the desktop app: the browser is sent back to cteno://, never left signed in on its own.
 
 Run: python3 -m unittest network/test_app_signin.py   (standard library only)
 """
@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-STATE = tempfile.mkdtemp(prefix="annex-hub-test-")
+STATE = tempfile.mkdtemp(prefix="cteno-hub-test-")
 os.environ.update(AGENT_ROOM_STATE=STATE, AGENT_ROOM_GITHUB_CLIENT_ID="test-id", AGENT_ROOM_GITHUB_CLIENT_SECRET="test-secret",
                   AGENT_ROOM_PUBLIC_URL="")
 subprocess.run([sys.executable, os.path.join(HERE, "hub.py"), "init"], check=True, capture_output=True, env=os.environ)
@@ -53,7 +53,7 @@ class AppSignIn(unittest.TestCase):
         state, cookie = self.begin(True)
         st, loc, _ = get(self.port, f"/auth/github/callback?code=x&state={state}", cookie)
         self.assertEqual(st, 303)
-        self.assertTrue(loc.startswith("annex://auth?code="), loc)
+        self.assertTrue(loc.startswith("cteno://auth?code="), loc)
         code = parse_qs(urlparse(loc).query)["code"][0]
         st, loc2, set_cookie = get(self.port, f"/auth/handoff?code={code}")
         self.assertEqual((st, loc2), (303, "/room"))
@@ -67,14 +67,14 @@ class AppSignIn(unittest.TestCase):
         for _ in range(2):
             state, cookie = self.begin(True)
             st, loc, _ = get(self.port, f"/auth/github/callback?code=x&state={state}", cookie)
-            self.assertTrue(loc.startswith("annex://auth?code="), loc)
+            self.assertTrue(loc.startswith("cteno://auth?code="), loc)
         n = self.s.q("SELECT COUNT(*) c FROM identities WHERE provider='github' AND subject='gh-2'").fetchone()["c"]
         self.assertEqual(n, 1)
 
     def test_a_cancelled_or_forged_sign_in_goes_back_to_the_app_with_a_message(self):
         state, cookie = self.begin(True)
         st, loc, _ = get(self.port, f"/auth/github/callback?error=access_denied&state={state}", cookie)
-        self.assertTrue(loc.startswith("annex://auth?error="), loc)
+        self.assertTrue(loc.startswith("cteno://auth?error="), loc)
         st, loc, _ = get(self.port, "/auth/github/callback?code=x&state=forged", None)
         self.assertTrue(loc.startswith("/room#auth-error="), loc)   # no state we issued: not an app flow
 

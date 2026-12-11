@@ -227,7 +227,7 @@ export async function runStoreCheck(storeDir: string, home: string, name: string
   if (!jailAvailable()) {
     return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: NO_JAIL, durationMs: 0 });
   }
-  const work = mkdtempSync(join(tmpdir(), "annex-store-check-"));
+  const work = mkdtempSync(join(tmpdir(), "cteno-store-check-"));
   const started = Date.now();
   let output = "";
   let exitCode: number | null = null;

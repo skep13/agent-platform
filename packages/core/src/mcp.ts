@@ -39,7 +39,7 @@ export class McpClient {
     this.child.stdin.on("error", () => this.failAll(new Error(`MCP server "${this.config.name}" closed its input. ${this.stderr.trim().slice(-300)}`)));
     this.child.on("error", (e) => this.failAll(new Error(`MCP server "${this.config.name}" could not start: ${e.message}`)));
     this.child.on("exit", (code) => this.failAll(new Error(`MCP server "${this.config.name}" exited (code ${code}). ${this.stderr.trim().slice(-300)}`)));
-    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "annex", version: "0.0.1" } });
+    await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "cteno", version: "0.0.1" } });
     this.notify("notifications/initialized");
   }
 

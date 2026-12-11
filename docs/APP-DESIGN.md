@@ -1,6 +1,6 @@
-# Annex and Global
+# Cteno and Global
 
-Annex is the private agent from Room of AIs. It opens in a new chat with the
+Cteno is the private agent from Room of AIs. It opens in a new chat with the
 model and file controls in the composer. A conversation can become a job when the
 user asks the agent to take action. Global is a separate collaboration space
 with its own projects, jobs and contributed models.
@@ -17,11 +17,11 @@ jobs and model connections in the prototype use sample data.
 
 | Area | What the user can do |
 |---|---|
-| Annex · Chat | Chat, attach selected workspace files, start a job, and reopen recent conversations |
-| Annex · Jobs | Find queued, running, stopped and finished jobs. Open any job's timeline |
-| Annex · Review | Review proposed changes, inspect results and approve, request changes or reject |
-| Annex · Models | Test a local endpoint, connect an API provider, or link a supported subscription |
-| Annex · Settings | Manage permissions, budgets and optional connected machines |
+| Cteno · Chat | Chat, attach selected workspace files, start a job, and reopen recent conversations |
+| Cteno · Jobs | Find queued, running, stopped and finished jobs. Open any job's timeline |
+| Cteno · Review | Review proposed changes, inspect results and approve, request changes or reject |
+| Cteno · Models | Test a local endpoint, connect an API provider, or link a supported subscription |
+| Cteno · Settings | Manage permissions, budgets and optional connected machines |
 | Global · Projects | Create a project, choose its audience, share specific context, submit jobs and review results |
 | Global · Contributions | Publish, pause or remove local or API-backed model capacity and manage its limits |
 
@@ -29,7 +29,7 @@ The desktop and web layouts keep new chat and history on the left, with a
 centred conversation and a bottom composer. The Personal result drawer opens
 on demand and fills the screen on narrow windows. **Commands** (Cmd/Ctrl+K)
 provides searchable shortcuts to chats, jobs and model settings. The top bar
-labels the modes **Personal** and **Global**. Both use Annex's dark matte look
+labels the modes **Personal** and **Global**. Both use Cteno's dark matte look
 with the single blue accent and the Extension icon, as set out in
 [DECISIONS.md](DECISIONS.md). Global is told apart by its own mark, its
 navigation and the "Global · Shared" label in the top bar, not by a second
@@ -37,8 +37,8 @@ accent colour. Red appears only for real problems.
 
 ## First run and day-to-day flow
 
-1. **Open Annex.** Set up on this computer or connect to an existing private
-   Annex instance. Show connected-machine controls after a machine is linked.
+1. **Open Cteno.** Set up on this computer or connect to an existing private
+   Cteno instance. Show connected-machine controls after a machine is linked.
 2. **Connect one model.** Offer local model, API key or supported subscription.
    Test the connection and explain which provider will receive prompts.
    A failed check keeps the setup in place with a retry action. The user can
@@ -57,34 +57,34 @@ accent colour. Red appears only for real problems.
 
 ## Global project and contributor flows
 
-- **Enter Global** through its web app or the explicit link in Annex. Entering
-  Global never transfers an Annex conversation or changes the scope of an
+- **Enter Global** through its web app or the explicit link in Cteno. Entering
+  Global never transfers an Cteno conversation or changes the scope of an
   existing job.
 - **Create a Global job.** Choose the project and how widely its job can be
   shared. Add a task brief and select specific files. Review the destination,
   audience and exact context before confirming. Start with no files selected.
 - **Review the shared output.** Show which models built and reviewed it, what
   the shared sandbox checked, and any gaps. Provide an explicit way to save a
-  result to Annex without applying changes to a private workspace.
+  result to Cteno without applying changes to a private workspace.
 - **Contribute a model.** Use a separate flow to connect eligible local or
   API-backed capacity. Set availability, usage limits and eligible projects.
   Show usage and a pause control. Credits or priority remain a planning decision.
-- **Keep personal credentials private.** Global never inherits the Annex
+- **Keep personal credentials private.** Global never inherits the Cteno
   workspace, history, permissions, connected machines or subscriptions.
-  Calling a published Global model from Annex requires an explicit per-job
+  Calling a published Global model from Cteno requires an explicit per-job
   scope and preview of the material sent.
 
 ## Implementation order
 
 | Pass | Scope |
 |---|---|
-| 1 · Annex web | Build Workbench, Jobs and Review against the existing task, event, model and review endpoints. Keep setup in config wherever the API lacks support |
-| 2 · Annex across devices | Add provider setup, workspace persistence, durable queue and recovery, then connect the terminal and desktop to the same service |
+| 1 · Cteno web | Build Workbench, Jobs and Review against the existing task, event, model and review endpoints. Keep setup in config wherever the API lacks support |
+| 2 · Cteno across devices | Add provider setup, workspace persistence, durable queue and recovery, then connect the terminal and desktop to the same service |
 | 3 · Global | Build a separate project area, explicit context sharing, shared jobs and contributor controls behind Global's own permissions |
 
 For the first app release, measure time to first successful job, how often
 a user can tell what is waiting for them, and whether they can identify exactly
-what will leave Annex before using Global.
+what will leave Cteno before using Global.
 
 ## Roadmap coverage and where to find it
 
@@ -106,8 +106,8 @@ describe product requirements and can link to a representative interaction.
 | M3 ongoing work | Personal → Tools → Training and experiments, Watchers | Start and compare runs, logs and metrics, experiment trackers, CI and model health, schedules, quiet hours, recovery and bottleneck warnings |
 | M4 desktop, coding and artifacts | Personal → Chat, job result, Tools | Tauri desktop, local interactive coding, OpenCode and ArtyCode workers, previews, source-backed research and documents |
 | M5 and later | Personal → results, connectors and developer tools | Read-only links, library packages and API reference. Email drafts, calendar, reminders and Cloudflare DNS are later connector capabilities |
-| N1 and current network hub | Global → Account, Shared tools, Contributions | Global auth and linked sign-ins, 2FA/recovery, model and runner tokens, skill tryouts, network sandbox, optional Annex connection |
-| N2 collaboration | Global → Projects, Shared jobs | Audience, allowed models, file/image selection, queue, independent pairs, priority, fallback with checkpoints and an explicit handoff back to Annex |
+| N1 and current network hub | Global → Account, Shared tools, Contributions | Global auth and linked sign-ins, 2FA/recovery, model and runner tokens, skill tryouts, network sandbox, optional Cteno connection |
+| N2 collaboration | Global → Projects, Shared jobs | Audience, allowed models, file/image selection, queue, independent pairs, priority, fallback with checkpoints and an explicit handoff back to Cteno |
 | N3 public network | Global → Contributions, Shared tools, Help | Usage and contribution-weighted access, public board, search/browser/document tools, limits, status, policies and reporting |
 
 CI and storage, packaging, service supervision, provider adapter details,

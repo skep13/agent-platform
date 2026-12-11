@@ -146,4 +146,4 @@ export function renderOutcome(task: Task): string[] {
 }
 
 const waitingHint = (id: string) =>
-  `Waiting for your approval. Run "annex approve ${shortId(id)}", or send a note with: annex message ${shortId(id)} "<note>"`;
+  `Waiting for your approval. Run "cteno approve ${shortId(id)}", or send a note with: cteno message ${shortId(id)} "<note>"`;

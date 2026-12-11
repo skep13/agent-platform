@@ -29,7 +29,7 @@ sandboxes), **runs unattended** (cron), and **delegates** (sub-agents).
 - **Architecture:** the UI owns only the screen. A gateway (Python) owns
   sessions, tools and model calls. They talk JSON-RPC and events over a
   WebSocket (it used to be stdio). That is the same shape as ours: our core
-  is the gateway, `annex` is the client.
+  is the gateway, `cteno` is the client.
 - **Components worth taking** (line counts are from the files):
   `markdown.tsx` (1171, renders markdown in the terminal),
   `streamingMarkdown.tsx` (166), `textInput.tsx` (1952, multiline editing,
@@ -57,7 +57,7 @@ and network, `maintainer`, **`tier`** (community, and others), `category`,
 `requires_hermes`, `capabilities` (`provides_tools`, ...), screenshots. A
 public git repo, added by pull request. That matches what we planned
 (manifest, permissions, trust labels, git registry). **Take the shape**:
-pin to a commit, a mandatory disclosure, tiers, `requires_annex`. Their
+pin to a commit, a mandatory disclosure, tiers, `requires_cteno`. Their
 disclosure is prose; ours should also have machine-checked permissions that a
 sandbox enforces, which they do not appear to require.
 
@@ -131,7 +131,7 @@ when we get there.
 ## Suggested order
 
 1. **UI:** bring in `markdown`, `streamingMarkdown`, `textInput`, `messageLine`,
-   `prompts` and `todoPanel` as the rich view of `annex chat`, on stock Ink.
+   `prompts` and `todoPanel` as the rich view of `cteno chat`, on stock Ink.
 2. **Skills:** support `SKILL.md` folders (our own plus Hermes's MIT ones).
 3. **Registry:** write our catalog format from their shape, with enforced
    permissions.

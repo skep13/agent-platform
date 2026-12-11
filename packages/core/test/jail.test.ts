@@ -10,7 +10,7 @@ import { defaultTools } from "../src/tools-extra.js";
 const run = defaultTools().find((t) => t.spec.name === "run_command")!;
 
 describe.runIf(jailAvailable())("sandboxed commands", () => {
-  const base = mkdtempSync(join(tmpdir(), "annex-jt-"));
+  const base = mkdtempSync(join(tmpdir(), "cteno-jt-"));
   const root = join(base, "job");
   const secret = join(base, "private");
   mkdirSync(root);
@@ -30,7 +30,7 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
   });
 
   it("cannot write outside it, or into .git", async () => {
-    const outside = join(homedir(), `annex-jail-escape-${process.pid}`);
+    const outside = join(homedir(), `cteno-jail-escape-${process.pid}`);
     for (const path of [outside, join(base, "next-door"), join(root, ".git", "hook")]) {
       const r = await node(`require("fs").writeFileSync(${JSON.stringify(path)}, "x")`);
       expect(r.ok).toBe(false);

@@ -1,9 +1,10 @@
-/** The orb with satellites and ANNEX in block letters, drawn with coloured text. */
+/** The orb with satellites and CTENO in block letters, drawn with coloured text. */
 const FONT: Record<string, string[]> = {
-  A: ["010", "101", "111", "101", "101"],
   N: ["1001", "1101", "1011", "1001", "1001"],
-  X: ["101", "101", "010", "101", "101"],
   E: ["111", "100", "110", "100", "111"],
+  C: ["111", "100", "100", "100", "111"],
+  T: ["111", "010", "010", "010", "010"],
+  O: ["111", "101", "101", "101", "111"],
 };
 // Mostly white, red and blue (Marina and Arty together), with a touch of orange.
 const BANDS = ["#f2f4f8", "#f2f4f8", "#4f7af0", "#4f7af0", "#d8304f"];
@@ -21,7 +22,7 @@ export function splashLines(colour: boolean): string[] {
     const dots = ["#f2f4f8", "#d8304f", "#f2f4f8", "#ff9f43"];
     let d = 0;
     const orb = [...art].map((c) => (c === "●" ? paint("#4f7af0", c) : c === "·" ? paint(dots[d++ % dots.length]!, c) : c === " " ? c : paint("#7aa2ff", c))).join("");
-    const word = [..."ANNEX"].map((ch) => [...FONT[ch]![r]!].map((b) => (b === "1" ? "██" : "  ")).join("")).join("  ");
+    const word = [..."CTENO"].map((ch) => [...FONT[ch]![r]!].map((b) => (b === "1" ? "██" : "  ")).join("")).join("  ");
     return `${orb}   ${paint(BANDS[r]!, word)}`;
   });
 }
@@ -42,7 +43,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
   const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
   const dim = (t: string) => paint("#8b919c", t);
   const rows = [
-    `${paint("#f2f4f8", "Welcome to Annex")}  ${dim("your own AI agent")}`,
+    `${paint("#f2f4f8", "Welcome to Cteno")}  ${dim("your own AI agent")}`,
     "",
     `${dim("model   ")}${paint("#7aa2ff", info.model)}  ${dim(`mode ${info.mode}`)}`,
     `${dim("repo    ")}${info.repo}`,
@@ -51,7 +52,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
     "",
     `${paint("#ff9f43", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
   ];
-  const title = ` Annex v${info.version} `;
+  const title = ` Cteno v${info.version} `;
   const inner = width - 2;
   const top = `╭─${title}${"─".repeat(Math.max(0, inner - title.length - 1))}╮`;
   const body = rows.map((r) => {

@@ -3,7 +3,7 @@ import { UsageError } from "./errors.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
-export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
+export const USAGE = `Usage: cteno [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
   code "<request>" [--repo <name>] [--model <name>]
@@ -31,15 +31,15 @@ Commands:
   token revoke <name>           Revoke a named token
   install [--config <file>]     Start the core on login (systemd user unit on Linux,
                                 LaunchAgent on macOS); safe to run again
-  install --force               Replace a service file annex install did not make
+  install --force               Replace a service file cteno install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
 
 Options:
-  --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
-  --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
-                   ANNEX_DATA_DIR or ./data, when the server is on loopback).
-                   Prefer ANNEX_TOKEN: --token is visible to other local users
+  --server <url>   Address of the Cteno server (else CTENO_SERVER, else ${DEFAULT_SERVER})
+  --token <token>  Access token (else CTENO_TOKEN, else the owner token file in
+                   CTENO_DATA_DIR or ./data, when the server is on loopback).
+                   Prefer CTENO_TOKEN: --token is visible to other local users
   --config <file>  With install: the config file the service reads (sets
                    AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)
   --force          With install: replace a file of the same name that it did not make
@@ -49,12 +49,12 @@ Options:
   --timeout <s>    With watch: give up on a connection that sends nothing for
                    this many seconds, counted from the request (off by default,
                    at most 86400; the server pings every 15)
-  -h, --help       Show this help (annex help does the same)
+  -h, --help       Show this help (cteno help does the same)
 
 A request or note that starts with a dash needs "--" before it, or it is read
 as an option:
-  annex start -- "-1 is negative"
-  annex message <id> -- "-shorter please"
+  cteno start -- "-1 is negative"
+  cteno message <id> -- "-shorter please"
 
 An <id> can be shortened to any prefix that matches one task.
 Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
@@ -125,7 +125,7 @@ export function normalizeServer(value: string): string {
 function exactly(positionals: string[], names: string[], command: string): string[] {
   if (positionals.length === names.length) return positionals;
   const wanted = names.map((n) => `<${n}>`).join(" ");
-  throw new UsageError(`annex ${command} takes ${names.length === 0 ? "no arguments" : wanted}, got ${positionals.length} argument${positionals.length === 1 ? "" : "s"}`);
+  throw new UsageError(`cteno ${command} takes ${names.length === 0 ? "no arguments" : wanted}, got ${positionals.length} argument${positionals.length === 1 ? "" : "s"}`);
 }
 
 function nonBlank(value: string, what: string): string {
@@ -134,7 +134,7 @@ function nonBlank(value: string, what: string): string {
 }
 
 function onlyFor(flag: string, allowed: boolean, command: string): void {
-  if (!allowed) throw new UsageError(`${flag} does not apply to annex ${command}`);
+  if (!allowed) throw new UsageError(`${flag} does not apply to cteno ${command}`);
 }
 
 const MAX_IDLE_SECONDS = 24 * 60 * 60;
@@ -180,7 +180,7 @@ function buildTokenCommand(positionals: string[]): Command {
       return { name: "tokenRevoke", tokenName: nonBlank(tokenName!, "token name") };
     }
     default:
-      throw new UsageError(`Unknown token command "${sub}". Use annex token, token new, token list or token revoke`);
+      throw new UsageError(`Unknown token command "${sub}". Use cteno token, token new, token list or token revoke`);
   }
 }
 
@@ -238,7 +238,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
         exactly(positionals, [], "stop --all");
         return { name: "stopAll" };
       }
-      if (positionals.length === 0) throw new UsageError("annex stop needs a task <id>, or --all");
+      if (positionals.length === 0) throw new UsageError("cteno stop needs a task <id>, or --all");
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id! };
     }
@@ -275,7 +275,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
     onlyFor("--server", values.server === undefined, name);
     onlyFor("--token", values.token === undefined, name);
   }
-  const serverValue = values.server ?? (env.ANNEX_SERVER?.trim() ? env.ANNEX_SERVER : DEFAULT_SERVER);
+  const serverValue = values.server ?? (env.CTENO_SERVER?.trim() ? env.CTENO_SERVER : DEFAULT_SERVER);
   const token = values.token?.trim();
   return { command, server: normalizeServer(serverValue), ...(token ? { token } : {}), json };
 }
