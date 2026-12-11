@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { accessSync, constants } from "node:fs";
-import { delimiter, join } from "node:path";
+import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
+import { delimiter, dirname, isAbsolute, join } from "node:path";
 
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
@@ -24,7 +24,43 @@ export const BUILT_IN_DELEGATES: DelegateSpec[] = [
   },
 ];
 
-export function findOnPath(command: string, path = process.env.PATH ?? ""): string | null {
+const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD";
+const NODE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".cjs"];
+const NATIVE_EXTENSIONS = [".exe", ".com"];
+const NPM_SHIM_TARGET = /"%~?dp0%?\\([^"\r\n]+)"\s+%\*/;
+const CMD_LINE_LIMIT = 8191;
+
+function pathExtensions(pathext: string | undefined): string[] {
+  const list = (pathext || DEFAULT_PATHEXT).split(";").filter((e) => e.length > 0);
+  return list.length > 0 ? list : DEFAULT_PATHEXT.split(";");
+}
+
+function findOnWindowsPath(command: string, path: string, pathext: string | undefined): string | null {
+  const extensions = pathExtensions(pathext);
+  const hasListedExtension = extensions.some((e) => command.toLowerCase().endsWith(e.toLowerCase()));
+  const wanted = (hasListedExtension ? [command] : []).concat(extensions.map((e) => command + e)).map((n) => n.toLowerCase());
+  for (const dir of path.split(delimiter)) {
+    if (!dir) continue;
+    let entries: string[];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    const lowered = new Map(entries.map((name) => [name.toLowerCase(), name]));
+    for (const name of wanted) {
+      const actual = lowered.get(name);
+      if (actual) return join(dir, actual);
+    }
+  }
+  return null;
+}
+
+export function findOnPath(command: string, path = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform, pathext: string | undefined = process.env.PATHEXT): string | null {
+  if (platform === "win32") {
+    const withExtension = findOnWindowsPath(command, path, pathext);
+    if (withExtension) return withExtension;
+  }
   for (const dir of path.split(delimiter)) {
     if (!dir) continue;
     const file = join(dir, command);
@@ -38,12 +74,78 @@ export function findOnPath(command: string, path = process.env.PATH ?? ""): stri
   return null;
 }
 
+export interface Launch {
+  command: string;
+  args: string[];
+  windowsVerbatimArguments: boolean;
+}
+
+function extensionOf(file: string): string {
+  const dot = file.lastIndexOf(".");
+  return dot < 0 ? "" : file.slice(dot).toLowerCase();
+}
+
+export function quoteBatchArg(arg: string): string {
+  if (/[\0\r\n]/.test(arg)) throw new Error("A line break or NUL in an argument cannot be passed through a .cmd or .bat file; install the program as an .exe or an npm shim");
+  let out = '"';
+  let backslashes = 0;
+  for (const ch of arg) {
+    if (ch === "\\") {
+      backslashes += 1;
+    } else {
+      if (ch === '"') out += "\\".repeat(backslashes) + '"';
+      else if (ch === "%") out += "%%cd:~,";
+      backslashes = 0;
+    }
+    out += ch;
+  }
+  return out + "\\".repeat(backslashes) + '"';
+}
+
+function resolveNpmShim(shim: string, args: string[]): Launch | null {
+  let text: string;
+  try {
+    text = readFileSync(shim, "utf8");
+  } catch {
+    return null;
+  }
+  const relative = NPM_SHIM_TARGET.exec(text)?.[1];
+  if (!relative) return null;
+  const target = join(dirname(shim), ...relative.split("\\"));
+  if (!existsSync(target)) return null;
+  const extension = extensionOf(target);
+  if (NODE_SCRIPT_EXTENSIONS.includes(extension)) return { command: process.execPath, args: [target, ...args], windowsVerbatimArguments: false };
+  if (NATIVE_EXTENSIONS.includes(extension)) return { command: target, args, windowsVerbatimArguments: false };
+  return null;
+}
+
+function cmdLaunch(script: string, args: string[], comspec: string): Launch {
+  const line = `"${[script, ...args].map(quoteBatchArg).join(" ")}"`;
+  if (line.length > CMD_LINE_LIMIT) throw new Error(`The command line for ${script} is longer than cmd.exe allows (${CMD_LINE_LIMIT} characters)`);
+  return { command: comspec, args: ["/d", "/s", "/c", line], windowsVerbatimArguments: true };
+}
+
+export function resolveLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform, comspec: string = process.env.ComSpec || "cmd.exe"): Launch {
+  const plain: Launch = { command: file, args, windowsVerbatimArguments: false };
+  if (platform !== "win32") return plain;
+  const extension = extensionOf(file);
+  if (extension === ".ps1") return { command: "powershell.exe", args: ["-NoProfile", "-File", file, ...args], windowsVerbatimArguments: false };
+  if (extension !== ".cmd" && extension !== ".bat") return plain;
+  return resolveNpmShim(file, args) ?? cmdLaunch(file, args, comspec);
+}
+
+function locateCommand(command: string, path: string): string {
+  if (process.platform !== "win32") return command;
+  if (isAbsolute(command) || command.includes("/") || command.includes("\\")) return command;
+  return findOnPath(command, path) ?? command;
+}
+
 /** Delegates whose command is installed. */
 export function availableDelegates(specs: DelegateSpec[] = BUILT_IN_DELEGATES, path?: string): DelegateSpec[] {
   return specs.filter((s) => findOnPath(s.command, path) !== null);
 }
 
-const PASS_ENV = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SystemRoot"];
+const PASS_ENV = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SystemRoot", "ComSpec", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH"];
 
 export interface DelegateResult {
   output: string;
@@ -55,7 +157,8 @@ export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts:
   return new Promise((resolve, reject) => {
     const env: Record<string, string> = {};
     for (const k of PASS_ENV) if (process.env[k]) env[k] = process.env[k]!;
-    const child = spawn(spec.command, spec.args.map((a) => a.split("{task}").join(task)), { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const launch = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
+    const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20 * 60_000);
     const onAbort = () => child.kill("SIGKILL");
