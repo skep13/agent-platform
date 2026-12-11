@@ -48,7 +48,7 @@ Each milestone should be useful on its own.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel.
 - Owner token, CLI tokens, web login and single-user mode (built; see
-  [API.md](API.md#authentication)). One owner per install The owner is never decided by the
+  [API.md](API.md#authentication)). One owner per install. The owner is never decided by the
   address a request comes from, and single-user mode refuses forwarded
   requests.
 - Safety: tiers, approvals, action log, stop.

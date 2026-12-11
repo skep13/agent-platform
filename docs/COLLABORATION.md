@@ -46,13 +46,15 @@ windows-delegates, owner-not-loopback, arty-credits, service-own-account). Squas
 
 - **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
   fallback. npm shims resolve to their target. Other `.cmd` and `.bat` files
-  run through `cmd.exe /d /s /c` with verbatim arguments and BatBadBut quoting.
-  `.ps1` runs through `powershell -NoProfile -File`. `shell: true` is never
+  run through `cmd.exe /d /e:ON /v:OFF /s /c` with verbatim arguments and
+  BatBadBut quoting. `.ps1` runs through `powershell -NoProfile -File`, by its
+  full path under `SystemRoot`, and delegates get
+  `NoDefaultCurrentDirectoryInExePath=1`. `shell: true` is never
   used. CR, LF and NUL in an argument throw. `PASS_ENV` gains the Windows
   variables. This replaces the "Left" note of the Windows CI fixes entry.
 - **Owner is not loopback:** with `server.auth: "off"`, a request carrying
-  `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP` or
-  `True-Client-IP` gets 403. An unlisted folder in `POST /api/chats` needs the
+  `Forwarded`, `X-Forwarded-*`, `Via`, `X-Real-IP`, `CF-Connecting-IP` or
+  `True-Client-IP` gets 403. A reverse proxy must send `X-Forwarded-For`. An unlisted folder in `POST /api/chats` needs the
   owner token and a direct local connection. API.md, SECURITY.md and README
   say so.
 - **Discord chat:** the bot polls its direct-message channel with the owner
@@ -73,14 +75,29 @@ windows-delegates, owner-not-loopback, arty-credits, service-own-account). Squas
   idea.
 - **Own system account (Linux):** `annex install --system` is a root script;
   with `--print` it only shows what it would do and it never calls `sudo`
-  itself. It makes an `annex` system account, `/opt/annex` with read-only
-  config, a root-only `/etc/annex/env`, a shared `/srv/annex-work` and a
-  hardened unit, and leaves a copy of the owner token in
-  `~/.config/annex/owner-token`, which the CLI now reads. `annex uninstall
+  itself. It makes an `annex` system account, the program in `/opt/annex`, a
+  read-only config copy in `/var/lib/annex`, a root-only `/etc/annex/env`, a
+  shared `/srv/annex-work` and a hardened unit, and leaves a copy of the owner
+  token in `~/.config/annex/owner-token`, which the CLI reads for port 4400. `annex uninstall
   --system [--purge]` never deletes `/srv/annex-work`. macOS points to the
   move script; Windows is not supported yet. Tested without root (unit and
   script text, `sh -n`, `systemd-analyze verify`, a stubbed run), not yet on a
   real machine. Containers will need `RestrictNamespaces` loosened.
+- **Review fixes:** git config and the token copy no longer run as root
+  inside the `annex` home (git runs as `annex`; the token is read as `annex`,
+  written as the owner, and a linked token is refused). Install marks what it
+  made in `/etc/annex/.annex-install`, refuses an unmarked account or folder
+  unless `--force`, never replaces a foreign `/opt/annex`, and `--purge` only
+  removes marked things. The script checks for git 2.46 before trusting
+  `/srv/annex-work/*`. The per-user `annex install` refuses while the system
+  unit exists. Workflows get `permissions: contents: read`.
+- **For Jacob, the shared folder:** the service can write `.git/config` and
+  `.git/hooks` in `/srv/annex-work`, so git run there as the owner can run
+  code the service wrote. Options: keep it and document it (done in
+  SERVICE.md and SECURITY.md); make the folder service-only and have the
+  owner fetch from it into their own clone with hooks off; or have the
+  service work only in its own clones and hand back branches through a bare
+  repository the owner pulls from.
 - **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
   no conflicts.
 - Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match

@@ -26,6 +26,16 @@ requests that carry a forwarding header (`X-Forwarded-For`, `Forwarded`,
 `CF-Connecting-IP` and similar) and is not safe behind any proxy or tunnel.
 See [docs/API.md](docs/API.md#who-may-call-it).
 
+## The own-account service and its shared folder
+
+`annex install --system` runs the core as the `annex` account, which cannot
+read your home folder. The shared folder `/srv/annex-work` is the exception
+by design: the service can write everything there, including `.git/config`
+and `.git/hooks`. Running git in those repositories as yourself can run code
+the service put there, with your rights. Treat them as untrusted, or review
+`.git/config` and `.git/hooks` first. See
+[docs/SERVICE.md](docs/SERVICE.md#own-account-annex-install---system).
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.
