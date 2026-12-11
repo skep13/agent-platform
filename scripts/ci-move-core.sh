@@ -54,6 +54,8 @@ JS
   echo "fake" > "$app/packages/cli/dist/index.js"
   echo "fake" > "$app/apps/web/dist/index.html"
   echo "fake" > "$app/node_modules/marker"
+  mkdir -p "$app/skill-store"
+  echo "fake" > "$app/skill-store/marker"
   echo "fake-key" > "$OWNER_HOME/.cteno/lab3-key"
   git -C "$app" init -q
   git -C "$app" add -A
