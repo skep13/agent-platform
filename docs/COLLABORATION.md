@@ -38,6 +38,37 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · M1: diff and apply, containers, safety, GitHub, queue
+
+On `m1-complete-cteno`, from `cteno-parity`. No pull request yet.
+
+- `cteno diff` and apply modes (`merge`, `ff`, `patch`, `--target`) extend
+  `applySandbox`/`diffSandbox`, the path chats and `cteno code` already use;
+  the default merge is unchanged.
+- Containers (`containers.ts`, `tasks.container`): an optional Docker or
+  Podman runner per coding job. For unattended commands your sandbox
+  (sandbox-exec, bubblewrap) always wins; a container is used only where there
+  is none, and `git` is refused there. Smoke test behind `CTENO_CONTAINER_SMOKE`
+  in CI.
+- Safety (`safety.ts`, `actions.ts`): tiers per tool call, a `tier` option per
+  task, network or publish commands asked every time, approvals also through
+  Discord or Telegram for jobs nobody is at, `cteno log` and
+  `GET /api/tasks/:id/actions` (append-only JSONL), stop removes containers.
+- GitHub (`github.ts`, `tasks.github`): `cteno pr`, `cteno checks`,
+  `cteno reviews`; REST with a token from the environment or `gh`, passed to
+  git as a header for an https remote only.
+- Queue (`queue.ts`, `tasks.queue`): slots per worker model, priorities,
+  place and estimated wait on waiting tasks, `cteno queue`, `cteno cancel`,
+  waiting tasks survive a restart. The start time is `task.started`, not a new
+  event, so existing event sequences are unchanged.
+- Changed in your code only where a feature needed it: `agent.ts` sends calls
+  to tools a job was not offered through `onStep`; `tools.ts` picks one runner
+  (sandbox, container or host); `core.test.ts` expects the new `tasks` keys.
+- Not done: `cteno setup` (item 6); chats still remember "always" for
+  publish commands; GitHub and the queue are tested against fakes only.
+  `jail.test.ts` (2) and `skill-store.test.ts` (2) already failed on Linux on
+  6d49ab8 and still do.
+
 ### 2026-12-11 · Claude · Web access for jobs; Linux sandbox
 
 - A job can now search and read pages without anyone to ask: `web: { search,
