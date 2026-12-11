@@ -42,8 +42,9 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 One branch, `annex-fixes-11dec`, with the open branches merged in order
 (network-hub-sync, desktop-build, mac-move-script-ci, discord-complete,
-windows-delegates, owner-not-loopback, arty-credits, service-own-account), then
-merged onto `cteno-parity` as `annex-fixes-cteno` with every name moved to Cteno.
+windows-delegates, owner-not-loopback, the credits branch, service-own-account),
+then merged onto `cteno-parity` as `annex-fixes-cteno` with every name moved to
+Cteno.
 Squash at merge time.
 
 - **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
@@ -67,7 +68,7 @@ Squash at merge time.
   turn waits. `start()` and `stop()` are wired into `main.ts`. Files are not
   handled, same as Telegram. The comment about a new chat on an access
   change is back, now on `rightsChanged`.
-- **Credits:** checked main and the branches for code or ideas from Arty,
+- **Credits (arty-credits):** checked main and the branches for code or ideas from Arty,
   ArtyCode, ArtyBox, ArtyEngine and starfire.ai. No code from any of them is
   in the repository, so no NOTICE is needed; the `Host` and `Origin` guard was
   written from the idea only. RELEVANT-IDEAS.md has two new rows (owner-only
@@ -84,7 +85,7 @@ Squash at merge time.
   --system [--purge]` never deletes `/srv/cteno-work`. macOS points to the
   move script; Windows is not supported yet. Tested without root (unit and
   script text, `sh -n`, `systemd-analyze verify`, a stubbed run), not yet on a
-  real machine. Containers will need `RestrictNamespaces` loosened.
+  real machine.
 - **Review fixes:** git config and the token copy no longer run as root
   inside the `cteno` home (git runs as `cteno`; the token is read as `cteno`,
   written as the owner, and a linked token is refused). Install marks what it
@@ -93,7 +94,7 @@ Squash at merge time.
   removes marked things. The script checks for git 2.46 before trusting
   `/srv/cteno-work/*`. The per-user `cteno install` refuses while the system
   unit exists. Workflows get `permissions: contents: read`.
-- **For Jacob, the shared folder:** the service can write `.git/config` and
+- **Open question, the shared folder:** the service can write `.git/config` and
   `.git/hooks` in `/srv/cteno-work`, so git run there as the owner can run
   code the service wrote. Options: keep it and document it (done in
   SERVICE.md and SECURITY.md); make the folder service-only and have the
@@ -108,6 +109,19 @@ Squash at merge time.
   and its folders under a running service is not safe to automate);
   `cteno install --system` stops while the old unit is installed and says how
   to remove it. SERVICE.md explains the manual move.
+- **Second review fixes:** the root script refuses a config that is a link,
+  not a regular file or inside `/srv/cteno-work`, and reads it as the owner.
+  The unit now lets the bubblewrap jail run: `RestrictNamespaces=user mnt pid
+  net ipc uts cgroup`, `SystemCallFilter=@system-service @mount`, and no
+  `RestrictSUIDSGID` (its filter makes `openat2` fail, which bubblewrap 0.12
+  needs). Checked with `systemd-run --user` and the unit's settings:
+  `bwrap --unshare-all` exits 0, and 1 with the old settings. Install also
+  stops while the owner has a per-user `annex.service`. When `ComSpec` is not
+  set, `.cmd` and `.bat` delegates run through `%SystemRoot%\System32\cmd.exe`.
+- **Open question, the unit and bubblewrap:** the looser namespace, mount and
+  SUID/SGID rules are there for the jail. If unattended commands should not
+  run in the own-account service, put the three lines back and the jail
+  refuses them instead.
 - **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
   no conflicts.
 - Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match

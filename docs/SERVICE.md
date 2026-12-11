@@ -103,7 +103,7 @@ What the script does:
 |---|---|
 | Account | System user and group `cteno`, home `/var/lib/cteno` (mode 0700), shell `/usr/sbin/nologin`, no password |
 | Program | The built core (`package.json`, `node_modules`, `packages/core`, and `apps/web/dist` if built) copied to `/opt/cteno`, owned by root. Node is used in place, or copied to `/opt/cteno/bin/node` if it lives under `/home`, `/root` or `/run/user`, which the service cannot see |
-| Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository) copied to `/var/lib/cteno/config.yaml`, root-owned, mode 0640, read-only to the service |
+| Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository), read as you and copied to `/var/lib/cteno/config.yaml`, root-owned, mode 0640, read-only to the service. A config that is a link, not a regular file, or inside `/srv/cteno-work` is refused |
 | Keys | `/etc/cteno/env`, root-only (0600), read by systemd before it drops to `cteno`. Made from your `~/.config/cteno/env` the first time, else with the header line; never overwritten |
 | Shared folder | `/srv/cteno-work` (yours, group `cteno`, mode 2770, plus default ACLs when `setfacl` is installed). You join the `cteno` group, and git in the service trusts repositories there (see below) |
 | Service | `/etc/systemd/system/cteno.service`, enabled at boot and (re)started |
@@ -133,13 +133,26 @@ review `.git/config` and `.git/hooks` before you do.
 The unit runs as `cteno` with `NoNewPrivileges`, `ProtectSystem=strict`,
 `ProtectHome=yes`, `PrivateTmp`, `PrivateDevices`, no capabilities, the
 kernel, clock, hostname, control group and `/proc` protections,
-`RestrictNamespaces`, `RestrictSUIDSGID`, `LockPersonality`, a
-`@system-service` system call filter and only Unix, IP and netlink sockets.
+`LockPersonality`, a `@system-service @mount` system call filter and only
+Unix, IP and netlink sockets.
 It may write only `/var/lib/cteno` and `/srv/cteno-work`. It does not set
 `MemoryDenyWriteExecute`, which Node's JIT cannot run under.
-`systemd-analyze security cteno.service` rates it about 1.5 (OK). If a
+`systemd-analyze security cteno.service` rates it about 2.6 (OK; 1.5 before the sandbox allowances below). If a
 command an agent runs fails with "Operation not permitted", the system call
 filter or the namespace rule is the first place to look.
+
+**Trade-off for the sandbox.** Unattended commands run in a bubblewrap jail,
+which makes its own user, mount, process, network and other namespaces and
+mounts inside them. So the unit allows those namespaces
+(`RestrictNamespaces=user mnt pid net ipc uts cgroup`), adds `@mount` to the
+system call filter, and leaves out `RestrictSUIDSGID`, whose filter makes the
+`openat2` call that bubblewrap needs fail. The service can therefore make
+namespaces and set the SUID or SGID bit on files it owns; it still gains no
+privilege from them (`NoNewPrivileges`, no capabilities, nothing it can write
+outside `/var/lib/cteno` and `/srv/cteno-work`). If you do not want unattended
+commands in this service, set `RestrictNamespaces=yes`,
+`SystemCallFilter=@system-service` and `RestrictSUIDSGID=yes` in a drop-in
+(`systemctl edit cteno.service`); the jail then refuses those commands.
 
 How the CLI finds the token: `cteno` reads `CTENO_TOKEN`, then
 `$CTENO_DATA_DIR/owner-token`, then `$XDG_CONFIG_HOME/cteno/owner-token` and
@@ -187,7 +200,13 @@ An own-account service installed under the old name (`annex.service`, the
 `/srv/annex-work`) is not carried over: renaming a system account and moving
 its folders while the service runs, and with configs that name those paths,
 is not safe to do automatically. `cteno install --system` stops while the old
-unit is installed and shows how to remove it. Copy what you want to keep by
-hand (for example `/var/lib/annex/data` to `/var/lib/cteno/data` and the
-repositories in `/srv/annex-work`), then remove the old account with
+unit, or your old per-user `annex.service`, is installed and shows how to
+remove it. To move by hand: remove the old unit, run
+`sudo cteno install --system`, stop the new service, copy what you want to
+keep (for example `/var/lib/annex/data` to `/var/lib/cteno/data` and the
+repositories in `/srv/annex-work` to `/srv/cteno-work`), give the copies to
+the new account (`chown -R cteno:cteno /var/lib/cteno/data`, and
+`chown -R "$USER":cteno` for what you copied into `/srv/cteno-work`), and run
+`sudo cteno install --system` once more: it starts the service and copies the
+owner token from the old data to you. Then remove the old account with
 `userdel annex` and `groupdel annex`.

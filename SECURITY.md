@@ -36,6 +36,12 @@ the service put there, with your rights. Treat them as untrusted, or review
 `.git/config` and `.git/hooks` first. See
 [docs/SERVICE.md](docs/SERVICE.md#own-account-cteno-install---system).
 
+The unit also lets the service make namespaces, use mount calls and set the
+SUID or SGID bit on its own files, so that the bubblewrap jail for unattended
+commands can run. It gains no privilege from these (`NoNewPrivileges`, no
+capabilities). SERVICE.md shows how to turn them off, which also turns off
+unattended commands in that service.
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.
