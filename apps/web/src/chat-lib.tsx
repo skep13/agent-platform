@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Icon, toolLook } from "./tool-look.js";
 
 export interface Summary {
   id: string;
@@ -14,7 +15,7 @@ export interface Summary {
   todos: { text: string; status: string }[];
   contextPct: number;
 }
-export type Line = { kind: "you" | "agent" | "note" } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean };
+export type Line = { kind: "you" | "agent" | "note" } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
 
@@ -87,13 +88,16 @@ export function Answer({ text }: { text: string }) {
   );
 }
 
-export function ToolRow({ text, output, ok }: { text: string; output?: string; ok?: boolean }) {
-  const [name, ...rest] = text.split(" ");
+export function ToolRow({ text, output, ok, running }: { text: string; output?: string; ok?: boolean; running?: boolean }) {
+  const [name = "", ...rest] = text.split(" ");
+  const look = toolLook(name, rest.join(" "));
   const head = (
     <>
-      <span className={`tool-dot ${ok === false ? "bad" : ""}`} />
-      <b>{name}</b>
-      <span className="tool-args">{rest.join(" ")}</span>
+      <span className={`tool-icon${running ? " live" : ok === false ? " bad" : ""}`} title={name}>
+        <Icon name={look.icon} />
+      </span>
+      <span className="tool-label">{running ? `${look.doing}…` : look.done}</span>
+      {ok === false && !running && <span className="tool-failed">didn't work</span>}
     </>
   );
   return output?.trim() ? (

@@ -69,13 +69,18 @@
 .code pre { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; }
 .note { color: var(--orange); font-size: 13px; margin: 10px 0 10px 36px; }
 
-.tool { margin: 4px 0 4px 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font: 12px var(--mono); overflow: hidden; }
+.tool { margin: 4px 0 4px 36px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: 13px; overflow: hidden; }
 div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding: 6px 10px; }
 .tool summary { cursor: pointer; list-style: none; }
 .tool summary::after { content: "▸"; color: var(--dim); margin-left: auto; }
 .tool[open] summary::after { content: "▾"; }
 .tool-args { color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
-.tool pre { margin: 0; padding: 10px; border-top: 1px solid var(--line); max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool pre { font: 12px var(--mono); margin: 0; padding: 10px; border-top: 1px solid var(--line); max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tool-icon { width: 22px; height: 22px; flex: none; display: grid; place-items: center; border-radius: 6px; background: var(--raised); color: var(--dim); }
+.tool-icon.live { color: var(--blue); animation: pulse 1.2s infinite; }
+.tool-icon.bad { color: var(--red); }
+.tool-label { color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
+.tool-failed { font-size: 11.5px; color: var(--red); flex: none; }
 .tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--blue); flex: none; align-self: center; }
 .tool-dot.ok { background: #4fc58c; }
 .tool-dot.bad { background: var(--red); }
@@ -89,7 +94,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .working { display: flex; align-items: center; gap: 10px; color: var(--dim); margin: 10px 0 0 36px; }
 .orbit { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--blue); border-right-color: var(--red); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .orbit, .tool-dot.tc-live { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .orbit, .tool-dot.tc-live, .tool-icon.live { animation: none; } }
 
 .dock { padding-bottom: 14px; }
 .notice { color: var(--orange); margin: 0 0 8px; font-size: 13px; cursor: pointer; }
@@ -172,3 +177,19 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .store-badge.pass { color: #3fb950; border-color: #3fb950; }
 .store-badge.fail { color: var(--red); border-color: var(--red); }
 .store-badge.error { color: var(--orange); border-color: var(--orange); }
+
+/* the agent's browser */
+.browser { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin-bottom: 8px; overflow: hidden; }
+.browser.mine { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+.browser header { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--dim); }
+.browser.small header { border-bottom: 0; }
+.browser header form { flex: 1; min-width: 0; }
+.browser header input { width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12.5px; }
+.browser-where { flex: 1; min-width: 0; font-size: 12.5px; color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cteno .browser header button { padding: 3px 9px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; }
+.browser-ask { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 12px; font-size: 13px; background: rgba(79, 122, 240, 0.12); color: var(--ink); }
+.browser-screen { position: relative; outline: none; max-height: 46vh; aspect-ratio: 1280 / 800; margin: 0 auto; background: #fff; }
+.browser.mine .browser-screen { cursor: pointer; }
+.browser-screen img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.browser-cover { position: absolute; inset: 0; }
+.browser-empty { display: grid; place-items: center; height: 100%; color: #666; font-size: 13px; }

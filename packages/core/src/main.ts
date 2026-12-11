@@ -10,6 +10,7 @@ import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
 import { forgetTool, scheduleTools } from "./owner-tools.js";
+import { Browser } from "./browser.js";
 import type { Scheduler } from "./schedules.js";
 import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
@@ -68,6 +69,7 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
+      browser: new Browser(join(ctenoHome, "browser")),
       ownerTools: (): Tool[] => (scheduler ? [forgetTool(ctenoHome), ...scheduleTools(scheduler)] : []),
     })
   : undefined;
@@ -78,6 +80,7 @@ void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     assistant?.scheduler.stop();
+    chats?.browser?.stop();
     assistant?.telegram.stop();
     chats?.stopAll();
     mcp?.stop();

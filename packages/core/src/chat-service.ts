@@ -23,6 +23,8 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { knowledgePrompt, knowledgeTools } from "./knowledge.js";
+import type { Browser } from "./browser.js";
+import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -32,6 +34,8 @@ export type ChatEvent =
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
+  | { type: "step_start"; call: string }
+  | BrowserEvent
   | { type: "step"; call: string; ok: boolean; output: string }
   | { type: "approval"; id: string; command: string; reason: string }
   | { type: "approval_answer"; id: string; decision: Decision }
@@ -91,6 +95,8 @@ export interface ChatServiceDeps {
   resolveRepo: (given?: string) => string | null;
   /** Tools from MCP servers, offered next to the built-in ones. */
   extraTools?: () => Tool[];
+  /** A browser the agent drives in chats the owner is in, and the owner can take over. */
+  browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: () => Tool[];
 }
@@ -356,7 +362,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []))];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? [])), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e)) : [])];
     const known = knowledgePrompt(this.deps.home);
     try {
       const result = await runAgent({
@@ -375,6 +381,7 @@ export class ChatService {
         approve: (req) => this.askOwner(l, req),
         jail: l.unattended,
         onText: (delta) => this.emit(l, { type: "text", delta }),
+        onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
       });
@@ -407,6 +414,10 @@ export class ChatService {
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
     if (decision === "always") l.always.add(key);
     return decision !== "deny";
+  }
+
+  get browser(): Browser | undefined {
+    return this.deps.browser?.available ? this.deps.browser : undefined;
   }
 
   answerApproval(id: string, approvalId: string, decision: Decision): void {

@@ -129,7 +129,7 @@ export function chatSystemPrompt(mode: "plan" | "build", root: string): string {
 /** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
 export function approvalKey(command: string): string {
   const program = command.trim().split(/\s+/)[0] ?? "";
-  return program === "fetch" || program === "git" || program.includes(":") ? command.trim() : program;
+  return program === "fetch" || program === "open" || program === "git" || program.includes(":") ? command.trim() : program;
 }
 
 async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<ProviderConfig[]> {

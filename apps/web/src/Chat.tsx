@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
+import { BrowserView } from "./browser-view";
 import "./chat.css";
 
 type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
@@ -40,6 +41,8 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  const [page, setPage] = useState<{ url: string; title: string } | null>(null);
+  const [browserWait, setBrowserWait] = useState<string | null>(null);
   const stream = useRef<EventSource | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -100,6 +103,11 @@ export function Chat() {
     setOpen(view.chat);
     setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
     if (view.chat.branch) void loadDiff(id);
+    setPage(null);
+    setBrowserWait(null);
+    call<{ url: string; title: string; waiting: boolean }>(`/api/chats/${id}/browser`)
+      .then((b) => (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
+      .catch(() => undefined);
     const es = new EventSource(`/api/chats/${id}/events?since=${view.since}`);
     stream.current = es;
     es.addEventListener("chat", (raw) => {
@@ -109,7 +117,17 @@ export function Chat() {
       if (e.type === "user") add({ kind: "you", text: e.text });
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
-      else if (e.type === "step") add({ kind: "tool", text: e.call, output: e.output, ok: e.ok });
+      else if (e.type === "step_start") add({ kind: "tool", text: e.call, running: true });
+      else if (e.type === "step")
+        setLines((all) => {
+          // Finish the row that started this step, so it turns from "doing" to "done" in place.
+          const i = all.findLastIndex((l) => l.kind === "tool" && l.running && l.text === e.call);
+          const line: Line = { kind: "tool", text: e.call, output: e.output, ok: e.ok };
+          return i === -1 ? [...all, line] : [...all.slice(0, i), line, ...all.slice(i + 1)];
+        });
+      else if (e.type === "browser") setPage({ url: e.url, title: e.title });
+      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }));
+      else if (e.type === "browser_back") setBrowserWait(null);
       else if (e.type === "approval") setAsk(e);
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
@@ -401,7 +419,7 @@ export function Chat() {
             )}
             {lines.map((l, i) =>
               l.kind === "tool" ? (
-                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} />
+                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} running={l.running} />
               ) : l.kind === "agent" ? (
                 <div key={i} className="agent">
                   <img src="/orb.svg" alt="" />
@@ -413,7 +431,9 @@ export function Chat() {
             )}
             {ask && (
               <div className="ask">
-                <h3>The agent wants to run a command</h3>
+                <h3>
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : "The agent wants to run a command"}
+                </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
@@ -434,6 +454,7 @@ export function Chat() {
             {notice && (
               <p className="notice" onClick={() => setNotice("")}>{notice}</p>
             )}
+            {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && open.todos.length > 0 && (
               <details className="todos" open={busy}>
                 <summary>Steps {open.todos.filter((t) => t.status === "done").length}/{open.todos.length}</summary>
