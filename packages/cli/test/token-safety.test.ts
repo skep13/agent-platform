@@ -28,8 +28,8 @@ describe("a malformed token is never echoed (L6)", () => {
       expect(r.out).not.toContain(SECRET_TAIL);
     });
 
-    it(`refuses an TETHER_TOKEN with ${label} without printing it`, async () => {
-      const r = await cli(["list"], "http://127.0.0.1:4400", { env: { TETHER_TOKEN: token }, fetch: quietFetch });
+    it(`refuses an ANNEX_TOKEN with ${label} without printing it`, async () => {
+      const r = await cli(["list"], "http://127.0.0.1:4400", { env: { ANNEX_TOKEN: token }, fetch: quietFetch });
       expect(r.code).not.toBe(0);
       expect(r.err).toMatch(/invalid/i);
       expect(r.err).not.toContain(SECRET_TAIL);
@@ -61,7 +61,7 @@ describe("a token sent in clear over http (L7)", () => {
   const warnings = (err: string) => err.split("\n").filter((l) => /http/i.test(l) && /token/i.test(l));
 
   it("warns once on stderr for a non-loopback http server", async () => {
-    const r = await cli(["list"], "http://box.lan:4400", { env: { TETHER_TOKEN: VALID }, fetch: quietFetch });
+    const r = await cli(["list"], "http://box.lan:4400", { env: { ANNEX_TOKEN: VALID }, fetch: quietFetch });
     expect(r.code).toBe(0);
     expect(warnings(r.err)).toHaveLength(1);
     expect(r.err).toContain("box.lan");
@@ -71,7 +71,7 @@ describe("a token sent in clear over http (L7)", () => {
 
   it("warns once even when the command makes several requests", async () => {
     const r = await cli(["stop", "--all"], "http://10.0.0.2:4400", {
-      env: { TETHER_TOKEN: VALID },
+      env: { ANNEX_TOKEN: VALID },
       fetch: async () => new Response(JSON.stringify({ stopped: [] }), { headers: { "content-type": "application/json" } }),
     });
     expect(warnings(r.err)).toHaveLength(1);
@@ -79,10 +79,10 @@ describe("a token sent in clear over http (L7)", () => {
 
   it("stays quiet for loopback, for https and when no token is sent", async () => {
     for (const [server, env] of [
-      ["http://127.0.0.1:4400", { TETHER_TOKEN: VALID }],
-      ["http://localhost:4400", { TETHER_TOKEN: VALID }],
-      ["http://[::1]:4400", { TETHER_TOKEN: VALID }],
-      ["https://box.example.com", { TETHER_TOKEN: VALID }],
+      ["http://127.0.0.1:4400", { ANNEX_TOKEN: VALID }],
+      ["http://localhost:4400", { ANNEX_TOKEN: VALID }],
+      ["http://[::1]:4400", { ANNEX_TOKEN: VALID }],
+      ["https://box.example.com", { ANNEX_TOKEN: VALID }],
       ["http://box.lan:4400", {}],
     ] as const) {
       const r = await cli(["list"], server, { env, fetch: quietFetch });
@@ -92,8 +92,8 @@ describe("a token sent in clear over http (L7)", () => {
 });
 
 describe("the --token help (L8)", () => {
-  it("prefers TETHER_TOKEN and says --token is visible to other local users", () => {
+  it("prefers ANNEX_TOKEN and says --token is visible to other local users", () => {
     expect(USAGE).toMatch(/--token <token>[\s\S]*visible to other local users/);
-    expect(USAGE).toMatch(/prefer TETHER_TOKEN/i);
+    expect(USAGE).toMatch(/prefer ANNEX_TOKEN/i);
   });
 });

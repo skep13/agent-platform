@@ -127,12 +127,12 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
   }
   if (auth === "off" && !isLoopbackHost(host)) {
     throw new Error(
-      `server.auth is "off" but server.host is "${host}". With auth off, Tether only listens on loopback (127.0.0.1, ::1 or localhost). Set server.host to 127.0.0.1, or set server.auth to "token".`,
+      `server.auth is "off" but server.host is "${host}". With auth off, Annex only listens on loopback (127.0.0.1, ::1 or localhost). Set server.host to 127.0.0.1, or set server.auth to "token".`,
     );
   }
   if (auth === "off" && allowedHosts.length > 0) {
     throw new Error(
-      `server.auth is "off" but server.allowedHosts lists ${allowedHosts.join(", ")}. With auth off, Tether answers only loopback Host names, so a tunnel or reverse proxy cannot reach it safely. Empty server.allowedHosts, or set server.auth to "token".`,
+      `server.auth is "off" but server.allowedHosts lists ${allowedHosts.join(", ")}. With auth off, Annex answers only loopback Host names, so a tunnel or reverse proxy cannot reach it safely. Empty server.allowedHosts, or set server.auth to "token".`,
     );
   }
   return auth;

@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { HIDDEN_DIRS } from "./tools.js";
 
-const FILES = ["AGENTS.md", "CLAUDE.md", ".tether/instructions.md"];
+const FILES = ["AGENTS.md", "CLAUDE.md", ".annex/instructions.md"];
 const FILE_CHARS = 8_000;
 const TOTAL_CHARS = 16_000;
 

@@ -21,8 +21,8 @@ Each milestone should be useful on its own.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`tether install`: launchd or systemd).
-- Terminal client `tether` and a documented HTTP API ([API.md](API.md)):
+  (`annex install`: launchd or systemd).
+- Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, stop. Everything but
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
 - Sandboxes per job (git worktree + container), carrying over the Room of
@@ -33,7 +33,7 @@ Each milestone should be useful on its own.
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
   `tools`. Not yet: containers, approval tiers for commands outside the
-  allowlist, `tether diff`, and applying an approved branch.
+  allowlist, `annex diff`, and applying an approved branch.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait
@@ -41,7 +41,7 @@ Each milestone should be useful on its own.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
 - Safety: tiers, approvals, action log, stop.
-- `tether setup` offers a Cloudflare Tunnel for remote access.
+- `annex setup` offers a Cloudflare Tunnel for remote access.
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and
@@ -51,9 +51,9 @@ Each milestone should be useful on its own.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
-- Optional phone and remote client: `tether acp`, a command that speaks ACP
+- Optional phone and remote client: `annex acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
-  [T3 Code](https://github.com/pingdotgg/t3code) can drive Tether from its
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
@@ -61,7 +61,7 @@ Each milestone should be useful on its own.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows.
 - Projects with memory and approval rules.
-- Connectors framework, with Discord, Slack, Arty and the Tether Network first.
+- Connectors framework, with Discord, Slack, Arty and the Annex Network first.
 - SQLite storage.
 
 ### M3 – Chat, runs and watchers
@@ -71,7 +71,7 @@ Each milestone should be useful on its own.
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `tether doctor`.
+- Quiet hours, bottleneck warnings, `annex doctor`.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
@@ -133,4 +133,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the GitHub repo and packages are renamed to match Tether, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- Whether the GitHub repo and packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.

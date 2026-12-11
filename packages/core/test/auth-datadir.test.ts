@@ -11,7 +11,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 const posix = process.platform !== "win32";
-const tempDir = () => mkdtempSync(join(tmpdir(), "tether-dir-"));
+const tempDir = () => mkdtempSync(join(tmpdir(), "annex-dir-"));
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 
 afterEach(() => {

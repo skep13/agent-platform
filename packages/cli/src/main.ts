@@ -3,13 +3,10 @@ import { createInterface } from "node:readline/promises";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
 
-// Tether was called Annex: still accept ANNEX_* settings.
-for (const [k, v] of Object.entries(process.env)) if (k.startsWith("ANNEX_") && process.env[`TETHER_${k.slice(6)}`] === undefined) process.env[`TETHER_${k.slice(6)}`] = v;
-
 exitOnBrokenPipe(process.stdout, process.exit);
 exitOnBrokenPipe(process.stderr, process.exit);
 
-// Only `tether code` asks questions, so only it needs a prompt on the terminal.
+// Only `annex code` asks questions, so only it needs a prompt on the terminal.
 const VALUE_OPTIONS = new Set(["--server", "--token", "--timeout", "--repo", "--model", "--resume"]);
 /** The first word that is not an option or an option's value: the command, wherever the options sit. */
 const commandName = (argv: string[]): string | undefined => {

@@ -67,11 +67,11 @@ export class Client {
     }
     if (causeText(e) === BAD_PORT) {
       return new RequestError(
-        `Node refuses to connect to port ${new URL(this.server).port}, because fetch blocks it as an unsafe port. Run the core on another port (server.port in config.yaml) and point tether at it with --server or TETHER_SERVER.`,
+        `Node refuses to connect to port ${new URL(this.server).port}, because fetch blocks it as an unsafe port. Run the core on another port (server.port in config.yaml) and point annex at it with --server or ANNEX_SERVER.`,
       );
     }
     return new RequestError(
-      `Cannot reach the server at ${this.server} (${causeText(e)}). Is it running? Use --server or TETHER_SERVER to point at another address.`,
+      `Cannot reach the server at ${this.server} (${causeText(e)}). Is it running? Use --server or ANNEX_SERVER to point at another address.`,
     );
   }
 
@@ -97,7 +97,7 @@ export class Client {
       message = "";
     }
     const detail = typeof message === "string" && message ? message : `HTTP ${res.status}`;
-    const hint = res.status === 401 ? `. Give a token with --token or TETHER_TOKEN, or run "tether token" on the machine that holds the owner token file` : "";
+    const hint = res.status === 401 ? `. Give a token with --token or ANNEX_TOKEN, or run "annex token" on the machine that holds the owner token file` : "";
     return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}${hint}`);
   }
 
@@ -107,7 +107,7 @@ export class Client {
     try {
       return (await res.json()) as T;
     } catch {
-      throw new RequestError(`The server at ${this.server} did not answer like an Tether server (the reply was not JSON)`);
+      throw new RequestError(`The server at ${this.server} did not answer like an Annex server (the reply was not JSON)`);
     }
   }
 
@@ -220,7 +220,7 @@ export class Client {
     if (FULL_ID.test(wanted)) return wanted;
     const matches = ID_PREFIX.test(wanted) ? (await this.tasks()).filter((t) => t.id.startsWith(wanted)) : [];
     if (matches.length === 1) return matches[0]!.id;
-    if (matches.length === 0) throw new RequestError(`No task id starts with "${given}". Run "tether list" to see them.`);
+    if (matches.length === 0) throw new RequestError(`No task id starts with "${given}". Run "annex list" to see them.`);
     throw new RequestError(`"${given}" matches ${matches.length} tasks. Give more characters of the id.`);
   }
 

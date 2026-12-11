@@ -1,5 +1,5 @@
 #!/bin/bash
-# Moves the Tether core to the "agent" macOS user, so it cannot read the owner's files.
+# Moves the Annex core to the "agent" macOS user, so it cannot read the owner's files.
 #   sudo bash move-core-to-agent.sh          set up (safe to run again: refreshes the program only)
 #   sudo bash move-core-to-agent.sh --undo   go back to running as you
 set -euo pipefail
@@ -9,14 +9,14 @@ AGENT=agent
 id "$AGENT" >/dev/null
 cd /   # commands run as "agent" fail if started from a folder it cannot read
 O="/Users/$OWNER"; A="/Users/$AGENT"; OID=$(id -u "$OWNER")
-DAEMON=/Library/LaunchDaemons/com.tether.core.plist
-LOGIN="$O/Library/LaunchAgents/com.tether.core.plist"
+DAEMON=/Library/LaunchDaemons/com.annex.core.plist
+LOGIN="$O/Library/LaunchAgents/com.annex.core.plist"
 SHARED=/Users/Shared/agent-work
 as_owner() { sudo -u "$OWNER" "$@"; }
 as_agent() { sudo -u "$AGENT" -H "$@"; }
 
 back() {
-  launchctl bootout system/com.tether.core 2>/dev/null || true
+  launchctl bootout system/com.annex.core 2>/dev/null || true
   rm -f "$DAEMON"
   [ -f "$LOGIN.off" ] && mv "$LOGIN.off" "$LOGIN"
   launchctl bootstrap "gui/$OID" "$LOGIN" 2>/dev/null || true
@@ -30,17 +30,17 @@ echo "2/5 Copying the program, settings and lab3 key to $A"
 if [ ! -d "$A/agent-platform" ]; then
   rsync -a --exclude 'apps/desktop/src-tauri/target' --exclude 'data/sandboxes' --exclude 'data/core.log' --exclude 'data/tasks.json' "$O/agent-platform/" "$A/agent-platform/"
   [ -d "$O/annex-demo-repo" ] && rsync -a "$O/annex-demo-repo/" "$A/annex-demo-repo/"
-  mkdir -p "$A/.tether"
-  cp "$O/.tether/lab3-key" "$A/.tether/lab3-key"
-  [ -f "$O/.tether/mcp.json" ] && cp "$O/.tether/mcp.json" "$A/.tether/mcp.json"
+  mkdir -p "$A/.annex"
+  cp "$O/.annex/lab3-key" "$A/.annex/lab3-key"
+  [ -f "$O/.annex/mcp.json" ] && cp "$O/.annex/mcp.json" "$A/.annex/mcp.json"
   sed -i '' "s#$O/#$A/#g" "$A/agent-platform/config.yaml"
 else
   rsync -a "$O/agent-platform/node_modules/" "$A/agent-platform/node_modules/"
   for p in packages/core packages/cli apps/web; do rsync -a --delete "$O/agent-platform/$p/dist/" "$A/agent-platform/$p/dist/"; done
 fi
-chown -R "$AGENT:staff" "$A/agent-platform" "$A/.tether"
+chown -R "$AGENT:staff" "$A/agent-platform" "$A/.annex"
 [ -d "$A/annex-demo-repo" ] && chown -R "$AGENT:staff" "$A/annex-demo-repo"
-chmod 700 "$A" "$A/.tether"; chmod 600 "$A/.tether/lab3-key"
+chmod 700 "$A" "$A/.annex"; chmod 600 "$A/.annex/lab3-key"
 as_agent git -C "$A/agent-platform" worktree prune
 
 echo "3/5 Making the shared folder $SHARED"
@@ -52,14 +52,14 @@ done
 as_agent git config --global --replace-all safe.directory "$SHARED/*"
 
 echo "4/5 Starting the core as $AGENT"
-launchctl bootout "gui/$OID/com.tether.core" 2>/dev/null || true
+launchctl bootout "gui/$OID/com.annex.core" 2>/dev/null || true
 [ -f "$LOGIN" ] && mv "$LOGIN" "$LOGIN.off"
-launchctl bootout system/com.tether.core 2>/dev/null || true
+launchctl bootout system/com.annex.core 2>/dev/null || true
 cat > "$DAEMON" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>com.tether.core</string>
+  <key>Label</key><string>com.annex.core</string>
   <key>UserName</key><string>$AGENT</string>
   <key>ProgramArguments</key><array>
     <string>/usr/bin/caffeinate</string><string>-is</string>

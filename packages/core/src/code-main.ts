@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
 import { runCode } from "./code.js";
-import { adoptLegacy } from "./legacy.js";
 
-adoptLegacy();
 
 const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;

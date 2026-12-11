@@ -23,8 +23,6 @@
     "vitest": "^3.0.0"
   },
   "bin": {
-    "tether-code": "dist/code-main.js",
-    "tether-chat": "dist/chat-main.js",
     "annex-code": "dist/code-main.js",
     "annex-chat": "dist/chat-main.js"
   }

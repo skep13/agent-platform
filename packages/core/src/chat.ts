@@ -33,7 +33,7 @@ export interface ChatIo {
   turn?: TurnFn;
   /** Show the block-letter banner (a colour terminal). */
   banner?: boolean;
-  /** Where ~/.tether lives. Tests point it at a temporary folder. */
+  /** Where ~/.annex lives. Tests point it at a temporary folder. */
   home?: string;
   /** Provider list to use instead of config and discovery (tests). */
   providers?: ProviderConfig[];
@@ -52,10 +52,10 @@ export const CHAT_HELP = `Type a request. Useful extras:
   /diff               what changed so far      /undo   undo the last change
   /apply              merge the changes into your repository
   /discard            throw the changes away and start fresh
-  /sessions           saved chats for this repository (resume: tether-chat --continue)
+  /sessions           saved chats for this repository (resume: annex-chat --continue)
   /todo  /tools  /compact  /clear  /help  /exit`;
 
-export const CHAT_SYSTEM = `You are Tether, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
+export const CHAT_SYSTEM = `You are Annex, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
 - Orient first: search_text and find_files before reading whole files. Read only what you need.
 - Make the smallest change that solves the problem. Use edit_file for changes; do not paste whole files.
 - For a job with several steps, keep a list with todo_write and update it as you go.
@@ -147,7 +147,7 @@ async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<Provider
 
 /** Runs the interactive chat. Returns the exit code. */
 export async function runChat(argv: string[], io: ChatIo): Promise<number> {
-  const home = io.home ?? join(homedir(), ".tether");
+  const home = io.home ?? join(homedir(), ".annex");
   const book = new ProviderBook(home);
   const modelsFor = io.modelsFor ?? ((p: ProviderConfig) => listModels(p, 2500).catch(() => []));
   const turn = io.turn ?? chatTurn;
@@ -176,11 +176,11 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       else if (a === "--resume") resume = argv[i + 1] && !argv[i + 1]!.startsWith("-") ? argv[++i]! : "latest";
       else if (a === "--sessions") listOnly = true;
       else if (a === "-h" || a === "--help") {
-        io.line(`Usage: tether-chat [--repo DIR] [--model NAME] [--provider ID] [--base-url URL --model NAME] [--plan]\n       tether-chat --continue | --resume [ID] | --sessions\n\n${CHAT_HELP}`);
+        io.line(`Usage: annex-chat [--repo DIR] [--model NAME] [--provider ID] [--base-url URL --model NAME] [--plan]\n       annex-chat --continue | --resume [ID] | --sessions\n\n${CHAT_HELP}`);
         return 0;
       } else throw new Error(`Unknown option ${a}.`);
     } catch (e) {
-      io.line(`tether-chat: ${e instanceof Error ? e.message : String(e)}`);
+      io.line(`annex-chat: ${e instanceof Error ? e.message : String(e)}`);
       return 2;
     }
   }
@@ -198,7 +198,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   if (resume) {
     saved = resume === "latest" ? (top ? store.latest(top) : null) : store.load(resume);
     if (!saved) {
-      io.line(resume === "latest" ? "No saved session for this repository. Starting a new one." : `tether-chat: no saved session "${resume}". See tether-chat --sessions.`);
+      io.line(resume === "latest" ? "No saved session for this repository. Starting a new one." : `annex-chat: no saved session "${resume}". See annex-chat --sessions.`);
       if (resume !== "latest") return 1;
     } else if (!flags.model) {
       flags.providerId ??= saved.provider;
@@ -213,7 +213,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   let providers = await gatherProviders(io, book);
   if (flags.baseUrl) {
     if (!flags.model) {
-      io.line("tether-chat: --base-url needs --model too.");
+      io.line("annex-chat: --base-url needs --model too.");
       return 2;
     }
     providers = [{ id: "cli", baseUrl: flags.baseUrl, apiKeyEnv: flags.keyEnv }, ...providers];
@@ -236,7 +236,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   let choice = await pick();
   const delegates = io.delegates ?? availableDelegates();
   if (!choice && delegates.length === 0) {
-    io.line("No model found. Start Ollama or another local server, set an API key (OPENAI_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY), or run /connect inside tether-chat.\nOr pass --base-url and --model.");
+    io.line("No model found. Start Ollama or another local server, set an API key (OPENAI_API_KEY, ANTHROPIC_API_KEY, OPENROUTER_API_KEY), or run /connect inside annex-chat.\nOr pass --base-url and --model.");
     return 1;
   }
 
@@ -249,7 +249,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     resumedWorkingCopy = reopened !== null;
     sandbox = reopened ?? (await newSandbox());
   } catch (e) {
-    io.line(`tether-chat: ${e instanceof Error ? e.message : String(e)}`);
+    io.line(`annex-chat: ${e instanceof Error ? e.message : String(e)}`);
     return 1;
   }
   let base = resumedWorkingCopy && saved ? saved.base : await headSha(sandbox);
@@ -333,7 +333,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     for (const l of welcomeBox({ version, model: choice ? `${choice.provider.id}/${choice.model}` : "none (use /delegate)", mode, repo: sandbox.repo, branch: sandbox.branch, delegates: delegates.map((d) => d.name) }, true)) io.line(l);
     io.line("");
   } else {
-  io.line(`tether chat  ${choice ? `${choice.provider.id}/${choice.model}` : "(no model: use /delegate)"}  mode ${mode}`);
+  io.line(`annex chat  ${choice ? `${choice.provider.id}/${choice.model}` : "(no model: use /delegate)"}  mode ${mode}`);
   io.line(`repo ${sandbox.repo}  working copy ${sandbox.path}  branch ${sandbox.branch}`);
   if (delegates.length) io.line(`delegates: ${delegates.map((d) => d.name).join(", ")}`);
   io.line('Type /help for commands. Your repository is not changed until you /apply.\n');
@@ -353,7 +353,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   };
 
   const checkpoint = async (label: string): Promise<boolean> => {
-    const committed = await commitSandbox(sandbox, `Tether chat: ${label.slice(0, 60)}`);
+    const committed = await commitSandbox(sandbox, `Annex chat: ${label.slice(0, 60)}`);
     if (committed) checkpoints.push(await headSha(sandbox));
     return committed;
   };
@@ -372,7 +372,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const a = ((await io.read(`You have changes on ${sandbox.branch}. [a]pply to your repository, [k]eep the branch, [x] discard: `)) ?? "k").trim().toLowerCase();
     if (a.startsWith("a")) {
       try {
-        const r = await applySandbox(sandbox, "Tether chat session");
+        const r = await applySandbox(sandbox, "Annex chat session");
         io.line(r.merged ? "Applied." : "Nothing to apply.");
       } catch (e) {
         io.line(`${e instanceof Error ? e.message : String(e)}\nKept ${sandbox.branch} in ${sandbox.path}.`);
@@ -381,7 +381,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       await removeSandbox(sandbox);
       io.line("Discarded.");
     } else {
-      await commitSandbox(sandbox, "Tether chat session");
+      await commitSandbox(sandbox, "Annex chat session");
       io.line(`Kept. Review: git -C ${sandbox.repo} diff HEAD...${sandbox.branch}\nApply:  git -C ${sandbox.repo} merge --no-ff ${sandbox.branch}`);
     }
   };
@@ -550,7 +550,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       case "apply": {
         await checkpoint("before apply");
         try {
-          const r = await applySandbox(sandbox, "Tether chat session");
+          const r = await applySandbox(sandbox, "Annex chat session");
           io.line(r.merged ? "Applied to your repository." : "Nothing to apply.");
           sandbox = await newSandbox();
           base = await headSha(sandbox);
@@ -573,7 +573,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         return "ok";
       case "sessions": {
         const all = store.list(sandbox.repo);
-        io.line(all.length ? all.map((s) => `${s.id}${s.id === sessionId ? " (this one)" : ""}  ${when(s.updated)}  ${s.title}`).join("\n") + "\nResume one with: tether-chat --resume <id>" : "No saved sessions for this repository.");
+        io.line(all.length ? all.map((s) => `${s.id}${s.id === sessionId ? " (this one)" : ""}  ${when(s.updated)}  ${s.title}`).join("\n") + "\nResume one with: annex-chat --resume <id>" : "No saved sessions for this repository.");
         return "ok";
       }
       case "tools":

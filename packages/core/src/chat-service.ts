@@ -83,7 +83,7 @@ export interface ChatMessageView {
 export interface ChatServiceDeps {
   registry: Registry;
   turn: TurnFn;
-  /** Folder for saved chats (the same one the terminal uses, ~/.tether). */
+  /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
   home: string;
   /** Where working copies are made. */
   sandboxDir: string;
@@ -423,7 +423,7 @@ export class ChatService {
   // ---- changes
 
   private async checkpoint(l: Live, label: string): Promise<boolean> {
-    const committed = await commitSandbox(l.sandbox, `Tether chat: ${label.slice(0, 60)}`);
+    const committed = await commitSandbox(l.sandbox, `Annex chat: ${label.slice(0, 60)}`);
     if (committed) l.checkpoints.push(await headSha(l.sandbox));
     return committed;
   }
@@ -465,7 +465,7 @@ export class ChatService {
     this.writable(l);
     await this.checkpoint(l, "before apply");
     try {
-      const r = await applySandbox(l.sandbox, "Tether chat session");
+      const r = await applySandbox(l.sandbox, "Annex chat session");
       l.sandbox = await this.freshSandbox(l.sandbox.repo);
       l.base = await headSha(l.sandbox);
       l.checkpoints = [];

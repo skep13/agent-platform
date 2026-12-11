@@ -12,23 +12,23 @@ afterAll(() => core.close());
 
 const owner = () => core.token!;
 const files = (map: Record<string, string>) => (path: string) => map[path];
-const withToken = (token: string) => ({ env: { TETHER_TOKEN: token } });
+const withToken = (token: string) => ({ env: { ANNEX_TOKEN: token } });
 
 describe("where the token comes from", () => {
   const base = { env: {}, server: "http://127.0.0.1:4400", cwd: "/work", readTextFile: files({}) };
 
   it("takes --token first", () => {
-    const given = { ...base, flag: "flag", env: { TETHER_TOKEN: "env" }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
+    const given = { ...base, flag: "flag", env: { ANNEX_TOKEN: "env" }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBe("flag");
   });
 
-  it("takes TETHER_TOKEN next", () => {
-    const given = { ...base, env: { TETHER_TOKEN: " env " }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
+  it("takes ANNEX_TOKEN next", () => {
+    const given = { ...base, env: { ANNEX_TOKEN: " env " }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBe("env");
   });
 
-  it("ignores a blank TETHER_TOKEN", () => {
-    expect(resolveToken({ ...base, env: { TETHER_TOKEN: "  " } })).toBeUndefined();
+  it("ignores a blank ANNEX_TOKEN", () => {
+    expect(resolveToken({ ...base, env: { ANNEX_TOKEN: "  " } })).toBeUndefined();
   });
 
   it("reads ./data/owner-token on loopback", () => {
@@ -36,11 +36,11 @@ describe("where the token comes from", () => {
     expect(resolveToken(given)).toBe("file");
   });
 
-  it("reads TETHER_DATA_DIR before ./data", () => {
+  it("reads ANNEX_DATA_DIR before ./data", () => {
     const given = {
       ...base,
-      env: { TETHER_DATA_DIR: "/srv/tether" },
-      readTextFile: files({ [join("/srv/tether", "owner-token")]: "dir\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
+      env: { ANNEX_DATA_DIR: "/srv/annex" },
+      readTextFile: files({ [join("/srv/annex", "owner-token")]: "dir\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
     };
     expect(resolveToken(given)).toBe("dir");
   });
@@ -62,12 +62,12 @@ describe("where the token comes from", () => {
   });
 });
 
-describe("tether against a core that wants a token", () => {
+describe("annex against a core that wants a token", () => {
   it("is refused with no token and says how to give one", async () => {
     const r = await cli(["list"], core.url);
     expect(r.code).toBe(1);
     expect(r.err).toContain("401");
-    expect(r.err).toMatch(/--token|TETHER_TOKEN/);
+    expect(r.err).toMatch(/--token|ANNEX_TOKEN/);
   });
 
   it("is refused with a wrong token", async () => {
@@ -80,12 +80,12 @@ describe("tether against a core that wants a token", () => {
     expect((await cli(["list", "--token", owner()], core.url)).code).toBe(0);
   });
 
-  it("works with TETHER_TOKEN", async () => {
+  it("works with ANNEX_TOKEN", async () => {
     expect((await cli(["list"], core.url, withToken(owner()))).code).toBe(0);
   });
 
   it("works with the local token file on loopback, read from the data directory", async () => {
-    const r = await cli(["list"], core.url, { env: { TETHER_DATA_DIR: core.dataDir! } });
+    const r = await cli(["list"], core.url, { env: { ANNEX_DATA_DIR: core.dataDir! } });
     expect(r.code).toBe(0);
   });
 
@@ -109,7 +109,7 @@ describe("tether against a core that wants a token", () => {
   });
 });
 
-describe("tether token", () => {
+describe("annex token", () => {
   it("says where the owner token lives, and never prints it", async () => {
     const r = await cli(["token"], core.url, withToken(owner()));
     expect(r.code).toBe(0);

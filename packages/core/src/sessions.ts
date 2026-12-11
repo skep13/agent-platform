@@ -28,7 +28,7 @@ const SAFE_ID = /^[a-z0-9]{4,40}$/;
 
 export const newSessionId = (): string => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
-/** Sessions kept as one private JSON file each in ~/.tether/sessions. */
+/** Sessions kept as one private JSON file each in ~/.annex/sessions. */
 export class SessionStore {
   constructor(private home: string) {}
 

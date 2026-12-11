@@ -37,19 +37,19 @@ export function dayOf(at: string): string {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : d.toLocaleDateString([], { month: "long", year: "numeric" });
 }
 
-/** The block-letter TETHER from the terminal: white on top, blue in the middle, red at the bottom. */
+/** The block-letter ANNEX from the terminal: white on top, blue in the middle, red at the bottom. */
 const FONT: Record<string, string[]> = {
-  T: ["111", "010", "010", "010", "010"],
+  A: ["010", "101", "111", "101", "101"],
+  N: ["111", "101", "101", "101", "101"],
+  X: ["101", "101", "010", "101", "101"],
   E: ["111", "100", "111", "100", "111"],
-  H: ["101", "101", "111", "101", "101"],
-  R: ["110", "101", "110", "101", "101"],
 };
 const BANDS = ["var(--ink)", "var(--ink)", "var(--blue)", "var(--blue)", "var(--red)"];
 
 export function Wordmark() {
   return (
-    <svg className="wordmark" viewBox="0 0 23 5" role="img" aria-label="Tether">
-      {[..."TETHER"].map((letter, i) =>
+    <svg className="wordmark" viewBox="0 0 19 5" role="img" aria-label="Annex">
+      {[..."ANNEX"].map((letter, i) =>
         FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={i * 4 + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
       )}
     </svg>

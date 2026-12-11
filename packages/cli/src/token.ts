@@ -35,7 +35,7 @@ export function sendsTokenInClear(server: string): boolean {
 }
 
 export function localTokenFiles(env: Record<string, string | undefined>, cwd: string): string[] {
-  const dataDir = env.TETHER_DATA_DIR?.trim();
+  const dataDir = env.ANNEX_DATA_DIR?.trim();
   return [
     ...(dataDir ? [join(dataDir, OWNER_TOKEN_FILE)] : []),
     join(cwd, DEFAULT_DATA_DIR, OWNER_TOKEN_FILE),
@@ -54,8 +54,8 @@ function checked(token: string, source: string): string {
 export function resolveToken(sources: TokenSources): string | undefined {
   const flag = nonBlank(sources.flag);
   if (flag !== undefined) return checked(flag, "--token");
-  const env = nonBlank(sources.env.TETHER_TOKEN);
-  if (env !== undefined) return checked(env, "TETHER_TOKEN");
+  const env = nonBlank(sources.env.ANNEX_TOKEN);
+  if (env !== undefined) return checked(env, "ANNEX_TOKEN");
   if (!isLoopbackServer(sources.server)) return undefined;
   for (const file of localTokenFiles(sources.env, sources.cwd)) {
     const found = nonBlank(sources.readTextFile(file));

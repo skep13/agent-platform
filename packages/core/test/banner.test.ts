@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { banner, type BannerInfo } from "../src/banner.js";
 
 const info: BannerInfo = {
-  name: "Tether",
+  name: "Annex",
   version: "0.0.1",
   url: "http://0.0.0.0:4400",
   providers: [
@@ -17,7 +17,7 @@ describe("banner", () => {
     const out = banner(info, { tty: false, env: {} });
     expect(out).not.toContain("\x1b[");
     expect(out).toContain("provider lab3: offline (timeout)");
-    expect(out).toContain("Tether core on http://0.0.0.0:4400");
+    expect(out).toContain("Annex core on http://0.0.0.0:4400");
   });
 
   it("prints plain lines when NO_COLOR is set", () => {
@@ -30,7 +30,7 @@ describe("banner", () => {
     expect(text).toContain("██"); // the block-letter name
     expect(out).toContain("38;2;58;103;224"); // a healthy line
     expect(out).toContain("38;2;200;32;62"); // an offline provider
-    expect(text).toContain("tether  v0.0.1");
+    expect(text).toContain("annex  v0.0.1");
     expect(text).toContain("1 online · mac");
     expect(text).toContain("worker   not set");
     expect(text).toContain("lab3     offline (timeout)");
