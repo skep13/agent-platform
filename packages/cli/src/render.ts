@@ -89,6 +89,10 @@ function describe(e: TaskEvent): string {
       return e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once";
     case "applied":
       return describeApplied(e);
+    case "container":
+      return e.runtime
+        ? `Commands run in a ${e.runtime} container of ${e.image} (network ${e.network ? "on" : "off"}, ${e.cpus} CPUs, ${e.memory} memory)`
+        : e.notice ?? "No container runtime was found; commands run in the worktree only";
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":

@@ -1,4 +1,5 @@
 import type { ProviderConfig } from "./config.js";
+import type { JobContainer } from "./containers.js";
 import { ToolsUnsupportedError, type AgentMessage, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
@@ -57,6 +58,7 @@ export interface AgentOptions {
   contextTokens?: number;
   onCompact?: (before: number, after: number) => void;
   temperature?: number;
+  container?: JobContainer;
 }
 
 export const DEFAULT_MAX_TURNS = 24;
@@ -170,7 +172,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     if (!tool) return { ok: false, output: `There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.` };
     let result: ToolResult;
     try {
-      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail });
+      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail, container: opts.container });
     } catch (e) {
       const takes = Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ");
       result = { ok: false, output: `${e instanceof Error ? e.message : String(e)} ${name} takes: ${takes || "no arguments"}.` };

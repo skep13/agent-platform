@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
 
@@ -19,6 +20,7 @@ export interface ToolContext {
   approve?: ApproveFn;
   /** Nobody is watching: commands run in the sandbox, including ones the owner approved. */
   jail?: boolean;
+  container?: JobContainer;
 }
 
 export interface Tool {
@@ -200,31 +202,70 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
   return outside;
 }
 
-function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
+const HOST_ONLY_PROGRAMS = new Set(["git"]);
+
+interface Launch {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  container?: { job: JobContainer; name: string };
+  done?: () => void;
+}
+
+function hostEnv(): Record<string, string> {
   const env: Record<string, string> = { CI: "1", LANG: process.env.LANG ?? "C.UTF-8" };
   for (const key of ["PATH", "HOME", "TMPDIR", "SystemRoot"]) {
     const v = process.env[key];
     if (v) env[key] = v;
   }
-  if (ctx.jail && !jailAvailable()) return Promise.resolve(fail(NO_JAIL));
-  const jailed = ctx.jail ? jail(words[0]!, words.slice(1), ctx.root) : undefined;
-  Object.assign(env, jailed?.env);
-  return new Promise<ToolResult>((resolveResult) => {
+  return env;
+}
+
+type Runner = { launch: Launch } | { refused: string };
+
+function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): Launch {
+  const name = containerName(job.taskId);
+  return { file: job.runtime.command, args: runArgs(job, realpathSync(ctx.root), name, words), env: process.env, container: { job, name } };
+}
+
+function runnerFor(words: string[], ctx: ToolContext): Runner {
+  const job = ctx.container;
+  const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(words[0]!);
+  if (ctx.jail && jailAvailable()) {
+    const jailed = jail(words[0]!, words.slice(1), ctx.root);
+    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
+  }
+  if (inContainer) return { launch: containerLaunch(words, ctx, job) };
+  if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
+  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv() } };
+}
+
+function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
+  const runner = runnerFor(words, ctx);
+  if ("refused" in runner) return Promise.resolve(fail(runner.refused));
+  const { launch } = runner;
+  return new Promise<ToolResult>((resolveFinished) => {
+    let cutShort = false;
+    const resolveResult = (result: ToolResult) => {
+      if (!launch.container || !cutShort) return resolveFinished(result);
+      void removeContainer(launch.container.job.runtime, launch.container.name).then(() => resolveFinished(result));
+    };
     execFile(
-      jailed?.file ?? words[0]!,
-      jailed?.args ?? words.slice(1),
-      { cwd: ctx.root, env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal },
+      launch.file,
+      launch.args,
+      { cwd: ctx.root, env: launch.env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal, windowsHide: true },
       (error, stdout, stderr) => {
         const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
         if (!error) return resolveResult(ok(text || "(no output)"));
         const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
+        cutShort = ctx.signal?.aborted === true || e.killed === true;
         if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
         if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-        if (e.code === "ENOENT") return resolveResult(fail(`"${words[0]}" is not installed on this machine.`));
+        if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
         resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
       },
     );
-  }).finally(() => jailed?.done());
+  }).finally(() => launch.done?.());
 }
 
 // ---- The tools -------------------------------------------------------------------------

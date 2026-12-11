@@ -261,6 +261,7 @@ event; nothing happens off the timeline.
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
 | `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
 | `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 
 ## Start a task
@@ -273,6 +274,11 @@ event; nothing happens off the timeline.
 
 - `prompt` (string, required): the request. Surrounding whitespace is
   trimmed. At most 20,000 characters.
+- `container` (boolean, optional): run a coding task's commands in a
+  container (see [containers](#containers-for-coding-jobs)). `false` cannot
+  turn off a container that `tasks.container` asks for. The other coding
+  options (`repo`, `model`, `skill`, `interactive`, `review`) are in
+  [REMOTE-CODE.md](REMOTE-CODE.md).
 
 **201** with the new task. The task starts at once, so `status` is normally
 `running` and `events` holds only `created`. Follow it with
@@ -557,6 +563,60 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/apply -H "Authorization: Bea
 The terminal client: `cteno apply <id> [--mode merge|ff|patch] [--target
 <branch>]`. With `--mode patch` it prints the patch and nothing else, so
 `cteno apply <id> --mode patch > work.patch` saves it.
+
+## Containers for coding jobs
+
+A coding task's worktree keeps its files apart from your checkout, but its
+commands run as the service's user. A container adds a boundary around those
+commands. It is opt-in, in `config.yaml`:
+
+```yaml
+tasks:
+  container:
+    enabled: false              # true: every coding task uses one
+    repos: [myapp]              # these repositories (by name or path) always use one
+    runtime: auto               # auto (Docker, then Podman), docker or podman
+    image: node:22-bookworm-slim
+    network: false              # true lets commands reach the network
+    cpus: 2
+    memory: 2g
+```
+
+or per task with `"container": true` when it is started. When a task uses
+one:
+
+- Each command the job runs (`run_command`) runs in a fresh container of
+  `image` (`run --rm`), removed when the command ends. Only the job's
+  worktree is mounted, at `/work`, which is the working directory. Nothing
+  else from the host is mounted: no home folder, no SSH or cloud keys, no
+  Docker socket. `HOME` is `/tmp`, an in-memory folder; the rest of the
+  image is read-only.
+- The network is off (`--network none`) unless `network` is true. CPU and
+  memory are capped by `cpus` and `memory`, processes by a limit of 512,
+  every Linux capability is dropped and privilege escalation is off.
+- Files the job writes belong to the service's user (`--user` on Docker,
+  `--userns=keep-id` on Podman).
+- `git` still runs on the host, in the worktree, because the worktree's
+  history lives in your repository, which is not mounted. The allowlist and
+  the argument checks apply to every command, in a container or not.
+- File tools (read, write, edit, list) are not commands; they run in the
+  service, confined to the worktree as before.
+- Stopping the task, or a command running past its time limit, removes its
+  container (`rm -f`), so nothing is left running.
+- The image is pulled by the runtime the first time it is used, so that
+  first command needs the network on the host and may take a while.
+
+The task's timeline gets a `container` event saying which runtime and limits
+it got. When Docker and Podman are both missing (or `runtime` names one that
+is missing), the job carries on in its worktree as before, and the event has
+`runtime: null` and a notice saying so; nothing fails.
+
+Commands that nobody is watching (a chat started by a schedule, a webhook or
+a message) run in the macOS sandbox where there is one. Elsewhere they are
+refused, unless the same container settings apply to the chat's repository
+(`enabled`, or the repository in `repos`) and a runtime is found: then they
+run in a container as above. `git` is refused in that case, because it would
+run on the host outside the container.
 
 ## Other endpoints
 

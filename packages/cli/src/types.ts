@@ -36,7 +36,8 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "approval"; at: string; id: string; command: string; reason: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny" }
-  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null };
+  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
+  | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
 
 export interface TaskDiff {
   branch: string;

@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
+import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
@@ -93,6 +94,8 @@ export interface ChatServiceDeps {
   extraTools?: () => Tool[];
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: () => Tool[];
+  container?: ContainerSettings;
+  detectRuntime?: RuntimeDetector;
 }
 
 interface Pending {
@@ -359,6 +362,7 @@ export class ChatService {
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []))];
     const known = knowledgePrompt(this.deps.home);
     try {
+      const container = l.unattended ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
         model: model.name,
@@ -374,6 +378,7 @@ export class ChatService {
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
         jail: l.unattended,
+        container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
@@ -389,6 +394,15 @@ export class ChatService {
       this.persist(l);
       this.setStatus(l, "idle");
     }
+  }
+
+  private async containerFor(l: Live): Promise<JobContainer | undefined> {
+    const settings = this.deps.container;
+    if (!settings) return undefined;
+    const repo = this.deps.repos().find((r) => r.path === l.sandbox.repo) ?? { name: "", path: l.sandbox.repo };
+    if (!wantsContainer(settings, repo, undefined)) return undefined;
+    const runtime = await (this.deps.detectRuntime ?? detectRuntime)(settings.runtime);
+    return runtime ? { runtime, settings, taskId: l.id } : undefined;
   }
 
   private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {

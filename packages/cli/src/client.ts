@@ -14,6 +14,7 @@ export interface StartOptions {
   skill?: "code";
   interactive?: boolean;
   review?: boolean;
+  container?: boolean;
 }
 
 const BAD_PORT = "bad port";

@@ -10,6 +10,7 @@ import { ApplyConflictError, applySandbox, createSandbox, diffSandbox, removeSan
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
+import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector, type RuntimeName } from "./containers.js";
 
 export type TaskStatus =
   | "queued"
@@ -65,7 +66,8 @@ export type TaskEvent =
   | { type: "approval"; at: string; id: string; command: string; reason: string }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision }
   /** The job's branch was merged into the owner's checkout. */
-  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: ApplyOptions["mode"]; target?: string | null };
+  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: ApplyOptions["mode"]; target?: string | null }
+  | { type: "container"; at: string; runtime: RuntimeName | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
 
 export interface TaskDiff {
   branch: string;
@@ -89,6 +91,7 @@ export interface TaskOptions {
   interactive?: boolean;
   /** Let the overseer review the work. Off when the owner reviews it themselves. */
   review?: boolean;
+  container?: boolean;
 }
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
@@ -194,6 +197,8 @@ export interface AgentSettings {
   repos?: string[];
   /** Where worktrees go. Keep it outside every project, or a parent package.json or config leaks into the job. */
   sandboxDir?: string;
+  container?: ContainerSettings;
+  detectRuntime?: RuntimeDetector;
 }
 
 const DIFF_EVENT_CHARS = 60_000;
@@ -745,6 +750,8 @@ export class TaskStore extends EventEmitter {
   private async agentPass(task: Task, worker: Model, sandbox: Sandbox, signal: AbortSignal, instruction: string): Promise<string> {
     const provider = this.registry.provider(worker.provider);
     if (!provider) throw new Error(`No provider "${worker.provider}"`);
+    const container = await this.containerFor(task);
+    if (signal.aborted) throw new StoppedError();
     const result = await runAgent({
       provider,
       model: worker.name,
@@ -752,6 +759,7 @@ export class TaskStore extends EventEmitter {
       task: instruction,
       root: sandbox.path,
       signal,
+      container,
       approve: task.options?.interactive ? (req) => this.askOwner(task, signal, req) : undefined,
       onStep: (step) => {
         if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
@@ -768,6 +776,20 @@ export class TaskStore extends EventEmitter {
       ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : "No files were changed.";
     return `${limit}${result.summary}\n\n${changes}`;
+  }
+
+  private async containerFor(task: Task): Promise<JobContainer | undefined> {
+    const settings = this.agent?.container ?? DEFAULT_CONTAINER;
+    const path = this.resolveRepo(task.options?.repo);
+    const repo = this.repos().find((r) => r.path === path);
+    if (!repo || !wantsContainer(settings, repo, task.options?.container)) return undefined;
+    const runtime = await (this.agent?.detectRuntime ?? detectRuntime)(settings.runtime);
+    const previous = task.events.findLast((e) => e.type === "container");
+    if (previous?.type !== "container" || previous.runtime !== (runtime?.name ?? null)) {
+      const { image, network, cpus, memory } = settings;
+      this.push(task, { type: "container", at: now(), runtime: runtime?.name ?? null, image, network, cpus, memory, ...(runtime ? {} : { notice: NO_RUNTIME_NOTICE }) });
+    }
+    return runtime ? { runtime, settings, taskId: task.id } : undefined;
   }
 
   private secondOpinionOverseer(author: Model): Model | undefined {

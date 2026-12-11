@@ -61,8 +61,8 @@ function appliedText(task: Task): string {
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
-export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
-  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
   print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused."}`);
   io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
 
@@ -141,7 +141,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "code":
-      await codeSession(client, command.request, { repo: command.repo, model: command.model }, print, io, watchOptions);
+      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container }, print, io, watchOptions);
       return;
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });

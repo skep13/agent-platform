@@ -6,10 +6,11 @@ export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 export const USAGE = `Usage: cteno [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
-  code "<request>" [--repo <name>] [--model <name>]
+  code "<request>" [--repo <name>] [--model <name>] [--container]
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
-                                allowed list, then lets you apply, revise or reject
+                                allowed list, then lets you apply, revise or reject.
+                                --container runs its commands in a container
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
@@ -71,7 +72,7 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 export type Command =
   | { name: "help" }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
-  | { name: "code"; request: string; repo?: string; model?: string }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
   | { name: "repos" }
   | { name: "list" }
@@ -115,6 +116,7 @@ const OPTIONS = {
   force: { type: "boolean" },
   config: { type: "string" },
   mode: { type: "string" },
+  container: { type: "boolean" },
   target: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
@@ -177,6 +179,7 @@ interface Flags {
   plan?: boolean;
   mode?: string;
   target?: string;
+  container?: boolean;
 }
 
 export type ApplyMode = "merge" | "ff" | "patch";
@@ -221,6 +224,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
   onlyFor("--mode", flags.mode === undefined || name === "apply", name);
+  onlyFor("--container", !flags.container || name === "code", name);
   onlyFor("--target", flags.target === undefined || name === "apply", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
@@ -235,7 +239,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}) };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}) };
     }
     case "chat":
       exactly(positionals, [], name);
@@ -311,7 +315,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim() });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

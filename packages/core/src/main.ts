@@ -53,7 +53,7 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".cteno", "sandboxes") } : undefined;
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".cteno", "sandboxes"), container: config.tasks.container } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const ctenoHome = join(homedir(), ".cteno");
@@ -69,6 +69,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       ownerTools: (): Tool[] => (scheduler ? [forgetTool(ctenoHome), ...scheduleTools(scheduler)] : []),
+      container: config.tasks.container,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, ctenoHome) : undefined;

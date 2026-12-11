@@ -25,10 +25,14 @@ Some later pieces were built first, to make it usable every day.
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
   webhook; `cteno doctor`; `cteno import hermes`; the macOS sandbox for
   unattended commands; the skills store.
-- **Still to build:** containers, the durable queue, GitHub pull requests,
-  `cteno diff`, `cteno setup`, the phone app, subscriptions as workers,
+- **Built on `m1-complete-cteno`:** `cteno diff` and apply modes; containers
+  per coding job, which also let unattended commands run on Linux and
+  Windows hosts with Docker or Podman.
+- **Still to build:** the durable queue, GitHub pull requests,
+  `cteno setup`, the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
-  never sees, and network-limited sandboxes on Linux.
+  never sees, and a network-limited sandbox on Linux without a container
+  runtime.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
@@ -57,7 +61,11 @@ Some later pieces were built first, to make it usable every day.
   own git worktree, every call goes on the timeline, the overseer reviews the
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
-  `tools`. Not yet: containers, approval tiers for commands outside the
+  `tools`. Containers are built too: with `tasks.container` (or
+  `container: true` on a task) each command runs in a Docker or Podman
+  container with only the worktree mounted, no network unless allowed, and
+  CPU and memory limits; with no runtime the worktree-only sandbox carries
+  on with a notice. Not yet: approval tiers for commands outside the
   allowlist.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.

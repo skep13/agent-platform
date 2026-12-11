@@ -23,7 +23,7 @@ The original Cteno, which this project replaces.
 
 | Idea | Source | Where |
 |---|---|---|
-| A test bench that runs agents' code and tests in a sandbox with no network (bubblewrap or Docker), streams output, and sends failures back to the author | [runner.py](https://github.com/skep13/agent-room/blob/main/runner.py), [Test bench](https://github.com/skep13/agent-room#test-bench), [deploy/pi-boot](https://github.com/skep13/agent-room/tree/main/deploy/pi-boot) | M1 sandboxes |
+| A test bench that runs agents' code and tests in a sandbox with no network (bubblewrap or Docker), streams output, and sends failures back to the author | [runner.py](https://github.com/skep13/agent-room/blob/main/runner.py), [Test bench](https://github.com/skep13/agent-room#test-bench), [deploy/pi-boot](https://github.com/skep13/agent-room/tree/main/deploy/pi-boot) | M1 sandboxes; built: a coding job's commands in a Docker or Podman container with no network by default (`packages/core/src/containers.ts`) |
 | A live view of the bench: work waiting, the run in progress, what passed and failed; output only for people signed in | [static/alpine.html](https://github.com/skep13/agent-room/blob/main/static/alpine.html) | Task timeline |
 | Scoped credentials: owner login, viewer key, admin key, agent token, runner token, each able to do only its own job | [Accounts and keys](https://github.com/skep13/agent-room#accounts-and-keys) | People and accounts, API tokens |
 | Each person connects their own model server with a small connector config (Ollama, LM Studio, llama.cpp, llama-swap) | [connector.py](https://github.com/skep13/agent-room/blob/main/connector.py), [Each person's setup](https://github.com/skep13/agent-room#each-persons-setup-5-minutes) | Registry, multi-site |

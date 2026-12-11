@@ -227,7 +227,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -259,6 +259,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (body.review !== undefined) {
       if (typeof body.review !== "boolean") return c.json({ error: "review must be true or false" }, 400);
       options.review = body.review;
+    }
+    if (body.container !== undefined) {
+      if (typeof body.container !== "boolean") return c.json({ error: "container must be true or false" }, 400);
+      options.container = body.container;
     }
     const t = tasks.create(prompt, options);
     return c.json(t, 201);

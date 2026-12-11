@@ -16,6 +16,22 @@ made public. We'll credit you unless you ask us not to.
 
 The project is early. Only the latest commit on `main` gets fixes.
 
+## What a coding job can reach
+
+A coding job edits files only inside its own git worktree. Its commands are
+limited to an allowlist and run without a shell. Without a container they run
+as the service's user, with that user's files and network, so a project's own
+tests can do anything that user can. With `tasks.container` (see
+[docs/API.md](docs/API.md#containers-for-coding-jobs)) they run in a Docker or
+Podman container that mounts only the worktree, has no network unless you
+allow it, and has CPU, memory and process limits. `git` runs on the host
+either way. A container is a strong boundary, not a perfect one: a kernel or
+runtime bug can break out of it.
+
+Commands nobody is watching run in the macOS sandbox, or in a container when
+the container settings apply to the repository; with neither they are refused,
+and so is `git`, which would run outside the container.
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.

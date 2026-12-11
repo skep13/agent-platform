@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
+import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -52,6 +53,7 @@ export interface Config {
     workspace: string | null;
     /** More repositories a client may choose by name. The workspace is always allowed. */
     repos: string[];
+    container: ContainerSettings;
   };
   dataDir: string;
   providers: ProviderConfig[];
@@ -64,14 +66,15 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [] },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container"];
+const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
 
 function readSection(raw: unknown, name: string, allowedKeys: string[]): Record<string, unknown> {
@@ -99,6 +102,22 @@ function normalizeSplit(raw: unknown): SplitSettings {
   return split as SplitSettings;
 }
 
+function normalizeContainer(raw: unknown): ContainerSettings {
+  const given = readSection(raw, "tasks.container", CONTAINER_KEYS);
+  const container = { ...DEFAULT_CONTAINER, ...given };
+  if (typeof container.enabled !== "boolean") throw new Error("tasks.container.enabled must be true or false");
+  if (typeof container.network !== "boolean") throw new Error("tasks.container.network must be true or false");
+  if (!Array.isArray(container.repos) || container.repos.some((r) => typeof r !== "string" || !r.trim())) {
+    throw new Error("tasks.container.repos must be a list of repository names or paths");
+  }
+  if (!RUNTIME_CHOICES.includes(container.runtime as RuntimeChoice)) throw new Error(`tasks.container.runtime must be ${RUNTIME_CHOICES.join(", ")}`);
+  if (typeof container.image !== "string" || !IMAGE_NAME.test(container.image)) throw new Error("tasks.container.image must be an image name such as node:22-bookworm-slim");
+  const { min, max } = CONTAINER_LIMITS.cpus;
+  if (typeof container.cpus !== "number" || !(container.cpus >= min && container.cpus <= max)) throw new Error(`tasks.container.cpus must be a number from ${min} to ${max}`);
+  if (typeof container.memory !== "string" || !MEMORY_SIZE.test(container.memory)) throw new Error('tasks.container.memory must be a size such as "2g" or "512m"');
+  return { ...container, repos: container.repos.map((r: string) => r.trim()) } as ContainerSettings;
+}
+
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
   const workspace = section.workspace;
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
@@ -112,6 +131,7 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     split: normalizeSplit(section.split),
     workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null,
     repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
+    container: normalizeContainer(section.container),
   };
 }
 

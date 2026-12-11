@@ -1,0 +1,143 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+
+export type RuntimeName = "docker" | "podman";
+
+export type RuntimeChoice = "auto" | RuntimeName;
+
+export const RUNTIME_CHOICES: RuntimeChoice[] = ["auto", "docker", "podman"];
+
+export interface ContainerSettings {
+  enabled: boolean;
+  repos: string[];
+  runtime: RuntimeChoice;
+  image: string;
+  network: boolean;
+  cpus: number;
+  memory: string;
+}
+
+export const DEFAULT_CONTAINER: ContainerSettings = {
+  enabled: false,
+  repos: [],
+  runtime: "auto",
+  image: "node:22-bookworm-slim",
+  network: false,
+  cpus: 2,
+  memory: "2g",
+};
+
+export const CONTAINER_LIMITS = { cpus: { min: 0.1, max: 64 } };
+
+export const MEMORY_SIZE = /^\d+(\.\d+)?[kmg]?$/i;
+
+export const IMAGE_NAME = /^[a-z0-9][a-z0-9._\-/:@]*$/i;
+
+export interface ContainerRuntime {
+  name: RuntimeName;
+  command: string;
+  prefix: string[];
+}
+
+export interface JobContainer {
+  runtime: ContainerRuntime;
+  settings: ContainerSettings;
+  taskId: string;
+}
+
+export type Probe = (command: string, args: string[]) => Promise<boolean>;
+
+export type RuntimeDetector = (choice: RuntimeChoice) => Promise<ContainerRuntime | null>;
+
+const PROBE_TIMEOUT_MS = 10_000;
+const REMOVE_TIMEOUT_MS = 30_000;
+const PIDS_LIMIT = "512";
+const WORK_DIR = "/work";
+const TASK_LABEL = "cteno.task";
+
+export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job nobody is watching may not run it where there is no sandbox. Nothing was run.";
+
+export const NO_RUNTIME_NOTICE =
+  "No Docker or Podman was found, so this job's commands run in its worktree only, as the service's user, with the network the service has.";
+
+const probeCommand: Probe = (command, args) =>
+  new Promise((resolve) => {
+    execFile(command, args, { timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error) => resolve(!error));
+  });
+
+export async function detectRuntime(choice: RuntimeChoice, probe: Probe = probeCommand): Promise<ContainerRuntime | null> {
+  const candidates: RuntimeName[] = choice === "auto" ? ["docker", "podman"] : [choice];
+  for (const name of candidates) {
+    if (await probe(name, ["version"])) return { name, command: name, prefix: [] };
+  }
+  return null;
+}
+
+export const containerName = (taskId: string) => `cteno-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job"}-${randomBytes(4).toString("hex")}`;
+
+function userArgs(runtime: ContainerRuntime): string[] {
+  if (runtime.name === "podman") return ["--userns=keep-id"];
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  return uid === undefined || gid === undefined ? [] : ["--user", `${uid}:${gid}`];
+}
+
+export function runArgs(job: JobContainer, root: string, name: string, words: string[]): string[] {
+  if (root.includes(",")) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
+  const { settings } = job;
+  return [
+    ...job.runtime.prefix,
+    "run",
+    "--rm",
+    "--name",
+    name,
+    "--label",
+    `${TASK_LABEL}=${job.taskId}`,
+    ...(settings.network ? [] : ["--network", "none"]),
+    "--cpus",
+    String(settings.cpus),
+    "--memory",
+    settings.memory,
+    "--pids-limit",
+    PIDS_LIMIT,
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--mount",
+    `type=bind,source=${root},target=${WORK_DIR}`,
+    "-w",
+    WORK_DIR,
+    "-e",
+    "CI=1",
+    "-e",
+    "HOME=/tmp",
+    ...userArgs(job.runtime),
+    settings.image,
+    ...words,
+  ];
+}
+
+function runtimeCall(runtime: ContainerRuntime, args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(runtime.command, [...runtime.prefix, ...args], { timeout: REMOVE_TIMEOUT_MS, windowsHide: true }, (error, stdout) => resolve(error ? "" : stdout));
+  });
+}
+
+export async function removeContainer(runtime: ContainerRuntime, name: string): Promise<void> {
+  await runtimeCall(runtime, ["rm", "-f", name]);
+}
+
+export async function removeTaskContainers(runtime: ContainerRuntime, taskId: string): Promise<string[]> {
+  const listed = await runtimeCall(runtime, ["ps", "-aq", "--filter", `label=${TASK_LABEL}=${taskId}`]);
+  const ids = listed.split(/\s+/).filter(Boolean);
+  for (const id of ids) await removeContainer(runtime, id);
+  return ids;
+}
+
+export function wantsContainer(settings: ContainerSettings, repo: { name: string; path: string }, asked: boolean | undefined): boolean {
+  return asked === true || settings.enabled || settings.repos.includes(repo.name) || settings.repos.includes(repo.path);
+}
