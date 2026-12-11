@@ -1,0 +1,222 @@
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join as nativeJoin, posix, sep } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CommandRunner, ServiceHost } from "../src/install.js";
+import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, SHARED_WORK_DIR, SYSTEM_HOME, SYSTEM_UNIT_PATH } from "../src/system-service.js";
+import { cli } from "./harness.js";
+
+const { join } = posix;
+const onWindows = process.platform === "win32";
+const posixPath = (path: string) => path.split(sep).join("/").replace(/^[A-Za-z]:/, "");
+
+let root: string;
+let realRoot: string;
+let calls: string[];
+
+const runner: CommandRunner = async (command, args) => {
+  calls.push([command, ...args].join(" "));
+  return { status: 0, output: "ran" };
+};
+
+function hostFor(platform: NodeJS.Platform, overrides: Partial<ServiceHost> = {}): ServiceHost {
+  const corePath = join(root, "repo", "packages", "core", "dist", "main.js");
+  mkdirSync(join(root, "repo", "packages", "core", "dist"), { recursive: true });
+  writeFileSync(corePath, "");
+  return { platform, home: "/home/alice", env: { USER: "alice" }, nodePath: "/usr/bin/node", corePath, uid: 1000, cwd: root, run: runner, sleep: async () => undefined, ...overrides };
+}
+
+const asRoot = (overrides: Partial<ServiceHost> = {}) => hostFor("linux", { uid: 0, home: "/root", env: { SUDO_USER: "alice", USER: "root" }, ...overrides });
+const run = (args: string[], host: ServiceHost) => cli(args, null, { serviceHost: host });
+const checkSyntax = (script: string) =>
+  new Promise<number>((done) => execFile("/bin/sh", ["-n", "-c", script], (error) => done(error ? 1 : 0)));
+
+beforeEach(() => {
+  realRoot = mkdtempSync(nativeJoin(tmpdir(), "annex-system-"));
+  root = posixPath(realRoot);
+  calls = [];
+});
+afterEach(() => rmSync(realRoot, { recursive: true, force: true }));
+
+describe("the system unit", () => {
+  const unit = buildSystemUnit("/usr/bin/node");
+  const lines = unit.split("\n");
+
+  it("runs the copied core as the annex account from its own home", () => {
+    expect(lines).toContain("User=annex");
+    expect(lines).toContain("Group=annex");
+    expect(lines).toContain(`WorkingDirectory=${SYSTEM_HOME}`);
+    expect(lines).toContain('ExecStart="/usr/bin/node" "/opt/annex/packages/core/dist/main.js"');
+    expect(lines).toContain('Environment="AGENT_PLATFORM_CONFIG=/var/lib/annex/config.yaml"');
+    expect(lines).toContain("EnvironmentFile=-/etc/annex/env");
+    expect(lines).toContain("WantedBy=multi-user.target");
+  });
+
+  it("is locked down", () => {
+    for (const line of ["NoNewPrivileges=yes", "ProtectSystem=strict", "ProtectHome=yes", "PrivateTmp=yes", "PrivateDevices=yes", "CapabilityBoundingSet=", "RestrictSUIDSGID=yes", "SystemCallFilter=@system-service"]) {
+      expect(lines).toContain(line);
+    }
+    expect(lines).toContain(`ReadWritePaths=${SYSTEM_HOME} -${SHARED_WORK_DIR}`);
+    expect(lines).toContain("ReadOnlyPaths=-/var/lib/annex/config.yaml");
+  });
+
+  it("leaves out MemoryDenyWriteExecute, which Node's JIT cannot run under", () => {
+    expect(unit).not.toContain("MemoryDenyWriteExecute");
+  });
+
+  it("holds no token or key", () => {
+    expect(unit).not.toMatch(/token|apiKey/i);
+  });
+});
+
+describe("annex install --system --print", () => {
+  it("prints a root script for the current user and changes nothing", async () => {
+    const r = await run(["install", "--system", "--print"], hostFor("linux"));
+    expect(r.code).toBe(0);
+    expect(r.out.startsWith("#!/bin/sh\nset -eu\nOWNER='alice'\n")).toBe(true);
+    expect(r.out).toContain("useradd --system --gid annex --home-dir /var/lib/annex --no-create-home --shell /usr/sbin/nologin");
+    expect(r.out).toContain(`cat > ${SYSTEM_UNIT_PATH}.tmp <<'ANNEX_UNIT_END'\n[Unit]`);
+    expect(r.out).toContain("systemctl enable annex.service");
+    expect(r.out).toContain('install -o "$OWNER" -g "$OWNER_GROUP" -m 0600 /var/lib/annex/data/owner-token "$OWNER_HOME/.config/annex/owner-token"');
+    expect(r.out).toContain(`SOURCE='${join(root, "repo")}'`);
+    expect(r.out).toContain(`CONFIG='${join(root, "repo", "config.yaml")}'`);
+    expect(calls).toEqual([]);
+  });
+
+  it.skipIf(onWindows)("prints a script that sh can parse", async () => {
+    const script = buildSystemInstallScript(hostFor("linux", { corePath: "/srv/it's here/packages/core/dist/main.js" }), { print: true, force: false });
+    expect(script).toContain(`SOURCE='/srv/it'\\''s here'`);
+    expect(await checkSyntax(script)).toBe(0);
+    expect(await checkSyntax(buildSystemUninstallScript(hostFor("linux"), { print: true, purge: true }))).toBe(0);
+  });
+
+  it("refuses foreign files unless --force", () => {
+    const guarded = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    const forced = buildSystemInstallScript(hostFor("linux"), { print: true, force: true });
+    expect(guarded).toContain("was not made by annex install");
+    expect(forced).not.toContain("was not made by annex install");
+  });
+
+  it("uses Node in place when the service can see it", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).toContain('ExecStart="/usr/bin/node"');
+    expect(script).not.toContain('cp "$NODE"');
+  });
+
+  it("copies Node when it lives in a home folder the service cannot see", () => {
+    for (const nodePath of ["/home/alice/.nvm/versions/node/v22.0.0/bin/node", "/root/.local/bin/node"]) {
+      const script = buildSystemInstallScript(hostFor("linux", { nodePath }), { print: true, force: false });
+      expect(script, nodePath).toContain('ExecStart="/opt/annex/bin/node"');
+      expect(script, nodePath).toContain('cp "$NODE" /opt/annex.new/bin/node');
+    }
+  });
+
+  it("copies the config given with --config", async () => {
+    const r = await run(["install", "--system", "--print", "--config", "my.yaml"], hostFor("linux"));
+    expect(r.out).toContain(`CONFIG='${join(root, "my.yaml")}'`);
+  });
+
+  it("keeps the shared folder group-writable and trusted by git", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).toContain(`install -d -o "$OWNER" -g annex -m 2770 ${SHARED_WORK_DIR}`);
+    expect(script).toContain(`safe.directory '${SHARED_WORK_DIR}/*'`);
+  });
+
+  it("refuses an owner name the script cannot hold safely", async () => {
+    for (const USER of ["a b", "x'y", "root", ""]) {
+      const r = await run(["install", "--system", "--print"], hostFor("linux", { env: { USER } }));
+      expect(r.code, USER).toBe(2);
+    }
+  });
+});
+
+describe("annex install --system", () => {
+  it("asks for sudo instead of running anything as a normal user", async () => {
+    const r = await run(["install", "--system"], hostFor("linux"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("sudo annex install --system");
+    expect(r.err).toContain("annex install --system --print | sudo sh");
+    expect(calls).toEqual([]);
+  });
+
+  it("runs the printed script once under sudo, for the user who ran sudo", async () => {
+    const host = asRoot();
+    const r = await run(["install", "--system"], host);
+    expect(r.code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toBe(`/bin/sh -c ${buildSystemInstallScript(host, { print: false, force: false })}`);
+    expect(calls[0]).toContain("OWNER='alice'");
+  });
+
+  it("refuses to guess the owner when run as root without sudo", async () => {
+    const r = await run(["install", "--system"], asRoot({ env: {} }));
+    expect(r.code).toBe(2);
+    expect(calls).toEqual([]);
+  });
+
+  it("reports a failing script with its output", async () => {
+    const host = asRoot({ run: async () => ({ status: 1, output: "useradd: permission denied" }) });
+    const r = await run(["install", "--system"], host);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("useradd: permission denied");
+  });
+
+  it("refuses before running when the core is not built", async () => {
+    const r = await run(["install", "--system"], asRoot({ corePath: join(root, "unbuilt", "packages", "core", "dist", "main.js") }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not built");
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("annex uninstall --system", () => {
+  it("keeps the account and data by default", async () => {
+    const r = await run(["uninstall", "--system", "--print"], hostFor("linux"));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("systemctl disable --now annex.service");
+    expect(r.out).toContain('rm -f "$OWNER_HOME/.config/annex/owner-token"');
+    expect(r.out).not.toContain("userdel");
+    expect(r.out).not.toContain(`rm -rf ${SYSTEM_HOME}`);
+  });
+
+  it("removes the account and its data with --purge, never the shared folder", async () => {
+    const r = await run(["uninstall", "--system", "--purge", "--print"], hostFor("linux"));
+    expect(r.out).toContain("userdel annex");
+    expect(r.out).toContain(`rm -rf ${SYSTEM_HOME} /etc/annex`);
+    expect(r.out).not.toMatch(new RegExp(`rm -rf[^\\n]*${SHARED_WORK_DIR}`));
+  });
+
+  it("runs as root only", async () => {
+    expect((await run(["uninstall", "--system"], hostFor("linux"))).code).toBe(1);
+    expect(calls).toEqual([]);
+    expect((await run(["uninstall", "--system"], asRoot())).code).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+describe("other systems", () => {
+  it("points macOS at the move-core-to-agent script", async () => {
+    const printed = await run(["install", "--system", "--print"], hostFor("darwin"));
+    expect(printed.code).toBe(0);
+    expect(printed.out).toContain(join(root, "repo", "scripts", "move-core-to-agent.sh"));
+    const ran = await run(["install", "--system"], hostFor("darwin"));
+    expect(ran.code).toBe(1);
+    expect((await run(["uninstall", "--system"], hostFor("darwin"))).out).toContain("--undo");
+    expect(calls).toEqual([]);
+  });
+
+  it("says Windows is not supported yet", async () => {
+    const r = await run(["install", "--system", "--print"], hostFor("win32"));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not supported");
+  });
+});
+
+describe("usage", () => {
+  it("keeps --system, --purge and uninstall --print where they apply", async () => {
+    for (const args of [["list", "--system"], ["uninstall", "--purge"], ["install", "--system", "--purge"], ["uninstall", "--print"], ["uninstall", "--system", "--force"]]) {
+      expect((await run(args, hostFor("linux"))).code, args.join(" ")).toBe(2);
+    }
+  });
+});
