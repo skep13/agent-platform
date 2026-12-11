@@ -1,4 +1,4 @@
-import type { InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
+import type { ActionEntry, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -84,9 +84,11 @@ function describe(e: TaskEvent): string {
     case "diff":
       return e.files.length ? `Changes so far, ${e.files.length} ${e.files.length === 1 ? "file" : "files"}:\n${indent(e.files.join("\n"), 2)}` : "No files changed so far";
     case "approval":
-      return `Needs your approval: ${e.command}\n${indent(e.reason, 2)}`;
-    case "approval_answer":
-      return e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once";
+      return `Needs your approval${e.tier === "publish" ? " (network or publish, asked every time)" : ""}: ${e.command}\n${indent(e.reason, 2)}`;
+    case "approval_answer": {
+      const who = e.by && e.by !== "owner" ? ` (${e.by})` : "";
+      return (e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once") + who;
+    }
     case "applied":
       return describeApplied(e);
     case "container":
@@ -119,6 +121,15 @@ export function renderDiff(diff: TaskDiff): string {
   if (!diff.files.length) return `No changes on ${diff.branch}${base}${when}.`;
   const count = `${diff.files.length} ${diff.files.length === 1 ? "file" : "files"}`;
   return [`${count} changed on ${diff.branch}${base}${when}:`, ...diff.files.map((f) => `  ${f}`), "", diff.patch.trimEnd()].join("\n");
+}
+
+export function renderActions(actions: ActionEntry[]): string {
+  if (!actions.length) return "Nothing in the log yet.";
+  const rows = actions.map((a) => [`${a.at.slice(0, 10)} ${formatTime(a.at)}`, a.who, a.tier ?? "-", a.action, cut(oneLine(a.detail), LIST_PROMPT_CHARS), oneLine(a.result)]);
+  const header = ["WHEN", "WHO", "TIER", "ACTION", "DETAIL", "RESULT"];
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
+  const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
+  return [line(header), ...rows.map(line)].join("\n");
 }
 
 export function renderEvent(e: TaskEvent): string {

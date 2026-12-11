@@ -23,6 +23,8 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Send a message to a task](#send-a-message-to-a-task)
 - [Stop a task](#stop-a-task)
 - [Stop all](#stop-all)
+- [Safety tiers and approvals](#safety-tiers-and-approvals)
+- [Action log](#action-log)
 - [See a coding task's changes](#see-a-coding-tasks-changes)
 - [Apply a coding task](#apply-a-coding-task)
 - [Other endpoints](#other-endpoints)
@@ -274,6 +276,10 @@ event; nothing happens off the timeline.
 
 - `prompt` (string, required): the request. Surrounding whitespace is
   trimmed. At most 20,000 characters.
+- `tier` (optional): what a coding task may do, `read-only`,
+  `workspace-write`, `commands` or `ask` (see
+  [safety tiers](#safety-tiers-and-approvals)). Default: `ask` when
+  `interactive` is true, else `commands`.
 - `container` (boolean, optional): run a coding task's commands in a
   container (see [containers](#containers-for-coding-jobs)). `false` cannot
   turn off a container that `tasks.container` asks for. The other coding
@@ -454,7 +460,9 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
 
 **200** with the task, now `stopped`. The model call in flight is cancelled,
 unfinished sub-tasks get a `stopped` event, and a reply that arrives late is
-ignored. A task that is only being revised after a
+ignored. A command the job is running is killed, its container (if it has
+one) is removed, any other container labelled with the task is removed too,
+and a waiting approval is answered no. A task that is only being revised after a
 [message](#send-a-message-to-a-task) is the exception: only the revision is
 cancelled, and the task is `awaiting_approval` again with its earlier
 `result` and a `stopped` event. Errors: 404 for an unknown id, 409
@@ -470,6 +478,77 @@ cancelled, and the task is `awaiting_approval` again with its earlier
 with its earlier answer (see [stop a task](#stop-a-task)). The list is empty
 when nothing was running. Tasks waiting for approval are not touched. It never
 fails with 404 or 409.
+
+## Safety tiers and approvals
+
+Every tool call a coding job makes falls in one tier, decided by the service
+before it runs (never by the prompt):
+
+| Tier | What | Allowed when the task's `tier` is |
+|---|---|---|
+| `read-only` | `list_files`, `read_file` | always |
+| `workspace-write` | `write_file`, `edit_file`, inside the worktree | `workspace-write`, `commands`, `ask` |
+| `allowlisted` | a command on the allowlist | `commands`, `ask` |
+| `outside` | a command outside the allowlist | `ask`: the owner is asked. `commands`: refused at once, and the job is told why |
+| `publish` | a command that reaches the network or publishes something | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
+
+- With `read-only` and `workspace-write` the job is not offered the tools it
+  may not use, and is told so in its instructions. A call to one anyway is
+  refused and goes on the timeline as a failed `tool` event.
+- `publish` is a list kept in `packages/core/src/safety.ts`: programs such
+  as `curl`, `wget`, `ssh`, `gh`, `docker` and `npx`, and subcommands such as
+  `git push`, `git fetch`, `git clone`, `npm publish`, `npm install`,
+  `pip install` and `cargo publish`. It is a best effort: a project's own
+  script (`npm run deploy`) can still reach the network, which is what a
+  container with the network off is for.
+- An approval goes on the timeline as an `approval` event (`id`, `command`,
+  `reason`, `tier`) and waits up to ten minutes; no answer is a no, and so is
+  stopping the task. Answer it with:
+
+  `POST /api/tasks/:id/approvals/:approvalId` with
+  `{ "decision": "once" | "always" | "deny" }`
+
+  **200** with the task. 400 for another decision, 404 when no such approval
+  is waiting. `cteno code` asks in the terminal, and the web app shows the
+  question on the task with Allow once, Always for this job and Deny.
+- For a task started without `interactive` (nobody is at a terminal for it),
+  the same question also goes to Discord, or to the paired Telegram phones
+  when Discord is not set up: the bots already used for scheduled jobs and
+  chats. The first answer from any of them counts. A phone answer is "once"
+  or "deny".
+- The `approval_answer` event has `decision` and `by`: `owner`,
+  `token <name>` for a named token, `discord`, `telegram`, `stopped`, or
+  `nobody (no answer in time)`.
+- Any valid token can answer, as it can approve or apply a task.
+
+## Action log
+
+`GET /api/tasks/:id/actions`
+
+**200** `{ "actions": [...] }`, oldest first: everything done in or to the
+task, one entry each.
+
+```json
+{ "at": "2026-12-11T10:00:04.000Z", "who": "worker home/coder", "tier": "publish", "action": "ask", "detail": "git push origin main", "result": "waiting for the owner" }
+```
+
+| Field | Meaning |
+|---|---|
+| `at` | When it happened |
+| `who` | `worker <model>`, `owner`, `token <name>`, `discord`, `telegram`, `service`, or why nobody answered |
+| `tier` | The tier of a tool call or approval; `null` for the owner's own actions |
+| `action` | The tool (`read_file`, `run_command`...), `ask`, `answer`, `allowed` (an "always" used again), or the owner's `approve`, `reject`, `apply`, `message`, `stop`; `remove containers` |
+| `detail` | The call, command, note or apply mode, cut at 2,000 characters |
+| `result` | `ok`, `failed: <first line>`, `refused: <why>`, the decision, and so on, cut at 500 characters |
+
+The log is a file per task, `actions/<id>.jsonl` in the data directory (mode
+0600 on Linux and macOS), that lines are only ever added to. It survives a
+restart and is kept when the task is rejected. A line that cannot be read is
+shown as an `unreadable` entry instead of being dropped. It holds commands and
+notes as they were written, so treat it like `tasks.json`. 404 for an unknown
+id.
+
+The terminal client: `cteno log <id>`.
 
 ## See a coding task's changes
 

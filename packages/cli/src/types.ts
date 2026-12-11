@@ -34,10 +34,19 @@ export type TaskEvent =
   | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
-  | { type: "approval"; at: string; id: string; command: string; reason: string }
-  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny" }
+  | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
+  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
   | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
+
+export interface ActionEntry {
+  at: string;
+  who: string;
+  tier: string | null;
+  action: string;
+  detail: string;
+  result: string;
+}
 
 export interface TaskDiff {
   branch: string;

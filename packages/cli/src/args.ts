@@ -6,22 +6,27 @@ export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 export const USAGE = `Usage: cteno [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
-  code "<request>" [--repo <name>] [--model <name>] [--container]
+  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>]
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject.
-                                --container runs its commands in a container
+                                --container runs its commands in a container.
+                                --tier is read-only, workspace-write, commands or
+                                ask (default ask here); see cteno log
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
   repos                         List the repositories the server lets you work on
-  start "<request>" [--watch]   Start a task; --watch follows it until it settles
-                                (--timeout <s> applies to --watch too)
+  start "<request>" [--watch] [--tier <tier>]
+                                Start a task; --watch follows it until it settles
+                                (--timeout <s> applies to --watch too). --tier limits
+                                what a coding task may do (default commands)
   list                          List tasks, newest first
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
   diff <id>                     Show what a coding task changed, against where it started
+  log <id>                      Show a task's action log: who did what, when, and the result
   apply <id> [--mode merge|ff|patch] [--target <branch>]
                                 Bring an approved coding task's branch into its repository:
                                 a merge commit (default), a fast-forward only, or a patch
@@ -71,8 +76,9 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
-  | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel }
+  | { name: "log"; id: string }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
   | { name: "repos" }
   | { name: "list" }
@@ -117,6 +123,7 @@ const OPTIONS = {
   config: { type: "string" },
   mode: { type: "string" },
   container: { type: "boolean" },
+  tier: { type: "string" },
   target: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
@@ -180,6 +187,17 @@ interface Flags {
   mode?: string;
   target?: string;
   container?: boolean;
+  tier?: string;
+}
+
+export type TierLevel = "read-only" | "workspace-write" | "commands" | "ask";
+
+const TIER_LEVELS: TierLevel[] = ["read-only", "workspace-write", "commands", "ask"];
+
+function tierLevel(value: string | undefined): { tier?: TierLevel } {
+  if (value === undefined) return {};
+  if (!TIER_LEVELS.includes(value as TierLevel)) throw new UsageError(`--tier must be ${TIER_LEVELS.join(", ")}, got "${value}"`);
+  return { tier: value as TierLevel };
 }
 
 export type ApplyMode = "merge" | "ff" | "patch";
@@ -225,6 +243,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--config", flags.config === undefined || name === "install", name);
   onlyFor("--mode", flags.mode === undefined || name === "apply", name);
   onlyFor("--container", !flags.container || name === "code", name);
+  onlyFor("--tier", flags.tier === undefined || name === "code" || name === "start", name);
   onlyFor("--target", flags.target === undefined || name === "apply", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
@@ -235,11 +254,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier) };
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}) };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier) };
     }
     case "chat":
       exactly(positionals, [], name);
@@ -261,6 +280,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name, id: id!, ...(mode ? { mode } : {}), ...(flags.target !== undefined ? { target: nonBlank(flags.target, "target branch") } : {}) };
     }
     case "show":
+    case "log":
     case "diff":
     case "reject":
     case "approve": {
@@ -315,7 +335,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

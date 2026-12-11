@@ -46,7 +46,13 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     return { chat };
   });
 
-  return { telegram, discord, scheduler };
+  const remote = {
+    reachable: () => discord.configured || (telegram.status().configured && telegram.status().allowed.length > 0),
+    channel: () => (discord.configured ? "discord" : "telegram"),
+    confirm: ask,
+  };
+
+  return { telegram, discord, scheduler, remote };
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;

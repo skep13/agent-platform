@@ -32,6 +32,14 @@ Commands nobody is watching run in the macOS sandbox, or in a container when
 the container settings apply to the repository; with neither they are refused,
 and so is `git`, which would run outside the container.
 
+Each task has a safety tier (read-only, workspace-write, commands or ask) that
+the service enforces on every tool call. A command outside the allowlist is
+only run after the owner says yes, and a command that reaches the network or
+publishes (a `git push`, `npm publish`, `curl` and others) is put to the owner
+every time, never remembered. Every tool call, question, answer and owner
+action goes into an append-only action log per task. See
+[docs/API.md](docs/API.md#safety-tiers-and-approvals).
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.

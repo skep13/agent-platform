@@ -74,6 +74,7 @@ const chats = agent
   : undefined;
 const assistant = chats ? createAssistant(chats, ctenoHome) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
+if (assistant) tasks.setRemoteApprover(assistant.remote);
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

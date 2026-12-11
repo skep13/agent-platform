@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -15,6 +15,7 @@ export interface StartOptions {
   interactive?: boolean;
   review?: boolean;
   container?: boolean;
+  tier?: "read-only" | "workspace-write" | "commands" | "ask";
 }
 
 const BAD_PORT = "bad port";
@@ -182,6 +183,10 @@ export class Client {
 
   apply(id: string, options: { mode?: "merge" | "ff" | "patch"; target?: string } = {}): Promise<Task & { patch?: string }> {
     return this.call("POST", `/api/tasks/${id}/apply`, options);
+  }
+
+  async actions(id: string): Promise<ActionEntry[]> {
+    return (await this.call<{ actions: ActionEntry[] }>("GET", `/api/tasks/${id}/actions`)).actions;
   }
 
   diff(id: string): Promise<TaskDiff> {

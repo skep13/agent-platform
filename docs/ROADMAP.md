@@ -65,15 +65,19 @@ Some later pieces were built first, to make it usable every day.
   `container: true` on a task) each command runs in a Docker or Podman
   container with only the worktree mounted, no network unless allowed, and
   CPU and memory limits; with no runtime the worktree-only sandbox carries
-  on with a notice. Not yet: approval tiers for commands outside the
-  allowlist.
+  on with a notice. Approval tiers are built (see the Safety item below).
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
-- Safety: tiers, approvals, action log, stop.
+- Safety: tiers, approvals, action log, stop. **Built:** a coding job's tool
+  calls fall in read-only, workspace-write, allowlisted, outside-the-allowlist
+  (ask the owner) and network-or-publish (ask every time) tiers, capped per
+  task; approvals go to the timeline, the terminal, the web app and the
+  Discord or Telegram bot; an append-only action log per job (`cteno log`);
+  stop kills the job's command and its container.
 - `cteno setup` offers a Cloudflare Tunnel for remote access.
 
 ### M2 – Your models, your subscriptions, your phone

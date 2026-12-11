@@ -41,8 +41,8 @@ export type TaskEvent =
   | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
-  | { type: "approval"; at: string; id: string; command: string; reason: string }
-  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny" }
+  | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
+  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "applied"; at: string; branch: string; merged: boolean };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
@@ -175,6 +175,12 @@ export const api = {
   stopAll: () => post<{ stopped: Task[] }>("/api/stop"),
   approve: (id: string) => post<Task>(`/api/tasks/${id}/approve`),
   reject: (id: string) => post<Task>(`/api/tasks/${id}/reject`),
+  answerApproval: (id: string, approvalId: string, decision: "once" | "always" | "deny") =>
+    fetch(`/api/tasks/${id}/approvals/${encodeURIComponent(approvalId)}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ decision }),
+    }).then(json<Task>),
 };
 
 /** Subscribes to every task event. Returns an unsubscribe function. */

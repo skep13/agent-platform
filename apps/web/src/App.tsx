@@ -191,6 +191,14 @@ function EventView({ e }: { e: TaskEvent }) {
           <p className="muted">{e.error}</p>
         </Step>
       );
+    case "approval":
+      return (
+        <Step icon="?" title={<>Asked to run <code>{e.command}</code></>} meta={time(e.at)}>
+          <p className="muted">{e.reason}</p>
+        </Step>
+      );
+    case "approval_answer":
+      return <Step icon={e.decision === "deny" ? "✕" : "✓"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`} />;
   }
 }
 
@@ -238,9 +246,35 @@ interface TaskActions {
   stop: (id: string) => void;
   approve: (id: string) => void;
   reject: (id: string) => void;
+  answer: (id: string, approvalId: string, decision: "once" | "always" | "deny") => void;
+}
+
+type ApprovalEvent = Extract<TaskEvent, { type: "approval" }>;
+
+function waitingApproval(task: Task): ApprovalEvent | null {
+  if (!isActive(task.status)) return null;
+  const answered = new Set(task.events.flatMap((e) => (e.type === "approval_answer" ? [e.id] : [])));
+  return task.events.findLast((e): e is ApprovalEvent => e.type === "approval" && !answered.has(e.id)) ?? null;
+}
+
+function ApprovalCard({ task, ask, actions }: { task: Task; ask: ApprovalEvent; actions: TaskActions }) {
+  const everyTime = ask.tier === "publish";
+  return (
+    <section className="result" role="alert">
+      <h2>Needs your approval</h2>
+      <pre className="tool-output">{ask.command}</pre>
+      <p className="muted">{ask.reason}</p>
+      <div className="approval">
+        <button className="approve" onClick={() => actions.answer(task.id, ask.id, "once")}>Allow once</button>
+        {!everyTime && <button className="ghost" onClick={() => actions.answer(task.id, ask.id, "always")}>Always for this job</button>}
+        <button className="ghost danger" onClick={() => actions.answer(task.id, ask.id, "deny")}>Deny</button>
+      </div>
+    </section>
+  );
 }
 
 function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
+  const ask = waitingApproval(task);
   return (
     <article className="task">
       <header className="task-head">
@@ -252,6 +286,8 @@ function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
         </div>
         <h1>{task.prompt}</h1>
       </header>
+
+      {ask && <ApprovalCard task={task} ask={ask} actions={actions} />}
 
       {task.result && (
         <section className="result">
@@ -507,7 +543,16 @@ export function App() {
     }
   };
 
-  const actions: TaskActions = { stop: act(api.stop), approve: act(api.approve), reject: act(api.reject) };
+  const answer = async (id: string, approvalId: string, decision: "once" | "always" | "deny") => {
+    try {
+      await api.answerApproval(id, approvalId, decision);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const actions: TaskActions = { stop: act(api.stop), approve: act(api.approve), reject: act(api.reject), answer: (id, approvalId, decision) => void answer(id, approvalId, decision) };
 
   const stopAll = async () => {
     try {

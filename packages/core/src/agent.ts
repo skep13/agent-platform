@@ -16,6 +16,8 @@ export interface AgentStep {
   call: string;
   ok: boolean;
   output: string;
+  tool?: string;
+  args?: Record<string, unknown>;
 }
 
 export type StopReason = "finished" | "max_turns" | "out_of_time" | "stopped";
@@ -169,16 +171,17 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   const runTool = async (name: string, rawArgs: Record<string, unknown>): Promise<ToolResult> => {
     const args = normalizeArgs(name, rawArgs);
     const tool = tools.find((t) => t.spec.name === name);
-    if (!tool) return { ok: false, output: `There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.` };
     let result: ToolResult;
     try {
+      if (!tool) throw new Error(`There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.`);
       result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail, container: opts.container });
     } catch (e) {
-      const takes = Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ");
-      result = { ok: false, output: `${e instanceof Error ? e.message : String(e)} ${name} takes: ${takes || "no arguments"}.` };
+      const message = e instanceof Error ? e.message : String(e);
+      const takes = tool ? Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ") : null;
+      result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.` };
     }
     steps++;
-    opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT) });
+    opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     return result;
   };
 

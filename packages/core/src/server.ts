@@ -21,6 +21,7 @@ import { jailAvailable } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
+import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
@@ -140,9 +141,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     onError: (c) => c.json({ error: "request body is too large" }, 413),
   });
 
-  const transition = (action: (id: string) => unknown) => (c: Context) => {
+  const whoOf = (c: Context<Env>) => {
+    const principal = c.get("principal");
+    return principal.kind === "named" ? `token ${principal.name}` : "owner";
+  };
+
+  const transition = (action: (id: string, by: string) => unknown) => (c: Context<Env>) => {
     try {
-      return c.json(action(c.req.param("id")!));
+      return c.json(action(c.req.param("id")!, whoOf(c)));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
       return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
@@ -227,7 +233,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -264,6 +270,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (typeof body.container !== "boolean") return c.json({ error: "container must be true or false" }, 400);
       options.container = body.container;
     }
+    if (body.tier !== undefined) {
+      if (!TIER_LEVELS.includes(body.tier as TierLevel)) return c.json({ error: `tier must be ${TIER_LEVELS.map((t) => `"${t}"`).join(", ")}` }, 400);
+      options.tier = body.tier as TierLevel;
+    }
     const t = tasks.create(prompt, options);
     return c.json(t, 201);
   });
@@ -276,7 +286,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (body.target !== undefined && (typeof body.target !== "string" || !body.target.trim() || body.target.length > 200)) return c.json({ error: "target must be a branch name" }, 400);
     if (body.mode === "patch" && body.target !== undefined) return c.json({ error: "a patch has no target branch" }, 400);
     try {
-      return c.json(await tasks.apply(c.req.param("id"), { ...(body.mode ? { mode: body.mode as ApplyMode } : {}), ...(typeof body.target === "string" ? { target: body.target.trim() } : {}) }));
+      return c.json(await tasks.apply(c.req.param("id"), { ...(body.mode ? { mode: body.mode as ApplyMode } : {}), ...(typeof body.target === "string" ? { target: body.target.trim() } : {}) }, whoOf(c)));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
       return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
@@ -296,22 +306,23 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const body = (await c.req.json().catch(() => null)) as { decision?: unknown } | null;
     const decision = body?.decision;
     if (decision !== "once" && decision !== "always" && decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
-    return transition((id) => tasks.answerApproval(id, c.req.param("approvalId")!, decision))(c);
+    return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by))(c);
   });
 
-  app.post("/api/tasks/:id/stop", transition((id) => tasks.stop(id)));
-  app.post("/api/tasks/:id/approve", transition((id) => tasks.approve(id)));
-  app.post("/api/tasks/:id/reject", transition((id) => tasks.reject(id)));
+  app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
+  app.post("/api/tasks/:id/approve", transition((id, by) => tasks.approve(id, by)));
+  app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
+  app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));
 
   app.post("/api/tasks/:id/message", limitBody, async (c) => {
     const body = (await c.req.json().catch(() => null)) as { note?: unknown } | null;
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id) => tasks.message(id, note))(c);
+    return transition((id, by) => tasks.message(id, note, by))(c);
   });
 
-  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll() }));
+  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll(whoOf(c)) }));
 
   /** Live stream of every task event, for the timeline and the host screen. */
   app.get("/api/events", (c) =>

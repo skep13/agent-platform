@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
+import { isPublishCommand, publishReason, type Tier } from "./safety.js";
 
 export interface ToolResult {
   ok: boolean;
@@ -98,7 +99,20 @@ export interface CommandPolicy {
 }
 
 /** Asked before a command outside the allowlist runs. Resolves true to run it. */
-export type ApproveFn = (request: { command: string; reason: string }) => Promise<boolean>;
+export type ApproveFn = (request: { command: string; reason: string; tier?: Tier }) => Promise<boolean>;
+
+export interface CommandClass {
+  words: string[];
+  tier: Extract<Tier, "allowlisted" | "outside" | "publish">;
+  reason: string | null;
+}
+
+export function classifyCommand(command: string, policy: CommandPolicy): CommandClass {
+  const words = splitCommand(command);
+  const outside = checkCommand(words, policy);
+  if (isPublishCommand(words)) return { words, tier: "publish", reason: [outside, publishReason(command)].filter(Boolean).join(" ") };
+  return outside ? { words, tier: "outside", reason: outside } : { words, tier: "allowlisted", reason: null };
+}
 
 /**
  * Names models commonly use instead of ours. Applied only when the real name is missing, so a
@@ -370,11 +384,10 @@ const runCommand: Tool = {
   },
   async run(args, ctx) {
     const command = str(args, "command");
-    const words = splitCommand(command);
-    const outside = checkCommand(words, ctx.policy);
-    if (outside) {
-      if (!ctx.approve) throw new Error(outside);
-      if (!(await ctx.approve({ command, reason: outside }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
+    const { words, tier, reason } = classifyCommand(command, ctx.policy);
+    if (reason !== null) {
+      if (!ctx.approve) throw new Error(reason);
+      if (!(await ctx.approve({ command, reason, tier }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
     }
     return runProgram(words, ctx);
   },

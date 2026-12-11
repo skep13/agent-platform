@@ -10,7 +10,11 @@ import { ApplyConflictError, applySandbox, createSandbox, diffSandbox, removeSan
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
-import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector, type RuntimeName } from "./containers.js";
+import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContainers, wantsContainer, type ContainerRuntime, type ContainerSettings, type JobContainer, type RuntimeDetector, type RuntimeName } from "./containers.js";
+import { ActionLog, type ActionEntry } from "./actions.js";
+import { levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
+import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
+import type { AgentStep } from "./agent.js";
 
 export type TaskStatus =
   | "queued"
@@ -63,8 +67,8 @@ export type TaskEvent =
   /** What the job changed so far, against where it started. */
   | { type: "diff"; at: string; files: string[]; patch: string }
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
-  | { type: "approval"; at: string; id: string; command: string; reason: string }
-  | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision }
+  | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
+  | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string }
   /** The job's branch was merged into the owner's checkout. */
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: ApplyOptions["mode"]; target?: string | null }
   | { type: "container"; at: string; runtime: RuntimeName | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
@@ -92,9 +96,22 @@ export interface TaskOptions {
   /** Let the overseer review the work. Off when the owner reviews it themselves. */
   review?: boolean;
   container?: boolean;
+  tier?: TierLevel;
+}
+
+export interface RemoteApprover {
+  reachable(): boolean;
+  channel(): string;
+  confirm(question: string): Promise<boolean>;
 }
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
+const OWNER = "owner";
+
+const LEVEL_NOTE: Partial<Record<TierLevel, string>> = {
+  "read-only": "\n\nThis job is read-only: you can list and read files, but not change them or run commands. Reply with what you found.",
+  "workspace-write": "\n\nThis job may read and edit files but not run commands. Do not try to run tests; say what should be run.",
+};
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
 
@@ -336,6 +353,16 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const subtaskEvent = (subtaskId: string, event: SubtaskEvent): TaskEvent => ({ type: "subtask", at: event.at, subtaskId, event });
 
+function stepTier(step: AgentStep): Tier {
+  const command = step.args?.command;
+  if (step.tool !== "run_command" || typeof command !== "string") return toolTier(step.tool ?? "");
+  try {
+    return classifyCommand(command, DEFAULT_COMMAND_POLICY).tier;
+  } catch {
+    return "outside";
+  }
+}
+
 /** Stores tasks, runs them, and emits every event for live views. */
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
@@ -343,8 +370,11 @@ export class TaskStore extends EventEmitter {
   private file: string | null;
   private gate: ModelGate;
   private sandboxDir: string | null;
-  private pending = new Map<string, { taskId: string; resolve: (d: ApprovalDecision) => void }>();
+  private pending = new Map<string, { taskId: string; resolve: (d: ApprovalDecision, by: string) => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
+  private actions: ActionLog;
+  private runtimes = new Map<string, ContainerRuntime>();
+  private remote?: RemoteApprover;
 
   constructor(
     private registry: Registry,
@@ -359,6 +389,7 @@ export class TaskStore extends EventEmitter {
     this.gate = new ModelGate(split.maxConcurrency);
     this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
+    this.actions = new ActionLog(dataDir ? join(dataDir, "actions") : null);
     this.load();
   }
 
@@ -388,6 +419,18 @@ export class TaskStore extends EventEmitter {
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(this.list(), null, 2));
     renameSync(tmp, this.file);
+  }
+
+  setRemoteApprover(remote: RemoteApprover): void {
+    this.remote = remote;
+  }
+
+  actionsOf(id: string): ActionEntry[] {
+    return this.actions.read(this.find(id).id);
+  }
+
+  private record(task: Task, who: string, tier: Tier | null, action: string, detail: string, result: string): void {
+    this.actions.append(task.id, { at: now(), who, tier, action, detail, result });
   }
 
   list(): Task[] {
@@ -466,13 +509,15 @@ export class TaskStore extends EventEmitter {
     throw new TaskStateError(`Cannot ${action} a task that is ${task.status}`, "conflict");
   }
 
-  stop(id: string): Task {
+  stop(id: string, by = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ACTIVE, "stop");
     const revising = isRevising(task);
     this.denyPending(id);
     this.running.get(id)?.abort();
     this.running.delete(id);
+    this.record(task, by, null, "stop", "", revising ? "the revision was stopped; the earlier answer still waits" : "stopped");
+    this.removeContainers(task);
     if (revising) {
       task.status = "awaiting_approval";
       this.push(task, { type: "stopped", at: now() });
@@ -487,32 +532,44 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  stopAll(): Task[] {
+  stopAll(by = OWNER): Task[] {
     return this.list()
       .filter((t) => ACTIVE.includes(t.status))
-      .map((t) => this.stop(t.id));
+      .map((t) => this.stop(t.id, by));
   }
 
-  approve(id: string): Task {
+  private removeContainers(task: Task): void {
+    const runtime = this.runtimes.get(task.id);
+    if (!runtime) return;
+    void removeTaskContainers(runtime, task.id).then((ids) => {
+      if (ids.length) this.record(task, "service", null, "remove containers", ids.join(", "), "removed");
+    });
+  }
+
+  approve(id: string, by = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "approve");
+    this.record(task, by, null, "approve", "", "approved");
     task.status = "approved";
     this.push(task, { type: "approved", at: now() });
     return task;
   }
 
   /** Merges the job's branch into the owner's checkout and removes the worktree. */
-  async apply(id: string, options: ApplyOptions = {}): Promise<Task & { patch?: string }> {
+  async apply(id: string, options: ApplyOptions = {}, by = OWNER): Promise<Task & { patch?: string }> {
     const task = this.find(id);
     this.requireStatus(task, APPLICABLE, "apply");
     const sandbox = this.sandboxOf(task);
     if (!sandbox) throw new TaskStateError("This task has no worktree to apply.", "conflict");
+    const asked = `${options.mode ?? "merge"}${options.target ? ` into ${options.target}` : ""}`;
     let outcome;
     try {
       outcome = await applySandbox(sandbox, `Cteno: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`, undefined, options);
     } catch (e) {
+      this.record(task, by, null, "apply", asked, `refused: ${errorText(e)}`);
       throw new TaskStateError(errorText(e), "conflict", e instanceof ApplyConflictError ? { conflicts: e.conflicts } : {});
     }
+    this.record(task, by, null, "apply", asked, outcome.mode === "patch" ? "patch made, branch kept" : outcome.merged ? `${outcome.mode === "ff" ? "fast-forwarded" : "merged"} into ${outcome.target}` : "nothing to bring in");
     this.requireStatus(task, APPLICABLE, "apply");
     this.push(task, { type: "applied", at: now(), branch: sandbox.branch, merged: outcome.merged, mode: outcome.mode, target: outcome.target });
     if (task.status !== "approved") {
@@ -537,48 +594,80 @@ export class TaskStore extends EventEmitter {
   }
 
   /** The owner's answer to an "approval" event. */
-  answerApproval(taskId: string, approvalId: string, decision: ApprovalDecision): Task {
+  answerApproval(taskId: string, approvalId: string, decision: ApprovalDecision, by = OWNER): Task {
     const task = this.find(taskId);
     const waiting = this.pending.get(`${taskId}:${approvalId}`);
     if (!waiting) throw new TaskStateError(`No approval ${approvalId} is waiting on this task`, "not_found");
-    waiting.resolve(decision);
+    waiting.resolve(decision, by);
     return task;
   }
 
   private denyPending(taskId: string): void {
-    for (const p of this.pending.values()) if (p.taskId === taskId) p.resolve("deny");
+    for (const p of this.pending.values()) if (p.taskId === taskId) p.resolve("deny", "stopped");
+  }
+
+  private approverFor(task: Task, signal: AbortSignal, worker: Model): ApproveFn | undefined {
+    const level = levelOf(task.options?.tier, task.options?.interactive);
+    if (level === "read-only" || level === "workspace-write") return undefined;
+    return async (req) => {
+      if (req.tier === "outside" && level !== "ask") throw new Error(req.reason);
+      return this.askOwner(task, signal, req, `worker ${worker.id}`);
+    };
+  }
+
+  private askRemote(task: Task, req: { command: string; reason: string }, finish: (d: ApprovalDecision, by: string) => void): void {
+    const remote = this.remote;
+    if (!remote || task.options?.interactive || !remote.reachable()) return;
+    const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
+    remote.confirm(question).then(
+      (yes) => finish(yes ? "once" : "deny", remote.channel()),
+      (e) => this.record(task, "service", null, "ask by phone", req.command, `failed: ${errorText(e)}`),
+    );
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
-  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string }): Promise<boolean> {
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string): Promise<boolean> {
+    const tier = req.tier ?? "outside";
+    const everyTime = tier === "publish";
     const first = req.command.trim().split(/\s+/)[0] ?? "";
     const program = first === "fetch" || first === "git" || first.includes(":") ? req.command.trim() : first;
     const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();
     this.alwaysAllowed.set(task.id, always);
-    if (always.has(program)) return true;
+    if (!everyTime && always.has(program)) {
+      this.record(task, OWNER, tier, "allowed", req.command, `allowed without asking: "${program}" was allowed for the rest of the job`);
+      return true;
+    }
     const id = randomUUID().slice(0, 8);
     const key = `${task.id}:${id}`;
-    this.push(task, { type: "approval", at: now(), id, command: req.command, reason: req.reason });
-    const decision = await new Promise<ApprovalDecision>((resolve) => {
-      const timer = setTimeout(() => resolve("deny"), APPROVAL_TIMEOUT_MS);
-      const finish = (d: ApprovalDecision) => {
+    this.push(task, { type: "approval", at: now(), id, command: req.command, reason: req.reason, tier });
+    this.record(task, asker, tier, "ask", req.command, "waiting for the owner");
+    const answer = await new Promise<{ decision: ApprovalDecision; by: string }>((resolve) => {
+      let answered = false;
+      const finish = (decision: ApprovalDecision, by: string) => {
+        if (answered) return;
+        answered = true;
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
         this.pending.delete(key);
-        resolve(d);
+        resolve({ decision, by });
       };
-      const onAbort = () => finish("deny");
+      const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
+      const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
       this.pending.set(key, { taskId: task.id, resolve: finish });
+      this.askRemote(task, req, finish);
     });
-    if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision });
+    const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
+    if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by });
+    this.record(task, answer.by, tier, "answer", req.command, decision === "deny" ? "denied" : decision === "always" ? `allowed "${program}" for the rest of the job` : "allowed once");
     if (decision === "always") always.add(program);
     return decision !== "deny";
   }
 
-  reject(id: string): Task {
+  reject(id: string, by = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "reject");
+    this.record(task, by, null, "reject", "", "rejected; the worktree is removed");
     task.status = "rejected";
     this.push(task, { type: "rejected", at: now() });
     const sandbox = this.sandboxOf(task);
@@ -586,11 +675,12 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string): Task {
+  message(id: string, note: string, by = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
     const worker = this.reviser(task, task.skill ?? "answer");
     if (!worker) throw new TaskStateError(NO_WORKER_MESSAGE, "unavailable");
+    this.record(task, by, null, "message", note, `revision by ${worker.id}`);
     task.status = "running";
     this.push(task, { type: "message", at: now(), note });
     void this.revise(task, note, worker);
@@ -752,16 +842,19 @@ export class TaskStore extends EventEmitter {
     if (!provider) throw new Error(`No provider "${worker.provider}"`);
     const container = await this.containerFor(task);
     if (signal.aborted) throw new StoppedError();
+    const level = levelOf(task.options?.tier, task.options?.interactive);
     const result = await runAgent({
       provider,
       model: worker.name,
       turn: this.agent!.turn,
-      task: instruction,
+      task: instruction + (LEVEL_NOTE[level] ?? ""),
       root: sandbox.path,
       signal,
       container,
-      approve: task.options?.interactive ? (req) => this.askOwner(task, signal, req) : undefined,
+      tools: TOOLS.filter((t) => toolsAllowed(level)(t.spec.name)),
+      approve: this.approverFor(task, signal, worker),
       onStep: (step) => {
+        this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
         if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
       },
     });
@@ -789,6 +882,7 @@ export class TaskStore extends EventEmitter {
       const { image, network, cpus, memory } = settings;
       this.push(task, { type: "container", at: now(), runtime: runtime?.name ?? null, image, network, cpus, memory, ...(runtime ? {} : { notice: NO_RUNTIME_NOTICE }) });
     }
+    if (runtime) this.runtimes.set(task.id, runtime);
     return runtime ? { runtime, settings, taskId: task.id } : undefined;
   }
 
