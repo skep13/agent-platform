@@ -49,6 +49,8 @@ createServer((req, res) => {
 }).listen($PORT, "127.0.0.1");
 JS
   echo '{"type":"module"}' > "$app/package.json"
+  echo '{"type":"module"}' > "$app/packages/core/package.json"
+  echo '{"type":"module"}' > "$app/packages/cli/package.json"
   echo "$TOKEN" > "$app/data/owner-token"
   echo "workdir: $OWNER_HOME/work" > "$app/config.yaml"
   echo "fake" > "$app/packages/cli/dist/index.js"
