@@ -12,9 +12,12 @@ import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
-import { decideSkill, KnowledgeError, listPending, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
+import { homedir } from "node:os";
+import { importHermes } from "./import-hermes.js";
+import { jailAvailable } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -117,6 +120,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return next();
     }
     if (PUBLIC_ROUTES.some((r) => r.method === c.req.method && r.path === c.req.path)) return next();
+    // A webhook proves itself with the secret in its address, which the route checks.
+    if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
@@ -454,9 +459,47 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
 
+    app.get("/api/doctor", owned(() => {
+      const checks: { name: string; ok: boolean | null; detail: string }[] = [];
+      const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
+      const models = registry.list();
+      const online = models.filter((m) => m.online);
+      const slots = registry.slots();
+      add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
+      add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
+      add("Sandbox", jailAvailable(), jailAvailable() ? "Unattended commands run in the macOS sandbox." : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      const mem = readMemory(home).length;
+      add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
+      const pending = listPending(home);
+      add("Skills", true, `${listSkills(home).length} in use${pending.length ? `, ${pending.length} waiting for your approval` : ""}`);
+      const jobs = scheduler.list();
+      const failing = jobs.filter((j) => j.lastError);
+      add("Jobs", failing.length === 0, `${jobs.length} set up${failing.length ? `; last run failed: ${failing.map((j) => j.name).join(", ")}` : ""}`);
+      const tg = telegram.status();
+      add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
+      const dc = discord.status();
+      add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
+      const hermes = join(homedir(), ".hermes");
+      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: cteno import hermes`);
+      return { checks };
+    }));
+    app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
+
     app.get("/api/schedules", owned(() => ({ schedules: scheduler.list() })));
     app.post("/api/schedules", limitBody, owned((_, b) => scheduler.add(b)));
     app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
+    app.post("/api/schedules/:id/hook", owned((c) => scheduler.rotateHook(param(c, "id"))));
+    app.post("/api/hooks/:id/:secret", limitBody, async (c) => {
+      const s = scheduler.byHook(c.req.param("id"), c.req.param("secret"));
+      if (!s) return c.json({ error: "not found" }, 404);
+      const input = (await c.req.text().catch(() => "")).trim();
+      try {
+        void scheduler.fire(s.id, input).catch(() => undefined);
+      } catch {
+        /* fire reports through the job's lastError */
+      }
+      return c.json({ ok: true, job: s.name }, 202);
+    });
     app.post("/api/schedules/:id/run", owned((c) => {
       if (!scheduler.list().some((s) => s.id === param(c, "id"))) throw new ScheduleError("No such job.");
       void scheduler.fire(param(c, "id")).catch(() => undefined);

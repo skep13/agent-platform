@@ -1,0 +1,99 @@
+import { readMemory, writeMemory } from "./knowledge.js";
+import { isAccess, ScheduleError, type Scheduler } from "./schedules.js";
+import { fail, ok, type Tool } from "./tools.js";
+
+/**
+ * Tools only for chats the owner is in: never for scheduled jobs or Telegram, so text an
+ * unattended run reads cannot wipe notes or plant new jobs.
+ */
+
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+export function forgetTool(home: string): Tool {
+  return {
+    spec: {
+      name: "forget",
+      description: "Remove remembered notes that contain the given words, when the owner asks you to forget something or a note is wrong.",
+      parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    },
+    async run(args) {
+      const needle = String(args.text ?? "").trim().toLowerCase();
+      if (needle.length < 3) return fail("Give at least three letters of the note to forget.");
+      const lines = readMemory(home).split("\n");
+      const gone = lines.filter((l) => l.trim() && l.toLowerCase().includes(needle));
+      if (!gone.length) return ok("No remembered note contains that.");
+      writeMemory(home, lines.filter((l) => !gone.includes(l)).join("\n"));
+      return ok(`Forgot ${gone.length === 1 ? "this note" : `${gone.length} notes`}:\n${gone.join("\n")}`);
+    },
+  };
+}
+
+export function scheduleTools(scheduler: Scheduler): Tool[] {
+  const add: Tool = {
+    spec: {
+      name: "schedule_job",
+      description:
+        'Set up a job that runs by itself and reports back, when the owner asks for something regularly ("every morning", "each Monday", "every 2 hours"). ' +
+        'every: "daily" or "weekly" with time "HH:MM" (and day for weekly), "minutes" with minutes (15 or more), or "hook": runs only when something calls its webhook address (GitHub, Home Assistant, a script). ' +
+        'access: "read" (default, changes nothing), "ask" (edits, asks the owner before unusual commands) or "full" (needs the owner\'s yes now). ' +
+        "telegram: also send the answer to the owner's phone.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          prompt: { type: "string", description: "What the job should do each time, written as a full request." },
+          every: { type: "string", enum: ["daily", "weekly", "minutes", "hook"] },
+          time: { type: "string" },
+          day: { type: "string", description: "For weekly: a weekday name." },
+          minutes: { type: "integer" },
+          access: { type: "string", enum: ["read", "ask", "full"] },
+          telegram: { type: "boolean" },
+        },
+        required: ["name", "prompt", "every"],
+      },
+    },
+    async run(args, ctx) {
+      const access = isAccess(args.access) ? args.access : "read";
+      if (access === "full") {
+        if (!ctx.approve) return fail("A full-access job needs the owner's yes, and nobody can answer.");
+        const yes = await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: `The agent wants a job that runs by itself with full access (edits and runs commands without asking): ${String(args.prompt ?? "").slice(0, 300)}` });
+        if (!yes) return fail("The owner did not approve a full-access job. Offer read or ask access instead.");
+      }
+      const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
+      try {
+        const s = scheduler.add({ ...args, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
+        if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
+        return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
+      } catch (e) {
+        return fail(e instanceof ScheduleError ? e.message : String(e));
+      }
+    },
+  };
+  const list: Tool = {
+    spec: { name: "list_jobs", description: "List the scheduled jobs, with their ids and next run.", parameters: { type: "object", properties: {} } },
+    async run() {
+      const all = scheduler.list();
+      if (!all.length) return ok("No scheduled jobs.");
+      return ok(
+        all
+          .map((s) => {
+            const when = s.every === "hook" ? "when its webhook is called" : s.every === "minutes" ? `every ${s.minutes} min` : s.every === "weekly" ? `${DAYS[s.day ?? 0]![0]!.toUpperCase()}${DAYS[s.day ?? 0]!.slice(1)} at ${s.time}` : `daily at ${s.time}`;
+            return `${s.id}  ${s.name}  (${when}, ${s.access ?? "read"} access) ${s.every === "hook" ? "" : `next ${new Date(s.next).toLocaleString()}`}${s.lastError ? `; last run failed: ${s.lastError}` : ""}`;
+          })
+          .join("\n"),
+      );
+    },
+  };
+  const cancel: Tool = {
+    spec: { name: "cancel_job", description: "Delete a scheduled job by its id (from list_jobs), when the owner asks.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+    async run(args) {
+      try {
+        scheduler.remove(String(args.id ?? ""));
+        return ok("Deleted.");
+      } catch (e) {
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+    },
+  };
+  return [add, list, cancel];
+}

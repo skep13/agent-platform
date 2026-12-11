@@ -91,6 +91,8 @@ export interface ChatServiceDeps {
   resolveRepo: (given?: string) => string | null;
   /** Tools from MCP servers, offered next to the built-in ones. */
   extraTools?: () => Tool[];
+  /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
+  ownerTools?: () => Tool[];
 }
 
 interface Pending {
@@ -354,7 +356,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id)];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []))];
     const known = knowledgePrompt(this.deps.home);
     try {
       const result = await runAgent({

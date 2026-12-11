@@ -137,6 +137,23 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
+    case "doctor": {
+      const { checks } = await client.doctor();
+      if (json) return print(JSON.stringify({ checks }, null, 2));
+      print(checks.map((c) => `${c.ok === true ? "ok  " : c.ok === false ? "FIX " : "    "} ${c.name.padEnd(9)} ${c.detail}`).join("\n"));
+      if (checks.some((c) => c.ok === false)) process.exitCode = 1;
+      return;
+    }
+    case "importHermes": {
+      const r = await client.importHermes(command.from);
+      if (json) return print(JSON.stringify(r, null, 2));
+      const lines = [`Notes remembered: ${r.notes}${r.notesSkipped ? ` (${r.notesSkipped} left out: memory is full)` : ""}`];
+      lines.push(r.skills.length ? `Skills waiting for your approval under Skills: ${r.skills.join(", ")}` : "No skills of your own to bring over.");
+      if (r.skillsSkipped.length) lines.push(`Skills already here or not brought over: ${r.skillsSkipped.join(", ")}`);
+      if (r.jobs.length) lines.push("Hermes jobs to set up again (ask Cteno, e.g. \"every morning at 8, ...\"):", ...r.jobs.map((j) => `  ${j}`));
+      print(lines.join("\n"));
+      return;
+    }
     case "repos": {
       const repos = await client.repos();
       print(json ? JSON.stringify({ repos }, null, 2) : repos.length ? repos.map((r) => `${r.name}  ${r.path}`).join("\n") : "The server has no repositories set (tasks.workspace).");

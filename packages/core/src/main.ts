@@ -9,6 +9,9 @@ import { loadConfig } from "./config.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
+import { forgetTool, scheduleTools } from "./owner-tools.js";
+import type { Scheduler } from "./schedules.js";
+import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
@@ -65,9 +68,11 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
+      ownerTools: (): Tool[] => (scheduler ? [forgetTool(ctenoHome), ...scheduleTools(scheduler)] : []),
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, ctenoHome) : undefined;
+const scheduler: Scheduler | undefined = assistant?.scheduler;
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

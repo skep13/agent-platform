@@ -34,6 +34,10 @@ Commands:
   install --force               Replace a service file cteno install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
+  doctor                        Check the server, models, sandbox, jobs and messaging
+  import hermes [<folder>]      Bring over Hermes Agent's memories and skills (from
+                                ~/.hermes of the account the core runs as, or <folder>);
+                                skills wait under Skills for your approval
 
 Options:
   --server <url>   Address of the Cteno server (else CTENO_SERVER, else ${DEFAULT_SERVER})
@@ -79,7 +83,9 @@ export type Command =
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
   | { name: "install"; print: boolean; force: boolean; config?: string }
-  | { name: "uninstall" };
+  | { name: "uninstall" }
+  | { name: "importHermes"; from?: string }
+  | { name: "doctor" };
 
 export interface Invocation {
   command: Command;
@@ -251,6 +257,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "uninstall":
       exactly(positionals, [], name);
       return { name };
+    case "doctor":
+      exactly(positionals, [], name);
+      return { name };
+    case "import": {
+      const [what, from, ...extra] = positionals;
+      if (what !== "hermes" || extra.length) throw new UsageError("Usage: cteno import hermes [<folder>]");
+      return { name: "importHermes", ...(from ? { from: nonBlank(from, "folder") } : {}) };
+    }
     default:
       throw new UsageError(`Unknown command "${name}"`);
   }

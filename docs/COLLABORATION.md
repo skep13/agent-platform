@@ -38,6 +38,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · Claude · Closing the gap with Hermes and OpenClaw
+
+- `web_search` (`tools-extra.ts`): DuckDuckGo's HTML page, or SearXNG with
+  `CTENO_SEARCH_URL`. Asks the owner first; read-only, so plan mode has it.
+- `owner-tools.ts`: `forget`, `schedule_job`, `list_jobs`, `cancel_job`. Only
+  chats the owner is in get them (`ownerTools` in ChatService), never
+  scheduled jobs or Telegram. A full-access job needs the owner's yes.
+- Webhook jobs (`every: "hook"`, `POST /api/hooks/:id/:secret`): the body
+  reaches the job marked as outside data. Secrets compare in constant time.
+- `cteno doctor` (`GET /api/doctor`) and `cteno import hermes`
+  (`import-hermes.ts`): memories to notes, the owner's own skills to pending,
+  Hermes' bundled skills skipped by `.bundled_manifest`, cron jobs listed only.
+- Tried against Qwen4 on lab3: it searched, read the page, remembered and
+  forgot a note, and set up a weekly job, each from a plain request.
+- Not done: Slack, browser control, secret handles, Linux sandbox.
+
 ### 2026-12-11 · Claude · Renamed to Cteno; sandbox and skills store
 
 - The product is Cteno now (DECISIONS.md). `~/.annex` and ANNEX_* settings

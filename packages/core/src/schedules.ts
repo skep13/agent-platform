@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,8 +7,8 @@ export interface Schedule {
   id: string;
   name: string;
   prompt: string;
-  /** "daily" at `time`, "weekly" on `day` at `time`, or every `minutes`. */
-  every: "daily" | "weekly" | "minutes";
+  /** "daily" at `time`, "weekly" on `day` at `time`, every `minutes`, or "hook": only when its webhook is called. */
+  every: "daily" | "weekly" | "minutes" | "hook";
   time?: string;
   /** 0 Sunday to 6 Saturday. */
   day?: number;
@@ -20,6 +20,8 @@ export interface Schedule {
   last?: string;
   lastChat?: string;
   lastError?: string;
+  /** Secret part of the webhook address that runs this job. */
+  hook?: string;
 }
 
 /** "read" changes nothing; "ask" edits and asks before unusual commands; "full" never asks. */
@@ -31,7 +33,12 @@ export class ScheduleError extends Error {}
 export const MIN_MINUTES = 15;
 const MAX_SCHEDULES = 30;
 
+/** Never, as far as tick() is concerned: ISO strings compare as text. */
+const NEVER = "9999-12-31T00:00:00.000Z";
+export const HOOK_INPUT_MAX = 8_000;
+
 export function nextRun(s: Pick<Schedule, "every" | "time" | "day" | "minutes">, from: Date): Date {
+  if (s.every === "hook") return new Date(NEVER);
   if (s.every === "minutes") return new Date(from.getTime() + (s.minutes ?? MIN_MINUTES) * 60_000);
   const [h, m] = (s.time ?? "09:00").split(":").map(Number);
   const next = new Date(from);
@@ -40,7 +47,8 @@ export function nextRun(s: Pick<Schedule, "every" | "time" | "day" | "minutes">,
   return next;
 }
 
-export type Run = (s: Schedule) => Promise<{ chat: string }>;
+/** `input` is what a webhook sent, if it was a webhook that started the run. */
+export type Run = (s: Schedule, input?: string) => Promise<{ chat: string }>;
 
 export class Scheduler {
   private busy = new Set<string>();
@@ -79,9 +87,11 @@ export class Scheduler {
     const prompt = typeof given.prompt === "string" ? given.prompt.trim() : "";
     const every = given.every;
     if (!name || !prompt || prompt.length > 4000) throw new ScheduleError("Give the job a name and say what to do.");
-    if (every !== "daily" && every !== "weekly" && every !== "minutes") throw new ScheduleError('every must be "daily", "weekly" or "minutes".');
+    if (every !== "daily" && every !== "weekly" && every !== "minutes" && every !== "hook") throw new ScheduleError('every must be "daily", "weekly", "minutes" or "hook".');
     const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "" };
-    if (every === "minutes") {
+    if (every === "hook") {
+      s.hook = randomBytes(24).toString("hex");
+    } else if (every === "minutes") {
       if (typeof given.minutes !== "number" || !Number.isInteger(given.minutes) || given.minutes < MIN_MINUTES || given.minutes > 10_080) throw new ScheduleError(`Choose a number of minutes from ${MIN_MINUTES} to 10080.`);
       s.minutes = given.minutes;
     } else {
@@ -105,15 +115,29 @@ export class Scheduler {
     this.save(all.filter((s) => s.id !== id));
   }
 
+  /** Gives a job a new webhook secret (the old address stops working), or a first one. */
+  rotateHook(id: string): Schedule {
+    if (!this.list().some((s) => s.id === id)) throw new ScheduleError("No such job.");
+    this.patch(id, { hook: randomBytes(24).toString("hex") });
+    return this.list().find((s) => s.id === id)!;
+  }
+
+  /** The job a webhook address names, if its secret matches. */
+  byHook(id: string, secret: string): Schedule | undefined {
+    const s = this.list().find((x) => x.id === id);
+    if (!s?.hook || secret.length !== s.hook.length) return undefined;
+    return timingSafeEqual(Buffer.from(secret), Buffer.from(s.hook)) ? s : undefined;
+  }
+
   /** Runs one job now. A job already running is not started twice. */
-  async fire(id: string): Promise<void> {
+  async fire(id: string, input?: string): Promise<void> {
     const s = this.list().find((x) => x.id === id);
     if (!s) throw new ScheduleError("No such job.");
     if (this.busy.has(id)) throw new ScheduleError("That job is already running.");
     this.busy.add(id);
     this.patch(id, { next: nextRun(s, this.now()).toISOString(), last: this.now().toISOString(), lastError: undefined });
     try {
-      const { chat } = await this.run(s);
+      const { chat } = await this.run(s, input === undefined ? undefined : input.slice(0, HOOK_INPUT_MAX));
       this.patch(id, { lastChat: chat });
     } catch (e) {
       this.patch(id, { lastError: e instanceof Error ? e.message : String(e) });

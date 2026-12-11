@@ -20,8 +20,15 @@ Some later pieces were built first, to make it usable every day.
 - **In use:** one model, Qwen4, on the home server.
 - **Not tried against the real service:** Telegram and Discord (tested with
   fakes only).
+- **Built since (2026-12-11):** web search (DuckDuckGo, or your own SearXNG
+  with `CTENO_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
+  `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
+  webhook; `cteno doctor`; `cteno import hermes`; the macOS sandbox for
+  unattended commands; the skills store.
 - **Still to build:** containers, the durable queue, GitHub pull requests,
-  `cteno diff`, `cteno setup`, the phone app, subscriptions as workers.
+  `cteno diff`, `cteno setup`, the phone app, subscriptions as workers,
+  Slack and other chat apps, a browser the agent drives, secrets the agent
+  never sees, and network-limited sandboxes on Linux.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,

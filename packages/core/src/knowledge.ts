@@ -87,11 +87,11 @@ export function listPending(home: string): (Skill & { body: string })[] {
     });
 }
 
-export function proposeSkill(home: string, name: string, body: string): void {
+export function proposeSkill(home: string, name: string, body: string, limit = MAX_PENDING): void {
   skillFile(home, name); // checks the name
   if (!body.trim() || body.length > SKILL_MAX) throw new KnowledgeError(`A skill needs text, at most ${SKILL_MAX} characters.`);
   const waiting = listPending(home);
-  if (waiting.length >= MAX_PENDING && !waiting.some((s) => s.name === name)) throw new KnowledgeError("Too many skills are already waiting for approval.");
+  if (waiting.length >= limit && !waiting.some((s) => s.name === name)) throw new KnowledgeError("Too many skills are already waiting for approval.");
   mkdirSync(pendingDir(home), { recursive: true });
   writeFileSync(join(pendingDir(home), `${name}.md`), body);
 }

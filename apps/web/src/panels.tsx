@@ -100,7 +100,8 @@ export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
 interface Schedule {
   id: string;
   name: string;
-  every: "daily" | "weekly" | "minutes";
+  every: "daily" | "weekly" | "minutes" | "hook";
+  hook?: string;
   time?: string;
   day?: number;
   minutes?: number;
@@ -111,7 +112,7 @@ interface Schedule {
   lastError?: string;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const when = (s: Schedule) => (s.every === "minutes" ? `Every ${s.minutes} minutes` : s.every === "daily" ? `Daily at ${s.time}` : `${DAYS[s.day ?? 0]}s at ${s.time}`);
+const when = (s: Schedule) => (s.every === "hook" ? "When its webhook is called" : s.every === "minutes" ? `Every ${s.minutes} minutes` : s.every === "daily" ? `Daily at ${s.time}` : `${DAYS[s.day ?? 0]}s at ${s.time}`);
 
 export function Schedules({ fail, show }: Props & { show: (chat: string) => void }) {
   const [data, load] = useLoaded<{ schedules: Schedule[] }>("/api/schedules", fail);
@@ -128,10 +129,16 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
       {data?.schedules.map((s) => (
         <div key={s.id} className="card">
           <b>{s.name}</b>
-          <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)} · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</p>
+          <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)}{s.every !== "hook" && <> · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</>}</p>
+          {s.hook && (
+            <p className="dim">
+              Webhook: send a POST to <code>{`${location.origin}/api/hooks/${s.id}/${s.hook}`}</code>. Its body reaches the job as data. Anyone with this address can start the job.
+            </p>
+          )}
           {s.lastError && <p className="notice">{s.lastError}</p>}
           <div className="actions">
             <button onClick={() => call(`/api/schedules/${s.id}/run`, {}).then(() => setStarted(s.id), fail)}>{started === s.id ? "Started" : "Run now"}</button>
+            <button onClick={() => (!s.hook || confirm("Make a new webhook address? The old one stops working.")) && void call(`/api/schedules/${s.id}/hook`, {}).then(load, fail)}>{s.hook ? "New webhook address" : "Add a webhook"}</button>
             {s.lastChat && <button onClick={() => show(s.lastChat!)}>Last result</button>}
             <button className="danger" onClick={() => confirm(`Delete "${s.name}"?`) && void call(`/api/schedules/${s.id}`, undefined, "DELETE").then(load, fail)}>Delete</button>
           </div>
@@ -146,6 +153,7 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
           <option value="daily">Every day</option>
           <option value="weekly">Every week</option>
           <option value="minutes">Every few minutes</option>
+          <option value="hook">Only when a webhook calls it</option>
         </select>
         {form.every === "weekly" && (
           <select className="field" value={form.day} onChange={(e) => set({ day: Number(e.target.value) })} aria-label="Day">
@@ -154,7 +162,7 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
             ))}
           </select>
         )}
-        {form.every === "minutes" ? (
+        {form.every === "hook" ? null : form.every === "minutes" ? (
           <input className="field" type="number" min={15} max={10080} value={form.minutes} onChange={(e) => set({ minutes: Number(e.target.value) })} aria-label="Minutes" />
         ) : (
           <input className="field" type="time" required value={form.time} onChange={(e) => set({ time: e.target.value })} aria-label="Time" />
