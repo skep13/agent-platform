@@ -163,3 +163,12 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .drawer > * { flex-shrink: 0; }
 .card pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px var(--mono); max-height: 240px; overflow: auto; }
 .card.proposal { border-color: var(--orange); }
+.store-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.store-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.store-badge { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.store-badge.request { color: var(--orange); border-color: var(--orange); }
+.store-badge.published { color: var(--blue); border-color: var(--blue); }
+.store-badge.changed { color: var(--orange); border-color: var(--orange); }
+.store-badge.pass { color: #3fb950; border-color: #3fb950; }
+.store-badge.fail { color: var(--red); border-color: var(--red); }
+.store-badge.error { color: var(--orange); border-color: var(--orange); }
