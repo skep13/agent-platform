@@ -18,8 +18,8 @@ TOKEN=ci-owner-token
 fail() { echo "FAIL: $*" >&2; exit 1; }
 expect() { local what="$1"; shift; "$@" >/dev/null 2>&1 || fail "$what"; echo "ok: $what"; }
 expect_not() { local what="$1"; shift; if "$@" >/dev/null 2>&1; then fail "$what"; fi; echo "ok: $what"; }
-mode_of() { stat -f '%Lp' "$1"; }
-owner_of() { stat -f '%Su:%Sg' "$1"; }
+mode_of() { sudo stat -f '%Lp' "$1"; }
+owner_of() { sudo stat -f '%Su:%Sg' "$1"; }
 expect_mode() { [ "$(mode_of "$1")" = "$2" ] || fail "mode of $1 is $(mode_of "$1"), want $2"; echo "ok: $1 mode $2"; }
 expect_owner() { [ "$(owner_of "$1")" = "$2" ] || fail "owner of $1 is $(owner_of "$1"), want $2"; echo "ok: $1 owned by $2"; }
 core_answers() { printf 'header = "authorization: Bearer %s"\n' "$TOKEN" | curl -fsS -K - -o /dev/null "http://127.0.0.1:$PORT/api/chats"; }
