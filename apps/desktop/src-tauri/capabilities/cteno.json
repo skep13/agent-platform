@@ -1,8 +1,0 @@
-{
-  "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "cteno-page",
-  "description": "The Cteno chat page (on this machine) may show notifications and nothing else.",
-  "windows": ["main"],
-  "remote": { "urls": ["http://127.0.0.1:*", "http://localhost:*"] },
-  "permissions": ["notification:default"]
-}

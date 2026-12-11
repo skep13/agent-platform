@@ -127,16 +127,16 @@ export function Chat() {
           return i === -1 ? [...all, line] : [...all.slice(0, i), line, ...all.slice(i + 1)];
         });
       else if (e.type === "browser") setPage({ url: e.url, title: e.title });
-      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify("Cteno needs you in the browser", e.reason));
+      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify("Annex needs you in the browser", e.reason));
       else if (e.type === "browser_back") setBrowserWait(null);
-      else if (e.type === "approval") (setAsk(e), void notify("Cteno is asking", e.reason || e.command));
+      else if (e.type === "approval") (setAsk(e), void notify("Annex is asking", e.reason || e.command));
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
-        void notify("Cteno finished", e.summary || "Your answer is ready.");
+        void notify("Annex finished", e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
@@ -316,7 +316,7 @@ export function Chat() {
   if (signedOut)
     return (
       <form
-        className="cteno signin"
+        className="annex signin"
         onSubmit={(e) => {
           e.preventDefault();
           api.login(token.trim()).then(refresh).catch(fail);
@@ -337,7 +337,7 @@ export function Chat() {
 
   return (
     <div
-      className={`cteno app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -347,7 +347,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Cteno
+          <img src="/orb.svg" alt="" /> Annex
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -479,7 +479,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Cteno" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Annex" aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files

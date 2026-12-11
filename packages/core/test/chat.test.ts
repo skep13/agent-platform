@@ -10,7 +10,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
 
 function repo(): string {
-  const dir = tmp("cteno-chat-repo-");
+  const dir = tmp("annex-chat-repo-");
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "sum.js"), "exports.sum = (a, b) => a - b;\n");
   git(dir, "add", "-A");
@@ -24,7 +24,7 @@ const FIX: Turn[] = [call("edit_file", { path: "sum.js", old_text: "a - b", new_
 
 function session(lines: string[], turns: Turn[], extra: Partial<ChatIo> = {}) {
   const repoDir = repo();
-  const home = tmp("cteno-chat-home-");
+  const home = tmp("annex-chat-home-");
   const out: string[] = [];
   const requests: TurnRequest[] = [];
   let i = 0;
@@ -56,7 +56,7 @@ function session(lines: string[], turns: Turn[], extra: Partial<ChatIo> = {}) {
   return { run, out: () => out.join(""), requests, repoDir, home, prompts };
 }
 
-describe("cteno chat", () => {
+describe("annex chat", () => {
   it("streams the answer, shows the change, and applies it into the repository on request", async () => {
     const s = session(["fix the sum bug", "/diff", "/apply", "/exit"], FIX);
     expect(await s.run()).toBe(0);
@@ -67,7 +67,7 @@ describe("cteno chat", () => {
     expect(text).toContain("+exports.sum = (a, b) => a + b;");
     expect(text).toContain("Applied to your repository.");
     expect(readFileSync(join(s.repoDir, "sum.js"), "utf8")).toContain("a + b");
-    expect(git(s.repoDir, "branch", "--list", "cteno/*").trim()).toBe("");
+    expect(git(s.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
   });
 
   it("keeps the conversation between turns", async () => {
@@ -147,7 +147,7 @@ describe("cteno chat", () => {
   });
 
   it("hands a task to a signed-in CLI agent and checkpoints what it changed", async () => {
-    const bin = tmp("cteno-chat-bin-");
+    const bin = tmp("annex-chat-bin-");
     const script = join(bin, "fakeclaude");
     writeFileSync(script, 'console.log("worked on: " + process.argv[2]);\nrequire("node:fs").writeFileSync("from-delegate.txt", "hi");\n');
     chmodSync(script, 0o755);
@@ -162,18 +162,18 @@ describe("cteno chat", () => {
   it("asks what to do with changes on exit: keep leaves the branch, discard removes it", async () => {
     const keep = session(["fix it", "/exit", "k"], FIX);
     await keep.run();
-    expect(keep.out()).toMatch(/Kept\. Review: git -C .* diff HEAD\.\.\.cteno\//);
-    expect(git(keep.repoDir, "branch", "--list", "cteno/*")).toContain("cteno/");
+    expect(keep.out()).toMatch(/Kept\. Review: git -C .* diff HEAD\.\.\.annex\//);
+    expect(git(keep.repoDir, "branch", "--list", "annex/*")).toContain("annex/");
     expect(readFileSync(join(keep.repoDir, "sum.js"), "utf8")).toContain("a - b");
     const drop = session(["fix it", "/exit", "x"], FIX);
     await drop.run();
-    expect(git(drop.repoDir, "branch", "--list", "cteno/*").trim()).toBe("");
+    expect(git(drop.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
   });
 
   it("leaves no working copy behind when nothing changed", async () => {
     const s = session(["hello", "/exit"], [say("hi")]);
     await s.run();
-    expect(git(s.repoDir, "branch", "--list", "cteno/*").trim()).toBe("");
+    expect(git(s.repoDir, "branch", "--list", "annex/*").trim()).toBe("");
     expect(s.prompts.some((p) => p.includes("You have changes"))).toBe(false);
   });
 
@@ -192,18 +192,18 @@ describe("cteno chat", () => {
   });
 });
 
-describe("cteno chat banner", () => {
+describe("annex chat banner", () => {
   it("shows the welcome box and a status line in a colour terminal, and neither otherwise", async () => {
     const colour = session(["hello", "/exit"], [say("hi")], { banner: true });
     await colour.run();
     const text = colour.out().replace(/\x1b\[[0-9;]*m/g, "");
-    expect(text).toContain("Welcome to Cteno");
+    expect(text).toContain("Welcome to Annex");
     expect(text).toMatch(/build · fake\/m1 · context \d+% · 0 files changed/);
     expect(text).toContain("────");
     expect(text).toContain("❯ ");
     const plain = session(["hello", "/exit"], [say("hi")]);
     await plain.run();
-    expect(plain.out()).not.toContain("Welcome to Cteno");
+    expect(plain.out()).not.toContain("Welcome to Annex");
     expect(plain.out()).not.toContain("context ");
   });
 });

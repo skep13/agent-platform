@@ -8,7 +8,7 @@ import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
 
-const tempDir = () => mkdtempSync(join(tmpdir(), "cteno-sess-"));
+const tempDir = () => mkdtempSync(join(tmpdir(), "annex-sess-"));
 const owner: Principal = { kind: "owner" };
 const named = (name: string): Principal => ({ kind: "named", name });
 const json = { "content-type": "application/json" };

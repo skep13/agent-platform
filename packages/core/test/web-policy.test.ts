@@ -47,7 +47,7 @@ describe("web access for jobs", () => {
   });
 
   it("is saved with the job, and bad sites are refused", () => {
-    const s = new Scheduler(mkdtempSync(join(tmpdir(), "cteno-webjob-")), async () => ({ chat: "c" }));
+    const s = new Scheduler(mkdtempSync(join(tmpdir(), "annex-webjob-")), async () => ({ chat: "c" }));
     expect(s.add({ name: "news", prompt: "p", every: "daily", time: "08:00", web: { search: true, sites: ["bbc.co.uk"] } }).web).toEqual({ search: true, sites: ["bbc.co.uk"] });
     expect(() => s.add({ name: "bad", prompt: "p", every: "daily", time: "08:00", web: { sites: ["192.168.1.10"] } })).toThrow(/public site/);
   });

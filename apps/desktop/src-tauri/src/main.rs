@@ -17,19 +17,19 @@ fn home_file(rel: &str) -> Option<String> {
     fs::read_to_string(format!("{home}/{rel}")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
-/// Where Cteno runs: CTENO_SERVER, else the first line of ~/.cteno/server-url, else this machine.
+/// Where Annex runs: ANNEX_SERVER, else the first line of ~/.annex/server-url, else this machine.
 fn core_url() -> Url {
-    let raw = std::env::var("CTENO_SERVER").ok().filter(|s| !s.trim().is_empty()).or_else(|| home_file(".cteno/server-url"));
+    let raw = std::env::var("ANNEX_SERVER").ok().filter(|s| !s.trim().is_empty()).or_else(|| home_file(".annex/server-url"));
     raw.and_then(|r| Url::parse(r.lines().next().unwrap_or("").trim()).ok()).unwrap_or_else(|| Url::parse(DEFAULT_CORE).unwrap())
 }
 
-/// A token to sign in with, from the same places the cteno command looks.
+/// A token to sign in with, from the same places the annex command looks.
 fn token() -> Option<String> {
-    std::env::var("CTENO_TOKEN")
+    std::env::var("ANNEX_TOKEN")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .or_else(|| home_file(".config/cteno/token"))
-        .or_else(|| home_file(".cteno/token"))
+        .or_else(|| home_file(".config/annex/token"))
+        .or_else(|| home_file(".annex/token"))
         .or_else(|| home_file("agent-platform/data/owner-token"))
 }
 
@@ -63,10 +63,10 @@ fn toggle(app: &AppHandle) {
 
 const DEFAULT_HUB: &str = "http://127.0.0.1:8090";
 
-/// Where the sign-in and the network live: CTENO_HUB_URL, else the first line of ~/.cteno/hub-url, else this machine.
+/// Where the sign-in and the network live: ANNEX_HUB_URL, else the first line of ~/.annex/hub-url, else this machine.
 fn hub_url() -> Url {
-    let from_env = std::env::var("CTENO_HUB_URL").ok();
-    let from_file = std::env::var("HOME").ok().and_then(|h| fs::read_to_string(format!("{h}/.cteno/hub-url")).ok());
+    let from_env = std::env::var("ANNEX_HUB_URL").ok();
+    let from_file = std::env::var("HOME").ok().and_then(|h| fs::read_to_string(format!("{h}/.annex/hub-url")).ok());
     let raw = from_env.or(from_file).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     raw.and_then(|r| Url::parse(&r).ok()).unwrap_or_else(|| Url::parse(DEFAULT_HUB).unwrap())
 }
@@ -92,16 +92,16 @@ fn open_in_browser(url: &str) {
 }
 
 /// Google refuses to sign people in inside an embedded window, so a provider button opens the
-/// system browser instead. The hub sends the browser back to cteno://auth when it is done.
+/// system browser instead. The hub sends the browser back to annex://auth when it is done.
 fn is_provider_start(hub: &Url, url: &Url) -> bool {
     url.host_str() == hub.host_str()
         && url.port_or_known_default() == hub.port_or_known_default()
         && matches!(url.path(), "/auth/google/start" | "/auth/github/start" | "/auth/apple/start" | "/auth/sso/start")
 }
 
-/// Turns an cteno://auth?... link into the page that finishes signing in inside the app.
+/// Turns an annex://auth?... link into the page that finishes signing in inside the app.
 fn landing(hub: &Url, link: &Url) -> Option<Url> {
-    if link.scheme() != "cteno" || link.host_str() != Some("auth") {
+    if link.scheme() != "annex" || link.host_str() != Some("auth") {
         return None;
     }
     let mut target = hub.clone();
@@ -148,7 +148,7 @@ fn main() {
             let hub = hub_url();
             let nav_hub = hub.clone();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
-                .title("Cteno")
+                .title("Annex")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(Color(10, 11, 13, 255))
@@ -164,13 +164,13 @@ fn main() {
                 .build()?;
             fit(&win);
 
-            // The menu bar icon: Cteno keeps running when its window is closed.
-            let open = MenuItem::with_id(app, "show", "Open Cteno", true, Some("CmdOrCtrl+Shift+Space"))?;
+            // The menu bar icon: Annex keeps running when its window is closed.
+            let open = MenuItem::with_id(app, "show", "Open Annex", true, Some("CmdOrCtrl+Shift+Space"))?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Cteno", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Annex", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
             let reload_core = core.clone();
-            let mut tray = TrayIconBuilder::with_id("cteno").tooltip("Cteno").menu(&menu).show_menu_on_left_click(true);
+            let mut tray = TrayIconBuilder::with_id("annex").tooltip("Annex").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -187,10 +187,10 @@ fn main() {
             })
             .build(app)?;
 
-            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Cteno up from anywhere, or hides it.
+            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Annex up from anywhere, or hides it.
             let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
             if let Err(e) = app.global_shortcut().register(shortcut) {
-                eprintln!("The Cteno shortcut is taken by another app: {e}");
+                eprintln!("The Annex shortcut is taken by another app: {e}");
             }
 
             let handle = app.handle().clone();
@@ -216,7 +216,7 @@ fn main() {
                     fit(&win);
                 }
             }
-            // Closing hides the window; Cteno keeps working and the menu bar icon brings it back.
+            // Closing hides the window; Annex keeps working and the menu bar icon brings it back.
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
@@ -224,7 +224,7 @@ fn main() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Cteno could not start");
+        .expect("Annex could not start");
     app.run(|app, event| {
         // Clicking the Dock icon brings the window back.
         #[cfg(target_os = "macos")]
@@ -261,13 +261,13 @@ mod tests {
 
     #[test]
     fn a_sign_in_link_lands_on_the_right_page() {
-        let code = landing(&hub(), &Url::parse("cteno://auth?code=abc123").unwrap()).unwrap();
+        let code = landing(&hub(), &Url::parse("annex://auth?code=abc123").unwrap()).unwrap();
         assert_eq!(code.as_str(), "http://127.0.0.1:8090/auth/handoff?code=abc123");
-        let ticket = landing(&hub(), &Url::parse("cteno://auth?ticket=t_9").unwrap()).unwrap();
+        let ticket = landing(&hub(), &Url::parse("annex://auth?ticket=t_9").unwrap()).unwrap();
         assert_eq!(ticket.as_str(), "http://127.0.0.1:8090/room#2fa=t_9");
-        let error = landing(&hub(), &Url::parse("cteno://auth?error=sign-in+was+cancelled").unwrap()).unwrap();
+        let error = landing(&hub(), &Url::parse("annex://auth?error=sign-in+was+cancelled").unwrap()).unwrap();
         assert_eq!(error.as_str(), "http://127.0.0.1:8090/room#auth-error=sign-in+was+cancelled");
         assert!(landing(&hub(), &Url::parse("https://evil.test/auth?code=x").unwrap()).is_none());
-        assert!(landing(&hub(), &Url::parse("cteno://other?code=x").unwrap()).is_none());
+        assert!(landing(&hub(), &Url::parse("annex://other?code=x").unwrap()).is_none());
     }
 }

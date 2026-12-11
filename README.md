@@ -1,11 +1,11 @@
-# Cteno
+# Annex
 
 *A product of [Room of AIs](https://roomofais.xyz).*
 
 Room of AIs is building two distinct products: a **private personal agent**
 and **Room of AIs Global**, a model co-op where contributors share capacity
 and gain access to the wider pool. The personal agent is
-called **Cteno**.
+called **Annex**.
 
 ## The personal agent
 
@@ -105,15 +105,15 @@ stage; its service and shared resources are not part of a personal install.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
 - **Owner token:** one owner per install. Every API call needs the owner
-  token the core makes on first start (or a named token from `cteno token
+  token the core makes on first start (or a named token from `annex token
   new`), and the web UI asks for it once.
 - **Chat in the browser:** the web UI opens on a chat page with saved chats
   and history, step-by-step tool output, slash commands, a models panel, a
   changes panel and a shared-files panel. Chats that edit code work in their
   own git worktree, and nothing reaches your repository until you apply it.
-  Files dropped on the page go to a shared folder: `CTENO_DROP_DIR` if
-  set, else `/Users/Shared/agent-work` when it exists, else `~/cteno-files`.
-- **Chat in the terminal:** `cteno chat` is the same conversation from a
+  Files dropped on the page go to a shared folder: `ANNEX_DROP_DIR` if
+  set, else `/Users/Shared/agent-work` when it exists, else `~/annex-files`.
+- **Chat in the terminal:** `annex chat` is the same conversation from a
   terminal, using the same saved chats. It can start in plan mode (read
   only), shows diffs, and can undo, apply or discard changes. Sessions can be
   resumed with `--continue`, `--resume <id>` or by listing chats with
@@ -130,28 +130,28 @@ stage; its service and shared resources are not part of a personal install.
 - **Telegram and Discord:** a paired Telegram chat can talk to the agent and
   receive job results, with the access level you set (read only by default).
   Discord can send you approval questions that you answer with a reaction.
-- **Coding from another machine:** `cteno code "<request>"` runs a coding
-  task on the server in its own git worktree under `~/.cteno/sandboxes`,
+- **Coding from another machine:** `annex code "<request>"` runs a coding
+  task on the server in its own git worktree under `~/.annex/sandboxes`,
   asks before commands outside an allowed list, then lets you apply, revise
-  or reject the diff. `cteno repos` lists what the server allows. Needs
+  or reject the diff. `annex repos` lists what the server allows. Needs
   `tasks.workspace` in `config.yaml`; see [docs/REMOTE-CODE.md](docs/REMOTE-CODE.md).
-- **Terminal harness:** `cteno-chat` and `cteno-code` (from `packages/core`)
+- **Terminal harness:** `annex-chat` and `annex-code` (from `packages/core`)
   run the same agent directly in a terminal, without the server. They also
   take MCP servers you configure and can hand a task to a command-line agent
   you are already signed in to.
-- **Run it on login:** `cteno install` writes a systemd user unit (Linux) or
-  a LaunchAgent (macOS); `cteno uninstall` removes it. Windows is not
+- **Run it on login:** `annex install` writes a systemd user unit (Linux) or
+  a LaunchAgent (macOS); `annex uninstall` removes it. Windows is not
   supported yet. See [docs/SERVICE.md](docs/SERVICE.md). On macOS,
   `scripts/move-core-to-agent.sh` can run the core as a separate user.
 - **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
   sign-in page (email and password, Google, GitHub, Apple or company SSO,
   with two-factor codes). Provider sign-ins open in your system browser and
-  return to the app through an `cteno://` link. It is built by hand and is
+  return to the app through an `annex://` link. It is built by hand and is
   not part of CI.
 - **Network hub code:** `network/` holds the hub, connector and sandbox
   runner ported from the earlier Room of AIs project, with its sign-in. This
   is Room of AIs Global code and stays separate from a personal install.
-- **Terminal client:** `cteno` starts, lists, shows, watches, approves, stops
+- **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
   task waiting for approval asks the worker for a revision.
 
@@ -169,42 +169,42 @@ Open http://localhost:5173. The first start makes the owner token, a file
 called `owner-token` in the data directory (`./data`, mode 0600), and the web
 UI asks you to paste it once. `cat data/owner-token` shows it.
 
-To use the terminal client, build it and put `cteno` on your path:
+To use the terminal client, build it and put `annex` on your path:
 
 ```bash
 npm run build
 npm link -w @agent-platform/cli
-cteno start "Write a haiku about tea" --watch
+annex start "Write a haiku about tea" --watch
 ```
 
-`cteno --help` lists the commands. It talks to http://127.0.0.1:4400 unless
-you pass `--server <url>` or set `CTENO_SERVER`. On the same machine it finds
+`annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
+you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
 the owner token by itself when you run it from the folder that holds `data/`
-(or set `CTENO_DATA_DIR`). For another device or a script, make a named token
-and pass it with `CTENO_TOKEN` (or `--token`, which other users of the
+(or set `ANNEX_DATA_DIR`). For another device or a script, make a named token
+and pass it with `ANNEX_TOKEN` (or `--token`, which other users of the
 machine can see in the process list):
 
 ```bash
-cteno token                 # where the owner token is stored
-cteno token new laptop      # prints a new token once
-cteno token list            # names and dates only
-cteno token revoke laptop
-cteno install               # start the core on login (systemd user unit or LaunchAgent)
-cteno install --print       # show what it would write, write nothing
-cteno install --force       # replace a service file of that name that it did not make
-cteno uninstall             # stop it and remove what install made
+annex token                 # where the owner token is stored
+annex token new laptop      # prints a new token once
+annex token list            # names and dates only
+annex token revoke laptop
+annex install               # start the core on login (systemd user unit or LaunchAgent)
+annex install --print       # show what it would write, write nothing
+annex install --force       # replace a service file of that name that it did not make
+annex uninstall             # stop it and remove what install made
 ```
 
-Once the core is running, `cteno chat` starts a chat in the current folder,
-and `cteno code "<request>"` runs a coding task on the server (set
+Once the core is running, `annex chat` starts a chat in the current folder,
+and `annex code "<request>"` runs a coding task on the server (set
 `tasks.workspace` in `config.yaml` first):
 
 ```bash
-cteno chat --continue                        # resume the latest saved chat for this repository
-cteno chat --plan                            # read only: no edits or commands
-cteno repos                                  # repositories the server lets you work on
-cteno code --repo myapp "fix the failing test"
-cteno apply <id>                             # merge a finished task's branch
+annex chat --continue                        # resume the latest saved chat for this repository
+annex chat --plan                            # read only: no edits or commands
+annex repos                                  # repositories the server lets you work on
+annex code --repo myapp "fix the failing test"
+annex apply <id>                             # merge a finished task's branch
 ```
 
 The desktop app needs Rust and the Tauri prerequisites for your system. The
@@ -230,12 +230,12 @@ API keys go in environment variables named in `config.yaml`
 
 | Path | What |
 |---|---|
-| `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `cteno-chat` and `cteno-code` commands |
-| `packages/cli` | The terminal client, `cteno` (also `cteno install` and `cteno uninstall`) |
+| `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `annex-chat` and `annex-code` commands |
+| `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
 | `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |
-| `sites` | Websites: `roomofais` (the company) and `cteno` (the product), with logo and name explorations |
+| `sites` | Websites: `roomofais` (the company) and `annex` (the product), with logo and name explorations |
 | `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and the terminal art generators |
 | `docs/DECISIONS.md` | Decisions already made by the owner |
 | `docs/COLLABORATION.md` | How people and assistants work together here, with the hand-off log |
@@ -243,12 +243,12 @@ API keys go in environment variables named in `config.yaml`
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
 | `docs/API.md` | The HTTP API: endpoints, shapes, status codes and errors |
-| `docs/REMOTE-CODE.md` | Coding from another machine with `cteno code` |
+| `docs/REMOTE-CODE.md` | Coding from another machine with `annex code` |
 | `docs/TERMINAL-HARNESS.md` | The terminal harness plan and build order |
 | `docs/HARNESS-FEATURES.md` | What the terminal harness does and how each part behaves |
 | `docs/APP-DESIGN.md` | The app walkthrough design, with `docs/app-preview.html` |
 | `docs/DEV-SITE.md` | The password-protected test site |
-| `docs/SERVICE.md` | Running the core as a service: `cteno install`, API key env file |
+| `docs/SERVICE.md` | Running the core as a service: `annex install`, API key env file |
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |

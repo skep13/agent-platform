@@ -539,7 +539,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const dc = discord.status();
       add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
       const hermes = join(homedir(), ".hermes");
-      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: cteno import hermes`);
+      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
       return { checks };
     }));
     app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));

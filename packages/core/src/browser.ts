@@ -5,7 +5,7 @@ import { join } from "node:path";
 /**
  * A browser the agent drives and the owner can watch and take over, for pages that need a
  * sign-in. It is the owner's Chrome (or Chromium) run without a window, with its own profile
- * under ~/.cteno/browser, so sign-ins persist between chats. Each chat gets its own tab.
+ * under ~/.annex/browser, so sign-ins persist between chats. Each chat gets its own tab.
  * It talks to Chrome over the DevTools protocol on a local port; nothing else is installed.
  */
 
@@ -21,7 +21,7 @@ const CANDIDATES =
       : ["C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe"];
 
 export function findChrome(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  if (env.CTENO_BROWSER) return existsSync(env.CTENO_BROWSER) ? env.CTENO_BROWSER : undefined;
+  if (env.ANNEX_BROWSER) return existsSync(env.ANNEX_BROWSER) ? env.ANNEX_BROWSER : undefined;
   return CANDIDATES.find((p) => existsSync(p));
 }
 
@@ -56,13 +56,13 @@ const KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 
 const READ_SCRIPT = `(() => {
   const seen = [];
   const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && r.bottom > 0 && r.top < innerHeight * 3; };
-  document.querySelectorAll("[data-cteno-n]").forEach((el) => el.removeAttribute("data-cteno-n"));
+  document.querySelectorAll("[data-annex-n]").forEach((el) => el.removeAttribute("data-annex-n"));
   const pick = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=tab], [role=checkbox], [role=menuitem], [contenteditable=true], summary';
   let n = 0;
   for (const el of document.querySelectorAll(pick)) {
     if (!visible(el) || el.disabled) continue;
     if (++n > 150) break;
-    el.setAttribute("data-cteno-n", String(n));
+    el.setAttribute("data-annex-n", String(n));
     const tag = el.tagName.toLowerCase();
     const type = (el.getAttribute("type") || "").toLowerCase();
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (type || "text") + " field" : tag === "textarea" ? "text box" : tag === "select" ? "choice" : tag);
@@ -100,7 +100,7 @@ export class Browser {
   private async start(): Promise<void> {
     if (this.ws?.readyState === WebSocket.OPEN) return;
     this.starting ??= (async () => {
-      if (!this.chrome) throw new BrowserError("No Chrome or Chromium was found. Install one, or set CTENO_BROWSER to its path.");
+      if (!this.chrome) throw new BrowserError("No Chrome or Chromium was found. Install one, or set ANNEX_BROWSER to its path.");
       mkdirSync(this.profile, { recursive: true, mode: 0o700 });
       const portFile = join(this.profile, "DevToolsActivePort");
       rmSync(portFile, { force: true });
@@ -225,7 +225,7 @@ export class Browser {
   private async centre(tab: Tab, n: number): Promise<{ x: number; y: number; kind: string }> {
     const found = await this.evaluate<{ x: number; y: number; kind: string } | null>(
       tab,
-      `(() => { const el = document.querySelector('[data-cteno-n="${n}"]'); if (!el) return null; el.scrollIntoView({ block: "center", inline: "center" }); const r = el.getBoundingClientRect();
+      `(() => { const el = document.querySelector('[data-annex-n="${n}"]'); if (!el) return null; el.scrollIntoView({ block: "center", inline: "center" }); const r = el.getBoundingClientRect();
         const t = (el.getAttribute("type") || "").toLowerCase(); const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
         const kind = t === "password" || /password|one-time-code|cc-/.test(ac) ? "secret" : "plain";
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, kind }; })()`,

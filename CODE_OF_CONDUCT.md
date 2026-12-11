@@ -1,6 +1,6 @@
 # Code of conduct
 
-Cteno is for everyone: homelabbers, students, researchers and
+Annex is for everyone: homelabbers, students, researchers and
 companies. Keep it a place people want to come back to.
 
 ## Expected
