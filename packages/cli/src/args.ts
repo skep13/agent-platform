@@ -20,7 +20,12 @@ Commands:
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
-  apply <id>                    Merge a finished coding task's branch into its repository
+  diff <id>                     Show what a coding task changed, against where it started
+  apply <id> [--mode merge|ff|patch] [--target <branch>]
+                                Bring an approved coding task's branch into its repository:
+                                a merge commit (default), a fast-forward only, or a patch
+                                printed here that leaves the repository alone. --target
+                                names the branch (default: the one checked out)
   reject <id>                   Discard a task that is waiting for approval
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
@@ -73,7 +78,8 @@ export type Command =
   | { name: "show"; id: string }
   | { name: "watch"; id: string; idleSeconds?: number }
   | { name: "approve"; id: string }
-  | { name: "apply"; id: string }
+  | { name: "diff"; id: string }
+  | { name: "apply"; id: string; mode?: ApplyMode; target?: string }
   | { name: "reject"; id: string }
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
@@ -108,6 +114,8 @@ const OPTIONS = {
   print: { type: "boolean" },
   force: { type: "boolean" },
   config: { type: "string" },
+  mode: { type: "string" },
+  target: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -167,6 +175,18 @@ interface Flags {
   model?: string;
   resume?: string;
   plan?: boolean;
+  mode?: string;
+  target?: string;
+}
+
+export type ApplyMode = "merge" | "ff" | "patch";
+
+const APPLY_MODES: ApplyMode[] = ["merge", "ff", "patch"];
+
+function applyMode(value: string | undefined): ApplyMode | undefined {
+  if (value === undefined) return undefined;
+  if (!APPLY_MODES.includes(value as ApplyMode)) throw new UsageError(`--mode must be merge, ff or patch, got "${value}"`);
+  return value as ApplyMode;
 }
 
 function buildTokenCommand(positionals: string[]): Command {
@@ -200,6 +220,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--print", !flags.print || name === "install", name);
   onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
+  onlyFor("--mode", flags.mode === undefined || name === "apply", name);
+  onlyFor("--target", flags.target === undefined || name === "apply", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -228,8 +250,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id!, ...idle };
     }
+    case "apply": {
+      const [id] = exactly(positionals, ["id"], name);
+      const mode = applyMode(flags.mode);
+      if (mode === "patch" && flags.target !== undefined) throw new UsageError("--target does not apply to a patch");
+      return { name, id: id!, ...(mode ? { mode } : {}), ...(flags.target !== undefined ? { target: nonBlank(flags.target, "target branch") } : {}) };
+    }
     case "show":
-    case "apply":
+    case "diff":
     case "reject":
     case "approve": {
       const [id] = exactly(positionals, ["id"], name);
@@ -283,7 +311,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

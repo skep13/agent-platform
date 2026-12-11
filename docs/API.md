@@ -23,6 +23,8 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Send a message to a task](#send-a-message-to-a-task)
 - [Stop a task](#stop-a-task)
 - [Stop all](#stop-all)
+- [See a coding task's changes](#see-a-coding-tasks-changes)
+- [Apply a coding task](#apply-a-coding-task)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -257,6 +259,9 @@ event; nothing happens off the timeline.
 | `approved`, `rejected` | none | The owner decided |
 | `stopped` | none | The task was stopped. When it cancels a revision, the status goes back to `awaiting_approval` |
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
+| `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
+| `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 
 ## Start a task
 
@@ -460,6 +465,99 @@ with its earlier answer (see [stop a task](#stop-a-task)). The list is empty
 when nothing was running. Tasks waiting for approval are not touched. It never
 fails with 404 or 409.
 
+## See a coding task's changes
+
+`GET /api/tasks/:id/diff`
+
+**200** with what a coding task changed against the commit its worktree
+started from, new files included:
+
+```json
+{
+  "branch": "cteno/0b0c8f2e5f2a",
+  "base": "4c1d0e9...",
+  "live": true,
+  "files": ["M sum.js", "A sum.test.js"],
+  "patch": "diff --git a/sum.js b/sum.js\n..."
+}
+```
+
+- `live` is true when the diff was read from the worktree just now. While
+  the task is `queued` or `running`, and after the worktree is gone (applied
+  or rejected), the reply is the last `diff` event on the timeline and `live`
+  is false.
+- `base` is `null` for a task saved by an older version, which diffs
+  against the worktree's own `HEAD`.
+- A patch over 200,000 characters is cut, with a line saying how much was
+  left out.
+
+Errors: 404 for an unknown id, 409 for a task that has no worktree (it was
+not a coding task).
+
+```bash
+curl -s http://127.0.0.1:4400/api/tasks/$ID/diff -H "Authorization: Bearer $TOKEN"
+```
+
+The terminal client: `cteno diff <id>`.
+
+## Apply a coding task
+
+`POST /api/tasks/:id/apply`, with an optional body:
+
+```json
+{ "mode": "merge", "target": "main" }
+```
+
+- `mode` (optional): `merge` (the default) makes a merge commit on the
+  target branch. `ff` moves the target branch forward to the task's branch
+  and refuses when the target has commits the task's branch does not have.
+  `patch` changes no branch at all and answers with the work as a patch.
+- `target` (optional, not with `patch`): the branch to bring the work into.
+  Default: the branch checked out in the repository.
+
+Applying is the owner's decision on the work. It is allowed only on a task
+that is `awaiting_approval` (applying approves it) or already `approved`, and
+nothing in a job can call it. The job's changes are committed on its branch
+first, by "Cteno".
+
+- **The checkout is never mixed with.** When the target is the branch
+  checked out in the repository, apply refuses while that checkout has
+  uncommitted changes to tracked files (git itself refuses to overwrite an
+  untracked file). When the target is another branch, the merge happens in a
+  temporary worktree that is removed afterwards, so the checkout and its
+  files are not touched at all. A target checked out in some other worktree
+  is refused, as is a name that is not a branch.
+- **Conflicts.** When the merge does not go through, it is undone, the
+  task's branch and worktree are kept, the task stays as it was, and the
+  answer is **409** with the files in conflict:
+
+  ```json
+  { "error": "The branch cteno/0b0c8f2e5f2a does not merge cleanly. It is kept; merge it by hand. Conflicts in: sum.js. (...)", "conflicts": ["sum.js"] }
+  ```
+
+  `conflicts` is empty when git stopped for another reason (an untracked
+  file in the way, for example); the error says which.
+
+**200** with the task, now `approved`, and an `applied` event. After a
+`merge` or `ff` the worktree and the task's branch are removed. After a
+`patch` they are kept, so the same task can still be applied with a merge
+later, and the reply has one more field, `patch`: the output of
+`git format-patch` for the task's commits, ready for `git am`.
+
+Errors: 400 for an unknown `mode`, a blank or overlong `target`, or a
+`target` with `patch`; 404 for an unknown id; 409 for a task in another
+status, a task with no worktree left, a dirty checkout, a branch that cannot
+fast-forward, an unknown or busy target branch, or a merge conflict.
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/apply -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"mode":"ff","target":"main"}'
+```
+
+The terminal client: `cteno apply <id> [--mode merge|ff|patch] [--target
+<branch>]`. With `--mode patch` it prints the patch and nothing else, so
+`cteno apply <id> --mode patch > work.patch` saves it.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
@@ -480,9 +578,6 @@ secret when it is made.
 
 ## Not there yet
 
-- **Diff.** The ROADMAP lists a job's diff. Tasks produce text answers only;
-  there are no sandboxes, worktrees or file edits yet, so a diff has no
-  meaning today. It comes with the sandboxes.
 - **Token scopes**, rotating the owner token, and token expiry. Every token
   can do everything except manage tokens. To replace the owner token, stop the
   core, delete `owner-token` and start it again.

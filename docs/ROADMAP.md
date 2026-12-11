@@ -45,8 +45,11 @@ Some later pieces were built first, to make it usable every day.
 - The service runs in the background under its own account
   (`cteno install`: launchd or systemd).
 - Terminal client `cteno` and a documented HTTP API ([API.md](API.md)):
-  start a job, watch it, list, diff, message, approve, stop. Everything but
-  diff is built; diff waits for sandboxes, because jobs produce no files yet.
+  start a job, watch it, list, diff, message, approve, apply, stop. Built:
+  `cteno diff` shows a coding job's changes against the commit it started
+  from, and `cteno apply` brings an approved branch in as a merge, a
+  fast-forward or a patch, into a named branch or the checked-out one,
+  reporting conflicts and never touching a checkout with uncommitted changes.
 - Sandboxes per job (git worktree + container), carrying over the Room of
   AIs test bench; tools to read/edit files, run commands and tests.
   **First slice built:** with `tasks.workspace` set, a coding task runs a worker
@@ -55,7 +58,7 @@ Some later pieces were built first, to make it usable every day.
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
   `tools`. Not yet: containers, approval tiers for commands outside the
-  allowlist, `cteno diff`, and applying an approved branch.
+  allowlist.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait

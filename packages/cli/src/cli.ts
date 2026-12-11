@@ -4,7 +4,7 @@ import { Client, type FetchFn } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { printable } from "./printable.js";
-import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
+import { renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
@@ -46,6 +46,15 @@ async function follow(client: Client, id: string, json: boolean, print: Print, o
 }
 
 const codeKey = (answer: string) => answer.trim().toLowerCase();
+
+function appliedText(task: Task): string {
+  const applied = task.events.findLast((e) => e.type === "applied");
+  if (applied?.type !== "applied" || !applied.merged) return `Approved task ${shortId(task.id)}. There was nothing to merge.`;
+  const target = applied.target ?? "the checked-out branch";
+  return applied.mode === "ff"
+    ? `Applied task ${shortId(task.id)}. ${target} on the server was fast-forwarded to its branch.`
+    : `Applied task ${shortId(task.id)}. Its branch was merged into ${target} on the server.`;
+}
 
 /**
  * `cteno code`: starts a coding task on the server, shows each step, puts commands outside the
@@ -177,9 +186,14 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       printTask(task, `Approved task ${shortId(task.id)}`);
       return;
     }
+    case "diff": {
+      const diff = await client.diff(await client.resolveId(command.id));
+      print(json ? JSON.stringify(diff, null, 2) : renderDiff(diff));
+      return;
+    }
     case "apply": {
-      const task = await client.apply(await client.resolveId(command.id));
-      printTask(task, `Applied task ${shortId(task.id)}. Its branch was merged into the repository on the server.`);
+      const task = await client.apply(await client.resolveId(command.id), { ...(command.mode ? { mode: command.mode } : {}), ...(command.target ? { target: command.target } : {}) });
+      printTask(task, task.patch !== undefined ? task.patch.trimEnd() || "Nothing to put in a patch." : appliedText(task));
       return;
     }
     case "reject": {

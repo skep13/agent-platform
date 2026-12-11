@@ -20,6 +20,7 @@ import { importHermes } from "./import-hermes.js";
 import { jailAvailable } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
+import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
@@ -265,9 +266,22 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
 
-  app.post("/api/tasks/:id/apply", async (c) => {
+  app.post("/api/tasks/:id/apply", limitBody, async (c) => {
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { mode?: unknown; target?: unknown };
+    if (body.mode !== undefined && !APPLY_MODES.includes(body.mode as ApplyMode)) return c.json({ error: `mode must be ${APPLY_MODES.map((m) => `"${m}"`).join(", ")}` }, 400);
+    if (body.target !== undefined && (typeof body.target !== "string" || !body.target.trim() || body.target.length > 200)) return c.json({ error: "target must be a branch name" }, 400);
+    if (body.mode === "patch" && body.target !== undefined) return c.json({ error: "a patch has no target branch" }, 400);
     try {
-      return c.json(await tasks.apply(c.req.param("id")));
+      return c.json(await tasks.apply(c.req.param("id"), { ...(body.mode ? { mode: body.mode as ApplyMode } : {}), ...(typeof body.target === "string" ? { target: body.target.trim() } : {}) }));
+    } catch (e) {
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
+    }
+  });
+
+  app.get("/api/tasks/:id/diff", async (c) => {
+    try {
+      return c.json(await tasks.diff(c.req.param("id")));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
       return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);

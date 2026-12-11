@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -179,8 +179,12 @@ export class Client {
     return this.call("POST", "/api/tasks", { prompt, ...options });
   }
 
-  apply(id: string): Promise<Task> {
-    return this.call("POST", `/api/tasks/${id}/apply`);
+  apply(id: string, options: { mode?: "merge" | "ff" | "patch"; target?: string } = {}): Promise<Task & { patch?: string }> {
+    return this.call("POST", `/api/tasks/${id}/apply`, options);
+  }
+
+  diff(id: string): Promise<TaskDiff> {
+    return this.call("GET", `/api/tasks/${id}/diff`);
   }
 
   reject(id: string): Promise<Task> {

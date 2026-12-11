@@ -1,4 +1,4 @@
-import type { InnerEvent, Task, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
+import type { InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -88,7 +88,7 @@ function describe(e: TaskEvent): string {
     case "approval_answer":
       return e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once";
     case "applied":
-      return e.merged ? `Merged ${e.branch} into the repository` : "Nothing to merge";
+      return describeApplied(e);
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":
@@ -100,6 +100,21 @@ function describe(e: TaskEvent): string {
     default:
       return describeInner(e);
   }
+}
+
+function describeApplied(e: Extract<TaskEvent, { type: "applied" }>): string {
+  if (e.mode === "patch") return `Made a patch of ${e.branch}; the branch is kept`;
+  if (!e.merged) return "Nothing to merge";
+  if (e.mode === "ff") return `Fast-forwarded ${e.target ?? "the checked-out branch"} to ${e.branch}`;
+  return `Merged ${e.branch} into ${e.target ?? "the repository"}`;
+}
+
+export function renderDiff(diff: TaskDiff): string {
+  const base = diff.base ? ` against ${diff.base.slice(0, 12)}` : "";
+  const when = diff.live ? "" : " (as last recorded on the timeline)";
+  if (!diff.files.length) return `No changes on ${diff.branch}${base}${when}.`;
+  const count = `${diff.files.length} ${diff.files.length === 1 ? "file" : "files"}`;
+  return [`${count} changed on ${diff.branch}${base}${when}:`, ...diff.files.map((f) => `  ${f}`), "", diff.patch.trimEnd()].join("\n");
 }
 
 export function renderEvent(e: TaskEvent): string {

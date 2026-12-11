@@ -6,7 +6,7 @@ import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
-import { applySandbox, createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
+import { ApplyConflictError, applySandbox, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
@@ -22,11 +22,13 @@ export type TaskStatus =
   | "failed";
 
 const ACTIVE: TaskStatus[] = ["queued", "running"];
+const APPLICABLE: TaskStatus[] = ["awaiting_approval", "approved"];
 
 export class TaskStateError extends Error {
   constructor(
     message: string,
     readonly kind: "not_found" | "conflict" | "unavailable",
+    readonly details: { conflicts?: string[] } = {},
   ) {
     super(message);
     this.name = "TaskStateError";
@@ -54,7 +56,7 @@ export type TaskEvent =
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
   /** A coding job's own worktree, made from the workspace repository. */
-  | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
+  | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string }
   /** One tool call a coding worker made, and what came back. */
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   /** What the job changed so far, against where it started. */
@@ -63,7 +65,15 @@ export type TaskEvent =
   | { type: "approval"; at: string; id: string; command: string; reason: string }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision }
   /** The job's branch was merged into the owner's checkout. */
-  | { type: "applied"; at: string; branch: string; merged: boolean };
+  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: ApplyOptions["mode"]; target?: string | null };
+
+export interface TaskDiff {
+  branch: string;
+  base: string | null;
+  live: boolean;
+  files: string[];
+  patch: string;
+}
 
 export type ApprovalDecision = "once" | "always" | "deny";
 
@@ -487,22 +497,38 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Merges the job's branch into the owner's checkout and removes the worktree. */
-  async apply(id: string): Promise<Task> {
+  async apply(id: string, options: ApplyOptions = {}): Promise<Task & { patch?: string }> {
     const task = this.find(id);
-    this.requireStatus(task, ["awaiting_approval"], "apply");
+    this.requireStatus(task, APPLICABLE, "apply");
     const sandbox = this.sandboxOf(task);
     if (!sandbox) throw new TaskStateError("This task has no worktree to apply.", "conflict");
-    let merged: boolean;
+    let outcome;
     try {
-      merged = (await applySandbox(sandbox, `Cteno: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`)).merged;
+      outcome = await applySandbox(sandbox, `Cteno: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`, undefined, options);
     } catch (e) {
-      throw new TaskStateError(errorText(e), "conflict");
+      throw new TaskStateError(errorText(e), "conflict", e instanceof ApplyConflictError ? { conflicts: e.conflicts } : {});
     }
-    this.requireStatus(task, ["awaiting_approval"], "apply");
-    task.status = "approved";
-    this.push(task, { type: "applied", at: now(), branch: sandbox.branch, merged });
-    this.push(task, { type: "approved", at: now() });
-    return task;
+    this.requireStatus(task, APPLICABLE, "apply");
+    this.push(task, { type: "applied", at: now(), branch: sandbox.branch, merged: outcome.merged, mode: outcome.mode, target: outcome.target });
+    if (task.status !== "approved") {
+      task.status = "approved";
+      this.push(task, { type: "approved", at: now() });
+    }
+    return outcome.patch === undefined ? task : { ...task, patch: outcome.patch };
+  }
+
+  async diff(id: string): Promise<TaskDiff> {
+    const task = this.find(id);
+    const sandbox = this.sandboxOf(task);
+    if (sandbox && !ACTIVE.includes(task.status)) {
+      const live = await diffSandbox(sandbox, undefined, sandbox.base ?? "HEAD");
+      return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...live };
+    }
+    const made = task.events.findLast((e) => e.type === "sandbox");
+    const recorded = task.events.findLast((e) => e.type === "diff");
+    if (made?.type !== "sandbox") throw new TaskStateError("This task has no worktree, so it changed no files.", "conflict");
+    const kept = recorded?.type === "diff" ? { files: recorded.files, patch: recorded.patch } : { files: [], patch: "" };
+    return { branch: made.branch, base: made.base ?? null, live: false, ...kept };
   }
 
   /** The owner's answer to an "approval" event. */
@@ -689,7 +715,7 @@ export class TaskStore extends EventEmitter {
   /** A coding job's worktree, if it has one that still exists. */
   private sandboxOf(task: Task): Sandbox | null {
     const made = task.events.findLast((e) => e.type === "sandbox");
-    return made?.type === "sandbox" && existsSync(made.path) ? { path: made.path, branch: made.branch, repo: made.repo } : null;
+    return made?.type === "sandbox" && existsSync(made.path) ? { path: made.path, branch: made.branch, repo: made.repo, ...(made.base ? { base: made.base } : {}) } : null;
   }
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
@@ -701,7 +727,7 @@ export class TaskStore extends EventEmitter {
     const repo = this.resolveRepo(task.options?.repo);
     if (!repo) throw new Error(`The repository "${task.options?.repo}" is not on this server's list.`);
     const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
-    this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch });
+    this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}) });
     const answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
     lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
     if (task.options?.review === false) return answer;
