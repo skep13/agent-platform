@@ -56,4 +56,6 @@ export function toolsAllowed(level: TierLevel): (tool: string) => boolean {
   return () => true;
 }
 
+export const asksEveryTime = (tier: Tier | undefined): boolean => tier === "publish";
+
 export const levelOf = (given: TierLevel | undefined, interactive: boolean | undefined): TierLevel => given ?? (interactive ? "ask" : "commands");

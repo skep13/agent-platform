@@ -14,7 +14,7 @@ import { route } from "./router.js";
 import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContainers, wantsContainer, type ContainerRuntime, type ContainerSettings, type JobContainer, type RuntimeDetector, type RuntimeName } from "./containers.js";
 import { ActionLog, type ActionEntry } from "./actions.js";
 import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
-import { levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
+import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
 import type { AgentStep } from "./agent.js";
 
@@ -770,7 +770,7 @@ export class TaskStore extends EventEmitter {
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
   private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string): Promise<boolean> {
     const tier = req.tier ?? "outside";
-    const everyTime = tier === "publish";
+    const everyTime = asksEveryTime(tier);
     const first = req.command.trim().split(/\s+/)[0] ?? "";
     const program = first === "fetch" || first === "git" || first.includes(":") ? req.command.trim() : first;
     const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();

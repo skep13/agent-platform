@@ -573,6 +573,10 @@ before it runs (never by the prompt):
   `token <name>` for a named token, `discord`, `telegram`, `stopped`, or
   `nobody (no answer in time)`.
 - Any valid token can answer, as it can approve or apply a task.
+- Chats follow the same rule for a command that reaches the network or
+  publishes: an "always" answer counts as once and the next one is asked
+  again, in `cteno chat` (which offers only yes once or no) and in chats run
+  by the service.
 
 ## Action log
 

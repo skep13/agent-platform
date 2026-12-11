@@ -3,6 +3,7 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
+import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent, type AgentStep } from "./agent.js";
@@ -405,10 +406,11 @@ export class ChatService {
     return runtime ? { runtime, settings, taskId: l.id } : undefined;
   }
 
-  private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
+  private async askOwner(l: Live, req: { command: string; reason: string; tier?: Tier }): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
     const key = approvalKey(req.command);
-    if (l.always.has(key)) return true;
+    const everyTime = asksEveryTime(req.tier);
+    if (!everyTime && l.always.has(key)) return true;
     const id = randomUUID();
     const decision = await new Promise<Decision>((resolve) => {
       l.pending.set(id, { id, command: req.command, reason: req.reason, resolve });
@@ -419,7 +421,7 @@ export class ChatService {
     l.pending.delete(id);
     this.emit(l, { type: "approval_answer", id, decision });
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
-    if (decision === "always") l.always.add(key);
+    if (decision === "always" && !everyTime) l.always.add(key);
     return decision !== "deny";
   }
 
