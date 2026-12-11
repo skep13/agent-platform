@@ -158,6 +158,7 @@ describe("webhook jobs", () => {
     expect(second).not.toBe(first.hook);
     expect(a.scheduler.byHook(job.id, first.hook)).toBeUndefined();
     expect(a.scheduler.byHook(job.id, second)?.id).toBe(job.id);
+    expect(a.scheduler.byHook(job.id, `${second.slice(0, -1)}é`)).toBeUndefined(); // same length in letters, not bytes
   });
 
   it("doctor reports each part", async () => {

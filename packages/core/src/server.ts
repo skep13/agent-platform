@@ -18,7 +18,7 @@ import { ScheduleError } from "./schedules.js";
 import { homedir } from "node:os";
 import { importHermes } from "./import-hermes.js";
 import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
-import { jailAvailable } from "./jail.js";
+import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -526,7 +526,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const slots = registry.slots();
       add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
       add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
-      add("Sandbox", jailAvailable(), jailAvailable() ? "Unattended commands run in the macOS sandbox." : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);

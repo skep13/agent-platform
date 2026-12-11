@@ -136,6 +136,7 @@ export function Chat() {
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
+        setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
         void notify("Annex finished", e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
@@ -439,7 +440,7 @@ export function Chat() {
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>
+                {!/^schedule /.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}

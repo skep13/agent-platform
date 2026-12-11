@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
-import { chatSystemPrompt, approvalKey, expandMentions } from "./chat.js";
+import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
@@ -30,6 +30,9 @@ import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
+/** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
+const READ_ONLY_OWNER = new Set(["list_jobs"]);
+
 export type ChatEvent =
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
@@ -362,7 +365,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? [])), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e)) : [])];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home);
     try {
       const result = await runAgent({
@@ -412,7 +415,7 @@ export class ChatService {
     l.pending.delete(id);
     this.emit(l, { type: "approval_answer", id, decision });
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
-    if (decision === "always") l.always.add(key);
+    if (decision === "always" && rememberable(req.command)) l.always.add(key);
     return decision !== "deny";
   }
 

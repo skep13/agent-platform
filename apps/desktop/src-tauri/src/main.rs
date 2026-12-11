@@ -33,11 +33,17 @@ fn token() -> Option<String> {
         .or_else(|| home_file("agent-platform/data/owner-token"))
 }
 
+/// Only Annex on this machine gets the token read from this machine's files.
+fn is_this_machine(url: &Url) -> bool {
+    matches!(url.host_str(), Some("127.0.0.1") | Some("localhost") | Some("[::1]") | Some("::1"))
+}
+
 /// The chat page, signed in. The token rides in the fragment, which is never sent over the
-/// network; the page trades it for a session cookie and removes it at once.
+/// network; the page trades it for a session cookie and removes it at once. Annex on another
+/// machine shows its own sign-in page instead.
 fn start_page(core: &Url, token: Option<String>) -> Url {
     let mut url = core.clone();
-    if let Some(t) = token {
+    if let Some(t) = token.filter(|_| is_this_machine(core)) {
         url.set_fragment(Some(&format!("login={t}")));
     }
     url
@@ -250,6 +256,16 @@ mod tests {
         assert_eq!(url.as_str(), "http://127.0.0.1:4400/#login=tok_1");
         assert_eq!(url.query(), None);
         assert_eq!(start_page(&core, None).as_str(), "http://127.0.0.1:4400/");
+    }
+
+    #[test]
+    fn another_machine_never_gets_this_machines_token() {
+        let laptop = Url::parse("http://192.168.3.7:4400").unwrap();
+        assert_eq!(start_page(&laptop, Some("tok_1".into())).as_str(), "http://192.168.3.7:4400/");
+        let named = Url::parse("https://annex.example.com").unwrap();
+        assert_eq!(start_page(&named, Some("tok_1".into())).fragment(), None);
+        let local = Url::parse("http://localhost:4400").unwrap();
+        assert_eq!(start_page(&local, Some("tok_1".into())).fragment(), Some("login=tok_1"));
     }
 
     #[test]

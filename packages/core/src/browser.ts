@@ -68,7 +68,10 @@ const READ_SCRIPT = `(() => {
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (type || "text") + " field" : tag === "textarea" ? "text box" : tag === "select" ? "choice" : tag);
     let label = el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || el.getAttribute("alt") || "";
     if (!label && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = l.innerText; }
-    if (tag === "input" && type !== "password" && el.value && !/^(checkbox|radio|submit|button)$/.test(type)) label += ' (has "' + String(el.value).slice(0, 40) + '")';
+    const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
+    const secret = type === "password" || /password|one-time-code|cc-/.test(ac);
+    if (secret) label += " (for the owner to fill in)";
+    else if (tag === "input" && el.value && !/^(checkbox|radio|submit|button)$/.test(type)) label += ' (has "' + String(el.value).slice(0, 40) + '")';
     if (tag === "a") { try { label += " -> " + new URL(el.href).host; } catch {} }
     seen.push({ n, role, label: label.replace(/\\s+/g, " ").trim().slice(0, 100) });
   }
@@ -121,20 +124,28 @@ export class Browser {
         { stdio: "ignore" },
       );
       this.proc.on("exit", () => this.reset());
-      const deadline = Date.now() + 15_000;
-      while (!existsSync(portFile)) {
-        if (Date.now() > deadline || this.proc.exitCode !== null) throw new BrowserError("Chrome did not start.");
-        await new Promise((r) => setTimeout(r, 100));
+      try {
+        const deadline = Date.now() + 30_000;
+        while (!existsSync(portFile)) {
+          if (Date.now() > deadline || this.proc.exitCode !== null) throw new BrowserError("Chrome did not start.");
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
+        const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+        await new Promise<void>((resolve, reject) => {
+          ws.onopen = () => resolve();
+          ws.onerror = () => reject(new BrowserError("Could not connect to Chrome."));
+        });
+        this.ws = ws;
+      } catch (e) {
+        // Do not leave a Chrome behind: it would hold the profile and every later start would fail.
+        this.proc.kill();
+        this.proc = undefined;
+        throw e;
       }
-      const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
-      const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-      await new Promise<void>((resolve, reject) => {
-        ws.onopen = () => resolve();
-        ws.onerror = () => reject(new BrowserError("Could not connect to Chrome."));
-      });
+      const ws = this.ws!;
       ws.onmessage = (m) => this.receive(JSON.parse(String(m.data)));
       ws.onclose = () => this.reset();
-      this.ws = ws;
     })().finally(() => (this.starting = undefined));
     return this.starting;
   }

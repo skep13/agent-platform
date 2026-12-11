@@ -127,6 +127,11 @@ export function chatSystemPrompt(mode: "plan" | "build", root: string): string {
 }
 
 /** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
+/** Requests that are asked every time, whatever was answered before: setting up a job that runs by itself. */
+export function rememberable(command: string): boolean {
+  return !/^schedule\s/.test(command.trim());
+}
+
 export function approvalKey(command: string): string {
   const program = command.trim().split(/\s+/)[0] ?? "";
   return program === "fetch" || program === "open" || program === "git" || program.includes(":") ? command.trim() : program;
@@ -314,7 +319,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const a = ((await io.read("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
     if (io.banner) spin?.start();
     if (a === "a" || a === "always") {
-      always.add(program);
+      if (rememberable(req.command)) always.add(program);
       return true;
     }
     return a === "y" || a === "yes";
