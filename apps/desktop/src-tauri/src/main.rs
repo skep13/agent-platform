@@ -1,8 +1,65 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{fs, process::Command};
-use tauri::{window::Color, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::TrayIconBuilder,
+    window::Color,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+const DEFAULT_CORE: &str = "http://127.0.0.1:4400";
+
+fn home_file(rel: &str) -> Option<String> {
+    let home = std::env::var("HOME").ok()?;
+    fs::read_to_string(format!("{home}/{rel}")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Where Cteno runs: CTENO_SERVER, else the first line of ~/.cteno/server-url, else this machine.
+fn core_url() -> Url {
+    let raw = std::env::var("CTENO_SERVER").ok().filter(|s| !s.trim().is_empty()).or_else(|| home_file(".cteno/server-url"));
+    raw.and_then(|r| Url::parse(r.lines().next().unwrap_or("").trim()).ok()).unwrap_or_else(|| Url::parse(DEFAULT_CORE).unwrap())
+}
+
+/// A token to sign in with, from the same places the cteno command looks.
+fn token() -> Option<String> {
+    std::env::var("CTENO_TOKEN")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| home_file(".config/cteno/token"))
+        .or_else(|| home_file(".cteno/token"))
+        .or_else(|| home_file("agent-platform/data/owner-token"))
+}
+
+/// The chat page, signed in. The token rides in the fragment, which is never sent over the
+/// network; the page trades it for a session cookie and removes it at once.
+fn start_page(core: &Url, token: Option<String>) -> Url {
+    let mut url = core.clone();
+    if let Some(t) = token {
+        url.set_fragment(Some(&format!("login={t}")));
+    }
+    url
+}
+
+fn show(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_focus();
+    }
+}
+
+fn toggle(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        if win.is_visible().unwrap_or(false) && win.is_focused().unwrap_or(false) {
+            let _ = win.hide();
+        } else {
+            show(app);
+        }
+    }
+}
 
 const DEFAULT_HUB: &str = "http://127.0.0.1:8090";
 
@@ -74,15 +131,26 @@ fn landing(hub: &Url, link: &Url) -> Option<Url> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        toggle(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
+            let core = core_url();
             let hub = hub_url();
             let nav_hub = hub.clone();
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(hub.clone()))
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
                 .title("Cteno")
                 .inner_size(1280.0, 820.0)
-                .min_inner_size(900.0, 600.0)
+                .min_inner_size(720.0, 520.0)
                 .background_color(Color(10, 11, 13, 255))
                 .on_navigation(move |url| {
                     if is_provider_start(&nav_hub, url) {
@@ -95,6 +163,35 @@ fn main() {
                 })
                 .build()?;
             fit(&win);
+
+            // The menu bar icon: Cteno keeps running when its window is closed.
+            let open = MenuItem::with_id(app, "show", "Open Cteno", true, Some("CmdOrCtrl+Shift+Space"))?;
+            let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Cteno", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
+            let reload_core = core.clone();
+            let mut tray = TrayIconBuilder::with_id("cteno").tooltip("Cteno").menu(&menu).show_menu_on_left_click(true);
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.on_menu_event(move |app, event| match event.id.as_ref() {
+                "show" => show(app),
+                "reload" => {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.navigate(start_page(&reload_core, token()));
+                        show(app);
+                    }
+                }
+                "quit" => app.exit(0),
+                _ => {}
+            })
+            .build(app)?;
+
+            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Cteno up from anywhere, or hides it.
+            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
+            if let Err(e) = app.global_shortcut().register(shortcut) {
+                eprintln!("The Cteno shortcut is taken by another app: {e}");
+            }
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -113,15 +210,29 @@ fn main() {
                 fit(&win);
             }
         })
-        .on_window_event(|window, event| {
-            if let WindowEvent::Resized(_) = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::Resized(_) => {
                 if let Some(win) = window.app_handle().get_webview_window(window.label()) {
                     fit(&win);
                 }
             }
+            // Closing hides the window; Cteno keeps working and the menu bar icon brings it back.
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            _ => {}
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("Cteno could not start");
+    app.run(|app, event| {
+        // Clicking the Dock icon brings the window back.
+        #[cfg(target_os = "macos")]
+        if let RunEvent::Reopen { .. } = event {
+            show(app);
+        }
+        let _ = (app, event);
+    });
 }
 
 #[cfg(test)]
@@ -130,6 +241,15 @@ mod tests {
 
     fn hub() -> Url {
         Url::parse("http://127.0.0.1:8090").unwrap()
+    }
+
+    #[test]
+    fn the_start_page_carries_the_token_only_in_the_fragment() {
+        let core = Url::parse("http://127.0.0.1:4400").unwrap();
+        let url = start_page(&core, Some("tok_1".into()));
+        assert_eq!(url.as_str(), "http://127.0.0.1:4400/#login=tok_1");
+        assert_eq!(url.query(), None);
+        assert_eq!(start_page(&core, None).as_str(), "http://127.0.0.1:4400/");
     }
 
     #[test]

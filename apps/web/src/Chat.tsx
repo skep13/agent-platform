@@ -3,6 +3,7 @@ import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { BrowserView } from "./browser-view";
+import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
@@ -126,15 +127,16 @@ export function Chat() {
           return i === -1 ? [...all, line] : [...all.slice(0, i), line, ...all.slice(i + 1)];
         });
       else if (e.type === "browser") setPage({ url: e.url, title: e.title });
-      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }));
+      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify("Cteno needs you in the browser", e.reason));
       else if (e.type === "browser_back") setBrowserWait(null);
-      else if (e.type === "approval") setAsk(e);
+      else if (e.type === "approval") (setAsk(e), void notify("Cteno is asking", e.reason || e.command));
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
+        void notify("Cteno finished", e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
