@@ -79,8 +79,8 @@ check_after_setup() {
   expect_mode "$SHARED" 700
   expect "shared folder grants $AGENT an ACL" bash -c "ls -lde '$SHARED' | grep -q 'user:$AGENT allow'"
   expect "shared folder grants $OWNER an ACL" bash -c "ls -lde '$SHARED' | grep -q 'user:$OWNER allow'"
-  expect "config paths rewritten to the agent home" grep -q "$AGENT_HOME/work" "$AGENT_HOME/agent-platform/config.yaml"
-  expect_not "config no longer mentions the owner home" grep -q "$OWNER_HOME/" "$AGENT_HOME/agent-platform/config.yaml"
+  expect "config paths rewritten to the agent home" sudo grep -q "$AGENT_HOME/work" "$AGENT_HOME/agent-platform/config.yaml"
+  expect_not "config no longer mentions the owner home" sudo grep -q "$OWNER_HOME/" "$AGENT_HOME/agent-platform/config.yaml"
   expect_owner "$DAEMON" root:wheel
   expect_mode "$DAEMON" 644
   expect "daemon plist is valid" plutil -lint "$DAEMON"
