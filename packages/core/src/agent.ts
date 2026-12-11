@@ -47,6 +47,8 @@ export interface AgentOptions {
   /** Ask the owner before a command outside the allowlist. Without it such commands are refused. */
   approve?: ApproveFn;
   onStep?: (step: AgentStep) => void;
+  /** A tool is about to run: the same line `onStep` gets when it finishes. */
+  onStepStart?: (call: string) => void;
   /** Tools to offer instead of the built-in set (a read-only set, or built-ins plus MCP tools). */
   tools?: Tool[];
   /** Earlier messages to continue from, after the system message. The task is added as a new user message. */
@@ -169,6 +171,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     const tool = tools.find((t) => t.spec.name === name);
     if (!tool) return { ok: false, output: `There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.` };
     let result: ToolResult;
+    opts.onStepStart?.(describeCall(name, args));
     try {
       result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail });
     } catch (e) {

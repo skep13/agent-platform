@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 printf 'Paste the lab3 key, then press Return (nothing will show as you type): '
 read -rs K; echo
 [ -n "$K" ] || { echo "FAILED: no key entered."; exit 1; }
-mkdir -p ~/.cteno && printf '%s' "$K" > ~/.cteno/lab3-key && chmod 600 ~/.cteno/lab3-key
+mkdir -p ~/.annex && printf '%s' "$K" > ~/.annex/lab3-key && chmod 600 ~/.annex/lab3-key
 echo "Saved the key."
 pkill -f "node packages/core/dist/main.js" || true
 sleep 1

@@ -51,7 +51,7 @@ export class Discord {
     for (let attempt = 0; ; attempt++) {
       const res = await this.fetchFn(`https://discord.com/api/v10${path}`, {
         method,
-        headers: { authorization: `Bot ${saved.token}`, "content-type": "application/json", "user-agent": "DiscordBot (cteno, 1)" },
+        headers: { authorization: `Bot ${saved.token}`, "content-type": "application/json", "user-agent": "DiscordBot (annex, 1)" },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(20_000),
       }).catch(() => {
@@ -79,7 +79,7 @@ export class Discord {
     if (!/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(token)) throw new DiscordError("That does not look like a Discord bot token.");
     if (!/^\d{15,22}$/.test(user)) throw new DiscordError("Your user ID is a long number. Turn on Developer Mode, right-click your name and choose Copy User ID.");
     const saved = { token, user };
-    await this.api("POST", `/channels/${await this.channel(saved)}/messages`, { content: "Cteno is connected. I will ask you here before unusual commands." }, saved);
+    await this.api("POST", `/channels/${await this.channel(saved)}/messages`, { content: "Annex is connected. I will ask you here before unusual commands." }, saved);
     writeFileSync(this.file(), JSON.stringify(saved), { mode: 0o600 });
     this.error = undefined;
   }

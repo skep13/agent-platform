@@ -44,7 +44,7 @@ describe("start", () => {
     expect(r.out).toContain("Routed to answer: plain question (fake/tiny)");
     expect(r.out).toContain("Finished, waiting for your approval");
     expect(r.out).toMatch(/Result:\n {2}answer \d+/);
-    expect(r.out).toMatch(/Waiting for your approval\. Run "cteno approve [0-9a-f]{8}", or send a note with: cteno message [0-9a-f]{8} "<note>"/);
+    expect(r.out).toMatch(/Waiting for your approval\. Run "annex approve [0-9a-f]{8}", or send a note with: annex message [0-9a-f]{8} "<note>"/);
   });
   it("does not run on a blank request", async () => {
     const before = core.store.list().length;
@@ -326,15 +326,15 @@ describe("failures", () => {
       new Response(JSON.stringify({ error: "unknown host agents.test: add it to server.allowedHosts in config.yaml" }), { status: 403 })) as typeof fetch;
     const r = await cli(["list"], "http://agents.test", { fetch: refusing });
     expect(r.code).toBe(1);
-    expect(r.err).toBe('cteno: The server at http://agents.test answered 403: unknown host agents.test: add it to server.allowedHosts in config.yaml');
+    expect(r.err).toBe('annex: The server at http://agents.test answered 403: unknown host agents.test: add it to server.allowedHosts in config.yaml');
   });
-  it("reports a server that is not Cteno", async () => {
+  it("reports a server that is not Annex", async () => {
     const html = await serveOnce(200, "<html>hello</html>");
     const broken = await serveOnce(500, "boom");
     try {
-      const notCteno = await cli(["list"], html.url);
-      expect(notCteno.code).toBe(1);
-      expect(notCteno.err).toContain("did not answer like an Cteno server");
+      const notAnnex = await cli(["list"], html.url);
+      expect(notAnnex.code).toBe(1);
+      expect(notAnnex.err).toContain("did not answer like an Annex server");
       const failing = await cli(["list"], broken.url);
       expect(failing.code).toBe(1);
       expect(failing.err).toContain("answered 500: HTTP 500");
@@ -359,8 +359,8 @@ describe("usage and help", () => {
   it("exits 2 with a hint, and does not touch the server", async () => {
     const r = await cli(["start"], core.url);
     expect(r.code).toBe(2);
-    expect(r.err).toContain("cteno start takes <request>");
-    expect(r.err).toContain('Run "cteno --help"');
+    expect(r.err).toContain("annex start takes <request>");
+    expect(r.err).toContain('Run "annex --help"');
     expect(r.out).toBe("");
     expect((await cli(["bogus"], core.url)).code).toBe(2);
     expect((await cli(["list", "--server", "ftp://x"], null)).code).toBe(2);
@@ -371,8 +371,8 @@ describe("usage and help", () => {
     expect(r.out).toContain('message <id> "<note>"');
     expect(r.out).toContain("Exit codes: 0 success, 1 the request failed, 2 wrong usage.");
   });
-  it("reads the server from CTENO_SERVER", async () => {
-    const r = await cli(["list"], null, { env: { CTENO_SERVER: core.url } });
+  it("reads the server from ANNEX_SERVER", async () => {
+    const r = await cli(["list"], null, { env: { ANNEX_SERVER: core.url } });
     expect(r.code).toBe(0);
   });
 });

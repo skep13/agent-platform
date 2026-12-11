@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
+import { BrowserView } from "./browser-view";
+import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
@@ -40,6 +42,8 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  const [page, setPage] = useState<{ url: string; title: string } | null>(null);
+  const [browserWait, setBrowserWait] = useState<string | null>(null);
   const stream = useRef<EventSource | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -100,6 +104,11 @@ export function Chat() {
     setOpen(view.chat);
     setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
     if (view.chat.branch) void loadDiff(id);
+    setPage(null);
+    setBrowserWait(null);
+    call<{ url: string; title: string; waiting: boolean }>(`/api/chats/${id}/browser`)
+      .then((b) => (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
+      .catch(() => undefined);
     const es = new EventSource(`/api/chats/${id}/events?since=${view.since}`);
     stream.current = es;
     es.addEventListener("chat", (raw) => {
@@ -109,14 +118,26 @@ export function Chat() {
       if (e.type === "user") add({ kind: "you", text: e.text });
       else if (e.type === "text")
         setLines((all) => (all.at(-1)?.kind === "agent" ? [...all.slice(0, -1), { kind: "agent", text: all.at(-1)!.text + e.delta }] : [...all, { kind: "agent", text: e.delta }]));
-      else if (e.type === "step") add({ kind: "tool", text: e.call, output: e.output, ok: e.ok });
-      else if (e.type === "approval") setAsk(e);
+      else if (e.type === "step_start") add({ kind: "tool", text: e.call, running: true });
+      else if (e.type === "step")
+        setLines((all) => {
+          // Finish the row that started this step, so it turns from "doing" to "done" in place.
+          const i = all.findLastIndex((l) => l.kind === "tool" && l.running && l.text === e.call);
+          const line: Line = { kind: "tool", text: e.call, output: e.output, ok: e.ok };
+          return i === -1 ? [...all, line] : [...all.slice(0, i), line, ...all.slice(i + 1)];
+        });
+      else if (e.type === "browser") setPage({ url: e.url, title: e.title });
+      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify("Annex needs you in the browser", e.reason));
+      else if (e.type === "browser_back") setBrowserWait(null);
+      else if (e.type === "approval") (setAsk(e), void notify("Annex is asking", e.reason || e.command));
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
+        setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
+        void notify("Annex finished", e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
@@ -296,7 +317,7 @@ export function Chat() {
   if (signedOut)
     return (
       <form
-        className="cteno signin"
+        className="annex signin"
         onSubmit={(e) => {
           e.preventDefault();
           api.login(token.trim()).then(refresh).catch(fail);
@@ -317,7 +338,7 @@ export function Chat() {
 
   return (
     <div
-      className={`cteno app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -327,7 +348,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Cteno
+          <img src="/orb.svg" alt="" /> Annex
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -401,7 +422,7 @@ export function Chat() {
             )}
             {lines.map((l, i) =>
               l.kind === "tool" ? (
-                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} />
+                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} running={l.running} />
               ) : l.kind === "agent" ? (
                 <div key={i} className="agent">
                   <img src="/orb.svg" alt="" />
@@ -413,11 +434,13 @@ export function Chat() {
             )}
             {ask && (
               <div className="ask">
-                <h3>The agent wants to run a command</h3>
+                <h3>
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : "The agent wants to run a command"}
+                </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>
+                {!/^schedule /.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}
@@ -434,6 +457,7 @@ export function Chat() {
             {notice && (
               <p className="notice" onClick={() => setNotice("")}>{notice}</p>
             )}
+            {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && open.todos.length > 0 && (
               <details className="todos" open={busy}>
                 <summary>Steps {open.todos.filter((t) => t.status === "done").length}/{open.todos.length}</summary>
@@ -456,7 +480,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Cteno" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Annex" aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files

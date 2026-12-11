@@ -12,9 +12,13 @@ import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
-import { decideSkill, KnowledgeError, listPending, listSkills, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
+import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
+import { homedir } from "node:os";
+import { importHermes } from "./import-hermes.js";
+import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
+import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -117,6 +121,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return next();
     }
     if (PUBLIC_ROUTES.some((r) => r.method === c.req.method && r.path === c.req.path)) return next();
+    // A webhook proves itself with the secret in its address, which the route checks.
+    if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
@@ -394,6 +400,64 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/clear", (c) => chatCall(c, () => chats.clear(id(c))));
 
     /** Everything that happens in one chat, in order. A client that reconnects sends the last number it saw (Last-Event-ID or ?since=). */
+    // ---- the agent's browser: watch it live, and take over for sign-ins (the owner only)
+    const browserFor = async (c: Context<Env>) => {
+      if (!ownerOnly(c)) throw new ChatStateError("Only the owner can use the browser.", "invalid");
+      const browser = chats.browser;
+      if (!browser) throw new ChatStateError("No Chrome or Chromium is installed for the agent's browser.", "unavailable");
+      await chats.get(id(c));
+      return browser;
+    };
+    app.get("/api/chats/:id/browser", (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        return { ...((await browser.where(id(c))) ?? { url: "", title: "" }), waiting: browser.isWaiting(id(c)), width: BROWSER_VIEW.width, height: BROWSER_VIEW.height };
+      }),
+    );
+    app.get("/api/chats/:id/browser/live", async (c) => {
+      let browser: Browser;
+      try {
+        browser = await browserFor(c);
+      } catch (e) {
+        if (!(e instanceof ChatStateError)) throw e;
+        return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
+      }
+      return streamSSE(c, async (stream) => {
+        let latest = "";
+        let sent = "";
+        const stop = await browser.watch(id(c), (frame) => (latest = frame));
+        stream.onAbort(stop);
+        // Only the newest picture goes out, a few times a second, so a slow link never queues up.
+        let quiet = 0;
+        while (!stream.aborted) {
+          if (latest !== sent) {
+            sent = latest;
+            await stream.writeSSE({ event: "frame", data: sent });
+            quiet = 0;
+          } else if (++quiet > 75) {
+            await stream.writeSSE({ event: "ping", data: "" });
+            quiet = 0;
+          }
+          await stream.sleep(200);
+        }
+        stop();
+      });
+    });
+    app.post("/api/chats/:id/browser/input", limitBody, (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        await browser.input(id(c), (await bodyOf(c)) as OwnerInput).catch((e) => {
+          throw new ChatStateError(e instanceof Error ? e.message : String(e), "invalid");
+        });
+      }),
+    );
+    app.post("/api/chats/:id/browser/done", (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        return { handedBack: browser.handBack(id(c)) };
+      }),
+    );
+
     app.get("/api/chats/:id/events", async (c) => {
       const since = Number(c.req.header("last-event-id") ?? c.req.query("since") ?? 0) || 0;
       const chatId = id(c);
@@ -454,9 +518,47 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
 
+    app.get("/api/doctor", owned(() => {
+      const checks: { name: string; ok: boolean | null; detail: string }[] = [];
+      const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
+      const models = registry.list();
+      const online = models.filter((m) => m.online);
+      const slots = registry.slots();
+      add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
+      add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
+      add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      const mem = readMemory(home).length;
+      add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
+      const pending = listPending(home);
+      add("Skills", true, `${listSkills(home).length} in use${pending.length ? `, ${pending.length} waiting for your approval` : ""}`);
+      const jobs = scheduler.list();
+      const failing = jobs.filter((j) => j.lastError);
+      add("Jobs", failing.length === 0, `${jobs.length} set up${failing.length ? `; last run failed: ${failing.map((j) => j.name).join(", ")}` : ""}`);
+      const tg = telegram.status();
+      add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
+      const dc = discord.status();
+      add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
+      const hermes = join(homedir(), ".hermes");
+      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
+      return { checks };
+    }));
+    app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
+
     app.get("/api/schedules", owned(() => ({ schedules: scheduler.list() })));
     app.post("/api/schedules", limitBody, owned((_, b) => scheduler.add(b)));
     app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
+    app.post("/api/schedules/:id/hook", owned((c) => scheduler.rotateHook(param(c, "id"))));
+    app.post("/api/hooks/:id/:secret", limitBody, async (c) => {
+      const s = scheduler.byHook(c.req.param("id"), c.req.param("secret"));
+      if (!s) return c.json({ error: "not found" }, 404);
+      const input = (await c.req.text().catch(() => "")).trim();
+      try {
+        void scheduler.fire(s.id, input).catch(() => undefined);
+      } catch {
+        /* fire reports through the job's lastError */
+      }
+      return c.json({ ok: true, job: s.name }, 202);
+    });
     app.post("/api/schedules/:id/run", owned((c) => {
       if (!scheduler.list().some((s) => s.id === param(c, "id"))) throw new ScheduleError("No such job.");
       void scheduler.fire(param(c, "id")).catch(() => undefined);

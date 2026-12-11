@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Terminal art options for when Cteno starts.
+"""Terminal art options for when Annex starts.
 
   python3 scripts/terminal-art.py          show every option in this terminal (true colour)
-  python3 scripts/terminal-art.py --html   also write sites/cteno/terminal.html
+  python3 scripts/terminal-art.py --html   also write sites/annex/terminal.html
 
 Each option is a list of lines; each line is a list of (text, fg, bg) pieces, with colours as
 hex strings or None. The same pieces are drawn as ANSI escapes and as HTML.
@@ -74,9 +74,6 @@ FONT = {
     "N": ["█   █", "██  █", "█ █ █", "█  ██", "█   █"],
     "E": ["█████", "█    ", "████ ", "█    ", "█████"],
     "X": ["█   █", " █ █ ", "  █  ", " █ █ ", "█   █"],
-    "C": [" ████", "█    ", "█    ", "█    ", " ████"],
-    "T": ["█████", "  █  ", "  █  ", "  █  ", "  █  "],
-    "O": [" ███ ", "█   █", "█   █", "█   █", " ███ "],
 }
 
 
@@ -126,7 +123,7 @@ def boxed(lines, colour=DIM, pad=2):
 
 
 STATUS = [
-    text("Cteno", INK) + text("  v0.0.1", DIM),
+    text("Annex", INK) + text("  v0.0.1", DIM),
     text("your own AI agent", DIM),
     [],
     text("core    ", DIM) + text("http://localhost:4400", SKY),
@@ -151,29 +148,29 @@ OPTIONS = [
      boxed(beside(halfblocks(SPROUT, SPROUT_C), STATUS))),
     ("sprout-pixel", "Pixel sprout and name",
      "Just the sprout and the name, no box. Quiet, and fits narrow terminals.",
-     beside(halfblocks(SPROUT, SPROUT_C), [[], [], text("cteno", INK), text("your own AI agent", DIM), [], [], []])),
+     beside(halfblocks(SPROUT, SPROUT_C), [[], [], text("annex", INK), text("your own AI agent", DIM), [], [], []])),
     ("sprout-redblue", "Sprout in red and blue",
      "The same pixel sprout in Arty's red and Marina's blue.",
-     beside(halfblocks(SPROUT, SPROUT_RB), [[], [], text("cteno", INK), text("by Room of AIs", DIM), [], [], []])),
-    ("wordmark-green", "Big CTENO, green",
+     beside(halfblocks(SPROUT, SPROUT_RB), [[], [], text("annex", INK), text("by Room of AIs", DIM), [], [], []])),
+    ("wordmark-green", "Big ANNEX, green",
      "Block letters fading from sage to forest green, with the sprout's colours.",
-     wordmark("CTENO", SAGE, FOREST, shadow="#1f2a22") + [text("  your own AI agent · v0.0.1", DIM)]),
-    ("wordmark-redblue", "Big CTENO, red to blue",
+     wordmark("ANNEX", SAGE, FOREST, shadow="#1f2a22") + [text("  your own AI agent · v0.0.1", DIM)]),
+    ("wordmark-redblue", "Big ANNEX, red to blue",
      "Block letters fading from Arty's red to Marina's blue.",
-     wordmark("CTENO", RED, BLUE, shadow="#20232a") + [text("  your own AI agent · v0.0.1", DIM)]),
-    ("sprout-wordmark", "Sprout and big CTENO",
+     wordmark("ANNEX", RED, BLUE, shadow="#20232a") + [text("  your own AI agent · v0.0.1", DIM)]),
+    ("sprout-wordmark", "Sprout and big ANNEX",
      "The pixel sprout next to the big letters. The loudest option.",
-     beside(halfblocks(SPROUT, SPROUT_C), [[]] + wordmark("CTENO", SAGE, FOREST) + [text("your own AI agent", DIM)], gap=2)),
+     beside(halfblocks(SPROUT, SPROUT_C), [[]] + wordmark("ANNEX", SAGE, FOREST) + [text("your own AI agent", DIM)], gap=2)),
     ("doorway", "Pixel doorway",
      "The current doorway icon in pixels, next to the name.",
-     beside(halfblocks(DOORWAY, DOORWAY_C), [[], text("cteno", INK), text("your own AI agent", DIM), [], []])),
+     beside(halfblocks(DOORWAY, DOORWAY_C), [[], text("annex", INK), text("your own AI agent", DIM), [], []])),
     ("plain", "Plain text sprout",
      "Ordinary characters only: works in any terminal, log file or CI output, with or without colour.",
-     [[(l, SAGE if i < 5 else (STEM if i == 5 else GROUND), None)] + ([("   cteno", INK, None)] if i == 2 else [("   your own AI agent", DIM, None)] if i == 3 else [])
+     [[(l, SAGE if i < 5 else (STEM if i == 5 else GROUND), None)] + ([("   annex", INK, None)] if i == 2 else [("   your own AI agent", DIM, None)] if i == 3 else [])
       for i, l in enumerate(PLAIN_SPROUT)]),
     ("oneline", "One line",
      "A single line, for when the terminal is busy: a seedling, the name and where it's running.",
-     [text("🌱 ", None) + text("cteno", INK) + text(" v0.0.1", DIM) + text("  ·  ", DIM) + text("core on ", DIM) + text(":4400", SKY) + text("  ·  ", DIM) + text("4 models online", "#4fc58c")]),
+     [text("🌱 ", None) + text("annex", INK) + text(" v0.0.1", DIM) + text("  ·  ", DIM) + text("core on ", DIM) + text(":4400", SKY) + text("  ·  ", DIM) + text("4 models online", "#4fc58c")]),
 ]
 
 
@@ -268,7 +265,7 @@ BIG = grid_lines(sprout_grid(28, 24, 1.0))
 BIG_RB = grid_lines(sprout_grid(28, 24, 1.0, pal=REDBLUE))
 
 WELCOME = [
-    text("cteno", INK) + text("  v0.0.1", DIM),
+    text("annex", INK) + text("  v0.0.1", DIM),
     text("your own AI agent, on your own machine", DIM),
     [],
     dot(True) + text("core     ", DIM) + text("localhost:4400", SKY),
@@ -293,8 +290,8 @@ def roots():
         [c(pad + "│  └─ "), ("worker   ", DIM, None), ("lab3 · qwen4", INK, None)],
         [c(pad + "└─ "), ("network  ", DIM, None), ("not signed in", DIM, None)],
     ]
-    title = [(" " * 26, None, None), ("cteno", INK, None), (" v0.0.1", DIM, None)]
-    return [g[0] + title[:0]] + [l + ([(" " * 2, None, None), ("cteno", INK, None), (" v0.0.1", DIM, None)] if i == 3 else
+    title = [(" " * 26, None, None), ("annex", INK, None), (" v0.0.1", DIM, None)]
+    return [g[0] + title[:0]] + [l + ([(" " * 2, None, None), ("annex", INK, None), (" v0.0.1", DIM, None)] if i == 3 else
                                       [(" " * 2, None, None), ("your own AI agent", DIM, None)] if i == 4 else []) for i, l in enumerate(g[1:], 1)] + rows
 
 
@@ -310,7 +307,7 @@ def garden():
             line += pl[i] + [("   ", None, None)]
         rows.append(line)
     lab = lambda k: [("  ", None, None)] + sum(([(f"{m[k]:^12}", (INK if m[3] else OFF) if k == 1 else DIM, None), ("   ", None, None)] for m in models), [])
-    return [text("cteno", INK) + text(" v0.0.1  ·  ", DIM) + text("your garden: 4 of 5 models up", DIM), []] + rows + [lab(1), lab(0)]
+    return [text("annex", INK) + text(" v0.0.1  ·  ", DIM) + text("your garden: 4 of 5 models up", DIM), []] + rows + [lab(1), lab(0)]
 
 
 TINY = [".a..b.", "aa.bb.", ".asb..", "..s...", ".gggg."]
@@ -323,7 +320,7 @@ TILE = grid_lines(sprout_grid(20, 20, .7, pal={**GREEN, "l2": "#e6f2df", "l1": "
 BETTER = [
     ("welcome", "Welcome card",
      "A smooth, shaded sprout drawn from real shapes, beside a status panel with a dot for each part. Title set into the border.",
-     card(beside(BIG, [[]] + WELCOME, gap=4), title="cteno")),
+     card(beside(BIG, [[]] + WELCOME, gap=4), title="annex")),
     ("roots", "Roots",
      "The sprout above ground, and its roots below turn into the status tree: what's running grows out of the plant.",
      roots()),
@@ -332,20 +329,20 @@ BETTER = [
      garden()),
     ("tile", "App tile header",
      "The sprout cut out of a green tile, like the app icon, with a tidy two-line header. Calm and compact.",
-     beside(TILE, [[], [], [], text("cteno", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM), [],
+     beside(TILE, [[], [], [], text("annex", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM), [],
                    dot(True) + text("ready on ", DIM) + text("localhost:4400", SKY) + text("  ·  4 models", DIM)], gap=3)),
     ("redblue", "Red and blue welcome",
      "The welcome card with the sprout in Arty's red and Marina's blue.",
-     card(beside(BIG_RB, [[]] + WELCOME, gap=4), title="cteno", colour="#3a3f47")),
+     card(beside(BIG_RB, [[]] + WELCOME, gap=4), title="annex", colour="#3a3f47")),
     ("compact", "Two lines",
      "A tiny sprout and two lines, for when you start it often and don't want a big banner.",
-     beside(halfblocks(TINY, TINY_C), [text("cteno", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
+     beside(halfblocks(TINY, TINY_C), [text("annex", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
                                        text("4 models · router llama3.2 · worker qwen4", DIM), []], gap=2)),
 ]
 
 FRAMES = [grid_lines(sprout_grid(20, 18, .7, t=t)) for t in (0.0, .25, .5, .75, 1.0)]
 OPTIONS = BETTER + [("grow", "Growing on start-up",
-                     "While Cteno starts, the sprout grows in five frames, then the welcome card appears. These are the frames.",
+                     "While Annex starts, the sprout grows in five frames, then the welcome card appears. These are the frames.",
                      [sum((f[i] + [("  ", None, None)] for f in FRAMES), []) for i in range(len(FRAMES[0]))])]
 
 
@@ -399,51 +396,51 @@ def other_designs():
     out.append(("key", "The key, luxury", "Gold key, letter-spaced capitals and thin rules. Quiet and expensive-looking.", beside(art, right, gap=4)))
     # Techy hive: boot log
     art, p, acc, d = mood_art("techy", False)
-    right = [text("cteno", acc) + text(" v0.0.1 // many models, one agent", DIM), []] + status(acc, "log") + [[], text("> ", acc) + text("_", INK)]
+    right = [text("annex", acc) + text(" v0.0.1 // many models, one agent", DIM), []] + status(acc, "log") + [[], text("> ", acc) + text("_", INK)]
     out.append(("hive", "The hive, techy", "Lime hexagons with a boot log beside them, ending at a prompt.", beside(art, right, gap=3)))
     # Retro lighthouse: double-line frame
     art, p, acc, d = mood_art("retro", True)
-    right = [[], text("Cteno", p["c"]), text("Always on. Always watching out.", INK), []] + status(p["a"])
+    right = [[], text("Annex", p["c"]), text("Always on. Always watching out.", INK), []] + status(p["a"])
     out.append(("lighthouse", "The lighthouse, retro", "The lighthouse on its cream tile in a double-line frame, warm tomato and gold.",
                 framed(beside(art, right, gap=3), p["a"], "double")))
     # Brutalist prompt: a solid yellow bar
     art, p, acc, d = mood_art("brutal", True)
     bar = lambda t: [(f" {t:<34}", p["ink"], p["bg"])]
-    right = [[], [], bar("CTENO"), bar("HAND IT THE JOB."), [], text("READY ", p["bg"]) + text("localhost:4400 · 4 models", INK)]
+    right = [[], [], bar("ANNEX"), bar("HAND IT THE JOB."), [], text("READY ", p["bg"]) + text("localhost:4400 · 4 models", INK)]
     out.append(("prompt", "The prompt, brutalist", "The [>_] tile with black-on-yellow bars. Loud and blunt.", beside(art, right, gap=2)))
     # Cosmic planet: stars around it
     art, p, acc, d = mood_art("cosmic", False)
     stars = [("  ·      ✦         ·", "#6b5fa8", None)]
-    right = [stars, [], text("cteno", p["c"]) + text("  your world, and everyone's", DIM), []] + status(p["b"]) + [[("        ·        ✦    ", "#6b5fa8", None)]]
+    right = [stars, [], text("annex", p["c"]) + text("  your world, and everyone's", DIM), []] + status(p["b"]) + [[("        ·        ✦    ", "#6b5fa8", None)]]
     out.append(("planet", "The planet, cosmic", "Violet planet with its ring, a few stars and the status in sky blue.", beside(art, right, gap=3)))
     # Compass in red and blue: rounded card
     art, p, acc, d = mood_art("house", False)
-    right = [[], text("cteno", INK) + text("  points your work the right way", DIM), []] + status(SKY)
+    right = [[], text("annex", INK) + text("  points your work the right way", DIM), []] + status(SKY)
     out.append(("compass", "The compass, red and blue", "Red-and-blue compass needle in a rounded card. Closest to today's colours.",
                 framed(beside(art, right, gap=3), "#3a3f47", "round")))
     # Owl: night shift
     art, p, acc, d = mood_art("owl", False)
-    right = [text("cteno", p["c"]) + text("  ☾ night shift", DIM), [], text("While you were away:", INK),
+    right = [text("annex", p["c"]) + text("  ☾ night shift", DIM), [], text("While you were away:", INK),
              text("  ✓ ", OK) + text("reviewed 2 pull requests", DIM), text("  ✓ ", OK) + text("tidied the notes folder", DIM),
              text("  … ", p["b"]) + text("1 job still running", DIM)]
     out.append(("owl", "The owl, night shift", "The owl greets you with what it did while you were away.", beside(art, right, gap=3)))
     # Paper plane: a trail
     art, p, acc, d = mood_art("plane", True)
-    right = [[], [], text("cteno", INK) + text("  hand it off, watch it fly", DIM), text("· · · · · · · · · ", p["c"]) + text("ready on :4400", SKY)]
+    right = [[], [], text("annex", INK) + text("  hand it off, watch it fly", DIM), text("· · · · · · · · · ", p["c"]) + text("ready on :4400", SKY)]
     out.append(("plane", "The paper plane", "The plane on its sky tile with a dotted flight trail leading to the status.", beside(art, right, gap=3)))
     # Lantern: cosy
     art, p, acc, d = mood_art("lantern", False)
-    right = [[], text("cteno", p["c"]), text("the light stays on", p["ink"]), []] + status(p["a"])
+    right = [[], text("annex", p["c"]), text("the light stays on", p["ink"]), []] + status(p["a"])
     out.append(("lantern", "The lantern, cosy", "Candle-lit lantern with warm amber text.", beside(art, right, gap=4)))
     # Bee: busy
     art, p, acc, d = mood_art("bee", True)
-    right = [[], text("cteno", p["a"]) + text("  busy so you don't have to be", DIM), [],
+    right = [[], text("annex", p["a"]) + text("  busy so you don't have to be", DIM), [],
              text("jobs  ", DIM) + [("■■■", p["a"], None), ("□□", DIM, None)] + text("  3 running", INK), text("ready ", DIM) + text("localhost:4400", SKY)]
     out.append(("bee", "The bee, busy", "The bee on its honey tile, with a little bar showing how many jobs it's working on.", beside(art, right, gap=3)))
     # Fox: speech bubble
     art, p, acc, d = mood_art("playful", True)
     right = [text("╭──────────────────────────╮", DIM), text("│ ", DIM) + text("hi! ready when you are.", INK) + text("  │", DIM),
-             text("╰─┬────────────────────────╯", DIM), text("  cteno", p["a"]) + text("  your clever little helper", DIM), [],
+             text("╰─┬────────────────────────╯", DIM), text("  annex", p["a"]) + text("  your clever little helper", DIM), [],
              dot(True) + text("localhost:4400 · 4 models", DIM)]
     out.append(("fox", "The fox, playful", "The fox on its cream tile saying hello in a speech bubble.", beside(art, right, gap=1)))
     return out
@@ -482,8 +479,8 @@ EXT_MONO = grid_lines(ext_grid(blue="#e8e9ec", red="#e8e9ec"))
 
 
 def ext_wordmark():
-    """Block-letter CTENO in white, with a small red block added at the O's top corner."""
-    rows = ["  ".join(FONT[ch][r] for ch in "CTENO") for r in range(5)]
+    """Block-letter ANNEX in white, with a small red block added at the X's top corner."""
+    rows = ["  ".join(FONT[ch][r] for ch in "ANNEX") for r in range(5)]
     out = []
     for i, r in enumerate(rows):
         line = [("█" if ch == "█" else " ", INK if ch == "█" else None, None) for ch in r]
@@ -493,7 +490,7 @@ def ext_wordmark():
 
 
 EXT_STATUS = [
-    text("cteno", INK) + text("  v0.0.1", DIM),
+    text("annex", INK) + text("  v0.0.1", DIM),
     text("your own AI agent", DIM),
     [],
     [("■ ", EXT_BLUE, None)] + text("core     ", DIM) + text("localhost:4400", SKY),
@@ -505,28 +502,28 @@ EXT_STATUS = [
 EXTENSION = [
     ("ext-card", "Extension welcome card",
      "The icon drawn in crisp terminal pixels beside the status, in a rounded box with the name set into the border. Square blocks are what terminals draw best, so this icon comes out sharp.",
-     card(beside(EXT, [[]] + EXT_STATUS, gap=4), title="cteno")),
+     card(beside(EXT, [[]] + EXT_STATUS, gap=4), title="annex")),
     ("ext-open", "Icon and status, no box",
      "The same, without the frame. Quieter, and fits narrow windows.",
      beside(EXT, [[], []] + EXT_STATUS, gap=4)),
-    ("ext-wordmark", "CTENO with its extension",
+    ("ext-wordmark", "ANNEX with its extension",
      "Big block letters with a small red block added to the top of the X: the icon's idea carried into the name itself.",
      ext_wordmark() + [[], text("your own AI agent", DIM) + text("  ·  ", DIM) + text("ready on ", DIM) + text("localhost:4400", SKY)]),
     ("ext-compact", "Small icon, two lines",
      "A small version of the icon with two lines of status. For when you start it often.",
-     beside(EXT_SMALL, [[], text("cteno", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
+     beside(EXT_SMALL, [[], text("annex", INK) + text(" v0.0.1 · ready on ", DIM) + text(":4400", SKY),
                         text("4 models · router llama3.2 · worker qwen4", DIM), [], []], gap=2)),
     ("ext-oneline", "One line",
      "The icon shrunk to two characters (a blue block and a raised red one), then the status.",
-     [[("█", EXT_BLUE, None), ("▀", EXT_RED, None), (" cteno", INK, None), (" v0.0.1  ·  ready on ", DIM, None), (":4400", SKY, None), ("  ·  4 models", DIM, None)]]),
+     [[("█", EXT_BLUE, None), ("▀", EXT_RED, None), (" annex", INK, None), (" v0.0.1  ·  ready on ", DIM, None), (":4400", SKY, None), ("  ·  4 models", DIM, None)]]),
     ("ext-mono", "No colour",
      "The icon in plain white, for terminals or logs without colour. The gap still makes the shape read.",
-     beside(EXT_MONO, [[], [], [], text("cteno", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM)], gap=4)),
+     beside(EXT_MONO, [[], [], [], text("annex", INK) + text("  v0.0.1", DIM), text("your own AI agent", DIM)], gap=4)),
 ]
 
 SNAP = [grid_lines(ext_grid(off=o, show_red=show)) for o, show in ((0, False), (7, True), (4, True), (1, True), (0, True))]
 EXTENSION.append(("ext-snap", "Snap-on start-up",
-                  "While Cteno starts, the blue square appears, then the red extension slides in and snaps on, and the welcome card follows. These are the frames. Run with --snap to watch it.",
+                  "While Annex starts, the blue square appears, then the red extension slides in and snaps on, and the welcome card follows. These are the frames. Run with --snap to watch it.",
                   [sum((f[i] + [("  ", None, None)] for f in SNAP), []) for i in range(len(SNAP[0]))]))
 
 
@@ -576,23 +573,23 @@ def main():
     print()
     if "--html" in sys.argv:
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        site = os.path.join(root, "sites", "cteno")
+        site = os.path.join(root, "sites", "annex")
         page = open(os.path.join(site, "icons.html")).read()
-        head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Cteno</title>", "<title>Terminal art · Cteno</title>")
+        head = page[:page.index("<main>") + len("<main>")].replace("<title>Brand · Annex</title>", "<title>Terminal art · Annex</title>")
         foot = page[page.index("</main>"):]
         cards = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>cteno - zsh</span></div>'
-            f'<pre><span style="color:#8a8f99">~ $ </span>cteno\n\n{to_html(lines)}\n</pre>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
+            f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OPTIONS)
         ext = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>cteno - zsh</span></div>'
-            f'<pre><span style="color:#8a8f99">~ $ </span>cteno\n\n{to_html(lines)}\n</pre>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
+            f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in EXTENSION)
         other = "".join(
-            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>cteno - zsh</span></div>'
-            f'<pre><span style="color:#8a8f99">~ $ </span>cteno\n\n{to_html(lines)}\n</pre>'
+            f'<article class="term"><div class="bar"><i></i><i></i><i></i><span>annex - zsh</span></div>'
+            f'<pre><span style="color:#8a8f99">~ $ </span>annex\n\n{to_html(lines)}\n</pre>'
             f'<div class="cap"><h3>{html.escape(name)}</h3><p>{html.escape(note)}</p></div></article>'
             for key, name, note, lines in OTHER)
         body = f'''
@@ -606,14 +603,14 @@ def main():
 .term .cap h3{{margin:0 0 4px;font-size:17px}}.term .cap p{{margin:0;color:#a8adb6;font-size:14px}}
 </style>
 <section class="hero" style="border:0;padding-bottom:30px"><div class="wrap"><span class="eyebrow">Brand</span><h1>Terminal art.</h1>
-<p class="lede">What Cteno could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, <code>--ext</code> for the Extension icon, or <code>--snap</code> to watch it snap together.</p>
+<p class="lede">What Annex could show when it starts in a terminal. Run <code>python3 scripts/terminal-art.py</code> to see them in your own terminal in real colour, <code>--ext</code> for the Extension icon, or <code>--snap</code> to watch it snap together.</p>
 <p class="muted">Chosen icon: <a href="fit.html">the Extension</a>.</p></div></section>
 <section><div class="wrap"><div class="section-head"><h2>The Extension icon</h2><p>The chosen icon. Run with <code>--ext</code> to see just these, or <code>--snap</code> to watch it snap together.</p></div>{ext}</div></section>
 <section><div class="wrap"><div class="section-head"><h2>The sprout</h2></div>{cards}</div></section>
 <section><div class="wrap"><div class="section-head"><h2>Other designs</h2><p>Separate from the plant: the other brand-mood logos, each with a start-up screen in its own style. Run with <code>--other</code> to see just these.</p></div>{other}</div></section>
 '''
         open(os.path.join(site, "terminal.html"), "w").write(head + body + foot)
-        print("wrote sites/cteno/terminal.html")
+        print("wrote sites/annex/terminal.html")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,54 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { Scheduler } from "../src/schedules.js";
+import { isPrivateAddress, jobWebAllows, parseJobWeb } from "../src/web-policy.js";
+
+const dns = (map: Record<string, string[]>) => async (host: string) => {
+  if (!map[host]) throw new Error("ENOTFOUND");
+  return map[host]!;
+};
+const publicDns = dns({ "bbc.co.uk": ["151.101.0.81"], "news.bbc.co.uk": ["151.101.0.81"], "api.github.com": ["140.82.121.6"], "evil.example": ["192.168.1.10"], "mixed.example": ["8.8.8.8", "10.0.0.1"], "example.org": ["93.184.215.14"] });
+
+describe("web access for jobs", () => {
+  it("checks what the owner gave", () => {
+    expect(parseJobWeb(undefined)).toBeUndefined();
+    expect(parseJobWeb({ search: false, sites: [] })).toBeUndefined();
+    expect(parseJobWeb({ search: true })).toEqual({ search: true, sites: [] });
+    expect(parseJobWeb({ sites: ["https://BBC.co.uk/news", "*.github.com", "*"] })).toEqual({ search: false, sites: ["bbc.co.uk", "*.github.com", "*"] });
+    for (const bad of ["localhost", "nas.local", "lab1.tail35b6c6.ts.net", "192.168.1.10", "intranet", "x"]) expect(() => parseJobWeb({ sites: [bad] })).toThrow();
+  });
+
+  it("allows only what was set up", async () => {
+    const web = { search: true, sites: ["bbc.co.uk", "*.github.com"] };
+    expect(await jobWebAllows(web, "search weather", publicDns)).toBe(true);
+    expect(await jobWebAllows({ search: false, sites: ["bbc.co.uk"] }, "search weather", publicDns)).toBe(false);
+    expect(await jobWebAllows(web, "fetch https://bbc.co.uk/news", publicDns)).toBe(true);
+    expect(await jobWebAllows(web, "fetch https://news.bbc.co.uk/x", publicDns)).toBe(true);
+    expect(await jobWebAllows(web, "fetch https://api.github.com/repos", publicDns)).toBe(true);
+    expect(await jobWebAllows(web, "fetch https://example.org/", publicDns)).toBe(false);
+    expect(await jobWebAllows(web, "fetch https://notbbc.co.uk/", publicDns)).toBe(false);
+    expect(await jobWebAllows(web, "run rm -rf /", publicDns)).toBe(false);
+    expect(await jobWebAllows(undefined, "search x", publicDns)).toBe(false);
+  });
+
+  it("never reaches home, lab or Tailscale addresses, even with *", async () => {
+    const any = { search: false, sites: ["*"] };
+    expect(await jobWebAllows(any, "fetch https://example.org/", publicDns)).toBe(true);
+    for (const url of ["http://192.168.1.10:8006/", "http://127.0.0.1:4400/api", "http://[::1]/", "http://100.99.101.124/", "http://localhost/", "http://lab1.tail35b6c6.ts.net/", "http://nas.local/", "https://evil.example/", "https://mixed.example/", "https://nowhere.example/", "https://user:pw@example.org/", "file:///etc/passwd"]) {
+      expect(await jobWebAllows(any, `fetch ${url}`, publicDns), url).toBe(false);
+    }
+  });
+
+  it("knows which addresses are private", () => {
+    for (const ip of ["10.1.2.3", "172.16.0.1", "192.168.3.7", "127.0.0.1", "169.254.1.1", "100.64.0.1", "100.127.255.255", "0.0.0.0", "::1", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.1.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["8.8.8.8", "100.128.0.1", "172.32.0.1", "151.101.0.81", "2606:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
+  it("is saved with the job, and bad sites are refused", () => {
+    const s = new Scheduler(mkdtempSync(join(tmpdir(), "annex-webjob-")), async () => ({ chat: "c" }));
+    expect(s.add({ name: "news", prompt: "p", every: "daily", time: "08:00", web: { search: true, sites: ["bbc.co.uk"] } }).web).toEqual({ search: true, sites: ["bbc.co.uk"] });
+    expect(() => s.add({ name: "bad", prompt: "p", every: "daily", time: "08:00", web: { sites: ["192.168.1.10"] } })).toThrow(/public site/);
+  });
+});

@@ -38,18 +38,62 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-11 · Claude · Renamed to Cteno; sandbox and skills store
+### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
-- The product is Cteno now (DECISIONS.md). `~/.annex` and ANNEX_* settings
-  carry over on first start (`packages/core/src/legacy.ts`); the move script
-  retires the old `com.annex.core` service. Icon: a red comb jelly.
-- Unattended commands and store checks run in a macOS sandbox
+- The name and look are Annex again, to match main: the Extension icon, the
+  blue accent and the block-letter ANNEX (DECISIONS.md). The branches had
+  called it Cteno with a red comb jelly for a day. A setup made under that name
+  moves back on first start (`packages/core/src/legacy.ts`): `~/.cteno` to
+  `~/.annex`, CTENO_* read as ANNEX_*. Branches built on the Cteno names (#15,
+  #16) need the same rename when they are next merged.
+- Desktop app (`apps/desktop`): signs in with the owner token (passed in the
+  address fragment, dropped by the page at once), stays in the menu bar when
+  closed, Cmd+Shift+Space shows or hides it, notifications when an answer is
+  ready, an approval is asked or the agent needs you in its browser.
+- Tool steps show an icon and what they are doing, live (`step_start` event,
+  `apps/web/src/tool-look.tsx`).
+- `browser_open/read/click/type/scroll/ask_owner` (`browser.ts`,
+  `browser-tools.ts`): Chrome without a window, one tab per chat, each new site
+  approved once, password, code and card fields refused. The chat shows the
+  page live; the owner can take over to sign in and hand it back.
+- Tried with Qwen4: it opened a page and followed a link while the view
+  followed; a click in the live view moved the real page.
+
+### 2026-12-11 · Claude · Web access for jobs; Linux sandbox
+
+- A job can now search and read pages without anyone to ask: `web: { search,
+  sites }` on the job (`web-policy.ts`). `"*"` allows any public site. Home, lab
+  and Tailscale addresses are refused even then, including names that resolve
+  to them; a later DNS change could still slip through between check and fetch.
+- `jail.ts` uses bubblewrap on Linux: no network, writes only in the job folder
+  and a scratch folder, `.git` read-only, secret folders hidden, `/run` empty,
+  its own processes. Tried as root and as a normal user on Alpine (container
+  117). The GitHub Ubuntu runner has no bubblewrap, so CI still takes the
+  "no sandbox" path there.
+- Tests get 30 s each on Windows (`vitest.config.mjs`).
+
+### 2026-12-11 · Claude · Closing the gap with Hermes and OpenClaw
+
+- `web_search` (`tools-extra.ts`): DuckDuckGo's HTML page, or SearXNG with
+  `ANNEX_SEARCH_URL`. Asks the owner first; read-only, so plan mode has it.
+- `owner-tools.ts`: `forget`, `schedule_job`, `list_jobs`, `cancel_job`. Only
+  chats the owner is in get them (`ownerTools` in ChatService), never
+  scheduled jobs or Telegram. A full-access job needs the owner's yes.
+- Webhook jobs (`every: "hook"`, `POST /api/hooks/:id/:secret`): the body
+  reaches the job marked as outside data. Secrets compare in constant time.
+- `annex doctor` (`GET /api/doctor`) and `annex import hermes`
+  (`import-hermes.ts`): memories to notes, the owner's own skills to pending,
+  Hermes' bundled skills skipped by `.bundled_manifest`, cron jobs listed only.
+- Tried against Qwen4 on lab3: it searched, read the page, remembered and
+  forgot a note, and set up a weekly job, each from a plain request.
+
+### 2026-12-11 · Claude · Sandbox and skills store
+
+- Unattended commands and store checks run in a sandbox
   (`packages/core/src/jail.ts`): no network, no writes outside the job folder,
-  no reading secret folders. Without it (Linux, Windows) they are refused.
+  no reading secret folders. Without one they are refused.
 - Skills store with 104 entries; a decision is refused if the entry changed
   since it was read, and an install will not replace a different skill unasked.
-- Not done: the desktop app was not rebuilt; `cteno uninstall` does not remove
-  a service installed under the old name.
 
 ### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
 
@@ -85,11 +129,11 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 - ROADMAP.md now starts with what is built and what is not; PLAN.md records the
   unattended access levels, the missing containers, the `agent` account and
-  Qwen4 as the only model for now. The name was Annex again at the time (see DECISIONS.md).
+  Qwen4 as the only model for now. The name is Annex again (see DECISIONS.md).
 
-### 2026-12-09 · Claude · `cteno install` and `cteno uninstall`
+### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 
-- Added `cteno install`, `cteno install --print` and `cteno uninstall` in
+- Added `annex install`, `annex install --print` and `annex uninstall` in
   `packages/cli/src/install.ts`, wired into the existing CLI. Linux gets a
   systemd user unit, macOS a LaunchAgent, Windows a "not supported yet" message
   with the manual command. Details and the API-key env file: [SERVICE.md](SERVICE.md).
@@ -99,7 +143,7 @@ changes that touch the same files should be done one at a time, not in parallel.
 - It runs the existing core from `packages/core`, so config and data directory
   lookup are unchanged. No secrets are written. systemctl and launchctl go
   through an injectable runner; tests use a fake.
-- Left: a dedicated account, Windows, `cteno setup`. Only `--print` was run on
+- Left: a dedicated account, Windows, `annex setup`. Only `--print` was run on
   a real machine; a real install, especially on macOS, is untested.
 - `tasks.ts` and `llm.ts` were not touched, nor was any other harness file.
 
@@ -112,7 +156,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   rendered by the CLI and the web app. Off unless `tasks.workspace` is set.
 - `tasks.ts` and `llm.ts` are free to edit again.
 - Not built yet, in rough order: approval tiers for commands outside the
-  allowlist; `cteno diff <id>` and applying or merging an approved branch;
+  allowlist; `annex diff <id>` and applying or merging an approved branch;
   durable queue and slots; containers; GitHub pull requests. Sandboxes of
   finished tasks are kept until the task is rejected; there is no cleanup of old ones.
 - Limits to know: commands run as the service's user, and a project's own tests can run
@@ -132,12 +176,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 - Chose and applied the Extension icon (site, app, network page, terminal
   banner). Redesigned the Room of AIs company site (paper and serif look).
-- Restyled `docs/app-preview.html` to the Cteno look: dark matte, blue accent,
+- Restyled `docs/app-preview.html` to the Annex look: dark matte, blue accent,
   Extension icon, no "roomofais" label. See DECISIONS.md for why.
 - Found that the earlier walkthrough used a red "A" tile and rust-red accents,
   which clashed with the decisions. It was written by another assistant before
   these decisions were written down.
-- Open: Global vs Cteno Network naming; replacing internal handles in the
+- Open: Global vs Annex Network naming; replacing internal handles in the
   Models list; nothing here is wired to the real API yet (sample data only).
 
 ### Terminal harness plan
@@ -146,8 +190,8 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 
 ### H1 of the terminal harness (done)
 
-`cteno-code "task"` (bin of `packages/core`, source `src/code.ts`) runs the agent in a worktree, asks before commands off the allowlist (once, always for that program, or no), shows the diff, and lets you apply, revise, reject or keep. Plain lines only. Tool argument aliases (`new_text` for `content` and so on) live in `tools.ts` `normalizeArgs`. `sandbox.ts` gained `commitSandbox` and `applySandbox`. Dev happens on the CachyOS laptop (`~/Projects/agent-platform`); the Mac pushes there over ssh. Next: H2 (`cteno init`, `doctor`, sessions).
+`annex-code "task"` (bin of `packages/core`, source `src/code.ts`) runs the agent in a worktree, asks before commands off the allowlist (once, always for that program, or no), shows the diff, and lets you apply, revise, reject or keep. Plain lines only. Tool argument aliases (`new_text` for `content` and so on) live in `tools.ts` `normalizeArgs`. `sandbox.ts` gained `commitSandbox` and `applySandbox`. Dev happens on the CachyOS laptop (`~/Projects/agent-platform`); the Mac pushes there over ssh. Next: H2 (`annex init`, `doctor`, sessions).
 
-### cteno code from another machine (done)
+### annex code from another machine (done)
 
-Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `cteno code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.cteno/sandboxes`.
+Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.

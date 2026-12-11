@@ -15,7 +15,7 @@ vi.mock("node:crypto", async (importOriginal) => {
 });
 
 const posix = process.platform !== "win32";
-const tempDir = () => mkdtempSync(join(tmpdir(), "cteno-auth-"));
+const tempDir = () => mkdtempSync(join(tmpdir(), "annex-auth-"));
 const ownerToken = (auth: Auth) => readFileSync(auth.ownerTokenPath, "utf8").trim();
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const json = { "content-type": "application/json" };

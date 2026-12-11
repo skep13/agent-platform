@@ -23,7 +23,7 @@
     "vitest": "^3.0.0"
   },
   "bin": {
-    "cteno-code": "dist/code-main.js",
-    "cteno-chat": "dist/chat-main.js"
+    "annex-code": "dist/code-main.js",
+    "annex-chat": "dist/chat-main.js"
   }
 }

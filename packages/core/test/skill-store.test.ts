@@ -17,7 +17,7 @@ const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const json = { "content-type": "application/json" };
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "cteno-store-"));
+  const root = mkdtempSync(join(tmpdir(), "annex-store-"));
   const storeDir = join(root, "skill-store");
   const home = join(root, "home");
   mkdirSync(storeDir, { recursive: true });
@@ -186,7 +186,7 @@ describe("skills store API", () => {
     const cfg = normalizeConfig({ server: { auth: auth ? "token" : "off" }, providers: [], models: {} });
     const registry = new Registry(cfg, async () => []);
     const tasks = new TaskStore(registry, async () => "x", null);
-    const authManager = auth ? new Auth(mkdtempSync(join(tmpdir(), "cteno-store-auth-"))) : undefined;
+    const authManager = auth ? new Auth(mkdtempSync(join(tmpdir(), "annex-store-auth-"))) : undefined;
     // no assistant: the store must work with the coding agent off
     const app = createApp(cfg, registry, tasks, authManager, undefined, undefined, storeDir, home);
     const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {

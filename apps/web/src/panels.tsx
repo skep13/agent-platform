@@ -100,7 +100,9 @@ export function Skills({ fail, use }: Props & { use: (name: string) => void }) {
 interface Schedule {
   id: string;
   name: string;
-  every: "daily" | "weekly" | "minutes";
+  every: "daily" | "weekly" | "minutes" | "hook";
+  hook?: string;
+  web?: { search: boolean; sites: string[] };
   time?: string;
   day?: number;
   minutes?: number;
@@ -111,16 +113,18 @@ interface Schedule {
   lastError?: string;
 }
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const when = (s: Schedule) => (s.every === "minutes" ? `Every ${s.minutes} minutes` : s.every === "daily" ? `Daily at ${s.time}` : `${DAYS[s.day ?? 0]}s at ${s.time}`);
+const when = (s: Schedule) => (s.every === "hook" ? "When its webhook is called" : s.every === "minutes" ? `Every ${s.minutes} minutes` : s.every === "daily" ? `Daily at ${s.time}` : `${DAYS[s.day ?? 0]}s at ${s.time}`);
 
 export function Schedules({ fail, show }: Props & { show: (chat: string) => void }) {
   const [data, load] = useLoaded<{ schedules: Schedule[] }>("/api/schedules", fail);
-  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access });
+  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access, search: false, sites: "" });
   const [started, setStarted] = useState("");
   const set = (p: Partial<typeof form>) => setForm({ ...form, ...p });
   const add = (e: FormEvent) => {
     e.preventDefault();
-    call("/api/schedules", form).then(load).then(() => set({ name: "", prompt: "" }), fail);
+    const { search, sites, ...rest } = form;
+    const list = sites.split(/[\s,]+/).filter(Boolean);
+    call("/api/schedules", { ...rest, ...(search || list.length ? { web: { search, sites: list } } : {}) }).then(load).then(() => set({ name: "", prompt: "" }), fail);
   };
   return (
     <>
@@ -128,10 +132,17 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
       {data?.schedules.map((s) => (
         <div key={s.id} className="card">
           <b>{s.name}</b>
-          <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)} · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</p>
+          <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)}{s.every !== "hook" && <> · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</>}</p>
+          {s.web && <p className="dim">Web: {[s.web.search && "may search", s.web.sites.length && `reads ${s.web.sites.join(", ")}`].filter(Boolean).join(" · ")}</p>}
+          {s.hook && (
+            <p className="dim">
+              Webhook: send a POST to <code>{`${location.origin}/api/hooks/${s.id}/${s.hook}`}</code>. Its body reaches the job as data. Anyone with this address can start the job.
+            </p>
+          )}
           {s.lastError && <p className="notice">{s.lastError}</p>}
           <div className="actions">
             <button onClick={() => call(`/api/schedules/${s.id}/run`, {}).then(() => setStarted(s.id), fail)}>{started === s.id ? "Started" : "Run now"}</button>
+            <button onClick={() => (!s.hook || confirm("Make a new webhook address? The old one stops working.")) && void call(`/api/schedules/${s.id}/hook`, {}).then(load, fail)}>{s.hook ? "New webhook address" : "Add a webhook"}</button>
             {s.lastChat && <button onClick={() => show(s.lastChat!)}>Last result</button>}
             <button className="danger" onClick={() => confirm(`Delete "${s.name}"?`) && void call(`/api/schedules/${s.id}`, undefined, "DELETE").then(load, fail)}>Delete</button>
           </div>
@@ -146,6 +157,7 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
           <option value="daily">Every day</option>
           <option value="weekly">Every week</option>
           <option value="minutes">Every few minutes</option>
+          <option value="hook">Only when a webhook calls it</option>
         </select>
         {form.every === "weekly" && (
           <select className="field" value={form.day} onChange={(e) => set({ day: Number(e.target.value) })} aria-label="Day">
@@ -154,12 +166,17 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
             ))}
           </select>
         )}
-        {form.every === "minutes" ? (
+        {form.every === "hook" ? null : form.every === "minutes" ? (
           <input className="field" type="number" min={15} max={10080} value={form.minutes} onChange={(e) => set({ minutes: Number(e.target.value) })} aria-label="Minutes" />
         ) : (
           <input className="field" type="time" required value={form.time} onChange={(e) => set({ time: e.target.value })} aria-label="Time" />
         )}
         <AccessChoice value={form.access} onChange={(access) => set({ access })} />
+        <label>
+          <input type="checkbox" checked={form.search} onChange={(e) => set({ search: e.target.checked })} /> May search the web
+        </label>
+        <input className="field" placeholder="Sites it may read, e.g. bbc.co.uk, *.github.com (* for any public site)" value={form.sites} onChange={(e) => set({ sites: e.target.value })} aria-label="Sites it may read" />
+        {form.sites.split(/[\s,]+/).includes("*") && <p className="notice">With *, a page the job reads could steer it to other sites. Home and lab addresses stay blocked.</p>}
         <label>
           <input type="checkbox" checked={form.telegram} onChange={(e) => set({ telegram: e.target.checked })} /> Send the result to me (Discord or Telegram)
         </label>

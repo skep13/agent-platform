@@ -20,6 +20,13 @@ describe("commands", () => {
     expect(parse(["message", "abc", "shorter please"]).command).toEqual({ name: "message", id: "abc", note: "shorter please" });
     expect(parse(["stop", "--all"]).command).toEqual({ name: "stopAll" });
   });
+  it("parses doctor and import hermes", () => {
+    expect(parse(["doctor"]).command).toEqual({ name: "doctor" });
+    expect(parse(["import", "hermes"]).command).toEqual({ name: "importHermes" });
+    expect(parse(["import", "hermes", "/srv/h"]).command).toEqual({ name: "importHermes", from: "/srv/h" });
+    expect(() => parse(["import", "openclaw"])).toThrow(UsageError);
+    expect(() => parse(["doctor", "x"])).toThrow(UsageError);
+  });
   it("parses help from the flag", () => {
     expect(parse(["--help"]).command).toEqual({ name: "help" });
     expect(parse(["-h"]).command).toEqual({ name: "help" });
@@ -33,11 +40,11 @@ describe("commands", () => {
 });
 
 describe("server address", () => {
-  it("prefers the flag, then CTENO_SERVER, then the default", () => {
+  it("prefers the flag, then ANNEX_SERVER, then the default", () => {
     expect(parse(["list"]).server).toBe(DEFAULT_SERVER);
-    expect(parse(["list"], { CTENO_SERVER: "http://env.test:1" }).server).toBe("http://env.test:1");
-    expect(parse(["list", "--server", "http://flag.test:2"], { CTENO_SERVER: "http://env.test:1" }).server).toBe("http://flag.test:2");
-    expect(parse(["list"], { CTENO_SERVER: "  " }).server).toBe(DEFAULT_SERVER);
+    expect(parse(["list"], { ANNEX_SERVER: "http://env.test:1" }).server).toBe("http://env.test:1");
+    expect(parse(["list", "--server", "http://flag.test:2"], { ANNEX_SERVER: "http://env.test:1" }).server).toBe("http://flag.test:2");
+    expect(parse(["list"], { ANNEX_SERVER: "  " }).server).toBe(DEFAULT_SERVER);
   });
   it("normalizes the address", () => {
     expect(normalizeServer("http://127.0.0.1:4400/")).toBe("http://127.0.0.1:4400");
@@ -49,8 +56,8 @@ describe("server address", () => {
       expect(() => normalizeServer(bad)).toThrow(UsageError);
     }
   });
-  it("reports a bad CTENO_SERVER as a usage error", () => {
-    expect(() => parse(["list"], { CTENO_SERVER: "ftp://host" })).toThrow(/http:\/\/ or https:\/\//);
+  it("reports a bad ANNEX_SERVER as a usage error", () => {
+    expect(() => parse(["list"], { ANNEX_SERVER: "ftp://host" })).toThrow(/http:\/\/ or https:\/\//);
   });
 });
 
@@ -75,8 +82,8 @@ describe("usage errors", () => {
     bad(["message", "abc", " "], /note must not be empty/);
   });
   it("refuses flags on the wrong command", () => {
-    bad(["list", "--watch"], /--watch does not apply to cteno list/);
-    bad(["show", "abc", "--all"], /--all does not apply to cteno show/);
+    bad(["list", "--watch"], /--watch does not apply to annex list/);
+    bad(["show", "abc", "--all"], /--all does not apply to annex show/);
     bad(["--all", "start", "x"], /--all does not apply/);
   });
   it("needs exactly one of an id and --all for stop", () => {
