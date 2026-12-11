@@ -6,12 +6,10 @@ import { Scheduler, type Access } from "./schedules.js";
 import { Telegram } from "./telegram.js";
 
 /** The parts that work while nobody is at the screen: scheduled jobs and Telegram. */
-export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir) {
-  const discord = new Discord(home);
+export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir, fetchFn: typeof fetch = fetch, discordPollMs?: number) {
   /** Discord when it is set up, otherwise a paired Telegram phone. With neither, the answer is no. */
   const ask = (question: string) => (discord.configured ? discord.confirm(question) : telegram.confirm(question));
   const tell = async (text: string) => (discord.configured ? discord.send(text) : telegram.broadcast(text));
-  const telegramChats = new Map<number, { id: string; access: Access }>();
 
   /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
   const unattended = async (title: string, access: Access) => {
@@ -25,17 +23,24 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     return chats.ask(chat, text);
   };
 
-  const telegram: Telegram = new Telegram(home, async (from, text) => {
-    if (text === "/new" || text === "/start") {
-      telegramChats.delete(from);
-      return "New chat. Ask me something.";
-    }
-    const access = telegram.status().access;
-    let chat = telegramChats.get(from);
-    // Changing the access level starts a new chat, so old rights never carry over.
-    if (!chat || chat.access !== access) telegramChats.set(from, (chat = { id: await unattended("Telegram", access), access }));
-    return run(chat.id, text, access);
-  });
+  const conversation = (title: string, accessOf: () => Access) => {
+    const open = new Map<string | number, { id: string; access: Access }>();
+    return async (from: string | number, text: string) => {
+      if (text === "/new" || text === "/start") {
+        open.delete(from);
+        return "New chat. Ask me something.";
+      }
+      const access = accessOf();
+      let chat = open.get(from);
+      const rightsChanged = chat?.access !== access;
+      if (!chat || rightsChanged) open.set(from, (chat = { id: await unattended(title, access), access }));
+      return run(chat.id, text, access);
+    };
+  };
+
+  const telegram: Telegram = new Telegram(home, conversation("Telegram", () => telegram.status().access), fetchFn);
+  const talkOnDiscord = conversation("Discord", () => discord.status().access);
+  const discord: Discord = new Discord(home, fetchFn, discordPollMs, (text) => talkOnDiscord("owner", text));
 
   const scheduler = new Scheduler(home, async (s) => {
     const access = s.access ?? "read";
