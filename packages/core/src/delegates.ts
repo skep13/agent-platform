@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
 
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
@@ -29,6 +29,9 @@ const NODE_SCRIPT_EXTENSIONS = [".js", ".mjs", ".cjs"];
 const NATIVE_EXTENSIONS = [".exe", ".com"];
 const NPM_SHIM_TARGET = /"%~?dp0%?\\([^"\r\n]+)"\s+%\*/;
 const CMD_LINE_LIMIT = 8191;
+const CMD_SWITCHES = ["/d", "/e:ON", "/v:OFF", "/s", "/c"];
+const DEFAULT_SYSTEM_ROOT = "C:\\Windows";
+const POWERSHELL_UNDER_SYSTEM_ROOT = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
 
 function pathExtensions(pathext: string | undefined): string[] {
   const list = (pathext || DEFAULT_PATHEXT).split(";").filter((e) => e.length > 0);
@@ -122,14 +125,18 @@ function resolveNpmShim(shim: string, args: string[]): Launch | null {
 function cmdLaunch(script: string, args: string[], comspec: string): Launch {
   const line = `"${[script, ...args].map(quoteBatchArg).join(" ")}"`;
   if (line.length > CMD_LINE_LIMIT) throw new Error(`The command line for ${script} is longer than cmd.exe allows (${CMD_LINE_LIMIT} characters)`);
-  return { command: comspec, args: ["/d", "/s", "/c", line], windowsVerbatimArguments: true };
+  return { command: comspec, args: [...CMD_SWITCHES, line], windowsVerbatimArguments: true };
 }
 
-export function resolveLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform, comspec: string = process.env.ComSpec || "cmd.exe"): Launch {
+export function powershellPath(systemRoot: string = process.env.SystemRoot || DEFAULT_SYSTEM_ROOT): string {
+  return win32.join(systemRoot, ...POWERSHELL_UNDER_SYSTEM_ROOT);
+}
+
+export function resolveLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform, comspec: string = process.env.ComSpec || "cmd.exe", systemRoot?: string): Launch {
   const plain: Launch = { command: file, args, windowsVerbatimArguments: false };
   if (platform !== "win32") return plain;
   const extension = extensionOf(file);
-  if (extension === ".ps1") return { command: "powershell.exe", args: ["-NoProfile", "-File", file, ...args], windowsVerbatimArguments: false };
+  if (extension === ".ps1") return { command: powershellPath(systemRoot), args: ["-NoProfile", "-File", file, ...args], windowsVerbatimArguments: false };
   if (extension !== ".cmd" && extension !== ".bat") return plain;
   return resolveNpmShim(file, args) ?? cmdLaunch(file, args, comspec);
 }
@@ -147,6 +154,13 @@ export function availableDelegates(specs: DelegateSpec[] = BUILT_IN_DELEGATES, p
 
 const PASS_ENV = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL", "TERM", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "SystemRoot", "ComSpec", "PATHEXT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH"];
 
+export function delegateEnv(source: Record<string, string | undefined>, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of PASS_ENV) if (source[k]) env[k] = source[k]!;
+  if (platform === "win32") env.NoDefaultCurrentDirectoryInExePath = "1";
+  return env;
+}
+
 export interface DelegateResult {
   output: string;
   code: number | null;
@@ -155,8 +169,7 @@ export interface DelegateResult {
 /** Runs the delegate on a task inside the worktree. Our own API keys are not passed to it. */
 export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts: { signal?: AbortSignal; onText?: (t: string) => void; timeoutMs?: number } = {}): Promise<DelegateResult> {
   return new Promise((resolve, reject) => {
-    const env: Record<string, string> = {};
-    for (const k of PASS_ENV) if (process.env[k]) env[k] = process.env[k]!;
+    const env = delegateEnv(process.env);
     const launch = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
     const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
     let output = "";

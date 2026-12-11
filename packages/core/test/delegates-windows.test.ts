@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { findOnPath, quoteBatchArg, resolveLaunch, runDelegate } from "../src/delegates.js";
+import { delegateEnv, findOnPath, powershellPath, quoteBatchArg, resolveLaunch, runDelegate } from "../src/delegates.js";
 
 const onWindows = process.platform === "win32";
 const tmp = () => mkdtempSync(join(tmpdir(), "annex-win-"));
@@ -66,12 +66,12 @@ describe("launching delegates", () => {
     expect(resolveLaunch("C:\\bin\\tool.exe", ["a&b"], "win32")).toEqual({ command: "C:\\bin\\tool.exe", args: ["a&b"], windowsVerbatimArguments: false });
   });
 
-  it("runs a .cmd or .bat through cmd.exe /d /s /c, never a shell string built from the arguments", () => {
+  it("runs a .cmd or .bat through cmd.exe /d /e:ON /v:OFF /s /c, never a shell string built from the arguments", () => {
     const launch = resolveLaunch("C:\\bin\\tool.CMD", ["a&b", "50%"], "win32", "C:\\Windows\\System32\\cmd.exe");
     expect(launch.command).toBe("C:\\Windows\\System32\\cmd.exe");
-    expect(launch.args.slice(0, 3)).toEqual(["/d", "/s", "/c"]);
-    expect(launch.args).toHaveLength(4);
-    expect(launch.args[3]).toBe('""C:\\bin\\tool.CMD" "a&b" "50%%cd:~,%""');
+    expect(launch.args.slice(0, 5)).toEqual(["/d", "/e:ON", "/v:OFF", "/s", "/c"]);
+    expect(launch.args).toHaveLength(6);
+    expect(launch.args[5]).toBe('""C:\\bin\\tool.CMD" "a&b" "50%%cd:~,%""');
     expect(launch.windowsVerbatimArguments).toBe(true);
     expect(resolveLaunch("C:\\bin\\tool.bat", [], "win32", "cmd.exe").command).toBe("cmd.exe");
   });
@@ -109,8 +109,16 @@ describe("launching delegates", () => {
     expect(resolveLaunch(join(dir, "gone.cmd"), ["x"], "win32", "cmd.exe").command).toBe("cmd.exe");
   });
 
-  it("runs a .ps1 through powershell with the file argument", () => {
-    expect(resolveLaunch("C:\\bin\\tool.ps1", ["a b"], "win32")).toEqual({ command: "powershell.exe", args: ["-NoProfile", "-File", "C:\\bin\\tool.ps1", "a b"], windowsVerbatimArguments: false });
+  it("runs a .ps1 through powershell, by its full path under SystemRoot, with the file argument", () => {
+    const powershell = "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    expect(resolveLaunch("C:\\bin\\tool.ps1", ["a b"], "win32", "cmd.exe", "D:\\Win")).toEqual({ command: powershell, args: ["-NoProfile", "-File", "C:\\bin\\tool.ps1", "a b"], windowsVerbatimArguments: false });
+    expect(powershellPath("C:\\Windows")).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+  });
+
+  it("stops Windows from looking for programs in the delegate's folder, and passes no keys", () => {
+    const source = { PATH: "C:\\bin", SystemRoot: "C:\\Windows", OPENAI_API_KEY: "secret" };
+    expect(delegateEnv(source, "win32")).toEqual({ PATH: "C:\\bin", SystemRoot: "C:\\Windows", NoDefaultCurrentDirectoryInExePath: "1" });
+    expect(delegateEnv(source, "linux")).toEqual({ PATH: "C:\\bin", SystemRoot: "C:\\Windows" });
   });
 });
 
