@@ -102,6 +102,7 @@ interface Schedule {
   name: string;
   every: "daily" | "weekly" | "minutes" | "hook";
   hook?: string;
+  web?: { search: boolean; sites: string[] };
   time?: string;
   day?: number;
   minutes?: number;
@@ -116,12 +117,14 @@ const when = (s: Schedule) => (s.every === "hook" ? "When its webhook is called"
 
 export function Schedules({ fail, show }: Props & { show: (chat: string) => void }) {
   const [data, load] = useLoaded<{ schedules: Schedule[] }>("/api/schedules", fail);
-  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access });
+  const [form, setForm] = useState({ name: "", prompt: "", every: "daily", time: "09:00", day: 1, minutes: 60, telegram: false, access: "read" as Access, search: false, sites: "" });
   const [started, setStarted] = useState("");
   const set = (p: Partial<typeof form>) => setForm({ ...form, ...p });
   const add = (e: FormEvent) => {
     e.preventDefault();
-    call("/api/schedules", form).then(load).then(() => set({ name: "", prompt: "" }), fail);
+    const { search, sites, ...rest } = form;
+    const list = sites.split(/[\s,]+/).filter(Boolean);
+    call("/api/schedules", { ...rest, ...(search || list.length ? { web: { search, sites: list } } : {}) }).then(load).then(() => set({ name: "", prompt: "" }), fail);
   };
   return (
     <>
@@ -130,6 +133,7 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
         <div key={s.id} className="card">
           <b>{s.name}</b>
           <p className="dim">{ACCESS[s.access ?? "read"].split(",")[0]!.split(":")[0]} · {when(s)}{s.every !== "hook" && <> · next {new Date(s.next).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</>}</p>
+          {s.web && <p className="dim">Web: {[s.web.search && "may search", s.web.sites.length && `reads ${s.web.sites.join(", ")}`].filter(Boolean).join(" · ")}</p>}
           {s.hook && (
             <p className="dim">
               Webhook: send a POST to <code>{`${location.origin}/api/hooks/${s.id}/${s.hook}`}</code>. Its body reaches the job as data. Anyone with this address can start the job.
@@ -168,6 +172,11 @@ export function Schedules({ fail, show }: Props & { show: (chat: string) => void
           <input className="field" type="time" required value={form.time} onChange={(e) => set({ time: e.target.value })} aria-label="Time" />
         )}
         <AccessChoice value={form.access} onChange={(access) => set({ access })} />
+        <label>
+          <input type="checkbox" checked={form.search} onChange={(e) => set({ search: e.target.checked })} /> May search the web
+        </label>
+        <input className="field" placeholder="Sites it may read, e.g. bbc.co.uk, *.github.com (* for any public site)" value={form.sites} onChange={(e) => set({ sites: e.target.value })} aria-label="Sites it may read" />
+        {form.sites.split(/[\s,]+/).includes("*") && <p className="notice">With *, a page the job reads could steer it to other sites. Home and lab addresses stay blocked.</p>}
         <label>
           <input type="checkbox" checked={form.telegram} onChange={(e) => set({ telegram: e.target.checked })} /> Send the result to me (Discord or Telegram)
         </label>

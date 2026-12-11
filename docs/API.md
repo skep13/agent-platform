@@ -821,11 +821,13 @@ is missing), the job carries on in its worktree as before, and the event has
 `runtime: null` and a notice saying so; nothing fails.
 
 Commands that nobody is watching (a chat started by a schedule, a webhook or
-a message) run in the macOS sandbox where there is one. Elsewhere they are
-refused, unless the same container settings apply to the chat's repository
-(`enabled`, or the repository in `repos`) and a runtime is found: then they
-run in a container as above. `git` is refused in that case, because it would
-run on the host outside the container.
+a message) run in the sandbox, which is the macOS sandbox or bubblewrap on
+Linux. A container is not a second sandbox for them: it is used only where
+there is no sandbox (Windows, or Linux without bubblewrap), when the same
+container settings apply to the chat's repository (`enabled`, or the
+repository in `repos`) and a runtime is found. Otherwise they are refused, as
+before. `git` is refused in a container, because it would run on the host
+outside it.
 
 ## Other endpoints
 
@@ -843,7 +845,9 @@ These exist for the web UI and are not covered by the terminal client.
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works |
 
 A job with `"every": "hook"` runs only when its webhook is called; it gets a
-secret when it is made.
+secret when it is made. A job may also carry `"web": { "search": true, "sites": ["bbc.co.uk", "*.github.com"] }`
+to search and read those sites by itself (`"*"` for any public site; home,
+lab and Tailscale addresses are always refused).
 
 ## Not there yet
 

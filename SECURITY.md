@@ -28,9 +28,10 @@ allow it, and has CPU, memory and process limits. `git` runs on the host
 either way. A container is a strong boundary, not a perfect one: a kernel or
 runtime bug can break out of it.
 
-Commands nobody is watching run in the macOS sandbox, or in a container when
-the container settings apply to the repository; with neither they are refused,
-and so is `git`, which would run outside the container.
+Commands nobody is watching run in the sandbox (macOS, or bubblewrap on
+Linux). Where there is none, they run in a container when the container
+settings apply to the repository; with neither they are refused, and `git` is
+refused in a container, because it would run outside it.
 
 Each task has a safety tier (read-only, workspace-write, commands or ask) that
 the service enforces on every tool call. A command outside the allowlist is

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { ChatService } from "../src/chat-service.js";
 import { DEFAULT_CONTAINER, detectRuntime, NO_CONTAINER_GIT, runArgs, type ContainerRuntime, type ContainerSettings, type JobContainer } from "../src/containers.js";
@@ -12,6 +12,12 @@ import { Registry } from "../src/registry.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task, type TaskOptions } from "../src/tasks.js";
 import { jailAvailable, NO_JAIL } from "../src/jail.js";
 import { DEFAULT_COMMAND_POLICY, TOOLS, type ToolContext } from "../src/tools.js";
+
+const sandbox = vi.hoisted(() => ({ forceMissing: false }));
+vi.mock("../src/jail.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/jail.js")>();
+  return { ...real, jailAvailable: () => !sandbox.forceMissing && real.jailAvailable() };
+});
 
 const FAKE_RUNTIME = fileURLToPath(new URL("./fixtures/fake-runtime.mjs", import.meta.url));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
@@ -199,7 +205,25 @@ describe.skipIf(!process.env.CTENO_CONTAINER_SMOKE)("a real container runtime (C
   }, 600_000);
 });
 
-describe.skipIf(jailAvailable())("a container in place of the macOS sandbox", () => {
+describe.runIf(jailAvailable())("the sandbox before a container", () => {
+  it("runs a command nobody is watching in the sandbox, not in the container", async () => {
+    const fake = fakeRuntime();
+    const job: JobContainer = { runtime: fake.runtime, settings: DEFAULT_CONTAINER, taskId: "chat-0" };
+    const run = TOOLS.find((t) => t.spec.name === "run_command")!;
+    const r = await run.run({ command: "node make.js" }, { root: repo(), policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: true, container: job });
+    expect(r.ok).toBe(true);
+    expect(fake.calls()).toEqual([]);
+  });
+});
+
+describe("a container where there is no sandbox", () => {
+  beforeAll(() => {
+    sandbox.forceMissing = true;
+  });
+  afterAll(() => {
+    sandbox.forceMissing = false;
+  });
+
   const unattended = (container?: JobContainer, root = repo()): ToolContext => ({ root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: true, container });
   const run = TOOLS.find((t) => t.spec.name === "run_command")!;
 
