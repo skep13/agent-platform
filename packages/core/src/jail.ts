@@ -48,7 +48,8 @@ export interface Jailed {
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
 const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
-export function jail(file: string, args: string[], writable: string, opts: { localhost?: boolean } = {}): Jailed {
+/** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
+export function jail(file: string, args: string[], writable: string, opts: { localhost?: boolean; readable?: string[] } = {}): Jailed {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const root = real(writable);
   const secrets = [...SECRET_PATHS.map((p) => join(homedir(), p)), ...extraSecrets].map(real);
@@ -57,7 +58,12 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
     const bwrap = linuxSandbox();
     if (!bwrap) throw new Error(NO_JAIL);
     // Applied in order: later mounts win, so the job folder stays writable even under a hidden one.
-    const hide = secrets.filter(existsSync).flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
+    const hidden = secrets.filter(existsSync);
+    const hide = hidden.flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
+    const show = (opts.readable ?? []).map(real).filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
+    // The empty folders put over /tmp, /run and secrets would take writes that vanish afterwards,
+    // so a command could seem to succeed; make them read-only once everything is mounted.
+    const seal = ["/tmp", "/run", ...hidden.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
     return {
       file: bwrap,
@@ -72,9 +78,11 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
         "--tmpfs", "/tmp",
         "--tmpfs", "/run", // sockets for the desktop session, ssh-agent and docker
         ...hide,
+        ...show,
         "--bind", root, root,
         ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
         "--bind", scratch, scratch,
+        ...seal,
         "--chdir", root,
         "--",
         file,
