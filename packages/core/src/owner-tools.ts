@@ -36,7 +36,8 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
         'Set up a job that runs by itself and reports back, when the owner asks for something regularly ("every morning", "each Monday", "every 2 hours"). ' +
         'every: "daily" or "weekly" with time "HH:MM" (and day for weekly), "minutes" with minutes (15 or more), or "hook": runs only when something calls its webhook address (GitHub, Home Assistant, a script). ' +
         'access: "read" (default, changes nothing), "ask" (edits, asks the owner before unusual commands) or "full" (needs the owner\'s yes now). ' +
-        "telegram: also send the answer to the owner's phone.",
+        "telegram: also send the answer to the owner's phone. " +
+        'web_search: the job may search the web. sites: sites the job may read pages from, like ["bbc.co.uk", "*.github.com"], or ["*"] for any public site (needs the owner\'s yes). Without these the job cannot use the web.',
       parameters: {
         type: "object",
         properties: {
@@ -48,6 +49,8 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
           minutes: { type: "integer" },
           access: { type: "string", enum: ["read", "ask", "full"] },
           telegram: { type: "boolean" },
+          web_search: { type: "boolean" },
+          sites: { type: "array", items: { type: "string" } },
         },
         required: ["name", "prompt", "every"],
       },
@@ -59,9 +62,15 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
         const yes = await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: `The agent wants a job that runs by itself with full access (edits and runs commands without asking): ${String(args.prompt ?? "").slice(0, 300)}` });
         if (!yes) return fail("The owner did not approve a full-access job. Offer read or ask access instead.");
       }
+      const sites = Array.isArray(args.sites) ? args.sites : [];
+      if (sites.includes("*")) {
+        if (!ctx.approve) return fail("Letting a job read any site needs the owner's yes, and nobody can answer.");
+        if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")} web *`, reason: "The agent wants a job that may read any public web page by itself." }))) return fail("The owner did not approve reading any site. Ask which sites it may read.");
+      }
+      const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
       try {
-        const s = scheduler.add({ ...args, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
+        const s = scheduler.add({ ...args, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
         if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
         return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
       } catch (e) {
@@ -78,7 +87,8 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
         all
           .map((s) => {
             const when = s.every === "hook" ? "when its webhook is called" : s.every === "minutes" ? `every ${s.minutes} min` : s.every === "weekly" ? `${DAYS[s.day ?? 0]![0]!.toUpperCase()}${DAYS[s.day ?? 0]!.slice(1)} at ${s.time}` : `daily at ${s.time}`;
-            return `${s.id}  ${s.name}  (${when}, ${s.access ?? "read"} access) ${s.every === "hook" ? "" : `next ${new Date(s.next).toLocaleString()}`}${s.lastError ? `; last run failed: ${s.lastError}` : ""}`;
+            const web = s.web ? `, web: ${[s.web.search ? "search" : "", s.web.sites.length ? `reads ${s.web.sites.join(" ")}` : ""].filter(Boolean).join(", ")}` : "";
+            return `${s.id}  ${s.name}  (${when}, ${s.access ?? "read"} access${web}) ${s.every === "hook" ? "" : `next ${new Date(s.next).toLocaleString()}`}${s.lastError ? `; last run failed: ${s.lastError}` : ""}`;
           })
           .join("\n"),
       );

@@ -476,7 +476,9 @@ These exist for the web UI and are not covered by the terminal client.
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works |
 
 A job with `"every": "hook"` runs only when its webhook is called; it gets a
-secret when it is made.
+secret when it is made. A job may also carry `"web": { "search": true, "sites": ["bbc.co.uk", "*.github.com"] }`
+to search and read those sites by itself (`"*"` for any public site; home,
+lab and Tailscale addresses are always refused).
 
 ## Not there yet
 

@@ -23,12 +23,13 @@ Some later pieces were built first, to make it usable every day.
 - **Built since (2026-12-11):** web search (DuckDuckGo, or your own SearXNG
   with `CTENO_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
-  webhook; `cteno doctor`; `cteno import hermes`; the macOS sandbox for
-  unattended commands; the skills store.
+  webhook; web search and chosen sites for jobs; `cteno doctor`;
+  `cteno import hermes`; the sandbox for unattended commands (macOS, and Linux
+  with bubblewrap); the skills store.
 - **Still to build:** containers, the durable queue, GitHub pull requests,
   `cteno diff`, `cteno setup`, the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
-  never sees, and network-limited sandboxes on Linux.
+  never sees.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,

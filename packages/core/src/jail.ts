@@ -1,18 +1,29 @@
-import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 /**
- * A real boundary for commands that run with nobody watching, using the macOS sandbox:
- * no network beyond this machine, writes only inside the folder given and a private temporary
- * folder, no reading of keys or Cteno's own data, and no starting apps outside the sandbox.
- * Where there is no sandbox (Linux, Windows) such commands do not run at all.
+ * A real boundary for commands that run with nobody watching: the macOS sandbox, or bubblewrap
+ * on Linux. No network beyond this machine, writes only inside the folder given and a private
+ * temporary folder, no reading of keys or Cteno's own data, and no starting apps outside it.
+ * Where there is neither (Windows, Linux without bubblewrap) such commands do not run at all.
  */
 const SANDBOX = "/usr/bin/sandbox-exec";
+const BWRAP = ["/usr/bin/bwrap", "/usr/local/bin/bwrap", "/bin/bwrap"];
 
-export const jailAvailable = (): boolean => process.platform === "darwin" && existsSync(SANDBOX);
+let linux: string | null | undefined;
+/** bubblewrap's path, if it is installed and this system lets it make a sandbox (checked once). */
+function linuxSandbox(): string | null {
+  if (linux !== undefined) return linux;
+  const found = BWRAP.find((p) => existsSync(p));
+  linux = found && spawnSync(found, ["--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "true"], { stdio: "ignore", timeout: 5000 }).status === 0 ? found : null;
+  return linux;
+}
 
-export const NO_JAIL = "This needs a sandbox, which Cteno only has on macOS, so nothing was run.";
+export const jailAvailable = (): boolean => (process.platform === "darwin" ? existsSync(SANDBOX) : process.platform === "linux" ? linuxSandbox() !== null : false);
+
+export const NO_JAIL = "This needs a sandbox, which Cteno has on macOS, and on Linux with bubblewrap (bwrap) installed, so nothing was run.";
 
 const SECRET_PATHS = [".cteno", ".tether", ".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", "Library/Keychains"];
 const extraSecrets = new Set<string>();
@@ -37,6 +48,38 @@ export function jail(file: string, args: string[], writable: string): Jailed {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "cteno-jail-")));
   const root = real(writable);
   const secrets = [...SECRET_PATHS.map((p) => join(homedir(), p)), ...extraSecrets].map(real);
+  const done = () => rmSync(scratch, { recursive: true, force: true });
+  if (process.platform === "linux") {
+    const bwrap = linuxSandbox();
+    if (!bwrap) throw new Error(NO_JAIL);
+    // Applied in order: later mounts win, so the job folder stays writable even under a hidden one.
+    const hide = secrets.filter(existsSync).flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
+    const git = join(root, ".git");
+    return {
+      file: bwrap,
+      args: [
+        "--unshare-all", // no network (only its own loopback), its own processes, no other users' view
+        "--die-with-parent",
+        "--new-session", // cannot type into the terminal that started it
+        "--cap-drop", "ALL",
+        "--ro-bind", "/", "/",
+        "--dev", "/dev",
+        "--proc", "/proc",
+        "--tmpfs", "/tmp",
+        "--tmpfs", "/run", // sockets for the desktop session, ssh-agent and docker
+        ...hide,
+        "--bind", root, root,
+        ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
+        "--bind", scratch, scratch,
+        "--chdir", root,
+        "--",
+        file,
+        ...args,
+      ],
+      env: { HOME: scratch, TMPDIR: scratch },
+      done,
+    };
+  }
   const profile = [
     "(version 1)",
     "(allow default)",
@@ -64,6 +107,6 @@ export function jail(file: string, args: string[], writable: string): Jailed {
     file: SANDBOX,
     args: ["-p", profile, file, ...args],
     env: { HOME: scratch, TMPDIR: scratch },
-    done: () => rmSync(scratch, { recursive: true, force: true }),
+    done,
   };
 }
