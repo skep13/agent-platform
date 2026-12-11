@@ -38,6 +38,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Credits for ideas from Drew's projects
+
+- Checked main and the open branches (discord-complete, desktop-build,
+  mac-move-script-ci, network-hub-sync, windows-delegates) for code or ideas
+  from Arty, ArtyCode, ArtyBox, ArtyEngine and starfire.ai: shared strings and
+  regexes, shared lines, doc sentences and commit messages.
+- No code from any of them is in the repository, so no NOTICE is needed. No
+  ArtyEngine code either: the `Host` and `Origin` guard in `server.ts` was
+  written from the idea only.
+- RELEVANT-IDEAS.md: two new rows (Arty's owner-only Discord chat, ArtyCode's
+  private settings file check) and the **Where** column now names the file for
+  ideas already built (plain-http token warning, `annex install`, notes to a
+  task waiting for approval, fenced sub-task results, named token hashes,
+  the host guard). The intro no longer says nothing is built.
+- Not done: owner-not-loopback and service-own-account were not pushed yet, so
+  they were not checked.
+
 ### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
 
 - The product is Annex again, on Jacob's call, everywhere in the repository:
