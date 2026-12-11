@@ -38,6 +38,13 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Windows test timeouts in the Cteno branch
+
+- Three tests that start a git worktree and merge it (`cteno-code` revise, the
+  remote-code apply, the chat todo list) took longer than vitest's 5 s default
+  on the windows-latest runner and timed out. Nothing hung: sibling tests in the
+  same files pass at 0.4 to 2.7 s there. Each of the three now has a 30 s limit.
+
 ### 2026-12-11 · Claude · Renamed to Cteno; sandbox and skills store
 
 - The product is Cteno now (DECISIONS.md). `~/.annex` and ANNEX_* settings

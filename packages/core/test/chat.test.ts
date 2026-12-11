@@ -133,7 +133,7 @@ describe("cteno chat", () => {
     await s.run();
     expect(s.out()).toContain("[x] read");
     expect(s.out()).toContain("[~] edit");
-  });
+  }, 30_000);
 
   it("switches model, remembers it, and connects a provider without writing the key into providers.json", async () => {
     const s = session(["/model m2", "/connect mine https://api.example.com/v1", "sk-test-key-999", "/providers", "/exit"], []);
