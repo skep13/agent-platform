@@ -90,8 +90,8 @@ check_after_setup() {
   expect "core answers with the owner token" core_answers
   [ "$(core_process_user)" = "$AGENT" ] || fail "core process runs as '$(core_process_user)', want $AGENT"
   echo "ok: core process runs as $AGENT"
-  expect_not "agent cannot list the owner home" sudo -u "$AGENT" ls "$OWNER_HOME"
-  expect "agent git safe.directory set" sudo -u "$AGENT" -H git config --global --get-all safe.directory
+  expect_not "agent cannot list the owner home" sudo -u "$AGENT" /bin/ls "$OWNER_HOME"
+  expect "agent git safe.directory set" bash -c "cd / && sudo -u $AGENT -H git config --global --get-all safe.directory"
 }
 
 check_after_undo() {
