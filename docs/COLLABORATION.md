@@ -38,22 +38,44 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-11 · drew-codes-things · Credits for ideas from Drew's projects
+### 2026-12-11 · drew-codes-things · Combined fixes: Windows delegates, owner is not loopback, Discord chat, hub sync, desktop and macOS CI, credits
 
-- Checked main and the open branches (discord-complete, desktop-build,
-  mac-move-script-ci, network-hub-sync, windows-delegates) for code or ideas
-  from Arty, ArtyCode, ArtyBox, ArtyEngine and starfire.ai: shared strings and
-  regexes, shared lines, doc sentences and commit messages.
-- No code from any of them is in the repository, so no NOTICE is needed. No
-  ArtyEngine code either: the `Host` and `Origin` guard in `server.ts` was
-  written from the idea only.
-- RELEVANT-IDEAS.md: two new rows (Arty's owner-only Discord chat, ArtyCode's
-  private settings file check) and the **Where** column now names the file for
-  ideas already built (plain-http token warning, `annex install`, notes to a
-  task waiting for approval, fenced sub-task results, named token hashes,
-  the host guard). The intro no longer says nothing is built.
-- Not done: owner-not-loopback and service-own-account were not pushed yet, so
-  they were not checked.
+One branch, `annex-fixes-11dec`, with the open branches merged in order
+(network-hub-sync, desktop-build, mac-move-script-ci, discord-complete,
+windows-delegates, owner-not-loopback, arty-credits). Squash at merge time.
+
+- **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
+  fallback. npm shims resolve to their target. Other `.cmd` and `.bat` files
+  run through `cmd.exe /d /s /c` with verbatim arguments and BatBadBut quoting.
+  `.ps1` runs through `powershell -NoProfile -File`. `shell: true` is never
+  used. CR, LF and NUL in an argument throw. `PASS_ENV` gains the Windows
+  variables. This replaces the "Left" note of the Windows CI fixes entry.
+- **Owner is not loopback:** with `server.auth: "off"`, a request carrying
+  `Forwarded`, `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP` or
+  `True-Client-IP` gets 403. An unlisted folder in `POST /api/chats` needs the
+  owner token and a direct local connection. API.md, SECURITY.md and README
+  say so.
+- **Discord chat:** the bot polls its direct-message channel with the owner
+  (REST, no gateway), answers like Telegram (one chat at a time, `/new` and
+  `/start`, a typing sign, no mentions), and keeps an access level in
+  `discord.json` (`PUT /api/discord/access`, a choice in the panel). Only the
+  saved user ID is answered. Approvals by reaction keep working while a chat
+  turn waits. `start()` and `stop()` are wired into `main.ts`. Files are not
+  handled, same as Telegram. The comment about a new chat on an access
+  change is back, now on `rightsChanged`.
+- **Credits:** checked main and the branches for code or ideas from Arty,
+  ArtyCode, ArtyBox, ArtyEngine and starfire.ai. No code from any of them is
+  in the repository, so no NOTICE is needed; the `Host` and `Origin` guard was
+  written from the idea only. RELEVANT-IDEAS.md has two new rows (owner-only
+  Discord chat, private settings file check) and the **Where** column names
+  the file for ideas already built. The forwarded-request check in
+  owner-not-loopback is part of the already credited "checks behind proxies"
+  idea.
+- **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
+  no conflicts.
+- Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match
+  the above.
+- Not done: `service-own-account` joins this branch later.
 
 ### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
 
@@ -81,9 +103,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   The rest are test changes: private-file mode checks only on POSIX, delegates in
   tests run through `node` instead of a `#!/bin/sh` script, the "too wide" test uses
   the drive root of the home folder, and `uname -s` may answer `MSYS_NT`.
-- Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
-  or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
-  a shell. Real Windows delegate support is a separate piece of work.
+- Windows delegates were fixed afterwards (see the combined fixes entry above).
 
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 

@@ -22,6 +22,9 @@ Each milestone should be useful on its own.
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
   (`annex install`: launchd or systemd).
+- Delegates (your own coding CLIs) also run on
+  Windows: `PATHEXT` is honoured, npm shims run their target, and `.cmd`,
+  `.bat` and `.ps1` files run without a shell.
 - Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, stop. Everything but
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
@@ -39,7 +42,9 @@ Each milestone should be useful on its own.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel.
 - Owner token, CLI tokens, web login and single-user mode (built; see
-  [API.md](API.md#authentication)). One owner per install.
+  [API.md](API.md#authentication)). One owner per install The owner is never decided by the
+  address a request comes from, and single-user mode refuses forwarded
+  requests.
 - Safety: tiers, approvals, action log, stop.
 - `annex setup` offers a Cloudflare Tunnel for remote access.
 

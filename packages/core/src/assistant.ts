@@ -32,6 +32,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
       }
       const access = accessOf();
       let chat = open.get(from);
+      // Changing the access level starts a new chat, so old rights never carry over.
       const rightsChanged = chat?.access !== access;
       if (!chat || rightsChanged) open.set(from, (chat = { id: await unattended(title, access), access }));
       return run(chat.id, text, access);
