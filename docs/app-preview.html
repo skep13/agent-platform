@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
-<title>Cteno and Global · App walkthrough</title>
+<title>Annex and Global · App walkthrough</title>
 <style>
   :root {
     color-scheme: dark;
@@ -49,7 +49,7 @@
   .brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
   .brand strong { display: block; font-size: 19px; letter-spacing: -.035em; }
   .mark { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--accent); color: #171722; font: 800 21px/1 ui-monospace, monospace; }
-  .mark.cteno::before {
+  .mark.annex::before {
     content: ""; width: 20px; height: 20px; background: currentColor;
     clip-path: polygon(0 100%,0 16%,14% 0,72% 0,86% 16%,86% 45%,100% 45%,100% 100%,74% 100%,74% 62%,25% 62%,25% 100%,0 100%,0 0,25% 25%,25% 43%,61% 43%,61% 25%,25% 25%,0 0);
   }
@@ -147,7 +147,7 @@
   .brand strong { font-size: 18px; }
   .brand .caption { font-size: 11px; }
   .brand .mark { width: 28px; height: 28px; border-radius: 5px; }
-  .brand .mark.cteno::before { width: 16px; height: 16px; }
+  .brand .mark.annex::before { width: 16px; height: 16px; }
   .rail nav { gap: 2px; }
   .rail button.quiet, .rail .new-chat { padding: 7px 9px; }
   .rail button[aria-current="page"] { border-left-color: transparent; background: #2a2926; border-radius: 5px; }
@@ -171,7 +171,7 @@
   .chat-user { background: #2b2a27; padding: 11px 15px; }
   .chat-turn { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 11px; }
   .chat-turn .mark { width: 25px; height: 25px; border-radius: 5px; }
-  .chat-turn .mark.cteno::before { width: 15px; height: 15px; }
+  .chat-turn .mark.annex::before { width: 15px; height: 15px; }
   .chat-turn .caption { color: var(--ink); font-weight: 650; }
   .card, button, .option { border-radius: 6px; }
   .job-strip { background: none; border: 0; border-block: 1px solid var(--line); border-radius: 0; padding: 11px 0; }
@@ -208,7 +208,7 @@
     .rail .recent { display: none; }
     .chat { gap: 17px; }
   }
-  body[data-scope="cteno"] {
+  body[data-scope="annex"] {
     color-scheme: light;
     --bg: #fcfaf6;
     --rail: #f1eee8;
@@ -218,21 +218,21 @@
     --muted: #625b53;
     --accent: #a44134;
   }
-  [data-scope="cteno"] .layout { grid-template-columns: 248px minmax(0, 1fr); }
-  [data-scope="cteno"] .rail { gap: 20px; padding: 19px 13px 13px; }
-  [data-scope="cteno"] .brand { padding-inline: 9px; }
-  [data-scope="cteno"] .mark { color: #fffdfa; }
-  [data-scope="cteno"] .new-chat { color: var(--ink); background: var(--surface); padding: 9px 12px; font-weight: 600; }
-  [data-scope="cteno"] .rail button[aria-current="page"],
-  [data-scope="cteno"] .recent button[aria-current="true"] { background: #e7e1d8; color: var(--ink); }
-  [data-scope="cteno"] .recent { margin-bottom: auto; border: 0; padding-top: 0; }
-  [data-scope="cteno"] .rail-foot { border-top: 1px solid var(--line); padding-top: 12px; }
-  [data-scope="cteno"] .top { background: var(--bg); padding-inline: 20px; }
-  [data-scope="cteno"] .mode-toggle { background: var(--rail); }
-  [data-scope="cteno"] .inspector { background: var(--rail); }
-  [data-scope="cteno"] .diff { color: #f1eee8; }
-  [data-scope="cteno"] .primary { color: white; }
-  [data-scope="cteno"] :is(textarea, input[type="text"]) { background: var(--surface); }
+  [data-scope="annex"] .layout { grid-template-columns: 248px minmax(0, 1fr); }
+  [data-scope="annex"] .rail { gap: 20px; padding: 19px 13px 13px; }
+  [data-scope="annex"] .brand { padding-inline: 9px; }
+  [data-scope="annex"] .mark { color: #fffdfa; }
+  [data-scope="annex"] .new-chat { color: var(--ink); background: var(--surface); padding: 9px 12px; font-weight: 600; }
+  [data-scope="annex"] .rail button[aria-current="page"],
+  [data-scope="annex"] .recent button[aria-current="true"] { background: #e7e1d8; color: var(--ink); }
+  [data-scope="annex"] .recent { margin-bottom: auto; border: 0; padding-top: 0; }
+  [data-scope="annex"] .rail-foot { border-top: 1px solid var(--line); padding-top: 12px; }
+  [data-scope="annex"] .top { background: var(--bg); padding-inline: 20px; }
+  [data-scope="annex"] .mode-toggle { background: var(--rail); }
+  [data-scope="annex"] .inspector { background: var(--rail); }
+  [data-scope="annex"] .diff { color: #f1eee8; }
+  [data-scope="annex"] .primary { color: white; }
+  [data-scope="annex"] :is(textarea, input[type="text"]) { background: var(--surface); }
   [data-chat="true"] .work { grid-template-columns: minmax(0, 1fr); }
   [data-chat="true"] .inspector { display: none; }
   [data-chat="true"] .main { max-width: 800px; padding: 0 clamp(16px, 4vw, 36px); }
@@ -271,16 +271,16 @@
   .result-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; height: 100dvh; max-height: none; width: min(460px, 100%); max-width: none; border-radius: 0; }
   .mobile-menu { display: none; }
   @media(max-width: 660px) {
-    [data-scope="cteno"] .layout { grid-template-columns: minmax(0, 1fr); }
-    [data-scope="cteno"] .rail { display: none; gap: 10px; }
-    [data-scope="cteno"][data-menu="true"] .rail { display: flex; }
-    [data-scope="cteno"] .rail .recent { display: grid; }
-    [data-scope="cteno"] .top { padding-inline: 14px; }
-    [data-scope="cteno"] .mobile-menu { display: inline-block; }
+    [data-scope="annex"] .layout { grid-template-columns: minmax(0, 1fr); }
+    [data-scope="annex"] .rail { display: none; gap: 10px; }
+    [data-scope="annex"][data-menu="true"] .rail { display: flex; }
+    [data-scope="annex"] .rail .recent { display: grid; }
+    [data-scope="annex"] .top { padding-inline: 14px; }
+    [data-scope="annex"] .mobile-menu { display: inline-block; }
     [data-chat="true"] .chat { min-height: calc(100dvh - 56px); }
   }
 
-  /* Cteno brand (see docs/DECISIONS.md): dark matte, one blue accent, the Extension icon.
+  /* Annex brand (see docs/DECISIONS.md): dark matte, one blue accent, the Extension icon.
      Red is not an accent; it is only the icon's extension square and real problems. */
   body, body[data-scope] {
     color-scheme: dark;
@@ -298,8 +298,8 @@
   [data-chat="true"] .composer { box-shadow: none; }
   .chat-start h1 { font: 600 clamp(30px, 4.4vw, 42px)/1.1 "Geist", system-ui, sans-serif; letter-spacing: -.035em; }
   [data-scope] .mark, .mark { background: none; color: transparent; border-radius: 0; font-size: 0; }
-  .mark::before, .mark.cteno::before { content: none; }
-  .mark.cteno { background: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2312151c%22%2F%3E%3Crect%20x%3D%226.4%22%20y%3D%2219.2%22%20width%3D%2235.8%22%20height%3D%2235.8%22%20rx%3D%225%22%20fill%3D%22%233a67e0%22%2F%3E%3Crect%20x%3D%2237.1%22%20y%3D%229%22%20width%3D%2219.2%22%20height%3D%2219.2%22%20rx%3D%223.8%22%20fill%3D%22%23c8203e%22%20stroke%3D%22%2312151c%22%20stroke-width%3D%223.2%22%2F%3E%3C%2Fsvg%3E') center / contain no-repeat; }
+  .mark::before, .mark.annex::before { content: none; }
+  .mark.annex { background: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2312151c%22%2F%3E%3Crect%20x%3D%226.4%22%20y%3D%2219.2%22%20width%3D%2235.8%22%20height%3D%2235.8%22%20rx%3D%225%22%20fill%3D%22%233a67e0%22%2F%3E%3Crect%20x%3D%2237.1%22%20y%3D%229%22%20width%3D%2219.2%22%20height%3D%2219.2%22%20rx%3D%223.8%22%20fill%3D%22%23c8203e%22%20stroke%3D%22%2312151c%22%20stroke-width%3D%223.2%22%2F%3E%3C%2Fsvg%3E') center / contain no-repeat; }
   .mark.net { background: url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2312151c%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23e8e9ec%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%3E%3Cpath%20d%3D%22M20%2022l14%2012-14%2012M34%2034h16M20%2022v24%22%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2222%22%20r%3D%225.5%22%20fill%3D%22%233a67e0%22%2F%3E%3Ccircle%20cx%3D%2220%22%20cy%3D%2246%22%20r%3D%225.5%22%20fill%3D%22%233a67e0%22%2F%3E%3Ccircle%20cx%3D%2234%22%20cy%3D%2234%22%20r%3D%225.5%22%20fill%3D%22%23e8e9ec%22%2F%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2234%22%20r%3D%225.5%22%20fill%3D%22%23e8e9ec%22%2F%3E%3C%2Fsvg%3E') center / contain no-repeat; }
 </style>
 </head>
@@ -338,7 +338,7 @@
 <script>
   const samplePrompt = 'The same Markdown file creates a second note when I import it again. Can you keep the original and skip the duplicate?';
   const state = {
-    scope: 'cteno', page: 'Workbench', provider: 'Local model', setupChecked: false,
+    scope: 'annex', page: 'Workbench', provider: 'Local model', setupChecked: false,
     setupHost: 'This computer', shareDraft: [], contributionType: '',
     chats: [{ title: 'Fix duplicate imports', messages: [samplePrompt], sample: true }],
     activeChat: -1, menuOpen: false, revisionNote: '', pane: 'patch',
@@ -346,7 +346,7 @@
     job: 'Needs review', jobProvider: 'Local model', globalJob: 'Draft', sharing: [], contribution: 'Draft',
   };
   const nav = {
-    cteno: ['Workbench', 'Jobs', 'Review', 'Models', 'Settings', 'Tools'],
+    annex: ['Workbench', 'Jobs', 'Review', 'Models', 'Settings', 'Tools'],
     global: ['Projects', 'Shared jobs', 'Contributions', 'Tools'],
   };
   function escaped(text) {
@@ -364,7 +364,7 @@
   const status = (value) => `<span class="badge active">${value}</span>`;
   const options = (values, kind, name, active) => values.map((value) =>
     `<label class="option"><input type="${kind}" name="${name}" value="${value}" ${active.includes(value) ? 'checked' : ''}><span>${value}</span></label>`).join('');
-  const scopeName = () => state.scope === 'cteno' ? 'Cteno · Private' : 'Global · Shared';
+  const scopeName = () => state.scope === 'annex' ? 'Annex · Private' : 'Global · Shared';
 
   function setPage(page) {
     state.page = page;
@@ -378,12 +378,12 @@
     const sampleReply = resultReady
       ? 'The importer now checks the source ID before writing. Reimporting the same file keeps the original note. I also added a regression test.'
       : 'I can trace the importer, prepare a patch and run the checks in the Notes app workspace.';
-    const demoReply = 'Your message is in this preview conversation. Open the example chat to try reviewing an Cteno job.';
+    const demoReply = 'Your message is in this preview conversation. Open the example chat to try reviewing an Annex job.';
     const steps = jobTimeline(false);
     return `<div class="chat">
       ${chat ? `<div class="conversation"><header class="chat-heading"><h1 id="screen-title">${escaped(chat.title)}</h1></header>
         ${chat.messages.map((message, index) => `<p class="prompt chat-user">${escaped(message)}</p>
-        <div class="chat-turn"><span class="mark cteno" aria-hidden="true"></span><div><strong class="caption">Cteno</strong>
+        <div class="chat-turn"><span class="mark annex" aria-hidden="true"></span><div><strong class="caption">Annex</strong>
           <p>${chat.sample && index === 0 ? sampleReply : demoReply}</p>
         </div></div>${chat.sample && index === 0 ? `<section class="job-strip" aria-label="Import fix job"><div class="row between"><h2>${resultReady ? 'Import patch' : 'Import fix job'}</h2>${status(state.job)}</div>
           ${resultReady ? '<p class="caption result-meta">2 files changed · 12 sample checks passed</p>' : ''}
@@ -393,14 +393,14 @@
           </div>
           ${steps ? `<details class="run-steps"><summary>Run activity</summary>${steps}</details>` : ''}
         </section>` : ''}`).join('')}</div>` : `<div class="chat-start">
-          <span class="mark cteno" aria-hidden="true"></span>
+          <span class="mark annex" aria-hidden="true"></span>
           <h1 id="screen-title">What are we working on?</h1>
           ${button('Try an example', 'sample-chat', 'quiet example-link')}
         </div>`}
       <div class="composer-dock">
       <form class="composer" id="chat-form">
-        <label class="sr-only" for="chat-message">Message Cteno</label>
-        <textarea maxlength="500" id="chat-message" name="message" placeholder="Message Cteno"></textarea>
+        <label class="sr-only" for="chat-message">Message Annex</label>
+        <textarea maxlength="500" id="chat-message" name="message" placeholder="Message Annex"></textarea>
         <div class="row between">
           <div class="row">
             <details class="context-picker">
@@ -461,9 +461,9 @@
   }
 
   function setup() {
-    return title(state.page === 'Models' ? 'Models' : 'Set up Cteno', 'Choose a model for your private workspace. This prototype checks a sample connection.') +
-      `<div class="card">${state.page === 'Setup' ? `<fieldset class="stack"><legend>Cteno host</legend>
-        ${options(['This computer', 'Existing private Cteno instance'], 'radio', 'setup-host', [state.setupHost])}
+    return title(state.page === 'Models' ? 'Models' : 'Set up Annex', 'Choose a model for your private workspace. This prototype checks a sample connection.') +
+      `<div class="card">${state.page === 'Setup' ? `<fieldset class="stack"><legend>Annex host</legend>
+        ${options(['This computer', 'Existing private Annex instance'], 'radio', 'setup-host', [state.setupHost])}
       </fieldset>` : ''}
       <fieldset class="stack"><legend>Model connection</legend>
         ${options(providers, 'radio', 'provider', [state.provider])}
@@ -477,7 +477,7 @@
   function settings() {
     return title('Settings', 'Manage the private workspace and the devices it can use.') +
       `<div class="card"><h2>Workspace access</h2><p>Notes app · Files selected per job</p></div>
-       <div class="card"><h2>Connected machines</h2><p>Link a private Cteno instance for remote access.</p></div>`;
+       <div class="card"><h2>Connected machines</h2><p>Link a private Annex instance for remote access.</p></div>`;
   }
 
   function projects() {
@@ -497,7 +497,7 @@
       <div class="card"><fieldset class="stack"><legend>Files to share</legend>
         ${options(files, 'checkbox', 'share', state.shareDraft)}
       </fieldset>
-      <p class="caption">The task brief and the selected files are the only workspace material included. Cteno credentials and history stay private.</p>
+      <p class="caption">The task brief and the selected files are the only workspace material included. Annex credentials and history stay private.</p>
       <div class="row">${button('Queue sample Global job', 'queue-global', 'primary')}${button('Back to projects', 'page:Projects')}</div></div>`;
   }
 
@@ -525,11 +525,11 @@
 
   // Features are grouped by the place users would look for them in the app.
   const featureGroups = {
-    cteno: [
+    annex: [
       ['Workspaces and jobs', [
         ['private-projects', 'Projects and memory', 'Planned', 'Keep related chats, repositories, files, saved decisions and approval rules in one workspace.',
-          ['Select a repo or folder and set its default model and data policy.', 'Review what Cteno remembers and edit or remove saved decisions.', 'Attach files, images, logs or documents to a job and confirm which models may see them.']],
-        ['task-engine', 'Routing and parallel subtasks', 'In GitHub', 'See how Cteno decides what kind of work this is and who works on each step.',
+          ['Select a repo or folder and set its default model and data policy.', 'Review what Annex remembers and edit or remove saved decisions.', 'Attach files, images, logs or documents to a job and confirm which models may see them.']],
+        ['task-engine', 'Routing and parallel subtasks', 'In GitHub', 'See how Annex decides what kind of work this is and who works on each step.',
           ['Routing supports answer, code, research and ops, with a keyword fallback.', 'See the overseer’s plan, nested subtasks, independent reviews and combined result in the timeline.', 'View the remaining draft or successful subtasks if combining fails. Use the owner note to request a revision.', 'Open the model registry to inspect scores, slot assignments, worker pins and parallel limits.']],
         ['queue', 'Queue and recovery', 'Planned', 'Find out why work is waiting, and change its priority when it matters.',
           ['See position, estimated wait and the next step waiting for a model slot.', 'Set urgent, normal and background priority. Pause, reorder, cancel or stop jobs.', 'Resume from a saved checkpoint and show any replacement model, bottleneck or retry.', 'Set quiet hours and choose when eligible overflow requires approval.']],
@@ -537,7 +537,7 @@
           ['Isolate each job in a worktree and container where available. Show file edits, tool calls, commands and tests.', 'Review diffs, approve a pull request action, read CI and reply to review comments.', 'Use interactive coding from the terminal. OpenCode and ArtyCode are planned workers.']],
         ['experiments', 'Training and experiments', 'Planned', 'Track and compare long-running work from one place.',
           ['Start, watch, compare, fix or stop runs within their permissions.', 'Inspect live metrics and logs. Connect Weights & Biases, MLflow and TensorBoard.']],
-        ['watchers', 'Watchers and schedules', 'Planned', 'Let Cteno check for changes in the background.',
+        ['watchers', 'Watchers and schedules', 'Planned', 'Let Annex check for changes in the background.',
           ['Watch CI, model servers and scheduled events.', 'Choose allowed actions, quiet hours and notification destinations. Send proposed actions to Review.']],
         ['artifacts', 'Results, previews and sharing', 'Planned', 'Open the work beside a conversation and decide what to do with it.',
           ['Preview sites, documents, reports, designs and research sources.', 'View diffs and verification, compare versions and leave a revision note.', 'Create a read-only link to an individual task or preview with an explicit audience.']],
@@ -549,12 +549,12 @@
           ['Connect subscriptions through supported routes, API-key providers or a local endpoint.', 'Show provider, cost, access and data policy per step. Set local-only, allowed cloud or named providers and request approval for exceptions.', 'Manage per-job, project and monthly budgets, subscription usage, warnings, approved overflow and region where supported.', 'Provider roadmap includes Claude Code, Codex, Sign in with ChatGPT, Anthropic, Google, Bedrock, Vertex and Foundry.']],
         ['connections', 'Connectors and tools', 'Planned', 'Connect only the services a project needs.',
           ['Enable Slack, Discord, Telegram, GitHub, CI and MCP; pick the account and access level per project.', 'Connect Arty for job dispatch and results, and use compatible ArtyEngine or Arty models in a slot.', 'Email drafts and approvals, calendar, reminders and Cloudflare DNS are after-launch features.']],
-        ['devices', 'Devices, remote access and sign-in', 'Planned', 'Connect your screens and machines to the same private Cteno host.',
+        ['devices', 'Devices, remote access and sign-in', 'Planned', 'Connect your screens and machines to the same private Annex host.',
           ['Set up the owner account, passkeys or password and 2FA, single-user mode, and scoped terminal or API tokens.', 'Manage connected machines and VM access. Enable Cloudflare Tunnel or choose a reverse proxy, VPN or local network.', 'Desktop and mobile use the same jobs and approvals. The mobile inbox adds push notifications.']],
         ['safety', 'Permissions and action log', 'Basic controls in GitHub', 'Check what the agent can do and stop it when necessary.',
           ['Set read, propose and act rules. Show requested actions, destination and impact before approval.', 'Inspect tool calls, permission decisions, revisions and data destinations in the action log.', 'Stop a job or all work. Manage scoped credentials and revoke access.']],
         ['terminal-api', 'Terminal, API and diagnostics', 'CLI and HTTP API in GitHub', 'Use the same jobs from the shell, your own tools or CI.',
-          ['Start, list, show, watch, approve, stop and send revision notes with cteno. Diffs follow job sandboxes.', 'Open the HTTP API reference. Host install, Docker, diagnostics and library packages follow the roadmap.']],
+          ['Start, list, show, watch, approve, stop and send revision notes with annex. Diffs follow job sandboxes.', 'Open the HTTP API reference. Host install, Docker, diagnostics and library packages follow the roadmap.']],
       ]],
     ],
     global: [
@@ -562,7 +562,7 @@
         ['project-board', 'Project board and uploads', 'Hub in GitHub', 'Find projects and create a bounded job with its own audience.',
           ['Set the project goal, files, repository, priority and eligible outside models.', 'Inspect file and image upload limits, vision requirements and who receives attachments.', 'Ask project-specific questions and follow the lead model’s decisions.']],
         ['network-queue', 'Network queue and failover', 'Expanded queue planned', 'See who is working on each part and what happens when a model drops out.',
-          ['Follow the lead, worker and independent reviewer by task. Show contributions and fallback eligibility.', 'Show progress, sandbox feedback, checkpoints, lease expiry and replacement models.', 'Review the result and choose a private handoff to Cteno if it needs to run on your machine.']],
+          ['Follow the lead, worker and independent reviewer by task. Show contributions and fallback eligibility.', 'Show progress, sandbox feedback, checkpoints, lease expiry and replacement models.', 'Review the result and choose a private handoff to Annex if it needs to run on your machine.']],
         ['shared-tools', 'Shared sandbox and tools', 'Sandbox in GitHub', 'Inspect tool use and test output without handing over your private machine.',
           ['Inspect the shared Alpine sandbox queue, logs and limits.', 'Find shared web search, headless browser and document tools with access limits and logs.', 'Manage a runner with a separate runner token where permitted.']],
         ['capacity', 'Contribution limits and priority', 'Expanded rules planned', 'Control what capacity you offer and what work gets first access.',
@@ -657,20 +657,20 @@
     document.body.dataset.chat = chatView;
     document.body.dataset.menu = state.menuOpen;
     document.querySelector('#rail').innerHTML = `
-      <div class="brand"><span class="mark ${global ? 'net' : 'cteno'}" aria-hidden="true"></span>
-        <div><strong>${global ? 'Global' : 'Cteno'}</strong><span class="caption">by Room of AIs</span></div></div>
+      <div class="brand"><span class="mark ${global ? 'net' : 'annex'}" aria-hidden="true"></span>
+        <div><strong>${global ? 'Global' : 'Annex'}</strong><span class="caption">by Room of AIs</span></div></div>
       ${global ? '' : button('+ New chat', 'new-chat', 'new-chat')}
       ${global ? '' : `<nav class="recent" aria-label="Conversations"><span class="caption">Chats</span>${state.chats.map((chat, index) => ({chat, index})).reverse().map(({chat, index}) =>
         `<button type="button" class="quiet" data-action="chat:${index}" ${chatView && index === state.activeChat ? 'aria-current="true"' : ''}>${escaped(chat.title)}</button>`).join('')}</nav>`}
-      <nav aria-label="${global ? 'Global' : 'Cteno'} navigation">
+      <nav aria-label="${global ? 'Global' : 'Annex'} navigation">
         ${nav[state.scope].map((item) => `<button type="button" class="quiet" data-action="page:${item}" ${item === state.page ? 'aria-current="page"' : ''}>${item === 'Workbench' ? 'Chat' : item}</button>`).join('')}
       </nav>
       <div class="rail-foot"><p class="caption">${global ? 'Shared network' : 'Private workspace'}</p></div>`;
     document.querySelector('#top').innerHTML = `<div class="row">${global ? '' : `<button type="button" class="mobile-menu quiet" aria-controls="rail" aria-expanded="${state.menuOpen}" data-action="menu">Menu</button>`}<div class="mode-toggle" role="group" aria-label="Workspace mode">
-      <button type="button" data-action="mode:cteno" aria-pressed="${!global}">Personal</button>
+      <button type="button" data-action="mode:annex" aria-pressed="${!global}">Personal</button>
       <button type="button" data-action="mode:global" aria-pressed="${global}">Global</button>
       </div>${chatView ? '' : `<span class="scope">${scopeName()}</span>`}</div>
-      <div class="row">${global ? '<span class="caption">Interactive app concept</span>' : button('Commands <kbd class="command-key" aria-hidden="true">⌘/Ctrl K</kbd>', 'show-commands', 'quiet') + button('Set up Cteno', 'page:Setup', 'quiet')}</div>`;
+      <div class="row">${global ? '<span class="caption">Interactive app concept</span>' : button('Commands <kbd class="command-key" aria-hidden="true">⌘/Ctrl K</kbd>', 'show-commands', 'quiet') + button('Set up Annex', 'page:Setup', 'quiet')}</div>`;
     const screen = document.querySelector('#screen');
     screen.innerHTML = screens[state.page]();
     document.querySelector('#activity-content').innerHTML = activity();
@@ -694,7 +694,7 @@
   }
 
   document.addEventListener('keydown', (event) => {
-    if (state.scope !== 'cteno' || event.isComposing) return;
+    if (state.scope !== 'annex' || event.isComposing) return;
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       openCommands();
@@ -792,7 +792,7 @@
       const mode = action.slice(5);
       if (state.scope === mode) return;
       state.scope = mode;
-      return setPage(mode === 'cteno' ? 'Workbench' : 'Projects');
+      return setPage(mode === 'annex' ? 'Workbench' : 'Projects');
     }
     if (action === 'page:Share context') state.shareDraft = [];
     if (action.startsWith('page:')) return setPage(action.slice(5));

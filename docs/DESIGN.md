@@ -1,6 +1,6 @@
 # Design plan
 
-The [Cteno app design and user flows](APP-DESIGN.md) cover Personal and
+The [Annex app design and user flows](APP-DESIGN.md) cover Personal and
 Global mode. The [interactive walkthrough](app-preview.html) demonstrates
 both with sample data. The notes below cover additional screens and
 longer-term ideas.
@@ -162,11 +162,11 @@ Designed once and used everywhere:
 2. **Visual style.** Calm and minimal (Claude, Linear), dark and technical
    (Vercel, Raycast), or warm and friendly.
 3. **Light mode, dark mode, or both.**
-4. **Name:** decided, **Cteno**, made by the company Room of AIs (2026-12-09).
+4. **Name:** decided, **Annex**, made by the company Room of AIs (2026-12-09).
 
 ## Style
 
-Cteno keeps its current look, cleaned up so it reads as professional
+Annex keeps its current look, cleaned up so it reads as professional
 software. It has to work for three audiences at once:
 
 - **Homelabbers:** dense, honest status (models, machines, queues), dark mode

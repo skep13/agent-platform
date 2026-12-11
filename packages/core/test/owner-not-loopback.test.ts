@@ -20,14 +20,14 @@ const TUNNEL_HEADERS: Record<string, string>[] = [
   { "cf-connecting-ip": VISITOR },
   { "x-real-ip": VISITOR },
   { "true-client-ip": VISITOR },
-  { "x-forwarded-host": "cteno.example.com" },
+  { "x-forwarded-host": "annex.example.com" },
   { "x-forwarded-proto": "https" },
   { via: "1.1 proxy.example.com" },
 ];
 const OPEN_ROUTES = ["GET /api/health", "POST /api/login", "POST /api/logout", "POST /api/hooks/x/x"];
 
 async function build(mode: AuthMode) {
-  const home = tempDir("cteno-owner-home-");
+  const home = tempDir("annex-owner-home-");
   const config = normalizeConfig({
     server: { auth: mode },
     providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
@@ -44,7 +44,7 @@ async function build(mode: AuthMode) {
     repos: () => [],
     resolveRepo: () => null,
   });
-  const auth = mode === "token" ? new Auth(tempDir("cteno-owner-data-")) : undefined;
+  const auth = mode === "token" ? new Auth(tempDir("annex-owner-data-")) : undefined;
   const assistant = createAssistant(chats, home);
   const app = createApp(config, registry, tasks, auth, chats, { ...assistant, home });
   const owner = auth ? readFileSync(auth.ownerTokenPath, "utf8").trim() : "";
@@ -100,15 +100,15 @@ describe("owner rights never come from a loopback address (token mode)", () => {
 
   it("opens an unlisted folder for the owner token on a direct local connection, as the CLI does", async () => {
     const { app, owner } = await build("token");
-    const folder = tempDir("cteno-owner-folder-");
+    const folder = tempDir("annex-owner-folder-");
     const made = await app.request("/api/chats", { method: "POST", headers: { ...json, authorization: `Bearer ${owner}` }, body: JSON.stringify({ repo: folder }) }, fromLoopback());
     expect(made.status).toBe(201);
-    expect(await made.json()).toMatchObject({ repo: expect.stringContaining("cteno-owner-folder-"), branch: "" });
+    expect(await made.json()).toMatchObject({ repo: expect.stringContaining("annex-owner-folder-"), branch: "" });
   });
 
   it("does not open an unlisted folder when the request came through a tunnel, even with the owner token", async () => {
     const { app, owner } = await build("token");
-    const folder = tempDir("cteno-owner-folder-");
+    const folder = tempDir("annex-owner-folder-");
     for (const headers of TUNNEL_HEADERS) {
       const res = await app.request("/api/chats", { method: "POST", headers: { ...json, authorization: `Bearer ${owner}`, ...headers }, body: JSON.stringify({ repo: folder }) }, fromLoopback());
       expect(res.status, Object.keys(headers)[0]).toBe(400);
@@ -135,7 +135,7 @@ describe("auth off trusts only direct local connections", () => {
     const { app } = await build("off");
     expect((await hit(app, { method: "GET", path: "/api/tasks" })).status).toBe(200);
     expect((await hit(app, { method: "GET", path: "/api/memory" })).status).toBe(200);
-    const folder = tempDir("cteno-owner-folder-");
+    const folder = tempDir("annex-owner-folder-");
     const made = await app.request("/api/chats", { method: "POST", headers: json, body: JSON.stringify({ repo: folder }) }, fromLoopback("::1"));
     expect(made.status).toBe(201);
   });

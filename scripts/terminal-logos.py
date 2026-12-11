@@ -4,7 +4,7 @@ Writes scripts/terminal-logos.json, which terminal-art.py reads. Run again after
 import json, os, struct, subprocess, sys, tempfile, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, "sites", "cteno", "logos"))
+sys.path.insert(0, os.path.join(ROOT, "sites", "annex", "logos"))
 import make_moods as m1, make_moods2 as m2
 
 SIZE = 30
@@ -53,7 +53,7 @@ with tempfile.TemporaryDirectory() as tmp:
             p = m["pal"]; keys = ["bg", "ink", "a", "b", "c"]; pal = [hexrgb(p[k]) for k in keys]
             png = os.path.join(tmp, m["key"] + ".png")
             subprocess.run(["sips", "-s", "format", "png", "-z", str(SIZE), str(SIZE),
-                            os.path.join(ROOT, "sites/cteno/logos", folder, f"cteno-{m['key']}.svg"), "--out", png],
+                            os.path.join(ROOT, "sites/annex/logos", folder, f"annex-{m['key']}.svg"), "--out", png],
                            check=True, capture_output=True)
             w, h, rows = read_png(png)
             grid = []

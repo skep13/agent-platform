@@ -12,7 +12,7 @@ Each milestone should be useful on its own.
 
 Some later pieces were built first, to make it usable every day.
 
-- **Built:** chat in the web page and `cteno chat` (history, search, files,
+- **Built:** chat in the web page and `annex chat` (history, search, files,
   commands, tool output, approvals); a Tauri desktop window; memory, skills the
   agent can propose and the owner approves, and search over past chats;
   scheduled jobs and Telegram, with read only, ask first and full access;
@@ -21,13 +21,13 @@ Some later pieces were built first, to make it usable every day.
 - **Not tried against the real service:** Telegram and Discord (tested with
   fakes only).
 - **Built since (2026-12-11):** web search (DuckDuckGo, or your own SearXNG
-  with `CTENO_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
+  with `ANNEX_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
-  webhook; web search and chosen sites for jobs; `cteno doctor`;
-  `cteno import hermes`; the sandbox for unattended commands (macOS, and Linux
+  webhook; web search and chosen sites for jobs; `annex doctor`;
+  `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
 - **Still to build:** containers, the durable queue, GitHub pull requests,
-  `cteno diff`, `cteno setup`, the phone app, subscriptions as workers,
+  `annex diff`, `annex setup`, the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
   never sees.
 
@@ -44,17 +44,17 @@ Some later pieces were built first, to make it usable every day.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`cteno install`: launchd or systemd). **Built for Linux, not yet tried on a
-  real machine:** `cteno install --system` makes a `cteno` system account and
+  (`annex install`: launchd or systemd). **Built for Linux, not yet tried on a
+  real machine:** `annex install --system` makes an `annex` system account and
   a hardened systemd system unit, and gives the owner's CLI a copy of the
-  token ([SERVICE.md](SERVICE.md#own-account-cteno-install---system)). Left:
+  token ([SERVICE.md](SERVICE.md#own-account-annex-install---system)). Left:
   a real Linux install test; macOS still goes through
-  `scripts/move-core-to-agent.sh` by hand (no `cteno install --system` of its
+  `scripts/move-core-to-agent.sh` by hand (no `annex install --system` of its
   own); Windows; Docker.
 - Delegates (your own coding CLIs) also run on
   Windows: `PATHEXT` is honoured, npm shims run their target, and `.cmd`,
   `.bat` and `.ps1` files run without a shell.
-- Terminal client `cteno` and a documented HTTP API ([API.md](API.md)):
+- Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, stop. Everything but
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
 - Sandboxes per job (git worktree + container), carrying over the Room of
@@ -65,7 +65,7 @@ Some later pieces were built first, to make it usable every day.
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
   `tools`. Not yet: containers, approval tiers for commands outside the
-  allowlist, `cteno diff`, and applying an approved branch.
+  allowlist, `annex diff`, and applying an approved branch.
 - Tool calling over the OpenAI API, with a fallback for models that can't.
 - GitHub: open a PR from a job, answer review comments, read CI.
 - Durable queue: slots per model, priorities, position and estimated wait
@@ -75,7 +75,7 @@ Some later pieces were built first, to make it usable every day.
   address a request comes from, and single-user mode refuses forwarded
   requests.
 - Safety: tiers, approvals, action log, stop.
-- `cteno setup` offers a Cloudflare Tunnel for remote access.
+- `annex setup` offers a Cloudflare Tunnel for remote access.
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and
@@ -85,9 +85,9 @@ Some later pieces were built first, to make it usable every day.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
 - Phone app as an installable web app: inbox of approvals, ask, follow
   tasks, push notifications.
-- Optional phone and remote client: `cteno acp`, a command that speaks ACP
+- Optional phone and remote client: `annex acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
-  [T3 Code](https://github.com/pingdotgg/t3code) can drive Cteno from its
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
@@ -96,7 +96,7 @@ Some later pieces were built first, to make it usable every day.
   to models the task allows.
 - Projects with memory and approval rules (install-wide memory is built;
   per-project is not).
-- Connectors framework, with Slack, Arty and the Cteno Network first (simple
+- Connectors framework, with Slack, Arty and the Annex Network first (simple
   Telegram and Discord links are built).
 - SQLite storage.
 
@@ -108,7 +108,7 @@ Some later pieces were built first, to make it usable every day.
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `cteno doctor`.
+- Quiet hours, bottleneck warnings, `annex doctor`.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
@@ -171,4 +171,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the packages are renamed to match Cteno, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- Whether the packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.

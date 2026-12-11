@@ -21,8 +21,8 @@ let url: string;
 let dataDir: string;
 
 beforeAll(async () => {
-  dataDir = tempDir("cteno-cli-owner-data-");
-  const home = tempDir("cteno-cli-owner-home-");
+  dataDir = tempDir("annex-cli-owner-data-");
+  const home = tempDir("annex-cli-owner-home-");
   const config = normalizeConfig({
     server: { auth: "token" },
     providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
@@ -46,25 +46,25 @@ afterAll(
     }),
 );
 
-const cliToken = () => resolveToken({ server: url, env: { CTENO_DATA_DIR: dataDir }, cwd: tempDir("cteno-cli-owner-cwd-"), readTextFile: (path) => readFileSync(path, "utf8") });
+const cliToken = () => resolveToken({ server: url, env: { ANNEX_DATA_DIR: dataDir }, cwd: tempDir("annex-cli-owner-cwd-"), readTextFile: (path) => readFileSync(path, "utf8") });
 
 describe("the CLI on this machine, against a core in token mode", () => {
   it("finds the owner token and opens a chat in the folder it was started in", async () => {
     const token = cliToken();
     expect(token).toBeTruthy();
-    const folder = tempDir("cteno-cli-owner-folder-");
+    const folder = tempDir("annex-cli-owner-folder-");
     const chat = await new Client(url, fetch, token).createChat({ repo: folder, mode: "plan" });
-    expect(chat.repo).toContain("cteno-cli-owner-folder-");
+    expect(chat.repo).toContain("annex-cli-owner-folder-");
   });
 
   it("gets nothing from the loopback address alone", async () => {
-    const folder = tempDir("cteno-cli-owner-folder-");
+    const folder = tempDir("annex-cli-owner-folder-");
     await expect(new Client(url, fetch).createChat({ repo: folder })).rejects.toThrow(/answered 401/);
     await expect(new Client(url, fetch).chats()).rejects.toThrow(/answered 401/);
   });
 
   it("does not open an unlisted folder for a request a tunnel forwarded to loopback", async () => {
-    const folder = tempDir("cteno-cli-owner-folder-");
+    const folder = tempDir("annex-cli-owner-folder-");
     const forwarded = await fetch(`${url}/api/chats`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${cliToken()}`, "x-forwarded-for": "203.0.113.7" },

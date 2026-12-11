@@ -10,8 +10,8 @@ OWNER_HOME="/Users/$OWNER"
 AGENT=agent
 AGENT_HOME="/Users/$AGENT"
 SHARED=/Users/Shared/agent-work
-DAEMON=/Library/LaunchDaemons/com.cteno.core.plist
-LOGIN_PLIST="$OWNER_HOME/Library/LaunchAgents/com.cteno.core.plist"
+DAEMON=/Library/LaunchDaemons/com.annex.core.plist
+LOGIN_PLIST="$OWNER_HOME/Library/LaunchAgents/com.annex.core.plist"
 PORT=4400
 TOKEN=ci-owner-token
 
@@ -37,7 +37,7 @@ create_agent_user() {
 
 write_fake_install() {
   local app="$OWNER_HOME/agent-platform"
-  mkdir -p "$app/packages/core/dist" "$app/packages/cli/dist" "$app/apps/web/dist" "$app/node_modules" "$app/data" "$OWNER_HOME/.cteno" "$OWNER_HOME/Library/LaunchAgents"
+  mkdir -p "$app/packages/core/dist" "$app/packages/cli/dist" "$app/apps/web/dist" "$app/node_modules" "$app/data" "$OWNER_HOME/.annex" "$OWNER_HOME/Library/LaunchAgents"
   cat > "$app/packages/core/dist/main.js" <<JS
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -58,11 +58,11 @@ JS
   echo "fake" > "$app/node_modules/marker"
   mkdir -p "$app/skill-store"
   echo "fake" > "$app/skill-store/marker"
-  echo "fake-key" > "$OWNER_HOME/.cteno/lab3-key"
+  echo "fake-key" > "$OWNER_HOME/.annex/lab3-key"
   git -C "$app" init -q
   git -C "$app" add -A
   git -C "$app" -c user.name=ci -c user.email=ci@example.invalid commit -qm fake
-  printf '<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>com.cteno.core</string></dict></plist>\n' > "$LOGIN_PLIST"
+  printf '<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>com.annex.core</string></dict></plist>\n' > "$LOGIN_PLIST"
 }
 
 install_node_at_homebrew_path() {
@@ -74,11 +74,11 @@ install_node_at_homebrew_path() {
 check_after_setup() {
   expect_mode "$OWNER_HOME" 700
   expect_mode "$AGENT_HOME" 700
-  expect_mode "$AGENT_HOME/.cteno" 700
-  expect_mode "$AGENT_HOME/.cteno/lab3-key" 600
+  expect_mode "$AGENT_HOME/.annex" 700
+  expect_mode "$AGENT_HOME/.annex/lab3-key" 600
   expect_owner "$AGENT_HOME/agent-platform" "$AGENT:staff"
   expect_owner "$AGENT_HOME/agent-platform/packages/core/dist/main.js" "$AGENT:staff"
-  expect_owner "$AGENT_HOME/.cteno/lab3-key" "$AGENT:staff"
+  expect_owner "$AGENT_HOME/.annex/lab3-key" "$AGENT:staff"
   expect_owner "$SHARED" "$OWNER:staff"
   expect_mode "$SHARED" 700
   expect "shared folder grants $AGENT an ACL" bash -c "ls -lde '$SHARED' | grep -q 'user:$AGENT allow'"
@@ -88,7 +88,7 @@ check_after_setup() {
   expect_owner "$DAEMON" root:wheel
   expect_mode "$DAEMON" 644
   expect "daemon plist is valid" plutil -lint "$DAEMON"
-  expect "daemon is loaded" sudo launchctl print system/com.cteno.core
+  expect "daemon is loaded" sudo launchctl print system/com.annex.core
   expect "login agent plist moved aside" test -f "$LOGIN_PLIST.off"
   expect_not "login agent plist no longer active" test -f "$LOGIN_PLIST"
   expect "core answers with the owner token" core_answers
@@ -100,7 +100,7 @@ check_after_setup() {
 
 check_after_undo() {
   expect_not "daemon plist removed" test -e "$DAEMON"
-  expect_not "daemon unloaded" sudo launchctl print system/com.cteno.core
+  expect_not "daemon unloaded" sudo launchctl print system/com.annex.core
   expect "login agent plist restored" test -f "$LOGIN_PLIST"
   expect_not "login agent plist backup gone" test -e "$LOGIN_PLIST.off"
   expect_not "core no longer answers" core_answers

@@ -227,12 +227,12 @@ export async function runStoreCheck(storeDir: string, home: string, name: string
   if (!jailAvailable()) {
     return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: NO_JAIL, durationMs: 0 });
   }
-  const work = mkdtempSync(join(tmpdir(), "cteno-store-check-"));
+  const work = mkdtempSync(join(tmpdir(), "annex-store-check-"));
   const started = Date.now();
   let output = "";
   let exitCode: number | null = null;
   let timedOut = false;
-  const jailed = jail("/bin/sh", [script], work);
+  const jailed = jail("/bin/sh", [script], work, { localhost: true, readable: [dir] });
   try {
     const result = await new Promise<{ code: number | null; out: string; timedOut: boolean }>((done) => {
       // An agent wrote this script, so it runs sandboxed and sees none of the server's environment.

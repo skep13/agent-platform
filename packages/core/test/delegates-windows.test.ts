@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { commandProcessor, delegateEnv, findOnPath, powershellPath, quoteBatchArg, resolveLaunch, runDelegate } from "../src/delegates.js";
 
 const onWindows = process.platform === "win32";
-const tmp = () => mkdtempSync(join(tmpdir(), "cteno-win-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "annex-win-"));
 const NASTY_ARGS = ["a&b", "a|b", "a<b>c", "a^b", 'say "hi"', "100%", "%PATH%", "two words", "ends with slash\\", 'back\\"quote', "(paren) & more", "!bang!", ""];
 const ECHO_ARGV = "process.stdout.write(JSON.stringify(process.argv.slice(2)));\n";
 

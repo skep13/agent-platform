@@ -14,7 +14,7 @@ import { Discord } from "../src/discord.js";
 import { SessionStore } from "../src/sessions.js";
 import { Telegram } from "../src/telegram.js";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "cteno-assist-"));
+const tmp = () => mkdtempSync(join(tmpdir(), "annex-assist-"));
 
 describe("memory and skills", () => {
   it("keeps notes and skills as files and puts them in the prompt", async () => {
@@ -233,7 +233,7 @@ describe("discord conversation", () => {
     const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
       const u = decodeURIComponent(String(url));
       urls.push(`${init?.method} ${u}`);
-      if (u.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "bot", username: "ctenobot" }));
+      if (u.endsWith("/users/@me")) return new Response(JSON.stringify({ id: "bot", username: "annexbot" }));
       if (u.endsWith("/typing")) return typing++, new Response(null, { status: 204 });
       if (init?.method === "PUT") return new Response(null, { status: 204 });
       if (init?.method === "GET" && u.includes("/messages?")) {
@@ -262,7 +262,7 @@ describe("discord conversation", () => {
     const d = new Discord(tmp(), b.fetchFn, 1, async (text) => (heard.push(text), `echo ${text}`));
     await d.connect(token, owner);
     await d.start();
-    expect(d.status().bot).toBe("ctenobot");
+    expect(d.status().bot).toBe("annexbot");
     inbox.push(message("101", "999999999999999999", "from a stranger"));
     inbox.push({ ...message("102", owner, "from a bot"), author: { id: owner, bot: true } });
     inbox.push(message("103", owner, "in a server", { guild_id: "5" }));

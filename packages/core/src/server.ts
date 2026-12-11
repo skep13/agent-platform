@@ -17,7 +17,8 @@ import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readSt
 import { ScheduleError } from "./schedules.js";
 import { homedir } from "node:os";
 import { importHermes } from "./import-hermes.js";
-import { jailAvailable } from "./jail.js";
+import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
+import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -47,7 +48,7 @@ const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
 const FORWARDED_WITH_AUTH_OFF =
-  'refused: this request came through a proxy or tunnel (it carries a forwarding header such as X-Forwarded-For, Forwarded or CF-Connecting-IP), and with server.auth "off" nobody is asked for a token. Set server.auth "token" to reach Cteno through a proxy or tunnel';
+  'refused: this request came through a proxy or tunnel (it carries a forwarding header such as X-Forwarded-For, Forwarded or CF-Connecting-IP), and with server.auth "off" nobody is asked for a token. Set server.auth "token" to reach Annex through a proxy or tunnel';
 const PUBLIC_ROUTES = [
   { method: "GET", path: "/api/health" },
   { method: "POST", path: "/api/login" },
@@ -412,6 +413,64 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/clear", (c) => chatCall(c, () => chats.clear(id(c))));
 
     /** Everything that happens in one chat, in order. A client that reconnects sends the last number it saw (Last-Event-ID or ?since=). */
+    // ---- the agent's browser: watch it live, and take over for sign-ins (the owner only)
+    const browserFor = async (c: Context<Env>) => {
+      if (!ownerOnly(c)) throw new ChatStateError("Only the owner can use the browser.", "invalid");
+      const browser = chats.browser;
+      if (!browser) throw new ChatStateError("No Chrome or Chromium is installed for the agent's browser.", "unavailable");
+      await chats.get(id(c));
+      return browser;
+    };
+    app.get("/api/chats/:id/browser", (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        return { ...((await browser.where(id(c))) ?? { url: "", title: "" }), waiting: browser.isWaiting(id(c)), width: BROWSER_VIEW.width, height: BROWSER_VIEW.height };
+      }),
+    );
+    app.get("/api/chats/:id/browser/live", async (c) => {
+      let browser: Browser;
+      try {
+        browser = await browserFor(c);
+      } catch (e) {
+        if (!(e instanceof ChatStateError)) throw e;
+        return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
+      }
+      return streamSSE(c, async (stream) => {
+        let latest = "";
+        let sent = "";
+        const stop = await browser.watch(id(c), (frame) => (latest = frame));
+        stream.onAbort(stop);
+        // Only the newest picture goes out, a few times a second, so a slow link never queues up.
+        let quiet = 0;
+        while (!stream.aborted) {
+          if (latest !== sent) {
+            sent = latest;
+            await stream.writeSSE({ event: "frame", data: sent });
+            quiet = 0;
+          } else if (++quiet > 75) {
+            await stream.writeSSE({ event: "ping", data: "" });
+            quiet = 0;
+          }
+          await stream.sleep(200);
+        }
+        stop();
+      });
+    });
+    app.post("/api/chats/:id/browser/input", limitBody, (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        await browser.input(id(c), (await bodyOf(c)) as OwnerInput).catch((e) => {
+          throw new ChatStateError(e instanceof Error ? e.message : String(e), "invalid");
+        });
+      }),
+    );
+    app.post("/api/chats/:id/browser/done", (c) =>
+      chatCall(c, async () => {
+        const browser = await browserFor(c);
+        return { handedBack: browser.handBack(id(c)) };
+      }),
+    );
+
     app.get("/api/chats/:id/events", async (c) => {
       const since = Number(c.req.header("last-event-id") ?? c.req.query("since") ?? 0) || 0;
       const chatId = id(c);
@@ -480,7 +539,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const slots = registry.slots();
       add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
       add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
-      add("Sandbox", jailAvailable(), jailAvailable() ? "Unattended commands run in the macOS sandbox." : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);
@@ -493,7 +552,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const dc = discord.status();
       add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
       const hermes = join(homedir(), ".hermes");
-      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: cteno import hermes`);
+      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
       return { checks };
     }));
     app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));

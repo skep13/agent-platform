@@ -1,6 +1,6 @@
 # Relevant ideas from other projects
 
-Ideas Cteno can take from projects its contributors have already
+Ideas Annex can take from projects its contributors have already
 built, each linked to where it came from. Mostly plan: where an idea is
 already built, the **Where** column names the file.
 
@@ -18,8 +18,8 @@ The **Where** column says which part of the plan it feeds (see
 
 ## From skep13's projects
 
-### Cteno ([skep13/agent-room](https://github.com/skep13/agent-room))
-The original Cteno, which this project replaces.
+### Annex ([skep13/agent-room](https://github.com/skep13/agent-room))
+The original Annex, which this project replaces.
 
 | Idea | Source | Where |
 |---|---|---|
@@ -87,10 +87,10 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 
 | Idea | Source | Where |
 |---|---|---|
-| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `cteno login`; built: `cteno` warns before a token goes over plain http to another machine (`packages/cli/src/token.ts`, `packages/cli/src/cli.ts`) |
-| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `cteno doctor` |
-| Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install; built: `cteno install` runs as the user and leaves alone a service file it did not make (`packages/cli/src/install.ts`) |
-| A settings file that holds a key and that other users can read is flagged, with the exact `chmod 600` that fixes it | [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `cteno install` (`packages/cli/src/install.ts`) |
+| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `annex login`; built: `annex` warns before a token goes over plain http to another machine (`packages/cli/src/token.ts`, `packages/cli/src/cli.ts`) |
+| `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex doctor` |
+| Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install; built: `annex install` runs as the user and leaves alone a service file it did not make (`packages/cli/src/install.ts`) |
+| A settings file that holds a key and that other users can read is flagged, with the exact `chmod 600` that fixes it | [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex install` (`packages/cli/src/install.ts`) |
 | Permission questions with yes / always / no, and "what should it do instead?" after a no, so the agent changes course instead of stopping | [permissions](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/permissions.md) | Approvals; built: the owner can send a note to a task waiting for approval and the worker revises with it (`packages/core/src/tasks.ts`) |
 | Checks after every edit (syntax, the project's linter), using only programs from outside the project, with a time limit | [checks and sandbox](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checks-and-sandbox.md) | Workers' tools |
 | Long jobs that keep going until done, with a checklist, and are sent back once if they stop early or ask "shall I continue?" | [long jobs](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/long-jobs.md) | Job runner |

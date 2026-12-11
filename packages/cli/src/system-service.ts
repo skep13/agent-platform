@@ -17,27 +17,26 @@ import {
 
 const { dirname, join } = posix;
 
-const SYSTEM_ACCOUNT = "cteno";
-export const SYSTEM_HOME = "/var/lib/cteno";
-const SYSTEM_PROGRAM_DIR = "/opt/cteno";
-const SYSTEM_CONFIG_DIR = "/etc/cteno";
+const SYSTEM_ACCOUNT = "annex";
+export const SYSTEM_HOME = "/var/lib/annex";
+const SYSTEM_PROGRAM_DIR = "/opt/annex";
+const SYSTEM_CONFIG_DIR = "/etc/annex";
 const SYSTEM_ENV_FILE = join(SYSTEM_CONFIG_DIR, "env");
 const SYSTEM_UNIT_NAME = SYSTEMD_UNIT_NAME;
-export const SHARED_WORK_DIR = "/srv/cteno-work";
+export const SHARED_WORK_DIR = "/srv/annex-work";
 const SYSTEM_CONFIG_PATH = join(SYSTEM_HOME, "config.yaml");
 const SYSTEM_TOKEN_PATH = join(SYSTEM_HOME, "data", "owner-token");
-const SYSTEM_DESCRIPTION = "Cteno job runner, own account";
-const OWNER_TOKEN_COPY = join(".config", "cteno", "owner-token");
+const SYSTEM_DESCRIPTION = "Annex job runner, own account";
+const OWNER_TOKEN_COPY = join(".config", "annex", "owner-token");
 
 const SYSTEM_NODE_COPY = join(SYSTEM_PROGRAM_DIR, "bin", "node");
 const SYSTEM_CORE_PATH = join(SYSTEM_PROGRAM_DIR, "packages", "core", "dist", "main.js");
-const MARKER_NAME = ".cteno-install";
-const LEGACY_UNIT_PATH = "/etc/systemd/system/annex.service";
-const LEGACY_DESCRIPTION = "Description=Annex job runner, own account";
-const LEGACY_USER_UNIT = join(".config", "systemd", "user", "annex.service");
+const MARKER_NAME = ".annex-install";
+const USER_UNIT_DIR = join(".config", "systemd", "user");
+const CTENO_USER_UNIT_NAME = "cteno.service";
 const CONFIG_STAGING_TEMPLATE = join(SYSTEM_CONFIG_DIR, "config.XXXXXX");
 const INSTALL_MARKER = join(SYSTEM_CONFIG_DIR, MARKER_NAME);
-const INSTALL_MARKER_TEXT = "Made by cteno install. While this file is here, cteno uninstall --system --purge removes the cteno account, /var/lib/cteno and /etc/cteno.";
+const INSTALL_MARKER_TEXT = "Made by annex install. While this file is here, annex uninstall --system --purge removes the annex account, /var/lib/annex and /etc/annex.";
 const STAGING_DIR = `${SYSTEM_PROGRAM_DIR}.new`;
 const NOLOGIN_SHELL = "/usr/sbin/nologin";
 const HIDDEN_FROM_SERVICE = ["/home/", "/root/", "/run/user/"];
@@ -45,7 +44,7 @@ const TOKEN_WAIT_SECONDS = 30;
 const RESTART_DELAY_SECONDS = 5;
 const START_LIMIT_INTERVAL_SECONDS = 60;
 const START_LIMIT_BURST = 5;
-const UNIT_END_MARKER = "CTENO_UNIT_END";
+const UNIT_END_MARKER = "ANNEX_UNIT_END";
 const USER_NAME = /^[a-z_][a-z0-9_.-]*\$?$/i;
 const MACOS_SCRIPT = join("scripts", "move-core-to-agent.sh");
 const EVERY_REPO = "*";
@@ -73,7 +72,7 @@ function serviceOwner(host: ServiceHost): string {
   if (!name || name === "root") {
     throw new UsageError("Cannot tell who owns this install. Run it with sudo from your own account, or with --print as yourself.");
   }
-  if (!USER_NAME.test(name)) throw new UsageError(`"${name}" is not a user name cteno install can use`);
+  if (!USER_NAME.test(name)) throw new UsageError(`"${name}" is not a user name annex install can use`);
   return name;
 }
 
@@ -154,7 +153,7 @@ const ACCOUNT_EXISTS = `{ id -u ${SYSTEM_ACCOUNT} >/dev/null 2>&1 || [ -e ${SYST
 function refuseForeignUnit(): string[] {
   return [
     `if [ -e ${SYSTEM_UNIT_PATH} ] && ! grep -qx ${quoteShellArgument(`Description=${SYSTEM_DESCRIPTION}`)} ${SYSTEM_UNIT_PATH}; then`,
-    `  echo "${SYSTEM_UNIT_PATH} exists and was not made by cteno install. Move it away, or use --force." >&2; exit 1`,
+    `  echo "${SYSTEM_UNIT_PATH} exists and was not made by annex install. Move it away, or use --force." >&2; exit 1`,
     "fi",
   ];
 }
@@ -162,7 +161,7 @@ function refuseForeignUnit(): string[] {
 function refuseForeignAccount(): string[] {
   return [
     `if ${ACCOUNT_EXISTS} && [ ! -f ${INSTALL_MARKER} ]; then`,
-    `  echo "A ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} exists and was not made by cteno install. Check it, then use --force to take it over." >&2; exit 1`,
+    `  echo "An ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} exists and was not made by annex install. Check it, then use --force to take it over." >&2; exit 1`,
     "fi",
   ];
 }
@@ -170,18 +169,20 @@ function refuseForeignAccount(): string[] {
 function refuseForeignProgram(): string[] {
   return [STAGING_DIR, SYSTEM_PROGRAM_DIR].flatMap((dir) => [
     `if [ -e ${dir} ] && [ ! -f ${join(dir, MARKER_NAME)} ]; then`,
-    `  echo "${dir} exists and was not made by cteno install. Move it away first." >&2; exit 1`,
+    `  echo "${dir} exists and was not made by annex install. Move it away first." >&2; exit 1`,
     "fi",
   ]);
 }
 
-export function refuseLegacyService(systemUnit = LEGACY_UNIT_PATH): string[] {
+export function refusePerUserServices(): string[] {
+  const current = join(USER_UNIT_DIR, SYSTEM_UNIT_NAME);
+  const fromCtenoDay = join(USER_UNIT_DIR, CTENO_USER_UNIT_NAME);
   return [
-    `if [ -f ${systemUnit} ] && grep -qx ${quoteShellArgument(LEGACY_DESCRIPTION)} ${systemUnit}; then`,
-    `  echo "The own-account service from before the rename (${systemUnit}) is installed and takes the same port. Remove it first: systemctl disable --now annex.service && rm ${systemUnit} && systemctl daemon-reload. Its account and data are not carried over; see SERVICE.md." >&2; exit 1`,
+    `if [ -e "$OWNER_HOME/${current}" ] || [ -L "$OWNER_HOME/${current}" ]; then`,
+    `  echo "$OWNER still has the per-user service, which takes the same port. Run annex uninstall as $OWNER first." >&2; exit 1`,
     "fi",
-    `if [ -e "$OWNER_HOME/${LEGACY_USER_UNIT}" ] || [ -L "$OWNER_HOME/${LEGACY_USER_UNIT}" ]; then`,
-    `  echo "$OWNER still has the per-user service from before the rename ($OWNER_HOME/${LEGACY_USER_UNIT}), which takes the same port. As $OWNER, run: systemctl --user disable --now annex.service && rm ~/${LEGACY_USER_UNIT} && systemctl --user daemon-reload" >&2; exit 1`,
+    `if [ -e "$OWNER_HOME/${fromCtenoDay}" ] || [ -L "$OWNER_HOME/${fromCtenoDay}" ]; then`,
+    `  echo "$OWNER still has the per-user service from when Annex was called Cteno ($OWNER_HOME/${fromCtenoDay}), which takes the same port. As $OWNER, run: systemctl --user disable --now ${CTENO_USER_UNIT_NAME} && rm ~/${fromCtenoDay} && systemctl --user daemon-reload" >&2; exit 1`,
     "fi",
   ];
 }
@@ -217,7 +218,7 @@ function makeAccount(): string[] {
   return [
     `echo "1/6 Making the ${SYSTEM_ACCOUNT} account (no login shell, home ${SYSTEM_HOME})"`,
     `getent group ${SYSTEM_ACCOUNT} >/dev/null || groupadd --system ${SYSTEM_ACCOUNT}`,
-    `id -u ${SYSTEM_ACCOUNT} >/dev/null 2>&1 || useradd --system --gid ${SYSTEM_ACCOUNT} --home-dir ${SYSTEM_HOME} --no-create-home --shell ${NOLOGIN_SHELL} --comment 'Cteno service' ${SYSTEM_ACCOUNT}`,
+    `id -u ${SYSTEM_ACCOUNT} >/dev/null 2>&1 || useradd --system --gid ${SYSTEM_ACCOUNT} --home-dir ${SYSTEM_HOME} --no-create-home --shell ${NOLOGIN_SHELL} --comment 'Annex service' ${SYSTEM_ACCOUNT}`,
     `install -d -o ${SYSTEM_ACCOUNT} -g ${SYSTEM_ACCOUNT} -m 0700 ${SYSTEM_HOME}`,
     `install -d -m 0755 ${SYSTEM_CONFIG_DIR}`,
     `[ -f ${INSTALL_MARKER} ] || printf '%s\\n' ${quoteShellArgument(INSTALL_MARKER_TEXT)} > ${INSTALL_MARKER}`,
@@ -251,7 +252,7 @@ function copyConfigAndKeys(): string[] {
     `  CONFIG_COPY=$(mktemp ${CONFIG_STAGING_TEMPLATE})`,
     `  trap 'rm -f "$CONFIG_COPY"' EXIT`,
     "  trap 'exit 1' INT TERM HUP",
-    `  runuser -u "$OWNER" -- sh -c ${quoteShellArgument(CONFIG_READER)} cteno-config "$CONFIG" ${quoteShellArgument(SHARED_WORK_DIR)} > "$CONFIG_COPY" || { echo "Could not copy the config $CONFIG as $OWNER." >&2; exit 1; }`,
+    `  runuser -u "$OWNER" -- sh -c ${quoteShellArgument(CONFIG_READER)} annex-config "$CONFIG" ${quoteShellArgument(SHARED_WORK_DIR)} > "$CONFIG_COPY" || { echo "Could not copy the config $CONFIG as $OWNER." >&2; exit 1; }`,
     `  install -o root -g ${SYSTEM_ACCOUNT} -m 0640 "$CONFIG_COPY" ${SYSTEM_CONFIG_PATH}`,
     `  rm -f "$CONFIG_COPY"`,
     "  trap - EXIT INT TERM HUP",
@@ -259,8 +260,8 @@ function copyConfigAndKeys(): string[] {
     `  echo "No config at $CONFIG, so the core keeps ${SYSTEM_CONFIG_PATH} if there is one, else starts with defaults."`,
     "fi",
     `if [ ! -e ${SYSTEM_ENV_FILE} ]; then`,
-    `  if [ -f "$OWNER_HOME/.config/cteno/env" ]; then`,
-    `    (umask 077; runuser -u "$OWNER" -- cat "$OWNER_HOME/.config/cteno/env" > ${SYSTEM_ENV_FILE})`,
+    `  if [ -f "$OWNER_HOME/.config/annex/env" ]; then`,
+    `    (umask 077; runuser -u "$OWNER" -- cat "$OWNER_HOME/.config/annex/env" > ${SYSTEM_ENV_FILE})`,
     "  else",
     `    (umask 077; printf '%s' ${quoteShellArgument(ENV_FILE_HEADER)} > ${SYSTEM_ENV_FILE})`,
     "  fi",
@@ -335,10 +336,10 @@ function handOverToken(): string[] {
     `systemctl is-active --quiet ${SYSTEM_UNIT_NAME} || { echo "The service is not running. See: journalctl -u ${SYSTEM_UNIT_NAME}" >&2; exit 1; }`,
     ...refuseLinkedToken(SYSTEM_TOKEN_PATH),
     `if [ -s ${SYSTEM_TOKEN_PATH} ]; then`,
-    `  runuser -u "$OWNER" -- mkdir -p "$OWNER_HOME/.config/cteno"`,
-    `  runuser -u ${SYSTEM_ACCOUNT} -- cat ${SYSTEM_TOKEN_PATH} | runuser -u "$OWNER" -- sh -c 'umask 077; rm -f "$1"; cat > "$1"' cteno-token ${copy}`,
+    `  runuser -u "$OWNER" -- mkdir -p "$OWNER_HOME/.config/annex"`,
+    `  runuser -u ${SYSTEM_ACCOUNT} -- cat ${SYSTEM_TOKEN_PATH} | runuser -u "$OWNER" -- sh -c 'umask 077; rm -f "$1"; cat > "$1"' annex-token ${copy}`,
     `  [ -s ${copy} ] || { echo "Could not copy the owner token to ${copy}." >&2; exit 1; }`,
-    `  echo "Done. The core runs as ${SYSTEM_ACCOUNT}, and cteno on this machine finds the token in ${copy}."`,
+    `  echo "Done. The core runs as ${SYSTEM_ACCOUNT}, and annex on this machine finds the token in ${copy}."`,
     "else",
     `  echo "Done, but there is no owner token at ${SYSTEM_TOKEN_PATH}: your config turns auth off or moves dataDir. Copy the token by hand if it has one."`,
     "fi",
@@ -360,8 +361,7 @@ export function buildSystemInstallScript(host: ServiceHost, options: SystemInsta
     `CONFIG=${quoteShellArgument(config)}`,
     `NODE=${quoteShellArgument(host.nodePath)}`,
     `[ -f "$SOURCE/packages/core/dist/main.js" ] || { echo "The core is not built: run npm run build in $SOURCE first." >&2; exit 1; }`,
-    `if [ -f "$OWNER_HOME/.config/systemd/user/${SYSTEM_UNIT_NAME}" ]; then echo "$OWNER still has the per-user service. Run cteno uninstall as $OWNER first." >&2; exit 1; fi`,
-    ...refuseLegacyService(),
+    ...refusePerUserServices(),
     ...refuseUnsafeConfig(),
     ...refuseForeignFiles(options.force),
     ...makeAccount(),
@@ -377,7 +377,7 @@ export function buildSystemInstallScript(host: ServiceHost, options: SystemInsta
 function refusePurgeOfForeignAccount(): string[] {
   return [
     `if ${ACCOUNT_EXISTS} && [ ! -f ${INSTALL_MARKER} ]; then`,
-    `  echo "The ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} was not made by cteno install (there is no ${INSTALL_MARKER}), so --purge leaves them. Nothing was changed." >&2; exit 1`,
+    `  echo "The ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} was not made by annex install (there is no ${INSTALL_MARKER}), so --purge leaves them. Nothing was changed." >&2; exit 1`,
     "fi",
   ];
 }
@@ -401,7 +401,7 @@ function keepAccount(): string[] {
 
 function removeProgram(): string[] {
   return [STAGING_DIR, SYSTEM_PROGRAM_DIR].map(
-    (dir) => `if [ -f ${join(dir, MARKER_NAME)} ]; then rm -rf ${dir}; elif [ -e ${dir} ]; then echo "Left ${dir}: cteno install did not make it."; fi`,
+    (dir) => `if [ -f ${join(dir, MARKER_NAME)} ]; then rm -rf ${dir}; elif [ -e ${dir} ]; then echo "Left ${dir}: annex install did not make it."; fi`,
   );
 }
 
@@ -409,7 +409,7 @@ export function buildSystemUninstallScript(host: ServiceHost, options: SystemUni
   return [
     ...scriptHeader(serviceOwner(host)),
     `if [ -e ${SYSTEM_UNIT_PATH} ] && ! grep -qx ${quoteShellArgument(`Description=${SYSTEM_DESCRIPTION}`)} ${SYSTEM_UNIT_PATH}; then`,
-    `  echo "${SYSTEM_UNIT_PATH} was not made by cteno install, so it was left alone." >&2; exit 1`,
+    `  echo "${SYSTEM_UNIT_PATH} was not made by annex install, so it was left alone." >&2; exit 1`,
     "fi",
     ...(options.purge ? refusePurgeOfForeignAccount() : []),
     `echo "Stopping and removing ${SYSTEM_UNIT_NAME} and ${SYSTEM_PROGRAM_DIR}"`,
@@ -427,37 +427,37 @@ export function buildSystemUninstallScript(host: ServiceHost, options: SystemUni
 
 function needsRootMessage(command: string): string {
   return [
-    `cteno ${command} --system changes the system, so it needs root. Run:`,
-    `  sudo cteno ${command} --system`,
-    "or, if sudo cannot find cteno, check the script and pipe it to sudo:",
-    `  cteno ${command} --system --print | sudo sh`,
+    `annex ${command} --system changes the system, so it needs root. Run:`,
+    `  sudo annex ${command} --system`,
+    "or, if sudo cannot find annex, check the script and pipe it to sudo:",
+    `  annex ${command} --system --print | sudo sh`,
   ].join("\n");
 }
 
 function macosSteps(host: ServiceHost, command: "install" | "uninstall"): string[] {
   const script = join(repoRoot(host), MACOS_SCRIPT);
   if (command === "uninstall") return ["On macOS the own-account service comes from a script. To go back to running as you:", `  sudo bash ${quoteShellArgument(script)} --undo`];
-  const perUser = existsSync(launchAgentPath(host)) ? ["Run cteno uninstall first: the per-user LaunchAgent would take the same port."] : [];
+  const perUser = existsSync(launchAgentPath(host)) ? ["Run annex uninstall first: the per-user LaunchAgent would take the same port."] : [];
   return [
     "On macOS the core moves to its own account with a script:",
     ...perUser,
     "1. Make a standard user called agent in System Settings > Users & Groups.",
     `2. Run: sudo bash ${quoteShellArgument(script)}`,
     "It copies ~/agent-platform to /Users/agent, starts it as a LaunchDaemon with UserName agent, and makes /Users/Shared/agent-work for you both.",
-    "It expects Node at /opt/homebrew/bin/node and ~/.cteno/lab3-key; read it first.",
+    "It expects Node at /opt/homebrew/bin/node and ~/.annex/lab3-key; read it first.",
   ];
 }
 
 async function runScript(host: ServiceHost, command: string, script: string): Promise<string[]> {
   const result = await host.run("/bin/sh", ["-c", script]);
-  if (result.status !== 0) throw new RequestError(`cteno ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
+  if (result.status !== 0) throw new RequestError(`annex ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
   return result.output ? [result.output] : [];
 }
 
 export async function installSystemService(host: ServiceHost, options: SystemInstallOptions): Promise<string[]> {
   if (host.platform === "darwin") {
     if (options.print) return macosSteps(host, "install");
-    throw new RequestError(["cteno install --system does not set this up by itself on macOS yet.", ...macosSteps(host, "install")].join("\n"));
+    throw new RequestError(["annex install --system does not set this up by itself on macOS yet.", ...macosSteps(host, "install")].join("\n"));
   }
   if (host.platform !== "linux") throw new RequestError(manualStartMessage(host, "install --system"));
   const script = buildSystemInstallScript(host, options);

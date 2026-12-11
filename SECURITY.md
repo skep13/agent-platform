@@ -1,6 +1,6 @@
 # Security
 
-Cteno can run commands on your machine, so security reports matter
+Annex can run commands on your machine, so security reports matter
 to us.
 
 ## Reporting a problem
@@ -28,13 +28,13 @@ See [docs/API.md](docs/API.md#who-may-call-it).
 
 ## The own-account service and its shared folder
 
-`cteno install --system` runs the core as the `cteno` account, which cannot
-read your home folder. The shared folder `/srv/cteno-work` is the exception
+`annex install --system` runs the core as the `annex` account, which cannot
+read your home folder. The shared folder `/srv/annex-work` is the exception
 by design: the service can write everything there, including `.git/config`
 and `.git/hooks`. Running git in those repositories as yourself can run code
 the service put there, with your rights. Treat them as untrusted, or review
 `.git/config` and `.git/hooks` first. See
-[docs/SERVICE.md](docs/SERVICE.md#own-account-cteno-install---system).
+[docs/SERVICE.md](docs/SERVICE.md#own-account-annex-install---system).
 
 The unit also lets the service make namespaces, use mount calls and set the
 SUID or SGID bit on its own files, so that the bubblewrap jail for unattended

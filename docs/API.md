@@ -3,7 +3,7 @@
 The core service answers on `http://127.0.0.1:4400` by default (`server.host`
 and `server.port` in `config.yaml`). Everything is under `/api`. Requests and
 replies are JSON (`content-type: application/json`) except the event stream,
-which is Server-Sent Events. The terminal client `cteno` is a thin client of
+which is Server-Sent Events. The terminal client `annex` is a thin client of
 this API: anything it does, you can do with `curl`.
 
 This page describes the API as it is today (milestone M1, in progress). It is
@@ -43,7 +43,7 @@ apply to every `/api` path and run before the token check:
   `Origin` header must come from the service's own origin (same host and port
   as the request) or from a host listed in `server.allowedHosts`. Anything
   else is refused with 403. A request with no `Origin` header, which is what
-  `curl` and `cteno` send, passes.
+  `curl` and `annex` send, passes.
 
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
@@ -54,18 +54,18 @@ a request the owner. Behind a tunnel or reverse proxy on the same machine
 from loopback, so in token mode the owner is only ever the owner token or a
 web login made with it. The one thing loopback still adds, on top of the owner
 token, is `POST /api/chats` with an absolute folder that is not on the
-server's list (what `cteno chat` sends from the folder it runs in). That needs
+server's list (what `annex chat` sends from the folder it runs in). That needs
 a direct connection: a request carrying a forwarding header (`Forwarded`,
 `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Via`,
 `X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP`) gets the usual 400 for a
-folder that is not on the list. A reverse proxy in front of Cteno must send
+folder that is not on the list. A reverse proxy in front of Annex must send
 `X-Forwarded-For` (nginx and Caddy can be set to), or the core cannot tell its
 requests from direct ones.
 
 ## Authentication
 
 `server.auth` in `config.yaml` is `"token"` (the default) or `"off"`. In token
-mode every API call needs the owner token or a named token from `cteno token
+mode every API call needs the owner token or a named token from `annex token
 new`.
 
 **Token mode.** On first start the core makes the owner token: 32 random
@@ -106,7 +106,7 @@ holds nothing.
 **Browsers.** A browser cannot send a header from an `EventSource`, and the
 web UI must not keep the raw token in `localStorage`. So the UI shows a login
 page. `POST /api/login` with `{ "token": "..." }` (the owner token or a named
-one) answers `{ "ok": true }` and sets a cookie `cteno_session`: `HttpOnly`,
+one) answers `{ "ok": true }` and sets a cookie `annex_session`: `HttpOnly`,
 `SameSite=Strict`, `Path=/`, seven days, `Secure` when the request came over
 https. The cookie is a random session id, not the token, and the server keeps
 sessions in memory: restarting the core signs everyone out, and revoking a
@@ -142,10 +142,10 @@ bound to loopback:
   and list the public name in `server.allowedHosts`.
 - The Origin check still applies.
 
-**Sending a token.** The `cteno` client sends the token in a header. Over plain
+**Sending a token.** The `annex` client sends the token in a header. Over plain
 `http://` to a machine that is not this one, anyone on the network path can
 read it; the client prints one warning to stderr when that happens. Put such a
-server behind https. Prefer the `CTENO_TOKEN` environment variable to
+server behind https. Prefer the `ANNEX_TOKEN` environment variable to
 `--token`: a command-line argument is visible to every local user in the
 process list.
 
@@ -171,11 +171,11 @@ curl -s -X POST http://127.0.0.1:4400/api/tokens -H "Authorization: Bearer $OWNE
   -H 'content-type: application/json' -d '{"name":"laptop"}'
 ```
 
-The terminal client wraps these as `cteno token`, `cteno token new <name>`,
-`cteno token list` and `cteno token revoke <name>`. It takes its token from
-`--token`, else `CTENO_TOKEN` (preferred, since `--token` shows in the process
+The terminal client wraps these as `annex token`, `annex token new <name>`,
+`annex token list` and `annex token revoke <name>`. It takes its token from
+`--token`, else `ANNEX_TOKEN` (preferred, since `--token` shows in the process
 list), else the owner token file when the server is on loopback:
-`$CTENO_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
+`$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
 character other than a letter, digit, `-` or `_` is refused with an error that
 does not repeat it.
 
@@ -488,8 +488,8 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `cteno doctor` prints it |
-| `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `cteno import hermes` calls it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
+| `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |
 

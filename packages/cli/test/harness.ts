@@ -76,7 +76,7 @@ export interface Core {
 }
 
 export async function startCore(options: { auth?: boolean } = {}): Promise<Core> {
-  const dataDir = options.auth ? mkdtempSync(join(tmpdir(), "cteno-cli-")) : null;
+  const dataDir = options.auth ? mkdtempSync(join(tmpdir(), "annex-cli-")) : null;
   const auth = dataDir ? new Auth(dataDir) : undefined;
   const config = normalizeConfig({
     server: { auth: auth ? "token" : "off" },

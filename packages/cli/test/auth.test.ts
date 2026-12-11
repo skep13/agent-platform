@@ -12,23 +12,23 @@ afterAll(() => core.close());
 
 const owner = () => core.token!;
 const files = (map: Record<string, string>) => (path: string) => map[path];
-const withToken = (token: string) => ({ env: { CTENO_TOKEN: token } });
+const withToken = (token: string) => ({ env: { ANNEX_TOKEN: token } });
 
 describe("where the token comes from", () => {
   const base = { env: {}, server: "http://127.0.0.1:4400", cwd: "/work", readTextFile: files({}) };
 
   it("takes --token first", () => {
-    const given = { ...base, flag: "flag", env: { CTENO_TOKEN: "env" }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
+    const given = { ...base, flag: "flag", env: { ANNEX_TOKEN: "env" }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBe("flag");
   });
 
-  it("takes CTENO_TOKEN next", () => {
-    const given = { ...base, env: { CTENO_TOKEN: " env " }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
+  it("takes ANNEX_TOKEN next", () => {
+    const given = { ...base, env: { ANNEX_TOKEN: " env " }, readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBe("env");
   });
 
-  it("ignores a blank CTENO_TOKEN", () => {
-    expect(resolveToken({ ...base, env: { CTENO_TOKEN: "  " } })).toBeUndefined();
+  it("ignores a blank ANNEX_TOKEN", () => {
+    expect(resolveToken({ ...base, env: { ANNEX_TOKEN: "  " } })).toBeUndefined();
   });
 
   it("reads ./data/owner-token on loopback", () => {
@@ -36,41 +36,41 @@ describe("where the token comes from", () => {
     expect(resolveToken(given)).toBe("file");
   });
 
-  it("reads CTENO_DATA_DIR before ./data", () => {
+  it("reads ANNEX_DATA_DIR before ./data", () => {
     const given = {
       ...base,
-      env: { CTENO_DATA_DIR: "/srv/cteno" },
-      readTextFile: files({ [join("/srv/cteno", "owner-token")]: "dir\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
+      env: { ANNEX_DATA_DIR: "/srv/annex" },
+      readTextFile: files({ [join("/srv/annex", "owner-token")]: "dir\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
     };
     expect(resolveToken(given)).toBe("dir");
   });
 
-  it("reads the system service's copy in ~/.config/cteno before ./data", () => {
+  it("reads the system service's copy in ~/.config/annex before ./data", () => {
     const given = {
       ...base,
       env: { HOME: "/home/alice" },
-      readTextFile: files({ [join("/home/alice", ".config", "cteno", "owner-token")]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
+      readTextFile: files({ [join("/home/alice", ".config", "annex", "owner-token")]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }),
     };
     expect(resolveToken(given)).toBe("copy");
   });
 
-  it("falls back to ~/.config/cteno when XDG_CONFIG_HOME is set but holds no copy", () => {
-    const given = { ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [join("/home/alice", ".config", "cteno", "owner-token")]: "copy\n" }) };
+  it("falls back to ~/.config/annex when XDG_CONFIG_HOME is set but holds no copy", () => {
+    const given = { ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [join("/home/alice", ".config", "annex", "owner-token")]: "copy\n" }) };
     expect(resolveToken(given)).toBe("copy");
   });
 
   it("reads the system service's copy only for its port, never for a core on another port", () => {
-    const copy = join("/home/alice", ".config", "cteno", "owner-token");
+    const copy = join("/home/alice", ".config", "annex", "owner-token");
     const devCore = { ...base, server: "http://127.0.0.1:4401", env: { HOME: "/home/alice" } };
     expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n" }) })).toBeUndefined();
     expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }) })).toBe("cwd");
   });
 
-  it("looks for the system service's copy under XDG_CONFIG_HOME, after CTENO_DATA_DIR", () => {
-    const copy = join("/cfg", "cteno", "owner-token");
+  it("looks for the system service's copy under XDG_CONFIG_HOME, after ANNEX_DATA_DIR", () => {
+    const copy = join("/cfg", "annex", "owner-token");
     expect(resolveToken({ ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
-    const both = { [copy]: "copy\n", [join("/srv/cteno", "owner-token")]: "dir\n" };
-    expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", CTENO_DATA_DIR: "/srv/cteno" }, readTextFile: files(both) })).toBe("dir");
+    const both = { [copy]: "copy\n", [join("/srv/annex", "owner-token")]: "dir\n" };
+    expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", ANNEX_DATA_DIR: "/srv/annex" }, readTextFile: files(both) })).toBe("dir");
   });
 
   it("never reads the local file for a server that is not on loopback", () => {
@@ -90,12 +90,12 @@ describe("where the token comes from", () => {
   });
 });
 
-describe("cteno against a core that wants a token", () => {
+describe("annex against a core that wants a token", () => {
   it("is refused with no token and says how to give one", async () => {
     const r = await cli(["list"], core.url);
     expect(r.code).toBe(1);
     expect(r.err).toContain("401");
-    expect(r.err).toMatch(/--token|CTENO_TOKEN/);
+    expect(r.err).toMatch(/--token|ANNEX_TOKEN/);
   });
 
   it("is refused with a wrong token", async () => {
@@ -108,12 +108,12 @@ describe("cteno against a core that wants a token", () => {
     expect((await cli(["list", "--token", owner()], core.url)).code).toBe(0);
   });
 
-  it("works with CTENO_TOKEN", async () => {
+  it("works with ANNEX_TOKEN", async () => {
     expect((await cli(["list"], core.url, withToken(owner()))).code).toBe(0);
   });
 
   it("works with the local token file on loopback, read from the data directory", async () => {
-    const r = await cli(["list"], core.url, { env: { CTENO_DATA_DIR: core.dataDir! } });
+    const r = await cli(["list"], core.url, { env: { ANNEX_DATA_DIR: core.dataDir! } });
     expect(r.code).toBe(0);
   });
 
@@ -137,7 +137,7 @@ describe("cteno against a core that wants a token", () => {
   });
 });
 
-describe("cteno token", () => {
+describe("annex token", () => {
   it("says where the owner token lives, and never prints it", async () => {
     const r = await cli(["token"], core.url, withToken(owner()));
     expect(r.code).toBe(0);

@@ -1,4 +1,4 @@
-// The start-up banner: an orb with satellites and CTENO in block letters, with live status below. Plain lines when the output is
+// The start-up banner: an orb with satellites and ANNEX in block letters, with live status below. Plain lines when the output is
 // not a terminal or NO_COLOR is set, so logs stay readable.
 
 import { splashLines } from "./splash.js";

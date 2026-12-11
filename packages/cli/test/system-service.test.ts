@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
-import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, CONFIG_READER, refuseLegacyService, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
+import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, CONFIG_READER, refusePerUserServices, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
 import { cli } from "./harness.js";
 
 const { join } = posix;
@@ -34,10 +34,10 @@ const checkSyntax = (script: string) =>
   new Promise<number>((done) => execFile("/bin/sh", ["-n", "-c", script], (error) => done(error ? 1 : 0)));
 const runShell = (script: string) =>
   new Promise<{ code: number; err: string }>((done) => execFile("/bin/sh", ["-c", script], (error, _out, err) => done({ code: error ? 1 : 0, err })));
-const RUN_AS_SERVICE = "runuser -u cteno -- env HOME=/var/lib/cteno";
+const RUN_AS_SERVICE = "runuser -u annex -- env HOME=/var/lib/annex";
 
 beforeEach(() => {
-  realRoot = mkdtempSync(nativeJoin(tmpdir(), "cteno-system-"));
+  realRoot = mkdtempSync(nativeJoin(tmpdir(), "annex-system-"));
   root = posixPath(realRoot);
   calls = [];
 });
@@ -47,13 +47,13 @@ describe("the system unit", () => {
   const unit = buildSystemUnit("/usr/bin/node");
   const lines = unit.split("\n");
 
-  it("runs the copied core as the cteno account from its own home", () => {
-    expect(lines).toContain("User=cteno");
-    expect(lines).toContain("Group=cteno");
+  it("runs the copied core as the annex account from its own home", () => {
+    expect(lines).toContain("User=annex");
+    expect(lines).toContain("Group=annex");
     expect(lines).toContain(`WorkingDirectory=${SYSTEM_HOME}`);
-    expect(lines).toContain('ExecStart="/usr/bin/node" "/opt/cteno/packages/core/dist/main.js"');
-    expect(lines).toContain('Environment="AGENT_PLATFORM_CONFIG=/var/lib/cteno/config.yaml"');
-    expect(lines).toContain("EnvironmentFile=-/etc/cteno/env");
+    expect(lines).toContain('ExecStart="/usr/bin/node" "/opt/annex/packages/core/dist/main.js"');
+    expect(lines).toContain('Environment="AGENT_PLATFORM_CONFIG=/var/lib/annex/config.yaml"');
+    expect(lines).toContain("EnvironmentFile=-/etc/annex/env");
     expect(lines).toContain("WantedBy=multi-user.target");
   });
 
@@ -62,7 +62,7 @@ describe("the system unit", () => {
       expect(lines).toContain(line);
     }
     expect(lines).toContain(`ReadWritePaths=${SYSTEM_HOME} -${SHARED_WORK_DIR}`);
-    expect(lines).toContain("ReadOnlyPaths=-/var/lib/cteno/config.yaml");
+    expect(lines).toContain("ReadOnlyPaths=-/var/lib/annex/config.yaml");
   });
 
   it("lets the bubblewrap jail make its namespaces and mounts", () => {
@@ -81,15 +81,15 @@ describe("the system unit", () => {
   });
 });
 
-describe("cteno install --system --print", () => {
+describe("annex install --system --print", () => {
   it("prints a root script for the current user and changes nothing", async () => {
     const r = await run(["install", "--system", "--print"], hostFor("linux"));
     expect(r.code).toBe(0);
     expect(r.out.startsWith("#!/bin/sh\nset -eu\nOWNER='alice'\n")).toBe(true);
-    expect(r.out).toContain("useradd --system --gid cteno --home-dir /var/lib/cteno --no-create-home --shell /usr/sbin/nologin");
-    expect(r.out).toContain(`cat > ${SYSTEM_UNIT_PATH}.tmp <<'CTENO_UNIT_END'\n[Unit]`);
-    expect(r.out).toContain("systemctl enable cteno.service");
-    expect(r.out).toContain(`runuser -u cteno -- cat /var/lib/cteno/data/owner-token | runuser -u "$OWNER" -- sh -c`);
+    expect(r.out).toContain("useradd --system --gid annex --home-dir /var/lib/annex --no-create-home --shell /usr/sbin/nologin");
+    expect(r.out).toContain(`cat > ${SYSTEM_UNIT_PATH}.tmp <<'ANNEX_UNIT_END'\n[Unit]`);
+    expect(r.out).toContain("systemctl enable annex.service");
+    expect(r.out).toContain(`runuser -u annex -- cat /var/lib/annex/data/owner-token | runuser -u "$OWNER" -- sh -c`);
     expect(r.out).toContain(`SOURCE='${join(root, "repo")}'`);
     expect(r.out).toContain(`CONFIG='${join(root, "repo", "config.yaml")}'`);
     expect(calls).toEqual([]);
@@ -102,49 +102,43 @@ describe("cteno install --system --print", () => {
     expect(await checkSyntax(buildSystemUninstallScript(hostFor("linux"), { print: true, purge: true }))).toBe(0);
   });
 
-  it("refuses a foreign unit or account unless --force, and a foreign /opt/cteno always", () => {
+  it("refuses a foreign unit or account unless --force, and a foreign /opt/annex always", () => {
     const guarded = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     const forced = buildSystemInstallScript(hostFor("linux"), { print: true, force: true });
     const foreignUnit = "Move it away, or use --force.";
     const foreignAccount = "Check it, then use --force to take it over.";
     expect(guarded).toContain(foreignUnit);
     expect(guarded).toContain(foreignAccount);
-    expect(guarded).toContain("if { id -u cteno >/dev/null 2>&1 || [ -e /var/lib/cteno ] || [ -e /etc/cteno ]; } && [ ! -f /etc/cteno/.cteno-install ]; then");
+    expect(guarded).toContain("if { id -u annex >/dev/null 2>&1 || [ -e /var/lib/annex ] || [ -e /etc/annex ]; } && [ ! -f /etc/annex/.annex-install ]; then");
     expect(forced).not.toContain(foreignUnit);
     expect(forced).not.toContain(foreignAccount);
     for (const script of [guarded, forced]) {
-      expect(script).toContain("if [ -e /opt/cteno ] && [ ! -f /opt/cteno/.cteno-install ]; then");
-      expect(script).toContain("if [ -e /opt/cteno.new ] && [ ! -f /opt/cteno.new/.cteno-install ]; then");
+      expect(script).toContain("if [ -e /opt/annex ] && [ ! -f /opt/annex/.annex-install ]; then");
+      expect(script).toContain("if [ -e /opt/annex.new ] && [ ! -f /opt/annex.new/.annex-install ]; then");
     }
-  });
-
-  it("stops while the own-account service from before the rename is installed", () => {
-    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: true });
-    expect(script).toContain("if [ -f /etc/systemd/system/annex.service ] && grep -qx 'Description=Annex job runner, own account' /etc/systemd/system/annex.service; then");
-    expect(script.indexOf("/etc/systemd/system/annex.service")).toBeLessThan(script.indexOf("useradd"));
   });
 
   it("checks the config before making anything, and reads it as the owner", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeGreaterThan(-1);
     expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeLessThan(script.indexOf("useradd"));
-    expect(script).toContain("CONFIG_COPY=$(mktemp /etc/cteno/config.XXXXXX)");
+    expect(script).toContain("CONFIG_COPY=$(mktemp /etc/annex/config.XXXXXX)");
     expect(script).toContain(`runuser -u "$OWNER" -- sh -c '`);
-    expect(script).toContain(`cteno-config "$CONFIG" '/srv/cteno-work' > "$CONFIG_COPY"`);
+    expect(script).toContain(`annex-config "$CONFIG" '/srv/annex-work' > "$CONFIG_COPY"`);
     expect(script).not.toContain('cat "$CONFIG"');
     const trapAt = script.indexOf(`trap 'rm -f "$CONFIG_COPY"' EXIT`);
     expect(trapAt).toBeGreaterThan(script.indexOf("CONFIG_COPY=$(mktemp"));
-    expect(trapAt).toBeLessThan(script.indexOf("cteno-config"));
+    expect(trapAt).toBeLessThan(script.indexOf("annex-config"));
     expect(script).toContain("trap 'exit 1' INT TERM HUP");
     expect(script.indexOf("trap - EXIT INT TERM HUP")).toBeGreaterThan(script.indexOf('rm -f "$CONFIG_COPY"'));
-    expect(script).toContain('install -o root -g cteno -m 0640 "$CONFIG_COPY" /var/lib/cteno/config.yaml');
-    expect(script).not.toContain('"$CONFIG" /var/lib/cteno/config.yaml');
+    expect(script).toContain('install -o root -g annex -m 0640 "$CONFIG_COPY" /var/lib/annex/config.yaml');
+    expect(script).not.toContain('"$CONFIG" /var/lib/annex/config.yaml');
   });
 
   it("marks what it made, and the staging folder before anything goes in it", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
-    expect(script).toMatch(/\[ -f \/etc\/cteno\/\.cteno-install \] \|\| printf '%s\\n' '[^']+' > \/etc\/cteno\/\.cteno-install/);
-    expect(script.indexOf("touch /opt/cteno.new/.cteno-install")).toBeLessThan(script.indexOf('cp -a "$SOURCE/package.json"'));
+    expect(script).toMatch(/\[ -f \/etc\/annex\/\.annex-install \] \|\| printf '%s\\n' '[^']+' > \/etc\/annex\/\.annex-install/);
+    expect(script.indexOf("touch /opt/annex.new/.annex-install")).toBeLessThan(script.indexOf('cp -a "$SOURCE/package.json"'));
   });
 
   it("uses Node in place when the service can see it", () => {
@@ -156,8 +150,8 @@ describe("cteno install --system --print", () => {
   it("copies Node when it lives in a home folder the service cannot see", () => {
     for (const nodePath of ["/home/alice/.nvm/versions/node/v22.0.0/bin/node", "/root/.local/bin/node"]) {
       const script = buildSystemInstallScript(hostFor("linux", { nodePath }), { print: true, force: false });
-      expect(script, nodePath).toContain('ExecStart="/opt/cteno/bin/node"');
-      expect(script, nodePath).toContain('cp "$NODE" /opt/cteno.new/bin/node');
+      expect(script, nodePath).toContain('ExecStart="/opt/annex/bin/node"');
+      expect(script, nodePath).toContain('cp "$NODE" /opt/annex.new/bin/node');
     }
   });
 
@@ -168,11 +162,11 @@ describe("cteno install --system --print", () => {
 
   it("keeps the shared folder group-writable and trusted by git", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
-    expect(script).toContain(`install -d -o "$OWNER" -g cteno -m 2770 ${SHARED_WORK_DIR}`);
+    expect(script).toContain(`install -d -o "$OWNER" -g annex -m 2770 ${SHARED_WORK_DIR}`);
     expect(script).toContain(`safe.directory '${SHARED_WORK_DIR}/*'`);
   });
 
-  it("runs git as the cteno account, never as root on a file in its home", () => {
+  it("runs git as the annex account, never as root on a file in its home", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     expect(script).toContain(`${RUN_AS_SERVICE} git config --global --add safe.directory '${SHARED_WORK_DIR}/*'`);
     expect(script).not.toContain("git config --file");
@@ -186,10 +180,10 @@ describe("cteno install --system --print", () => {
     expect(script).toContain(`sudo ${RUN_AS_SERVICE} git config --global --add safe.directory ${SHARED_WORK_DIR}/<repo>`);
   });
 
-  it("reads the token as cteno and writes the copy as the owner", () => {
+  it("reads the token as annex and writes the copy as the owner", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     expect(script).not.toMatch(/install -o "\$OWNER"[^\n]*owner-token/);
-    expect(script).toContain("Refusing to copy /var/lib/cteno/data/owner-token: it is a link or not a regular file.");
+    expect(script).toContain("Refusing to copy /var/lib/annex/data/owner-token: it is a link or not a regular file.");
   });
 
   it("refuses an owner name the script cannot hold safely", async () => {
@@ -264,7 +258,7 @@ describe.skipIf(!onLinux)("the config guard, run for real", () => {
 describe.skipIf(!onLinux)("the config reader, run for real as it runs for the owner", () => {
   const read = (config: string, sharedDir: string) =>
     new Promise<{ code: number; out: string; err: string }>((done) =>
-      execFile("/bin/sh", ["-c", CONFIG_READER, "cteno-config", config, sharedDir], (error, out, err) => done({ code: error ? 1 : 0, out, err })),
+      execFile("/bin/sh", ["-c", CONFIG_READER, "annex-config", config, sharedDir], (error, out, err) => done({ code: error ? 1 : 0, out, err })),
     );
 
   it("reads a regular file through the descriptor it checked", async () => {
@@ -301,45 +295,38 @@ describe.skipIf(!onLinux)("the config reader, run for real as it runs for the ow
   });
 });
 
-describe.skipIf(onWindows)("the old-name guard, run for real", () => {
-  const guard = (systemUnit: string, ownerHome: string) =>
-    runShell([`OWNER=alice`, `OWNER_HOME='${ownerHome}'`, ...refuseLegacyService(systemUnit), "echo passed"].join("\n"));
-  const userUnit = (home: string) => nativeJoin(home, ".config", "systemd", "user", "annex.service");
-
-  it("stops while the old own-account unit is installed", async () => {
-    const unit = nativeJoin(realRoot, "annex.service");
-    writeFileSync(unit, "[Unit]\nDescription=Annex job runner, own account\n");
-    const refused = await guard(unit, nativeJoin(realRoot, "home"));
-    expect(refused.code).toBe(1);
-    expect(refused.err).toContain("systemctl disable --now annex.service");
-  });
-
-  it("goes on when an annex.service there was not ours", async () => {
-    const unit = nativeJoin(realRoot, "annex.service");
-    writeFileSync(unit, "[Unit]\nDescription=Something else\n");
-    expect((await guard(unit, nativeJoin(realRoot, "home"))).code).toBe(0);
-  });
-
-  it("stops while the owner still has the old per-user unit", async () => {
+describe.skipIf(onWindows)("the per-user port clash guard, run for real", () => {
+  const guard = (ownerHome: string) => runShell([`OWNER=alice`, `OWNER_HOME='${ownerHome}'`, ...refusePerUserServices(), "echo passed"].join("\n"));
+  const withUserUnit = (name: string) => {
     const home = nativeJoin(realRoot, "home");
     mkdirSync(nativeJoin(home, ".config", "systemd", "user"), { recursive: true });
-    writeFileSync(userUnit(home), "[Unit]\n");
-    const refused = await guard(nativeJoin(realRoot, "missing.service"), home);
+    writeFileSync(nativeJoin(home, ".config", "systemd", "user", name), "[Unit]\n");
+    return home;
+  };
+
+  it("stops while the owner has the per-user annex.service", async () => {
+    const refused = await guard(withUserUnit("annex.service"));
     expect(refused.code).toBe(1);
-    expect(refused.err).toContain("systemctl --user disable --now annex.service");
+    expect(refused.err).toContain("Run annex uninstall as alice first");
   });
 
-  it("goes on when neither old unit is there", async () => {
-    expect((await guard(nativeJoin(realRoot, "missing.service"), nativeJoin(realRoot, "home"))).code).toBe(0);
+  it("stops while the owner has the per-user cteno.service from the Cteno day", async () => {
+    const refused = await guard(withUserUnit("cteno.service"));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("systemctl --user disable --now cteno.service");
+  });
+
+  it("goes on when the owner has neither", async () => {
+    expect((await guard(nativeJoin(realRoot, "home"))).code).toBe(0);
   });
 });
 
-describe("cteno install --system", () => {
+describe("annex install --system", () => {
   it("asks for sudo instead of running anything as a normal user", async () => {
     const r = await run(["install", "--system"], hostFor("linux"));
     expect(r.code).toBe(1);
-    expect(r.err).toContain("sudo cteno install --system");
-    expect(r.err).toContain("cteno install --system --print | sudo sh");
+    expect(r.err).toContain("sudo annex install --system");
+    expect(r.err).toContain("annex install --system --print | sudo sh");
     expect(calls).toEqual([]);
   });
 
@@ -373,25 +360,25 @@ describe("cteno install --system", () => {
   });
 });
 
-describe("cteno uninstall --system", () => {
+describe("annex uninstall --system", () => {
   it("keeps the account and data by default, and removes only program folders install made", async () => {
     const r = await run(["uninstall", "--system", "--print"], hostFor("linux"));
-    expect(r.out).toContain("if [ -f /opt/cteno/.cteno-install ]; then rm -rf /opt/cteno; elif [ -e /opt/cteno ]; then");
-    expect(r.out).toContain("if [ -f /opt/cteno.new/.cteno-install ]; then rm -rf /opt/cteno.new;");
-    expect(r.out).not.toMatch(/^rm -rf \/opt\/cteno/m);
+    expect(r.out).toContain("if [ -f /opt/annex/.annex-install ]; then rm -rf /opt/annex; elif [ -e /opt/annex ]; then");
+    expect(r.out).toContain("if [ -f /opt/annex.new/.annex-install ]; then rm -rf /opt/annex.new;");
+    expect(r.out).not.toMatch(/^rm -rf \/opt\/annex/m);
     expect(r.code).toBe(0);
-    expect(r.out).toContain("systemctl disable --now cteno.service");
-    expect(r.out).toContain('rm -f "$OWNER_HOME/.config/cteno/owner-token"');
+    expect(r.out).toContain("systemctl disable --now annex.service");
+    expect(r.out).toContain('rm -f "$OWNER_HOME/.config/annex/owner-token"');
     expect(r.out).not.toContain("userdel");
     expect(r.out).not.toContain(`rm -rf ${SYSTEM_HOME}`);
   });
 
   it("removes the account and its data with --purge, never the shared folder", async () => {
     const r = await run(["uninstall", "--system", "--purge", "--print"], hostFor("linux"));
-    expect(r.out).toContain("userdel cteno");
-    expect(r.out.indexOf("[ ! -f /etc/cteno/.cteno-install ]")).toBeLessThan(r.out.indexOf("systemctl disable"));
+    expect(r.out).toContain("userdel annex");
+    expect(r.out.indexOf("[ ! -f /etc/annex/.annex-install ]")).toBeLessThan(r.out.indexOf("systemctl disable"));
     expect(r.out).toContain("so --purge leaves them. Nothing was changed.");
-    expect(r.out).toContain(`rm -rf ${SYSTEM_HOME} /etc/cteno`);
+    expect(r.out).toContain(`rm -rf ${SYSTEM_HOME} /etc/annex`);
     expect(r.out).not.toMatch(new RegExp(`rm -rf[^\\n]*${SHARED_WORK_DIR}`));
   });
 

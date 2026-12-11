@@ -39,7 +39,7 @@ const SYSTEM_SERVICE_PORT = new URL(DEFAULT_SERVER).port;
 
 function systemServiceTokenCopies(env: Record<string, string | undefined>): string[] {
   const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined];
-  const copies = configHomes.filter((home): home is string => !!home).map((home) => join(home, "cteno", OWNER_TOKEN_FILE));
+  const copies = configHomes.filter((home): home is string => !!home).map((home) => join(home, "annex", OWNER_TOKEN_FILE));
   return [...new Set(copies)];
 }
 
@@ -48,7 +48,7 @@ function targetsSystemServicePort(server: string): boolean {
 }
 
 export function localTokenFiles(env: Record<string, string | undefined>, cwd: string, server: string): string[] {
-  const dataDir = env.CTENO_DATA_DIR?.trim();
+  const dataDir = env.ANNEX_DATA_DIR?.trim();
   return [
     ...(dataDir ? [join(dataDir, OWNER_TOKEN_FILE)] : []),
     ...(targetsSystemServicePort(server) ? systemServiceTokenCopies(env) : []),
@@ -68,8 +68,8 @@ function checked(token: string, source: string): string {
 export function resolveToken(sources: TokenSources): string | undefined {
   const flag = nonBlank(sources.flag);
   if (flag !== undefined) return checked(flag, "--token");
-  const env = nonBlank(sources.env.CTENO_TOKEN);
-  if (env !== undefined) return checked(env, "CTENO_TOKEN");
+  const env = nonBlank(sources.env.ANNEX_TOKEN);
+  if (env !== undefined) return checked(env, "ANNEX_TOKEN");
   if (!isLoopbackServer(sources.server)) return undefined;
   for (const file of localTokenFiles(sources.env, sources.cwd, sources.server)) {
     const found = nonBlank(sources.readTextFile(file));
