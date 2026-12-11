@@ -45,6 +45,12 @@ tasks:
     network: false
     cpus: 2
     memory: 2g
+  github:
+    remote: origin
+    repo: null
+    apiUrl: https://api.github.com
+    tokenEnv: CTENO_GITHUB_TOKEN
+    gh: true
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.

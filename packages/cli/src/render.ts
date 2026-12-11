@@ -1,4 +1,4 @@
-import type { ActionEntry, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
+import type { ActionEntry, PullRequestStatus, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -91,6 +91,10 @@ function describe(e: TaskEvent): string {
     }
     case "applied":
       return describeApplied(e);
+    case "pull_request":
+      return e.updated ? `Pushed ${e.branch} again to pull request #${e.number}: ${e.url}` : `Opened pull request #${e.number} on ${e.repo} (${e.branch} into ${e.base}): ${e.url}`;
+    case "review_comments":
+      return `Sent ${e.ids.length} review ${e.ids.length === 1 ? "comment" : "comments"} from GitHub to the worker`;
     case "container":
       return e.runtime
         ? `Commands run in a ${e.runtime} container of ${e.image} (network ${e.network ? "on" : "off"}, ${e.cpus} CPUs, ${e.memory} memory)`
@@ -121,6 +125,15 @@ export function renderDiff(diff: TaskDiff): string {
   if (!diff.files.length) return `No changes on ${diff.branch}${base}${when}.`;
   const count = `${diff.files.length} ${diff.files.length === 1 ? "file" : "files"}`;
   return [`${count} changed on ${diff.branch}${base}${when}:`, ...diff.files.map((f) => `  ${f}`), "", diff.patch.trimEnd()].join("\n");
+}
+
+const CHECK_MARK: Record<PullRequestStatus["checks"][number]["state"], string> = { passing: "ok", failing: "FAILED", pending: "waiting", skipped: "skipped" };
+
+export function renderPullRequest(pr: PullRequestStatus): string {
+  const head = `Pull request #${pr.number} is ${pr.state}${pr.draft ? " (draft)" : ""}: ${pr.url}`;
+  const ci = pr.ci === "none" ? "No CI checks yet." : `CI ${pr.ci}:`;
+  const rows = pr.checks.map((c) => `  ${CHECK_MARK[c.state].padEnd(8)}${c.name}${c.url ? `  ${c.url}` : ""}`);
+  return [head, ci, ...rows].join("\n");
 }
 
 export function renderActions(actions: ActionEntry[]): string {

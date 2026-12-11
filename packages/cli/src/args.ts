@@ -27,6 +27,12 @@ Commands:
   approve <id>                  Approve a task that is waiting for approval
   diff <id>                     Show what a coding task changed, against where it started
   log <id>                      Show a task's action log: who did what, when, and the result
+  pr <id> [--base <branch>] [--title <text>] [--draft]
+                                Push a coding task's branch to GitHub and open a pull
+                                request, or push again to the one it has
+  checks <id>                   Show the CI checks on a task's pull request
+  reviews <id>                  Send new review comments on the pull request to the
+                                worker, which revises the job
   apply <id> [--mode merge|ff|patch] [--target <branch>]
                                 Bring an approved coding task's branch into its repository:
                                 a merge commit (default), a fast-forward only, or a patch
@@ -79,6 +85,9 @@ export type Command =
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel }
   | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel }
   | { name: "log"; id: string }
+  | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
+  | { name: "checks"; id: string }
+  | { name: "reviews"; id: string }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
   | { name: "repos" }
   | { name: "list" }
@@ -125,6 +134,9 @@ const OPTIONS = {
   container: { type: "boolean" },
   tier: { type: "string" },
   target: { type: "string" },
+  base: { type: "string" },
+  title: { type: "string" },
+  draft: { type: "boolean" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -188,6 +200,9 @@ interface Flags {
   target?: string;
   container?: boolean;
   tier?: string;
+  base?: string;
+  title?: string;
+  draft?: boolean;
 }
 
 export type TierLevel = "read-only" | "workspace-write" | "commands" | "ask";
@@ -245,6 +260,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--container", !flags.container || name === "code", name);
   onlyFor("--tier", flags.tier === undefined || name === "code" || name === "start", name);
   onlyFor("--target", flags.target === undefined || name === "apply", name);
+  onlyFor("--base", flags.base === undefined || name === "pr", name);
+  onlyFor("--title", flags.title === undefined || name === "pr", name);
+  onlyFor("--draft", !flags.draft || name === "pr", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -279,6 +297,18 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       if (mode === "patch" && flags.target !== undefined) throw new UsageError("--target does not apply to a patch");
       return { name, id: id!, ...(mode ? { mode } : {}), ...(flags.target !== undefined ? { target: nonBlank(flags.target, "target branch") } : {}) };
     }
+    case "pr": {
+      const [id] = exactly(positionals, ["id"], name);
+      return {
+        name,
+        id: id!,
+        ...(flags.base !== undefined ? { base: nonBlank(flags.base, "base branch") } : {}),
+        ...(flags.title !== undefined ? { title: nonBlank(flags.title, "title") } : {}),
+        ...(flags.draft ? { draft: true } : {}),
+      };
+    }
+    case "checks":
+    case "reviews":
     case "show":
     case "log":
     case "diff":
@@ -335,7 +365,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim() });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

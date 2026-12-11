@@ -27,9 +27,9 @@ Some later pieces were built first, to make it usable every day.
   unattended commands; the skills store.
 - **Built on `m1-complete-cteno`:** `cteno diff` and apply modes; containers
   per coding job, which also let unattended commands run on Linux and
-  Windows hosts with Docker or Podman.
-- **Still to build:** the durable queue, GitHub pull requests,
-  `cteno setup`, the phone app, subscriptions as workers,
+  Windows hosts with Docker or Podman; safety tiers, approvals and an action
+  log; GitHub pull requests, CI and review comments from a job.
+- **Still to build:** the durable queue, `cteno setup`, the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
   never sees, and a network-limited sandbox on Linux without a container
   runtime.
@@ -67,7 +67,10 @@ Some later pieces were built first, to make it usable every day.
   CPU and memory limits; with no runtime the worktree-only sandbox carries
   on with a notice. Approval tiers are built (see the Safety item below).
 - Tool calling over the OpenAI API, with a fallback for models that can't.
-- GitHub: open a PR from a job, answer review comments, read CI.
+- GitHub: open a PR from a job, answer review comments, read CI. **Built:**
+  `cteno pr` pushes a coding job's branch and opens (or updates) a pull
+  request, `cteno checks` reads its CI, and `cteno reviews` sends new review
+  comments to the worker as a note; a token from the environment or `gh`.
 - Durable queue: slots per model, priorities, position and estimated wait
   everywhere, cancel.
 - Owner token, CLI tokens, web login and single-user mode (built; see

@@ -43,7 +43,27 @@ function webDist(): string | null {
 
 const MAX_NOTE_CHARS = 20_000;
 const MAX_BODY_BYTES = 256 * 1024;
-const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as const;
+const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstream: 502 } as const;
+const PR_TITLE_MAX = 256;
+const PR_BODY_MAX = 60_000;
+const BRANCH_MAX = 200;
+
+function pullRequestProblem(body: Record<string, unknown>): string | null {
+  if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim() || body.title.length > PR_TITLE_MAX)) return `title must be text of up to ${PR_TITLE_MAX} characters`;
+  if (body.body !== undefined && (typeof body.body !== "string" || body.body.length > PR_BODY_MAX)) return `body must be text of up to ${PR_BODY_MAX} characters`;
+  if (body.base !== undefined && (typeof body.base !== "string" || !body.base.trim() || body.base.length > BRANCH_MAX)) return "base must be a branch name";
+  if (body.draft !== undefined && typeof body.draft !== "boolean") return "draft must be true or false";
+  return null;
+}
+
+async function taskCall<T>(c: Context, action: () => Promise<T>) {
+  try {
+    return c.json(await action());
+  } catch (e) {
+    if (!(e instanceof TaskStateError)) throw e;
+    return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
+  }
+}
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 const PUBLIC_ROUTES = [
@@ -292,6 +312,23 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
     }
   });
+
+  app.post("/api/tasks/:id/pr", limitBody, async (c) => {
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+    const problem = pullRequestProblem(body);
+    if (problem) return c.json({ error: problem }, 400);
+    const options = {
+      ...(typeof body.title === "string" ? { title: body.title.trim() } : {}),
+      ...(typeof body.body === "string" ? { body: body.body } : {}),
+      ...(typeof body.base === "string" ? { base: body.base.trim() } : {}),
+      ...(body.draft === true ? { draft: true } : {}),
+    };
+    return taskCall(c, () => tasks.pullRequest(c.req.param("id"), options, whoOf(c)));
+  });
+
+  app.get("/api/tasks/:id/pr", (c) => taskCall(c, () => tasks.pullRequestStatus(c.req.param("id"))));
+
+  app.post("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), whoOf(c))));
 
   app.get("/api/tasks/:id/diff", async (c) => {
     try {

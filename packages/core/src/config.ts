@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parse } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
+import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -54,6 +55,7 @@ export interface Config {
     /** More repositories a client may choose by name. The workspace is always allowed. */
     repos: string[];
     container: ContainerSettings;
+    github: GitHubSettings;
   };
   dataDir: string;
   providers: ProviderConfig[];
@@ -66,14 +68,15 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos", "container"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container", "github"];
+const GITHUB_KEYS = Object.keys(DEFAULT_GITHUB);
 const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
 
@@ -118,6 +121,16 @@ function normalizeContainer(raw: unknown): ContainerSettings {
   return { ...container, repos: container.repos.map((r: string) => r.trim()) } as ContainerSettings;
 }
 
+function normalizeGitHub(raw: unknown): GitHubSettings {
+  const github = { ...DEFAULT_GITHUB, ...readSection(raw, "tasks.github", GITHUB_KEYS) };
+  if (typeof github.remote !== "string" || !REMOTE_NAME.test(github.remote)) throw new Error("tasks.github.remote must be the name of a git remote, such as origin");
+  if (github.repo !== null && (typeof github.repo !== "string" || !REPO_SLUG.test(github.repo))) throw new Error("tasks.github.repo must be owner/name");
+  if (typeof github.apiUrl !== "string" || !/^https?:\/\/[^\s]+$/.test(github.apiUrl)) throw new Error("tasks.github.apiUrl must be an http or https address");
+  if (typeof github.tokenEnv !== "string" || !ENV_NAME.test(github.tokenEnv)) throw new Error("tasks.github.tokenEnv must be the name of an environment variable");
+  if (typeof github.gh !== "boolean") throw new Error("tasks.github.gh must be true or false");
+  return github as GitHubSettings;
+}
+
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
   const workspace = section.workspace;
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
@@ -132,6 +145,7 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null,
     repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
     container: normalizeContainer(section.container),
+    github: normalizeGitHub(section.github),
   };
 }
 

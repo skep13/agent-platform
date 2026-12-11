@@ -4,7 +4,7 @@ import { Client, type FetchFn, type StartOptions } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { printable } from "./printable.js";
-import { renderActions, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
+import { renderActions, renderPullRequest, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
@@ -184,6 +184,22 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "approve": {
       const task = await client.approve(await client.resolveId(command.id));
       printTask(task, `Approved task ${shortId(task.id)}`);
+      return;
+    }
+    case "pr": {
+      const task = await client.pullRequest(await client.resolveId(command.id), { base: command.base, title: command.title, draft: command.draft });
+      const made = task.events.findLast((e) => e.type === "pull_request");
+      print(json ? JSON.stringify(task, null, 2) : made ? renderEvent(made) : "Nothing was sent.");
+      return;
+    }
+    case "checks": {
+      const pr = await client.pullRequestStatus(await client.resolveId(command.id));
+      print(json ? JSON.stringify(pr, null, 2) : renderPullRequest(pr));
+      return;
+    }
+    case "reviews": {
+      const { task, sent } = await client.sendReviewComments(await client.resolveId(command.id));
+      print(json ? JSON.stringify({ task, sent }, null, 2) : sent ? `Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with cteno watch ${task.id.slice(0, 8)}.` : "No new review comments.");
       return;
     }
     case "log": {

@@ -110,6 +110,10 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 }
 
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
+export async function commitsSince(sandbox: Sandbox, base: string, signal?: AbortSignal): Promise<number> {
+  return Number((await git(sandbox.path, ["rev-list", "--count", `${base}..HEAD`], signal)).trim());
+}
+
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await git(sandbox.path, ["add", "-A"], signal);
   const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);

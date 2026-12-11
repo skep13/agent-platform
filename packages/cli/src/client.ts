@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ActionEntry, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -183,6 +183,18 @@ export class Client {
 
   apply(id: string, options: { mode?: "merge" | "ff" | "patch"; target?: string } = {}): Promise<Task & { patch?: string }> {
     return this.call("POST", `/api/tasks/${id}/apply`, options);
+  }
+
+  pullRequest(id: string, options: { base?: string; title?: string; draft?: boolean }): Promise<Task> {
+    return this.call<Task>("POST", `/api/tasks/${id}/pr`, options);
+  }
+
+  pullRequestStatus(id: string): Promise<PullRequestStatus> {
+    return this.call<PullRequestStatus>("GET", `/api/tasks/${id}/pr`);
+  }
+
+  sendReviewComments(id: string): Promise<{ task: Task; sent: number }> {
+    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`);
   }
 
   async actions(id: string): Promise<ActionEntry[]> {

@@ -40,6 +40,11 @@ every time, never remembered. Every tool call, question, answer and owner
 action goes into an append-only action log per task. See
 [docs/API.md](docs/API.md#safety-tiers-and-approvals).
 
+A pull request from a job uses a GitHub token from the service's environment
+or `gh`. It reaches git as an HTTP header for the remote's host only and is
+kept out of the timeline, the action log and error messages. Review comments
+from GitHub reach the worker marked as other people's words.
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.

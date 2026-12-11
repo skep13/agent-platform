@@ -36,8 +36,20 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
+  | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
+  | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
   | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
+
+export interface PullRequestStatus {
+  number: number;
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  head: string;
+  ci: "passing" | "failing" | "pending" | "none";
+  checks: { name: string; state: "passing" | "failing" | "pending" | "skipped"; url: string | null }[];
+}
 
 export interface ActionEntry {
   at: string;

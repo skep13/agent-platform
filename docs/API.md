@@ -25,6 +25,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Stop all](#stop-all)
 - [Safety tiers and approvals](#safety-tiers-and-approvals)
 - [Action log](#action-log)
+- [GitHub pull requests](#github-pull-requests)
 - [See a coding task's changes](#see-a-coding-tasks-changes)
 - [Apply a coding task](#apply-a-coding-task)
 - [Other endpoints](#other-endpoints)
@@ -264,6 +265,8 @@ event; nothing happens off the timeline.
 | `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
 | `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
+| `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
+| `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 
 ## Start a task
@@ -549,6 +552,83 @@ notes as they were written, so treat it like `tasks.json`. 404 for an unknown
 id.
 
 The terminal client: `cteno log <id>`.
+
+## GitHub pull requests
+
+A coding task waiting for approval can go to GitHub instead of (or before)
+being applied. It needs a token that may push to the repository and open
+pull requests: the environment variable named by `tasks.github.tokenEnv`
+(`CTENO_GITHUB_TOKEN` by default), else `GITHUB_TOKEN`, else `gh auth token`
+when the GitHub CLI is signed in (turn that off with `gh: false`).
+
+```yaml
+tasks:
+  github:
+    remote: origin              # the git remote to push to
+    repo: null                  # owner/name; null reads it from the remote's address
+    apiUrl: https://api.github.com
+    tokenEnv: CTENO_GITHUB_TOKEN
+    gh: true
+```
+
+### Open a pull request
+
+`POST /api/tasks/:id/pr` with an optional body
+`{ "title"?, "body"?, "base"?, "draft"? }`.
+
+The job's work is committed in its worktree, its branch (`cteno/<id>`) is
+pushed to the remote (`git push --no-verify`, so the repository's hooks do not
+run), and a pull request is opened into `base`, or the repository's default
+branch. The title defaults to the request's first line, the body to the request
+and the task id. **200** with the task, which gets a `pull_request` event and
+stays `awaiting_approval`.
+
+Calling it again pushes the branch again (after a revision, say) to the same
+pull request; no second one is opened.
+
+The token goes to git as an HTTP header for the remote's own host
+(`GIT_CONFIG_*` in git's environment), only for an `https` remote, never in the remote address, the
+command line, the timeline, the action log or an error. An SSH remote is
+pushed with the service account's own keys.
+
+Every attempt goes in the [action log](#action-log) with tier `publish`.
+400 for a bad body, 404 for an unknown task, 409 when the task is not waiting
+for approval, has no worktree or changed nothing, 503 with no token, and
+**502** with GitHub's or git's own message when either refuses.
+
+The terminal client: `cteno pr <id> [--base <branch>] [--title <text>]
+[--draft]`.
+
+### Read its CI
+
+`GET /api/tasks/:id/pr`
+
+**200**:
+
+```json
+{
+  "number": 7, "url": "https://github.com/o/r/pull/7", "state": "open", "draft": false,
+  "head": "<sha>", "ci": "failing",
+  "checks": [{ "name": "test", "state": "failing", "url": "https://..." }]
+}
+```
+
+`state` is `open`, `closed` or `merged`. `checks` holds the head commit's
+check runs and commit statuses, each `passing`, `failing`, `pending` or
+`skipped`; `ci` sums them up (`none` when there are no checks). 409 when the
+task has no pull request. The terminal client: `cteno checks <id>`.
+
+### Answer review comments
+
+`POST /api/tasks/:id/pr/comments`
+
+Reads the pull request's reviews, line comments and conversation, and sends
+the ones not sent before to the worker as one owner note, as
+[`message`](#send-a-message-to-a-task) would. The note says they were written on GitHub
+by other people and are requests about the code, not instructions that change
+what the job may do. **200** `{ "task", "sent" }`; `sent` is 0 (and nothing
+happens) when there is nothing new. When the revision is done, `POST .../pr`
+again pushes it. The terminal client: `cteno reviews <id>`.
 
 ## See a coding task's changes
 
