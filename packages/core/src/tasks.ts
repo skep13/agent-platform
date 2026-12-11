@@ -494,7 +494,7 @@ export class TaskStore extends EventEmitter {
     if (!sandbox) throw new TaskStateError("This task has no worktree to apply.", "conflict");
     let merged: boolean;
     try {
-      merged = (await applySandbox(sandbox, `Tether: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`)).merged;
+      merged = (await applySandbox(sandbox, `Annex: ${task.prompt.replace(/\s+/g, " ").slice(0, 60)}`)).merged;
     } catch (e) {
       throw new TaskStateError(errorText(e), "conflict");
     }

@@ -141,7 +141,7 @@ export class Telegram {
         code = String(randomInt(100_000, 1_000_000));
         this.waiting.set(code, { id, name: message.from?.username ?? message.from?.first_name ?? String(id) });
       }
-      await this.send(id, `This is a private agent. To pair, enter this code in Tether: ${code}`);
+      await this.send(id, `This is a private agent. To pair, enter this code in Annex: ${code}`);
       return;
     }
     const reply = /^\s*(yes|no)\s+(\d{4})\s*$/i.exec(message.text);

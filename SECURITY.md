@@ -1,6 +1,6 @@
 # Security
 
-Tether can run commands on your machine, so security reports matter
+Annex can run commands on your machine, so security reports matter
 to us.
 
 ## Reporting a problem

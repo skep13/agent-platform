@@ -359,7 +359,7 @@ function Login({ onDone }: { onDone: () => void }) {
     <main className="login">
       <form className="login-card" onSubmit={(e) => void submit(e)}>
         <h1>Sign in</h1>
-        <p className="muted">Paste your owner token, or a token made with <code>tether token new</code>. Run <code>tether token</code> to see where the owner token file is.</p>
+        <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> to see where the owner token file is.</p>
         <input
           type="password"
           value={token}

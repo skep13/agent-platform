@@ -296,7 +296,7 @@ export function Chat() {
   if (signedOut)
     return (
       <form
-        className="tether signin"
+        className="annex signin"
         onSubmit={(e) => {
           e.preventDefault();
           api.login(token.trim()).then(refresh).catch(fail);
@@ -317,7 +317,7 @@ export function Chat() {
 
   return (
     <div
-      className={`tether app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -327,7 +327,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Tether
+          <img src="/orb.svg" alt="" /> Annex
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -455,7 +455,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Tether" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Annex" aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files

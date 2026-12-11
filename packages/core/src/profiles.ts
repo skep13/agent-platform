@@ -22,7 +22,7 @@ const BUILT_IN: { match: RegExp; profile: ModelProfile }[] = [
 
 export const DEFAULT_PROFILE: ModelProfile = { contextTokens: 12_000, temperature: 0.3 };
 
-/** The owner's overrides: ~/.tether/profiles.json maps a name pattern (a regular expression) to settings. */
+/** The owner's overrides: ~/.annex/profiles.json maps a name pattern (a regular expression) to settings. */
 function overrides(file: string): { match: RegExp; profile: Partial<ModelProfile> }[] {
   if (!existsSync(file)) return [];
   try {
@@ -33,7 +33,7 @@ function overrides(file: string): { match: RegExp; profile: Partial<ModelProfile
   }
 }
 
-export function profileFor(model: string, file = join(homedir(), ".tether", "profiles.json")): ModelProfile {
+export function profileFor(model: string, file = join(homedir(), ".annex", "profiles.json")): ModelProfile {
   const base = BUILT_IN.find((b) => b.match.test(model))?.profile ?? DEFAULT_PROFILE;
   const custom = overrides(file).find((o) => o.match.test(model))?.profile ?? {};
   return { ...base, ...custom };

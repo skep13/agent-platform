@@ -15,7 +15,7 @@ import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
 import { createFetchTool, createTodoTool, defaultTools, globToRegExp, htmlToText } from "../src/tools-extra.js";
 
 const provider = { id: "t", baseUrl: "http://t.invalid/v1" };
-const tmp = (p = "tether-x-") => mkdtempSync(join(tmpdir(), p));
+const tmp = (p = "annex-x-") => mkdtempSync(join(tmpdir(), p));
 const ctx = (root: string, approve?: (r: { command: string; reason: string }) => Promise<boolean>) => ({ root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 5000, approve });
 const tool = (name: string) => defaultTools().find((t) => t.spec.name === name)!;
 
@@ -221,7 +221,7 @@ describe("providers", () => {
   });
 
   it("stores a key in its own private file and never in providers.json", () => {
-    const dir = tmp("tether-home-");
+    const dir = tmp("annex-home-");
     const book = new ProviderBook(dir);
     const p = book.add({ id: "mine", baseUrl: "https://api.example.com/v1/", apiKey: "sk-secret-123" });
     expect(p.baseUrl).toBe("https://api.example.com/v1");
@@ -240,13 +240,13 @@ describe("providers", () => {
 
 describe("delegates", () => {
   it("finds programs on the path and runs one in the working copy without our keys", async () => {
-    const bin = tmp("tether-bin-");
+    const bin = tmp("annex-bin-");
     const script = join(bin, "fakeagent");
     writeFileSync(script, 'console.log("task: " + process.argv[2]);\nconsole.log("key: " + (process.env.SECRET_KEY ?? "none"));\nconsole.log(process.cwd());\nrequire("node:fs").writeFileSync("made.txt", "made");\n');
     chmodSync(script, 0o755);
     expect(findOnPath("fakeagent", bin)).toBe(script);
     expect(findOnPath("nope", bin)).toBeNull();
-    const cwd = tmp("tether-cwd-");
+    const cwd = tmp("annex-cwd-");
     process.env.SECRET_KEY = "leak";
     const streamed: string[] = [];
     const r = await runDelegate({ name: "fake", command: process.execPath, args: [script, "{task}"], description: "" }, "do it", cwd, { onText: (t) => streamed.push(t) });
@@ -317,8 +317,8 @@ describe("banner", () => {
 describe("welcome box and status line", () => {
   it("draws a box whose rows are all the same width, and a status line", async () => {
     const { welcomeBox, statusLine } = await import("../src/splash.js");
-    const box = welcomeBox({ version: "0.0.1", model: "lab3/narwhal-qwen4", mode: "build", repo: "/r", branch: "tether/x", delegates: ["claude"] }, false);
-    expect(box[0]).toContain("Tether v0.0.1");
+    const box = welcomeBox({ version: "0.0.1", model: "lab3/narwhal-qwen4", mode: "build", repo: "/r", branch: "annex/x", delegates: ["claude"] }, false);
+    expect(box[0]).toContain("Annex v0.0.1");
     expect(new Set(box.map((l) => [...l].length)).size).toBe(1);
     expect(box.join("\n")).toContain("lab3/narwhal-qwen4");
     expect(statusLine({ mode: "build", model: "m", contextPct: 12, changes: 1 }, false)).toBe("build · m · context 12% · 1 file changed");

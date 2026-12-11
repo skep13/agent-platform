@@ -6,7 +6,7 @@ import { join } from "node:path";
 export const OWNER_TOKEN_BYTES = 32;
 export const OWNER_TOKEN_FILE = "owner-token";
 export const TOKENS_FILE = "tokens.json";
-export const SESSION_COOKIE = "tether_session";
+export const SESSION_COOKIE = "annex_session";
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
 const PRIVATE_FILE_MODE = 0o600;

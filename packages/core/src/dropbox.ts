@@ -4,8 +4,8 @@ import { basename, extname, join } from "node:path";
 
 /** The one folder people hand files to the agent through. Shared between macOS users when it exists. */
 export function dropDir(env: NodeJS.ProcessEnv = process.env): string {
-  if (env.TETHER_DROP_DIR) return env.TETHER_DROP_DIR;
-  return existsSync("/Users/Shared/agent-work") ? "/Users/Shared/agent-work" : join(homedir(), "tether-files");
+  if (env.ANNEX_DROP_DIR) return env.ANNEX_DROP_DIR;
+  return existsSync("/Users/Shared/agent-work") ? "/Users/Shared/agent-work" : join(homedir(), "annex-files");
 }
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;

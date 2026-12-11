@@ -1,11 +1,11 @@
-# Tether
+# Annex
 
 *A product of [Room of AIs](https://roomofais.xyz).*
 
 Room of AIs is building two distinct products: a **private personal agent**
 and **Room of AIs Global**, a model co-op where contributors share capacity
 and gain access to the wider pool. The personal agent is
-called **Tether**.
+called **Annex**.
 
 ## The personal agent
 
@@ -63,9 +63,10 @@ Built for AI developers, homelabbers, students and power users. See
 [docs/PLAN.md](docs/PLAN.md) for the product plan and
 [docs/NETWORK.md](docs/NETWORK.md) for the Global network plan.
 
-> **Status: early.** Only the skeleton (milestone M0) works today. Expect
-> breaking changes; don't run it anywhere you can't afford to lose data. See
-> [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
+> **Status: early.** The personal agent runs and is usable, but it is
+> pre-1.0 and changing fast. Expect breaking changes, including to config,
+> the HTTP API and where data is stored; don't run it anywhere you can't
+> afford to lose data. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
 This repository currently contains the early implementation of the personal
 agent. Room of AIs Global is a separate product and remains in the planning
@@ -104,9 +105,53 @@ stage; its service and shared resources are not part of a personal install.
 - **Timeline:** every step of every task is recorded and streamed live to the
   web UI, with each sub-task nested under its parent.
 - **Owner token:** one owner per install. Every API call needs the owner
-  token the core makes on first start (or a named token from `tether token
+  token the core makes on first start (or a named token from `annex token
   new`), and the web UI asks for it once.
-- **Terminal client:** `tether` starts, lists, shows, watches, approves, stops
+- **Chat in the browser:** the web UI opens on a chat page with saved chats
+  and history, step-by-step tool output, slash commands, a models panel, a
+  changes panel and a shared-files panel. Chats that edit code work in their
+  own git worktree, and nothing reaches your repository until you apply it.
+  Files dropped on the page go to a shared folder: `ANNEX_DROP_DIR` if
+  set, else `/Users/Shared/agent-work` when it exists, else `~/annex-files`.
+- **Chat in the terminal:** `annex chat` is the same conversation from a
+  terminal, using the same saved chats. It can start in plan mode (read
+  only), shows diffs, and can undo, apply or discard changes. Sessions can be
+  resumed with `--continue`, `--resume <id>` or by listing chats with
+  `/chats`. Run it in a folder on the machine that runs the core to work
+  there; outside a git repository it is read only.
+- **Memory and skills:** the agent keeps short notes (memory) and how-to
+  files (skills) as plain text you can edit in the web UI. It can propose a
+  skill, but nothing is used until you approve it. It can also search your
+  earlier chats.
+- **Scheduled jobs:** prompts that run daily, weekly or every 15 minutes or
+  more, from the web UI. Each job has an access level: read only, ask first
+  (commands outside the allowed list go to you), or full. Jobs that may act
+  copy the shared folder first and keep the last ten backups.
+- **Telegram and Discord:** a paired Telegram chat can talk to the agent and
+  receive job results, with the access level you set (read only by default).
+  Discord can send you approval questions that you answer with a reaction.
+- **Coding from another machine:** `annex code "<request>"` runs a coding
+  task on the server in its own git worktree under `~/.annex/sandboxes`,
+  asks before commands outside an allowed list, then lets you apply, revise
+  or reject the diff. `annex repos` lists what the server allows. Needs
+  `tasks.workspace` in `config.yaml`; see [docs/REMOTE-CODE.md](docs/REMOTE-CODE.md).
+- **Terminal harness:** `annex-chat` and `annex-code` (from `packages/core`)
+  run the same agent directly in a terminal, without the server. They also
+  take MCP servers you configure and can hand a task to a command-line agent
+  you are already signed in to.
+- **Run it on login:** `annex install` writes a systemd user unit (Linux) or
+  a LaunchAgent (macOS); `annex uninstall` removes it. Windows is not
+  supported yet. See [docs/SERVICE.md](docs/SERVICE.md). On macOS,
+  `scripts/move-core-to-agent.sh` can run the core as a separate user.
+- **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
+  sign-in page (email and password, Google, GitHub, Apple or company SSO,
+  with two-factor codes). Provider sign-ins open in your system browser and
+  return to the app through an `annex://` link. It is built by hand and is
+  not part of CI.
+- **Network hub code:** `network/` holds the hub, connector and sandbox
+  runner ported from the earlier Room of AIs project, with its sign-in. This
+  is Room of AIs Global code and stays separate from a personal install.
+- **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
   task waiting for approval asks the worker for a revision.
 
@@ -124,31 +169,54 @@ Open http://localhost:5173. The first start makes the owner token, a file
 called `owner-token` in the data directory (`./data`, mode 0600), and the web
 UI asks you to paste it once. `cat data/owner-token` shows it.
 
-To use the terminal client, build it and put `tether` on your path:
+To use the terminal client, build it and put `annex` on your path:
 
 ```bash
 npm run build
 npm link -w @agent-platform/cli
-tether start "Write a haiku about tea" --watch
+annex start "Write a haiku about tea" --watch
 ```
 
-`tether --help` lists the commands. It talks to http://127.0.0.1:4400 unless
-you pass `--server <url>` or set `TETHER_SERVER`. On the same machine it finds
+`annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
+you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
 the owner token by itself when you run it from the folder that holds `data/`
-(or set `TETHER_DATA_DIR`). For another device or a script, make a named token
-and pass it with `TETHER_TOKEN` (or `--token`, which other users of the
+(or set `ANNEX_DATA_DIR`). For another device or a script, make a named token
+and pass it with `ANNEX_TOKEN` (or `--token`, which other users of the
 machine can see in the process list):
 
 ```bash
-tether token                 # where the owner token is stored
-tether token new laptop      # prints a new token once
-tether token list            # names and dates only
-tether token revoke laptop
-tether install               # start the core on login (systemd user unit or LaunchAgent)
-tether install --print       # show what it would write, write nothing
-tether install --force       # replace a service file of that name that it did not make
-tether uninstall             # stop it and remove what install made
+annex token                 # where the owner token is stored
+annex token new laptop      # prints a new token once
+annex token list            # names and dates only
+annex token revoke laptop
+annex install               # start the core on login (systemd user unit or LaunchAgent)
+annex install --print       # show what it would write, write nothing
+annex install --force       # replace a service file of that name that it did not make
+annex uninstall             # stop it and remove what install made
 ```
+
+Once the core is running, `annex chat` starts a chat in the current folder,
+and `annex code "<request>"` runs a coding task on the server (set
+`tasks.workspace` in `config.yaml` first):
+
+```bash
+annex chat --continue                        # resume the latest saved chat for this repository
+annex chat --plan                            # read only: no edits or commands
+annex repos                                  # repositories the server lets you work on
+annex code --repo myapp "fix the failing test"
+annex apply <id>                             # merge a finished task's branch
+```
+
+The desktop app needs Rust and the Tauri prerequisites for your system. The
+bundle build (`tauri build --bundles app`) makes a macOS app bundle:
+
+```bash
+npm -w @agent-platform/desktop run dev       # run it
+npm -w @agent-platform/desktop run build     # build the app bundle
+```
+
+To run the checks CI runs (type checks and tests for core, cli and web, then
+a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
@@ -162,15 +230,24 @@ API keys go in environment variables named in `config.yaml`
 
 | Path | What |
 |---|---|
-| `packages/core` | The core service: config, registry, router, tasks, HTTP API |
-| `packages/cli` | The terminal client, `tether` |
-| `apps/web` | The web UI (React + Vite) |
-| `network` | The Tether Network hub, connector and global sandbox (ported from the original Room of AIs) |
-| `sites` | Websites: `roomofais` (the company) and `tether` (the product) |
+| `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `annex-chat` and `annex-code` commands |
+| `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
+| `apps/web` | The web UI: the chat page and task board (React + Vite) |
+| `apps/desktop` | The desktop app (Tauri) |
+| `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |
+| `sites` | Websites: `roomofais` (the company) and `annex` (the product), with logo and name explorations |
+| `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and the terminal art generators |
+| `docs/DECISIONS.md` | Decisions already made by the owner |
+| `docs/COLLABORATION.md` | How people and assistants work together here, with the hand-off log |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
 | `docs/DESIGN.md` | The app's design plan: screens, flows, open decisions |
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
 | `docs/API.md` | The HTTP API: endpoints, shapes, status codes and errors |
+| `docs/REMOTE-CODE.md` | Coding from another machine with `annex code` |
+| `docs/TERMINAL-HARNESS.md` | The terminal harness plan and build order |
+| `docs/HARNESS-FEATURES.md` | What the terminal harness does and how each part behaves |
+| `docs/APP-DESIGN.md` | The app walkthrough design, with `docs/app-preview.html` |
+| `docs/DEV-SITE.md` | The password-protected test site |
 | `docs/SERVICE.md` | Running the core as a service: `annex install`, API key env file |
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |

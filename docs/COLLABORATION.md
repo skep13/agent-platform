@@ -38,6 +38,25 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
+
+- The product is Annex again, on Jacob's call, everywhere in the repository:
+  the `annex` command, ANNEX_* settings, the `~/.annex` folder, the `annex://`
+  sign-in link, `annex/` task branches and `sites/annex`. The alias for the
+  earlier name, the settings mapping and the folder migration are removed, so
+  an install that used the earlier names needs its folder and settings renamed
+  by hand. DECISIONS.md has a one-line note in place of the old name-check
+  bullet.
+- The block-letter wordmarks (start-up banner, web page, `index.html` hero,
+  `logo-pixel.svg`) are redrawn as ANNEX. The `N` is 4 wide with a diagonal in
+  the banner, web page, hero and SVG; `terminal-art.py` keeps its 5-wide `N`.
+- README now describes what works today (chat page and `annex chat`, memory,
+  skills, jobs, Telegram and Discord, `annex code`, `annex install`, desktop
+  app, `network/`).
+- Not done: the Cargo lock for `apps/desktop` was edited by hand (package
+  name only) and not rebuilt; the desktop app was not built. The Windows CI
+  failures are fixed separately (entry below).
+
 ### 2026-12-11 · drew-codes-things · Windows CI fixes
 
 - Fixed the Windows-only test failures from the chat, jobs and delegates work. One
@@ -74,7 +93,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   rendered by the CLI and the web app. Off unless `tasks.workspace` is set.
 - `tasks.ts` and `llm.ts` are free to edit again.
 - Not built yet, in rough order: approval tiers for commands outside the
-  allowlist; `tether diff <id>` and applying or merging an approved branch;
+  allowlist; `annex diff <id>` and applying or merging an approved branch;
   durable queue and slots; containers; GitHub pull requests. Sandboxes of
   finished tasks are kept until the task is rejected; there is no cleanup of old ones.
 - Limits to know: commands run as the service's user, and a project's own tests can run
@@ -94,12 +113,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 - Chose and applied the Extension icon (site, app, network page, terminal
   banner). Redesigned the Room of AIs company site (paper and serif look).
-- Restyled `docs/app-preview.html` to the Tether look: dark matte, blue accent,
+- Restyled `docs/app-preview.html` to the Annex look: dark matte, blue accent,
   Extension icon, no "roomofais" label. See DECISIONS.md for why.
 - Found that the earlier walkthrough used a red "A" tile and rust-red accents,
   which clashed with the decisions. It was written by another assistant before
   these decisions were written down.
-- Open: Global vs Tether Network naming; replacing internal handles in the
+- Open: Global vs Annex Network naming; replacing internal handles in the
   Models list; nothing here is wired to the real API yet (sample data only).
 
 ### Terminal harness plan
@@ -108,8 +127,8 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 
 ### H1 of the terminal harness (done)
 
-`tether-code "task"` (bin of `packages/core`, source `src/code.ts`) runs the agent in a worktree, asks before commands off the allowlist (once, always for that program, or no), shows the diff, and lets you apply, revise, reject or keep. Plain lines only. Tool argument aliases (`new_text` for `content` and so on) live in `tools.ts` `normalizeArgs`. `sandbox.ts` gained `commitSandbox` and `applySandbox`. Dev happens on the CachyOS laptop (`~/Projects/agent-platform`); the Mac pushes there over ssh. Next: H2 (`tether init`, `doctor`, sessions).
+`annex-code "task"` (bin of `packages/core`, source `src/code.ts`) runs the agent in a worktree, asks before commands off the allowlist (once, always for that program, or no), shows the diff, and lets you apply, revise, reject or keep. Plain lines only. Tool argument aliases (`new_text` for `content` and so on) live in `tools.ts` `normalizeArgs`. `sandbox.ts` gained `commitSandbox` and `applySandbox`. Dev happens on the CachyOS laptop (`~/Projects/agent-platform`); the Mac pushes there over ssh. Next: H2 (`annex init`, `doctor`, sessions).
 
-### tether code from another machine (done)
+### annex code from another machine (done)
 
-Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `tether code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.tether/sandboxes`.
+Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.

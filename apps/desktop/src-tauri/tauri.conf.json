@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tether",
+  "productName": "Annex",
   "version": "0.0.1",
-  "identifier": "com.skep13.tether",
+  "identifier": "com.skep13.annex",
   "build": {
     "frontendDist": "../dist"
   },
@@ -29,7 +29,7 @@
     "deep-link": {
       "desktop": {
         "schemes": [
-          "tether"
+          "annex"
         ]
       }
     }
