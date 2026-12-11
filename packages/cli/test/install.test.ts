@@ -336,6 +336,23 @@ describe("annex install on macOS", () => {
   });
 });
 
+describe("beside the own-account service", () => {
+  it("refuses a per-user install on Linux while the system unit exists, and runs nothing", async () => {
+    const systemUnitPath = join(root, "etc", "annex.service");
+    mkdirSync(join(root, "etc"), { recursive: true });
+    writeFileSync(systemUnitPath, "[Unit]\n");
+    const r = await install(hostFor("linux", { systemUnitPath }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("sudo annex uninstall --system");
+    expect(calls).toEqual([]);
+    expect(existsSync(join(root, "home/.config/systemd/user/annex.service"))).toBe(false);
+  });
+
+  it("installs as before when there is no system unit", async () => {
+    expect((await install(hostFor("linux", { systemUnitPath: join(root, "missing.service") }))).code).toBe(0);
+  });
+});
+
 describe("annex install --print", () => {
   it("shows the path and content and writes and runs nothing", async () => {
     const host = hostFor("linux");

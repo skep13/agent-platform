@@ -10,6 +10,8 @@ import {
   quoteSystemd,
   quoteSystemdEnvironment,
   refuseControlCharacters,
+  SYSTEM_UNIT_PATH,
+  SYSTEMD_UNIT_NAME,
   type ServiceHost,
 } from "./install.js";
 
@@ -20,8 +22,7 @@ export const SYSTEM_HOME = "/var/lib/annex";
 const SYSTEM_PROGRAM_DIR = "/opt/annex";
 const SYSTEM_CONFIG_DIR = "/etc/annex";
 const SYSTEM_ENV_FILE = join(SYSTEM_CONFIG_DIR, "env");
-const SYSTEM_UNIT_NAME = "annex.service";
-export const SYSTEM_UNIT_PATH = join("/etc/systemd/system", SYSTEM_UNIT_NAME);
+const SYSTEM_UNIT_NAME = SYSTEMD_UNIT_NAME;
 export const SHARED_WORK_DIR = "/srv/annex-work";
 const SYSTEM_CONFIG_PATH = join(SYSTEM_HOME, "config.yaml");
 const SYSTEM_TOKEN_PATH = join(SYSTEM_HOME, "data", "owner-token");
@@ -30,7 +31,9 @@ const OWNER_TOKEN_COPY = join(".config", "annex", "owner-token");
 
 const SYSTEM_NODE_COPY = join(SYSTEM_PROGRAM_DIR, "bin", "node");
 const SYSTEM_CORE_PATH = join(SYSTEM_PROGRAM_DIR, "packages", "core", "dist", "main.js");
-const PROGRAM_MARKER = join(SYSTEM_PROGRAM_DIR, ".annex-install");
+const MARKER_NAME = ".annex-install";
+const INSTALL_MARKER = join(SYSTEM_CONFIG_DIR, MARKER_NAME);
+const INSTALL_MARKER_TEXT = "Made by annex install. While this file is here, annex uninstall --system --purge removes the annex account, /var/lib/annex and /etc/annex.";
 const STAGING_DIR = `${SYSTEM_PROGRAM_DIR}.new`;
 const NOLOGIN_SHELL = "/usr/sbin/nologin";
 const HIDDEN_FROM_SERVICE = ["/home/", "/root/", "/run/user/"];
@@ -42,6 +45,9 @@ const UNIT_END_MARKER = "ANNEX_UNIT_END";
 const USER_NAME = /^[a-z_][a-z0-9_.-]*\$?$/i;
 const MACOS_SCRIPT = join("scripts", "move-core-to-agent.sh");
 const EVERY_REPO = "*";
+const MIN_GIT_MAJOR = 2;
+const MIN_GIT_MINOR = 46;
+const RUN_AS_SERVICE = `runuser -u ${SYSTEM_ACCOUNT} -- env HOME=${SYSTEM_HOME}`;
 
 export interface SystemInstallOptions {
   print: boolean;
@@ -133,22 +139,41 @@ function scriptHeader(owner: string): string[] {
     "set -eu",
     `OWNER=${quoteShellArgument(owner)}`,
     `[ "$(id -u)" = 0 ] || { echo "Run this as root, for example piped into sudo sh." >&2; exit 1; }`,
+    "cd /",
     `id -u "$OWNER" >/dev/null 2>&1 || { echo "There is no user $OWNER." >&2; exit 1; }`,
     `OWNER_HOME=$(getent passwd "$OWNER" | cut -d: -f6)`,
     `OWNER_GROUP=$(id -gn "$OWNER")`,
   ];
 }
 
-function refuseForeignFiles(force: boolean): string[] {
-  if (force) return [];
+const ACCOUNT_EXISTS = `{ id -u ${SYSTEM_ACCOUNT} >/dev/null 2>&1 || [ -e ${SYSTEM_HOME} ] || [ -e ${SYSTEM_CONFIG_DIR} ]; }`;
+
+function refuseForeignUnit(): string[] {
   return [
     `if [ -e ${SYSTEM_UNIT_PATH} ] && ! grep -qx ${quoteShellArgument(`Description=${SYSTEM_DESCRIPTION}`)} ${SYSTEM_UNIT_PATH}; then`,
     `  echo "${SYSTEM_UNIT_PATH} exists and was not made by annex install. Move it away, or use --force." >&2; exit 1`,
     "fi",
-    `if [ -e ${SYSTEM_PROGRAM_DIR} ] && [ ! -f ${PROGRAM_MARKER} ]; then`,
-    `  echo "${SYSTEM_PROGRAM_DIR} exists and was not made by annex install. Move it away, or use --force." >&2; exit 1`,
+  ];
+}
+
+function refuseForeignAccount(): string[] {
+  return [
+    `if ${ACCOUNT_EXISTS} && [ ! -f ${INSTALL_MARKER} ]; then`,
+    `  echo "An ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} exists and was not made by annex install. Check it, then use --force to take it over." >&2; exit 1`,
     "fi",
   ];
+}
+
+function refuseForeignProgram(): string[] {
+  return [STAGING_DIR, SYSTEM_PROGRAM_DIR].flatMap((dir) => [
+    `if [ -e ${dir} ] && [ ! -f ${join(dir, MARKER_NAME)} ]; then`,
+    `  echo "${dir} exists and was not made by annex install. Move it away first." >&2; exit 1`,
+    "fi",
+  ]);
+}
+
+function refuseForeignFiles(force: boolean): string[] {
+  return [...(force ? [] : [...refuseForeignUnit(), ...refuseForeignAccount()]), ...refuseForeignProgram()];
 }
 
 function makeAccount(): string[] {
@@ -157,6 +182,8 @@ function makeAccount(): string[] {
     `getent group ${SYSTEM_ACCOUNT} >/dev/null || groupadd --system ${SYSTEM_ACCOUNT}`,
     `id -u ${SYSTEM_ACCOUNT} >/dev/null 2>&1 || useradd --system --gid ${SYSTEM_ACCOUNT} --home-dir ${SYSTEM_HOME} --no-create-home --shell ${NOLOGIN_SHELL} --comment 'Annex service' ${SYSTEM_ACCOUNT}`,
     `install -d -o ${SYSTEM_ACCOUNT} -g ${SYSTEM_ACCOUNT} -m 0700 ${SYSTEM_HOME}`,
+    `install -d -m 0755 ${SYSTEM_CONFIG_DIR}`,
+    `[ -f ${INSTALL_MARKER} ] || printf '%s\\n' ${quoteShellArgument(INSTALL_MARKER_TEXT)} > ${INSTALL_MARKER}`,
   ];
 }
 
@@ -166,12 +193,12 @@ function copyProgram(copyNode: boolean): string[] {
     `echo "2/6 Copying the built program to ${SYSTEM_PROGRAM_DIR}"`,
     `rm -rf ${STAGING_DIR}`,
     `mkdir -p ${core}`,
+    `touch ${join(STAGING_DIR, MARKER_NAME)}`,
     `cp -a "$SOURCE/package.json" "$SOURCE/node_modules" ${STAGING_DIR}/`,
     `cp -a "$SOURCE/packages/core/package.json" "$SOURCE/packages/core/dist" ${core}/`,
     `if [ -d "$SOURCE/packages/core/node_modules" ]; then cp -a "$SOURCE/packages/core/node_modules" ${core}/; fi`,
     `if [ -d "$SOURCE/apps/web/dist" ]; then mkdir -p ${STAGING_DIR}/apps/web && cp -a "$SOURCE/apps/web/dist" ${STAGING_DIR}/apps/web/; fi`,
     ...(copyNode ? [`mkdir -p ${STAGING_DIR}/bin`, `cp "$NODE" ${STAGING_DIR}/bin/node`] : []),
-    `touch ${STAGING_DIR}/.annex-install`,
     `chown -R root:root ${STAGING_DIR}`,
     `chmod -R u+rwX,go+rX,go-w ${STAGING_DIR}`,
     `systemctl stop ${SYSTEM_UNIT_NAME} 2>/dev/null || true`,
@@ -188,10 +215,9 @@ function copyConfigAndKeys(): string[] {
     "else",
     `  echo "No config at $CONFIG, so the core keeps ${SYSTEM_CONFIG_PATH} if there is one, else starts with defaults."`,
     "fi",
-    `install -d -m 0755 ${SYSTEM_CONFIG_DIR}`,
     `if [ ! -e ${SYSTEM_ENV_FILE} ]; then`,
     `  if [ -f "$OWNER_HOME/.config/annex/env" ]; then`,
-    `    install -o root -g root -m 0600 "$OWNER_HOME/.config/annex/env" ${SYSTEM_ENV_FILE}`,
+    `    (umask 077; runuser -u "$OWNER" -- cat "$OWNER_HOME/.config/annex/env" > ${SYSTEM_ENV_FILE})`,
     "  else",
     `    (umask 077; printf '%s' ${quoteShellArgument(ENV_FILE_HEADER)} > ${SYSTEM_ENV_FILE})`,
     "  fi",
@@ -199,8 +225,26 @@ function copyConfigAndKeys(): string[] {
   ];
 }
 
+function trustSharedRepositories(): string[] {
+  const pattern = quoteShellArgument(join(SHARED_WORK_DIR, EVERY_REPO));
+  const gitVersionPart = (group: number) => `$(git --version | sed -n 's/^git version \\([0-9]*\\)\\.\\([0-9]*\\).*/\\${group}/p')`;
+  return [
+    "if command -v git >/dev/null 2>&1; then",
+    `  GIT_MAJOR=${gitVersionPart(1)}`,
+    `  GIT_MINOR=${gitVersionPart(2)}`,
+    `  if [ "\${GIT_MAJOR:-0}" -gt ${MIN_GIT_MAJOR} ] || { [ "\${GIT_MAJOR:-0}" -eq ${MIN_GIT_MAJOR} ] && [ "\${GIT_MINOR:-0}" -ge ${MIN_GIT_MINOR} ]; }; then`,
+    `    if ! ${RUN_AS_SERVICE} git config --global --get-all safe.directory 2>/dev/null | grep -qxF ${pattern}; then`,
+    `      ${RUN_AS_SERVICE} git config --global --add safe.directory ${pattern}`,
+    "    fi",
+    "  else",
+    `    echo "Warning: $(git --version) is older than ${MIN_GIT_MAJOR}.${MIN_GIT_MINOR}, so the service cannot trust every repository in ${SHARED_WORK_DIR} at once. For each repository you add there, run:"`,
+    `    echo "  sudo ${RUN_AS_SERVICE} git config --global --add safe.directory ${SHARED_WORK_DIR}/<repo>"`,
+    "  fi",
+    "fi",
+  ];
+}
+
 function makeSharedFolder(): string[] {
-  const gitConfig = join(SYSTEM_HOME, ".gitconfig");
   return [
     `echo "4/6 Making the shared folder ${SHARED_WORK_DIR} for you and the service"`,
     `install -d -o "$OWNER" -g ${SYSTEM_ACCOUNT} -m 2770 ${SHARED_WORK_DIR}`,
@@ -210,11 +254,7 @@ function makeSharedFolder(): string[] {
     "else",
     `  echo "setfacl is not installed (package acl), so files you add to ${SHARED_WORK_DIR} need group write for the service to change them."`,
     "fi",
-    "if command -v git >/dev/null 2>&1; then",
-    `  git config --file ${gitConfig} --replace-all safe.directory ${quoteShellArgument(join(SHARED_WORK_DIR, EVERY_REPO))}`,
-    `  chown ${SYSTEM_ACCOUNT}:${SYSTEM_ACCOUNT} ${gitConfig}`,
-    `  chmod 0600 ${gitConfig}`,
-    "fi",
+    ...trustSharedRepositories(),
   ];
 }
 
@@ -234,16 +274,28 @@ function startService(unit: string): string[] {
   ];
 }
 
+export function refuseLinkedToken(tokenPath: string): string[] {
+  const quoted = quoteShellArgument(tokenPath);
+  return [
+    `if [ -L ${quoted} ] || { [ -e ${quoted} ] && [ ! -f ${quoted} ]; }; then`,
+    `  echo "Refusing to copy ${tokenPath}: it is a link or not a regular file." >&2; exit 1`,
+    "fi",
+  ];
+}
+
 function handOverToken(): string[] {
+  const copy = `"$OWNER_HOME/${OWNER_TOKEN_COPY}"`;
   return [
     `echo "6/6 Giving $OWNER a copy of the owner token"`,
     "waited=0",
     `while [ ! -s ${SYSTEM_TOKEN_PATH} ] && [ "$waited" -lt ${TOKEN_WAIT_SECONDS} ]; do sleep 1; waited=$((waited + 1)); done`,
     `systemctl is-active --quiet ${SYSTEM_UNIT_NAME} || { echo "The service is not running. See: journalctl -u ${SYSTEM_UNIT_NAME}" >&2; exit 1; }`,
+    ...refuseLinkedToken(SYSTEM_TOKEN_PATH),
     `if [ -s ${SYSTEM_TOKEN_PATH} ]; then`,
     `  runuser -u "$OWNER" -- mkdir -p "$OWNER_HOME/.config/annex"`,
-    `  install -o "$OWNER" -g "$OWNER_GROUP" -m 0600 ${SYSTEM_TOKEN_PATH} "$OWNER_HOME/${OWNER_TOKEN_COPY}"`,
-    `  echo "Done. The core runs as ${SYSTEM_ACCOUNT}, and annex on this machine finds the token in $OWNER_HOME/${OWNER_TOKEN_COPY}."`,
+    `  runuser -u ${SYSTEM_ACCOUNT} -- cat ${SYSTEM_TOKEN_PATH} | runuser -u "$OWNER" -- sh -c 'umask 077; rm -f "$1"; cat > "$1"' annex-token ${copy}`,
+    `  [ -s ${copy} ] || { echo "Could not copy the owner token to ${copy}." >&2; exit 1; }`,
+    `  echo "Done. The core runs as ${SYSTEM_ACCOUNT}, and annex on this machine finds the token in ${copy}."`,
     "else",
     `  echo "Done, but there is no owner token at ${SYSTEM_TOKEN_PATH}: your config turns auth off or moves dataDir. Copy the token by hand if it has one."`,
     "fi",
@@ -277,6 +329,14 @@ export function buildSystemInstallScript(host: ServiceHost, options: SystemInsta
   ].join("\n");
 }
 
+function refusePurgeOfForeignAccount(): string[] {
+  return [
+    `if ${ACCOUNT_EXISTS} && [ ! -f ${INSTALL_MARKER} ]; then`,
+    `  echo "The ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} or ${SYSTEM_CONFIG_DIR} was not made by annex install (there is no ${INSTALL_MARKER}), so --purge leaves them. Nothing was changed." >&2; exit 1`,
+    "fi",
+  ];
+}
+
 function purgeAccount(): string[] {
   return [
     `echo "Removing the ${SYSTEM_ACCOUNT} account, ${SYSTEM_HOME} and ${SYSTEM_CONFIG_DIR}"`,
@@ -294,19 +354,26 @@ function keepAccount(): string[] {
   ];
 }
 
+function removeProgram(): string[] {
+  return [STAGING_DIR, SYSTEM_PROGRAM_DIR].map(
+    (dir) => `if [ -f ${join(dir, MARKER_NAME)} ]; then rm -rf ${dir}; elif [ -e ${dir} ]; then echo "Left ${dir}: annex install did not make it."; fi`,
+  );
+}
+
 export function buildSystemUninstallScript(host: ServiceHost, options: SystemUninstallOptions): string {
   return [
     ...scriptHeader(serviceOwner(host)),
     `if [ -e ${SYSTEM_UNIT_PATH} ] && ! grep -qx ${quoteShellArgument(`Description=${SYSTEM_DESCRIPTION}`)} ${SYSTEM_UNIT_PATH}; then`,
     `  echo "${SYSTEM_UNIT_PATH} was not made by annex install, so it was left alone." >&2; exit 1`,
     "fi",
+    ...(options.purge ? refusePurgeOfForeignAccount() : []),
     `echo "Stopping and removing ${SYSTEM_UNIT_NAME} and ${SYSTEM_PROGRAM_DIR}"`,
     `if [ -e ${SYSTEM_UNIT_PATH} ]; then`,
     `  systemctl disable --now ${SYSTEM_UNIT_NAME}`,
     `  rm -f ${SYSTEM_UNIT_PATH}`,
     "  systemctl daemon-reload",
     "fi",
-    `if [ -f ${PROGRAM_MARKER} ]; then rm -rf ${SYSTEM_PROGRAM_DIR}; fi`,
+    ...removeProgram(),
     `rm -f "$OWNER_HOME/${OWNER_TOKEN_COPY}"`,
     ...(options.purge ? purgeAccount() : keepAccount()),
     "",

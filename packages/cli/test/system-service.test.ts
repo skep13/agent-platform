@@ -1,10 +1,10 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CommandRunner, ServiceHost } from "../src/install.js";
-import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, SHARED_WORK_DIR, SYSTEM_HOME, SYSTEM_UNIT_PATH } from "../src/system-service.js";
+import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
+import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, refuseLinkedToken, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
 import { cli } from "./harness.js";
 
 const { join } = posix;
@@ -31,6 +31,9 @@ const asRoot = (overrides: Partial<ServiceHost> = {}) => hostFor("linux", { uid:
 const run = (args: string[], host: ServiceHost) => cli(args, null, { serviceHost: host });
 const checkSyntax = (script: string) =>
   new Promise<number>((done) => execFile("/bin/sh", ["-n", "-c", script], (error) => done(error ? 1 : 0)));
+const runShell = (script: string) =>
+  new Promise<{ code: number; err: string }>((done) => execFile("/bin/sh", ["-c", script], (error, _out, err) => done({ code: error ? 1 : 0, err })));
+const RUN_AS_SERVICE = "runuser -u annex -- env HOME=/var/lib/annex";
 
 beforeEach(() => {
   realRoot = mkdtempSync(nativeJoin(tmpdir(), "annex-system-"));
@@ -78,7 +81,7 @@ describe("annex install --system --print", () => {
     expect(r.out).toContain("useradd --system --gid annex --home-dir /var/lib/annex --no-create-home --shell /usr/sbin/nologin");
     expect(r.out).toContain(`cat > ${SYSTEM_UNIT_PATH}.tmp <<'ANNEX_UNIT_END'\n[Unit]`);
     expect(r.out).toContain("systemctl enable annex.service");
-    expect(r.out).toContain('install -o "$OWNER" -g "$OWNER_GROUP" -m 0600 /var/lib/annex/data/owner-token "$OWNER_HOME/.config/annex/owner-token"');
+    expect(r.out).toContain(`runuser -u annex -- cat /var/lib/annex/data/owner-token | runuser -u "$OWNER" -- sh -c`);
     expect(r.out).toContain(`SOURCE='${join(root, "repo")}'`);
     expect(r.out).toContain(`CONFIG='${join(root, "repo", "config.yaml")}'`);
     expect(calls).toEqual([]);
@@ -91,11 +94,26 @@ describe("annex install --system --print", () => {
     expect(await checkSyntax(buildSystemUninstallScript(hostFor("linux"), { print: true, purge: true }))).toBe(0);
   });
 
-  it("refuses foreign files unless --force", () => {
+  it("refuses a foreign unit or account unless --force, and a foreign /opt/annex always", () => {
     const guarded = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     const forced = buildSystemInstallScript(hostFor("linux"), { print: true, force: true });
-    expect(guarded).toContain("was not made by annex install");
-    expect(forced).not.toContain("was not made by annex install");
+    const foreignUnit = "Move it away, or use --force.";
+    const foreignAccount = "Check it, then use --force to take it over.";
+    expect(guarded).toContain(foreignUnit);
+    expect(guarded).toContain(foreignAccount);
+    expect(guarded).toContain("if { id -u annex >/dev/null 2>&1 || [ -e /var/lib/annex ] || [ -e /etc/annex ]; } && [ ! -f /etc/annex/.annex-install ]; then");
+    expect(forced).not.toContain(foreignUnit);
+    expect(forced).not.toContain(foreignAccount);
+    for (const script of [guarded, forced]) {
+      expect(script).toContain("if [ -e /opt/annex ] && [ ! -f /opt/annex/.annex-install ]; then");
+      expect(script).toContain("if [ -e /opt/annex.new ] && [ ! -f /opt/annex.new/.annex-install ]; then");
+    }
+  });
+
+  it("marks what it made, and the staging folder before anything goes in it", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).toMatch(/\[ -f \/etc\/annex\/\.annex-install \] \|\| printf '%s\\n' '[^']+' > \/etc\/annex\/\.annex-install/);
+    expect(script.indexOf("touch /opt/annex.new/.annex-install")).toBeLessThan(script.indexOf('cp -a "$SOURCE/package.json"'));
   });
 
   it("uses Node in place when the service can see it", () => {
@@ -123,11 +141,47 @@ describe("annex install --system --print", () => {
     expect(script).toContain(`safe.directory '${SHARED_WORK_DIR}/*'`);
   });
 
+  it("runs git as the annex account, never as root on a file in its home", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).toContain(`${RUN_AS_SERVICE} git config --global --add safe.directory '${SHARED_WORK_DIR}/*'`);
+    expect(script).not.toContain("git config --file");
+    expect(script).not.toMatch(/^\s*(chown|chmod)\b.*\.gitconfig/m);
+    for (const line of script.split("\n").filter((l) => /\bgit config\b/.test(l) && !l.includes("echo"))) expect(line, line).toContain(RUN_AS_SERVICE);
+  });
+
+  it("trusts the whole shared folder only on git 2.46 or later, and says what to do on older git", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).toContain(`if [ "\${GIT_MAJOR:-0}" -gt 2 ] || { [ "\${GIT_MAJOR:-0}" -eq 2 ] && [ "\${GIT_MINOR:-0}" -ge 46 ]; }; then`);
+    expect(script).toContain(`sudo ${RUN_AS_SERVICE} git config --global --add safe.directory ${SHARED_WORK_DIR}/<repo>`);
+  });
+
+  it("reads the token as annex and writes the copy as the owner", () => {
+    const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
+    expect(script).not.toMatch(/install -o "\$OWNER"[^\n]*owner-token/);
+    expect(script).toContain("Refusing to copy /var/lib/annex/data/owner-token: it is a link or not a regular file.");
+  });
+
   it("refuses an owner name the script cannot hold safely", async () => {
     for (const USER of ["a b", "x'y", "root", ""]) {
       const r = await run(["install", "--system", "--print"], hostFor("linux", { env: { USER } }));
       expect(r.code, USER).toBe(2);
     }
+  });
+});
+
+describe.skipIf(onWindows)("the token guard, run for real", () => {
+  it("refuses a token that is a symlink, and passes a regular file", async () => {
+    const victim = nativeJoin(realRoot, "victim");
+    const link = nativeJoin(realRoot, "owner-token");
+    const regular = nativeJoin(realRoot, "regular-token");
+    writeFileSync(victim, "secret");
+    writeFileSync(regular, "token");
+    symlinkSync(victim, link);
+    const refused = await runShell([...refuseLinkedToken(link), "echo copied"].join("\n"));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("it is a link or not a regular file");
+    expect((await runShell([...refuseLinkedToken(regular), "true"].join("\n"))).code).toBe(0);
+    expect((await runShell([...refuseLinkedToken(realRoot), "true"].join("\n"))).code).toBe(1);
   });
 });
 
@@ -171,8 +225,11 @@ describe("annex install --system", () => {
 });
 
 describe("annex uninstall --system", () => {
-  it("keeps the account and data by default", async () => {
+  it("keeps the account and data by default, and removes only program folders install made", async () => {
     const r = await run(["uninstall", "--system", "--print"], hostFor("linux"));
+    expect(r.out).toContain("if [ -f /opt/annex/.annex-install ]; then rm -rf /opt/annex; elif [ -e /opt/annex ]; then");
+    expect(r.out).toContain("if [ -f /opt/annex.new/.annex-install ]; then rm -rf /opt/annex.new;");
+    expect(r.out).not.toMatch(/^rm -rf \/opt\/annex/m);
     expect(r.code).toBe(0);
     expect(r.out).toContain("systemctl disable --now annex.service");
     expect(r.out).toContain('rm -f "$OWNER_HOME/.config/annex/owner-token"');
@@ -183,6 +240,8 @@ describe("annex uninstall --system", () => {
   it("removes the account and its data with --purge, never the shared folder", async () => {
     const r = await run(["uninstall", "--system", "--purge", "--print"], hostFor("linux"));
     expect(r.out).toContain("userdel annex");
+    expect(r.out.indexOf("[ ! -f /etc/annex/.annex-install ]")).toBeLessThan(r.out.indexOf("systemctl disable"));
+    expect(r.out).toContain("so --purge leaves them. Nothing was changed.");
     expect(r.out).toContain(`rm -rf ${SYSTEM_HOME} /etc/annex`);
     expect(r.out).not.toMatch(new RegExp(`rm -rf[^\\n]*${SHARED_WORK_DIR}`));
   });

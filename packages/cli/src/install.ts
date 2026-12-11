@@ -9,6 +9,7 @@ import { RequestError, UsageError } from "./errors.js";
 const { dirname, join, resolve } = posix;
 
 export const SYSTEMD_UNIT_NAME = "annex.service";
+export const SYSTEM_UNIT_PATH = join("/etc/systemd/system", SYSTEMD_UNIT_NAME);
 export const LAUNCHD_LABEL = "ai.annex.core";
 const SYSTEMD_DESCRIPTION = "Annex job runner";
 const CONFIG_ENV = "AGENT_PLATFORM_CONFIG";
@@ -39,6 +40,7 @@ export interface ServiceHost {
   cwd: string;
   run: CommandRunner;
   sleep: (ms: number) => Promise<void>;
+  systemUnitPath?: string;
 }
 
 export interface InstallOptions {
@@ -321,6 +323,12 @@ async function unloadLaunchAgent(host: ServiceHost): Promise<void> {
   throw new RequestError(`launchctl bootout ${target} exited with status ${bootout.status} and the service is still loaded${bootout.output ? `: ${bootout.output}` : ""}`);
 }
 
+function refuseBesideSystemService(host: ServiceHost): void {
+  const systemUnit = host.systemUnitPath ?? SYSTEM_UNIT_PATH;
+  if (host.platform !== "linux" || !existsSync(systemUnit)) return;
+  throw new RequestError(`The own-account service is installed (${systemUnit}) and uses the same port. Run sudo annex uninstall --system first, or keep using that one.`);
+}
+
 export async function installService(host: ServiceHost, options: InstallOptions): Promise<string[]> {
   const chosen = chooseConfigPath(host, options.config);
   const service = planService(host, chosen.path, "install");
@@ -330,6 +338,7 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     throw new RequestError(`The core is not built: ${host.corePath} is missing. Run "npm run build" first.`);
   }
   if (chosen.path !== undefined) assertConfigIsFile(chosen.path);
+  refuseBesideSystemService(host);
   const existing = await readIfPresent(service.filePath);
   if (existing !== undefined && !isOurs(existing) && !options.force) {
     throw new RequestError(`${service.filePath} exists and was not made by annex install. Move it away, or run annex install --force to replace it.`);

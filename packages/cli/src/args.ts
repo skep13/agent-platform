@@ -31,7 +31,9 @@ Commands:
   token revoke <name>           Revoke a named token
   install [--config <file>]     Start the core on login (systemd user unit on Linux,
                                 LaunchAgent on macOS); safe to run again
-  install --force               Replace a service file annex install did not make
+  install --force               Replace a service file annex install did not make; with
+                                --system, also take over an annex account, /var/lib/annex
+                                and /etc/annex it did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
   install --system [--print]    Linux: run the core as its own locked-down "annex"
@@ -43,11 +45,14 @@ Commands:
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
   --token <token>  Access token (else ANNEX_TOKEN, else the owner token file in
-                   ANNEX_DATA_DIR or ./data, when the server is on loopback).
+                   ANNEX_DATA_DIR, the own-account service's copy in
+                   ~/.config/annex (port 4400 only) or ./data, when the server
+                   is on loopback).
                    Prefer ANNEX_TOKEN: --token is visible to other local users
   --config <file>  With install: the config file the service reads (sets
                    AGENT_PLATFORM_CONFIG; else the core's usual lookup applies)
   --force          With install: replace a file of the same name that it did not make
+                   (with --system: also take over an existing annex account and folders)
   --print          With install: show the service file and write nothing
   --system         With install or uninstall: the own-account system service
   --purge          With uninstall --system: also remove the account and its data
