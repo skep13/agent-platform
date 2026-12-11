@@ -45,9 +45,10 @@ async function build(mode: AuthMode) {
     resolveRepo: () => null,
   });
   const auth = mode === "token" ? new Auth(tempDir("cteno-owner-data-")) : undefined;
-  const app = createApp(config, registry, tasks, auth, chats, { ...createAssistant(chats, home), home });
+  const assistant = createAssistant(chats, home);
+  const app = createApp(config, registry, tasks, auth, chats, { ...assistant, home });
   const owner = auth ? readFileSync(auth.ownerTokenPath, "utf8").trim() : "";
-  return { app, owner };
+  return { app, owner, scheduler: assistant.scheduler };
 }
 
 type App = Awaited<ReturnType<typeof build>>["app"];
@@ -78,9 +79,11 @@ describe("owner rights never come from a loopback address (token mode)", () => {
     for (const route of ["GET /api/tokens", "POST /api/chats", "POST /api/files", "PUT /api/memory", "PUT /api/telegram", "POST /api/tasks"]) expect(routes).toContain(route);
   });
 
-  it("runs no webhook from 127.0.0.1 without its secret", async () => {
-    const { app } = await build("token");
-    expect((await hit(app, { method: "POST", path: "/api/hooks/x/x" })).status).toBe(404);
+  it("runs a webhook from 127.0.0.1 only with its secret, never with a token's say-so", async () => {
+    const { app, scheduler } = await build("token");
+    const job = scheduler.add({ name: "on push", prompt: "summarise", every: "hook" });
+    expect((await hit(app, { method: "POST", path: `/api/hooks/${job.id}/${"0".repeat(job.hook!.length)}` })).status).toBe(404);
+    expect((await hit(app, { method: "POST", path: `/api/hooks/${job.id}/${job.hook}` })).status).toBe(202);
   });
 
   it("refuses every owner route from 127.0.0.1 without a token", async () => {
@@ -135,6 +138,15 @@ describe("auth off trusts only direct local connections", () => {
     const folder = tempDir("cteno-owner-folder-");
     const made = await app.request("/api/chats", { method: "POST", headers: json, body: JSON.stringify({ repo: folder }) }, fromLoopback("::1"));
     expect(made.status).toBe(201);
+  });
+
+  it("refuses a webhook with its right secret when a proxy or tunnel forwarded it", async () => {
+    const { app, scheduler } = await build("off");
+    const job = scheduler.add({ name: "on push", prompt: "summarise", every: "hook" });
+    for (const headers of TUNNEL_HEADERS) {
+      const res = await hit(app, { method: "POST", path: `/api/hooks/${job.id}/${job.hook}` }, headers);
+      expect(res.status, Object.keys(headers)[0]).toBe(403);
+    }
   });
 
   it("refuses every route, open ones included, when a proxy or tunnel forwarded the request", async () => {
