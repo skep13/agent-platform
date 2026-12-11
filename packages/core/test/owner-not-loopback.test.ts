@@ -21,6 +21,8 @@ const TUNNEL_HEADERS: Record<string, string>[] = [
   { "x-real-ip": VISITOR },
   { "true-client-ip": VISITOR },
   { "x-forwarded-host": "annex.example.com" },
+  { "x-forwarded-proto": "https" },
+  { via: "1.1 proxy.example.com" },
 ];
 const OPEN_ROUTES = ["GET /api/health", "POST /api/login", "POST /api/logout"];
 

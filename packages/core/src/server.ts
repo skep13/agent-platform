@@ -41,7 +41,7 @@ const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as co
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
 const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
-const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
+const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
 const FORWARDED_WITH_AUTH_OFF =
   'refused: this request came through a proxy or tunnel (it carries a forwarding header such as X-Forwarded-For, Forwarded or CF-Connecting-IP), and with server.auth "off" nobody is asked for a token. Set server.auth "token" to reach Annex through a proxy or tunnel';
 const PUBLIC_ROUTES = [

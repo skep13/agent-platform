@@ -56,8 +56,11 @@ web login made with it. The one thing loopback still adds, on top of the owner
 token, is `POST /api/chats` with an absolute folder that is not on the
 server's list (what `annex chat` sends from the folder it runs in). That needs
 a direct connection: a request carrying a forwarding header (`Forwarded`,
-`X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`, `CF-Connecting-IP` or
-`True-Client-IP`) gets the usual 400 for a folder that is not on the list.
+`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Via`,
+`X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP`) gets the usual 400 for a
+folder that is not on the list. A reverse proxy in front of Annex must send
+`X-Forwarded-For` (nginx and Caddy can be set to), or the core cannot tell its
+requests from direct ones.
 
 ## Authentication
 
@@ -129,8 +132,8 @@ bound to loopback:
   so a name that reaches the core through a tunnel or reverse proxy is
   refused.
 - Every `/api` request that carries a forwarding header (`Forwarded`,
-  `X-Forwarded-For`, `X-Forwarded-Host`, `X-Real-IP`, `CF-Connecting-IP` or
-  `True-Client-IP`) gets 403, `/api/health` included, because it came through
+  `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Via`,
+  `X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP`) gets 403, `/api/health` included, because it came through
   a proxy or tunnel and nothing would ask it for a token.
 - A proxy or tunnel that rewrites `Host` to a loopback value and sends none of
   those headers still gets past both checks, and then nothing asks for a
