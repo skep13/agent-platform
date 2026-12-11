@@ -16,9 +16,21 @@ made public. We'll credit you unless you ask us not to.
 
 The project is early. Only the latest commit on `main` gets fixes.
 
+## How the core decides who is the owner
+
+The owner is whoever presents the owner token, or a web login made with it.
+The address a request comes from never makes it the owner: behind a tunnel
+or reverse proxy on the same machine every visitor arrives from `127.0.0.1`.
+`server.auth: "off"` is an opt-in for one person on one machine; it refuses
+requests that carry a forwarding header (`X-Forwarded-For`, `Forwarded`,
+`CF-Connecting-IP` and similar) and is not safe behind any proxy or tunnel.
+See [docs/API.md](docs/API.md#who-may-call-it).
+
 ## In scope
 
 - Escaping a sandbox, or running actions without the approval they need.
 - Reading or leaking keys, tokens or uploads.
 - Getting into another person's account or projects on the global network.
+- Getting owner rights without the owner token or a web login, for example
+  through a tunnel or reverse proxy that reaches the core from loopback.
 - Prompt injection that makes the agent act outside its permissions.
