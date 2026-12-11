@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { UsageError } from "./errors.js";
+import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
@@ -53,6 +54,14 @@ Commands:
   install --force               Replace a service file cteno install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
+  setup                         Check the core is ready for remote access through a
+                                Cloudflare Tunnel, and show the two ways to do it
+  setup --quick                 Open a public try-out address (trycloudflare.com)
+                                until Ctrl-C
+  setup --tunnel <name> --hostname <host> [--credentials <file>] [--service] [--print]
+                                Write a named tunnel's ingress config and print the
+                                steps that need your Cloudflare account; --service
+                                runs it at login next to the core
   doctor                        Check the server, models, sandbox, jobs and messaging
   import hermes [<folder>]      Bring over Hermes Agent's memories and skills (from
                                 ~/.hermes of the account the core runs as, or <folder>);
@@ -109,6 +118,7 @@ export type Command =
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
   | { name: "install"; print: boolean; force: boolean; config?: string }
+  | SetupCommand
   | { name: "uninstall" }
   | { name: "importHermes"; from?: string }
   | { name: "doctor" };
@@ -142,6 +152,11 @@ const OPTIONS = {
   title: { type: "string" },
   draft: { type: "boolean" },
   priority: { type: "string" },
+  quick: { type: "boolean" },
+  tunnel: { type: "string" },
+  hostname: { type: "string" },
+  credentials: { type: "string" },
+  service: { type: "boolean" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -209,6 +224,11 @@ interface Flags {
   title?: string;
   draft?: boolean;
   priority?: string;
+  quick?: boolean;
+  tunnel?: string;
+  hostname?: string;
+  credentials?: string;
+  service?: boolean;
 }
 
 export type Priority = "low" | "normal" | "high";
@@ -269,7 +289,10 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
-  onlyFor("--print", !flags.print || name === "install", name);
+  onlyFor("--print", !flags.print || name === "install" || name === "setup", name);
+  for (const [flag, given] of [["--quick", flags.quick], ["--tunnel", flags.tunnel !== undefined], ["--hostname", flags.hostname !== undefined], ["--credentials", flags.credentials !== undefined], ["--service", flags.service]] as const) {
+    onlyFor(flag, !given || name === "setup", name);
+  }
   onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
   onlyFor("--mode", flags.mode === undefined || name === "apply", name);
@@ -358,6 +381,12 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "uninstall":
       exactly(positionals, [], name);
       return { name };
+    case "setup": {
+      exactly(positionals, [], name);
+      const setup = { quick: flags.quick === true, service: flags.service === true, print: flags.print, ...(flags.tunnel !== undefined ? { tunnel: flags.tunnel } : {}), ...(flags.hostname !== undefined ? { hostname: flags.hostname.toLowerCase() } : {}), ...(flags.credentials !== undefined ? { credentials: nonBlank(flags.credentials, "credentials file") } : {}) };
+      checkSetupFlags(setup);
+      return { name, ...setup };
+    }
     case "doctor":
       exactly(positionals, [], name);
       return { name };
@@ -384,7 +413,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim() });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), quick: values.quick === true, tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

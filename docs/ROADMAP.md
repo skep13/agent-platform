@@ -30,8 +30,9 @@ Some later pieces were built first, to make it usable every day.
   as an optional runner per coding job (Docker or Podman; on a host with no
   sandbox, such as Windows, they also let unattended commands run); safety
   tiers, approvals and an action log; GitHub pull requests, CI and review
-  comments from a job; the durable queue.
-- **Still to build:** `cteno setup`, the phone app, subscriptions as workers,
+  comments from a job; the durable queue; `cteno setup` with a Cloudflare
+  Tunnel.
+- **Still to build:** the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
   never sees.
 
@@ -85,7 +86,11 @@ Some later pieces were built first, to make it usable every day.
   task; approvals go to the timeline, the terminal, the web app and the
   Discord or Telegram bot; an append-only action log per job (`cteno log`);
   stop kills the job's command and its container.
-- `cteno setup` offers a Cloudflare Tunnel for remote access.
+- `cteno setup` offers a Cloudflare Tunnel for remote access. **Built:** it
+  refuses unless token auth is on and you hold the owner token; `--quick`
+  opens a public try-out tunnel with a warning; `--tunnel` writes a named
+  tunnel's ingress config and prints the account steps it never runs;
+  `--service` runs it at login. See [REMOTE.md](REMOTE.md).
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and

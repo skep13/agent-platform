@@ -250,6 +250,17 @@ export class Client {
     return this.call("POST", "/api/import/hermes", from ? { from } : {});
   }
 
+  async authMode(): Promise<"token" | "off"> {
+    return (await this.call<{ auth: "token" | "off" }>("GET", "/api/info")).auth;
+  }
+
+  async holdsOwnerToken(): Promise<boolean> {
+    const res = await this.send("GET", "/api/tokens");
+    if (res.ok) return true;
+    if (res.status === 403 || res.status === 409) return false;
+    throw await this.refused(res);
+  }
+
   tokens(): Promise<TokenList> {
     return this.call("GET", "/api/tokens");
   }

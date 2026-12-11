@@ -59,6 +59,12 @@ systemd stops retrying after 5 starts in 60 seconds; install runs
 again at once. launchd restarts only
 after a failed exit, at most every 10 seconds.
 
+## Remote access
+
+`cteno setup` can add a Cloudflare Tunnel next to the service, installed the
+same way (`cteno-tunnel.service`, `ai.cteno.tunnel`). See
+[REMOTE.md](REMOTE.md).
+
 ## Starting at boot on Linux
 
 A user service starts at login. To start it at boot without logging in, run

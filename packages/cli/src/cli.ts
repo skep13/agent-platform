@@ -1,5 +1,6 @@
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { chatSession } from "./chatsession.js";
+import { setupTunnel } from "./tunnel.js";
 import { Client, type FetchFn, type StartOptions } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
@@ -290,6 +291,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.err(printable(`cteno: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
+    if (command.name === "setup") {
+      const client = new Client(server, io.fetch, token);
+      const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
+      return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken() }, (line) => io.out(printable(line)));
+    }
     await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
     return EXIT_OK;
   } catch (e) {
