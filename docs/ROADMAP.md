@@ -21,7 +21,13 @@ Each milestone should be useful on its own.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`annex install`: launchd or systemd).
+  (`annex install`: launchd or systemd). **Built for Linux, not yet tried on a
+  real machine:** `annex install --system` makes an `annex` system account and
+  a hardened systemd system unit, and gives the owner's CLI a copy of the
+  token ([SERVICE.md](SERVICE.md#own-account-annex-install---system)). Left:
+  a real Linux install test; macOS still goes through
+  `scripts/move-core-to-agent.sh` by hand (no `annex install --system` of its
+  own); Windows; Docker.
 - Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
   start a job, watch it, list, diff, message, approve, stop. Everything but
   diff is built; diff waits for sandboxes, because jobs produce no files yet.
