@@ -1,0 +1,10 @@
+name: Mac move core
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  move-core:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/ci-move-core.sh
