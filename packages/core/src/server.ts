@@ -466,6 +466,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       await discord.connect(text(b.token).trim(), text(b.user).trim());
       return discord.status();
     }));
+    app.put("/api/discord/access", limitBody, owned((_, b) => discord.setAccess(b.access)));
 
     app.get("/api/telegram", owned(() => telegram.status()));
     app.put("/api/telegram", limitBody, owned((_, b) => telegram.setToken(text(b.token).trim())));
