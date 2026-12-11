@@ -371,6 +371,7 @@ export class ChatService {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
+        jail: l.unattended,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),

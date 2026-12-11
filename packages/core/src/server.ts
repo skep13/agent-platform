@@ -502,9 +502,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.get("/api/store/:name", storeOwned((c) => readStoreEntry(store, storeHome, param(c, "name"))));
     app.post("/api/store/:name/decision", limitBody, storeOwned((c, b) => {
       if (b.approve !== true && b.approve !== false) throw new KnowledgeError('approve must be true or false.');
-      return { entry: decideStoreEntry(store, storeHome, param(c, "name"), b.approve === true) };
+      return { entry: decideStoreEntry(store, storeHome, param(c, "name"), b.approve === true, text(b.hash)) };
     }));
-    app.post("/api/store/:name/install", storeOwned((c) => installStoreEntry(store, storeHome, param(c, "name"))));
+    app.post("/api/store/:name/install", limitBody, storeOwned((c, b) => installStoreEntry(store, storeHome, param(c, "name"), b.replace === true)));
     app.post("/api/store/:name/check", storeOwned(async (c) => ({ check: await runStoreCheck(store, storeHome, param(c, "name")) })));
   }
 

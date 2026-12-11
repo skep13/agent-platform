@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdir
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import { KnowledgeError, writeSkill } from "./knowledge.js";
 
 /**
@@ -161,17 +162,27 @@ export function listStore(storeDir: string, home: string, filter: StoreFilter = 
   return entries;
 }
 
-export function readStoreEntry(storeDir: string, home: string, name: string): { entry: StoreEntry; body: string; check: string | null } {
+/** Whether the owner already has a skill of this name, and whether it is the same text. */
+function installed(home: string, name: string, body: string): "no" | "same" | "different" {
+  const file = join(home, "skills", name, "SKILL.md");
+  return !existsSync(file) ? "no" : readFileSync(file, "utf8") === body ? "same" : "different";
+}
+
+export function readStoreEntry(storeDir: string, home: string, name: string): { entry: StoreEntry; body: string; check: string | null; hash: string; installed: "no" | "same" | "different" } {
   const dir = entryDir(storeDir, name);
+  // Taken before the text is read, so a change in between makes a decision on it fail.
+  const hash = hashEntry(dir);
   const state = loadState(home);
   const entry = view(storeDir, state, name)!;
   const checkFile = join(dir, "check.sh");
-  return { entry, body: readFileSync(join(dir, "SKILL.md"), "utf8"), check: existsSync(checkFile) ? readFileSync(checkFile, "utf8") : null };
+  const body = readFileSync(join(dir, "SKILL.md"), "utf8");
+  return { entry, body, check: existsSync(checkFile) ? readFileSync(checkFile, "utf8") : null, hash, installed: installed(home, name, body) };
 }
 
 /** The owner's decision on one entry. Accepted: published and installable. Rejected: hidden, and stays rejected. */
-export function decideStoreEntry(storeDir: string, home: string, name: string, approve: boolean): StoreEntry {
+export function decideStoreEntry(storeDir: string, home: string, name: string, approve: boolean, seen: string): StoreEntry {
   const dir = entryDir(storeDir, name);
+  if (seen !== hashEntry(dir)) throw new KnowledgeError(`"${name}" changed since you opened it. Read it again, then decide.`);
   const state = loadState(home);
   state.entries = { ...state.entries, [name]: { decision: approve ? "approved" : "rejected", hash: hashEntry(dir), at: new Date().toISOString() } };
   saveState(home, state);
@@ -179,15 +190,18 @@ export function decideStoreEntry(storeDir: string, home: string, name: string, a
 }
 
 /** Copy a published entry into the owner's skills, where the agent can use it. */
-export function installStoreEntry(storeDir: string, home: string, name: string): { name: string; replaced: boolean } {
+export function installStoreEntry(storeDir: string, home: string, name: string, replace = false): { name: string; replaced: boolean } {
   const dir = entryDir(storeDir, name);
   const state = loadState(home);
   const decision = state.entries?.[name];
   if (!decision || decision.decision !== "approved" || decision.hash !== hashEntry(dir)) {
     throw new KnowledgeError(`"${name}" is not published. The owner has to accept it first, and again if it changed.`);
   }
-  const replaced = existsSync(join(home, "skills", name, "SKILL.md"));
-  writeSkill(home, name, readFileSync(join(dir, "SKILL.md"), "utf8"));
+  const body = readFileSync(join(dir, "SKILL.md"), "utf8");
+  const before = installed(home, name, body);
+  if (before === "different" && !replace) throw new KnowledgeError(`You already have a different skill called "${name}". Installing would replace it.`);
+  const replaced = before !== "no";
+  writeSkill(home, name, body);
   const checkFile = join(dir, "check.sh");
   if (existsSync(checkFile)) {
     mkdirSync(join(home, "skills", name), { recursive: true });
@@ -210,19 +224,21 @@ export async function runStoreCheck(storeDir: string, home: string, name: string
     saveState(home, state);
     return check;
   };
-  if (process.platform === "win32") {
-    return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: "Checks run with sh and are not supported on Windows.", durationMs: 0 });
+  if (!jailAvailable()) {
+    return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: NO_JAIL, durationMs: 0 });
   }
   const work = mkdtempSync(join(tmpdir(), "annex-store-check-"));
   const started = Date.now();
   let output = "";
   let exitCode: number | null = null;
   let timedOut = false;
+  const jailed = jail("/bin/sh", [script], work);
   try {
     const result = await new Promise<{ code: number | null; out: string; timedOut: boolean }>((done) => {
-      const child = spawn("/bin/sh", [script], {
+      // An agent wrote this script, so it runs sandboxed and sees none of the server's environment.
+      const child = spawn(jailed.file, jailed.args, {
         cwd: work,
-        env: { ...process.env, SKILL_DIR: dir, SKILL_NAME: name },
+        env: { PATH: process.env.PATH, LANG: process.env.LANG ?? "C.UTF-8", ...jailed.env, SKILL_DIR: dir, SKILL_NAME: name },
         stdio: ["ignore", "pipe", "pipe"],
         detached: true, // its own process group, so a timeout can kill everything the script started
       });
@@ -250,6 +266,7 @@ export async function runStoreCheck(storeDir: string, home: string, name: string
     output = result.out;
     timedOut = result.timedOut;
   } finally {
+    jailed.done();
     rmSync(work, { recursive: true, force: true });
   }
   const status: CheckStatus = timedOut ? "error" : exitCode === 0 ? "pass" : "fail";

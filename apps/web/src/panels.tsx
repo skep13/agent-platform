@@ -263,7 +263,7 @@ export function SkillsStore({ fail }: Props) {
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState<"active" | "request" | "published" | "rejected">("active");
-  const [detail, setDetail] = useState<{ entry: StoreEntry; body: string; check: string | null } | null>(null);
+  const [detail, setDetail] = useState<{ entry: StoreEntry; body: string; check: string | null; hash: string; installed: "no" | "same" | "different" } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const entries = (data?.entries ?? []).filter((e) => {
@@ -273,7 +273,7 @@ export function SkillsStore({ fail }: Props) {
   });
   const categories = [...new Set((data?.entries ?? []).map((e) => e.category))].sort();
 
-  const show = (name: string) => call<{ entry: StoreEntry; body: string; check: string | null }>(`/api/store/${encodeURIComponent(name)}`).then(setDetail, fail);
+  const show = (name: string) => call<NonNullable<typeof detail>>(`/api/store/${encodeURIComponent(name)}`).then(setDetail, fail);
   const run = (action: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
     action()
@@ -322,17 +322,21 @@ export function SkillsStore({ fail }: Props) {
             )}
             {e.status === "request" && (
               <>
-                <button className="primary" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: true }), () => void show(e.name))}>
+                <button className="primary" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: true, hash: detail.hash }), () => void show(e.name))}>
                   Accept
                 </button>
-                <button className="danger" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: false }), () => void show(e.name))}>
+                <button className="danger" disabled={busy} onClick={() => run(() => call(`${url}/decision`, { approve: false, hash: detail.hash }), () => void show(e.name))}>
                   Reject
                 </button>
               </>
             )}
             {e.status === "published" && (
-              <button className="primary" disabled={busy} onClick={() => run(() => call(`${url}/install`, {}))}>
-                Install as a skill
+              <button className="primary" disabled={busy} onClick={() => {
+                const replace = detail.installed === "different";
+                if (replace && !window.confirm(`You already have a different skill called "${e.name}". Replace it?`)) return;
+                run(() => call(`${url}/install`, { replace }), () => void show(e.name));
+              }}>
+                {detail.installed === "same" ? "Installed" : "Install as a skill"}
               </button>
             )}
           </div>

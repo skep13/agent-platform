@@ -1,0 +1,62 @@
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { jailAvailable, protectFromJail } from "../src/jail.js";
+import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
+import { defaultTools } from "../src/tools-extra.js";
+
+const run = defaultTools().find((t) => t.spec.name === "run_command")!;
+
+describe.runIf(jailAvailable())("sandboxed commands", () => {
+  const base = mkdtempSync(join(tmpdir(), "annex-jt-"));
+  const root = join(base, "job");
+  const secret = join(base, "private");
+  mkdirSync(root);
+  mkdirSync(secret);
+  mkdirSync(join(root, ".git"));
+  writeFileSync(join(secret, "token"), "top-secret-value");
+  protectFromJail(secret);
+  const node = async (code: string, jailed = true) => {
+    writeFileSync(join(root, "p.js"), code);
+    return run.run({ command: "node p.js" }, { root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: jailed });
+  };
+
+  it("works inside its own folder", async () => {
+    const r = await node('require("fs").writeFileSync("out.txt", "hi"); console.log("done")');
+    expect(r).toMatchObject({ ok: true, output: "done" });
+    expect(existsSync(join(root, "out.txt"))).toBe(true);
+  });
+
+  it("cannot write outside it, or into .git", async () => {
+    const outside = join(homedir(), `annex-jail-escape-${process.pid}`);
+    for (const path of [outside, join(base, "next-door"), join(root, ".git", "hook")]) {
+      const r = await node(`require("fs").writeFileSync(${JSON.stringify(path)}, "x")`);
+      expect(r.ok).toBe(false);
+      expect(existsSync(path)).toBe(false);
+    }
+  });
+
+  it("cannot read a protected folder", async () => {
+    const r = await node(`console.log(require("fs").readFileSync(${JSON.stringify(join(secret, "token"))}, "utf8"))`);
+    expect(r.ok).toBe(false);
+    expect(r.output).not.toContain("top-secret-value");
+  });
+
+  it("cannot reach other machines, but can use this one", async () => {
+    const away = await node('require("net").connect(80, "1.1.1.1").on("connect", () => { console.log("OUT"); process.exit(0) }).on("error", (e) => { console.log(e.code); process.exit(1) })');
+    expect(away.output).toContain("EPERM");
+    const server = createServer((s) => s.end());
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    const here = await node(`require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("local"); process.exit(0) })`);
+    server.close();
+    expect(here.output).toContain("local");
+  });
+
+  it("cannot open apps or script them", async () => {
+    const r = await node('require("child_process").execFileSync("/usr/bin/osascript", ["-e", "1"])');
+    expect(r.ok).toBe(false);
+  });
+});

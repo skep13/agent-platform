@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Auth } from "../src/auth.js";
 import { normalizeConfig } from "../src/config.js";
-import { listPending, proposeSkill, readSkill } from "../src/knowledge.js";
+import { jailAvailable } from "../src/jail.js";
+import { listPending, proposeSkill, readSkill, writeSkill } from "../src/knowledge.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "../src/skill-store.js";
@@ -38,6 +39,8 @@ function entry(
   return dir;
 }
 
+const decide = (storeDir: string, home: string, name: string, ok: boolean) => decideStoreEntry(storeDir, home, name, ok, readStoreEntry(storeDir, home, name).hash);
+
 describe("skills store", () => {
   it("lists new entries as publish requests with their front matter", () => {
     const { storeDir, home } = fixture();
@@ -53,7 +56,7 @@ describe("skills store", () => {
   it("accepts an entry, then installs it as a skill the agent can read", () => {
     const { storeDir, home } = fixture();
     entry(storeDir, "tidy-downloads", { check: "#!/bin/sh\nexit 0\n" });
-    expect(decideStoreEntry(storeDir, home, "tidy-downloads", true).status).toBe("published");
+    expect(decide(storeDir, home, "tidy-downloads", true).status).toBe("published");
     expect(installStoreEntry(storeDir, home, "tidy-downloads")).toEqual({ name: "tidy-downloads", replaced: false });
     expect(readSkill(home, "tidy-downloads")).toContain("Do the thing.");
     expect(existsSync(join(home, "skills", "tidy-downloads", "check.sh"))).toBe(true);
@@ -63,7 +66,7 @@ describe("skills store", () => {
   it("rejects an entry: hidden, stays rejected, and cannot be installed", () => {
     const { storeDir, home } = fixture();
     entry(storeDir, "spam-skill");
-    expect(decideStoreEntry(storeDir, home, "spam-skill", false).status).toBe("rejected");
+    expect(decide(storeDir, home, "spam-skill", false).status).toBe("rejected");
     expect(listStore(storeDir, home).map((e) => e.name)).toEqual([]); // hidden by default
     expect(listStore(storeDir, home, { status: "rejected" }).map((e) => e.name)).toEqual(["spam-skill"]);
     expect(listStore(storeDir, home, { status: "all" }).map((e) => e.name)).toEqual(["spam-skill"]);
@@ -73,18 +76,39 @@ describe("skills store", () => {
   it("sends a changed skill back to being a request, whatever was decided before", () => {
     const { storeDir, home } = fixture();
     const dir = entry(storeDir, "growing");
-    decideStoreEntry(storeDir, home, "growing", true);
+    decide(storeDir, home, "growing", true);
     expect(listStore(storeDir, home)[0]).toMatchObject({ status: "published", modified: false });
     writeFileSync(join(dir, "SKILL.md"), readFileSync(join(dir, "SKILL.md"), "utf8") + "\n3. A new step.\n");
     expect(listStore(storeDir, home)[0]).toMatchObject({ status: "request", modified: true });
     expect(() => installStoreEntry(storeDir, home, "growing")).toThrow(/not published/);
-    decideStoreEntry(storeDir, home, "growing", true);
+    decide(storeDir, home, "growing", true);
     expect(listStore(storeDir, home)[0]).toMatchObject({ status: "published", modified: false });
 
     entry(storeDir, "rejected-one");
-    decideStoreEntry(storeDir, home, "rejected-one", false);
+    decide(storeDir, home, "rejected-one", false);
     writeFileSync(join(storeDir, "rejected-one", "check.sh"), "#!/bin/sh\nexit 1\n");
     expect(listStore(storeDir, home, { status: "all" }).find((e) => e.name === "rejected-one")).toMatchObject({ status: "request", modified: true });
+  });
+
+  it("refuses a decision on a version that changed after it was read", () => {
+    const { storeDir, home } = fixture();
+    const dir = entry(storeDir, "moving");
+    const { hash } = readStoreEntry(storeDir, home, "moving");
+    writeFileSync(join(dir, "SKILL.md"), "something else entirely\n");
+    expect(() => decideStoreEntry(storeDir, home, "moving", true, hash)).toThrow(/changed since/);
+    expect(listStore(storeDir, home)[0]).toMatchObject({ status: "request" });
+  });
+
+  it("does not replace the owner's own skill of the same name unless told to", () => {
+    const { storeDir, home } = fixture();
+    entry(storeDir, "mine");
+    decide(storeDir, home, "mine", true);
+    writeSkill(home, "mine", "My own version.");
+    expect(readStoreEntry(storeDir, home, "mine").installed).toBe("different");
+    expect(() => installStoreEntry(storeDir, home, "mine")).toThrow(/different skill/);
+    expect(readSkill(home, "mine")).toBe("My own version.");
+    expect(installStoreEntry(storeDir, home, "mine", true).replaced).toBe(true);
+    expect(readStoreEntry(storeDir, home, "mine").installed).toBe("same");
   });
 
   it("does not let the 10-proposal limit block store requests, and keeps the limit for agent proposals", () => {
@@ -118,7 +142,7 @@ describe("skills store", () => {
     expect(() => readStoreEntry(storeDir, home, "../escape")).toThrow(/lower-case/);
   });
 
-  it.runIf(posix)("runs check.sh in a temporary folder and remembers the result", async () => {
+  it.runIf(jailAvailable())("runs check.sh in a temporary folder and remembers the result", async () => {
     const { storeDir, home } = fixture();
     entry(storeDir, "passing", { check: "#!/bin/sh\npwd > where.txt\necho hello\n" });
     entry(storeDir, "failing", { check: "#!/bin/sh\necho bad\nexit 3\n" });
@@ -187,7 +211,7 @@ describe("skills store API", () => {
     expect((await call("GET", "/api/store/ghost")).status).toBe(400);
 
     expect((await call("POST", "/api/store/listed-skill/decision", { approve: "yes" })).status).toBe(400);
-    const decided = await call("POST", "/api/store/listed-skill/decision", { approve: true });
+    const decided = await call("POST", "/api/store/listed-skill/decision", { approve: true, hash: one.json.hash });
     expect(decided.status).toBe(200);
     expect(decided.json.entry.status).toBe("published");
     const installed = await call("POST", "/api/store/listed-skill/install");
@@ -195,7 +219,7 @@ describe("skills store API", () => {
     expect(readSkill(home, "listed-skill")).toContain("Do the thing.");
     const checked = await call("POST", "/api/store/other-skill/check");
     expect(checked.status).toBe(200);
-    expect(checked.json.check.status).toBe("pass");
+    expect(checked.json.check.status).toBe(jailAvailable() ? "pass" : "error");
   });
 
   it("lets only the signed-in owner decide: a named token gets 403", async () => {
@@ -203,6 +227,7 @@ describe("skills store API", () => {
     const owner = ownerToken(authManager!);
     const named = await call("POST", "/api/tokens", { name: "laptop" }, bearer(owner));
     const token = named.json.token as string;
+    const { hash } = (await call("GET", "/api/store/listed-skill", undefined, bearer(owner))).json;
     expect(named.status).toBe(201);
 
     expect((await call("GET", "/api/store", undefined, bearer(token))).status).toBe(403);
@@ -210,7 +235,7 @@ describe("skills store API", () => {
     expect((await call("POST", "/api/store/listed-skill/install", {}, bearer(token))).status).toBe(403);
     expect((await call("POST", "/api/store/listed-skill/check", {}, bearer(token))).status).toBe(403);
     // the owner can, and the decision sticks
-    expect((await call("POST", "/api/store/listed-skill/decision", { approve: true }, bearer(owner))).json.entry.status).toBe("published");
+    expect((await call("POST", "/api/store/listed-skill/decision", { approve: true, hash }, bearer(owner))).json.entry.status).toBe("published");
     expect((await call("GET", "/api/store", undefined, bearer(owner))).json.entries[0].status).toBe("published");
   });
 
