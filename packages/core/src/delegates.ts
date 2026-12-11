@@ -32,6 +32,7 @@ const CMD_LINE_LIMIT = 8191;
 const CMD_SWITCHES = ["/d", "/e:ON", "/v:OFF", "/s", "/c"];
 const DEFAULT_SYSTEM_ROOT = "C:\\Windows";
 const POWERSHELL_UNDER_SYSTEM_ROOT = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
+const CMD_UNDER_SYSTEM_ROOT = ["System32", "cmd.exe"];
 
 function pathExtensions(pathext: string | undefined): string[] {
   const list = (pathext || DEFAULT_PATHEXT).split(";").filter((e) => e.length > 0);
@@ -132,7 +133,11 @@ export function powershellPath(systemRoot: string = process.env.SystemRoot || DE
   return win32.join(systemRoot, ...POWERSHELL_UNDER_SYSTEM_ROOT);
 }
 
-export function resolveLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform, comspec: string = process.env.ComSpec || "cmd.exe", systemRoot?: string): Launch {
+export function commandProcessor(env: NodeJS.ProcessEnv = process.env): string {
+  return env.ComSpec || win32.join(env.SystemRoot || DEFAULT_SYSTEM_ROOT, ...CMD_UNDER_SYSTEM_ROOT);
+}
+
+export function resolveLaunch(file: string, args: string[], platform: NodeJS.Platform = process.platform, comspec: string = commandProcessor(), systemRoot?: string): Launch {
   const plain: Launch = { command: file, args, windowsVerbatimArguments: false };
   if (platform !== "win32") return plain;
   const extension = extensionOf(file);

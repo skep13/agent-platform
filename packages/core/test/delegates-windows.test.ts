@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { delegateEnv, findOnPath, powershellPath, quoteBatchArg, resolveLaunch, runDelegate } from "../src/delegates.js";
+import { commandProcessor, delegateEnv, findOnPath, powershellPath, quoteBatchArg, resolveLaunch, runDelegate } from "../src/delegates.js";
 
 const onWindows = process.platform === "win32";
 const tmp = () => mkdtempSync(join(tmpdir(), "cteno-win-"));
@@ -83,6 +83,12 @@ describe("launching delegates", () => {
     expect(quoteBatchArg("end\\")).toBe('"end\\\\"');
     expect(quoteBatchArg("%PATH%")).toBe('"%%cd:~,%PATH%%cd:~,%"');
     expect(quoteBatchArg("")).toBe('""');
+  });
+
+  it("finds cmd.exe under SystemRoot when ComSpec is not set, never by a bare name", () => {
+    expect(commandProcessor({})).toBe("C:\\Windows\\System32\\cmd.exe");
+    expect(commandProcessor({ SystemRoot: "D:\\Win" })).toBe("D:\\Win\\System32\\cmd.exe");
+    expect(commandProcessor({ ComSpec: "E:\\Tools\\cmd.exe", SystemRoot: "D:\\Win" })).toBe("E:\\Tools\\cmd.exe");
   });
 
   it("refuses a line break or NUL it cannot pass through cmd.exe", () => {
