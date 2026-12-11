@@ -55,7 +55,7 @@ console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth
 
 const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".cteno", "sandboxes"), container: config.tasks.container, github: config.tasks.github } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
-const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
+const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue);
 const ctenoHome = join(homedir(), ".cteno");
 protectFromJail(ctenoHome, config.dataDir);
 const mcp = agent ? await startMcp(loadMcpConfig(ctenoHome), (l) => console.log(l)) : undefined;

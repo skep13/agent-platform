@@ -41,6 +41,8 @@ Commands:
   reject <id>                   Discard a task that is waiting for approval
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
+  cancel <id>                   Take a task that is still waiting out of the queue
+  queue                         Show each model's slots and the tasks waiting for them
   stop --all                    Stop every queued or running task
   token                         Show where the owner token is stored
   token new <name>              Make a named token for another device or script
@@ -82,8 +84,8 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
-  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority }
   | { name: "log"; id: string }
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
@@ -100,6 +102,8 @@ export type Command =
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
   | { name: "stopAll" }
+  | { name: "cancel"; id: string }
+  | { name: "queue" }
   | { name: "tokenInfo" }
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
@@ -137,6 +141,7 @@ const OPTIONS = {
   base: { type: "string" },
   title: { type: "string" },
   draft: { type: "boolean" },
+  priority: { type: "string" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -203,6 +208,17 @@ interface Flags {
   base?: string;
   title?: string;
   draft?: boolean;
+  priority?: string;
+}
+
+export type Priority = "low" | "normal" | "high";
+
+const PRIORITIES: Priority[] = ["low", "normal", "high"];
+
+function priorityOf(value: string | undefined): { priority?: Priority } {
+  if (value === undefined) return {};
+  if (!PRIORITIES.includes(value as Priority)) throw new UsageError(`--priority must be ${PRIORITIES.join(", ")}, got "${value}"`);
+  return { priority: value as Priority };
 }
 
 export type TierLevel = "read-only" | "workspace-write" | "commands" | "ask";
@@ -263,6 +279,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--base", flags.base === undefined || name === "pr", name);
   onlyFor("--title", flags.title === undefined || name === "pr", name);
   onlyFor("--draft", !flags.draft || name === "pr", name);
+  onlyFor("--priority", flags.priority === undefined || name === "code" || name === "start", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -272,16 +289,17 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier) };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority) };
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier) };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority) };
     }
     case "chat":
       exactly(positionals, [], name);
       return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
     case "repos":
+    case "queue":
       exactly(positionals, [], name);
       return { name };
     case "list":
@@ -309,6 +327,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     }
     case "checks":
     case "reviews":
+    case "cancel":
     case "show":
     case "log":
     case "diff":
@@ -365,7 +384,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

@@ -4,7 +4,7 @@ import { Client, type FetchFn, type StartOptions } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { printable } from "./printable.js";
-import { renderActions, renderPullRequest, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
+import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
@@ -61,8 +61,8 @@ function appliedText(task: Task): string {
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
-export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
-  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
   print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused."}`);
   io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
 
@@ -131,7 +131,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       print(USAGE);
       return;
     case "start": {
-      const task = await client.start(command.request, command.tier ? { tier: command.tier } : {});
+      const task = await client.start(command.request, { ...(command.tier ? { tier: command.tier } : {}), ...(command.priority ? { priority: command.priority } : {}) });
       if (command.watch) {
         print(json ? JSON.stringify({ taskId: task.id }) : `Started task ${task.id}`);
         await follow(client, task.id, json, print, { ...watchOptions, idleSeconds: command.idleSeconds });
@@ -141,7 +141,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "code":
-      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier }, print, io, watchOptions);
+      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);
       return;
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
@@ -225,6 +225,16 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "message": {
       const task = await client.message(await client.resolveId(command.id), command.note);
       printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "cteno watch ${shortId(task.id)}".`);
+      return;
+    }
+    case "cancel": {
+      const task = await client.cancel(await client.resolveId(command.id));
+      printTask(task, `Cancelled task ${shortId(task.id)} before it started`);
+      return;
+    }
+    case "queue": {
+      const queue = await client.queue();
+      print(json ? JSON.stringify(queue, null, 2) : renderQueue(queue));
       return;
     }
     case "stop": {

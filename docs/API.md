@@ -21,6 +21,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Approve a task](#approve-a-task)
 - [Reject a task](#reject-a-task)
 - [Send a message to a task](#send-a-message-to-a-task)
+- [The queue](#the-queue)
 - [Stop a task](#stop-a-task)
 - [Stop all](#stop-all)
 - [Safety tiers and approvals](#safety-tiers-and-approvals)
@@ -250,6 +251,7 @@ event; nothing happens off the timeline.
 | `type` | Extra fields | Recorded when |
 |---|---|---|
 | `created` | `prompt` | The task is created |
+| `requeued` | | The service restarted while the task waited for a slot; it is back in the queue and will run |
 | `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
 | `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
 | `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
@@ -279,6 +281,8 @@ event; nothing happens off the timeline.
 
 - `prompt` (string, required): the request. Surrounding whitespace is
   trimmed. At most 20,000 characters.
+- `priority` (optional): `low`, `normal` (default) or `high`; see
+  [the queue](#the-queue).
 - `tier` (optional): what a coding task may do, `read-only`,
   `workspace-write`, `commands` or `ask` (see
   [safety tiers](#safety-tiers-and-approvals)). Default: `ask` when
@@ -456,6 +460,52 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
   -H 'content-type: application/json' \
   -d '{"note":"Make it shorter"}'
 ```
+
+## The queue
+
+Each worker model has slots: `tasks.queue.perModel` jobs at once (default 2),
+or the number given for that model id in `tasks.queue.models`.
+
+```yaml
+tasks:
+  queue:
+    perModel: 2
+    models: { "home/big-coder": 1 }
+```
+
+A new task is routed first, then waits, still `queued`, for a slot on the
+worker it will start with (the `model` option, or the best worker for its
+skill; `any` when there is none). Waiting tasks go in by priority, `high`
+before `normal` before `low`, then oldest first. When a slot frees, the first
+one for that model starts (`running`) and gets
+`"started": { "at", "model" }`. A revision (a note, review comments) goes
+straight to work without queueing again; model calls inside a job are still
+limited per model by `tasks.split.maxConcurrency` as before.
+
+A waiting task, wherever it is returned (`GET /api/tasks`,
+`GET /api/tasks/:id`, `POST /api/tasks`), has:
+
+```json
+"queue": { "model": "home/coder", "priority": "normal", "position": 2, "estimatedWaitSeconds": 300 }
+```
+
+`position` is 1 for the next to start on that model. `estimatedWaitSeconds`
+is the average of up to the last 20 finished jobs on that model, times the
+rounds of slots ahead of it, and `null` with no history yet. While the task is
+still being routed, `model`, `position` and `estimatedWaitSeconds` are `null`.
+
+Waiting tasks are kept in `tasks.json`: after a restart they get a `requeued`
+event and wait again in the same order of priority; a task that was already
+running still fails, as before.
+
+`GET /api/queue`: **200**
+`{ "slots": [{ "model", "limit", "running": [ids] }], "waiting": [{ "id", "model", "priority", "position", "estimatedWaitSeconds" }] }`.
+The terminal client: `cteno queue`.
+
+`POST /api/tasks/:id/cancel`: takes a task that has not started out of the
+queue. **200** with the task, now `stopped`; 409 once it has started (use
+stop), 404 for an unknown id. The terminal client: `cteno cancel <id>`; the
+web app has a Cancel button on a waiting task and shows its place.
 
 ## Stop a task
 

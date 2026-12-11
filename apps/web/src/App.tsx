@@ -20,6 +20,9 @@ function statusAfter(event: TaskEvent, current: TaskStatus, hasAnswer: boolean):
   const revising = current === "running" && hasAnswer;
   switch (event.type) {
     case "message": return "running";
+    case "routed":
+    case "requeued":
+      return current;
     case "done": return "awaiting_approval";
     case "failed": return revising ? "awaiting_approval" : "failed";
     case "stopped": return revising ? "awaiting_approval" : "stopped";
@@ -244,6 +247,7 @@ function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: Tas
 
 interface TaskActions {
   stop: (id: string) => void;
+  cancel: (id: string) => void;
   approve: (id: string) => void;
   reject: (id: string) => void;
   answer: (id: string, approvalId: string, decision: "once" | "always" | "deny") => void;
@@ -273,6 +277,15 @@ function ApprovalCard({ task, ask, actions }: { task: Task; ask: ApprovalEvent; 
   );
 }
 
+const QUEUE_REFRESH_MS = 5_000;
+const SECONDS_PER_MINUTE = 60;
+
+function queueText(place: NonNullable<Task["queue"]>): string {
+  const wait = place.estimatedWaitSeconds;
+  const estimate = wait === null ? "wait unknown" : wait < SECONDS_PER_MINUTE ? `about ${wait}s` : `about ${Math.round(wait / SECONDS_PER_MINUTE)} min`;
+  return `#${place.position} in line for ${place.model}, ${estimate}`;
+}
+
 function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
   const ask = waitingApproval(task);
   return (
@@ -282,6 +295,8 @@ function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
           <StatusDot status={task.status} />
           <span>{STATUS_LABEL[task.status]}</span>
           {task.skill && <span className="tag">{SKILL_LABEL[task.skill]}</span>}
+          {task.status === "queued" && task.queue?.position && <span className="tag">{queueText(task.queue)}</span>}
+          {task.status === "queued" && <button className="ghost" onClick={() => actions.cancel(task.id)}>Cancel</button>}
           {isActive(task.status) && <button className="ghost danger" onClick={() => actions.stop(task.id)}>Stop</button>}
         </div>
         <h1>{task.prompt}</h1>
@@ -484,6 +499,15 @@ export function App() {
     if (info) document.title = info.name;
   }, [info]);
 
+  const queuedId = selected?.status === "queued" ? selected.id : null;
+  useEffect(() => {
+    if (!queuedId) return;
+    const timer = setInterval(() => {
+      api.task(queuedId).then((full) => setSelected((cur) => (cur?.id === full.id ? full : cur))).catch(() => {});
+    }, QUEUE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [queuedId]);
+
   const open = async (id: string) => {
     try {
       setSelected(await api.task(id));
@@ -552,7 +576,7 @@ export function App() {
     }
   };
 
-  const actions: TaskActions = { stop: act(api.stop), approve: act(api.approve), reject: act(api.reject), answer: (id, approvalId, decision) => void answer(id, approvalId, decision) };
+  const actions: TaskActions = { stop: act(api.stop), cancel: act(api.cancel), approve: act(api.approve), reject: act(api.reject), answer: (id, approvalId, decision) => void answer(id, approvalId, decision) };
 
   const stopAll = async () => {
     try {

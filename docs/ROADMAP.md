@@ -28,8 +28,9 @@ Some later pieces were built first, to make it usable every day.
 - **Built on `m1-complete-cteno`:** `cteno diff` and apply modes; containers
   per coding job, which also let unattended commands run on Linux and
   Windows hosts with Docker or Podman; safety tiers, approvals and an action
-  log; GitHub pull requests, CI and review comments from a job.
-- **Still to build:** the durable queue, `cteno setup`, the phone app, subscriptions as workers,
+  log; GitHub pull requests, CI and review comments from a job; the durable
+  queue.
+- **Still to build:** `cteno setup`, the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
   never sees, and a network-limited sandbox on Linux without a container
   runtime.
@@ -72,7 +73,10 @@ Some later pieces were built first, to make it usable every day.
   request, `cteno checks` reads its CI, and `cteno reviews` sends new review
   comments to the worker as a note; a token from the environment or `gh`.
 - Durable queue: slots per model, priorities, position and estimated wait
-  everywhere, cancel.
+  everywhere, cancel. **Built:** `tasks.queue` slots per worker model,
+  `low`/`normal`/`high` priority, the place and estimated wait on every
+  waiting task (`cteno list`, `cteno show`, `cteno queue`, the web app),
+  `cteno cancel`, and waiting tasks survive a restart.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
 - Safety: tiers, approvals, action log, stop. **Built:** a coding job's tool

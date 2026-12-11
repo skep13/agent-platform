@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { parse } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
+import { DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -56,6 +57,7 @@ export interface Config {
     repos: string[];
     container: ContainerSettings;
     github: GitHubSettings;
+    queue: QueueSettings;
   };
   dataDir: string;
   providers: ProviderConfig[];
@@ -68,14 +70,14 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos", "container", "github"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue"];
 const GITHUB_KEYS = Object.keys(DEFAULT_GITHUB);
 const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
@@ -131,6 +133,19 @@ function normalizeGitHub(raw: unknown): GitHubSettings {
   return github as GitHubSettings;
 }
 
+function normalizeQueue(raw: unknown): QueueSettings {
+  const queue = { ...DEFAULT_QUEUE, ...readSection(raw, "tasks.queue", Object.keys(DEFAULT_QUEUE)) };
+  const { min, max } = SLOT_LIMITS;
+  const isSlotCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+  if (!isSlotCount(queue.perModel)) throw new Error(`tasks.queue.perModel must be a whole number from ${min} to ${max}`);
+  const models = queue.models ?? {};
+  if (typeof models !== "object" || Array.isArray(models)) throw new Error("tasks.queue.models must map a model id to its number of slots");
+  for (const [model, slots] of Object.entries(models)) {
+    if (!isSlotCount(slots)) throw new Error(`tasks.queue.models["${model}"] must be a whole number from ${min} to ${max}`);
+  }
+  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) } };
+}
+
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
   const workspace = section.workspace;
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
@@ -146,6 +161,7 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
     container: normalizeContainer(section.container),
     github: normalizeGitHub(section.github),
+    queue: normalizeQueue(section.queue),
   };
 }
 

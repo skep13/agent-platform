@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ActionEntry, PullRequestStatus, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -16,6 +16,7 @@ export interface StartOptions {
   review?: boolean;
   container?: boolean;
   tier?: "read-only" | "workspace-write" | "commands" | "ask";
+  priority?: "low" | "normal" | "high";
 }
 
 const BAD_PORT = "bad port";
@@ -223,6 +224,14 @@ export class Client {
 
   message(id: string, note: string): Promise<Task> {
     return this.call("POST", `/api/tasks/${id}/message`, { note });
+  }
+
+  cancel(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/cancel`);
+  }
+
+  queue(): Promise<QueueSnapshot> {
+    return this.call("GET", "/api/queue");
   }
 
   stop(id: string): Promise<Task> {

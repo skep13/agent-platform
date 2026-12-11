@@ -13,6 +13,7 @@ import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
 import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContainers, wantsContainer, type ContainerRuntime, type ContainerSettings, type JobContainer, type RuntimeDetector, type RuntimeName } from "./containers.js";
 import { ActionLog, type ActionEntry } from "./actions.js";
+import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
 import { levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
 import type { AgentStep } from "./agent.js";
@@ -43,6 +44,7 @@ export class TaskStateError extends Error {
 
 type BaseEvent =
   | { type: "created"; at: string; prompt: string }
+  | { type: "requeued"; at: string }
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
@@ -100,6 +102,11 @@ export interface TaskOptions {
   review?: boolean;
   container?: boolean;
   tier?: TierLevel;
+  priority?: Priority;
+}
+
+export interface QueuedTask extends Task {
+  queue?: QueuePlace | { model: null; priority: Priority; position: null; estimatedWaitSeconds: null };
 }
 
 export interface RemoteApprover {
@@ -166,6 +173,7 @@ export interface Task {
   result: string | null;
   events: TaskEvent[];
   options?: TaskOptions;
+  started?: { at: string; model: string };
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -390,6 +398,8 @@ export class TaskStore extends EventEmitter {
   private running = new Map<string, AbortController>();
   private file: string | null;
   private gate: ModelGate;
+  private queue: JobQueue;
+  private resumable: Task[] = [];
   private sandboxDir: string | null;
   private pending = new Map<string, { taskId: string; resolve: (d: ApprovalDecision, by: string) => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
@@ -404,14 +414,17 @@ export class TaskStore extends EventEmitter {
     private maxRevisions = DEFAULT_MAX_REVISIONS,
     private split: SplitSettings = NO_SPLIT,
     private agent?: AgentSettings,
+    queue: QueueSettings = DEFAULT_QUEUE,
   ) {
     super();
+    this.queue = new JobQueue(queue);
     this.sandboxDir = agent?.sandboxDir ?? (dataDir ? join(dataDir, "sandboxes") : null);
     this.gate = new ModelGate(split.maxConcurrency);
     this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
     this.actions = new ActionLog(dataDir ? join(dataDir, "actions") : null);
     this.load();
+    for (const task of this.resumable.splice(0)) void this.run(task);
   }
 
   private load(): void {
@@ -422,6 +435,9 @@ export class TaskStore extends EventEmitter {
       if (t.status === "running" && isRevising(t)) {
         t.status = "awaiting_approval";
         t.events.push({ type: "failed", at: now(), error: RESTART_DURING_REVISION });
+      } else if (t.status === "queued" && !t.started) {
+        t.events.push({ type: "requeued", at: now() });
+        this.resumable.push(t);
       } else if (t.status === "running" || t.status === "queued") {
         for (const sub of subtaskStates(t.events)) {
           if (FINISHED_SUBTASK.includes(sub.status)) continue;
@@ -431,8 +447,36 @@ export class TaskStore extends EventEmitter {
         t.status = "failed";
         t.events.push({ type: "failed", at: now(), error: "Service restarted while the task ran." });
       }
+      this.recordDuration(t);
       this.tasks.set(t.id, t);
     }
+  }
+
+  private recordDuration(task: Task): void {
+    const finished = task.events.find((e) => e.type === "done" || e.type === "failed");
+    if (!task.started || !finished) return;
+    this.queue.recordDuration(task.started.model, Date.parse(finished.at) - Date.parse(task.started.at));
+  }
+
+  withQueue(task: Task): QueuedTask {
+    if (task.status !== "queued") return task;
+    const place = this.queue.placeOf(task.id);
+    return { ...task, queue: place ?? { model: null, priority: task.options?.priority ?? "normal", position: null, estimatedWaitSeconds: null } };
+  }
+
+  queueSnapshot(): QueueSnapshot {
+    return this.queue.snapshot();
+  }
+
+  cancel(id: string, by = OWNER): Task {
+    const task = this.find(id);
+    this.requireStatus(task, ["queued"], "cancel");
+    return this.stop(id, by);
+  }
+
+  private slotFor(task: Task, skill: Skill): string {
+    const chosen = task.options?.model ? this.findModel(task.options.model) : this.registry.pick("worker", skill);
+    return chosen?.id ?? ANY_MODEL;
   }
 
   private save(): void {
@@ -845,15 +889,30 @@ export class TaskStore extends EventEmitter {
     const controller = new AbortController();
     const { signal } = controller;
     this.running.set(task.id, controller);
-    task.status = "running";
+    let release: (() => void) | undefined;
     try {
+      const earlier = task.events.findLast((e) => e.type === "routed");
       const r =
-        task.options?.skill === "code"
-          ? { skill: "code" as const, reason: "Chosen by the client.", by: null }
-          : await route(task.prompt, this.registry, this.chat, signal);
+        earlier?.type === "routed"
+          ? earlier
+          : task.options?.skill === "code"
+            ? { skill: "code" as const, reason: "Chosen by the client.", by: null }
+            : await route(task.prompt, this.registry, this.chat, signal);
       if (signal.aborted) return;
       task.skill = r.skill;
-      this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
+      if (earlier?.type !== "routed") this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
+      const slot = this.slotFor(task, r.skill);
+      release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
+      if (signal.aborted) return;
+      task.status = "running";
+      const startedAt = Date.now();
+      task.started = { at: now(), model: slot };
+      this.save();
+      const finish = release;
+      release = () => {
+        this.queue.recordDuration(slot, Date.now() - startedAt);
+        finish();
+      };
 
       const agentic = r.skill === "code" && this.agent !== undefined && this.sandboxDir !== null;
       const subtasks = agentic ? null : await this.plan(task, signal);
@@ -871,6 +930,7 @@ export class TaskStore extends EventEmitter {
       task.status = "failed";
       this.push(task, { type: "failed", at: now(), error: errorText(e) });
     } finally {
+      release?.();
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
     }
   }

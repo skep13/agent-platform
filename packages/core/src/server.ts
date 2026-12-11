@@ -22,6 +22,7 @@ import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
+import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
@@ -243,17 +244,20 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.get("/api/tasks", (c) =>
     c.json({
-      tasks: tasks.list().map(({ events: _events, ...t }) => t),
+      tasks: tasks.list().map((task) => {
+        const { events: _events, ...t } = tasks.withQueue(task);
+        return t;
+      }),
     }),
   );
 
   app.get("/api/tasks/:id", (c) => {
     const t = tasks.get(c.req.param("id"));
-    return t ? c.json(t) : c.json({ error: "not found" }, 404);
+    return t ? c.json(tasks.withQueue(t)) : c.json({ error: "not found" }, 404);
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -294,8 +298,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!TIER_LEVELS.includes(body.tier as TierLevel)) return c.json({ error: `tier must be ${TIER_LEVELS.map((t) => `"${t}"`).join(", ")}` }, 400);
       options.tier = body.tier as TierLevel;
     }
+    if (body.priority !== undefined) {
+      if (!PRIORITIES.includes(body.priority as Priority)) return c.json({ error: `priority must be ${PRIORITIES.map((p) => `"${p}"`).join(", ")}` }, 400);
+      options.priority = body.priority as Priority;
+    }
     const t = tasks.create(prompt, options);
-    return c.json(t, 201);
+    return c.json(tasks.withQueue(t), 201);
   });
 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
@@ -347,6 +355,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
+  app.post("/api/tasks/:id/cancel", transition((id, by) => tasks.cancel(id, by)));
+  app.get("/api/queue", (c) => c.json(tasks.queueSnapshot()));
   app.post("/api/tasks/:id/approve", transition((id, by) => tasks.approve(id, by)));
   app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
   app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));

@@ -51,6 +51,9 @@ tasks:
     apiUrl: https://api.github.com
     tokenEnv: CTENO_GITHUB_TOKEN
     gh: true
+  queue:
+    perModel: 2
+    models: {}
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.
