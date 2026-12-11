@@ -112,6 +112,20 @@ Squash at merge time.
   no conflicts.
 - Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match
   the above.
+
+### 2026-12-11 · Claude · Web access for jobs; Linux sandbox
+
+- A job can now search and read pages without anyone to ask: `web: { search,
+  sites }` on the job (`web-policy.ts`). `"*"` allows any public site. Home, lab
+  and Tailscale addresses are refused even then, including names that resolve
+  to them; a later DNS change could still slip through between check and fetch.
+- `jail.ts` uses bubblewrap on Linux: no network, writes only in the job folder
+  and a scratch folder, `.git` read-only, secret folders hidden, `/run` empty,
+  its own processes. Tried as root and as a normal user on Alpine (container
+  117). The GitHub Ubuntu runner has no bubblewrap, so CI still takes the
+  "no sandbox" path there.
+- Tests get 30 s each on Windows (`vitest.config.mjs`).
+
 ### 2026-12-11 · Claude · Closing the gap with Hermes and OpenClaw
 
 - `web_search` (`tools-extra.ts`): DuckDuckGo's HTML page, or SearXNG with
