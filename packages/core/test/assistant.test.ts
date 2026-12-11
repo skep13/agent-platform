@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAssistant } from "../src/assistant.js";
+import { jailAvailable } from "../src/jail.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { decideSkill, knowledgePrompt, knowledgeTools, listPending, listSkills, proposeSkill, searchChats, readMemory, writeMemory, writeSkill } from "../src/knowledge.js";
@@ -132,7 +133,9 @@ describe("a job that may act", () => {
   it("edits and runs without asking at full access, after backing the folder up", async () => {
     const r = await run("full");
     expect(r.file).toBe("new");
-    expect(r.answer).toMatch(UNAME_OUTPUT);
+    // Unattended commands run only inside the macOS sandbox; elsewhere they are refused.
+    if (jailAvailable()) expect(r.answer).toMatch(UNAME_OUTPUT);
+    else expect(r.answer).toContain("needs a sandbox");
     const [copy] = readdirSync(join(r.home, "backups"));
     expect(readFileSync(join(r.home, "backups", copy!, "report.txt"), "utf8")).toBe("old");
   });
