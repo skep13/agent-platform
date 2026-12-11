@@ -23,7 +23,7 @@ owner_of() { sudo stat -f '%Su:%Sg' "$1"; }
 expect_mode() { [ "$(mode_of "$1")" = "$2" ] || fail "mode of $1 is $(mode_of "$1"), want $2"; echo "ok: $1 mode $2"; }
 expect_owner() { [ "$(owner_of "$1")" = "$2" ] || fail "owner of $1 is $(owner_of "$1"), want $2"; echo "ok: $1 owned by $2"; }
 core_answers() { printf 'header = "authorization: Bearer %s"\n' "$TOKEN" | curl -fsS -K - -o /dev/null "http://127.0.0.1:$PORT/api/chats"; }
-core_process_user() { ps -axo user,command | awk -v p="$AGENT-platform/packages/core/dist/main.js" 'index($0, p) { print $1; exit }'; }
+core_process_user() { local pid; pid=$(pgrep -f "$AGENT_HOME/agent-platform/packages/core/dist/main.js" | head -1) || true; [ -n "$pid" ] && ps -o user= -p "$pid" | tr -d ' ' || true; }
 
 create_agent_user() {
   sudo dscl . -create "/Users/$AGENT"
