@@ -191,12 +191,23 @@ export function refuseUnsafeConfig(sharedDir = SHARED_WORK_DIR): string[] {
     `if [ -L "$CONFIG" ] || { [ -e "$CONFIG" ] && [ ! -f "$CONFIG" ]; }; then`,
     `  echo "Refusing the config $CONFIG: it is a link or not a regular file. Pass the file itself with --config." >&2; exit 1`,
     "fi",
-    `case "$(realpath -m -- "$CONFIG")/" in`,
+    `if ! CONFIG_REAL=$(realpath -m -- "$CONFIG" 2>/dev/null) || [ -z "$CONFIG_REAL" ]; then`,
+    `  echo "Refusing the config $CONFIG: realpath -m could not resolve it (is coreutils realpath installed?)." >&2; exit 1`,
+    "fi",
+    `case "$CONFIG_REAL/" in`,
     `  ${quoteShellArgument(sharedDir)}/${EVERY_REPO})`,
     `    echo "Refusing the config $CONFIG: it is in ${sharedDir}, where the service can change it. Keep it outside that folder." >&2; exit 1;;`,
     "esac",
   ];
 }
+
+export const CONFIG_READER = [
+  'exec 3< "$1"',
+  'target=$(readlink /proc/self/fd/3) || { echo "Cannot tell which file the config $1 opened." >&2; exit 1; }',
+  '[ -f /proc/self/fd/3 ] || { echo "Refusing the config $1: it is not a regular file." >&2; exit 1; }',
+  `case "$target/" in "$2"/${EVERY_REPO}) echo "Refusing the config $1: it opens $target, in $2, where the service can change it." >&2; exit 1;; esac`,
+  "exec cat <&3",
+].join("\n");
 
 function refuseForeignFiles(force: boolean): string[] {
   return [...(force ? [] : [...refuseForeignUnit(), ...refuseForeignAccount()]), ...refuseForeignProgram()];
@@ -238,9 +249,12 @@ function copyConfigAndKeys(): string[] {
     `echo "3/6 Config in ${SYSTEM_CONFIG_PATH}, provider keys in ${SYSTEM_ENV_FILE}"`,
     `if [ -f "$CONFIG" ]; then`,
     `  CONFIG_COPY=$(mktemp ${CONFIG_STAGING_TEMPLATE})`,
-    `  runuser -u "$OWNER" -- cat "$CONFIG" > "$CONFIG_COPY" || { rm -f "$CONFIG_COPY"; echo "$OWNER cannot read the config $CONFIG." >&2; exit 1; }`,
+    `  trap 'rm -f "$CONFIG_COPY"' EXIT`,
+    "  trap 'exit 1' INT TERM HUP",
+    `  runuser -u "$OWNER" -- sh -c ${quoteShellArgument(CONFIG_READER)} cteno-config "$CONFIG" ${quoteShellArgument(SHARED_WORK_DIR)} > "$CONFIG_COPY" || { echo "Could not copy the config $CONFIG as $OWNER." >&2; exit 1; }`,
     `  install -o root -g ${SYSTEM_ACCOUNT} -m 0640 "$CONFIG_COPY" ${SYSTEM_CONFIG_PATH}`,
     `  rm -f "$CONFIG_COPY"`,
+    "  trap - EXIT INT TERM HUP",
     "else",
     `  echo "No config at $CONFIG, so the core keeps ${SYSTEM_CONFIG_PATH} if there is one, else starts with defaults."`,
     "fi",

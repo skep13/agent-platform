@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
-import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, refuseLegacyService, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
+import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, CONFIG_READER, refuseLegacyService, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
 import { cli } from "./harness.js";
 
 const { join } = posix;
@@ -129,7 +129,14 @@ describe("cteno install --system --print", () => {
     expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeGreaterThan(-1);
     expect(script.indexOf('if [ -L "$CONFIG" ]')).toBeLessThan(script.indexOf("useradd"));
     expect(script).toContain("CONFIG_COPY=$(mktemp /etc/cteno/config.XXXXXX)");
-    expect(script).toContain('runuser -u "$OWNER" -- cat "$CONFIG" > "$CONFIG_COPY"');
+    expect(script).toContain(`runuser -u "$OWNER" -- sh -c '`);
+    expect(script).toContain(`cteno-config "$CONFIG" '/srv/cteno-work' > "$CONFIG_COPY"`);
+    expect(script).not.toContain('cat "$CONFIG"');
+    const trapAt = script.indexOf(`trap 'rm -f "$CONFIG_COPY"' EXIT`);
+    expect(trapAt).toBeGreaterThan(script.indexOf("CONFIG_COPY=$(mktemp"));
+    expect(trapAt).toBeLessThan(script.indexOf("cteno-config"));
+    expect(script).toContain("trap 'exit 1' INT TERM HUP");
+    expect(script.indexOf("trap - EXIT INT TERM HUP")).toBeGreaterThan(script.indexOf('rm -f "$CONFIG_COPY"'));
     expect(script).toContain('install -o root -g cteno -m 0640 "$CONFIG_COPY" /var/lib/cteno/config.yaml');
     expect(script).not.toContain('"$CONFIG" /var/lib/cteno/config.yaml');
   });
@@ -238,11 +245,59 @@ describe.skipIf(!onLinux)("the config guard, run for real", () => {
     expect((await guard(nativeJoin(realRoot, "elsewhere", "config.yaml"), shared)).code).toBe(1);
   });
 
+  it("refuses when realpath cannot resolve the path, instead of passing it", async () => {
+    const config = nativeJoin(realRoot, "config.yaml");
+    writeFileSync(config, "x");
+    const refused = await runShell([`PATH=${nativeJoin(realRoot, "no-tools")}`, `CONFIG='${config}'`, ...refuseUnsafeConfig(nativeJoin(realRoot, "srv")), "echo passed"].join("\n"));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("could not resolve");
+  });
+
   it("passes a regular config outside the shared folder, and a missing one", async () => {
     const config = nativeJoin(realRoot, "config.yaml");
     writeFileSync(config, "x");
     expect((await guard(config, nativeJoin(realRoot, "srv"))).code).toBe(0);
     expect((await guard(nativeJoin(realRoot, "missing.yaml"), nativeJoin(realRoot, "srv"))).code).toBe(0);
+  });
+});
+
+describe.skipIf(!onLinux)("the config reader, run for real as it runs for the owner", () => {
+  const read = (config: string, sharedDir: string) =>
+    new Promise<{ code: number; out: string; err: string }>((done) =>
+      execFile("/bin/sh", ["-c", CONFIG_READER, "cteno-config", config, sharedDir], (error, out, err) => done({ code: error ? 1 : 0, out, err })),
+    );
+
+  it("reads a regular file through the descriptor it checked", async () => {
+    const config = nativeJoin(realRoot, "config.yaml");
+    writeFileSync(config, "server: {}\n");
+    expect(await read(config, nativeJoin(realRoot, "srv"))).toMatchObject({ code: 0, out: "server: {}\n" });
+  });
+
+  it("refuses a path that leads through the shared folder to a file left inside it", async () => {
+    const shared = nativeJoin(realRoot, "srv");
+    mkdirSync(nativeJoin(shared, "inner"), { recursive: true });
+    writeFileSync(nativeJoin(shared, "inner", "config.yaml"), "planted\n");
+    symlinkSync(nativeJoin(shared, "inner"), nativeJoin(shared, "hop"));
+    symlinkSync(nativeJoin(shared, "hop"), nativeJoin(realRoot, "configs"));
+    const refused = await read(nativeJoin(realRoot, "configs", "config.yaml"), shared);
+    expect(refused.code).toBe(1);
+    expect(refused.out).toBe("");
+    expect(refused.err).toContain("where the service can change it");
+  });
+
+  it("reads the file a path through the shared folder and back out really opens", async () => {
+    const shared = nativeJoin(realRoot, "srv");
+    const real = nativeJoin(realRoot, "real");
+    mkdirSync(shared);
+    mkdirSync(real);
+    writeFileSync(nativeJoin(real, "config.yaml"), "mine\n");
+    symlinkSync(real, nativeJoin(shared, "hop"));
+    symlinkSync(nativeJoin(shared, "hop"), nativeJoin(realRoot, "configs"));
+    expect(await read(nativeJoin(realRoot, "configs", "config.yaml"), shared)).toMatchObject({ code: 0, out: "mine\n" });
+  });
+
+  it("refuses a folder", async () => {
+    expect((await read(realRoot, nativeJoin(realRoot, "srv"))).code).toBe(1);
   });
 });
 

@@ -103,7 +103,7 @@ What the script does:
 |---|---|
 | Account | System user and group `cteno`, home `/var/lib/cteno` (mode 0700), shell `/usr/sbin/nologin`, no password |
 | Program | The built core (`package.json`, `node_modules`, `packages/core`, and `apps/web/dist` if built) copied to `/opt/cteno`, owned by root. Node is used in place, or copied to `/opt/cteno/bin/node` if it lives under `/home`, `/root` or `/run/user`, which the service cannot see |
-| Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository), read as you and copied to `/var/lib/cteno/config.yaml`, root-owned, mode 0640, read-only to the service. A config that is a link, not a regular file, or inside `/srv/cteno-work` is refused |
+| Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository), opened once as you, checked to be a regular file outside `/srv/cteno-work` (the file actually opened, after any links), and copied to `/var/lib/cteno/config.yaml`, root-owned, mode 0640, read-only to the service. A config that is a link, not a regular file, or inside `/srv/cteno-work` is refused |
 | Keys | `/etc/cteno/env`, root-only (0600), read by systemd before it drops to `cteno`. Made from your `~/.config/cteno/env` the first time, else with the header line; never overwritten |
 | Shared folder | `/srv/cteno-work` (yours, group `cteno`, mode 2770, plus default ACLs when `setfacl` is installed). You join the `cteno` group, and git in the service trusts repositories there (see below) |
 | Service | `/etc/systemd/system/cteno.service`, enabled at boot and (re)started |
@@ -150,9 +150,18 @@ system call filter, and leaves out `RestrictSUIDSGID`, whose filter makes the
 namespaces and set the SUID or SGID bit on files it owns; it still gains no
 privilege from them (`NoNewPrivileges`, no capabilities, nothing it can write
 outside `/var/lib/cteno` and `/srv/cteno-work`). If you do not want unattended
-commands in this service, set `RestrictNamespaces=yes`,
-`SystemCallFilter=@system-service` and `RestrictSUIDSGID=yes` in a drop-in
-(`systemctl edit cteno.service`); the jail then refuses those commands.
+commands in this service, put these lines in a drop-in
+(`systemctl edit cteno.service`); the empty `SystemCallFilter=` clears the
+unit's list first, since filter lines otherwise add up. The jail then refuses
+those commands.
+
+```ini
+[Service]
+RestrictNamespaces=yes
+SystemCallFilter=
+SystemCallFilter=@system-service
+RestrictSUIDSGID=yes
+```
 
 How the CLI finds the token: `cteno` reads `CTENO_TOKEN`, then
 `$CTENO_DATA_DIR/owner-token`, then `$XDG_CONFIG_HOME/cteno/owner-token` and
