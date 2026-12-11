@@ -221,7 +221,8 @@ a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
-start with `server.allowedHosts` set, and answers only loopback `Host` names.
+start with `server.allowedHosts` set, answers only loopback `Host` names, and
+refuses any request carrying a forwarding header such as `X-Forwarded-For`.
 A tunnel or reverse proxy needs token mode: auth off is not safe behind one.
 
 API keys go in environment variables named in `config.yaml`
