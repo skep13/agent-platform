@@ -278,6 +278,17 @@ describe("sandbox", () => {
     await expect(diffSandbox(sb)).rejects.toThrow(/lib/);
   });
 
+  it("refuses a submodule entry whose commit differs from the job's starting commit", async () => {
+    const repo = buggyRepo();
+    const lib = buggyRepo();
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib");
+    git(repo, "commit", "-q", "-m", "with lib");
+    const sb = await createSandbox(repo, "gitlinksha", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const other = git(repo, "rev-parse", "HEAD").trim();
+    git(sb.path, "update-index", "--cacheinfo", `160000,${other},lib`);
+    await expect(diffSandbox(sb)).rejects.toThrow(UntrustedGitError);
+  });
+
   it("names a folder called .GIT instead of failing on it", async () => {
     const repo = buggyRepo();
     const sb = await createSandbox(repo, "uppergit", mkdtempSync(join(tmpdir(), "annex-sbx-")));
@@ -285,6 +296,16 @@ describe("sandbox", () => {
     writeFileSync(join(sb.path, "v", ".GIT", "config"), "[core]\n");
     await expect(diffSandbox(sb)).rejects.toThrow(UntrustedGitError);
     await expect(commitSandbox(sb, "turn")).rejects.toThrow(/\.GIT/);
+  });
+
+  it("diffs a repository that tracks a file called HEAD", async () => {
+    const repo = buggyRepo();
+    writeFileSync(join(repo, "HEAD"), "not a ref\n");
+    git(repo, "add", "HEAD");
+    git(repo, "commit", "-q", "-m", "a HEAD file");
+    const sb = await createSandbox(repo, "headfile", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
   });
 
   it("explains a workspace that is not usable", async () => {

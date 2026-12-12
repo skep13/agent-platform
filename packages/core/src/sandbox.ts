@@ -53,9 +53,12 @@ async function worktreeGitDir(repo: string, path: string, signal?: AbortSignal):
 
 const GITLINK_MODE = "160000";
 
-async function submoduleEntries(sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<Set<string>> {
+const COMMIT_ID = /\b[0-9a-f]{40,64}\b/;
+
+async function submoduleEntries(sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<Map<string, string>> {
   const listing = await inSandbox(sandbox, args, signal);
-  return new Set(listing.split("\0").filter((line) => line.startsWith(`${GITLINK_MODE} `)).map((line) => line.slice(line.indexOf("\t") + 1)));
+  const entries = listing.split("\0").filter((line) => line.startsWith(`${GITLINK_MODE} `));
+  return new Map(entries.map((line) => [line.slice(line.indexOf("\t") + 1), COMMIT_ID.exec(line.slice(0, line.indexOf("\t")))?.[0] ?? ""]));
 }
 
 async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: AbortSignal): Promise<void> {
@@ -63,8 +66,8 @@ async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: Abor
   if (!found) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds too many files or folders to check for repositories inside it.`);
   const ownGitFile = join(sandbox.path, ".git");
   const embedded = found.filter((path) => path !== ownGitFile).map((path) => relative(sandbox.path, path));
-  const started = sandbox.base ? await submoduleEntries(sandbox, ["ls-tree", "-r", "-z", sandbox.base], signal) : new Set<string>();
-  const added = [...(await submoduleEntries(sandbox, ["ls-files", "--stage", "-z"], signal))].filter((path) => !started.has(path));
+  const started = sandbox.base ? await submoduleEntries(sandbox, ["ls-tree", "-r", "-z", sandbox.base], signal) : new Map<string, string>();
+  const added = [...(await submoduleEntries(sandbox, ["ls-files", "--stage", "-z"], signal))].filter(([path, commit]) => started.get(path) !== commit).map(([path]) => path);
   const strangers = [...embedded, ...added];
   if (strangers.length) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds repositories Annex did not make (${strangers.slice(0, 5).join(", ")}). Remove them, then try again.`);
 }
@@ -96,9 +99,10 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
   await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
+  const from = (await inSandbox(sandbox, ["rev-parse", "--verify", "--quiet", `${since}^{commit}`], signal)).trim();
   await inSandbox(sandbox, ["add", "-A"], signal);
-  const names = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], signal);
-  let patch = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], signal);
+  const names = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", from, "--"], signal);
+  let patch = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", from, "--"], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")
