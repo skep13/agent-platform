@@ -107,9 +107,10 @@ const untrustedHere = new Map<string, string[]>();
 const watchedRuns = new Map<string, number>();
 let untrustedListFile: string | undefined;
 
-const canonical = (path: string): string => (existsSync(path) ? realpathSync(path) : resolve(path));
+const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
+const canonical = (path: string): string => (existsSync(path) ? realpathSync.native(path) : resolve(path));
 const isWithin = (path: string, folder: string): boolean => {
-  const rel = relative(folder, path);
+  const rel = NAMES_IGNORE_CASE ? relative(folder.toLowerCase(), path.toLowerCase()) : relative(folder, path);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 

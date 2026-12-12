@@ -30,7 +30,12 @@ function git(cwd: string, args: string[], signal?: AbortSignal, pinned?: PinnedG
 
 const pinnedTo = (sandbox: Sandbox): PinnedGitDir | undefined => (sandbox.gitDir ? { gitDir: sandbox.gitDir, workTree: sandbox.path } : undefined);
 const inSandbox = (sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<string> => git(sandbox.path, args, signal, pinnedTo(sandbox));
-const sameFolder = (a: string, b: string): boolean => (existsSync(a) ? realpathSync(a) : resolve(a)) === (existsSync(b) ? realpathSync(b) : resolve(b));
+const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
+const folderKey = (path: string): string => {
+  const full = existsSync(path) ? realpathSync.native(path) : resolve(path);
+  return NAMES_IGNORE_CASE ? full.toLowerCase() : full;
+};
+const sameFolder = (a: string, b: string): boolean => folderKey(a) === folderKey(b);
 
 async function worktreeGitDir(repo: string, path: string, signal?: AbortSignal): Promise<string> {
   const common = (await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal)).trim();
