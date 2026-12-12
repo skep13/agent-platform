@@ -249,10 +249,13 @@ export interface SnapshotLimits {
 }
 
 const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 64, maxEntries: 500_000 };
-const GIT_FILES_ANYWHERE = new Set([".gitattributes", ".gitmodules"]);
-const UNWATCHED_IN_A_GIT_DIR = new Set(["objects", "logs", "index", "lfs"]);
+const asGitSeesIt = (name: string): string => (NAMES_IGNORE_CASE ? name.toLowerCase() : name);
+const namesAsGitSeesThem = (names: readonly string[]): ReadonlySet<string> => new Set(names.map(asGitSeesIt));
+const isNamed = (entry: Dirent, name: string): boolean => asGitSeesIt(entry.name) === asGitSeesIt(name);
+const GIT_FILES_ANYWHERE = namesAsGitSeesThem([".gitattributes", ".gitmodules"]);
+const UNWATCHED_IN_A_GIT_DIR = namesAsGitSeesThem(["objects", "logs", "index", "lfs"]);
 const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gim;
-const PARTS_OF_A_GIT_DIR = new Set(["HEAD", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "info", "hooks", "refs", "modules", "worktrees", "branches", "remotes"]);
+const PARTS_OF_A_GIT_DIR = namesAsGitSeesThem(["HEAD", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "info", "hooks", "refs", "modules", "worktrees", "branches", "remotes"]);
 const isDotGit = (name: string): boolean => name.toLowerCase() === ".git";
 
 class PastTheLimits extends Error {}
@@ -271,8 +274,8 @@ function fingerprint(file: string): string {
 }
 
 function looksLikeGitDir(entries: readonly Dirent[]): boolean {
-  const head = entries.find((e) => e.name === "HEAD");
-  return !!head && !head.isDirectory() && entries.some((e) => e.name === "objects" || e.name === "commondir");
+  const head = entries.find((e) => isNamed(e, "HEAD"));
+  return !!head && !head.isDirectory() && entries.some((e) => isNamed(e, "objects") || isNamed(e, "commondir"));
 }
 
 function walker(limits: SnapshotLimits) {
@@ -295,20 +298,20 @@ function noteIncludes(config: string, seen: Map<string, string>): void {
 
 function noteGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries = list(dir, depth)): void {
   for (const entry of entries) {
-    if (UNWATCHED_IN_A_GIT_DIR.has(entry.name)) continue;
+    if (UNWATCHED_IN_A_GIT_DIR.has(asGitSeesIt(entry.name))) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
       noteFolderInGitDir(path, depth + 1, list, seen);
       continue;
     }
     seen.set(path, fingerprint(path));
-    if (entry.name === "config" && entry.isFile()) noteIncludes(path, seen);
+    if (isNamed(entry, "config") && entry.isFile()) noteIncludes(path, seen);
   }
 }
 
 function notePartsOfAGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries: readonly Dirent[]): void {
   seen.set(dir, "git folder");
-  noteGitDir(dir, depth, list, seen, entries.filter((entry) => PARTS_OF_A_GIT_DIR.has(entry.name)));
+  noteGitDir(dir, depth, list, seen, entries.filter((entry) => PARTS_OF_A_GIT_DIR.has(asGitSeesIt(entry.name))));
 }
 
 function noteFolderInGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>): void {
@@ -344,7 +347,7 @@ function walkForGit(root: string, limits: SnapshotLimits): GitWalk {
         if (entry.isDirectory()) noteGitDir(path, depth + 1, list, seen);
         continue;
       }
-      if (GIT_FILES_ANYWHERE.has(entry.name)) seen.set(path, fingerprint(path));
+      if (GIT_FILES_ANYWHERE.has(asGitSeesIt(entry.name))) seen.set(path, fingerprint(path));
       if (entry.isDirectory()) folders.push([path, depth + 1]);
     }
   }
