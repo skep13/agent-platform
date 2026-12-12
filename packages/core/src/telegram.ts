@@ -2,6 +2,10 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isAccess, type Access } from "./schedules.js";
+import { ALREADY_ANSWERED, type ConfirmOptions } from "./discord.js";
+
+const SETTLED_KEPT = 200;
+const OWNER_ONLY_ANSWER = "Only the owner's phone can answer this one.";
 
 /**
  * Talking to the agent from Telegram. Only chats the owner has approved with a pairing code are
@@ -19,6 +23,7 @@ export interface TelegramStatus {
   bot?: string;
   error?: string;
   allowed: { id: number; name: string }[];
+  owner?: number;
   waiting: { code: string; name: string }[];
 }
 
@@ -31,7 +36,8 @@ export class Telegram {
   private bot: string | undefined;
   private error: string | undefined;
   private waiting = new Map<string, { id: number; name: string }>();
-  private questions = new Map<string, (yes: boolean) => void>();
+  private questions = new Map<string, { ownerOnly: boolean; answer: (yes: boolean, who: string) => void }>();
+  private settled = new Set<string>();
   private queues = new Map<number, Promise<void>>();
 
   constructor(
@@ -60,7 +66,7 @@ export class Telegram {
 
   status(): TelegramStatus {
     const s = this.load();
-    return { access: s.access ?? "read", configured: Boolean(s.token), bot: this.bot, error: this.error, allowed: s.allowed, waiting: [...this.waiting].map(([code, w]) => ({ code, name: w.name })) };
+    return { access: s.access ?? "read", configured: Boolean(s.token), bot: this.bot, error: this.error, allowed: s.allowed, owner: this.ownerChat(s), waiting: [...this.waiting].map(([code, w]) => ({ code, name: w.name })) };
   }
 
   private async api<T>(method: string, body: unknown, signal?: AbortSignal): Promise<T> {
@@ -94,16 +100,48 @@ export class Telegram {
   }
 
   /** Asks the paired phones to allow something. No answer in time, or nobody paired, means no. */
-  async confirm(question: string, waitMs = 15 * 60_000): Promise<boolean> {
-    if (!this.load().allowed.length || !this.load().token) return false;
+  async confirm(question: string, waitMs = 15 * 60_000, options: ConfirmOptions = {}): Promise<boolean> {
+    const saved = this.load();
+    if (!saved.allowed.length || !saved.token) return false;
+    const owner = this.ownerChat(saved);
+    if (options.ownerOnly && owner === undefined) return false;
     const code = String(randomInt(1000, 10_000));
     const answer = new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => (this.questions.delete(code), resolve(false)), waitMs);
+      const close = (yes: boolean) => {
+        clearTimeout(timer);
+        options.signal?.removeEventListener("abort", settle);
+        this.questions.delete(code);
+        resolve(yes);
+      };
+      const settle = () => {
+        this.rememberSettled(code);
+        close(false);
+      };
+      const timer = setTimeout(settle, waitMs);
       timer.unref();
-      this.questions.set(code, (yes) => (clearTimeout(timer), this.questions.delete(code), resolve(yes)));
+      options.signal?.addEventListener("abort", settle, { once: true });
+      this.questions.set(code, {
+        ownerOnly: options.ownerOnly === true,
+        answer: (yes, who) => {
+          options.answeredBy?.(who);
+          close(yes);
+        },
+      });
+      if (options.signal?.aborted) settle();
     });
-    await this.broadcast(`${question}\n\nReply "yes ${code}" or "no ${code}".`);
+    const asking = `${question}\n\nReply "yes ${code}" or "no ${code}".`;
+    if (options.ownerOnly) await this.send(owner!, asking);
+    else await this.broadcast(asking);
     return answer;
+  }
+
+  private ownerChat(saved: Saved): number | undefined {
+    return saved.allowed[0]?.id;
+  }
+
+  private rememberSettled(code: string): void {
+    this.settled.add(code);
+    if (this.settled.size > SETTLED_KEPT) this.settled.delete(this.settled.values().next().value!);
   }
 
   approve(code: string): TelegramStatus {
@@ -146,9 +184,17 @@ export class Telegram {
     }
     const reply = /^\s*(yes|no)\s+(\d{4})\s*$/i.exec(message.text);
     const question = reply && this.questions.get(reply[2]!);
+    if (question?.ownerOnly && id !== this.ownerChat(this.load())) {
+      await this.send(id, OWNER_ONLY_ANSWER);
+      return;
+    }
     if (question) {
-      question(reply[1]!.toLowerCase() === "yes");
+      question.answer(reply[1]!.toLowerCase() === "yes", this.load().allowed.find((a) => a.id === id)?.name ?? String(id));
       await this.send(id, reply[1]!.toLowerCase() === "yes" ? "Allowed." : "Refused.");
+      return;
+    }
+    if (reply && this.settled.has(reply[2]!)) {
+      await this.send(id, ALREADY_ANSWERED);
       return;
     }
     // One message at a time per phone; answers to questions above skip the line.
