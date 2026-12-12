@@ -1,6 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { parse } from "yaml";
+import { isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
@@ -222,6 +222,32 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     models: r.models ?? {},
     slots: r.slots ?? {},
   };
+}
+
+export const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export interface AllowedHostChange {
+  path: string;
+  before: string[];
+  after: string[];
+  added: boolean;
+}
+
+export function addAllowedHost(path: string, host: string): AllowedHostChange {
+  if (!HOST_NAME.test(host)) throw new Error(`"${host}" is not a full host name, such as annex.example.com.`);
+  const doc = parseDocument(readFileSync(path, "utf8"));
+  if (doc.errors.length) throw new Error(`${path} could not be read: ${doc.errors[0]!.message}`);
+  const listed = doc.getIn(["server", "allowedHosts"]);
+  const before = isSeq(listed) ? listed.items.map((item) => String((item as { value?: unknown }).value ?? item)) : [];
+  if (before.map((h) => h.toLowerCase()).includes(host)) return { path, before, after: before, added: false };
+  if (isSeq(listed)) listed.add(host);
+  else doc.setIn(["server", "allowedHosts"], [host]);
+  const text = doc.toString();
+  normalizeConfig(parse(text), resolve(path, ".."));
+  const tmp = `${path}.tmp`;
+  writeFileSync(tmp, text, { mode: statSync(path).mode & 0o777 });
+  renameSync(tmp, path);
+  return { path, before, after: [...before, host], added: true };
 }
 
 /**

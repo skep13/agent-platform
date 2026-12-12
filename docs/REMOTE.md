@@ -31,16 +31,12 @@ it is missing it prints Cloudflare's own install steps:
 - Everything else: https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/
 
 With no option, `annex setup` runs the checks, prints the cloudflared version
-and shows the two ways below.
+and shows the command below.
 
-## A quick try-out tunnel
-
-`annex setup --quick` runs `cloudflared tunnel --url http://127.0.0.1:<port>`
-in the foreground and shows its output, including the `trycloudflare.com`
-address. It warns first, plainly, that the address is public: anyone who finds
-it reaches the sign-in page, and only the owner token keeps them out. The
-tunnel closes with Ctrl-C. Cloudflare offers these for trying out; use a named
-tunnel to keep one.
+There is no quick try-out tunnel: its random `trycloudflare.com` name is not
+known in advance and changes every run, so the core, which answers only host
+names in `server.allowedHosts`, would refuse it; and a public address nobody
+chose is a poor default.
 
 ## A named tunnel on your own domain
 
@@ -48,7 +44,18 @@ tunnel to keep one.
 annex setup --tunnel home --hostname annex.example.com
 ```
 
-writes the ingress config to `$XDG_CONFIG_HOME/annex/cloudflared.yml` (else
+(without `--hostname` it asks for the name) first adds the host name to
+`server.allowedHosts` in the core's config file and shows the change, for
+example `server.allowedHosts in /srv/annex/config.yaml: [] -> [annex.example.com]`.
+The core refuses `/api` requests for any host name not listed there, and
+everything through the tunnel carries the public name. The running core
+accepts the name at once; the file keeps it for the next start. The change
+goes through the owner-only `POST /api/server/allowed-hosts`, which takes
+requests only from this machine at a loopback address, never through a tunnel.
+A core started with no config file cannot be changed this way; make one with
+`server.allowedHosts` and restart it.
+
+It then writes the ingress config to `$XDG_CONFIG_HOME/annex/cloudflared.yml` (else
 `~/.config/annex/cloudflared.yml`), mode 0600:
 
 ```yaml
@@ -69,7 +76,8 @@ them:
 3. `cloudflared tunnel route dns home annex.example.com`
 4. `cloudflared tunnel --config <the config file> run home`
 
-`--print` shows the config and the steps and writes nothing.
+`--print` shows the config and the steps and changes nothing: neither the
+ingress config nor `server.allowedHosts`.
 
 ## Keeping it running
 

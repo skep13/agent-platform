@@ -1,5 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
+import type { AllowedHostChange } from "./tunnel.js";
 import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -256,6 +257,10 @@ export class Client {
 
   async authMode(): Promise<"token" | "off"> {
     return (await this.call<{ auth: "token" | "off" }>("GET", "/api/info")).auth;
+  }
+
+  allowHost(host: string): Promise<AllowedHostChange> {
+    return this.call<AllowedHostChange>("POST", "/api/server/allowed-hosts", { host });
   }
 
   async holdsOwnerToken(): Promise<boolean> {

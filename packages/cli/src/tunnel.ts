@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { delimiter, posix } from "node:path";
@@ -20,7 +19,6 @@ const SERVICE_GUIDE = "https://developers.cloudflare.com/cloudflare-one/connecti
 
 export interface SetupCommand {
   name: "setup";
-  quick: boolean;
   tunnel?: string;
   hostname?: string;
   credentials?: string;
@@ -28,22 +26,23 @@ export interface SetupCommand {
   print: boolean;
 }
 
+export interface AllowedHostChange {
+  path: string;
+  before: string[];
+  after: string[];
+  added: boolean;
+}
+
 export interface SetupChecks {
   auth: () => Promise<"token" | "off">;
   isOwner: () => Promise<boolean>;
+  allowHost: (host: string) => Promise<AllowedHostChange>;
 }
 
-export type Foreground = (file: string, args: string[], out: (line: string) => void) => Promise<number>;
+export type Ask = (question: string) => Promise<string>;
 
-export const runForeground: Foreground = (file, args, out) =>
-  new Promise((done, fail) => {
-    const child = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
-    const forward = (chunk: Buffer) => chunk.toString("utf8").split(/\r?\n/).filter(Boolean).forEach(out);
-    child.stdout.on("data", forward);
-    child.stderr.on("data", forward);
-    child.on("error", (e) => fail(new RequestError(`${file} could not start: ${e.message}`)));
-    child.on("close", (code) => done(code ?? 1));
-  });
+const HOSTNAME_QUESTION = "Host name for the tunnel, on a domain in your Cloudflare account (such as annex.example.com): ";
+const NEEDS_HOSTNAME = "--tunnel needs --hostname with a full host name, such as annex.example.com";
 
 export function installSteps(platform: NodeJS.Platform): string[] {
   const own =
@@ -162,12 +161,25 @@ function ownerSteps(name: string, hostname: string, configPath: string): string[
 function overview(origin: string): string[] {
   return [
     `Ready: the core at ${origin} uses token auth and you hold the owner token.`,
-    "Choose one:",
-    "  annex setup --quick",
-    "      A try-out address on trycloudflare.com, made at once and gone when you press Ctrl-C. It is public: anyone who finds the address reaches the sign-in page.",
+    "Next:",
     "  annex setup --tunnel <name> --hostname <host.example.com> [--credentials <file>] [--service] [--print]",
-    "      A named tunnel on a domain in your Cloudflare account. Writes the ingress config and prints the steps that need your account.",
+    "      A named tunnel on a domain in your Cloudflare account. Writes the ingress config, adds the host name to server.allowedHosts so the core answers it, and prints the steps that need your account.",
   ];
+}
+
+const listed = (hosts: string[]) => `[${hosts.join(", ")}]`;
+
+function describeChange(change: AllowedHostChange, host: string): string {
+  if (!change.added) return `server.allowedHosts in ${change.path} already lists ${host}.`;
+  return `server.allowedHosts in ${change.path}: ${listed(change.before)} -> ${listed(change.after)}. The running core accepts ${host} now.`;
+}
+
+async function hostnameFor(command: SetupCommand, ask: Ask | undefined): Promise<string> {
+  if (command.hostname !== undefined) return command.hostname;
+  if (!ask) throw new UsageError(NEEDS_HOSTNAME);
+  const answer = (await ask(HOSTNAME_QUESTION)).trim().toLowerCase();
+  if (!HOSTNAME.test(answer)) throw new UsageError(`"${answer}" is not a full host name, such as annex.example.com.`);
+  return answer;
 }
 
 async function installTunnelService(host: ServiceHost, cloudflared: string, configPath: string, name: string): Promise<string[]> {
@@ -199,52 +211,48 @@ function ownAccountNote(configPath: string): string {
   return `To run the tunnel as a system service under its own account instead (needs sudo, so Annex only prints it): copy ${configPath} and the credentials file where root can read them, and follow ${SERVICE_GUIDE}`;
 }
 
-export async function setupTunnel(command: SetupCommand, server: string, host: ServiceHost, checks: SetupChecks, out: (line: string) => void, foreground: Foreground = runForeground): Promise<number> {
+export async function setupTunnel(command: SetupCommand, server: string, host: ServiceHost, checks: SetupChecks, out: (line: string) => void, ask?: Ask): Promise<number> {
   const origin = localOrigin(server);
   await checkReady(checks);
   const cloudflared = findOnPath("cloudflared", host.env, host.platform);
   if (!cloudflared) throw new RequestError(installSteps(host.platform).join("\n"));
   const version = await host.run(cloudflared, ["--version"]);
   out(`Found ${version.output.split("\n")[0] || cloudflared}.`);
-  if (command.quick) {
-    out(`Warning: this makes a PUBLIC address that reaches the core at ${origin}. Anyone who has it reaches the sign-in page; the owner token still guards everything. Cloudflare offers these for trying out, not for keeping. Press Ctrl-C to close it.`);
-    return foreground(cloudflared, ["tunnel", "--url", origin], out);
-  }
   if (command.tunnel === undefined) {
     overview(origin).forEach(out);
     return 0;
   }
+  const hostname = await hostnameFor(command, ask);
   const configPath = tunnelConfigPath(host);
   const credentials = command.credentials === undefined ? undefined : resolve(host.cwd, command.credentials);
-  const config = buildTunnelConfig(command.tunnel, command.hostname!, origin, credentials);
+  const config = buildTunnelConfig(command.tunnel, hostname, origin, credentials);
   if (command.print) {
     out(`# ${configPath}`);
     config.trimEnd().split("\n").forEach(out);
-    ownerSteps(command.tunnel, command.hostname!, configPath).forEach(out);
+    out(`Without --print, annex setup would add ${hostname} to server.allowedHosts in the core's config; the core refuses requests for a host name not listed there.`);
+    ownerSteps(command.tunnel, hostname, configPath).forEach(out);
     out(ownAccountNote(configPath));
     return 0;
   }
   if (command.service && (!credentials || !existsSync(credentials))) {
     throw new RequestError("--service needs --credentials with the credentials file that cloudflared tunnel create made, or the service could not start. Run the steps without --service first.");
   }
+  out(describeChange(await checks.allowHost(hostname), hostname));
   await mkdir(dirname(configPath), { recursive: true });
   await writeFile(configPath, config, { mode: PRIVATE_FILE });
   await chmod(configPath, PRIVATE_FILE);
-  out(`Wrote ${configPath}: ${command.hostname} goes to ${origin}, anything else gets a 404.`);
-  ownerSteps(command.tunnel, command.hostname!, configPath).forEach(out);
+  out(`Wrote ${configPath}: ${hostname} goes to ${origin}, anything else gets a 404.`);
+  ownerSteps(command.tunnel, hostname, configPath).forEach(out);
   if (command.service) (await installTunnelService(host, cloudflared, configPath, command.tunnel)).forEach(out);
   out(ownAccountNote(configPath));
   return 0;
 }
 
-export function checkSetupFlags(flags: { quick: boolean; tunnel?: string; hostname?: string; credentials?: string; service: boolean; print: boolean }): void {
-  if (flags.quick && (flags.tunnel !== undefined || flags.hostname !== undefined || flags.credentials !== undefined || flags.service || flags.print)) {
-    throw new UsageError("--quick takes no other setup options");
-  }
+export function checkSetupFlags(flags: { tunnel?: string; hostname?: string; credentials?: string; service: boolean; print: boolean }): void {
   const named = flags.tunnel !== undefined;
   if (!named && (flags.hostname !== undefined || flags.credentials !== undefined || flags.service || flags.print)) throw new UsageError("--hostname, --credentials, --service and --print go with --tunnel <name>");
   if (!named) return;
   if (!TUNNEL_NAME.test(flags.tunnel!)) throw new UsageError("--tunnel must be a name of letters, digits, - and _ (up to 64)");
-  if (flags.hostname === undefined || !HOSTNAME.test(flags.hostname)) throw new UsageError("--tunnel needs --hostname with a full host name, such as annex.example.com");
+  if (flags.hostname !== undefined && !HOSTNAME.test(flags.hostname)) throw new UsageError(NEEDS_HOSTNAME);
   if (flags.service && flags.print) throw new UsageError("--print writes nothing, so it cannot go with --service");
 }

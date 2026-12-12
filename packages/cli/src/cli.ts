@@ -307,7 +307,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     if (command.name === "setup") {
       const client = new Client(server, io.fetch, token);
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
-      return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken() }, (line) => io.out(printable(line)));
+      return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
     await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
     return EXIT_OK;

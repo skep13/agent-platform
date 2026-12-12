@@ -87,9 +87,9 @@ Some later pieces were built first, to make it usable every day.
   Discord or Telegram bot; an append-only action log per job (`annex log`);
   stop kills the job's command and its container.
 - `annex setup` offers a Cloudflare Tunnel for remote access. **Built:** it
-  refuses unless token auth is on and you hold the owner token; `--quick`
-  opens a public try-out tunnel with a warning; `--tunnel` writes a named
-  tunnel's ingress config and prints the account steps it never runs;
+  refuses unless token auth is on and you hold the owner token; `--tunnel`
+  adds the host name to `server.allowedHosts` (showing the change), writes a
+  named tunnel's ingress config and prints the account steps it never runs;
   `--service` runs it at login. See [REMOTE.md](REMOTE.md).
 
 ### M2 – Your models, your subscriptions, your phone

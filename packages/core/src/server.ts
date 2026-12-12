@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
-import type { Config } from "./config.js";
+import { addAllowedHost, HOST_NAME, type Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
@@ -70,6 +70,7 @@ async function taskCall<T>(c: Context, action: () => Promise<T>) {
 }
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 const PUBLIC_ROUTES = [
   { method: "GET", path: "/api/health" },
   { method: "POST", path: "/api/login" },
@@ -113,7 +114,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -208,6 +209,20 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (c.get("principal").kind !== "owner") return c.json({ error: OWNER_ONLY_MESSAGE }, 403);
     return handler(c, tokenAuth);
   };
+
+  app.post("/api/server/allowed-hosts", limitBody, ownerRoutes(async (c) => {
+    const requestHost = parsedHost(c.req.header("host") ?? new URL(c.req.url).host);
+    const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+    const fromThisMachine = from !== undefined && LOOPBACK_ADDRESSES.includes(from) && requestHost !== null && LOOPBACK_HOSTNAMES.includes(requestHost.hostname);
+    if (!fromThisMachine) return c.json({ error: "server.allowedHosts can only be changed from this machine, at a loopback address" }, 403);
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { host?: unknown };
+    const host = typeof body.host === "string" ? body.host.trim().toLowerCase() : "";
+    if (!HOST_NAME.test(host)) return c.json({ error: "host must be a full host name, such as annex.example.com" }, 400);
+    if (configPath === null) return c.json({ error: "The core started with no config file, so there is nowhere to write server.allowedHosts. Make a config.yaml with server.allowedHosts listing the name, and restart the core." }, 409);
+    const change = addAllowedHost(configPath, host);
+    if (change.added && !config.server.allowedHosts.includes(host)) config.server.allowedHosts.push(host);
+    return c.json(change);
+  }));
 
   app.get("/api/tokens", ownerRoutes((c, manager) => c.json({ ownerTokenFile: manager.ownerTokenPath, tokens: manager.listTokens() })));
 
