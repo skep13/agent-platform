@@ -17,6 +17,7 @@ import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
+import { setAgentIdentity } from "./sandbox.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
 import { adoptLegacy } from "./legacy.js";
 
@@ -33,6 +34,7 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
 
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
+setAgentIdentity(config.identity);
 
 const registry = new Registry(config);
 await registry.refresh();

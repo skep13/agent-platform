@@ -27,6 +27,7 @@ import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
+import { claudeTurn, harnessOf, marinaTurn } from "./harnesses.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
@@ -133,6 +134,8 @@ interface Live {
   unattended: boolean;
   /** For unattended chats: answers a command that is not on the allowed list. */
   approver?: Approver;
+  /** Claude Code's session for this chat, so it keeps its own context between turns. */
+  claudeSession?: string;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
 }
@@ -226,6 +229,7 @@ export class ChatService {
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
     l.todos = saved.todos ?? [];
+    l.claudeSession = saved.claudeSession;
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
@@ -358,6 +362,7 @@ export class ChatService {
   }
 
   private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
+    if (harnessOf(provider) !== "agent") return this.runHarnessTurn(l, provider, model, expanded, label);
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
     const todoTool = createTodoTool((items) => {
@@ -395,6 +400,46 @@ export class ChatService {
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
     } finally {
       for (const p of l.pending.values()) p.resolve("deny");
+      l.abort = null;
+      this.persist(l);
+      this.setStatus(l, "idle");
+    }
+  }
+
+  /** A turn on Marina's bridge or Claude Code instead of Annex's own loop. */
+  private async runHarnessTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
+    const signal = l.abort!.signal;
+    const kind = harnessOf(provider);
+    if (kind === "marina" && l.unattended) {
+      this.emit(l, { type: "error", message: "Marina only answers in chats you are in." });
+      l.abort = null;
+      this.setStatus(l, "idle");
+      return;
+    }
+    try {
+      const turn = {
+        provider,
+        model: model.name,
+        text: expanded,
+        history: l.history,
+        cwd: this.rootOf(l),
+        plan: l.mode === "plan",
+        signal,
+        resume: l.claudeSession,
+        onText: (delta: string) => this.emit(l, { type: "text", delta }),
+        onStep: (call: string, ok: boolean, output: string) => {
+          this.emit(l, { type: "step_start", call });
+          this.emit(l, { type: "step", call, ok, output: clip(output, TOOL_VIEW_CHARS) });
+        },
+      };
+      const result = kind === "marina" ? await marinaTurn(turn) : await claudeTurn(turn);
+      if (kind === "claude") l.claudeSession = result.resume;
+      l.history = [...l.history, { role: "user", content: expanded }, { role: "assistant", content: result.reply }];
+      if (kind === "claude" && l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
+      this.emit(l, { type: "done", summary: result.reply, stopReason: "end" });
+    } catch (e) {
+      this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
+    } finally {
       l.abort = null;
       this.persist(l);
       this.setStatus(l, "idle");
@@ -570,6 +615,7 @@ export class ChatService {
         mode: l.mode,
         history: l.history,
         todos: l.todos,
+        claudeSession: l.claudeSession,
         title: l.title,
         created: l.created,
         updated: new Date().toISOString(),

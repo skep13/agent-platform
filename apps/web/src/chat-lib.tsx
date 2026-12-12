@@ -53,11 +53,10 @@ const NAME_WIDTH = NAME.reduce((width, letter) => width + FONT[letter]![0]!.leng
 
 export function Wordmark() {
   return (
-    <svg className="wordmark" viewBox={`0 0 ${NAME_WIDTH} 5`} role="img" aria-label="Annex">
-      {NAME.map((letter, i) =>
-        FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={LEFT_EDGES[i]! + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
-      )}
-    </svg>
+    <div className="hero-mark">
+      <img src="/marina.png" alt="" />
+      <span>Marina</span>
+    </div>
   );
 }
 

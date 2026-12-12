@@ -20,6 +20,7 @@ import { importHermes } from "./import-hermes.js";
 import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
+import { Home, HomeError, homeSettings } from "./home.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
@@ -504,11 +505,28 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         return c.json(((await action(c, body)) ?? { ok: true }) as object);
       } catch (e) {
         if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError || e instanceof DiscordError) return c.json({ error: e.message }, 400);
+        if (e instanceof HomeError) return c.json({ error: e.message }, 502);
         throw e;
       }
     };
     const param = (c: Context<Env>, name: string) => c.req.param(name)!;
     const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+    const house = new Home(homeSettings(home));
+    const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+    const bool = (v: unknown) => (typeof v === "boolean" ? v : undefined);
+    app.get("/api/home", owned(() => house.state()));
+    app.post("/api/home/light", limitBody, owned(async (_, b) => {
+      const rgb = Array.isArray(b.rgb) && b.rgb.length === 3 && b.rgb.every((n) => typeof n === "number") ? (b.rgb as [number, number, number]) : undefined;
+      await house.light(text(b.id), { on: bool(b.on), brightness: num(b.brightness), rgb });
+    }));
+    app.post("/api/home/tv", limitBody, owned((_, b) => house.tvControl(text(b.id), { on: bool(b.on), source: str(b.source), volume: num(b.volume) })));
+    app.post("/api/home/say", limitBody, owned(async (_, b) => ({ said: await house.say(text(b.text)) })));
+    app.get("/api/tv/search", owned((c) => house.tvSearch(c.req.query("q") ?? "")));
+    app.get("/api/tv/status", owned(() => house.tvStatus()));
+    app.post("/api/tv/play", limitBody, owned((_, b) => house.tvPlay({ url: str(b.url), query: str(b.query) })));
+    app.post("/api/tv/stop", limitBody, owned(() => house.tvStop()));
 
     app.get("/api/memory", owned(() => ({ text: readMemory(home) })));
     app.put("/api/memory", limitBody, owned((_, b) => writeMemory(home, text(b.text))));

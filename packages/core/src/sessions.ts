@@ -18,6 +18,8 @@ export interface SavedSession {
   mode: "plan" | "build";
   history: AgentMessage[];
   todos: TodoItem[];
+  /** Claude Code's own session id, when the chat has used Claude. */
+  claudeSession?: string;
   title: string;
   created: string;
   updated: string;

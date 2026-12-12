@@ -1,5 +1,6 @@
 import { ROLES, SKILLS, type Config, type ProviderConfig, type Role, type Skill } from "./config.js";
 import { listModels } from "./llm.js";
+import { harnessModels } from "./harnesses.js";
 
 export interface Model {
   /** "provider/name" */
@@ -38,7 +39,7 @@ export class Registry {
 
   constructor(
     private config: Config,
-    private lister: Lister = (p) => listModels(p),
+    private lister: Lister = async (p) => (await harnessModels(p)) ?? listModels(p),
   ) {}
 
   provider(id: string): ProviderConfig | undefined {
@@ -76,7 +77,8 @@ export class Registry {
       id,
       provider,
       name,
-      roles: (s.roles ?? DEFAULT_ROLES).filter((r) => ROLES.includes(r)),
+      // Marina and Claude Code answer chats only; they never fill a task slot.
+      roles: (this.provider(provider)?.harness ?? "agent") !== "agent" ? [] : (s.roles ?? DEFAULT_ROLES).filter((r) => ROLES.includes(r)),
       skills: (s.skills ?? SKILLS).filter((k) => SKILLS.includes(k)),
       score: typeof s.score === "number" ? s.score : 0.5,
       scores: s.scores ?? {},

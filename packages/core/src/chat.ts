@@ -8,6 +8,7 @@ import { loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
 import { createSpinner, inputRule, splashLines, statusLine, welcomeBox } from "./splash.js";
+import { harnessModels } from "./harnesses.js";
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
@@ -154,7 +155,7 @@ async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<Provider
 export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const home = io.home ?? join(homedir(), ".annex");
   const book = new ProviderBook(home);
-  const modelsFor = io.modelsFor ?? ((p: ProviderConfig) => listModels(p, 2500).catch(() => []));
+  const modelsFor = io.modelsFor ?? (async (p: ProviderConfig) => ((await harnessModels(p, 2500).catch(() => [])) ?? (await listModels(p, 2500).catch(() => []))));
   const turn = io.turn ?? chatTurn;
 
   // ---- options

@@ -10,7 +10,7 @@ use tauri::{
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
-const DEFAULT_CORE: &str = "http://127.0.0.1:4400";
+const DEFAULT_CORE: &str = "http://127.0.0.1:9119"; // Hermes' dashboard
 
 fn home_file(rel: &str) -> Option<String> {
     let home = std::env::var("HOME").ok()?;
@@ -24,6 +24,7 @@ fn core_url() -> Url {
 }
 
 /// A token to sign in with, from the same places the annex command looks.
+#[allow(dead_code)]
 fn token() -> Option<String> {
     std::env::var("ANNEX_TOKEN")
         .ok()
@@ -153,8 +154,8 @@ fn main() {
             let core = core_url();
             let hub = hub_url();
             let nav_hub = hub.clone();
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
-                .title("Annex")
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, None) /* Hermes signs in with its own username and password */))
+                .title("Marina")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
                 .background_color(Color(10, 11, 13, 255))
@@ -171,12 +172,12 @@ fn main() {
             fit(&win);
 
             // The menu bar icon: Annex keeps running when its window is closed.
-            let open = MenuItem::with_id(app, "show", "Open Annex", true, Some("CmdOrCtrl+Shift+Space"))?;
+            let open = MenuItem::with_id(app, "show", "Open Marina", true, Some("CmdOrCtrl+Shift+Space"))?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Annex", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Marina", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
             let reload_core = core.clone();
-            let mut tray = TrayIconBuilder::with_id("annex").tooltip("Annex").menu(&menu).show_menu_on_left_click(true);
+            let mut tray = TrayIconBuilder::with_id("annex").tooltip("Marina").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -184,7 +185,7 @@ fn main() {
                 "show" => show(app),
                 "reload" => {
                     if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.navigate(start_page(&reload_core, token()));
+                        let _ = win.navigate(start_page(&reload_core, None));
                         show(app);
                     }
                 }

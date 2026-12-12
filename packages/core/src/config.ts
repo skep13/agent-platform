@@ -18,6 +18,11 @@ export interface ProviderConfig {
   apiKeyFile?: string;
   /** Only register these model names from the provider. */
   include?: string[];
+  /**
+   * Which harness runs a chat on this provider's models: Annex's own agent loop (default), Marina's
+   * bridge (baseUrl is the bridge, her persona answers), or Claude Code (baseUrl "cli:claude").
+   */
+  harness?: "agent" | "marina" | "claude";
 }
 
 export interface ModelSettings {
@@ -43,8 +48,15 @@ export type AuthMode = "token" | "off";
 
 export const AUTH_MODES: AuthMode[] = ["token", "off"];
 
+/** Who the agent is in git: its own commits, and the co-author line on work merged into yours. */
+export interface Identity {
+  name: string;
+  email: string;
+}
+
 export interface Config {
   brand: { name: string };
+  identity: Identity;
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
   tasks: {
     split: SplitSettings;
@@ -63,6 +75,7 @@ export interface Config {
 
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
+  identity: { name: "Annex", email: "annex@localhost" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [] },
   dataDir: "./data",
@@ -138,6 +151,18 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
   return auth;
 }
 
+export const DEFAULT_IDENTITY: Identity = { name: "Annex", email: "annex@localhost" };
+
+function normalizeIdentity(raw: unknown): Identity {
+  if (raw === undefined || raw === null) return { ...DEFAULT_IDENTITY };
+  const r = readSection(raw, "identity", ["name", "email"]);
+  const name = typeof r.name === "string" ? r.name.trim() : "";
+  const email = typeof r.email === "string" ? r.email.trim() : "";
+  if (!name || /[<>\n]/.test(name)) throw new Error("identity.name must be a plain name");
+  if (!/^[^\s<>@]+@[^\s<>@]+$/.test(email)) throw new Error("identity.email must be an email address");
+  return { name, email };
+}
+
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const r = (raw ?? {}) as Partial<Config>;
@@ -146,6 +171,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
       throw new Error(`providers[${i}] needs an id and a baseUrl`);
     }
     if (p.id.includes("/")) throw new Error(`provider id "${p.id}" can't contain "/"`);
+    if (p.harness !== undefined && !["agent", "marina", "claude"].includes(p.harness)) throw new Error(`providers[${i}].harness must be agent, marina or claude`);
     return { ...p, baseUrl: p.baseUrl.replace(/\/+$/, "") };
   });
   const ids = new Set<string>();
@@ -161,6 +187,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const listedHosts = allowedHosts.map((h: string) => h.trim().toLowerCase());
   return {
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
+    identity: normalizeIdentity((r as { identity?: unknown }).identity),
     server: {
       ...server,
       allowedHosts: listedHosts,

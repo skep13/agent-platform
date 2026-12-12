@@ -47,6 +47,14 @@ providers:
     baseUrl: http://my-model-server:8080/v1  # llama-swap, vLLM, LM Studio...
     apiKeyEnv: LAB_API_KEY
     # include: [qwen-large, coder]           # optional: only these models
+  # Other harnesses, picked per chat like any model. They answer chats only, never task slots.
+  # - id: marina                             # Marina's bridge: her persona, memory and history
+  #   baseUrl: http://my-model-server:8765
+  #   apiKeyFile: ~/.annex/marina-bridge-token
+  #   harness: marina
+  # - id: claude                             # Claude Code with your own sign-in
+  #   baseUrl: cli:claude
+  #   harness: claude
 
 # Optional per-model settings, keyed "provider/model".
 # roles: router | worker | overseer (default: worker, overseer)
@@ -69,3 +77,8 @@ models:
 # Optional: pin a slot to a model.
 # slots:
 #   router: local/qwen3:1.7b
+
+# The agent's name in git: its own commits, and a Co-Authored-By line on work merged into yours.
+# identity:
+#   name: Annex
+#   email: annex@localhost

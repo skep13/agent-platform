@@ -78,12 +78,30 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
   await git(sandbox.repo, ["branch", "-D", sandbox.branch]).catch(() => undefined);
 }
 
+/** Who the agent is in git. Set once at start from config `identity`. */
+let agent: { name: string; email: string } = { name: "Annex", email: "annex@localhost" };
+
+export function setAgentIdentity(id: { name: string; email: string }): void {
+  agent = { ...id };
+}
+
+export function coAuthorLine(): string {
+  return `Co-Authored-By: ${agent.name} <${agent.email}>`;
+}
+
+/** The owner's own git name and email in this repository, if set. */
+async function ownerIdentity(repo: string): Promise<{ name: string; email: string } | null> {
+  const name = (await git(repo, ["config", "user.name"]).catch(() => "")).trim();
+  const email = (await git(repo, ["config", "user.email"]).catch(() => "")).trim();
+  return name && email ? { name, email } : null;
+}
+
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await git(sandbox.path, ["add", "-A"], signal);
   const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
-  await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
+  await git(sandbox.path, ["-c", `user.name=${agent.name}`, "-c", `user.email=${agent.email}`, "commit", "-q", "-m", message], signal);
   return true;
 }
 
@@ -102,7 +120,11 @@ export async function applySandbox(sandbox: Sandbox, message: string, signal?: A
     return { merged: false };
   }
   try {
-    await git(sandbox.repo, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "merge", "--no-ff", "-m", message, sandbox.branch], signal);
+    // The merge is the owner's, with the agent as co-author; without an owner identity it is the agent's own.
+    const owner = await ownerIdentity(sandbox.repo);
+    const who = owner ?? agent;
+    const text = owner ? `${message}\n\n${coAuthorLine()}` : message;
+    await git(sandbox.repo, ["-c", `user.name=${who.name}`, "-c", `user.email=${who.email}`, "merge", "--no-ff", "-m", text, sandbox.branch], signal);
   } catch (e) {
     await git(sandbox.repo, ["merge", "--abort"]).catch(() => undefined);
     throw new Error(`The branch ${sandbox.branch} does not merge cleanly. It is kept; merge it by hand. (${e instanceof Error ? e.message : String(e)})`);

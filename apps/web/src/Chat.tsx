@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
+import { modelLabel, modelNote } from "./model-names";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
+import { HomePanel } from "./home-panel";
 import { BrowserView } from "./browser-view";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
-const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", telegram: "Telegram", discord: "Discord" };
+type Panel = "home" | "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
+const TITLES = { home: "Home", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -62,6 +64,8 @@ export function Chat() {
     setSignedOut(false);
     const [m, i] = await Promise.all([api.models(), api.info()]);
     setModels(m.models);
+    // A new chat starts with Marina herself when she is online; pick a bare model for tasks.
+    setNewModel((given) => given || (m.models.some((x) => x.id === "marina/marina" && x.online) ? "marina/marina" : ""));
     setInfo(i);
   }, []);
 
@@ -192,6 +196,7 @@ export function Chat() {
     { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
     { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
+    { name: "home", hint: "Lights, TV and YouTube", run: () => setPanel("home") },
     { name: "files", hint: "Show shared files", run: () => setPanel("files") },
     { name: "diff", hint: "Review changes", run: () => setPanel("changes") },
     { name: "apply", hint: "Merge the changes", run: () => act("apply", {}, "Applied.") },
@@ -323,7 +328,6 @@ export function Chat() {
           api.login(token.trim()).then(refresh).catch(fail);
         }}
       >
-        <img src="/orb.svg" alt="" />
         <Wordmark />
         <p>Paste your owner token to sign in.</p>
         <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
@@ -348,7 +352,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Annex
+          <img src="/marina.png" alt="" className="avatar" /> Marina
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -371,6 +375,7 @@ export function Chat() {
           {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
         </nav>
         <div className="rail-links">
+          <button onClick={() => setPanel("home")}>Home</button>
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
           <button onClick={() => setPanel("memory")}>Memory</button>
@@ -407,7 +412,6 @@ export function Chat() {
           <div className="column">
             {!lines.length && (
               <div className="tc-hello">
-                <img src="/orb.svg" alt="" />
                 <Wordmark />
                 <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
                 <div className="ideas">
@@ -425,7 +429,7 @@ export function Chat() {
                 <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} running={l.running} />
               ) : l.kind === "agent" ? (
                 <div key={i} className="agent">
-                  <img src="/orb.svg" alt="" />
+                  <img src={current.startsWith("marina/") ? "/marina.png" : "/orb.svg"} alt="" className={current.startsWith("marina/") ? "avatar" : undefined} />
                   <Answer text={l.text} />
                 </div>
               ) : (
@@ -480,7 +484,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Annex" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={`Message ${current ? modelLabel(current) : "Marina"}`} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files
@@ -489,7 +493,7 @@ export function Chat() {
                 <select className="chip" value={current} disabled={busy} onChange={(e) => void setModel(e.target.value)} aria-label="Model">
                   {!open && <option value="">Automatic model</option>}
                   {online.map((m) => (
-                    <option key={m.id} value={m.id}>{m.id}</option>
+                    <option key={m.id} value={m.id}>{modelLabel(m.id)}</option>
                   ))}
                 </select>
                 {open && open.branch !== "" && (
@@ -521,6 +525,7 @@ export function Chat() {
             <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
+          {panel === "home" && <HomePanel fail={fail} />}
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}
@@ -577,8 +582,8 @@ export function Chat() {
                 {online.map((m) => (
                   <li key={m.id}>
                     <button className={current === m.id ? "tc-on" : ""} disabled={busy} onClick={() => void setModel(m.id)}>
-                      <span>{m.id}</span>
-                      <small>{m.skills.join(", ") || m.roles.join(", ")}</small>
+                      <span>{modelLabel(m.id)}</span>
+                      <small>{modelNote(m.id) ?? m.id}</small>
                     </button>
                   </li>
                 ))}

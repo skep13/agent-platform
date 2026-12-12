@@ -270,3 +270,29 @@ describe("applying a sandbox", () => {
     expect(g("branch", "--list", "annex/*").trim()).toBe("");
   });
 });
+
+describe("the agent's git identity", () => {
+  it("commits as the agent, and merges as the owner with the agent as co-author", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "annex-ident-"));
+    const g = (...a: string[]) => execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+    g("init", "-q", "-b", "main");
+    g("config", "user.name", "Owner");
+    g("config", "user.email", "owner@example.com");
+    writeFileSync(join(dir, "a.txt"), "1\n");
+    g("add", "-A");
+    g("commit", "-q", "-m", "start");
+    const { applySandbox, commitSandbox, setAgentIdentity } = await import("../src/sandbox.js");
+    setAgentIdentity({ name: "Marina", email: "1+marina-agent@users.noreply.github.com" });
+    try {
+      const sb = await createSandbox(dir, "identtest", join(dir, "..", `sb-${Date.now()}`));
+      writeFileSync(join(sb.path, "b.txt"), "2\n");
+      await commitSandbox(sb, "her change");
+      expect((await applySandbox(sb, "Merge her work")).merged).toBe(true);
+      expect(g("log", "-1", "--format=%an <%ae>", "HEAD^2").trim()).toBe("Marina <1+marina-agent@users.noreply.github.com>");
+      expect(g("log", "-1", "--format=%an").trim()).toBe("Owner");
+      expect(g("log", "-1", "--format=%B")).toContain("Co-Authored-By: Marina <1+marina-agent@users.noreply.github.com>");
+    } finally {
+      setAgentIdentity({ name: "Annex", email: "annex@localhost" });
+    }
+  });
+});
