@@ -276,17 +276,58 @@ describe.skipIf(!onLinux)("the config reader, run for real as it runs for the ow
     const refused = await read(nativeJoin(realRoot, "configs", "config.yaml"), shared);
     expect(refused.code).toBe(1);
     expect(refused.out).toBe("");
-    expect(refused.err).toContain("where the service can change it");
+    expect(refused.err).toContain("where the service can change");
   });
 
-  it("reads the file a path through the shared folder and back out really opens", async () => {
+  const throughSharedAndBack = () => {
     const shared = nativeJoin(realRoot, "srv");
     const real = nativeJoin(realRoot, "real");
     mkdirSync(shared);
     mkdirSync(real);
     writeFileSync(nativeJoin(real, "config.yaml"), "mine\n");
+    return { shared, real };
+  };
+
+  it("refuses a path through a link in the shared folder, even when it leads back out", async () => {
+    const { shared, real } = throughSharedAndBack();
     symlinkSync(real, nativeJoin(shared, "hop"));
     symlinkSync(nativeJoin(shared, "hop"), nativeJoin(realRoot, "configs"));
+    const refused = await read(nativeJoin(realRoot, "configs", "config.yaml"), shared);
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("its path passes through");
+  });
+
+  it("refuses a relative link into the shared folder further down the path", async () => {
+    const { shared, real } = throughSharedAndBack();
+    symlinkSync(real, nativeJoin(shared, "hop"));
+    mkdirSync(nativeJoin(realRoot, "a"));
+    symlinkSync(nativeJoin("..", "srv", "hop"), nativeJoin(realRoot, "a", "b"));
+    symlinkSync(nativeJoin("a", "b"), nativeJoin(realRoot, "configs"));
+    expect((await read(nativeJoin(realRoot, "configs", "config.yaml"), shared)).code).toBe(1);
+  });
+
+  it("refuses the shared folder reached by its real path when its given name is a link", async () => {
+    const { shared, real } = throughSharedAndBack();
+    const sharedLink = nativeJoin(realRoot, "srv-link");
+    symlinkSync(shared, sharedLink);
+    symlinkSync(real, nativeJoin(shared, "hop"));
+    symlinkSync(nativeJoin(shared, "hop"), nativeJoin(realRoot, "configs"));
+    expect((await read(nativeJoin(realRoot, "configs", "config.yaml"), sharedLink)).code).toBe(1);
+  });
+
+  it("refuses a link loop and a relative path", async () => {
+    symlinkSync(nativeJoin(realRoot, "loop-b"), nativeJoin(realRoot, "loop-a"));
+    symlinkSync(nativeJoin(realRoot, "loop-a"), nativeJoin(realRoot, "loop-b"));
+    const loop = await read(nativeJoin(realRoot, "loop-a"), nativeJoin(realRoot, "srv"));
+    expect(loop.code).toBe(1);
+    expect(loop.err).toContain("more than 40 links");
+    expect((await read("config.yaml", nativeJoin(realRoot, "srv"))).err).toContain("not absolute");
+  });
+
+  it("follows links that stay outside the shared folder", async () => {
+    const { shared, real } = throughSharedAndBack();
+    symlinkSync(real, nativeJoin(realRoot, "configs"));
+    expect(await read(nativeJoin(realRoot, "configs", "..", "real", "config.yaml"), shared)).toMatchObject({ code: 0, out: "mine\n" });
     expect(await read(nativeJoin(realRoot, "configs", "config.yaml"), shared)).toMatchObject({ code: 0, out: "mine\n" });
   });
 
@@ -296,7 +337,8 @@ describe.skipIf(!onLinux)("the config reader, run for real as it runs for the ow
 });
 
 describe.skipIf(onWindows)("the per-user port clash guard, run for real", () => {
-  const guard = (ownerHome: string) => runShell([`OWNER=alice`, `OWNER_HOME='${ownerHome}'`, ...refusePerUserServices(), "echo passed"].join("\n"));
+  const guard = (ownerHome: string, configHomes?: string[]) =>
+    runShell([`OWNER=alice`, `OWNER_HOME='${ownerHome}'`, ...refusePerUserServices(configHomes), "echo passed"].join("\n"));
   const withUserUnit = (name: string) => {
     const home = nativeJoin(realRoot, "home");
     mkdirSync(nativeJoin(home, ".config", "systemd", "user"), { recursive: true });
@@ -314,6 +356,21 @@ describe.skipIf(onWindows)("the per-user port clash guard, run for real", () => 
     const refused = await guard(withUserUnit("cteno.service"));
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("systemctl --user disable --now cteno.service");
+  });
+
+  it("also looks in the owner's XDG_CONFIG_HOME when the install was started with one", async () => {
+    const xdg = nativeJoin(realRoot, "xdg");
+    mkdirSync(nativeJoin(xdg, "systemd", "user"), { recursive: true });
+    writeFileSync(nativeJoin(xdg, "systemd", "user", "annex.service"), "[Unit]\n");
+    const refused = await guard(nativeJoin(realRoot, "home"), ['"$OWNER_HOME/.config"', `'${xdg}'`]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(nativeJoin(xdg, "systemd", "user", "annex.service"));
+  });
+
+  it("puts the XDG_CONFIG_HOME check in the install script, quoted", () => {
+    const script = buildSystemInstallScript(hostFor("linux", { env: { USER: "alice", XDG_CONFIG_HOME: "/cfg dir" } }), { print: true, force: false });
+    expect(script).toContain("unit_dir='/cfg dir'/systemd/user");
+    expect(script).toContain('unit_dir="$OWNER_HOME/.config"/systemd/user');
   });
 
   it("goes on when the owner has neither", async () => {

@@ -32,7 +32,9 @@ const OWNER_TOKEN_COPY = join(".config", "annex", "owner-token");
 const SYSTEM_NODE_COPY = join(SYSTEM_PROGRAM_DIR, "bin", "node");
 const SYSTEM_CORE_PATH = join(SYSTEM_PROGRAM_DIR, "packages", "core", "dist", "main.js");
 const MARKER_NAME = ".annex-install";
-const USER_UNIT_DIR = join(".config", "systemd", "user");
+const USER_UNIT_SUBDIR = join("systemd", "user");
+const OWNER_DEFAULT_CONFIG_HOME = '"$OWNER_HOME/.config"';
+const MAX_LINKS_IN_CONFIG_PATH = 40;
 const CTENO_USER_UNIT_NAME = "cteno.service";
 const CONFIG_STAGING_TEMPLATE = join(SYSTEM_CONFIG_DIR, "config.XXXXXX");
 const INSTALL_MARKER = join(SYSTEM_CONFIG_DIR, MARKER_NAME);
@@ -174,17 +176,23 @@ function refuseForeignProgram(): string[] {
   ]);
 }
 
-export function refusePerUserServices(): string[] {
-  const current = join(USER_UNIT_DIR, SYSTEM_UNIT_NAME);
-  const fromCtenoDay = join(USER_UNIT_DIR, CTENO_USER_UNIT_NAME);
-  return [
-    `if [ -e "$OWNER_HOME/${current}" ] || [ -L "$OWNER_HOME/${current}" ]; then`,
-    `  echo "$OWNER still has the per-user service, which takes the same port. Run annex uninstall as $OWNER first." >&2; exit 1`,
+export function refusePerUserServices(configHomes: string[] = [OWNER_DEFAULT_CONFIG_HOME]): string[] {
+  return configHomes.flatMap((configHome) => [
+    `unit_dir=${configHome}/${USER_UNIT_SUBDIR}`,
+    `if [ -e "$unit_dir/${SYSTEM_UNIT_NAME}" ] || [ -L "$unit_dir/${SYSTEM_UNIT_NAME}" ]; then`,
+    `  echo "$OWNER still has the per-user service ($unit_dir/${SYSTEM_UNIT_NAME}), which takes the same port. Run annex uninstall as $OWNER first." >&2; exit 1`,
     "fi",
-    `if [ -e "$OWNER_HOME/${fromCtenoDay}" ] || [ -L "$OWNER_HOME/${fromCtenoDay}" ]; then`,
-    `  echo "$OWNER still has the per-user service from when Annex was called Cteno ($OWNER_HOME/${fromCtenoDay}), which takes the same port. As $OWNER, run: systemctl --user disable --now ${CTENO_USER_UNIT_NAME} && rm ~/${fromCtenoDay} && systemctl --user daemon-reload" >&2; exit 1`,
+    `if [ -e "$unit_dir/${CTENO_USER_UNIT_NAME}" ] || [ -L "$unit_dir/${CTENO_USER_UNIT_NAME}" ]; then`,
+    `  echo "$OWNER still has the per-user service from when Annex was called Cteno ($unit_dir/${CTENO_USER_UNIT_NAME}), which takes the same port. As $OWNER, run: systemctl --user disable --now ${CTENO_USER_UNIT_NAME}, remove that file, then systemctl --user daemon-reload" >&2; exit 1`,
     "fi",
-  ];
+  ]);
+}
+
+function ownerConfigHomes(host: ServiceHost): string[] {
+  const xdg = host.env.XDG_CONFIG_HOME?.trim();
+  if (!xdg || !xdg.startsWith("/")) return [OWNER_DEFAULT_CONFIG_HOME];
+  refuseControlCharacters("XDG_CONFIG_HOME", xdg);
+  return [OWNER_DEFAULT_CONFIG_HOME, quoteShellArgument(xdg)];
 }
 
 export function refuseUnsafeConfig(sharedDir = SHARED_WORK_DIR): string[] {
@@ -203,6 +211,28 @@ export function refuseUnsafeConfig(sharedDir = SHARED_WORK_DIR): string[] {
 }
 
 export const CONFIG_READER = [
+  'config=$1; shared=$2',
+  'shared_real=$(cd -P -- "$shared" 2>/dev/null && pwd -P) || shared_real=$shared',
+  'refuse() { echo "Refusing the config $config: $1" >&2; exit 1; }',
+  `in_shared() { case "$1/" in "$shared"/${EVERY_REPO}|"$shared_real"/${EVERY_REPO}) return 0;; esac; return 1; }`,
+  'case "$config" in /*) ;; *) refuse "the path is not absolute.";; esac',
+  'walked=""; rest=${config#/}; links=0',
+  'while [ -n "$rest" ]; do',
+  '  part=${rest%%/*}',
+  '  case "$rest" in */*) rest=${rest#*/};; *) rest="";; esac',
+  '  case "$part" in ""|.) continue;; ..) walked=${walked%/*}; continue;; esac',
+  '  step="$walked/$part"',
+  '  in_shared "$step" && refuse "its path passes through $shared, where the service can change the links."',
+  '  if [ -L "$step" ]; then',
+  '    links=$((links + 1))',
+  `    [ "$links" -le ${MAX_LINKS_IN_CONFIG_PATH} ] || refuse "its path has more than ${MAX_LINKS_IN_CONFIG_PATH} links."`,
+  '    target=$(readlink -- "$step") && [ -n "$target" ] || refuse "cannot read the link $step."',
+  '    case "$target" in /*) walked="";; esac',
+  '    rest="${target#/}${rest:+/$rest}"',
+  '  else',
+  '    walked=$step',
+  '  fi',
+  'done',
   'exec 3< "$1"',
   'target=$(readlink /proc/self/fd/3) || { echo "Cannot tell which file the config $1 opened." >&2; exit 1; }',
   '[ -f /proc/self/fd/3 ] || { echo "Refusing the config $1: it is not a regular file." >&2; exit 1; }',
@@ -361,7 +391,7 @@ export function buildSystemInstallScript(host: ServiceHost, options: SystemInsta
     `CONFIG=${quoteShellArgument(config)}`,
     `NODE=${quoteShellArgument(host.nodePath)}`,
     `[ -f "$SOURCE/packages/core/dist/main.js" ] || { echo "The core is not built: run npm run build in $SOURCE first." >&2; exit 1; }`,
-    ...refusePerUserServices(),
+    ...refusePerUserServices(ownerConfigHomes(host)),
     ...refuseUnsafeConfig(),
     ...refuseForeignFiles(options.force),
     ...makeAccount(),
