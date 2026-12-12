@@ -246,11 +246,11 @@ function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): 
 function runnerFor(words: string[], ctx: ToolContext): Runner {
   const job = ctx.container;
   const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(words[0]!);
+  if (inContainer) return { launch: containerLaunch(words, ctx, job) };
   if (ctx.jail && jailAvailable()) {
     const jailed = jail(words[0]!, words.slice(1), ctx.root);
     return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
   }
-  if (inContainer) return { launch: containerLaunch(words, ctx, job) };
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
   const args = words[0] === "git" ? hardenedGit(words.slice(1)) : words.slice(1);
   return { launch: { file: words[0]!, args, env: hostEnv() } };

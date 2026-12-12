@@ -31,10 +31,12 @@ has no network unless you allow it, and has CPU, memory and process limits.
 kernel or runtime bug can still break out of it.
 
 Commands nobody is watching (unattended chats, and coding jobs not started
-from a terminal that is watching them) run in the sandbox (macOS, or
-bubblewrap on Linux). Where there is none, they run in a container when the
-container settings apply; with neither they are refused, and `git` is refused
-in a container, because it would run outside it.
+from a terminal that is watching them) run in a container when the container
+settings apply and a runtime is found, since a container has no network and
+none of the host's files. Otherwise they run in the sandbox (macOS, or
+bubblewrap on Linux); with neither they are refused. `git` cannot run in the
+container, because it would run outside it, so it runs in the sandbox, and is
+refused where there is none.
 
 Each task has a safety tier (read-only, workspace-write, commands or ask) that
 the service enforces on every tool call. A command outside the allowlist is

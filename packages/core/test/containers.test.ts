@@ -223,12 +223,23 @@ describe.skipIf(!process.env.ANNEX_CONTAINER_SMOKE)("a real container runtime (A
   }, 600_000);
 });
 
-describe.runIf(jailAvailable())("the sandbox before a container", () => {
-  it("runs a command nobody is watching in the sandbox, not in the container", async () => {
+describe("a configured container before the sandbox", () => {
+  const run = TOOLS.find((t) => t.spec.name === "run_command")!;
+
+  it("runs a command nobody is watching in the container, with no network and none of the host's files", async () => {
     const fake = fakeRuntime();
     const job: JobContainer = { runtime: fake.runtime, settings: DEFAULT_CONTAINER, taskId: "chat-0" };
-    const run = TOOLS.find((t) => t.spec.name === "run_command")!;
     const r = await run.run({ command: "node make.js" }, { root: repo(), policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: true, container: job });
+    expect(r.ok).toBe(true);
+    const started = fake.calls().filter((c) => c[0] === "run");
+    expect(started).toHaveLength(1);
+    expect(started[0]!.join(" ")).toContain("--network none");
+  });
+
+  it.runIf(jailAvailable())("runs git, which cannot go in the container, in the sandbox", async () => {
+    const fake = fakeRuntime();
+    const job: JobContainer = { runtime: fake.runtime, settings: DEFAULT_CONTAINER, taskId: "chat-00" };
+    const r = await run.run({ command: "git status" }, { root: repo(), policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: true, container: job });
     expect(r.ok).toBe(true);
     expect(fake.calls()).toEqual([]);
   });

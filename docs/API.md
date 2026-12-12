@@ -895,12 +895,12 @@ is missing), the job carries on in its worktree as before, and the event has
 
 Commands that nobody is watching (a chat started by a schedule, a webhook or
 a message, and a coding task started without `interactive`) run in the
-sandbox, which is the macOS sandbox or bubblewrap on Linux. A container is not
-a second sandbox for them: it is used only where there is no sandbox (Windows,
-or Linux without bubblewrap), when the container settings apply (`enabled`,
-the repository in `repos`, or `"container": true` on the task) and a runtime
-is found. Otherwise they are refused, as before. `git` is refused in a
-container, because it would run on the host outside it. A task started with
+container when the container settings apply (`enabled`, the repository in
+`repos`, or `"container": true` on the task) and a runtime is found: it has no
+network and none of the host's files. Otherwise they run in the sandbox, which
+is the macOS sandbox or bubblewrap on Linux, and with neither they are
+refused. `git` cannot run in the container, because it would run on the host
+outside it; it runs in the sandbox, and is refused where there is none. A task started with
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
