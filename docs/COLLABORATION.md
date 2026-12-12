@@ -38,6 +38,17 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · M1 merged with security-followups
+
+`m1-complete-cteno` now contains `security-followups` (489a9a1) in one merge
+commit. One `git-hardening.ts` (the security branch's) and one `sandbox.ts`
+`git()`; `ApproveFn` carries both `tier` and `pin`. Every git call M1 makes on
+the host goes through `runHardenedGit` (or `captureHardenedGit`, which also
+returns stderr and the exit error): `peekDiff`, `remoteOf`, `pushBranch` and the
+host git of `run_command`. Each has a test that failed before. Git calls that
+cannot go through it: none on the host; git in a container is refused, and in
+bubblewrap or sandbox-exec it is the job's own git inside the jail.
+
 ### 2026-12-12 · drew-codes-things · M1 review fixes
 
 On `m1-complete-cteno`, one commit per finding of a review of 629e0b6, each
