@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -165,6 +166,22 @@ describe("skills store", () => {
     expect(listed.find((e) => e.name === "failing")?.check?.exitCode).toBe(3);
     // the check ran in its own folder, not the store or the repo
     expect(pass.output).not.toContain(storeDir);
+  });
+
+  it.runIf(jailAvailable())("runs check.sh with no way to reach services on this machine", async () => {
+    const { storeDir, home } = fixture();
+    const server = createServer((socket) => socket.end());
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const port = (server.address() as AddressInfo).port;
+    const connect = `require("net").connect(${port}, "127.0.0.1").on("connect", () => { console.log("REACHED"); process.exit(0) }).on("error", (e) => { console.log(e.code); process.exit(1) })`;
+    entry(storeDir, "reaches-home", { check: `#!/bin/sh\nnode -e '${connect}'\n` });
+    try {
+      const check = await runStoreCheck(storeDir, home, "reaches-home");
+      expect(check.output).not.toContain("REACHED");
+      expect(check.status).toBe("fail");
+    } finally {
+      server.close();
+    }
   });
 
   it("survives a broken state file and an empty store", () => {

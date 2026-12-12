@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -28,6 +28,18 @@ describe("secret fields", () => {
 });
 
 describe.runIf(Boolean(findChrome()))("the browser with real Chrome", () => {
+  it("talks to Chrome over a pipe, with no DevTools port open on this machine", async () => {
+    const profile = mkdtempSync(join(tmpdir(), "annex-browser-"));
+    const browser = new Browser(profile);
+    try {
+      const view = await browser.open("c1", `data:text/html,${encodeURIComponent("<title>piped</title>")}`);
+      expect(view.title).toBe("piped");
+      expect(existsSync(join(profile, "DevToolsActivePort"))).toBe(false);
+    } finally {
+      browser.stop();
+    }
+  }, 60_000);
+
   it("never reads back or types into a shown password, a PIN or a short numeric code", async () => {
     const browser = new Browser(mkdtempSync(join(tmpdir(), "annex-browser-")));
     const html = `<form>

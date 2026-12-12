@@ -1,17 +1,18 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import type { Readable, Writable } from "node:stream";
 
 /**
  * A browser the agent drives and the owner can watch and take over, for pages that need a
  * sign-in. It is the owner's Chrome (or Chromium) run without a window, with its own profile
  * under ~/.annex/browser, so sign-ins persist between chats. Each chat gets its own tab.
- * It talks to Chrome over the DevTools protocol on a local port; nothing else is installed.
  */
 
 const VIEW = { width: 1280, height: 800 };
 const NAV_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 30_000;
+const DEVTOOLS_IN = 3;
+const DEVTOOLS_OUT = 4;
 
 const CANDIDATES =
   process.platform === "darwin"
@@ -124,7 +125,7 @@ type Tab = { target: string; session: string };
 
 export class Browser {
   private proc: ChildProcess | undefined;
-  private ws: WebSocket | undefined;
+  private toChrome: Writable | undefined;
   private starting: Promise<void> | undefined;
   private next = 1;
   private waiting = new Map<number, Waiter>();
@@ -142,18 +143,15 @@ export class Browser {
   }
 
   private async start(): Promise<void> {
-    if (this.ws?.readyState === WebSocket.OPEN) return;
+    if (this.toChrome) return;
     this.starting ??= (async () => {
       if (!this.chrome) throw new BrowserError("No Chrome or Chromium was found. Install one, or set ANNEX_BROWSER to its path.");
       mkdirSync(this.profile, { recursive: true, mode: 0o700 });
-      const portFile = join(this.profile, "DevToolsActivePort");
-      rmSync(portFile, { force: true });
       this.proc = spawn(
         this.chrome,
         [
           "--headless=new",
-          "--remote-debugging-port=0",
-          "--remote-debugging-address=127.0.0.1",
+          "--remote-debugging-pipe",
           `--user-data-dir=${this.profile}`,
           `--window-size=${VIEW.width},${VIEW.height}`,
           "--no-first-run",
@@ -162,40 +160,45 @@ export class Browser {
           "--password-store=basic",
           "about:blank",
         ],
-        { stdio: "ignore" },
+        { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
       );
       this.proc.on("exit", () => this.reset());
+      const toChrome = this.proc.stdio[DEVTOOLS_IN] as Writable;
+      toChrome.on("error", () => this.reset());
+      this.listen(this.proc.stdio[DEVTOOLS_OUT] as Readable);
+      this.toChrome = toChrome;
       try {
-        const deadline = Date.now() + 30_000;
-        while (!existsSync(portFile)) {
-          if (Date.now() > deadline || this.proc.exitCode !== null) throw new BrowserError("Chrome did not start.");
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
-        const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-        await new Promise<void>((resolve, reject) => {
-          ws.onopen = () => resolve();
-          ws.onerror = () => reject(new BrowserError("Could not connect to Chrome."));
-        });
-        this.ws = ws;
+        await this.send("Browser.getVersion");
       } catch (e) {
         // Do not leave a Chrome behind: it would hold the profile and every later start would fail.
-        this.proc.kill();
+        this.proc?.kill();
         this.proc = undefined;
-        throw e;
+        this.toChrome = undefined;
+        throw new BrowserError(`Chrome did not start. (${e instanceof Error ? e.message : String(e)})`);
       }
-      const ws = this.ws!;
-      ws.onmessage = (m) => this.receive(JSON.parse(String(m.data)));
-      ws.onclose = () => this.reset();
     })().finally(() => (this.starting = undefined));
     return this.starting;
+  }
+
+  private listen(fromChrome: Readable): void {
+    let unread = "";
+    fromChrome.setEncoding("utf8");
+    fromChrome.on("data", (chunk: string) => {
+      unread += chunk;
+      for (let end = unread.indexOf("\0"); end >= 0; end = unread.indexOf("\0")) {
+        const message = unread.slice(0, end);
+        unread = unread.slice(end + 1);
+        this.receive(JSON.parse(message));
+      }
+    });
+    fromChrome.on("close", () => this.reset());
   }
 
   private reset(): void {
     for (const w of this.waiting.values()) (clearTimeout(w.timer), w.reject(new BrowserError("The browser closed.")));
     this.waiting.clear();
     this.tabs.clear();
-    this.ws = undefined;
+    this.toChrome = undefined;
   }
 
   private receive(msg: { id?: number; result?: unknown; error?: { message: string }; method?: string; params?: Record<string, unknown>; sessionId?: string }): void {
@@ -216,13 +219,13 @@ export class Browser {
   }
 
   private send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, session?: string): Promise<T> {
-    const ws = this.ws;
-    if (!ws) return Promise.reject(new BrowserError("The browser is not running."));
+    const toChrome = this.toChrome;
+    if (!toChrome) return Promise.reject(new BrowserError("The browser is not running."));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => (this.waiting.delete(id), reject(new BrowserError(`Chrome did not answer ${method}.`))), CALL_TIMEOUT_MS);
       this.waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      ws.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }));
+      toChrome.write(`${JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) })}\0`);
     });
   }
 
@@ -405,7 +408,7 @@ export class Browser {
   }
 
   stop(): void {
-    this.ws?.close();
+    this.toChrome?.end();
     this.proc?.kill();
   }
 }

@@ -67,7 +67,7 @@ const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p
 const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
-export function jail(file: string, args: string[], writable: string, opts: { localhost?: boolean; readable?: string[] } = {}): Jailed {
+export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const root = real(writable);
   const secrets = [...SECRET_PATHS.map((p) => join(homedir(), p)), ...extraSecrets].map(real);
@@ -120,11 +120,6 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
     "(deny network*)",
     // Each direction on its own: a rule on the local address alone would also let a connection out.
     '(allow network-bind network-inbound (local ip "localhost:*"))',
-    // Connecting to this machine reaches Annex's own API, model servers and tunnels, and the macOS
-    // sandbox cannot leave out single ports, so only fixed scripts from the repository (store
-    // checks, which test against servers they start) get it. (On Linux each run has its own
-    // empty network, so this machine's services are out of reach either way.)
-    ...(opts.localhost ? ['(allow network-outbound (remote ip "localhost:*"))'] : []),
     "(deny file-write*)",
     `(allow file-write* (subpath ${quote(root)}) (subpath ${quote(scratch)}) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`,
     // macOS mktemp ignores TMPDIR and always uses the user's temporary folder; only its own names.
