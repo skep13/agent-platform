@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -172,6 +172,48 @@ describe("git hardening", () => {
     }
     expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
   });
+
+  const fakeGitThatIgnoresStop = (secondsBeforeExit: number) => {
+    const tools = folder();
+    const started = join(tools, "started");
+    const exited = join(tools, "exited");
+    const fakeGit = join(tools, "git");
+    writeFileSync(
+      fakeGit,
+      `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = status ]; then trap '' TERM; echo on > '${started}'; sleep ${secondsBeforeExit}; echo gone > '${exited}'; exit 0; fi\ndone\nexit 0\n`,
+    );
+    chmodSync(fakeGit, 0o755);
+    return { env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, started, exited };
+  };
+
+  const stopOnceStarted = async (started: string, stop: AbortController) => {
+    while (!existsSync(started)) await new Promise((wait) => setTimeout(wait, 20));
+    stop.abort();
+  };
+
+  it.runIf(process.platform !== "win32")("keeps the folder held until a stopped git has really exited", async () => {
+    const root = folder();
+    const git = fakeGitThatIgnoresStop(1);
+    const stop = new AbortController();
+    const run = runHardenedGit(root, ["status"], { env: git.env, signal: stop.signal });
+    await stopOnceStarted(git.started, stop);
+    await expect(run).rejects.toThrow();
+    expect(existsSync(git.exited)).toBe(true);
+    expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
+  });
+
+  it.runIf(process.platform !== "win32")("kills a stopped git that ignores the stop request after a short wait", async () => {
+    const root = folder();
+    const git = fakeGitThatIgnoresStop(30);
+    const stop = new AbortController();
+    const run = runHardenedGit(root, ["status"], { env: git.env, signal: stop.signal });
+    await stopOnceStarted(git.started, stop);
+    const stoppedAt = Date.now();
+    await expect(run).rejects.toThrow();
+    expect(Date.now() - stoppedAt).toBeLessThan(8_000);
+    expect(existsSync(git.exited)).toBe(false);
+    expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
+  }, 20_000);
 
   it("treats a child folder whose name starts with two dots as inside its parent", async () => {
     const root = folder();
