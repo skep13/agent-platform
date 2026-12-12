@@ -249,14 +249,15 @@ export interface SnapshotLimits {
 }
 
 const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 64, maxEntries: 500_000 };
-const asGitSeesIt = (name: string): string => (NAMES_IGNORE_CASE ? name.toLowerCase() : name);
+const foldLikeTheFileSystem = (name: string): string => name.normalize("NFKC").toUpperCase().toLowerCase();
+const asGitSeesIt = (name: string): string => (NAMES_IGNORE_CASE ? foldLikeTheFileSystem(name) : name);
 const namesAsGitSeesThem = (names: readonly string[]): ReadonlySet<string> => new Set(names.map(asGitSeesIt));
 const isNamed = (entry: Dirent, name: string): boolean => asGitSeesIt(entry.name) === asGitSeesIt(name);
 const GIT_FILES_ANYWHERE = namesAsGitSeesThem([".gitattributes", ".gitmodules"]);
 const UNWATCHED_IN_A_GIT_DIR = namesAsGitSeesThem(["objects", "logs", "index", "lfs"]);
 const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gim;
 const PARTS_OF_A_GIT_DIR = namesAsGitSeesThem(["HEAD", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "info", "hooks", "refs", "modules", "worktrees", "branches", "remotes"]);
-const isDotGit = (name: string): boolean => name.toLowerCase() === ".git";
+const isDotGit = (name: string): boolean => name.toLowerCase() === ".git" || asGitSeesIt(name) === ".git";
 
 class PastTheLimits extends Error {}
 
@@ -274,8 +275,8 @@ function fingerprint(file: string): string {
 }
 
 function looksLikeGitDir(entries: readonly Dirent[]): boolean {
-  const head = entries.find((e) => isNamed(e, "HEAD"));
-  return !!head && !head.isDirectory() && entries.some((e) => isNamed(e, "objects") || isNamed(e, "commondir"));
+  const hasHeadFile = entries.some((e) => isNamed(e, "HEAD") && !e.isDirectory());
+  return hasHeadFile && entries.some((e) => isNamed(e, "objects") || isNamed(e, "commondir"));
 }
 
 function walker(limits: SnapshotLimits) {
