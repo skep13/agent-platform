@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const HARDENED_GIT_CONFIG: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
@@ -114,7 +114,7 @@ const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === 
 const canonical = (path: string): string => (existsSync(path) ? realpathSync.native(path) : resolve(path));
 const isWithin = (path: string, folder: string): boolean => {
   const rel = NAMES_IGNORE_CASE ? relative(folder.toLowerCase(), path.toLowerCase()) : relative(folder, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
 };
 
 const overlaps = (a: string, b: string): boolean => isWithin(a, b) || isWithin(b, a);

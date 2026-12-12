@@ -173,6 +173,21 @@ describe("git hardening", () => {
     expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
   });
 
+  it("treats a child folder whose name starts with two dots as inside its parent", async () => {
+    const root = folder();
+    const dotted = join(root, "..x");
+    mkdirSync(dotted);
+    await holdGitIn(dotted, async () => {
+      expect(() => watchGitFilesDuring(root)).toThrow(/Annex is running git/);
+    });
+    const watch = watchGitFilesDuring(dotted);
+    try {
+      expect(() => assertGitTrusted(root)).toThrow(UntrustedGitError);
+    } finally {
+      watch.finish();
+    }
+  });
+
   it("keeps the folders it distrusts in a file until the owner removes them", () => {
     const list = join(folder(), "untrusted-git.json");
     keepUntrustedGitFoldersIn(list);
