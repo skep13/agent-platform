@@ -1,7 +1,6 @@
-import { execFile } from "node:child_process";
-import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { assertGitTrusted, hardenedGit, hardenedGitEnv, LIST_GIT_SETTINGS, NO_DIFF_PROGRAMS, programsTheRepositoryNames } from "./git-hardening.js";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { assertGitTrusted, NO_DIFF_PROGRAMS, runHardenedGit, type PinnedGitDir } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -14,6 +13,7 @@ export interface Sandbox {
   branch: string;
   /** The repository the worktree belongs to. */
   repo: string;
+  gitDir?: string;
 }
 
 export interface DiffResult {
@@ -22,27 +22,27 @@ export interface DiffResult {
   patch: string;
 }
 
-const GIT_TIMEOUT_MS = 60_000;
 const MAX_PATCH_CHARS = 200_000;
 
-function runGit(cwd: string, args: string[], repositoryPrograms: string[], signal?: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      "git",
-      hardenedGit(args),
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env: hardenedGitEnv(process.env, repositoryPrograms) },
-      (error, stdout, stderr) => {
-        if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
-        else resolve(stdout);
-      },
-    );
-  });
+function git(cwd: string, args: string[], signal?: AbortSignal, pinned?: PinnedGitDir): Promise<string> {
+  return runHardenedGit(cwd, args, { signal, pinned });
 }
 
-async function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
-  assertGitTrusted(cwd);
-  const listing = await runGit(cwd, [...LIST_GIT_SETTINGS], [], signal);
-  return runGit(cwd, args, programsTheRepositoryNames(listing), signal);
+const pinnedTo = (sandbox: Sandbox): PinnedGitDir | undefined => (sandbox.gitDir ? { gitDir: sandbox.gitDir, workTree: sandbox.path } : undefined);
+const inSandbox = (sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<string> => git(sandbox.path, args, signal, pinnedTo(sandbox));
+const sameFolder = (a: string, b: string): boolean => (existsSync(a) ? realpathSync(a) : resolve(a)) === (existsSync(b) ? realpathSync(b) : resolve(b));
+
+async function worktreeGitDir(repo: string, path: string, signal?: AbortSignal): Promise<string> {
+  const common = (await git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"], signal)).trim();
+  const admin = join(common, "worktrees");
+  const found = existsSync(admin)
+    ? readdirSync(admin).find((name) => {
+        const pointer = join(admin, name, "gitdir");
+        return existsSync(pointer) && sameFolder(dirname(readFileSync(pointer, "utf8").trim()), path);
+      })
+    : undefined;
+  if (!found) throw new Error(`The repository ${repo} has no record of the working copy ${path}.`);
+  return join(admin, found);
 }
 
 /** A short branch-safe id: letters and digits from the task id. */
@@ -63,16 +63,17 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   const path = join(sandboxesDir, name);
   const branch = `annex/${name}`;
   await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, "HEAD"], signal);
-  await git(path, ["reset", "--hard", "-q", "HEAD"], signal);
-  return { path, branch, repo: top };
+  const sandbox = { path, branch, repo: top, gitDir: await worktreeGitDir(top, path, signal) };
+  await inSandbox(sandbox, ["reset", "--hard", "-q", "HEAD"], signal);
+  return sandbox;
 }
 
 /** Everything the job changed against where it started, including new files. Does not commit. */
 export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
-  await git(sandbox.path, ["add", "-A"], signal);
-  const names = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], signal);
-  let patch = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], signal);
+  await inSandbox(sandbox, ["add", "-A"], signal);
+  const names = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], signal);
+  let patch = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")
@@ -89,10 +90,10 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
-  await git(sandbox.path, ["add", "-A"], signal);
-  const staged = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);
+  await inSandbox(sandbox, ["add", "-A"], signal);
+  const staged = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
-  await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
+  await inSandbox(sandbox, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
   return true;
 }
 
@@ -122,14 +123,14 @@ export async function applySandbox(sandbox: Sandbox, message: string, signal?: A
 
 /** The commit the worktree is at. */
 export async function headSha(sandbox: Sandbox, signal?: AbortSignal): Promise<string> {
-  return (await git(sandbox.path, ["rev-parse", "HEAD"], signal)).trim();
+  return (await inSandbox(sandbox, ["rev-parse", "HEAD"], signal)).trim();
 }
 
 /** Puts the worktree back at an earlier commit of its own branch, dropping later changes. */
 export async function resetSandbox(sandbox: Sandbox, sha: string, signal?: AbortSignal): Promise<void> {
   if (!/^[0-9a-f]{7,40}$/.test(sha)) throw new Error("That is not a commit.");
-  await git(sandbox.path, ["reset", "--hard", "-q", sha], signal);
-  await git(sandbox.path, ["clean", "-fdq"], signal);
+  await inSandbox(sandbox, ["reset", "--hard", "-q", sha], signal);
+  await inSandbox(sandbox, ["clean", "-fdq"], signal);
 }
 
 /** The top folder of the repository that holds a directory, or null when it is not in one. */
@@ -143,5 +144,7 @@ export async function repoRoot(dir: string): Promise<string | null> {
 export async function reopenSandbox(repo: string, path: string, branch: string): Promise<Sandbox | null> {
   if (!existsSync(path)) return null;
   const ok = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]).then(() => true, () => false);
-  return ok ? { path, branch, repo } : null;
+  if (!ok) return null;
+  const gitDir = await worktreeGitDir(repo, path).catch(() => null);
+  return gitDir ? { path, branch, repo, gitDir } : null;
 }

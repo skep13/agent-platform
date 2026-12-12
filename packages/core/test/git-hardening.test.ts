@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,8 @@ import {
   gitFilesChanged,
   hardenedGitEnv,
   keepUntrustedGitFoldersIn,
-  programsTheRepositoryNames,
+  readRepositorySettings,
+  runHardenedGit,
   snapshotGitFiles,
   trustGitAgain,
   UntrustedGitError,
@@ -29,9 +31,47 @@ describe("git hardening", () => {
     ]
       .map((row) => row.join("\0"))
       .join("\0");
-    expect(programsTheRepositoryNames(`${listing}\0`)).toEqual(["filter.evil.clean", "filter.evil.smudge", "core.attributesfile", "diff.x.textconv"]);
-    const env = hardenedGitEnv({}, ["filter.evil.smudge", "core.attributesfile"]);
-    expect(env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_KEY_0: "filter.evil.smudge", GIT_CONFIG_VALUE_0: "", GIT_CONFIG_KEY_1: "core.attributesfile", GIT_CONFIG_VALUE_1: "/dev/null", GIT_CONFIG_KEY_2: "core.hooksPath" });
+    expect(readRepositorySettings(`${listing}\0`).overrides).toEqual([
+      ["filter.evil.clean", ""],
+      ["filter.evil.smudge", ""],
+      ["core.attributesfile", "/dev/null"],
+      ["diff.x.textconv", ""],
+    ]);
+    const env = hardenedGitEnv({ GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_0: "kept" }, [["filter.evil.smudge", ""]], { gitDir: "/g", workTree: "/w" });
+    expect(env).toMatchObject({ GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_KEY_0: "http.extraHeader", GIT_CONFIG_VALUE_0: "kept", GIT_CONFIG_KEY_1: "filter.evil.smudge", GIT_CONFIG_VALUE_1: "", GIT_CONFIG_KEY_2: "core.hooksPath", GIT_DIR: "/g", GIT_WORK_TREE: "/w" });
+    expect(Number(env.GIT_CONFIG_COUNT)).toBeGreaterThan(2);
+  });
+
+  it("neutralises proxies, TLS, protocols and other programs, and names what would redirect a push", () => {
+    const rows = [
+      "remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.proxy", "http.https://github.com/.sslverify",
+      "http.sslcainfo", "http.curloptresolve", "core.gitproxy", "gpg.ssh.defaultkeycommand", "protocol.ext.allow", "protocol.file.allow", "remote.origin.url",
+    ];
+    const settings = readRepositorySettings(`${rows.map((key) => ["local", "file:.git/config", key].join("\0")).join("\0")}\0`);
+    expect(Object.fromEntries(settings.overrides)).toEqual({
+      "http.proxy": "",
+      "http.https://github.com/.sslverify": "true",
+      "core.gitproxy": "",
+      "gpg.ssh.defaultkeycommand": "",
+      "protocol.ext.allow": "never",
+      "protocol.file.allow": "never",
+    });
+    expect(settings.unsafeForTheNetwork).toEqual(["remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.sslcainfo", "http.curloptresolve"]);
+  });
+
+  it("refuses a push the repository redirects, and never runs an ext:: remote", async () => {
+    const repo = folder();
+    const marker = join(folder(), "ran");
+    const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: repo, encoding: "utf8" });
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "x");
+    git("config", "protocol.ext.allow", "always");
+    git("remote", "add", "origin", `ext::sh -c touch% ${marker.replace(/\\/g, "/")}`);
+    await expect(runHardenedGit(repo, ["push", "origin", "HEAD:refs/heads/x"])).rejects.toThrow();
+    expect(existsSync(marker)).toBe(false);
+    git("config", "url.https://example.invalid/.insteadOf", "https://github.com/");
+    await expect(runHardenedGit(repo, ["push", "origin", "HEAD:refs/heads/x"])).rejects.toThrow(/insteadof/);
+    expect(await runHardenedGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main\n");
   });
 
   it("snapshots git files at any depth, skips node_modules and empty .git folders, and gives up past its limits", () => {

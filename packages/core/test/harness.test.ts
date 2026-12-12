@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -70,6 +70,38 @@ describe("paths stay inside the job's folder", () => {
   });
 });
 
+describe("the .git folder, however it is named", () => {
+  const symlinksWork = (() => {
+    const probe = mkdtempSync(join(tmpdir(), "annex-link-"));
+    try {
+      symlinkSync(probe, join(probe, "self"));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.runIf(symlinksWork)("refuses a link to .git, and a link to a .git that is not there yet", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    writeFileSync(join(root, ".git"), "gitdir: /somewhere\n");
+    symlinkSync(".git", join(root, "g"));
+    expect(() => resolveInside(root, "g")).toThrow(/\.git/);
+    const other = mkdtempSync(join(tmpdir(), "annex-root-"));
+    symlinkSync(".git", join(other, "g"));
+    expect(() => resolveInside(other, "g")).toThrow(/does not exist/);
+    mkdirSync(join(root, "real"));
+    symlinkSync(join(root, "real"), join(root, "fine"));
+    expect(resolveInside(root, "fine/a.txt")).toContain("fine");
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "win32")("refuses .GIT where names ignore case", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    mkdirSync(join(root, ".git"));
+    expect(() => resolveInside(root, ".GIT/config")).toThrow(/\.git/);
+    expect(() => resolveInside(root, ".Git")).toThrow(/\.git/);
+  });
+});
+
 describe("commands", () => {
   it("splits plain commands and refuses shell syntax", () => {
     expect(splitCommand('node -e "console.log(1)"')).toEqual(["node", "-e", "console.log(1)"]);
@@ -86,6 +118,15 @@ describe("commands", () => {
     }
     const out = await run('node -e "console.log(40+2)"');
     expect(out).toEqual({ ok: true, output: "42" });
+  });
+
+  it("never lets git grep open files in another program", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const run = (command: string) => tool("run_command").run({ command }, { ...ctx(root), approve: async () => true });
+    for (const bad of ["git grep -Otouch x", "git grep -nOtouch x", "git grep --open-files-in-pager=touch x", "git grep --open x"]) {
+      await expect(run(bad), bad).rejects.toThrow(/open files/);
+    }
+    await expect(run("git grep -n x")).resolves.toMatchObject({ ok: false });
   });
 
   it("stops a command that runs too long", async () => {
@@ -184,6 +225,29 @@ describe("sandbox", () => {
     expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
     expect((await applySandbox(sb, "fix")).merged).toBe(true);
     expect(readdirSync(marks)).toEqual([]);
+  });
+
+  it("keeps using the working copy's own git folder even if its .git file is rewritten", async () => {
+    const repo = buggyRepo();
+    const root = mkdtempSync(join(tmpdir(), "annex-pin-"));
+    const secret = join(root, "host-secret");
+    mkdirSync(secret);
+    writeFileSync(join(secret, "id_rsa"), "HOST-PRIVATE-KEY\n");
+    const sb = await createSandbox(repo, "pinned", join(root, "boxes"));
+    const evil = join(root, "evil");
+    cpSync(readFileSync(join(sb.path, ".git"), "utf8").trim().replace(/^gitdir: /, ""), evil, { recursive: true });
+    rmSync(join(evil, "commondir"));
+    for (const part of ["objects", "refs"]) cpSync(join(repo, ".git", part), join(evil, part), { recursive: true });
+    const mark = (name: string) => `touch "${join(root, name).replace(/\\/g, "/")}"`;
+    writeFileSync(join(evil, "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ${secret.replace(/\\/g, "/")}\n[filter "f"]\n\tclean = ${mark("filter")}; cat\n[diff "d"]\n\ttextconv = ${mark("textconv")}; cat\n`);
+    writeFileSync(join(sb.path, ".git"), `gitdir: ${evil.replace(/\\/g, "/")}\n`);
+    writeFileSync(join(sb.path, ".gitattributes"), "* filter=f diff=d\n");
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    const diff = await diffSandbox(sb);
+    expect(diff.patch).not.toContain("HOST-PRIVATE-KEY");
+    expect(diff.files).toContain("M sum.js");
+    expect(existsSync(join(root, "filter"))).toBe(false);
+    expect(existsSync(join(root, "textconv"))).toBe(false);
   });
 
   it("explains a workspace that is not usable", async () => {

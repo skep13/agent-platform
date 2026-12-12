@@ -71,6 +71,20 @@ each with a test that failed before it and passes after.
     program the repository's settings name, includes and `includeIf` too, is
     blanked, `core.attributesFile` points at /dev/null, and
     `GIT_CONFIG_NOSYSTEM` and `GIT_ATTR_NOSYSTEM` are set.
+  - one runner, `runHardenedGit`, for all of Annex's own git. It pins
+    `GIT_DIR` and `GIT_WORK_TREE` to the working copy's git folder recorded
+    when it was made (a rewritten `.git` file is never followed), adds its
+    settings after any `GIT_CONFIG_COUNT` the caller set, turns proxies off and
+    TLS checks on, allows only https and ssh remotes (never ext:: or file),
+    blanks `core.gitProxy` and `gpg.ssh.defaultKeyCommand`, and refuses push,
+    fetch and other network commands when the repository's own settings set
+    `url.*.insteadOf`, `remote.*.receivepack`/`uploadpack`, a CA file or
+    `http.curloptResolve`. peek-diff.ts, github.ts and the host git in
+    tools.ts on `m1-complete-cteno` should call it once both branches merge.
+  - `resolveInside` refuses a path whose real path is `.git` or inside it
+    (a link to `.git`, or a link to a `.git` not made yet), and `.GIT` where
+    names ignore case (macOS, Windows). `git grep -O` and
+    `--open-files-in-pager` are refused.
 - **Browser secret fields.** A password shown as text, a PIN, a one-time code
   or a short numeric field is never read back and cannot be typed into: a field
   is secret if it ever was `type=password` (each page notes fields that change

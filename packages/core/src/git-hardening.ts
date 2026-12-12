@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -10,35 +11,94 @@ export const NO_DIFF_PROGRAMS: readonly string[] = ["--no-ext-diff", "--no-textc
 
 export const LIST_GIT_SETTINGS: readonly string[] = ["config", "--list", "--show-origin", "--show-scope", "--name-only", "-z"];
 
-const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|attributesfile)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
 const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
+const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
+const SAFE_VALUES: readonly [RegExp, string][] = [
+  [RUNS_A_PROGRAM, ""],
+  [/^core\.attributesfile$/, "/dev/null"],
+  [/^http\.(.+\.)?proxy$/, ""],
+  [/^http\.(.+\.)?sslverify$/, "true"],
+  [/^protocol\..+\.allow$/, "never"],
+];
+const UNSAFE_FOR_THE_NETWORK = /^(url\..+\.(insteadof|pushinsteadof)|remote\..+\.(receivepack|uploadpack)|http\.(.+\.)?(sslcainfo|sslcapath|curloptresolve))$/;
+const NETWORK_COMMANDS = new Set(["push", "fetch", "pull", "clone", "ls-remote", "remote", "submodule"]);
 const ALWAYS: readonly [string, string][] = [
   ["core.hooksPath", "/dev/null"],
   ["core.fsmonitor", "false"],
   ["commit.gpgSign", "false"],
+  ["tag.gpgSign", "false"],
+  ["protocol.allow", "never"],
+  ["protocol.https.allow", "always"],
+  ["protocol.ssh.allow", "always"],
+  ["protocol.ext.allow", "never"],
+  ["protocol.file.allow", "never"],
 ];
 
-const harmlessValue = (key: string): string => (key === "core.attributesfile" ? "/dev/null" : "");
-
-export function programsTheRepositoryNames(listing: string): string[] {
-  const fields = listing.split("\0");
-  const named = new Set<string>();
-  for (let i = 0; i + 2 < fields.length; i += 3) {
-    const [scope, key] = [fields[i]!, fields[i + 2]!];
-    if (REPOSITORY_SCOPES.has(scope) && RUNS_A_PROGRAM.test(key)) named.add(key);
-  }
-  return [...named];
+export interface RepositorySettings {
+  overrides: [string, string][];
+  unsafeForTheNetwork: string[];
 }
 
-export function hardenedGitEnv(base: NodeJS.ProcessEnv, repositoryPrograms: readonly string[] = []): NodeJS.ProcessEnv {
-  const settings: [string, string][] = [...repositoryPrograms.map((key): [string, string] => [key, harmlessValue(key)]), ...ALWAYS];
+export function readRepositorySettings(listing: string): RepositorySettings {
+  const fields = listing.split("\0");
+  const overrides = new Map<string, string>();
+  const unsafe = new Set<string>();
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const [scope, key] = [fields[i]!, fields[i + 2]!];
+    if (!REPOSITORY_SCOPES.has(scope)) continue;
+    const safe = SAFE_VALUES.find(([pattern]) => pattern.test(key));
+    if (safe) overrides.set(key, safe[1]);
+    if (UNSAFE_FOR_THE_NETWORK.test(key)) unsafe.add(key);
+  }
+  return { overrides: [...overrides], unsafeForTheNetwork: [...unsafe] };
+}
+
+export interface PinnedGitDir {
+  gitDir: string;
+  workTree: string;
+}
+
+export function hardenedGitEnv(base: NodeJS.ProcessEnv, overrides: readonly [string, string][] = [], pinned?: PinnedGitDir): NodeJS.ProcessEnv {
+  const settings = [...overrides, ...ALWAYS];
   const inherited = Number(base.GIT_CONFIG_COUNT) || 0;
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_COUNT: String(inherited + settings.length) };
   settings.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${inherited + i}`] = key;
     env[`GIT_CONFIG_VALUE_${inherited + i}`] = value;
   });
+  if (pinned) Object.assign(env, { GIT_DIR: pinned.gitDir, GIT_WORK_TREE: pinned.workTree });
   return env;
+}
+
+export interface HardenedGitOptions {
+  pinned?: PinnedGitDir;
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxBuffer?: number;
+}
+
+const GIT_TIMEOUT_MS = 60_000;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
+  return new Promise((resolveRun, reject) => {
+    execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
+      if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
+      else resolveRun(stdout);
+    });
+  });
+}
+
+export async function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
+  assertGitTrusted(cwd);
+  const base = opts.env ?? process.env;
+  const listing = await execGit(cwd, LIST_GIT_SETTINGS, hardenedGitEnv(base, [], opts.pinned), opts);
+  const settings = readRepositorySettings(listing);
+  if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
+    throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
+  }
+  return execGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
 }
 
 export class UntrustedGitError extends Error {}
