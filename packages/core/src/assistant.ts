@@ -21,7 +21,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     // Web use the owner allowed when setting the job up needs no question; other requests go as before.
     const isWeb = (command: string) => /^(search|fetch)\s/.test(command);
     const approver: Approver | undefined = web
-      ? async (req) => (isWeb(req.command) && (await jobWebAllows(web, req.command))) || (base ? base(req) : false)
+      ? async (req) => (isWeb(req.command) && (await jobWebAllows(web, req.command, undefined, req.pin))) || (base ? base(req) : false)
       : base;
     return (await chats.create({ repo: folder(), anyFolder: true, mode: "plan", title, unattended: true, writes: access !== "read", approver })).id;
   };

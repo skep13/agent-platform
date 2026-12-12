@@ -38,6 +38,118 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · Security follow-ups to the review of #13
+
+Fixes for what a review of `cteno-parity` (962de6b) found, one commit each,
+each with a test that failed before it and passes after.
+
+- **.git escape (high).** A sandboxed command in a folder without `.git` could
+  `git init`, plant `.git/hooks/post-checkout` and commit; the next chat's
+  `git worktree add` ran the hook outside the sandbox. bubblewrap now binds an
+  empty read-only `.git` when the folder has none (removed again when the last
+  command using it ends), and every git command Annex runs itself
+  (`sandbox.ts`) turns off hooks and fsmonitor and blanks the programs the
+  repository's own settings name (filter, diff and merge drivers, pager,
+  editor, askpass, ssh command, credential helpers, gpg). Diffs skip external
+  diff and textconv. Tests: `jail.test.ts` (missing `.git`, the planted-hook
+  scenario), `harness.test.ts` (planted hooks and drivers never run).
+- **.git escape, second round.** A recheck planted a repository in a
+  subfolder, a bare one in the folder itself, or one behind a `.git` file, with
+  a filter included only on `annex/**` branches, so it was not blanked when the
+  settings were read on the default branch. Now, in
+  `packages/core/src/git-hardening.ts` (the same file and `hardenedGit` export
+  as on `m1-complete-cteno`, so the two merge into one helper):
+  - every sandboxed run snapshots git files under its folder before and after:
+    any `.git` at any depth, node_modules included, any folder with a HEAD
+    file and objects or a commondir, every file in those git folders except
+    objects, logs, lfs and the index (so modules, worktrees and info are
+    covered), included config files, `.gitattributes` and `.gitmodules`. 64
+    levels and 500,000 entries at most; past that the run does not start, or,
+    if the run made it so, the folder is distrusted. A change marks the folder
+    untrusted: Annex refuses its own git there, saying why, until the owner
+    removes it from `~/.annex/untrusted-git.json`. Annex also refuses git in a
+    folder while a sandboxed command runs in it.
+  - a folder that looks like a git folder (HEAD plus objects or commondir)
+    but is not named `.git`, the working copy itself included, is walked as
+    an ordinary folder too, so a repository hidden under its objects or logs
+    is still found; only inside a `.git` folder are objects, logs, lfs and
+    the index skipped. A folder named `.git` in any case (`.GIT` too) counts.
+  - Annex's own git and sandboxed runs exclude each other per folder: while
+    Annex runs git in a folder (from reading its settings to the last git
+    command of a diff or commit), a sandboxed run there, above it or below it
+    is refused, and the reverse.
+  - every git folder found under the sandbox's folder is read-only inside it
+    (bubblewrap) or denied writes (macOS), not only the top `.git`, so a job
+    rooted above a repository cannot change its submodules or worktrees.
+  - before it adds, diffs or commits in a working copy, Annex looks for any
+    `.git` or git folder below the top one, node_modules included, and for
+    submodule entries the job's starting commit did not have or that point at
+    another commit, and refuses with
+    `UntrustedGitError` if it finds one: Annex never makes such repositories
+    itself, and `git add -A` would run git inside them. Diffs name the
+    commit they compare with by its id, so a tracked file called HEAD is no
+    problem.
+  - Known and accepted: inside bubblewrap a job can rename the parent of a
+    read-only git folder (for example `projA` when the sandbox's folder is
+    the one above it) and put a copy in its place. The copy's program
+    settings are blanked as for any repository, and changed git files are
+    noticed; what remains is that Annex could read altered history from the
+    copy. That is integrity only, not a way to run programs, so no fix.
+  - `createSandbox` adds the worktree with `--no-checkout`, then reads the
+    settings from inside it, on the job branch, and only then checks out. Every
+    program the repository's settings name, includes and `includeIf` too, is
+    blanked, `core.attributesFile` points at /dev/null, and
+    `GIT_CONFIG_NOSYSTEM` and `GIT_ATTR_NOSYSTEM` are set.
+  - one runner, `runHardenedGit`, for all of Annex's own git. It pins
+    `GIT_DIR` and `GIT_WORK_TREE` to the working copy's git folder recorded
+    when it was made (a rewritten `.git` file is never followed), adds its
+    settings after any `GIT_CONFIG_COUNT` the caller set, turns proxies off and
+    TLS checks on, allows only https and ssh remotes (never ext:: or file),
+    blanks `core.gitProxy` and `gpg.ssh.defaultKeyCommand`, and refuses push,
+    fetch and other network commands when the repository's own settings set
+    `url.*.insteadOf`, `remote.*.receivepack`/`uploadpack`/`vcs`/`proxy`, a
+    CA file, `http.cookieFile` or `http.curloptResolve`;
+    `core.alternateRefsCommand` is blanked. peek-diff.ts, github.ts and the host git in
+    tools.ts on `m1-complete-cteno` should call it once both branches merge.
+  - `resolveInside` refuses a path whose real path is `.git` or inside it
+    (a link to `.git`, or a link to a `.git` not made yet), and `.GIT` where
+    names ignore case (macOS, Windows). `git grep -O` and
+    `--open-files-in-pager` are refused, also after git's own options
+    (`git -c x=y grep -O`, `git --no-pager grep -O`).
+- **Browser secret fields.** A password shown as text, a PIN, a one-time code
+  or a short numeric field is never read back and cannot be typed into: a field
+  is secret if it ever was `type=password` (each page notes fields that change
+  away from it), if its name, id, autocomplete, label or placeholder speaks of
+  one, or if it is `inputmode=numeric` with `maxlength` 8 or less
+  (`looksSecret` in `browser.ts`). Real-Chrome tests run where Chrome is found.
+- **schedule_job.** Every job made from chat needs the owner's yes, whatever
+  its access, sites, web search or webhook; never remembered.
+- **Store checks and DevTools.** Store checks lose the macOS localhost
+  exception (the `localhost` option of `jail()` is gone). The browser uses
+  `--remote-debugging-pipe`, so Chrome has no DevTools port.
+- **Secret list.** The sandbox also hides `~/.git-credentials`, `~/.docker`,
+  `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.azure`, `~/.config/gcloud`,
+  `~/.password-store`, shell histories, Chrome, Chromium and Firefox profiles,
+  `~/.config/annex` and the server's config file. Hiding all of home was not
+  chosen: tools installed there (nvm, pyenv, cargo) would stop working.
+- **DNS rebinding.** When a job's web settings approve a fetch, `web_fetch`
+  connects to the addresses that were checked, keeping the site's name for
+  Host and TLS.
+
+For the owner:
+- On macOS, nine store checks start a local server and connect to it
+  (check-url-status, check-https-redirect, extract-meta-tags,
+  fetch-page-title, find-broken-links, json-api-quick-check, port-open-check,
+  robots-sitemap-check, service-up-check). Without the localhost exception
+  they fail there. Either rewrite them without a local server, or find a way to
+  allow only ports the check itself opened.
+- The macOS sandbox still lets a command copy `launchctl` and run the copy.
+  `(deny job-creation)` exists in Apple's own profiles but Apple does not
+  document the profile language, and nobody here has a Mac to try it, so it was
+  not added. Worth trying on a Mac.
+- The red runs were on Linux. The macOS localhost change has no red run (on
+  Linux each check already has its own network).
+
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
 - The name and look are Annex again, to match main: the Extension icon, the

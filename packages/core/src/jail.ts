@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { watchGitFilesDuring } from "./git-hardening.js";
 import { join, resolve } from "node:path";
 
 /**
@@ -28,8 +29,45 @@ export const jailName = (): string => (process.platform === "darwin" ? "the macO
 
 export const NO_JAIL = "This needs a sandbox, which Annex has on macOS, and on Linux with bubblewrap (bwrap) installed, so nothing was run.";
 
-const SECRET_PATHS = [".annex", ".tether", ".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", "Library/Keychains"];
+const SECRET_PATHS = [
+  ".annex",
+  ".tether",
+  ".cteno",
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".gnupg",
+  ".password-store",
+  ".netrc",
+  ".git-credentials",
+  ".docker",
+  ".kube",
+  ".npmrc",
+  ".pypirc",
+  ".zhistory",
+  ".local/share/fish/fish_history",
+  ".config/annex",
+  ".config/gh",
+  ".config/gcloud",
+  ".config/git/credentials",
+  ".config/google-chrome",
+  ".config/chromium",
+  ".mozilla",
+  "snap/chromium",
+  "snap/firefox",
+  "Library/Keychains",
+  "Library/Application Support/Google/Chrome",
+  "Library/Application Support/Chromium",
+  "Library/Application Support/Firefox",
+];
+const SHELL_HISTORY = /^\..*_history$/;
 const extraSecrets = new Set<string>();
+
+function secretsInHome(home: string): string[] {
+  const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
+  const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
+  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"));
+}
 
 
 /** Folders the server knows to be private, such as the one holding the owner's token. */
@@ -45,15 +83,39 @@ export interface Jailed {
   done(): void;
 }
 
+const emptyGitFolders = new Map<string, number>();
+
+function keepGitFolderFromBeingMade(git: string): () => void {
+  const ours = emptyGitFolders.has(git);
+  if (!ours && existsSync(git)) return () => undefined;
+  if (!ours) mkdirSync(git);
+  emptyGitFolders.set(git, (emptyGitFolders.get(git) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = emptyGitFolders.get(git)! - 1;
+    if (left > 0) return void emptyGitFolders.set(git, left);
+    emptyGitFolders.delete(git);
+    if (readdirSync(git).length === 0) rmdirSync(git);
+  };
+}
+
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
 const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
-export function jail(file: string, args: string[], writable: string, opts: { localhost?: boolean; readable?: string[] } = {}): Jailed {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
+export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
+  if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
   const root = real(writable);
-  const secrets = [...SECRET_PATHS.map((p) => join(homedir(), p)), ...extraSecrets].map(real);
-  const done = () => rmSync(scratch, { recursive: true, force: true });
+  const watch = watchGitFilesDuring(root);
+  const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
+  const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
+  const done = () => {
+    rmSync(scratch, { recursive: true, force: true });
+    watch.finish();
+  };
   if (process.platform === "linux") {
     const bwrap = linuxSandbox();
     if (!bwrap) throw new Error(NO_JAIL);
@@ -65,6 +127,7 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
     // so a command could seem to succeed; make them read-only once everything is mounted.
     const seal = ["/tmp", "/run", ...hidden.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
+    const releaseGit = keepGitFolderFromBeingMade(git);
     return {
       file: bwrap,
       args: [
@@ -81,6 +144,7 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
         ...show,
         "--bind", root, root,
         ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
+        ...gitFolders.filter((p) => p !== git).flatMap((p) => ["--ro-bind", p, p]),
         "--bind", scratch, scratch,
         ...seal,
         "--chdir", root,
@@ -89,7 +153,10 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
         ...args,
       ],
       env: { HOME: scratch, TMPDIR: scratch },
-      done,
+      done: () => {
+        releaseGit();
+        done();
+      },
     };
   }
   const profile = [
@@ -98,17 +165,13 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
     "(deny network*)",
     // Each direction on its own: a rule on the local address alone would also let a connection out.
     '(allow network-bind network-inbound (local ip "localhost:*"))',
-    // Connecting to this machine reaches Annex's own API, model servers and tunnels, and the macOS
-    // sandbox cannot leave out single ports, so only fixed scripts from the repository (store
-    // checks, which test against servers they start) get it. (On Linux each run has its own
-    // empty network, so this machine's services are out of reach either way.)
-    ...(opts.localhost ? ['(allow network-outbound (remote ip "localhost:*"))'] : []),
     "(deny file-write*)",
     `(allow file-write* (subpath ${quote(root)}) (subpath ${quote(scratch)}) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`,
     // macOS mktemp ignores TMPDIR and always uses the user's temporary folder; only its own names.
     '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/tmp\\.[^/]+(/|$)"))',
     // Git runs hooks from here, outside any sandbox, when Annex later commits or diffs.
     `(deny file-write* (subpath ${quote(join(root, ".git"))}))`,
+    ...gitFolders.map((p) => `(deny file-write* (subpath ${quote(p)}))`),
     `(deny file-read* ${secrets.map((p) => `(subpath ${quote(p)})`).join(" ")})`,
     // The job's own folder stays readable even if it sits under a protected one.
     `(allow file-read* (subpath ${quote(root)}))`,

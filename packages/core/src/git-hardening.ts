@@ -1,0 +1,362 @@
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+export const HARDENED_GIT_CONFIG: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
+
+export const hardenedGit = (args: readonly string[]): string[] => [...HARDENED_GIT_CONFIG, ...args];
+
+export const NO_DIFF_PROGRAMS: readonly string[] = ["--no-ext-diff", "--no-textconv"];
+
+export const LIST_GIT_SETTINGS: readonly string[] = ["config", "--list", "--show-origin", "--show-scope", "--name-only", "-z"];
+
+const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
+const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
+const SAFE_VALUES: readonly [RegExp, string][] = [
+  [RUNS_A_PROGRAM, ""],
+  [/^core\.attributesfile$/, "/dev/null"],
+  [/^http\.(.+\.)?proxy$/, ""],
+  [/^http\.(.+\.)?sslverify$/, "true"],
+  [/^protocol\..+\.allow$/, "never"],
+];
+const UNSAFE_FOR_THE_NETWORK = /^(url\..+\.(insteadof|pushinsteadof)|remote\..+\.(receivepack|uploadpack|vcs|proxy)|http\.(.+\.)?(sslcainfo|sslcapath|curloptresolve|cookiefile))$/;
+const NETWORK_COMMANDS = new Set(["push", "fetch", "pull", "clone", "ls-remote", "remote", "submodule"]);
+const ALWAYS: readonly [string, string][] = [
+  ["core.hooksPath", "/dev/null"],
+  ["core.fsmonitor", "false"],
+  ["commit.gpgSign", "false"],
+  ["tag.gpgSign", "false"],
+  ["protocol.allow", "never"],
+  ["protocol.https.allow", "always"],
+  ["protocol.ssh.allow", "always"],
+  ["protocol.ext.allow", "never"],
+  ["protocol.file.allow", "never"],
+];
+
+export interface RepositorySettings {
+  overrides: [string, string][];
+  unsafeForTheNetwork: string[];
+}
+
+export function readRepositorySettings(listing: string): RepositorySettings {
+  const fields = listing.split("\0");
+  const overrides = new Map<string, string>();
+  const unsafe = new Set<string>();
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    const [scope, key] = [fields[i]!, fields[i + 2]!];
+    if (!REPOSITORY_SCOPES.has(scope)) continue;
+    const safe = SAFE_VALUES.find(([pattern]) => pattern.test(key));
+    if (safe) overrides.set(key, safe[1]);
+    if (UNSAFE_FOR_THE_NETWORK.test(key)) unsafe.add(key);
+  }
+  return { overrides: [...overrides], unsafeForTheNetwork: [...unsafe] };
+}
+
+export interface PinnedGitDir {
+  gitDir: string;
+  workTree: string;
+}
+
+export function hardenedGitEnv(base: NodeJS.ProcessEnv, overrides: readonly [string, string][] = [], pinned?: PinnedGitDir): NodeJS.ProcessEnv {
+  const settings = [...overrides, ...ALWAYS];
+  const inherited = Number(base.GIT_CONFIG_COUNT) || 0;
+  const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_COUNT: String(inherited + settings.length) };
+  settings.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${inherited + i}`] = key;
+    env[`GIT_CONFIG_VALUE_${inherited + i}`] = value;
+  });
+  if (pinned) Object.assign(env, { GIT_DIR: pinned.gitDir, GIT_WORK_TREE: pinned.workTree });
+  return env;
+}
+
+export interface HardenedGitOptions {
+  pinned?: PinnedGitDir;
+  env?: NodeJS.ProcessEnv;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxBuffer?: number;
+}
+
+const GIT_TIMEOUT_MS = 60_000;
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+
+function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
+  return new Promise((resolveRun, reject) => {
+    execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
+      if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
+      else resolveRun(stdout);
+    });
+  });
+}
+
+export function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
+  return holdGitIn(cwd, async () => {
+    assertGitTrusted(cwd);
+    const base = opts.env ?? process.env;
+    const listing = await execGit(cwd, LIST_GIT_SETTINGS, hardenedGitEnv(base, [], opts.pinned), opts);
+    const settings = readRepositorySettings(listing);
+    if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
+      throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
+    }
+    return execGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
+  });
+}
+
+export class UntrustedGitError extends Error {}
+
+const untrustedHere = new Map<string, string[]>();
+const watchedRuns = new Map<string, number>();
+const annexGitRuns = new Map<string, number>();
+let untrustedListFile: string | undefined;
+
+const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
+const canonical = (path: string): string => (existsSync(path) ? realpathSync.native(path) : resolve(path));
+const isWithin = (path: string, folder: string): boolean => {
+  const rel = NAMES_IGNORE_CASE ? relative(folder.toLowerCase(), path.toLowerCase()) : relative(folder, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel));
+};
+
+const overlaps = (a: string, b: string): boolean => isWithin(a, b) || isWithin(b, a);
+
+function countRun(runs: Map<string, number>, folder: string, by: number): void {
+  const left = (runs.get(folder) ?? 0) + by;
+  if (left > 0) runs.set(folder, left);
+  else runs.delete(folder);
+}
+
+export async function holdGitIn<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const folder = canonical(dir);
+  countRun(annexGitRuns, folder, 1);
+  try {
+    return await work();
+  } finally {
+    countRun(annexGitRuns, folder, -1);
+  }
+}
+
+function assertNoAnnexGitIn(folder: string): void {
+  for (const running of annexGitRuns.keys()) {
+    if (overlaps(running, folder)) throw new UntrustedGitError(`Annex is running git in ${running}, so a sandboxed command cannot start in ${folder} now. Try again when it has finished.`);
+  }
+}
+
+function readUntrustedList(): Map<string, string[]> {
+  const all = new Map(untrustedHere);
+  if (!untrustedListFile || !existsSync(untrustedListFile)) return all;
+  let saved: unknown;
+  try {
+    saved = JSON.parse(readFileSync(untrustedListFile, "utf8"));
+  } catch (e) {
+    throw new UntrustedGitError(`Annex will not run git until ${untrustedListFile} is fixed or removed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (typeof saved !== "object" || saved === null || Array.isArray(saved)) throw new UntrustedGitError(`Annex will not run git until ${untrustedListFile} is fixed or removed: it is not a list of folders.`);
+  for (const [folder, changes] of Object.entries(saved)) all.set(folder, Array.isArray(changes) ? changes.map(String) : []);
+  return all;
+}
+
+function saveUntrustedList(all: Map<string, string[]>): void {
+  if (!untrustedListFile) return;
+  mkdirSync(dirname(untrustedListFile), { recursive: true });
+  writeFileSync(untrustedListFile, `${JSON.stringify(Object.fromEntries(all), null, 2)}\n`, { mode: 0o600 });
+}
+
+export function keepUntrustedGitFoldersIn(file: string): void {
+  untrustedListFile = file;
+}
+
+export function distrustGitIn(folder: string, changes: string[]): void {
+  const all = readUntrustedList();
+  all.set(canonical(folder), changes);
+  untrustedHere.set(canonical(folder), changes);
+  saveUntrustedList(all);
+}
+
+export function trustGitAgain(folder: string): void {
+  const all = readUntrustedList();
+  all.delete(canonical(folder));
+  untrustedHere.delete(canonical(folder));
+  saveUntrustedList(all);
+}
+
+export function assertGitTrusted(dir: string): void {
+  const here = canonical(dir);
+  for (const [folder, changes] of readUntrustedList()) {
+    if (!isWithin(here, folder)) continue;
+    const where = untrustedListFile ? `remove it from ${untrustedListFile}` : "restart Annex";
+    throw new UntrustedGitError(`Annex will not run git in ${dir}: a sandboxed command changed git files in ${folder} (${changes.slice(0, 5).join(", ")}). Check them, then ${where} to allow git there again.`);
+  }
+  for (const folder of watchedRuns.keys()) {
+    if (overlaps(here, folder)) throw new UntrustedGitError(`Annex will not run git in ${dir} while a sandboxed command runs in ${folder}. Try again when it has finished.`);
+  }
+}
+
+export interface SnapshotLimits {
+  maxDepth: number;
+  maxEntries: number;
+}
+
+const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 64, maxEntries: 500_000 };
+const GIT_FILES_ANYWHERE = new Set([".gitattributes", ".gitmodules"]);
+const UNWATCHED_IN_A_GIT_DIR = new Set(["objects", "logs", "index", "lfs"]);
+const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gim;
+const PARTS_OF_A_GIT_DIR = new Set(["HEAD", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "info", "hooks", "refs", "modules", "worktrees", "branches", "remotes"]);
+const isDotGit = (name: string): boolean => name.toLowerCase() === ".git";
+
+class PastTheLimits extends Error {}
+
+interface GitWalk {
+  seen: Map<string, string>;
+  gitFolders: string[];
+}
+
+function fingerprint(file: string): string {
+  if (!existsSync(file)) return "missing";
+  const info = lstatSync(file);
+  if (info.isSymbolicLink()) return `link ${readlinkSync(file)}`;
+  if (!info.isFile()) return "not a file";
+  return createHash("sha256").update(readFileSync(file)).digest("hex");
+}
+
+function looksLikeGitDir(entries: readonly Dirent[]): boolean {
+  const head = entries.find((e) => e.name === "HEAD");
+  return !!head && !head.isDirectory() && entries.some((e) => e.name === "objects" || e.name === "commondir");
+}
+
+function walker(limits: SnapshotLimits) {
+  let entries = 0;
+  return (dir: string, depth: number): Dirent[] => {
+    if (depth > limits.maxDepth) throw new PastTheLimits();
+    const found = readdirSync(dir, { withFileTypes: true });
+    entries += found.length;
+    if (entries > limits.maxEntries) throw new PastTheLimits();
+    return found;
+  };
+}
+
+function noteIncludes(config: string, seen: Map<string, string>): void {
+  for (const [, given] of readFileSync(config, "utf8").matchAll(INCLUDED_FILE)) {
+    const included = resolve(dirname(config), given!.replace(/^"|"$/g, ""));
+    seen.set(included, fingerprint(included));
+  }
+}
+
+function noteGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries = list(dir, depth)): void {
+  for (const entry of entries) {
+    if (UNWATCHED_IN_A_GIT_DIR.has(entry.name)) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      noteFolderInGitDir(path, depth + 1, list, seen);
+      continue;
+    }
+    seen.set(path, fingerprint(path));
+    if (entry.name === "config" && entry.isFile()) noteIncludes(path, seen);
+  }
+}
+
+function notePartsOfAGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries: readonly Dirent[]): void {
+  seen.set(dir, "git folder");
+  noteGitDir(dir, depth, list, seen, entries.filter((entry) => PARTS_OF_A_GIT_DIR.has(entry.name)));
+}
+
+function noteFolderInGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>): void {
+  const entries = list(dir, depth);
+  if (looksLikeGitDir(entries)) return noteGitDir(dir, depth, list, seen, entries);
+  seen.set(dir, "folder");
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) noteFolderInGitDir(path, depth + 1, list, seen);
+    else seen.set(path, fingerprint(path));
+  }
+}
+
+function walkForGit(root: string, limits: SnapshotLimits): GitWalk {
+  const list = walker(limits);
+  const seen = new Map<string, string>();
+  const gitFolders: string[] = [];
+  const folders: [string, number][] = [[root, 0]];
+  for (let next = folders.pop(); next; next = folders.pop()) {
+    const [dir, depth] = next;
+    const entries = list(dir, depth);
+    if (looksLikeGitDir(entries)) {
+      if (dir !== root) gitFolders.push(dir);
+      notePartsOfAGitDir(dir, depth, list, seen, entries);
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (isDotGit(entry.name)) {
+        const isEmptyFolder = entry.isDirectory() && list(path, depth + 1).length === 0;
+        if (isEmptyFolder) continue;
+        gitFolders.push(path);
+        seen.set(path, entry.isDirectory() ? "folder" : fingerprint(path));
+        if (entry.isDirectory()) noteGitDir(path, depth + 1, list, seen);
+        continue;
+      }
+      if (GIT_FILES_ANYWHERE.has(entry.name)) seen.set(path, fingerprint(path));
+      if (entry.isDirectory()) folders.push([path, depth + 1]);
+    }
+  }
+  return { seen, gitFolders };
+}
+
+export function snapshotGitFiles(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): Map<string, string> | null {
+  try {
+    return walkForGit(root, limits).seen;
+  } catch (e) {
+    if (e instanceof PastTheLimits) return null;
+    throw e;
+  }
+}
+
+export function findGitFolders(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): string[] | null {
+  try {
+    return walkForGit(root, limits).gitFolders;
+  } catch (e) {
+    if (e instanceof PastTheLimits) return null;
+    throw e;
+  }
+}
+
+function safeSnapshot(root: string, limits: SnapshotLimits): Map<string, string> | null {
+  try {
+    return snapshotGitFiles(root, limits);
+  } catch {
+    return null;
+  }
+}
+
+export function gitFilesChanged(before: Map<string, string> | null, after: Map<string, string> | null, root: string): string[] {
+  if (!before || !after) return ["too many files or folders to check, or one could not be read"];
+  const keys = new Set([...before.keys(), ...after.keys()]);
+  return [...keys].filter((k) => before.get(k) !== after.get(k)).map((k) => relative(root, k) || ".");
+}
+
+export interface GitFilesWatch {
+  gitFolders: string[];
+  finish(): void;
+}
+
+function walkBeforeARun(folder: string, limits: SnapshotLimits): GitWalk {
+  try {
+    return walkForGit(folder, limits);
+  } catch (e) {
+    const why = e instanceof PastTheLimits ? "it holds too many files or folders, or folders too deep, to check its git files" : `its git files could not be read (${e instanceof Error ? e.message : String(e)})`;
+    throw new UntrustedGitError(`Annex will not run a sandboxed command in ${folder}: ${why}.`);
+  }
+}
+
+export function watchGitFilesDuring(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): GitFilesWatch {
+  const folder = canonical(root);
+  assertNoAnnexGitIn(folder);
+  const before = walkBeforeARun(folder, limits);
+  countRun(watchedRuns, folder, 1);
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    const changes = gitFilesChanged(before.seen, safeSnapshot(folder, limits), folder);
+    if (changes.length) distrustGitIn(folder, changes);
+    countRun(watchedRuns, folder, -1);
+  };
+  return { gitFolders: before.gitFolders, finish };
+}

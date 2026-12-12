@@ -56,7 +56,7 @@ export type Lookup = (host: string) => Promise<string[]>;
 const defaultLookup: Lookup = async (host) => (await dnsLookup(host, { all: true })).map((a) => a.address);
 
 /** Answers a tool's request ("search …" or "fetch <url>") for a job with this policy. */
-export async function jobWebAllows(web: JobWeb | undefined, command: string, lookup: Lookup = defaultLookup): Promise<boolean> {
+export async function jobWebAllows(web: JobWeb | undefined, command: string, lookup: Lookup = defaultLookup, pin?: (addresses: string[]) => void): Promise<boolean> {
   if (!web) return false;
   const [verb, ...rest] = command.trim().split(/\s+/);
   if (verb === "search") return web.search;
@@ -74,7 +74,9 @@ export async function jobWebAllows(web: JobWeb | undefined, command: string, loo
   if (LOCAL_NAMES.test(host) || !host.includes(".") || !listed(host, web.sites)) return false;
   try {
     const addresses = await lookup(host);
-    return addresses.length > 0 && !addresses.some(isPrivateAddress);
+    const allowed = addresses.length > 0 && !addresses.some(isPrivateAddress);
+    if (allowed) pin?.(addresses);
+    return allowed;
   } catch {
     return false;
   }
