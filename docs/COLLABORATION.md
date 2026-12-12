@@ -69,14 +69,32 @@ each with a test that failed before it and passes after.
     untrusted: Annex refuses its own git there, saying why, until the owner
     removes it from `~/.annex/untrusted-git.json`. Annex also refuses git in a
     folder while a sandboxed command runs in it.
+  - a folder that looks like a git folder (HEAD plus objects or commondir)
+    but is not named `.git`, the working copy itself included, is walked as
+    an ordinary folder too, so a repository hidden under its objects or logs
+    is still found; only inside a `.git` folder are objects, logs, lfs and
+    the index skipped. A folder named `.git` in any case (`.GIT` too) counts.
+  - Annex's own git and sandboxed runs exclude each other per folder: while
+    Annex runs git in a folder (from reading its settings to the last git
+    command of a diff or commit), a sandboxed run there, above it or below it
+    is refused, and the reverse.
   - every git folder found under the sandbox's folder is read-only inside it
     (bubblewrap) or denied writes (macOS), not only the top `.git`, so a job
     rooted above a repository cannot change its submodules or worktrees.
   - before it adds, diffs or commits in a working copy, Annex looks for any
     `.git` or git folder below the top one, node_modules included, and for
-    submodule entries the job's starting commit did not have, and refuses with
+    submodule entries the job's starting commit did not have or that point at
+    another commit, and refuses with
     `UntrustedGitError` if it finds one: Annex never makes such repositories
-    itself, and `git add -A` would run git inside them.
+    itself, and `git add -A` would run git inside them. Diffs name the
+    commit they compare with by its id, so a tracked file called HEAD is no
+    problem.
+  - Known and accepted: inside bubblewrap a job can rename the parent of a
+    read-only git folder (for example `projA` when the sandbox's folder is
+    the one above it) and put a copy in its place. The copy's program
+    settings are blanked as for any repository, and changed git files are
+    noticed; what remains is that Annex could read altered history from the
+    copy. That is integrity only, not a way to run programs, so no fix.
   - `createSandbox` adds the worktree with `--no-checkout`, then reads the
     settings from inside it, on the job branch, and only then checks out. Every
     program the repository's settings name, includes and `includeIf` too, is
