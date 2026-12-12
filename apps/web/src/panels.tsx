@@ -405,7 +405,7 @@ export function SkillsStore({ fail }: Props) {
 }
 
 export function DiscordSetup({ fail }: Props) {
-  const [s, load] = useLoaded<{ configured: boolean; user?: string; error?: string }>("/api/discord", fail);
+  const [s, load] = useLoaded<{ configured: boolean; user?: string; bot?: string; error?: string; access: Access }>("/api/discord", fail);
   const [token, setToken] = useState("");
   const [user, setUser] = useState("");
   const [busy, setBusy] = useState(false);
@@ -416,11 +416,15 @@ export function DiscordSetup({ fail }: Props) {
   };
   return (
     <>
-      <p className="dim">Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too.</p>
+      <p className="dim">Message the bot to talk to the agent. Jobs that ask first send you a direct message; react ✅ or ❌ within 15 minutes. Results can be sent here too. Your messages and its answers pass through Discord's servers.</p>
       {s.error && <p className="notice">{s.error}</p>}
       {s.configured ? (
         <>
-          <p>Connected. Messages go to user {s.user}.</p>
+          <p>Connected{s.bot ? <> as <b>{s.bot}</b></> : ""}. Only user {s.user} is answered.</p>
+          <div className="card">
+            <b>What messages may do</b>
+            <AccessChoice value={s.access} onChange={(access) => void call("/api/discord/access", { access }, "PUT").then(load, fail)} />
+          </div>
           <button className="danger" onClick={() => confirm("Disconnect Discord?") && void save("", "")}>Disconnect</button>
         </>
       ) : (

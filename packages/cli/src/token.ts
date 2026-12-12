@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_SERVER } from "./args.js";
 import { UsageError } from "./errors.js";
 
 export const OWNER_TOKEN_FILE = "owner-token";
@@ -34,10 +35,23 @@ export function sendsTokenInClear(server: string): boolean {
   return new URL(server).protocol === "http:" && !isLoopbackServer(server);
 }
 
-export function localTokenFiles(env: Record<string, string | undefined>, cwd: string): string[] {
+const SYSTEM_SERVICE_PORT = new URL(DEFAULT_SERVER).port;
+
+function systemServiceTokenCopies(env: Record<string, string | undefined>): string[] {
+  const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined];
+  const copies = configHomes.filter((home): home is string => !!home).map((home) => join(home, "annex", OWNER_TOKEN_FILE));
+  return [...new Set(copies)];
+}
+
+function targetsSystemServicePort(server: string): boolean {
+  return new URL(server).port === SYSTEM_SERVICE_PORT;
+}
+
+export function localTokenFiles(env: Record<string, string | undefined>, cwd: string, server: string): string[] {
   const dataDir = env.ANNEX_DATA_DIR?.trim();
   return [
     ...(dataDir ? [join(dataDir, OWNER_TOKEN_FILE)] : []),
+    ...(targetsSystemServicePort(server) ? systemServiceTokenCopies(env) : []),
     join(cwd, DEFAULT_DATA_DIR, OWNER_TOKEN_FILE),
   ];
 }
@@ -57,7 +71,7 @@ export function resolveToken(sources: TokenSources): string | undefined {
   const env = nonBlank(sources.env.ANNEX_TOKEN);
   if (env !== undefined) return checked(env, "ANNEX_TOKEN");
   if (!isLoopbackServer(sources.server)) return undefined;
-  for (const file of localTokenFiles(sources.env, sources.cwd)) {
+  for (const file of localTokenFiles(sources.env, sources.cwd, sources.server)) {
     const found = nonBlank(sources.readTextFile(file));
     if (found !== undefined) return checked(found, file);
   }

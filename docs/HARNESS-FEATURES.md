@@ -149,5 +149,9 @@ All under `~/.annex` of the user the core runs as; owner-only API.
 
 - Past chats: `search_chats` searches saved sessions.
 - Skill proposals: `propose_skill` writes to `skills-pending/`; only an approval in the app puts one in use.
-- Discord: `discord.json` (bot token, one user ID). `ask` jobs send a direct message and wait for ✅ or ❌
-  (Discord first, else a paired Telegram phone).
+- Discord: `discord.json` (bot token, one user ID, access level). The bot polls its direct-message channel with
+  the owner (REST, no gateway, no extra dependency) and answers like Telegram does: one chat at a time,
+  `/new` or `/start` begins a fresh one, access `read` (default), `ask` or `full`, changed with
+  `PUT /api/discord/access`. Only the configured user ID is answered; bots, other people and server channels are
+  ignored. `ask` jobs send a direct message and wait for ✅ or ❌ (Discord first, else a paired Telegram phone).
+  Files are not handled, same as Telegram.
