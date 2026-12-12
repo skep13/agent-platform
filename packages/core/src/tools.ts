@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
-import { hardenedGit } from "./git-hardening.js";
+import { captureHardenedGit } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
 import { isPublishCommand, publishReason, type Tier } from "./safety.js";
@@ -244,6 +244,7 @@ interface Launch {
   env: NodeJS.ProcessEnv;
   container?: { job: JobContainer; name: string };
   done?: () => void;
+  hardenedGit?: boolean;
 }
 
 function hostEnv(): Record<string, string> {
@@ -271,9 +272,10 @@ function runnerFor(words: string[], ctx: ToolContext): Runner {
     return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
   }
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
-  const args = words[0] === "git" ? hardenedGit(words.slice(1)) : words.slice(1);
-  return { launch: { file: words[0]!, args, env: hostEnv() } };
+  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: words[0] === "git" } };
 }
+
+const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
   const runner = runnerFor(words, ctx);
@@ -285,21 +287,25 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       if (!launch.container || !cutShort) return resolveFinished(result);
       void removeContainer(launch.container.job.runtime, launch.container.name).then(() => resolveFinished(result));
     };
-    execFile(
-      launch.file,
-      launch.args,
-      { cwd: ctx.root, env: launch.env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal, windowsHide: true },
-      (error, stdout, stderr) => {
-        const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
-        if (!error) return resolveResult(ok(text || "(no output)"));
-        const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
-        cutShort = ctx.signal?.aborted === true || e.killed === true;
-        if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
-        if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-        if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
-        resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
-      },
-    );
+    const finish = (error: ExecFileException | null, stdout: string, stderr: string) => {
+      const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
+      if (!error) return resolveResult(ok(text || "(no output)"));
+      const e = error;
+      cutShort = ctx.signal?.aborted === true || e.killed === true;
+      if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
+      if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
+      if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
+      resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
+    };
+    if (launch.hardenedGit) {
+      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const };
+      captureHardenedGit(ctx.root, launch.args, options).then(
+        (run) => finish(run.error, run.stdout, run.stderr),
+        (e: unknown) => resolveResult(fail(ctx.signal?.aborted ? "Stopped." : e instanceof Error ? e.message : String(e))),
+      );
+      return;
+    }
+    execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
   }).finally(() => launch.done?.());
 }
 
