@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTextAction, runAgent, type AgentStep } from "../src/agent.js";
 import { ToolsUnsupportedError, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
-import { applySandbox, createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
+import { UntrustedGitError } from "../src/git-hardening.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY, resolveInside, splitCommand, TOOLS } from "../src/tools.js";
 
 const provider = { id: "test", baseUrl: "http://test.invalid/v1" };
@@ -249,6 +250,32 @@ describe("sandbox", () => {
     expect(diff.files).toContain("M sum.js");
     expect(existsSync(join(root, "filter"))).toBe(false);
     expect(existsSync(join(root, "textconv"))).toBe(false);
+  });
+
+  it("never runs git inside a repository that appeared in the working copy, node_modules included", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const sb = await createSandbox(repo, "embedded", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const inner = join(sb.path, "node_modules", "x");
+    mkdirSync(inner, { recursive: true });
+    git(inner, "init", "-q", "-b", "main");
+    writeFileSync(join(inner, ".gitattributes"), "f filter=evil\n");
+    writeFileSync(join(inner, "f"), "x\n");
+    git(inner, "add", "-A");
+    git(inner, "commit", "-q", "-m", "x");
+    git(inner, "config", "filter.evil.clean", `touch "${join(marks, "clean").replace(/\\/g, "/")}"; cat`);
+    utimesSync(join(inner, "f"), new Date("2020-01-01"), new Date("2020-01-01"));
+    await expect(commitSandbox(sb, "turn")).rejects.toThrow(UntrustedGitError);
+    await expect(diffSandbox(sb)).rejects.toThrow(/node_modules/);
+    expect(readdirSync(marks)).toEqual([]);
+  });
+
+  it("refuses a submodule entry the job's starting commit did not have", async () => {
+    const repo = buggyRepo();
+    const sb = await createSandbox(repo, "gitlink", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    git(sb.path, "update-index", "--add", "--cacheinfo", `160000,${head},lib`);
+    await expect(diffSandbox(sb)).rejects.toThrow(/lib/);
   });
 
   it("explains a workspace that is not usable", async () => {

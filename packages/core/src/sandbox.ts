@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { assertGitTrusted, NO_DIFF_PROGRAMS, runHardenedGit, type PinnedGitDir } from "./git-hardening.js";
+import { dirname, join, relative, resolve } from "node:path";
+import { assertGitTrusted, findGitFolders, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -14,6 +14,7 @@ export interface Sandbox {
   /** The repository the worktree belongs to. */
   repo: string;
   gitDir?: string;
+  base?: string;
 }
 
 export interface DiffResult {
@@ -50,6 +51,24 @@ async function worktreeGitDir(repo: string, path: string, signal?: AbortSignal):
   return join(admin, found);
 }
 
+const GITLINK_MODE = "160000";
+
+async function submoduleEntries(sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<Set<string>> {
+  const listing = await inSandbox(sandbox, args, signal);
+  return new Set(listing.split("\0").filter((line) => line.startsWith(`${GITLINK_MODE} `)).map((line) => line.slice(line.indexOf("\t") + 1)));
+}
+
+async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: AbortSignal): Promise<void> {
+  const found = findGitFolders(sandbox.path);
+  if (!found) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds too many files or folders to check for repositories inside it.`);
+  const ownGitFile = join(sandbox.path, ".git");
+  const embedded = found.filter((path) => path !== ownGitFile).map((path) => relative(sandbox.path, path));
+  const started = sandbox.base ? await submoduleEntries(sandbox, ["ls-tree", "-r", "-z", sandbox.base], signal) : new Set<string>();
+  const added = [...(await submoduleEntries(sandbox, ["ls-files", "--stage", "-z"], signal))].filter((path) => !started.has(path));
+  const strangers = [...embedded, ...added];
+  if (strangers.length) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds repositories Annex did not make (${strangers.slice(0, 5).join(", ")}). Remove them, then try again.`);
+}
+
 /** A short branch-safe id: letters and digits from the task id. */
 const slug = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job";
 
@@ -60,15 +79,15 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   const top = (await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" is not a git repository.`);
   })).trim();
-  await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
+  const base = (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" has no commits yet, so a job has nothing to start from.`);
-  });
+  })).trim();
   mkdirSync(sandboxesDir, { recursive: true });
   const name = slug(taskId);
   const path = join(sandboxesDir, name);
   const branch = `annex/${name}`;
-  await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, "HEAD"], signal);
-  const sandbox = { path, branch, repo: top, gitDir: await worktreeGitDir(top, path, signal) };
+  await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, base], signal);
+  const sandbox = { path, branch, repo: top, gitDir: await worktreeGitDir(top, path, signal), base };
   await inSandbox(sandbox, ["reset", "--hard", "-q", "HEAD"], signal);
   return sandbox;
 }
@@ -76,6 +95,7 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 /** Everything the job changed against where it started, including new files. Does not commit. */
 export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
+  await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
   await inSandbox(sandbox, ["add", "-A"], signal);
   const names = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], signal);
   let patch = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], signal);
@@ -95,6 +115,7 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
+  await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
   await inSandbox(sandbox, ["add", "-A"], signal);
   const staged = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
@@ -151,5 +172,7 @@ export async function reopenSandbox(repo: string, path: string, branch: string):
   const ok = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}`]).then(() => true, () => false);
   if (!ok) return null;
   const gitDir = await worktreeGitDir(repo, path).catch(() => null);
-  return gitDir ? { path, branch, repo, gitDir } : null;
+  if (!gitDir) return null;
+  const base = (await git(repo, ["merge-base", `refs/heads/${branch}`, "HEAD"]).catch(() => "")).trim();
+  return { path, branch, repo, gitDir, ...(base ? { base } : {}) };
 }
