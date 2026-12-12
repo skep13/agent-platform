@@ -48,6 +48,20 @@ apply to every `/api` path and run before the token check:
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 
+**The address grants nothing.** Coming from `127.0.0.1` or `::1` does not make
+a request the owner. Behind a tunnel or reverse proxy on the same machine
+(cloudflared, Caddy, nginx, ngrok, Tailscale Funnel) every visitor arrives
+from loopback, so in token mode the owner is only ever the owner token or a
+web login made with it. The one thing loopback still adds, on top of the owner
+token, is `POST /api/chats` with an absolute folder that is not on the
+server's list (what `annex chat` sends from the folder it runs in). That needs
+a direct connection: a request carrying a forwarding header (`Forwarded`,
+`X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Via`,
+`X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP`) gets the usual 400 for a
+folder that is not on the list. A reverse proxy in front of Annex must send
+`X-Forwarded-For` (nginx and Caddy can be set to), or the core cannot tell its
+requests from direct ones.
+
 ## Authentication
 
 `server.auth` in `config.yaml` is `"token"` (the default) or `"off"`. In token
@@ -117,11 +131,15 @@ bound to loopback:
   `127.0.0.1` or `[::1]`, with or without a port). Any other `Host` gets 403,
   so a name that reaches the core through a tunnel or reverse proxy is
   refused.
-- A proxy or tunnel that rewrites `Host` to a loopback value gets past that
-  check, and then nothing asks for a token. Auth off is not safe behind a
-  tunnel or reverse proxy of any kind. For a Cloudflare Tunnel, Caddy, nginx
-  or similar, use `server.auth: "token"` and list the public name in
-  `server.allowedHosts`.
+- Every `/api` request that carries a forwarding header (`Forwarded`,
+  `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`, `Via`,
+  `X-Real-IP`, `CF-Connecting-IP` or `True-Client-IP`) gets 403, `/api/health` included, because it came through
+  a proxy or tunnel and nothing would ask it for a token.
+- A proxy or tunnel that rewrites `Host` to a loopback value and sends none of
+  those headers still gets past both checks, and then nothing asks for a
+  token. Auth off is not safe behind a tunnel or reverse proxy of any kind.
+  For a Cloudflare Tunnel, Caddy, nginx or similar, use `server.auth: "token"`
+  and list the public name in `server.allowedHosts`.
 - The Origin check still applies.
 
 **Sending a token.** The `annex` client sends the token in a header. Over plain
@@ -173,7 +191,7 @@ Every error from these endpoints is a JSON object with one field:
 |---|---|
 | 400 | A required field is missing, blank, or not a string, or the body is not JSON |
 | 401 | No token, a wrong or revoked token, or no valid session (see [authentication](#authentication)) |
-| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a token route |
+| 403 | Unknown `Host`, a cross-origin request (see above), a forwarded request with `server.auth: "off"`, or a named token used on a token route |
 | 404 | No task with that id (or no token with that name) |
 | 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
 | 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
@@ -473,7 +491,7 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
-| `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works |
+| `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |
 
 A job with `"every": "hook"` runs only when its webhook is called; it gets a
 secret when it is made. A job may also carry `"web": { "search": true, "sites": ["bbc.co.uk", "*.github.com"] }`

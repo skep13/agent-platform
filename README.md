@@ -127,9 +127,10 @@ stage; its service and shared resources are not part of a personal install.
   more, from the web UI. Each job has an access level: read only, ask first
   (commands outside the allowed list go to you), or full. Jobs that may act
   copy the shared folder first and keep the last ten backups.
-- **Telegram and Discord:** a paired Telegram chat can talk to the agent and
-  receive job results, with the access level you set (read only by default).
-  Discord can send you approval questions that you answer with a reaction.
+- **Telegram and Discord:** a paired Telegram chat, or the Discord user ID you
+  set, can talk to the agent and receive job results, with the access level you
+  set (read only by default). On Discord the bot answers only you, in direct
+  messages. Approval questions on Discord are answered with a reaction.
 - **Coding from another machine:** `annex code "<request>"` runs a coding
   task on the server in its own git worktree under `~/.annex/sandboxes`,
   asks before commands outside an allowed list, then lets you apply, revise
@@ -220,7 +221,8 @@ a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
-start with `server.allowedHosts` set, and answers only loopback `Host` names.
+start with `server.allowedHosts` set, answers only loopback `Host` names, and
+refuses any request carrying a forwarding header such as `X-Forwarded-For`.
 A tunnel or reverse proxy needs token mode: auth off is not safe behind one.
 
 API keys go in environment variables named in `config.yaml`
