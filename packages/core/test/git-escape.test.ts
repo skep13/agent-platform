@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -36,6 +36,7 @@ function plantGitdir(box: Sandbox, marker: string): void {
   writeFileSync(join(evil, "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = "${touch.replace(/"/g, '\\"')}; false"\n[diff]\n\texternal = "${touch.replace(/"/g, '\\"')}; false"\n`);
   writeFileSync(join(evil, "hooks", "pre-commit"), `#!/bin/sh\n${touch}\n`);
   chmodSync(join(evil, "hooks", "pre-commit"), 0o755);
+  rmSync(join(box.path, ".git"), { force: true });
   writeFileSync(join(box.path, ".git"), "gitdir: evil\n");
 }
 
