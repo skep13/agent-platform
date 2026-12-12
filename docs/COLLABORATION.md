@@ -51,25 +51,33 @@ with a test that failed before it.
   it, and the diff gained `--no-ext-diff`; the `security-followups` branch
   hardens the rest.
 - `annex reviews` shows the comments first and sends nothing until the owner
-  says yes; only comments from OWNER, MEMBER or COLLABORATOR are offered.
+  says yes; only comments from OWNER or COLLABORATOR are offered, and the yes
+  is bound to a hash of each comment as shown (an edit since means 409).
 - The GitHub token goes only to github.com or the `apiUrl` host; any other
   push remote is refused with a message.
 - `annex setup --tunnel` asks for (or takes) the host name and adds it to
-  `server.allowedHosts` through `POST /api/server/allowed-hosts`, showing the
-  change; `--quick` is gone.
-- Coding jobs nobody watches use your sandbox, else the container, else are
-  refused, the same as unattended chats.
+  `server.allowedHosts` through `POST /api/server/allowed-hosts` (owner,
+  direct loopback, no forwarding headers; exclusive temp file, a symlinked
+  config.yaml is refused), showing the change; `--quick` is gone.
+- Commands nobody watches (coding jobs and chats) run in the container when
+  one is configured, else in your sandbox, else are refused. This reverses
+  "the sandbox before a container" in `runnerFor` (tools.ts) and its test;
+  git still runs in the sandbox, since it cannot run in the container.
 - The command classifier looks through `env`, `xargs`, `sudo`, `nice`,
-  `timeout`, `nohup`, `command`, `exec` and `sh -c`/`bash -c`; runner targets
-  named publish, deploy, release, upload or push ask every time; "always" is
-  never stored under a wrapper word.
+  `timeout`, `nohup`, `command`, `exec` and `sh -c`/`bash -c`, and past a
+  program's own options (`npm -w pkg publish`, `cargo +nightly publish`,
+  `git -C . push`); runner targets named publish, deploy, release, upload or
+  push ask every time; "always" for a wrapper or a package or git tool is
+  stored for the whole command, never the program.
 - Only the owner token opens pull requests, pushes, sends review comments and
   answers publish questions.
 - Smaller ones: phone questions stop once answered elsewhere and say
   "Already answered."; the log names the paired person who answered; queue
   aging (`tasks.queue.agingMinutes`, default 30) and an estimate from elapsed
   time without approval waits; `annex diff` uses a copy of the index;
-  leftover `annex.task` containers are removed at start-up; clearer
+  this core's leftover containers (label `annex.instance`, id in
+  `instance-id` in the data directory) are removed at start-up when
+  containers are on; clearer
   `annex code` message without a terminal; `annex apply --mode patch` is byte
   exact.
 
