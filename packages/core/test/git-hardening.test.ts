@@ -9,12 +9,14 @@ import {
   findGitFolders,
   gitFilesChanged,
   hardenedGitEnv,
+  holdGitIn,
   keepUntrustedGitFoldersIn,
   readRepositorySettings,
   runHardenedGit,
   snapshotGitFiles,
   trustGitAgain,
   UntrustedGitError,
+  watchGitFilesDuring,
 } from "../src/git-hardening.js";
 
 const folder = () => realpathSync.native(mkdtempSync(join(tmpdir(), "annex-gh-")));
@@ -151,6 +153,24 @@ describe("git hardening", () => {
     const seen = snapshotGitFiles(root)!;
     expect(seen.has(join(root, "objects", "x", ".git", "HEAD"))).toBe(true);
     expect(seen.has(join(root, "HEAD"))).toBe(true);
+  });
+
+  it("keeps Annex's git and a sandboxed run apart in the same folder, above it or below it", async () => {
+    const root = folder();
+    const below = join(root, "below");
+    mkdirSync(below);
+    await holdGitIn(root, async () => {
+      expect(() => watchGitFilesDuring(below)).toThrow(UntrustedGitError);
+      expect(() => watchGitFilesDuring(root)).toThrow(/Annex is running git/);
+    });
+    const watch = watchGitFilesDuring(below);
+    try {
+      expect(() => assertGitTrusted(root)).toThrow(UntrustedGitError);
+      await expect(runHardenedGit(root, ["status"])).rejects.toThrow(/while a sandboxed command runs/);
+    } finally {
+      watch.finish();
+    }
+    expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
   });
 
   it("keeps the folders it distrusts in a file until the owner removes them", () => {

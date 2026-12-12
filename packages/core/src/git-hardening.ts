@@ -90,21 +90,24 @@ function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, o
   });
 }
 
-export async function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
-  assertGitTrusted(cwd);
-  const base = opts.env ?? process.env;
-  const listing = await execGit(cwd, LIST_GIT_SETTINGS, hardenedGitEnv(base, [], opts.pinned), opts);
-  const settings = readRepositorySettings(listing);
-  if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
-    throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
-  }
-  return execGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
+export function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
+  return holdGitIn(cwd, async () => {
+    assertGitTrusted(cwd);
+    const base = opts.env ?? process.env;
+    const listing = await execGit(cwd, LIST_GIT_SETTINGS, hardenedGitEnv(base, [], opts.pinned), opts);
+    const settings = readRepositorySettings(listing);
+    if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
+      throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
+    }
+    return execGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
+  });
 }
 
 export class UntrustedGitError extends Error {}
 
 const untrustedHere = new Map<string, string[]>();
 const watchedRuns = new Map<string, number>();
+const annexGitRuns = new Map<string, number>();
 let untrustedListFile: string | undefined;
 
 const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
@@ -113,6 +116,30 @@ const isWithin = (path: string, folder: string): boolean => {
   const rel = NAMES_IGNORE_CASE ? relative(folder.toLowerCase(), path.toLowerCase()) : relative(folder, path);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
+
+const overlaps = (a: string, b: string): boolean => isWithin(a, b) || isWithin(b, a);
+
+function countRun(runs: Map<string, number>, folder: string, by: number): void {
+  const left = (runs.get(folder) ?? 0) + by;
+  if (left > 0) runs.set(folder, left);
+  else runs.delete(folder);
+}
+
+export async function holdGitIn<T>(dir: string, work: () => Promise<T>): Promise<T> {
+  const folder = canonical(dir);
+  countRun(annexGitRuns, folder, 1);
+  try {
+    return await work();
+  } finally {
+    countRun(annexGitRuns, folder, -1);
+  }
+}
+
+function assertNoAnnexGitIn(folder: string): void {
+  for (const running of annexGitRuns.keys()) {
+    if (overlaps(running, folder)) throw new UntrustedGitError(`Annex is running git in ${running}, so a sandboxed command cannot start in ${folder} now. Try again when it has finished.`);
+  }
+}
 
 function readUntrustedList(): Map<string, string[]> {
   const all = new Map(untrustedHere);
@@ -160,7 +187,7 @@ export function assertGitTrusted(dir: string): void {
     throw new UntrustedGitError(`Annex will not run git in ${dir}: a sandboxed command changed git files in ${folder} (${changes.slice(0, 5).join(", ")}). Check them, then ${where} to allow git there again.`);
   }
   for (const folder of watchedRuns.keys()) {
-    if (isWithin(here, folder)) throw new UntrustedGitError(`Annex will not run git in ${dir} while a sandboxed command runs in ${folder}. Try again when it has finished.`);
+    if (overlaps(here, folder)) throw new UntrustedGitError(`Annex will not run git in ${dir} while a sandboxed command runs in ${folder}. Try again when it has finished.`);
   }
 }
 
@@ -320,17 +347,16 @@ function walkBeforeARun(folder: string, limits: SnapshotLimits): GitWalk {
 
 export function watchGitFilesDuring(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): GitFilesWatch {
   const folder = canonical(root);
+  assertNoAnnexGitIn(folder);
   const before = walkBeforeARun(folder, limits);
-  watchedRuns.set(folder, (watchedRuns.get(folder) ?? 0) + 1);
+  countRun(watchedRuns, folder, 1);
   let finished = false;
   const finish = () => {
     if (finished) return;
     finished = true;
     const changes = gitFilesChanged(before.seen, safeSnapshot(folder, limits), folder);
     if (changes.length) distrustGitIn(folder, changes);
-    const left = watchedRuns.get(folder)! - 1;
-    if (left > 0) watchedRuns.set(folder, left);
-    else watchedRuns.delete(folder);
+    countRun(watchedRuns, folder, -1);
   };
   return { gitFolders: before.gitFolders, finish };
 }

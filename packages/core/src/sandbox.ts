@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { assertGitTrusted, findGitFolders, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { assertGitTrusted, findGitFolders, holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -96,8 +96,12 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 }
 
 /** Everything the job changed against where it started, including new files. Does not commit. */
-export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
-  if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
+export function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
+  if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) return Promise.reject(new Error("That is not a commit."));
+  return holdGitIn(sandbox.path, () => diffHeld(sandbox, since, signal));
+}
+
+async function diffHeld(sandbox: Sandbox, since: string, signal?: AbortSignal): Promise<DiffResult> {
   await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
   const from = (await inSandbox(sandbox, ["rev-parse", "--verify", "--quiet", `${since}^{commit}`], signal)).trim();
   await inSandbox(sandbox, ["add", "-A"], signal);
@@ -118,7 +122,11 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 }
 
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
-export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
+export function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
+  return holdGitIn(sandbox.path, () => commitHeld(sandbox, message, signal));
+}
+
+async function commitHeld(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await refuseRepositoriesAnnexDidNotMake(sandbox, signal);
   await inSandbox(sandbox, ["add", "-A"], signal);
   const staged = await inSandbox(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);

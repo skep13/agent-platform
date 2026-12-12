@@ -1,4 +1,5 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import childProcess, { execFileSync, spawn, spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -311,7 +312,7 @@ const plantRepositoryIn = (dir: string, marker: string): string[] => [
   "touch -t 202001010000 f",
 ];
 
-describe.runIf(jailAvailable())("a working copy that looks like a git folder", () => {
+describe.runIf(jailAvailable())("a working copy that looks like a git folder, and a run that starts while Annex runs git", () => {
   it("still finds a repository planted under objects/ when the working copy tracks HEAD and objects", async () => {
     const base = mkdtempSync(join(tmpdir(), "annex-rootlike-"));
     const repo = repoWithSubmoduleAt(base, "objects/x", { HEAD: "ref: refs/heads/main\n", "objects/keep": "k\n" });
@@ -321,5 +322,37 @@ describe.runIf(jailAvailable())("a working copy that looks like a git folder", (
     await commitSandbox(sandbox, "turn").catch(() => undefined);
     await expect(diffSandbox(sandbox)).rejects.toThrow(UntrustedGitError);
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses to start a sandboxed run between Annex's settings check and its git add", async () => {
+    const base = mkdtempSync(join(tmpdir(), "annex-race-"));
+    const repo = repoWithSubmoduleAt(base, "lib");
+    const marker = join(base, "ESCAPED");
+    const sandbox = await createSandbox(repo, "race", join(base, "boxes"));
+    let jailRefused: unknown = null;
+    const startRunBeforeAdd = (args: unknown) => {
+      if (!Array.isArray(args) || !args.includes("add")) return;
+      childProcess.execFile = originalExecFile;
+      syncBuiltinESMExports();
+      try {
+        runJailed(sandbox.path, plantRepositoryIn("lib", marker));
+      } catch (e) {
+        jailRefused = e;
+      }
+    };
+    const originalExecFile = childProcess.execFile;
+    childProcess.execFile = ((file: string, args: unknown, ...rest: unknown[]) => {
+      if (file === "git") startRunBeforeAdd(args);
+      return (originalExecFile as (...a: unknown[]) => unknown)(file, args, ...rest);
+    }) as typeof childProcess.execFile;
+    syncBuiltinESMExports();
+    try {
+      await diffSandbox(sandbox).catch(() => undefined);
+    } finally {
+      childProcess.execFile = originalExecFile;
+      syncBuiltinESMExports();
+    }
+    expect(existsSync(marker)).toBe(false);
+    expect(jailRefused).toBeInstanceOf(UntrustedGitError);
   });
 });
