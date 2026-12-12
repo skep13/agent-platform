@@ -52,6 +52,19 @@ export interface PullRequestStatus {
   checks: { name: string; state: "passing" | "failing" | "pending" | "skipped"; url: string | null }[];
 }
 
+export interface ReviewComment {
+  id: string;
+  author: string;
+  association: string;
+  where: string | null;
+  body: string;
+}
+
+export interface ReviewPreview {
+  comments: ReviewComment[];
+  ignored: number;
+}
+
 export interface ActionEntry {
   at: string;
   who: string;

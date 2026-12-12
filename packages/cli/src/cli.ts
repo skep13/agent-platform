@@ -125,6 +125,22 @@ export async function codeSession(client: Client, request: string, options: { re
   }
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function reviewSession(client: Client, id: string, json: boolean, print: Print, io: Pick<Io, "ask">): Promise<void> {
+  const preview = await client.reviewComments(id);
+  if (json) return print(JSON.stringify(preview, null, 2));
+  const { comments, ignored } = preview;
+  if (ignored) print(`${plural(ignored, "comment")} from people without write access ${ignored === 1 ? "was" : "were"} left out.`);
+  if (!comments.length) return print("No new review comments from people with write access.");
+  print(comments.map((c) => `- ${c.author} (${c.association})${c.where ? ` on ${c.where}` : ""}: ${c.body}`).join("\n"));
+  if (!io.ask) return print("Nothing was sent: run annex reviews in a terminal to confirm.");
+  const answer = (await io.ask(`Send these ${plural(comments.length, "comment")} to the worker? [y/N] `)).trim().toLowerCase();
+  if (answer !== "y" && answer !== "yes") return print("Nothing was sent.");
+  const { task, sent } = await client.sendReviewComments(id, comments.map((c) => c.id));
+  print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
+}
+
 async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder"> = {}): Promise<void> {
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
@@ -198,11 +214,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       print(json ? JSON.stringify(pr, null, 2) : renderPullRequest(pr));
       return;
     }
-    case "reviews": {
-      const { task, sent } = await client.sendReviewComments(await client.resolveId(command.id));
-      print(json ? JSON.stringify({ task, sent }, null, 2) : sent ? `Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${task.id.slice(0, 8)}.` : "No new review comments.");
-      return;
-    }
+    case "reviews":
+      return reviewSession(client, await client.resolveId(command.id), json, print, io);
     case "log": {
       const actions = await client.actions(await client.resolveId(command.id));
       print(json ? JSON.stringify({ actions }, null, 2) : renderActions(actions));

@@ -32,8 +32,9 @@ Commands:
                                 Push a coding task's branch to GitHub and open a pull
                                 request, or push again to the one it has
   checks <id>                   Show the CI checks on a task's pull request
-  reviews <id>                  Send new review comments on the pull request to the
-                                worker, which revises the job
+  reviews <id>                  Show new review comments on the pull request from people
+                                with write access and, once you say yes, send them to
+                                the worker, which revises the job
   apply <id> [--mode merge|ff|patch] [--target <branch>]
                                 Bring an approved coding task's branch into its repository:
                                 a merge commit (default), a fast-forward only, or a patch

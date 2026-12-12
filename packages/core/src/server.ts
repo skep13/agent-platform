@@ -22,6 +22,7 @@ import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
+import { REVIEW_COMMENT_ID } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -49,6 +50,7 @@ const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstre
 const PR_TITLE_MAX = 256;
 const PR_BODY_MAX = 60_000;
 const BRANCH_MAX = 200;
+const REVIEW_COMMENTS_MAX = 300;
 
 function pullRequestProblem(body: Record<string, unknown>): string | null {
   if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim() || body.title.length > PR_TITLE_MAX)) return `title must be text of up to ${PR_TITLE_MAX} characters`;
@@ -337,7 +339,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.get("/api/tasks/:id/pr", (c) => taskCall(c, () => tasks.pullRequestStatus(c.req.param("id"))));
 
-  app.post("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), whoOf(c))));
+  app.get("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.reviewComments(c.req.param("id"))));
+
+  app.post("/api/tasks/:id/pr/comments", limitBody, async (c) => {
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { ids?: unknown };
+    const ids = body.ids;
+    const valid = Array.isArray(ids) && ids.length > 0 && ids.length <= REVIEW_COMMENTS_MAX && ids.every((i) => typeof i === "string" && REVIEW_COMMENT_ID.test(i));
+    if (!valid) return c.json({ error: `ids must list 1 to ${REVIEW_COMMENTS_MAX} comment ids from GET .../pr/comments` }, 400);
+    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), ids as string[], whoOf(c)));
+  });
 
   app.get("/api/tasks/:id/diff", async (c) => {
     try {

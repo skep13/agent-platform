@@ -43,9 +43,38 @@ describe("annex pr, checks and reviews", () => {
     const status = { number: 7, url: "https://github.test/o/r/pull/7", state: "open", draft: false, head: "f".repeat(40), ci: "failing", checks: [{ name: "test", state: "failing", url: "https://ci.test/2" }] };
     const checks = await annex(["checks", ID], fakeServer(() => status));
     expect(checks.out).toContain("Pull request #7 is open: https://github.test/o/r/pull/7\nCI failing:\n  FAILED  test  https://ci.test/2");
-    const server = fakeServer(() => ({ task: { id: ID }, sent: 2 }));
-    const reviews = await annex(["reviews", ID], server);
-    expect(server.seen[0]).toMatchObject({ method: "POST", path: `/api/tasks/${ID}/pr/comments` });
-    expect(reviews.out).toContain("Sent 2 new review comments to the worker");
+  });
+});
+
+describe("annex reviews", () => {
+  const preview = { comments: [{ id: "review-12", author: "rita", association: "MEMBER", where: null, body: "Please add a test." }, { id: "line-11", author: "sam", association: "OWNER", where: "sum.js:1", body: "Name this add?" }], ignored: 1 };
+  const reviewServer = () => fakeServer((method) => (method === "GET" ? preview : { task: { id: ID }, sent: 2 }));
+
+  async function reviews(answer: string | undefined, server = reviewServer()) {
+    const out: string[] = [];
+    const asked: string[] = [];
+    const ask = answer === undefined ? undefined : async (q: string) => (asked.push(q), answer);
+    const code = await run(["reviews", ID], { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: () => undefined, fetch: server.fetch, cwd: "/nowhere", ask });
+    return { code, out: out.join("\n"), asked, server };
+  }
+
+  it("prints the comments it would send and sends them only after a yes", async () => {
+    const yes = await reviews("y");
+    expect(yes.out).toContain("rita (MEMBER): Please add a test.");
+    expect(yes.out).toContain("sam (OWNER) on sum.js:1: Name this add?");
+    expect(yes.out).toContain("1 comment from people without write access was left out.");
+    expect(yes.asked).toEqual(["Send these 2 comments to the worker? [y/N] "]);
+    expect(yes.server.seen.map((s) => s.method)).toEqual(["GET", "POST"]);
+    expect(yes.server.seen[1]).toEqual({ method: "POST", path: `/api/tasks/${ID}/pr/comments`, body: { ids: ["review-12", "line-11"] } });
+    expect(yes.out).toContain("Sent 2 new review comments to the worker");
+  });
+
+  it("sends nothing on a no, or with nobody to ask", async () => {
+    const no = await reviews("n");
+    expect(no.server.seen.map((s) => s.method)).toEqual(["GET"]);
+    expect(no.out).toContain("Nothing was sent.");
+    const unattended = await reviews(undefined);
+    expect(unattended.server.seen.map((s) => s.method)).toEqual(["GET"]);
+    expect(unattended.out).toContain("Nothing was sent: run annex reviews in a terminal to confirm.");
   });
 });

@@ -19,7 +19,8 @@ const commandName = (argv: string[]): string | undefined => {
   return undefined;
 };
 const command = commandName(process.argv.slice(2));
-const interactive = (command === "code" || command === "chat") && Boolean(process.stdin.isTTY && process.stdout.isTTY);
+const ASKING_COMMANDS = new Set(["code", "chat", "reviews"]);
+const interactive = ASKING_COMMANDS.has(command ?? "") && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
 const abort = new AbortController();
 let turn = new AbortController();

@@ -1,6 +1,6 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -194,8 +194,12 @@ export class Client {
     return this.call<PullRequestStatus>("GET", `/api/tasks/${id}/pr`);
   }
 
-  sendReviewComments(id: string): Promise<{ task: Task; sent: number }> {
-    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`);
+  reviewComments(id: string): Promise<ReviewPreview> {
+    return this.call<ReviewPreview>("GET", `/api/tasks/${id}/pr/comments`);
+  }
+
+  sendReviewComments(id: string, ids: string[]): Promise<{ task: Task; sent: number }> {
+    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`, { ids });
   }
 
   async actions(id: string): Promise<ActionEntry[]> {

@@ -6,7 +6,7 @@ import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
-import { DEFAULT_GITHUB, GitHubApi, GitHubError, NO_TOKEN, pushBranch, readToken, remoteOf, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
+import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, pushBranch, readToken, remoteOf, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
@@ -693,9 +693,27 @@ export class TaskStore extends EventEmitter {
     }
   }
 
-  async sendReviewComments(id: string, by = OWNER): Promise<{ task: Task; sent: number }> {
+  async reviewComments(id: string): Promise<{ comments: ReviewComment[]; ignored: number }> {
+    const { task, ref, api } = await this.openedPullRequest(id);
+    const fresh = await this.freshComments(task, ref, api);
+    const comments = fresh.filter(fromWriter);
+    return { comments, ignored: fresh.length - comments.length };
+  }
+
+  async sendReviewComments(id: string, ids: string[], by = OWNER): Promise<{ task: Task; sent: number }> {
     const { task, ref, api } = await this.openedPullRequest(id);
     this.requireStatus(task, ["awaiting_approval"], "send review comments to");
+    const offered = new Map((await this.freshComments(task, ref, api)).filter(fromWriter).map((c) => [c.id, c]));
+    const unknown = ids.filter((c) => !offered.has(c));
+    if (unknown.length) throw new TaskStateError(`Not new comments from people with write access: ${unknown.join(", ")}. List the comments again.`, "conflict");
+    const chosen = [...new Set(ids)].map((c) => offered.get(c)!);
+    if (!chosen.length) return { task, sent: 0 };
+    this.requireStatus(task, ["awaiting_approval"], "send review comments to");
+    this.push(task, { type: "review_comments", at: now(), ids: chosen.map((c) => c.id) });
+    return { task: this.message(id, reviewNote(ref.number, chosen), by), sent: chosen.length };
+  }
+
+  private async freshComments(task: Task, ref: PullRequestRef, api: GitHubApi): Promise<ReviewComment[]> {
     let comments: ReviewComment[];
     try {
       comments = await api.comments(ref);
@@ -704,11 +722,7 @@ export class TaskStore extends EventEmitter {
       throw e;
     }
     const seen = new Set(task.events.flatMap((e) => (e.type === "review_comments" ? e.ids : [])));
-    const fresh = comments.filter((c) => !seen.has(c.id));
-    if (!fresh.length) return { task, sent: 0 };
-    this.requireStatus(task, ["awaiting_approval"], "send review comments to");
-    this.push(task, { type: "review_comments", at: now(), ids: fresh.map((c) => c.id) });
-    return { task: this.message(id, reviewNote(ref.number, fresh), by), sent: fresh.length };
+    return comments.filter((c) => !seen.has(c.id));
   }
 
   private async openedPullRequest(id: string): Promise<{ task: Task; ref: PullRequestRef; api: GitHubApi }> {

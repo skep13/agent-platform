@@ -45,7 +45,9 @@ action goes into an append-only action log per task. See
 A pull request from a job uses a GitHub token from the service's environment
 or `gh`. It reaches git as an HTTP header for the remote's host only and is
 kept out of the timeline, the action log and error messages. Review comments
-from GitHub reach the worker marked as other people's words.
+from GitHub reach the worker only from people with write access to the
+repository, only after the owner has seen them and said yes, and marked as
+other people's words.
 
 ## In scope
 

@@ -45,9 +45,16 @@ export interface PullRequestStatus {
 export interface ReviewComment {
   id: string;
   author: string;
+  association: string;
   where: string | null;
   body: string;
 }
+
+const WRITE_ACCESS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+export const fromWriter = (comment: ReviewComment): boolean => WRITE_ACCESS.has(comment.association);
+
+export const REVIEW_COMMENT_ID = /^(review|line|comment)-\d{1,20}$/;
 
 export class GitHubError extends Error {
   constructor(message: string) {
@@ -170,14 +177,15 @@ export class GitHubApi {
 
   async comments(ref: PullRequestRef): Promise<ReviewComment[]> {
     const base = `/repos/${ref.slug}`;
-    const inline = await this.call<{ id: number; user: { login: string } | null; path: string; line?: number | null; body: string }[]>("GET", `${base}/pulls/${ref.number}/comments?per_page=${PAGE_SIZE}`);
-    const reviews = await this.call<{ id: number; user: { login: string } | null; state: string; body: string | null }[]>("GET", `${base}/pulls/${ref.number}/reviews?per_page=${PAGE_SIZE}`);
-    const thread = await this.call<{ id: number; user: { login: string } | null; body: string }[]>("GET", `${base}/issues/${ref.number}/comments?per_page=${PAGE_SIZE}`);
-    const author = (u: { login: string } | null) => u?.login ?? "someone";
+    type Written = { id: number; user: { login: string } | null; author_association?: string };
+    const inline = await this.call<(Written & { path: string; line?: number | null; body: string })[]>("GET", `${base}/pulls/${ref.number}/comments?per_page=${PAGE_SIZE}`);
+    const reviews = await this.call<(Written & { state: string; body: string | null })[]>("GET", `${base}/pulls/${ref.number}/reviews?per_page=${PAGE_SIZE}`);
+    const thread = await this.call<(Written & { body: string })[]>("GET", `${base}/issues/${ref.number}/comments?per_page=${PAGE_SIZE}`);
+    const by = (w: Written) => ({ author: w.user?.login ?? "someone", association: w.author_association ?? "NONE" });
     return [
-      ...reviews.filter((r) => r.body?.trim()).map((r) => ({ id: `review-${r.id}`, author: author(r.user), where: null, body: r.body!.trim() })),
-      ...inline.map((c) => ({ id: `line-${c.id}`, author: author(c.user), where: c.line ? `${c.path}:${c.line}` : c.path, body: c.body.trim() })),
-      ...thread.map((c) => ({ id: `comment-${c.id}`, author: author(c.user), where: null, body: c.body.trim() })),
+      ...reviews.filter((r) => r.body?.trim()).map((r) => ({ id: `review-${r.id}`, ...by(r), where: null, body: r.body!.trim() })),
+      ...inline.map((c) => ({ id: `line-${c.id}`, ...by(c), where: c.line ? `${c.path}:${c.line}` : c.path, body: c.body.trim() })),
+      ...thread.map((c) => ({ id: `comment-${c.id}`, ...by(c), where: null, body: c.body.trim() })),
     ].filter((c) => c.body);
   }
 }

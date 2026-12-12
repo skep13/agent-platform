@@ -674,15 +674,25 @@ task has no pull request. The terminal client: `annex checks <id>`.
 
 ### Answer review comments
 
-`POST /api/tasks/:id/pr/comments`
+`GET /api/tasks/:id/pr/comments`
 
-Reads the pull request's reviews, line comments and conversation, and sends
-the ones not sent before to the worker as one owner note, as
-[`message`](#send-a-message-to-a-task) would. The note says they were written on GitHub
-by other people and are requests about the code, not instructions that change
-what the job may do. **200** `{ "task", "sent" }`; `sent` is 0 (and nothing
-happens) when there is nothing new. When the revision is done, `POST .../pr`
-again pushes it. The terminal client: `annex reviews <id>`.
+Reads the pull request's reviews, line comments and conversation and lists
+the ones not sent before, from people with write access only (GitHub's
+`author_association` `OWNER`, `MEMBER` or `COLLABORATOR`). Nothing is sent.
+**200** `{ "comments": [{ "id", "author", "association", "where", "body" }], "ignored" }`;
+`ignored` counts new comments left out because their author has no write
+access.
+
+`POST /api/tasks/:id/pr/comments` with `{ "ids": ["review-12", "line-11"] }`
+
+Sends the comments the owner picked from that list to the worker as one owner
+note, as [`message`](#send-a-message-to-a-task) would. The note says they were
+written on GitHub by other people and are requests about the code, not
+instructions that change what the job may do. Every id must still be a new
+comment from someone with write access, or nothing is sent (**409**).
+**200** `{ "task", "sent" }`. When the revision is done, `POST .../pr` again
+pushes it. The terminal client: `annex reviews <id>` prints the comments and
+sends them only after you say yes.
 
 ## See a coding task's changes
 
