@@ -81,7 +81,8 @@ const until = async <T>(fn: () => T | undefined | false, tries = 1000): Promise<
 const settled = (store: TaskStore, id: string) => until(() => (["queued", "running"].includes(store.get(id)!.status) ? undefined : store.get(id)!));
 const worktreeOf = (t: Task) => (t.events.find((e) => e.type === "sandbox") as { path: string }).path;
 const containerEvent = (t: Task) => t.events.find((e) => e.type === "container");
-const CODE: TaskOptions = { skill: "code", review: false };
+const CODE: TaskOptions = { skill: "code", review: false, interactive: true };
+const UNWATCHED: TaskOptions = { skill: "code", review: false };
 
 describe("the container a job's commands run in", () => {
   const job: JobContainer = { runtime: { name: "docker", command: "docker", prefix: [] }, settings: DEFAULT_CONTAINER, taskId: "0b0c8f2e-5f2a" };
@@ -241,6 +242,25 @@ describe("a container where there is no sandbox", () => {
     const job: JobContainer = { runtime: fake.runtime, settings: DEFAULT_CONTAINER, taskId: "chat-2" };
     expect(await run.run({ command: "git status" }, unattended(job))).toEqual({ ok: false, output: NO_CONTAINER_GIT });
     expect(fake.calls()).toEqual([]);
+  });
+
+  it("keeps a coding job nobody watches off the host: refused with no container, run in one when it is set", async () => {
+    const { store } = await setup({ commands: ["node make.js"], runtime: null });
+    const refused = await settled(store, store.create("make it", UNWATCHED).id);
+    const tool = refused.events.find((e) => e.type === "tool") as { ok: boolean; output: string };
+    expect(tool).toMatchObject({ ok: false, output: NO_JAIL });
+    expect(existsSync(join(worktreeOf(refused), "made.txt"))).toBe(false);
+    const fake = fakeRuntime();
+    const boxed = await setup({ commands: ["node make.js"], runtime: fake.runtime });
+    const done = await settled(boxed.store, boxed.store.create("make it", { ...UNWATCHED, container: true }).id);
+    expect(fake.calls().filter((c) => c[0] === "run")).toHaveLength(1);
+    expect(readFileSync(join(worktreeOf(done), "made.txt"), "utf8")).toBe("/tmp");
+  });
+
+  it("still runs a watched coding job's commands in its worktree", async () => {
+    const { store } = await setup({ commands: ["node make.js"], runtime: null });
+    const done = await settled(store, store.create("make it", CODE).id);
+    expect(existsSync(join(worktreeOf(done), "made.txt"))).toBe(true);
   });
 
   it("puts an unattended chat's commands in the container the config asks for", async () => {

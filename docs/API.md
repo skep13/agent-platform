@@ -852,13 +852,15 @@ is missing), the job carries on in its worktree as before, and the event has
 `runtime: null` and a notice saying so; nothing fails.
 
 Commands that nobody is watching (a chat started by a schedule, a webhook or
-a message) run in the sandbox, which is the macOS sandbox or bubblewrap on
-Linux. A container is not a second sandbox for them: it is used only where
-there is no sandbox (Windows, or Linux without bubblewrap), when the same
-container settings apply to the chat's repository (`enabled`, or the
-repository in `repos`) and a runtime is found. Otherwise they are refused, as
-before. `git` is refused in a container, because it would run on the host
-outside it.
+a message, and a coding task started without `interactive`) run in the
+sandbox, which is the macOS sandbox or bubblewrap on Linux. A container is not
+a second sandbox for them: it is used only where there is no sandbox (Windows,
+or Linux without bubblewrap), when the container settings apply (`enabled`,
+the repository in `repos`, or `"container": true` on the task) and a runtime
+is found. Otherwise they are refused, as before. `git` is refused in a
+container, because it would run on the host outside it. A task started with
+`interactive` (`annex code` at a terminal) runs its commands in its worktree,
+or in its container when one is set.
 
 ## Other endpoints
 

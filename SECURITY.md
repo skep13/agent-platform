@@ -19,20 +19,22 @@ The project is early. Only the latest commit on `main` gets fixes.
 ## What a coding job can reach
 
 A coding job edits files only inside its own git worktree. Its commands are
-limited to an allowlist and run without a shell. Without a container they run
-as the service's user, with that user's files and network, so a project's own
-tests can do anything that user can. With `tasks.container` (see
+limited to an allowlist and run without a shell. When you watch the job from
+a terminal (`annex code`) and there is no container, they run as the
+service's user, with that user's files and network, so a project's own tests
+can do anything that user can. With `tasks.container` (see
 [docs/API.md](docs/API.md#containers-for-coding-jobs)) they run in a Docker or
 Podman container that mounts only the worktree, with its `.git` read-only,
 has no network unless you allow it, and has CPU, memory and process limits.
-`git` runs on the host either way, with hooks and `core.fsmonitor` turned off.
-A container narrows what a command can reach; a kernel or runtime bug can
-still break out of it.
+`git` stays outside the container, on the host, with hooks and
+`core.fsmonitor` turned off. A container narrows what a command can reach; a
+kernel or runtime bug can still break out of it.
 
-Commands nobody is watching run in the sandbox (macOS, or bubblewrap on
-Linux). Where there is none, they run in a container when the container
-settings apply to the repository; with neither they are refused, and `git` is
-refused in a container, because it would run outside it.
+Commands nobody is watching (unattended chats, and coding jobs not started
+from a terminal that is watching them) run in the sandbox (macOS, or
+bubblewrap on Linux). Where there is none, they run in a container when the
+container settings apply; with neither they are refused, and `git` is refused
+in a container, because it would run outside it.
 
 Each task has a safety tier (read-only, workspace-write, commands or ask) that
 the service enforces on every tool call. A command outside the allowlist is

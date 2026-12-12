@@ -1024,6 +1024,7 @@ export class TaskStore extends EventEmitter {
       task: instruction + (LEVEL_NOTE[level] ?? ""),
       root: sandbox.path,
       signal,
+      jail: !task.options?.interactive,
       container,
       tools: TOOLS.filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker),

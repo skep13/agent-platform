@@ -11,6 +11,7 @@ import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { isPublishCommand } from "../src/safety.js";
 import { createApp } from "../src/server.js";
+import { jailAvailable } from "../src/jail.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type Task, type TaskEvent, type TaskOptions } from "../src/tasks.js";
 import { splitCommand } from "../src/tools.js";
 
@@ -107,7 +108,7 @@ describe("safety tiers on a coding job", () => {
     const second = await nextApproval(store, task.id, 2);
     store.answerApproval(task.id, second.id, "deny", "token laptop");
     const done = await settled(store, task.id);
-    expect(tools(done).map((t) => t.ok)).toEqual([true, false, false, false]);
+    expect(tools(done).map((t) => t.ok)).toEqual([jailAvailable(), false, false, false]);
     expect(tools(done)[1]!.output).toMatch(/not on the allowed list/);
     expect(approvals(done)).toHaveLength(2);
     const answers = done.events.filter((e) => e.type === "approval_answer");
@@ -194,7 +195,7 @@ describe("stop", () => {
     const state = mkdtempSync(join(tmpdir(), "annex-safety-rt-"));
     const runtime: ContainerRuntime = { name: "docker", command: process.execPath, prefix: [FAKE_RUNTIME, state] };
     const { store } = await setup([run("node hang.js")], undefined, runtime);
-    const task = store.create("hang", { ...CODE, container: true });
+    const task = store.create("hang", { ...CODE, container: true, interactive: true });
     const log = join(state, "calls.jsonl");
     const calls = () => readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]);
     await until(() => {
