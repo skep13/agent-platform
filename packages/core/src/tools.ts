@@ -204,11 +204,18 @@ export function splitCommand(command: string): string[] {
 
 const OPENS_FILES_IN_A_PROGRAM = /^(-[^-]*O|--op)/;
 const GIT_OPTIONS_WITH_A_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+const GIT_OPTIONS_ALLOWED_BEFORE_THE_SUBCOMMAND = new Set(["--no-pager", "--version"]);
 
 function gitSubcommandAt(words: string[]): number {
   let i = 1;
   while (i < words.length && words[i]!.startsWith("-")) i += GIT_OPTIONS_WITH_A_VALUE.has(words[i]!) ? 2 : 1;
   return i;
+}
+
+function refuseGitOptionsBeforeTheSubcommand(words: string[]): void {
+  const option = words.slice(1, gitSubcommandAt(words)).find((word) => word.startsWith("-") && !GIT_OPTIONS_ALLOWED_BEFORE_THE_SUBCOMMAND.has(word));
+  if (option === undefined) return;
+  throw new Error(`git options before the subcommand ("${option.split("=")[0]}") are not allowed: Annex runs git in the job's folder with its own settings. Put the subcommand first, for example "git diff --stat".`);
 }
 
 /**
@@ -234,6 +241,7 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
     if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
     if (runsGitGrep && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
   }
+  if (program === "git") refuseGitOptionsBeforeTheSubcommand(words);
   return outside;
 }
 

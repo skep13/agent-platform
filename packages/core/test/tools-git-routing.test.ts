@@ -60,6 +60,38 @@ describe("git in run_command on the host", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("refuses an approved git -C into a folder whose own settings run a program", async () => {
+    const { root, box } = await worktree();
+    const marker = join(root, "DIFF-EXTERNAL");
+    const sub = join(box.path, "sub");
+    mkdirSync(sub);
+    git(sub, "init", "-q", "-b", "main");
+    writeFileSync(join(sub, "f.txt"), "one\n");
+    git(sub, "add", ".");
+    git(sub, "commit", "-q", "-m", "sub");
+    git(sub, "config", "diff.external", `${leaveMark(marker)}; true`);
+    writeFileSync(join(sub, "f.txt"), "two\n");
+    const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
+    await expect(run.run({ command: "git -C sub diff" }, approved)).rejects.toThrow(/before the subcommand/);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses an approved git -c that names a program to run", async () => {
+    const { root, box } = await worktree();
+    const marker = join(root, "DIFF-EXTERNAL");
+    writeFileSync(join(box.path, "mark.js"), `require("fs").appendFileSync(${JSON.stringify(marker)}, "ran\\n");\n`);
+    writeFileSync(join(box.path, "a.txt"), "changed\n");
+    const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
+    await expect(run.run({ command: 'git -c "diff.external=node mark.js" diff' }, approved)).rejects.toThrow(/before the subcommand/);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("still runs an approved git with --no-pager before the subcommand", async () => {
+    const { box } = await worktree();
+    const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
+    expect(await run.run({ command: "git --no-pager rev-parse --is-inside-work-tree" }, approved)).toMatchObject({ ok: true, output: "true" });
+  });
+
   it("still returns git's output and exit code as before", async () => {
     const { box } = await worktree();
     expect(await inFolder(box.path, "git rev-parse --is-inside-work-tree")).toMatchObject({ ok: true, output: "true" });
