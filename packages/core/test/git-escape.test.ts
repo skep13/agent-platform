@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTAINER, runArgs, type JobContainer } from "../src/containers.js";
 import { commitSandbox, createSandbox, diffSandbox, type Sandbox } from "../src/sandbox.js";
+import { peekDiff } from "../src/peek-diff.js";
 import { DEFAULT_GITHUB, pushBranch } from "../src/github.js";
 import { DEFAULT_COMMAND_POLICY, TOOLS } from "../src/tools.js";
 
@@ -45,6 +46,7 @@ describe("a worktree whose .git a job rewrote", () => {
     plantGitdir(box, marker);
     writeFileSync(join(box.path, "a.txt"), "changed\n");
     await diffSandbox(box, undefined, "HEAD").catch(() => undefined);
+    await peekDiff(box, "HEAD").catch(() => undefined);
     await commitSandbox(box, "x").catch(() => undefined);
     await pushBranch(box, DEFAULT_GITHUB, join(root, "remote.git"), "t").catch(() => undefined);
     const run = TOOLS.find((t) => t.spec.name === "run_command")!;

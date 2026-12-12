@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
@@ -74,6 +74,21 @@ describe("annex diff", () => {
     expect(diff.patch).toContain("+exports.sum = (a, b) => a + b;");
     expect(diff.patch).not.toContain("other.txt");
     expect(diff.base).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  it("shows files added since without staging them in the worktree's index", async () => {
+    const { store, id } = await finishedJob();
+    const worktree = (store.get(id)!.events.find((e) => e.type === "sandbox") as { path: string }).path;
+    writeFileSync(join(worktree, "new.txt"), "new\n");
+    writeFileSync(join(worktree, "other.txt"), "changed\n");
+    const indexFile = git(worktree, "rev-parse", "--git-path", "index").trim();
+    const indexPath = isAbsolute(indexFile) ? indexFile : join(worktree, indexFile);
+    const before = readFileSync(indexPath);
+    const diff = await store.diff(id);
+    expect(diff.files).toEqual(["A new.txt", "M other.txt", "M sum.js"]);
+    expect(diff.patch).toContain("+changed");
+    expect(readFileSync(indexPath).equals(before)).toBe(true);
+    expect(git(worktree, "status", "--porcelain")).toContain("?? new.txt");
   });
 
   it("answers over HTTP, and 409 for a task with no worktree", async () => {

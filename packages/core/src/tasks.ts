@@ -9,6 +9,7 @@ import { approvalKey } from "./chat.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
+import { peekDiff } from "./peek-diff.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
@@ -752,7 +753,7 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     const sandbox = this.sandboxOf(task);
     if (sandbox && !ACTIVE.includes(task.status)) {
-      const live = await diffSandbox(sandbox, undefined, sandbox.base ?? "HEAD");
+      const live = await peekDiff(sandbox, sandbox.base ?? "HEAD");
       return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...live };
     }
     const made = task.events.findLast((e) => e.type === "sandbox");

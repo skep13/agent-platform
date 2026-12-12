@@ -750,7 +750,9 @@ started from, new files included:
 }
 ```
 
-- `live` is true when the diff was read from the worktree just now. While
+- `live` is true when the diff was read from the worktree just now. Reading
+  it stages new files in a copy of the worktree's index, so the worktree's
+  own index is left as it was. While
   the task is `queued` or `running`, and after the worktree is gone (applied
   or rejected), the reply is the last `diff` event on the timeline and `live`
   is false.
