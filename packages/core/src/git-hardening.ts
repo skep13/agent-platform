@@ -80,6 +80,7 @@ export interface HardenedGitOptions {
 
 const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
+const KILL_AFTER_STOP_MS = 2_000;
 
 function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
   return new Promise((resolveRun, reject) => {
@@ -91,12 +92,24 @@ function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, o
       if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
       else resolveRun(stdout);
     };
-    const child = execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
+    const timeoutMs = opts.timeoutMs ?? GIT_TIMEOUT_MS;
+    const child = execFile("git", hardenedGit(args), { cwd, timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
       finished = { error, stdout, stderr };
+      if (error) killAfterGrace();
       settleOnceExited();
     });
+    let forceKill: NodeJS.Timeout | undefined;
+    const killAfterGrace = (): void => {
+      forceKill ??= setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_STOP_MS);
+    };
+    const pastDeadline = setTimeout(killAfterGrace, timeoutMs);
+    opts.signal?.addEventListener("abort", killAfterGrace, { once: true });
+    if (opts.signal?.aborted) killAfterGrace();
     child.once("close", () => {
       exited = true;
+      clearTimeout(pastDeadline);
+      clearTimeout(forceKill);
+      opts.signal?.removeEventListener("abort", killAfterGrace);
       settleOnceExited();
     });
   });
