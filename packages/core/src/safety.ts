@@ -75,6 +75,10 @@ const SCRIPT_RUNNERS = new Set(["make", "pnpm", "yarn", "bun"]);
 const NPM_RUN = new Set(["run", "run-script"]);
 const MAX_NESTING = 4;
 
+const RUNNABLE_FILE_SUFFIX = /\.(exe|cmd|bat)$/;
+
+export const programName = (word: string): string => (word.split(/[\\/]/).pop() ?? "").toLowerCase().replace(RUNNABLE_FILE_SUFFIX, "");
+
 const wrapsAnother = (program: string): boolean => program in WRAPPER_VALUE_OPTIONS || SHELLS.has(program);
 
 export const keepsWholeCommand = (program: string): boolean => wrapsAnother(program) || program in NETWORK_SUBCOMMANDS || PYTHONS.has(program);
@@ -83,8 +87,8 @@ const looseWords = (text: string): string[] => text.trim().split(/\s+/).filter(B
 
 function unwrap(words: string[]): string[] {
   let rest = words;
-  while (rest.length && rest[0]! in WRAPPER_VALUE_OPTIONS) {
-    const wrapper = rest[0]!;
+  while (rest.length && programName(rest[0]!) in WRAPPER_VALUE_OPTIONS) {
+    const wrapper = programName(rest[0]!);
     const valued = WRAPPER_VALUE_OPTIONS[wrapper]!;
     let i = 1;
     while (i < rest.length && rest[i]!.startsWith("-") && rest[i] !== "-") {
@@ -103,7 +107,7 @@ function unwrap(words: string[]): string[] {
 }
 
 function shellScript(words: string[]): string | null {
-  if (!SHELLS.has(words[0] ?? "")) return null;
+  if (!SHELLS.has(programName(words[0] ?? ""))) return null;
   const flag = words.findIndex((w, i) => i > 0 && SHELL_SCRIPT_FLAG.test(w));
   return flag > 0 ? (words[flag + 1] ?? "") : null;
 }
@@ -160,7 +164,8 @@ function pythonModule(args: string[]): string[] | null {
 }
 
 function publishesDirectly(words: string[], depth = 0): boolean {
-  const [program = "", ...args] = words;
+  const [given = "", ...args] = words;
+  const program = programName(given);
   if (NETWORK_PROGRAMS.has(program)) return true;
   if (PYTHONS.has(program)) {
     const module = pythonModule(args);
@@ -171,7 +176,7 @@ function publishesDirectly(words: string[], depth = 0): boolean {
   const end = leadingOptionsEnd(program, args);
   if (program === "git" && setsGitAlias(args.slice(0, end))) return true;
   if (network?.includes(args[end] ?? "")) return true;
-  return runsPublishTarget(words);
+  return runsPublishTarget([program, ...args]);
 }
 
 export function isPublishCommand(words: string[]): boolean {

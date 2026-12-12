@@ -1,14 +1,30 @@
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONTAINER, type JobContainer } from "../src/containers.js";
 import { captureHardenedGit, NO_SUBMODULE_RECURSION } from "../src/git-hardening.js";
-import { DEFAULT_COMMAND_POLICY, TOOLS } from "../src/tools.js";
+import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS } from "../src/tools.js";
 import { distrust, forgetDistrustAfterEachTest, git, leaveMark, trustAgainAfterTheTest, worktree } from "./fixtures/routing.js";
 
 forgetDistrustAfterEachTest();
+
+async function withGitAlso(root: string, names: string[], work: () => Promise<void>): Promise<void> {
+  if (process.platform === "win32") return work();
+  const bin = join(root, "bin");
+  mkdirSync(bin);
+  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  for (const name of names) symlinkSync(realGit, join(bin, name));
+  const pathBefore = process.env.PATH;
+  process.env.PATH = `${bin}${delimiter}${pathBefore}`;
+  try {
+    await work();
+  } finally {
+    process.env.PATH = pathBefore;
+  }
+}
 
 function plantSubmoduleWithFilter(worktreePath: string, marker: string): void {
   const lib = join(worktreePath, "lib");
@@ -90,6 +106,27 @@ describe("git in run_command on the host", () => {
     const { box } = await worktree();
     const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
     expect(await run.run({ command: "git --no-pager rev-parse --is-inside-work-tree" }, approved)).toMatchObject({ ok: true, output: "true" });
+  });
+
+  it("hardens git however its name is spelt", async () => {
+    const { root, repo, box } = await worktree();
+    const marker = join(root, "TEXTCONV");
+    git(repo, "config", "diff.planted.textconv", `${leaveMark(marker)}; cat`);
+    writeFileSync(join(repo, ".git", "info", "attributes"), "* diff=planted\n");
+    writeFileSync(join(box.path, "a.txt"), "changed\n");
+    const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
+    await withGitAlso(root, ["git.exe", "Git.EXE"], async () => {
+      for (const spelling of ["git.exe", "Git.EXE"]) {
+        expect((await run.run({ command: `${spelling} diff` }, approved)).output, spelling).not.toMatch(/is not installed/);
+      }
+    });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses options before the subcommand however git's name is spelt", () => {
+    for (const spelling of ["git.exe", "GIT", "Git.EXE"]) {
+      expect(() => classifyCommand(`${spelling} -C sub diff`, DEFAULT_COMMAND_POLICY), spelling).toThrow(/before the subcommand/);
+    }
   });
 
   it("still returns git's output and exit code as before", async () => {

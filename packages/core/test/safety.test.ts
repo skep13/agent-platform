@@ -180,6 +180,27 @@ describe("commands that reach the network or publish, behind a wrapper or a scri
   });
 });
 
+describe("git under another spelling of its name", () => {
+  const spellings = ["git.exe", "GIT", "Git.EXE", "git.cmd", "/usr/bin/git", "C:\\Git\\cmd\\git.exe"];
+
+  it("is classed as a push like git", () => {
+    for (const git of spellings) {
+      expect(isPublishCommand([git, "push"]), git).toBe(true);
+      expect(isPublishCommand(["env", git, "push"]), git).toBe(true);
+      expect(isPublishCommand(["sh", "-c", `${git} push`]), git).toBe(true);
+      expect(isPublishCommand([git, "status"]), git).toBe(false);
+    }
+  });
+
+  it("is remembered as the whole command, so always for status never covers push", () => {
+    for (const git of ["git.exe", "GIT", "Git.EXE", "git.cmd"]) {
+      expect(approvalKey(`${git} status`), git).toBe(`${git} status`);
+      expect(approvalKey(`${git} push`), git).not.toBe(approvalKey(`${git} status`));
+    }
+    expect(approvalKey("node.exe x.js")).toBe("node");
+  });
+});
+
 describe("safety tiers on a coding job", () => {
   it("read-only: reads, and has no way to write or run anything", async () => {
     const { store } = await setup([READ, EDIT, run("node make.js")]);

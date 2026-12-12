@@ -5,7 +5,7 @@ import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobCont
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
-import { isPublishCommand, publishReason, type Tier } from "./safety.js";
+import { isPublishCommand, programName, publishReason, type Tier } from "./safety.js";
 import { refuseRepositoriesInside } from "./sandbox.js";
 
 export interface ToolResult {
@@ -233,15 +233,16 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
   } else if (rule !== true && !rule.includes(words[1] ?? "")) {
     outside = `"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`;
   }
-  const runsGitGrep = program === "git" && words[gitSubcommandAt(words)] === "grep";
+  const isGit = programName(program) === "git";
+  const runsGitGrep = isGit && words[gitSubcommandAt(words)] === "grep";
   for (const arg of words.slice(1)) {
     if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
       throw new Error(`The argument "${arg}" points outside the job's folder.`);
     }
-    if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
+    if (isGit && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
     if (runsGitGrep && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
   }
-  if (program === "git") refuseGitOptionsBeforeTheSubcommand(words);
+  if (isGit) refuseGitOptionsBeforeTheSubcommand(words);
   return outside;
 }
 
@@ -276,14 +277,14 @@ function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): 
 
 function runnerFor(words: string[], ctx: ToolContext): Runner {
   const job = ctx.container;
-  const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(words[0]!);
+  const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(programName(words[0]!));
   if (inContainer) return { launch: containerLaunch(words, ctx, job) };
   if (ctx.jail && jailAvailable()) {
     const jailed = jail(words[0]!, words.slice(1), ctx.root);
     return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
   }
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
-  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: words[0] === "git" } };
+  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: programName(words[0]!) === "git" } };
 }
 
 const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
