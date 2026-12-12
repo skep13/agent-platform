@@ -55,7 +55,12 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
   const remote = {
     reachable: () => discord.configured || (telegram.status().configured && telegram.status().allowed.length > 0),
     channel: () => (discord.configured ? "discord" : "telegram"),
-    confirm: ask,
+    confirm: async (question: string, signal: AbortSignal) => {
+      let who = "";
+      const options = { signal, answeredBy: (name: string) => (who = name) };
+      const yes = discord.configured ? await discord.confirm(question, undefined, options) : await telegram.confirm(question, undefined, options);
+      return { yes, who };
+    },
   };
 
   return { telegram, discord, scheduler, remote };

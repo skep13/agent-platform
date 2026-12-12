@@ -181,10 +181,43 @@ describe("safety tiers on a coding job", () => {
 });
 
 describe("approvals by phone", () => {
-  const phone = (answer: boolean, calls: string[]): RemoteApprover => ({
+  const phone = (answer: boolean, calls: string[], who = "123456789012345678"): RemoteApprover => ({
     reachable: () => true,
     channel: () => "discord",
-    confirm: async (q) => (calls.push(q), answer),
+    confirm: async (q) => (calls.push(q), { yes: answer, who }),
+  });
+
+  it("records which paired person answered", async () => {
+    const { store } = await setup([run("git push origin main")]);
+    store.setRemoteApprover({ reachable: () => true, channel: () => "telegram", confirm: async () => ({ yes: false, who: "ann" }) });
+    const done = await settled(store, store.create("publish it", CODE).id);
+    expect(done.events.find((e) => e.type === "approval_answer")).toMatchObject({ decision: "deny", by: "telegram ann" });
+    expect(store.actionsOf(done.id).find((a) => a.action === "answer")).toMatchObject({ who: "telegram ann", result: "denied" });
+  });
+
+  it("lets a web answer and a phone answer race: the first wins, and the phone stops asking", async () => {
+    const { store } = await setup([run("git push origin main")]);
+    let phoneSignal: AbortSignal | undefined;
+    let phoneAnswers: (a: { yes: boolean; who: string }) => void = () => undefined;
+    store.setRemoteApprover({
+      reachable: () => true,
+      channel: () => "telegram",
+      confirm: (_q, signal) => {
+        phoneSignal = signal;
+        return new Promise((resolve) => (phoneAnswers = resolve));
+      },
+    });
+    const task = store.create("publish it", CODE);
+    const asked = await nextApproval(store, task.id, 1);
+    await until(() => phoneSignal);
+    store.answerApproval(task.id, asked.id, "deny", "token laptop");
+    expect(phoneSignal!.aborted).toBe(true);
+    phoneAnswers({ yes: true, who: "ann" });
+    const done = await settled(store, task.id);
+    const answers = done.events.filter((e) => e.type === "approval_answer");
+    expect(answers).toHaveLength(1);
+    expect(answers[0]).toMatchObject({ decision: "deny", by: "token laptop" });
+    expect(tools(done)[0]!.ok).toBe(false);
   });
 
   it("asks Discord or Telegram for a job nobody watches, and the first answer wins", async () => {
@@ -193,8 +226,8 @@ describe("approvals by phone", () => {
     store.setRemoteApprover(phone(false, asked));
     const done = await settled(store, store.create("publish it", CODE).id);
     expect(asked[0]).toContain("git push origin main");
-    expect(done.events.find((e) => e.type === "approval_answer")).toMatchObject({ decision: "deny", by: "discord" });
-    expect(store.actionsOf(done.id).find((a) => a.action === "answer")).toMatchObject({ who: "discord", result: "denied", tier: "publish" });
+    expect(done.events.find((e) => e.type === "approval_answer")).toMatchObject({ decision: "deny", by: "discord 123456789012345678" });
+    expect(store.actionsOf(done.id).find((a) => a.action === "answer")).toMatchObject({ who: "discord 123456789012345678", result: "denied", tier: "publish" });
   });
 
   it("leaves a job with a terminal attached to the terminal", async () => {

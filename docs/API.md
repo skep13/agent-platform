@@ -591,9 +591,12 @@ before it runs (never by the prompt):
   the same question also goes to Discord, or to the paired Telegram phones
   when Discord is not set up: the bots already used for scheduled jobs and
   chats. The first answer from any of them counts. A phone answer is "once"
-  or "deny".
+  or "deny". Once the question is settled (answered anywhere, timed out or
+  stopped), Discord stops watching for reactions and says "Already
+  answered.", and a late Telegram reply gets the same.
 - The `approval_answer` event has `decision` and `by`: `owner`,
-  `token <name>` for a named token, `discord`, `telegram`, `stopped`, or
+  `token <name>` for a named token, `discord <user id>`, `telegram <name>`
+  (the paired person who answered), `stopped`, or
   `nobody (no answer in time)`.
 - Any valid token can answer an `outside` question, as it can approve or
   apply a task. A `publish` question (on a task or a chat) takes the owner

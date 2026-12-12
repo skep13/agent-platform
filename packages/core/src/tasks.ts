@@ -113,7 +113,7 @@ export interface QueuedTask extends Task {
 export interface RemoteApprover {
   reachable(): boolean;
   channel(): string;
-  confirm(question: string): Promise<boolean>;
+  confirm(question: string, settled: AbortSignal): Promise<{ yes: boolean; who: string }>;
 }
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
@@ -778,14 +778,19 @@ export class TaskStore extends EventEmitter {
     };
   }
 
-  private askRemote(task: Task, req: { command: string; reason: string }, finish: (d: ApprovalDecision, by: string) => void): void {
+  private askRemote(task: Task, req: { command: string; reason: string }, finish: (d: ApprovalDecision, by: string) => void): () => void {
     const remote = this.remote;
-    if (!remote || task.options?.interactive || !remote.reachable()) return;
+    if (!remote || task.options?.interactive || !remote.reachable()) return () => undefined;
     const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
-    remote.confirm(question).then(
-      (yes) => finish(yes ? "once" : "deny", remote.channel()),
+    const settled = new AbortController();
+    const channel = remote.channel();
+    remote.confirm(question, settled.signal).then(
+      ({ yes, who }) => {
+        if (!settled.signal.aborted) finish(yes ? "once" : "deny", who ? `${channel} ${who}` : channel);
+      },
       (e) => this.record(task, "service", null, "ask by phone", req.command, `failed: ${errorText(e)}`),
     );
+    return () => settled.abort();
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
@@ -805,9 +810,11 @@ export class TaskStore extends EventEmitter {
     this.record(task, asker, tier, "ask", req.command, "waiting for the owner");
     const answer = await new Promise<{ decision: ApprovalDecision; by: string }>((resolve) => {
       let answered = false;
+      let stopAskingRemote: () => void = () => undefined;
       const finish = (decision: ApprovalDecision, by: string) => {
         if (answered) return;
         answered = true;
+        stopAskingRemote();
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
         this.pending.delete(key);
@@ -817,7 +824,7 @@ export class TaskStore extends EventEmitter {
       const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
       this.pending.set(key, { taskId: task.id, tier, resolve: finish });
-      this.askRemote(task, req, finish);
+      stopAskingRemote = this.askRemote(task, req, finish);
     });
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
     if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by });
