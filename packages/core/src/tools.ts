@@ -1,8 +1,12 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
+import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
+import { isPublishCommand, programName, publishReason, type Tier } from "./safety.js";
+import { refuseRepositoriesInside } from "./sandbox.js";
 
 export interface ToolResult {
   ok: boolean;
@@ -19,6 +23,7 @@ export interface ToolContext {
   approve?: ApproveFn;
   /** Nobody is watching: commands run in the sandbox, including ones the owner approved. */
   jail?: boolean;
+  container?: JobContainer;
 }
 
 export interface Tool {
@@ -104,7 +109,20 @@ export interface CommandPolicy {
 }
 
 /** Asked before a command outside the allowlist runs. Resolves true to run it. */
-export type ApproveFn = (request: { command: string; reason: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
+export type ApproveFn = (request: { command: string; reason: string; tier?: Tier; pin?: (addresses: string[]) => void }) => Promise<boolean>;
+
+export interface CommandClass {
+  words: string[];
+  tier: Extract<Tier, "allowlisted" | "outside" | "publish">;
+  reason: string | null;
+}
+
+export function classifyCommand(command: string, policy: CommandPolicy): CommandClass {
+  const words = splitCommand(command);
+  const outside = checkCommand(words, policy);
+  if (isPublishCommand(words)) return { words, tier: "publish", reason: [outside, publishReason(command)].filter(Boolean).join(" ") };
+  return outside ? { words, tier: "outside", reason: outside } : { words, tier: "allowlisted", reason: null };
+}
 
 /**
  * Names models commonly use instead of ours. Applied only when the real name is missing, so a
@@ -186,11 +204,18 @@ export function splitCommand(command: string): string[] {
 
 const OPENS_FILES_IN_A_PROGRAM = /^(-[^-]*O|--op)/;
 const GIT_OPTIONS_WITH_A_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+const GIT_OPTIONS_ALLOWED_BEFORE_THE_SUBCOMMAND = new Set(["--no-pager", "--version"]);
 
 function gitSubcommandAt(words: string[]): number {
   let i = 1;
   while (i < words.length && words[i]!.startsWith("-")) i += GIT_OPTIONS_WITH_A_VALUE.has(words[i]!) ? 2 : 1;
   return i;
+}
+
+function refuseGitOptionsBeforeTheSubcommand(words: string[]): void {
+  const option = words.slice(1, gitSubcommandAt(words)).find((word) => word.startsWith("-") && !GIT_OPTIONS_ALLOWED_BEFORE_THE_SUBCOMMAND.has(word));
+  if (option === undefined) return;
+  throw new Error(`git options before the subcommand ("${option.split("=")[0]}") are not allowed: Annex runs git in the job's folder with its own settings. Put the subcommand first, for example "git diff --stat".`);
 }
 
 /**
@@ -208,42 +233,99 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
   } else if (rule !== true && !rule.includes(words[1] ?? "")) {
     outside = `"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`;
   }
-  const runsGitGrep = program === "git" && words[gitSubcommandAt(words)] === "grep";
+  const isGit = programName(program) === "git";
+  const runsGitGrep = isGit && words[gitSubcommandAt(words)] === "grep";
   for (const arg of words.slice(1)) {
     if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
       throw new Error(`The argument "${arg}" points outside the job's folder.`);
     }
-    if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
+    if (isGit && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
     if (runsGitGrep && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
   }
+  if (isGit) refuseGitOptionsBeforeTheSubcommand(words);
   return outside;
 }
 
-function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
+const HOST_ONLY_PROGRAMS = new Set(["git"]);
+
+interface Launch {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  container?: { job: JobContainer; name: string };
+  done?: () => void;
+  hardenedGit?: boolean;
+}
+
+function hostEnv(): Record<string, string> {
   const env: Record<string, string> = { CI: "1", LANG: process.env.LANG ?? "C.UTF-8" };
   for (const key of ["PATH", "HOME", "TMPDIR", "SystemRoot"]) {
     const v = process.env[key];
     if (v) env[key] = v;
   }
-  if (ctx.jail && !jailAvailable()) return Promise.resolve(fail(NO_JAIL));
-  const jailed = ctx.jail ? jail(words[0]!, words.slice(1), ctx.root) : undefined;
-  Object.assign(env, jailed?.env);
-  return new Promise<ToolResult>((resolveResult) => {
-    execFile(
-      jailed?.file ?? words[0]!,
-      jailed?.args ?? words.slice(1),
-      { cwd: ctx.root, env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: 4 * 1024 * 1024, signal: ctx.signal },
-      (error, stdout, stderr) => {
-        const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
-        if (!error) return resolveResult(ok(text || "(no output)"));
-        const e = error as NodeJS.ErrnoException & { killed?: boolean; code?: number | string };
-        if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
-        if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-        if (e.code === "ENOENT") return resolveResult(fail(`"${words[0]}" is not installed on this machine.`));
-        resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
-      },
-    );
-  }).finally(() => jailed?.done());
+  return env;
+}
+
+type Runner = { launch: Launch } | { refused: string };
+
+function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): Launch {
+  const name = containerName(job.taskId);
+  const args = runArgs(job, realpathSync(ctx.root), name, words);
+  const watch = watchGitFilesDuring(ctx.root);
+  return { file: job.runtime.command, args, env: process.env, container: { job, name }, done: watch.finish };
+}
+
+function runnerFor(words: string[], ctx: ToolContext): Runner {
+  const job = ctx.container;
+  const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(programName(words[0]!));
+  if (inContainer) return { launch: containerLaunch(words, ctx, job) };
+  if (ctx.jail && jailAvailable()) {
+    const jailed = jail(words[0]!, words.slice(1), ctx.root);
+    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
+  }
+  if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
+  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: programName(words[0]!) === "git" } };
+}
+
+const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
+
+function runHostGit(root: string, args: string[], options: HardenedGitOptions): Promise<GitRun> {
+  return holdGitIn(root, async () => {
+    refuseRepositoriesInside(root);
+    return captureHardenedGit(root, args, options);
+  });
+}
+
+function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
+  const runner = runnerFor(words, ctx);
+  if ("refused" in runner) return Promise.resolve(fail(runner.refused));
+  const { launch } = runner;
+  return new Promise<ToolResult>((resolveFinished) => {
+    let cutShort = false;
+    const resolveResult = (result: ToolResult) => {
+      if (!launch.container || !cutShort) return resolveFinished(result);
+      void removeContainer(launch.container.job.runtime, launch.container.name).then(() => resolveFinished(result));
+    };
+    const finish = (error: ExecFileException | null, stdout: string, stderr: string) => {
+      const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
+      if (!error) return resolveResult(ok(text || "(no output)"));
+      const e = error;
+      cutShort = ctx.signal?.aborted === true || e.killed === true;
+      if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
+      if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
+      if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
+      resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
+    };
+    if (launch.hardenedGit) {
+      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const, settings: NO_SUBMODULE_RECURSION };
+      runHostGit(ctx.root, launch.args, options).then(
+        (run) => finish(run.error, run.stdout, run.stderr),
+        (e: unknown) => resolveResult(fail(ctx.signal?.aborted ? "Stopped." : e instanceof Error ? e.message : String(e))),
+      );
+      return;
+    }
+    execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
+  }).finally(() => launch.done?.());
 }
 
 // ---- The tools -------------------------------------------------------------------------
@@ -348,11 +430,10 @@ const runCommand: Tool = {
   },
   async run(args, ctx) {
     const command = str(args, "command");
-    const words = splitCommand(command);
-    const outside = checkCommand(words, ctx.policy);
-    if (outside) {
-      if (!ctx.approve) throw new Error(outside);
-      if (!(await ctx.approve({ command, reason: outside }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
+    const { words, tier, reason } = classifyCommand(command, ctx.policy);
+    if (reason !== null) {
+      if (!ctx.approve) throw new Error(reason);
+      if (!(await ctx.approve({ command, reason, tier }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
     }
     return runProgram(words, ctx);
   },

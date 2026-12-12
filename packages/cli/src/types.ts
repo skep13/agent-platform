@@ -31,12 +31,57 @@ export type TaskEvent =
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: InnerEvent }
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
-  | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
+  | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
-  | { type: "approval"; at: string; id: string; command: string; reason: string }
-  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny" }
-  | { type: "applied"; at: string; branch: string; merged: boolean };
+  | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
+  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
+  | { type: "requeued"; at: string }
+  | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
+  | { type: "review_comments"; at: string; ids: string[] }
+  | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
+  | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
+
+export interface PullRequestStatus {
+  number: number;
+  url: string;
+  state: "open" | "closed" | "merged";
+  draft: boolean;
+  head: string;
+  ci: "passing" | "failing" | "pending" | "none";
+  checks: { name: string; state: "passing" | "failing" | "pending" | "skipped"; url: string | null }[];
+}
+
+export interface ReviewComment {
+  id: string;
+  author: string;
+  association: string;
+  where: string | null;
+  body: string;
+  hash: string;
+}
+
+export interface ReviewPreview {
+  comments: ReviewComment[];
+  ignored: number;
+}
+
+export interface ActionEntry {
+  at: string;
+  who: string;
+  tier: string | null;
+  action: string;
+  detail: string;
+  result: string;
+}
+
+export interface TaskDiff {
+  branch: string;
+  base: string | null;
+  live: boolean;
+  files: string[];
+  patch: string;
+}
 
 export interface TaskSummary {
   id: string;
@@ -46,6 +91,21 @@ export interface TaskSummary {
   createdAt: string;
   updatedAt: string;
   result: string | null;
+  queue?: QueuePlace;
+}
+
+export type Priority = "low" | "normal" | "high";
+
+export interface QueuePlace {
+  model: string | null;
+  priority: Priority;
+  position: number | null;
+  estimatedWaitSeconds: number | null;
+}
+
+export interface QueueSnapshot {
+  slots: { model: string; limit: number; running: string[] }[];
+  waiting: ({ id: string; model: string; priority: Priority; position: number; estimatedWaitSeconds: number | null })[];
 }
 
 export interface Task extends TaskSummary {
