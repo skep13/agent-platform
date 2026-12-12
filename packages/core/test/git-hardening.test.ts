@@ -16,7 +16,7 @@ import {
   UntrustedGitError,
 } from "../src/git-hardening.js";
 
-const folder = () => realpathSync(mkdtempSync(join(tmpdir(), "annex-gh-")));
+const folder = () => realpathSync.native(mkdtempSync(join(tmpdir(), "annex-gh-")));
 
 describe("git hardening", () => {
   it("blanks only the programs the repository's own settings name, includes too", () => {

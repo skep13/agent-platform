@@ -240,6 +240,7 @@ describe("sandbox", () => {
     for (const part of ["objects", "refs"]) cpSync(join(repo, ".git", part), join(evil, part), { recursive: true });
     const mark = (name: string) => `touch "${join(root, name).replace(/\\/g, "/")}"`;
     writeFileSync(join(evil, "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ${secret.replace(/\\/g, "/")}\n[filter "f"]\n\tclean = ${mark("filter")}; cat\n[diff "d"]\n\ttextconv = ${mark("textconv")}; cat\n`);
+    rmSync(join(sb.path, ".git"));
     writeFileSync(join(sb.path, ".git"), `gitdir: ${evil.replace(/\\/g, "/")}\n`);
     writeFileSync(join(sb.path, ".gitattributes"), "* filter=f diff=d\n");
     writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
