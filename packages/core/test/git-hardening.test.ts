@@ -175,6 +175,25 @@ describe("git hardening", () => {
     expect(gitFilesChanged(before, snapshotGitFiles(root), root).sort()).toEqual([join("a", ".GitAttributes"), "shared.inc"].sort());
   });
 
+  it.runIf(process.platform === "darwin")("knows git names the Mac file system folds, such as a long s or an fi ligature", () => {
+    const root = folder();
+    const longS = "ſ";
+    const fiLigature = "ﬁ";
+    writeFileSync(join(root, `.gitattribute${longS}`), "* -text\n");
+    writeFileSync(join(root, `.gitmodule${longS}`), "\n");
+    const store = join(root, "store");
+    mkdirSync(join(store, `object${longS}`), { recursive: true });
+    writeFileSync(join(store, "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(store, `con${fiLigature}g`), "[include]\n\tpath = ../shared.inc\n");
+    writeFileSync(join(root, "shared.inc"), "[core]\n");
+    expect(findGitFolders(root)).toEqual([store]);
+    const before = snapshotGitFiles(root)!;
+    writeFileSync(join(root, `.gitattribute${longS}`), "* filter=x\n");
+    writeFileSync(join(root, `.gitmodule${longS}`), "[submodule]\n");
+    writeFileSync(join(root, "shared.inc"), "[filter]\n");
+    expect(gitFilesChanged(before, snapshotGitFiles(root), root).sort()).toEqual([`.gitattribute${longS}`, `.gitmodule${longS}`, "shared.inc"].sort());
+  });
+
   it("walks a folder that looks like a git folder as a normal one, and finds repositories inside it", () => {
     const root = folder();
     writeFileSync(join(root, "HEAD"), "ref: refs/heads/main\n");
