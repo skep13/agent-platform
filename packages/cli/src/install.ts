@@ -9,6 +9,7 @@ import { RequestError, UsageError } from "./errors.js";
 const { dirname, join, resolve } = posix;
 
 export const SYSTEMD_UNIT_NAME = "annex.service";
+export const SYSTEM_UNIT_PATH = join("/etc/systemd/system", SYSTEMD_UNIT_NAME);
 export const LAUNCHD_LABEL = "ai.annex.core";
 const SYSTEMD_DESCRIPTION = "Annex job runner";
 const CONFIG_ENV = "AGENT_PLATFORM_CONFIG";
@@ -18,7 +19,7 @@ const START_LIMIT_BURST = 5;
 const LAUNCHD_THROTTLE_SECONDS = 10;
 const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
-const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
+export const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
 const GROUP_OR_WORLD_ACCESS = 0o077;
 const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
 
@@ -39,6 +40,7 @@ export interface ServiceHost {
   cwd: string;
   run: CommandRunner;
   sleep: (ms: number) => Promise<void>;
+  systemUnitPath?: string;
 }
 
 export interface InstallOptions {
@@ -86,15 +88,15 @@ export function escapeXml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-function quoteSystemd(text: string): string {
+export function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
-function quoteShellArgument(text: string): string {
+export function quoteShellArgument(text: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
-function quoteSystemdEnvironment(text: string): string {
+export function quoteSystemdEnvironment(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 }
 
@@ -102,7 +104,7 @@ function escapeSystemdPath(path: string): string {
   return path.replace(/%/g, "%%");
 }
 
-function refuseControlCharacters(what: string, value: string): void {
+export function refuseControlCharacters(what: string, value: string): void {
   if (CONTROL_CHARACTERS.test(value)) throw new UsageError(`The ${what} contains a control character, which a service file cannot hold`);
 }
 
@@ -321,6 +323,12 @@ async function unloadLaunchAgent(host: ServiceHost): Promise<void> {
   throw new RequestError(`launchctl bootout ${target} exited with status ${bootout.status} and the service is still loaded${bootout.output ? `: ${bootout.output}` : ""}`);
 }
 
+function refuseBesideSystemService(host: ServiceHost): void {
+  const systemUnit = host.systemUnitPath ?? SYSTEM_UNIT_PATH;
+  if (host.platform !== "linux" || !existsSync(systemUnit)) return;
+  throw new RequestError(`The own-account service is installed (${systemUnit}) and uses the same port. Run sudo annex uninstall --system first, or keep using that one.`);
+}
+
 export async function installService(host: ServiceHost, options: InstallOptions): Promise<string[]> {
   const chosen = chooseConfigPath(host, options.config);
   const service = planService(host, chosen.path, "install");
@@ -330,6 +338,7 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     throw new RequestError(`The core is not built: ${host.corePath} is missing. Run "npm run build" first.`);
   }
   if (chosen.path !== undefined) assertConfigIsFile(chosen.path);
+  refuseBesideSystemService(host);
   const existing = await readIfPresent(service.filePath);
   if (existing !== undefined && !isOurs(existing) && !options.force) {
     throw new RequestError(`${service.filePath} exists and was not made by annex install. Move it away, or run annex install --force to replace it.`);

@@ -38,6 +38,92 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · drew-codes-things · Combined fixes: own system account, Windows delegates, owner is not loopback, Discord chat, hub sync, desktop and macOS CI, credits
+
+One branch, `annex-fixes-11dec`, with the open branches merged in order
+(network-hub-sync, desktop-build, mac-move-script-ci, discord-complete,
+windows-delegates, owner-not-loopback, the credits branch, service-own-account),
+then merged onto `cteno-parity` as `annex-fixes-cteno` (the branch name is
+from the day Annex was called Cteno; everything in it uses Annex names).
+Squash at merge time.
+
+- **Windows delegates:** `findOnPath` honours `PATHEXT` with an extensionless
+  fallback. npm shims resolve to their target. Other `.cmd` and `.bat` files
+  run through `cmd.exe /d /e:ON /v:OFF /s /c` with verbatim arguments and
+  BatBadBut quoting. `.ps1` runs through `powershell -NoProfile -File`, by its
+  full path under `SystemRoot`, and delegates get
+  `NoDefaultCurrentDirectoryInExePath=1`. `shell: true` is never
+  used. CR, LF and NUL in an argument throw. `PASS_ENV` gains the Windows
+  variables. This replaces the "Left" note of the Windows CI fixes entry.
+- **Owner is not loopback:** with `server.auth: "off"`, a request carrying
+  `Forwarded`, `X-Forwarded-*`, `Via`, `X-Real-IP`, `CF-Connecting-IP` or
+  `True-Client-IP` gets 403. A reverse proxy must send `X-Forwarded-For`. An unlisted folder in `POST /api/chats` needs the
+  owner token and a direct local connection. API.md, SECURITY.md and README
+  say so.
+- **Discord chat:** the bot polls its direct-message channel with the owner
+  (REST, no gateway), answers like Telegram (one chat at a time, `/new` and
+  `/start`, a typing sign, no mentions), and keeps an access level in
+  `discord.json` (`PUT /api/discord/access`, a choice in the panel). Only the
+  saved user ID is answered. Approvals by reaction keep working while a chat
+  turn waits. `start()` and `stop()` are wired into `main.ts`. Files are not
+  handled, same as Telegram. The comment about a new chat on an access
+  change is back, now on `rightsChanged`.
+- **Credits (arty-credits):** checked main and the branches for code or ideas from Arty,
+  ArtyCode, ArtyBox, ArtyEngine and starfire.ai. No code from any of them is
+  in the repository, so no NOTICE is needed; the `Host` and `Origin` guard was
+  written from the idea only. RELEVANT-IDEAS.md has two new rows (owner-only
+  Discord chat, private settings file check) and the **Where** column names
+  the file for ideas already built. The forwarded-request check in
+  owner-not-loopback is part of the already credited "checks behind proxies"
+  idea.
+- **Own system account (Linux):** `annex install --system` is a root script;
+  with `--print` it only shows what it would do and it never calls `sudo`
+  itself. It makes an `annex` system account, the program in `/opt/annex`, a
+  read-only config copy in `/var/lib/annex`, a root-only `/etc/annex/env`, a
+  shared `/srv/annex-work` and a hardened unit, and leaves a copy of the owner
+  token in `~/.config/annex/owner-token`, which the CLI reads for port 4400. `annex uninstall
+  --system [--purge]` never deletes `/srv/annex-work`. macOS points to the
+  move script; Windows is not supported yet. Tested without root (unit and
+  script text, `sh -n`, `systemd-analyze verify`, a stubbed run), not yet on a
+  real machine.
+- **Review fixes:** git config and the token copy no longer run as root
+  inside the `annex` home (git runs as `annex`; the token is read as `annex`,
+  written as the owner, and a linked token is refused). Install marks what it
+  made in `/etc/annex/.annex-install`, refuses an unmarked account or folder
+  unless `--force`, never replaces a foreign `/opt/annex`, and `--purge` only
+  removes marked things. The script checks for git 2.46 before trusting
+  `/srv/annex-work/*`. The per-user `annex install` refuses while the system
+  unit exists. Workflows get `permissions: contents: read`.
+- **Open question, the shared folder:** the service can write `.git/config` and
+  `.git/hooks` in `/srv/annex-work`, so git run there as the owner can run
+  code the service wrote. Options: keep it and document it (done in
+  SERVICE.md and SECURITY.md); make the folder service-only and have the
+  owner fetch from it into their own clone with hooks off; or have the
+  service work only in its own clones and hand back branches through a bare
+  repository the owner pulls from.
+- **Cteno and back:** merged over the Cteno rename and again over its
+  undoing; the cteno-parity side kept in both. No own-account service was released
+  under the Cteno name, so there is nothing to carry over for it;
+  `annex install --system` only refuses a per-user `cteno.service` left from
+  that day, since it takes the same port.
+- **Second review fixes:** the root script refuses a config that is a link,
+  not a regular file or inside `/srv/annex-work`, and reads it as the owner.
+  The unit now lets the bubblewrap jail run: `RestrictNamespaces=user mnt pid
+  net ipc uts cgroup`, `SystemCallFilter=@system-service @mount`, and no
+  `RestrictSUIDSGID` (its filter makes `openat2` fail, which bubblewrap 0.12
+  needs). Checked with `systemd-run --user` and the unit's settings:
+  `bwrap --unshare-all` exits 0, and 1 with the old settings. Install also
+  stops while the owner has a per-user service of either name. When `ComSpec` is not
+  set, `.cmd` and `.bat` delegates run through `%SystemRoot%\System32\cmd.exe`.
+- **Open question, the unit and bubblewrap:** the looser namespace, mount and
+  SUID/SGID rules are there for the jail. If unattended commands should not
+  run in the own-account service, put the three lines back and the jail
+  refuses them instead.
+- **network-hub-sync, desktop-build, mac-move-script-ci:** merged as pushed,
+  no conflicts.
+- Docs: ROADMAP M1, API.md, SECURITY.md, README and HARNESS-FEATURES.md match
+  the above.
+
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
 - The name and look are Annex again, to match main: the Extension icon, the
@@ -121,9 +207,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   The rest are test changes: private-file mode checks only on POSIX, delegates in
   tests run through `node` instead of a `#!/bin/sh` script, the "too wide" test uses
   the drive root of the home folder, and `uname -s` may answer `MSYS_NT`.
-- Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
-  or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
-  a shell. Real Windows delegate support is a separate piece of work.
+- Windows delegates were fixed afterwards (see the combined fixes entry above).
 
 ### 2026-12-10 · Claude · Plan and roadmap brought up to date
 

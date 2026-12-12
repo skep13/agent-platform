@@ -1,8 +1,8 @@
 # Relevant ideas from other projects
 
 Ideas Annex can take from projects its contributors have already
-built, each linked to where it came from. Plan only: nothing here is built
-yet.
+built, each linked to where it came from. Mostly plan: where an idea is
+already built, the **Where** column names the file.
 
 **How we bring things in.** The core is TypeScript; most sources below are
 Python or Rust. So by default we bring the *design* across and rewrite it,
@@ -73,7 +73,7 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 | A written trust boundary for tools | [tools trust boundary](https://github.com/drew-codes-things/Arty/blob/main/docs/tools-trust-boundary.md) | Safety docs |
 | Its own PC: a VM with a visible browser, a shared terminal you can watch and a document library | [arty-pc](https://github.com/drew-codes-things/Arty/tree/main/arty-pc), [desktop control](https://github.com/drew-codes-things/Arty/blob/main/docs/desktop-control.md) | Host, sandboxes |
 | Background jobs | [background jobs](https://github.com/drew-codes-things/Arty/blob/main/docs/background-jobs.md) | Queue, long jobs |
-| Reading the web safely | [reading the web](https://github.com/drew-codes-things/Arty/blob/main/docs/reading-the-web.md) | Research jobs, prompt-injection defence |
+| Reading the web safely | [reading the web](https://github.com/drew-codes-things/Arty/blob/main/docs/reading-the-web.md) | Research jobs, prompt-injection defence; built: sub-task results reach later prompts fenced and marked as data, not instructions (`packages/core/src/tasks.ts`) |
 | An iPhone home-screen web app served by the server itself, nothing to download | [apps/ios](https://github.com/drew-codes-things/Arty/tree/main/apps/ios), [connecting a phone](https://github.com/drew-codes-things/Arty/blob/main/docs/connecting-a-phone.md) | Phone app (M2) |
 | A native Android app with widgets and notification switches | [apps/android](https://github.com/drew-codes-things/Arty/tree/main/apps/android) | Native phone app (M5) |
 | Reaching a home server from outside through Cloudflare, with Cloudflare Access | [cloudflare](https://github.com/drew-codes-things/Arty/blob/main/docs/cloudflare.md) | Remote access |
@@ -81,15 +81,17 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 | A sandboxed code runner behind checked coding answers | [repository layout](https://github.com/drew-codes-things/Arty/blob/main/docs/repository-layout.md) | Sandboxes |
 | Every address is a setting, none built in; every app asks for its server on first start | [setup: your own servers](https://github.com/drew-codes-things/Arty/blob/main/docs/setup.md#your-own-servers) | Self-hosting, quality bar |
 | Release notes per version | [docs](https://github.com/drew-codes-things/Arty/tree/main/docs) | Releases |
+| Talking to the assistant from Discord, for its owner only: other people, bots and server channels are ignored, a typing sign shows while it works, and replies never ping anyone | [arty_discord.py](https://github.com/drew-codes-things/Arty/blob/main/chat-bots/discord/arty_discord.py), [Discord README](https://github.com/drew-codes-things/Arty/blob/main/chat-bots/discord/README.md) | Connectors: Discord (`packages/core/src/discord.ts`) |
 
 ### ArtyCode ([drew-codes-things/ArtyCode](https://github.com/drew-codes-things/ArtyCode), Apache-2.0)
 
 | Idea | Source | Where |
 |---|---|---|
-| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `annex login` |
+| Browser login with a short code, a key per computer, and proving a key before sending it to a plain `http://` home address | [README: logging in](https://github.com/drew-codes-things/ArtyCode#logging-in), [login_flow.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/login_flow.py) | `annex login`; built: `annex` warns before a token goes over plain http to another machine (`packages/cli/src/token.ts`, `packages/cli/src/cli.ts`) |
 | `doctor`: one line per check with a tick or a cross, never printing secrets; `update` with a notice that can be silenced | [checking and updating](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checking-and-updating.md), [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex doctor` |
-| Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install |
-| Permission questions with yes / always / no, and "what should it do instead?" after a no, so the agent changes course instead of stopping | [permissions](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/permissions.md) | Approvals |
+| Installers that never use sudo and refuse to touch folders they didn't make | [install.sh](https://github.com/drew-codes-things/ArtyCode/blob/main/install.sh) | Install; built: `annex install` runs as the user and leaves alone a service file it did not make (`packages/cli/src/install.ts`) |
+| A settings file that holds a key and that other users can read is flagged, with the exact `chmod 600` that fixes it | [doctor.py](https://github.com/drew-codes-things/ArtyCode/blob/main/arty_cli/doctor.py) | `annex install` (`packages/cli/src/install.ts`) |
+| Permission questions with yes / always / no, and "what should it do instead?" after a no, so the agent changes course instead of stopping | [permissions](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/permissions.md) | Approvals; built: the owner can send a note to a task waiting for approval and the worker revises with it (`packages/core/src/tasks.ts`) |
 | Checks after every edit (syntax, the project's linter), using only programs from outside the project, with a time limit | [checks and sandbox](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/checks-and-sandbox.md) | Workers' tools |
 | Long jobs that keep going until done, with a checklist, and are sent back once if they stop early or ask "shall I continue?" | [long jobs](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/long-jobs.md) | Job runner |
 | Short engineering rules given to the model by default | [working rules](https://github.com/drew-codes-things/ArtyCode/blob/main/docs/working-rules.md) | Worker prompts |
@@ -106,7 +108,7 @@ How the projects connect, and their licences, are in [ARTY.md](ARTY.md).
 |---|---|---|
 | Finds a local model server on startup and adds hosted providers only when you enter keys | [README](https://github.com/drew-codes-things/starfire.ai#what-it-is) | First-run setup, providers |
 | Encrypted key storage | [README](https://github.com/drew-codes-things/starfire.ai#what-it-is) | Per-person keys |
-| Several accounts, each with its own data, and app keys so other apps can use its models | [README](https://github.com/drew-codes-things/starfire.ai#what-it-can-do) | API tokens for your other apps |
+| Several accounts, each with its own data, and app keys so other apps can use its models | [README](https://github.com/drew-codes-things/starfire.ai#what-it-can-do), [app_keys.py](https://github.com/drew-codes-things/starfire.ai/blob/main/server_configs/app_keys.py) | API tokens for your other apps; built: named tokens kept only as SHA-256 hashes in a private file (`packages/core/src/auth.ts`) |
 | Approval cards for anything that changes something | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Approval card |
 | Chat with branching, side chats and comparing models | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Chat mode (M3) |
 | Scheduled prompts and email with rules | [features](https://github.com/drew-codes-things/starfire.ai/blob/main/docs/features.md) | Watchers, email (after launch) |
@@ -124,4 +126,4 @@ server.
 | One process per loaded model, so a crash takes down one model, not the server | [README](https://github.com/drew-codes-things/ArtyEngine#what-it-is) | Reliability of model servers |
 | Spreading a model over another machine's GPU | [rpc](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/rpc.md) | Pooling your machines |
 | A coding benchmark of fixed tasks | [bench](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/bench.md) | Eval suite (M2) |
-| Loopback, `Origin` and `Host` checks behind proxies | [security](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/security.md) | Securing the service |
+| Loopback, `Origin` and `Host` checks behind proxies | [security](https://github.com/drew-codes-things/ArtyEngine/blob/main/docs/security.md) | Securing the service; built from the idea only, no code taken (`packages/core/src/server.ts`) |
