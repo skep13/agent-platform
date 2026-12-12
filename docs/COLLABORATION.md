@@ -59,13 +59,24 @@ each with a test that failed before it and passes after.
   settings were read on the default branch. Now, in
   `packages/core/src/git-hardening.ts` (the same file and `hardenedGit` export
   as on `m1-complete-cteno`, so the two merge into one helper):
-  - every sandboxed run snapshots git files under its folder before and after
-    (any `.git` at any depth, bare layouts, their config, HEAD and includes,
-    `.gitattributes`, `.gitmodules`, `info/attributes`; node_modules skipped;
-    12 levels and 50,000 entries at most, past that it fails closed). A change
-    marks the folder untrusted: Annex refuses its own git there, saying why,
-    until the owner removes it from `~/.annex/untrusted-git.json`. Annex also
-    refuses git in a folder while a sandboxed command runs in it.
+  - every sandboxed run snapshots git files under its folder before and after:
+    any `.git` at any depth, node_modules included, any folder with a HEAD
+    file and objects or a commondir, every file in those git folders except
+    objects, logs, lfs and the index (so modules, worktrees and info are
+    covered), included config files, `.gitattributes` and `.gitmodules`. 64
+    levels and 500,000 entries at most; past that the run does not start, or,
+    if the run made it so, the folder is distrusted. A change marks the folder
+    untrusted: Annex refuses its own git there, saying why, until the owner
+    removes it from `~/.annex/untrusted-git.json`. Annex also refuses git in a
+    folder while a sandboxed command runs in it.
+  - every git folder found under the sandbox's folder is read-only inside it
+    (bubblewrap) or denied writes (macOS), not only the top `.git`, so a job
+    rooted above a repository cannot change its submodules or worktrees.
+  - before it adds, diffs or commits in a working copy, Annex looks for any
+    `.git` or git folder below the top one, node_modules included, and for
+    submodule entries the job's starting commit did not have, and refuses with
+    `UntrustedGitError` if it finds one: Annex never makes such repositories
+    itself, and `git add -A` would run git inside them.
   - `createSandbox` adds the worktree with `--no-checkout`, then reads the
     settings from inside it, on the job branch, and only then checks out. Every
     program the repository's settings name, includes and `includeIf` too, is
@@ -78,13 +89,15 @@ each with a test that failed before it and passes after.
     TLS checks on, allows only https and ssh remotes (never ext:: or file),
     blanks `core.gitProxy` and `gpg.ssh.defaultKeyCommand`, and refuses push,
     fetch and other network commands when the repository's own settings set
-    `url.*.insteadOf`, `remote.*.receivepack`/`uploadpack`, a CA file or
-    `http.curloptResolve`. peek-diff.ts, github.ts and the host git in
+    `url.*.insteadOf`, `remote.*.receivepack`/`uploadpack`/`vcs`/`proxy`, a
+    CA file, `http.cookieFile` or `http.curloptResolve`;
+    `core.alternateRefsCommand` is blanked. peek-diff.ts, github.ts and the host git in
     tools.ts on `m1-complete-cteno` should call it once both branches merge.
   - `resolveInside` refuses a path whose real path is `.git` or inside it
     (a link to `.git`, or a link to a `.git` not made yet), and `.GIT` where
     names ignore case (macOS, Windows). `git grep -O` and
-    `--open-files-in-pager` are refused.
+    `--open-files-in-pager` are refused, also after git's own options
+    (`git -c x=y grep -O`, `git --no-pager grep -O`).
 - **Browser secret fields.** A password shown as text, a PIN, a one-time code
   or a short numeric field is never read back and cannot be typed into: a field
   is secret if it ever was `type=password` (each page notes fields that change
