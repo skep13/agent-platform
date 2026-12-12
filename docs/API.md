@@ -57,11 +57,17 @@ device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
 `POST /api/server/allowed-hosts` with `{ "host": "annex.example.com" }` adds a
 name for you: to the config file the core started from (its comments kept) and
 to the running core at once. It is what `annex setup --tunnel` calls. Owner
-token only, and only from this machine: the peer must be a loopback address
-and the `Host` header a loopback name, so a request through a tunnel or proxy
-is refused (403). **200** `{ "path", "before", "after", "added" }`; `added` is
-false when the name was already listed. 400 for a name that is not a full host
-name, 409 when the core started with no config file or token auth is off.
+token only, and only from this machine: the peer must be a loopback address,
+the `Host` header a loopback name, and the request must carry no forwarding
+header (`Forwarded`, `X-Forwarded-For`, `Via`, `CF-Connecting-IP`, ...), so a
+request through a tunnel or a proxy on this machine is refused (403).
+**200** `{ "path", "before", "after", "added" }`; `added` is false when the
+file already listed the name, and the running core accepts it either way. The
+file is written to a new temporary file beside it (random name, created
+exclusively) and renamed over it. 400 for a name that is not a full host name
+or a `server:` line with no settings under it; 409 when the core started with
+no config file, the config file is a symbolic link (it is not replaced), or
+token auth is off.
 
 ## Authentication
 

@@ -170,7 +170,7 @@ function overview(origin: string): string[] {
 const listed = (hosts: string[]) => `[${hosts.join(", ")}]`;
 
 function describeChange(change: AllowedHostChange, host: string): string {
-  if (!change.added) return `server.allowedHosts in ${change.path} already lists ${host}.`;
+  if (!change.added) return `server.allowedHosts in ${change.path} already lists ${host}. The running core accepts ${host} now.`;
   return `server.allowedHosts in ${change.path}: ${listed(change.before)} -> ${listed(change.after)}. The running core accepts ${host} now.`;
 }
 

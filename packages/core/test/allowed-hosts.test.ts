@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -30,9 +30,9 @@ function setup(opts: { path?: string | null } = {}) {
   const named = auth.createToken("phone").token;
   const registry = new Registry(config, async () => []);
   const app = createApp(config, registry, new TaskStore(registry, async () => "x", null), auth, undefined, undefined, undefined, undefined, opts.path === undefined ? path : opts.path);
-  const add = (host: string, token = owner, env: object = LOCAL, hostHeader = "127.0.0.1:4400") =>
-    app.request("/api/server/allowed-hosts", { method: "POST", headers: { ...json, host: hostHeader, authorization: `Bearer ${token}` }, body: JSON.stringify({ host }) }, env);
-  return { app, path, config, owner, named, add };
+  const add = (host: string, token = owner, env: object = LOCAL, hostHeader = "127.0.0.1:4400", extra: Record<string, string> = {}) =>
+    app.request("/api/server/allowed-hosts", { method: "POST", headers: { ...json, ...extra, host: hostHeader, authorization: `Bearer ${token}` }, body: JSON.stringify({ host }) }, env);
+  return { app, path, dir, config, owner, named, add };
 }
 
 describe("adding a tunnel's host name to server.allowedHosts", () => {
@@ -70,5 +70,59 @@ describe("adding a tunnel's host name to server.allowedHosts", () => {
     const res = await bare.add("annex.example.com");
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: string }).error).toMatch(/no config file/);
+  });
+
+  it("refuses a request that came through a proxy on this machine", async () => {
+    const { add, path } = setup();
+    for (const header of ["x-forwarded-for", "forwarded", "via", "cf-connecting-ip", "x-real-ip"]) {
+      expect((await add("annex.example.com", undefined, LOCAL, "127.0.0.1:4400", { [header]: "203.0.113.5" })).status, header).toBe(403);
+    }
+    expect(readFileSync(path, "utf8")).toBe(CONFIG);
+  });
+
+  it("refuses a config.yaml that is a symbolic link instead of replacing it", async () => {
+    const { add, path, dir } = setup();
+    const real = join(dir, "real.yaml");
+    writeFileSync(real, CONFIG);
+    const { rmSync } = await import("node:fs");
+    rmSync(path);
+    symlinkSync(real, path);
+    const res = await add("annex.example.com");
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/symbolic link/);
+    expect(lstatSync(path).isSymbolicLink()).toBe(true);
+    expect(readFileSync(real, "utf8")).toBe(CONFIG);
+  });
+
+  it("never writes through a planted temporary file, and leaves no temporary file behind", () => {
+    const dir = mkdtempSync(join(tmpdir(), "annex-hosts-tmp-"));
+    const path = join(dir, "config.yaml");
+    const victim = join(dir, "victim");
+    writeFileSync(path, CONFIG);
+    writeFileSync(victim, "keep\n");
+    symlinkSync(victim, `${path}.tmp`);
+    addAllowedHost(path, "annex.example.com");
+    expect(readFileSync(victim, "utf8")).toBe("keep\n");
+    expect(readFileSync(path, "utf8")).toContain("annex.example.com");
+    expect(readdirSync(dir).sort()).toEqual(["config.yaml", "config.yaml.tmp", "victim"]);
+  });
+
+  it("answers 400, not 500, for a server key with no value", async () => {
+    const { add, path } = setup();
+    writeFileSync(path, "server:\nproviders: []\n");
+    const res = await add("annex.example.com");
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/server/);
+    expect(readFileSync(path, "utf8")).toBe("server:\nproviders: []\n");
+  });
+
+  it("lets the running core accept a host the file already lists", async () => {
+    const { app, add, path, owner, config } = setup();
+    writeFileSync(path, CONFIG.replace("allowedHosts: []", "allowedHosts: [annex.example.com]"));
+    const res = await add("annex.example.com");
+    expect(((await res.json()) as { added: boolean }).added).toBe(false);
+    expect(config.server.allowedHosts).toContain("annex.example.com");
+    expect((await app.request("/api/info", { headers: { host: "annex.example.com", authorization: `Bearer ${owner}` } })).status).toBe(200);
+    expect(existsSync(`${path}.tmp`)).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { isSeq, parse, parseDocument } from "yaml";
+import { randomBytes } from "node:crypto";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
@@ -237,10 +238,44 @@ export interface AllowedHostChange {
   added: boolean;
 }
 
+export class AllowedHostError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "invalid" | "conflict",
+  ) {
+    super(message);
+    this.name = "AllowedHostError";
+  }
+}
+
+const TEMP_NAME_BYTES = 6;
+
+function writeBeside(path: string, text: string): void {
+  const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(TEMP_NAME_BYTES).toString("hex")}.tmp`);
+  const fd = openSync(tmp, "wx", statSync(path).mode & 0o777);
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
 export function addAllowedHost(path: string, host: string): AllowedHostChange {
-  if (!HOST_NAME.test(host)) throw new Error(`"${host}" is not a full host name, such as annex.example.com.`);
+  if (!HOST_NAME.test(host)) throw new AllowedHostError(`"${host}" is not a full host name, such as annex.example.com.`, "invalid");
+  if (lstatSync(path).isSymbolicLink()) {
+    throw new AllowedHostError(`${path} is a symbolic link (to ${readlinkSync(path)}), so Annex will not replace it. Add ${host} under server.allowedHosts in the file it points to, and restart the core.`, "conflict");
+  }
   const doc = parseDocument(readFileSync(path, "utf8"));
-  if (doc.errors.length) throw new Error(`${path} could not be read: ${doc.errors[0]!.message}`);
+  if (doc.errors.length) throw new AllowedHostError(`${path} could not be read: ${doc.errors[0]!.message}`, "invalid");
+  if (doc.has("server") && !isMap(doc.get("server"))) {
+    throw new AllowedHostError(`server in ${path} has no settings under it. Give it settings (such as allowedHosts: [${host}]) or remove the empty server line, then try again.`, "invalid");
+  }
   const listed = doc.getIn(["server", "allowedHosts"]);
   const before = isSeq(listed) ? listed.items.map((item) => String((item as { value?: unknown }).value ?? item)) : [];
   if (before.map((h) => h.toLowerCase()).includes(host)) return { path, before, after: before, added: false };
@@ -248,9 +283,7 @@ export function addAllowedHost(path: string, host: string): AllowedHostChange {
   else doc.setIn(["server", "allowedHosts"], [host]);
   const text = doc.toString();
   normalizeConfig(parse(text), resolve(path, ".."));
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, text, { mode: statSync(path).mode & 0o777 });
-  renameSync(tmp, path);
+  writeBeside(path, text);
   return { path, before, after: [...before, host], added: true };
 }
 
