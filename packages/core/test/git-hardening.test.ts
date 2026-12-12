@@ -47,6 +47,7 @@ describe("git hardening", () => {
     const rows = [
       "remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.proxy", "http.https://github.com/.sslverify",
       "http.sslcainfo", "http.curloptresolve", "core.gitproxy", "gpg.ssh.defaultkeycommand", "protocol.ext.allow", "protocol.file.allow", "remote.origin.url",
+      "remote.origin.vcs", "remote.origin.proxy", "http.cookiefile", "http.https://github.com/.cookiefile", "core.alternaterefscommand",
     ];
     const settings = readRepositorySettings(`${rows.map((key) => ["local", "file:.git/config", key].join("\0")).join("\0")}\0`);
     expect(Object.fromEntries(settings.overrides)).toEqual({
@@ -56,8 +57,12 @@ describe("git hardening", () => {
       "gpg.ssh.defaultkeycommand": "",
       "protocol.ext.allow": "never",
       "protocol.file.allow": "never",
+      "core.alternaterefscommand": "",
     });
-    expect(settings.unsafeForTheNetwork).toEqual(["remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.sslcainfo", "http.curloptresolve"]);
+    expect(settings.unsafeForTheNetwork).toEqual([
+      "remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.sslcainfo", "http.curloptresolve",
+      "remote.origin.vcs", "remote.origin.proxy", "http.cookiefile", "http.https://github.com/.cookiefile",
+    ]);
   });
 
   it("refuses a push the repository redirects, and never runs an ext:: remote", async () => {

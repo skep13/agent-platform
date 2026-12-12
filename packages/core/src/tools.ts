@@ -185,6 +185,13 @@ export function splitCommand(command: string): string[] {
 }
 
 const OPENS_FILES_IN_A_PROGRAM = /^(-[^-]*O|--op)/;
+const GIT_OPTIONS_WITH_A_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+
+function gitSubcommandAt(words: string[]): number {
+  let i = 1;
+  while (i < words.length && words[i]!.startsWith("-")) i += GIT_OPTIONS_WITH_A_VALUE.has(words[i]!) ? 2 : 1;
+  return i;
+}
 
 /**
  * Refuses what no approval can fix (paths outside the folder, git flags that write elsewhere).
@@ -201,12 +208,13 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
   } else if (rule !== true && !rule.includes(words[1] ?? "")) {
     outside = `"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`;
   }
+  const runsGitGrep = program === "git" && words[gitSubcommandAt(words)] === "grep";
   for (const arg of words.slice(1)) {
     if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
       throw new Error(`The argument "${arg}" points outside the job's folder.`);
     }
     if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
-    if (program === "git" && words[1] === "grep" && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
+    if (runsGitGrep && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
   }
   return outside;
 }

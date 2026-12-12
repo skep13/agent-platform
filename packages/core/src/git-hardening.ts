@@ -12,7 +12,7 @@ export const NO_DIFF_PROGRAMS: readonly string[] = ["--no-ext-diff", "--no-textc
 export const LIST_GIT_SETTINGS: readonly string[] = ["config", "--list", "--show-origin", "--show-scope", "--name-only", "-z"];
 
 const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
-const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
+const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
 const SAFE_VALUES: readonly [RegExp, string][] = [
   [RUNS_A_PROGRAM, ""],
   [/^core\.attributesfile$/, "/dev/null"],
@@ -20,7 +20,7 @@ const SAFE_VALUES: readonly [RegExp, string][] = [
   [/^http\.(.+\.)?sslverify$/, "true"],
   [/^protocol\..+\.allow$/, "never"],
 ];
-const UNSAFE_FOR_THE_NETWORK = /^(url\..+\.(insteadof|pushinsteadof)|remote\..+\.(receivepack|uploadpack)|http\.(.+\.)?(sslcainfo|sslcapath|curloptresolve))$/;
+const UNSAFE_FOR_THE_NETWORK = /^(url\..+\.(insteadof|pushinsteadof)|remote\..+\.(receivepack|uploadpack|vcs|proxy)|http\.(.+\.)?(sslcainfo|sslcapath|curloptresolve|cookiefile))$/;
 const NETWORK_COMMANDS = new Set(["push", "fetch", "pull", "clone", "ls-remote", "remote", "submodule"]);
 const ALWAYS: readonly [string, string][] = [
   ["core.hooksPath", "/dev/null"],

@@ -124,7 +124,7 @@ describe("commands", () => {
   it("never lets git grep open files in another program", async () => {
     const root = mkdtempSync(join(tmpdir(), "annex-root-"));
     const run = (command: string) => tool("run_command").run({ command }, { ...ctx(root), approve: async () => true });
-    for (const bad of ["git grep -Otouch x", "git grep -nOtouch x", "git grep --open-files-in-pager=touch x", "git grep --open x"]) {
+    for (const bad of ["git grep -Otouch x", "git grep -nOtouch x", "git grep --open-files-in-pager=touch x", "git grep --open x", "git -c grep.x=1 grep -Otouch x", "git --no-pager grep -Otouch x", "git -C sub grep -Otouch x", "git --git-dir=.git grep -Otouch x"]) {
       await expect(run(bad), bad).rejects.toThrow(/open files/);
     }
     await expect(run("git grep -n x")).resolves.toMatchObject({ ok: false });
