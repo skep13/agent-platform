@@ -1,10 +1,27 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_GITHUB, GitHubError, pushBranch, remoteOf } from "../src/github.js";
 import { distrust, forgetDistrustAfterEachTest, git, posixPath, worktree } from "./fixtures/routing.js";
 
 forgetDistrustAfterEachTest();
+
+const SSH_PROGRAM_VARIABLES = ["GIT_SSH_COMMAND", "GIT_SSH"];
+const sshProgramsBefore = new Map<string, string | undefined>();
+
+beforeEach(() => {
+  for (const name of SSH_PROGRAM_VARIABLES) {
+    sshProgramsBefore.set(name, process.env[name]);
+    delete process.env[name];
+  }
+});
+
+afterEach(() => {
+  for (const [name, value] of sshProgramsBefore) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
 
 describe("pushBranch", () => {
   it("never runs the ssh command the repository's settings name", async () => {
