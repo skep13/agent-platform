@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -170,6 +170,21 @@ describe("git hardening", () => {
     } finally {
       watch.finish();
     }
+    expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
+  });
+
+  it.runIf(process.platform !== "win32")("keeps the folder held until a stopped git has really exited", async () => {
+    const root = folder();
+    const tools = folder();
+    const exited = join(tools, "exited");
+    const fakeGit = join(tools, "git");
+    writeFileSync(fakeGit, `#!/bin/sh\nfor arg in "$@"; do\n  if [ "$arg" = status ]; then trap '' TERM; sleep 1; echo gone > '${exited}'; exit 0; fi\ndone\nexit 0\n`);
+    chmodSync(fakeGit, 0o755);
+    const stop = new AbortController();
+    const run = runHardenedGit(root, ["status"], { env: { ...process.env, PATH: `${tools}:${process.env.PATH}` }, signal: stop.signal });
+    setTimeout(() => stop.abort(), 300);
+    await expect(run).rejects.toThrow();
+    expect(existsSync(exited)).toBe(true);
     expect(() => watchGitFilesDuring(root).finish()).not.toThrow();
   });
 

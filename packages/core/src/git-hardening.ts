@@ -83,9 +83,21 @@ const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
 function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
   return new Promise((resolveRun, reject) => {
-    execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
+    let finished: { error: Error | null; stdout: string; stderr: string } | undefined;
+    let exited = false;
+    const settleOnceExited = (): void => {
+      if (!finished || !exited) return;
+      const { error, stdout, stderr } = finished;
       if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
       else resolveRun(stdout);
+    };
+    const child = execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
+      finished = { error, stdout, stderr };
+      settleOnceExited();
+    });
+    child.once("close", () => {
+      exited = true;
+      settleOnceExited();
     });
   });
 }
