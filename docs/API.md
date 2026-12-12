@@ -558,11 +558,20 @@ before it runs (never by the prompt):
   may not use, and is told so in its instructions. A call to one anyway is
   refused and goes on the timeline as a failed `tool` event.
 - `publish` is a list kept in `packages/core/src/safety.ts`: programs such
-  as `curl`, `wget`, `ssh`, `gh`, `docker` and `npx`, and subcommands such as
-  `git push`, `git fetch`, `git clone`, `npm publish`, `npm install`,
-  `pip install` and `cargo publish`. It is a best effort: a project's own
-  script (`npm run deploy`) can still reach the network, which is what a
-  container with the network off is for.
+  as `curl`, `wget`, `ssh`, `gh`, `docker`, `npx` and `twine`, and
+  subcommands such as `git push`, `git fetch`, `git clone`, `npm publish`,
+  `npm install`, `pip install`, `python -m twine`, `cargo publish` and
+  `gem push`. It looks through wrappers (`env`, `xargs`, `sudo`, `nice`,
+  `timeout`, `nohup`, `command`, `exec`) and into `sh -c` or `bash -c`
+  scripts; a script it cannot read (with `$(...)`, backquotes, `eval` or
+  `source`) counts as `publish`. A script or target run through `npm run`,
+  `pnpm`, `yarn`, `bun` or `make` whose name has `publish`, `deploy`,
+  `release`, `upload` or `push` in it counts too. It is a check on the command
+  line, not on what a program does: an allowlisted `node` or `python` can still
+  reach the network from its own code, which is what the sandbox and a
+  container with the network off are for.
+- "Always" for a command behind a wrapper or a shell (`env`, `sh -c`, ...) is
+  remembered for that exact command only, never for the wrapper's name.
 - An approval goes on the timeline as an `approval` event (`id`, `command`,
   `reason`, `tier`) and waits up to ten minutes; no answer is a no, and so is
   stopping the task. Answer it with:

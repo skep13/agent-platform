@@ -82,6 +82,60 @@ describe("commands that reach the network or publish", () => {
   });
 });
 
+describe("commands that reach the network or publish, behind a wrapper or a script name", () => {
+  const publish = [
+    "env curl https://x",
+    "env -i FOO=1 curl https://x",
+    "env -u HOME wget x",
+    'env -S "curl https://x"',
+    "sudo -u me npm publish",
+    "nice -n 5 git push origin main",
+    "nice -10 git push",
+    "timeout 30 curl https://x",
+    "timeout -s KILL 30s wget x",
+    "nohup wget x",
+    "command curl https://x",
+    "exec curl https://x",
+    "xargs -n 1 curl",
+    "env timeout 5 nice curl x",
+    "sh -c 'curl https://x'",
+    'bash -lc "npm install left-pad"',
+    "sh -c 'npm test && git push origin main'",
+    "sh -c 'echo $(node fetch.js)'",
+    "bash -c 'eval $CMD'",
+    "npm run deploy",
+    "npm run-script release",
+    "npm run --silent publish:docs",
+    "pnpm deploy",
+    "pnpm run upload:assets",
+    "pnpm --filter web release",
+    "yarn publish:npm",
+    "yarn run push-docs",
+    "bun run release",
+    "make publish",
+    "make -C docs deploy",
+    "python -m twine upload dist/x",
+    "python3 -m twine check dist/x",
+    "cargo publish",
+    "gem push x.gem",
+  ];
+  const local = ["env FOO=1 node test.js", "npm run build", "npm run test", "make", "make test", "pnpm test", "yarn lint", "sh -c 'npm test'", "timeout 30 npm test", "xargs echo", "nice node make.js", "python3 -m pytest", "sh build.sh"];
+
+  it("looks through env, xargs, sudo, nice, timeout, nohup, command, exec and sh -c to the program that runs", () => {
+    for (const c of publish) expect(isPublishCommand(splitCommand(c)), c).toBe(true);
+    for (const c of local) expect(isPublishCommand(splitCommand(c)), c).toBe(false);
+  });
+
+  it("never remembers an always answer under a wrapper's name", async () => {
+    const { store } = await setup([run("env FOO=1 node make.js"), run("env FOO=2 node make.js")]);
+    const task = store.create("work", { ...CODE, interactive: true });
+    store.answerApproval(task.id, (await nextApproval(store, task.id, 1)).id, "always");
+    store.answerApproval(task.id, (await nextApproval(store, task.id, 2)).id, "deny");
+    const done = await settled(store, task.id);
+    expect(approvals(done).map((a) => a.command)).toEqual(["env FOO=1 node make.js", "env FOO=2 node make.js"]);
+  });
+});
+
 describe("safety tiers on a coding job", () => {
   it("read-only: reads, and has no way to write or run anything", async () => {
     const { store } = await setup([READ, EDIT, run("node make.js")]);

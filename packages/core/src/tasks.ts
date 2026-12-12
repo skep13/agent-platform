@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
+import { approvalKey } from "./chat.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
@@ -787,8 +788,7 @@ export class TaskStore extends EventEmitter {
   private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string): Promise<boolean> {
     const tier = req.tier ?? "outside";
     const everyTime = asksEveryTime(tier);
-    const first = req.command.trim().split(/\s+/)[0] ?? "";
-    const program = first === "fetch" || first === "git" || first.includes(":") ? req.command.trim() : first;
+    const program = approvalKey(req.command);
     const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();
     this.alwaysAllowed.set(task.id, always);
     if (!everyTime && always.has(program)) {
