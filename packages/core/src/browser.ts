@@ -52,6 +52,48 @@ export type OwnerInput =
 
 const KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46 };
 
+export interface FieldFacts {
+  tag: string;
+  type: string;
+  wasPassword: boolean;
+  inputMode: string;
+  maxLength: number;
+  names: string;
+}
+
+export function looksSecret(field: FieldFacts): boolean {
+  const longestShortCode = 8;
+  if (field.tag !== "input" && field.tag !== "textarea") return false;
+  if (field.wasPassword || field.type === "password") return true;
+  if (/password|passcode|passphrase|passwd|(^|[^a-z])pin(code|number)?([^a-z]|$)|(^|[^a-z])otp|one[^a-z]?time|cvc|cvv|csc|card[^a-z]?(number|num|no)([^a-z]|$)|cc-|security[^a-z]?code/.test(field.names)) return true;
+  return field.inputMode === "numeric" && field.maxLength > 0 && field.maxLength <= longestShortCode;
+}
+
+const PASSWORD_FIELDS_SEEN = "__annexPasswordFields";
+
+const NOTE_PASSWORD_FIELDS = `(() => {
+  const seen = new WeakSet();
+  Object.defineProperty(window, "${PASSWORD_FIELDS_SEEN}", { value: seen });
+  new MutationObserver((records) => {
+    for (const r of records) if ((r.oldValue || "").toLowerCase() === "password") seen.add(r.target);
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+})()`;
+
+const SECRET_FIELD = `((el) => {
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const seen = window["${PASSWORD_FIELDS_SEEN}"];
+  if (seen && type === "password") seen.add(el);
+  const names = [el.getAttribute("name"), el.id, el.getAttribute("autocomplete"), el.getAttribute("aria-label"), el.getAttribute("placeholder"), ...Array.from(el.labels || [], (l) => l.innerText)];
+  return (${looksSecret})({
+    tag: el.tagName.toLowerCase(),
+    type,
+    wasPassword: Boolean(seen && seen.has(el)),
+    inputMode: (el.getAttribute("inputmode") || "").toLowerCase(),
+    maxLength: Number(el.getAttribute("maxlength")) || 0,
+    names: names.filter(Boolean).join(" ").toLowerCase(),
+  });
+})`;
+
 /** Runs in the page: numbers what can be clicked or typed into, and gathers the visible text. */
 const READ_SCRIPT = `(() => {
   const seen = [];
@@ -68,8 +110,7 @@ const READ_SCRIPT = `(() => {
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (type || "text") + " field" : tag === "textarea" ? "text box" : tag === "select" ? "choice" : tag);
     let label = el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || el.getAttribute("alt") || "";
     if (!label && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = l.innerText; }
-    const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-    const secret = type === "password" || /password|one-time-code|cc-/.test(ac);
+    const secret = (${SECRET_FIELD})(el);
     if (secret) label += " (for the owner to fill in)";
     else if (tag === "input" && el.value && !/^(checkbox|radio|submit|button)$/.test(type)) label += ' (has "' + String(el.value).slice(0, 40) + '")';
     if (tag === "a") { try { label += " -> " + new URL(el.href).host; } catch {} }
@@ -192,6 +233,7 @@ export class Browser {
     const { targetId } = await this.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await this.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     await this.send("Page.enable", {}, sessionId);
+    await this.send("Page.addScriptToEvaluateOnNewDocument", { source: NOTE_PASSWORD_FIELDS }, sessionId);
     await this.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false }, sessionId);
     const tab = { target: targetId, session: sessionId };
     this.tabs.set(chat, tab);
@@ -237,8 +279,7 @@ export class Browser {
     const found = await this.evaluate<{ x: number; y: number; kind: string } | null>(
       tab,
       `(() => { const el = document.querySelector('[data-annex-n="${n}"]'); if (!el) return null; el.scrollIntoView({ block: "center", inline: "center" }); const r = el.getBoundingClientRect();
-        const t = (el.getAttribute("type") || "").toLowerCase(); const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-        const kind = t === "password" || /password|one-time-code|cc-/.test(ac) ? "secret" : "plain";
+        const kind = (${SECRET_FIELD})(el) ? "secret" : "plain";
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, kind }; })()`,
     );
     if (!found) throw new BrowserError(`There is no element ${n} on the page now. Read the page again.`);
