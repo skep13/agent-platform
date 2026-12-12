@@ -12,6 +12,7 @@ const VALUE_FLAGS = new Set(["--name", "--label", "--network", "--cpus", "--memo
 function startContainer(args) {
   const flags = {};
   const env = {};
+  const mounts = [];
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) {
     const flag = args[i];
@@ -19,12 +20,14 @@ function startContainer(args) {
       if (flag === "-e") {
         const [key, value] = args[i + 1].split("=");
         env[key] = value;
-      } else flags[flag] = args[i + 1];
+      } else if (flag === "--mount") mounts.push(args[i + 1]);
+      else flags[flag] = args[i + 1];
       i += 2;
     } else i += 1;
   }
   const words = args.slice(i + 1);
-  const source = /source=([^,]+)/.exec(flags["--mount"] ?? "")[1];
+  const work = mounts.find((m) => m.endsWith(",target=/work")) ?? "";
+  const source = /source=([^,]+)/.exec(work)[1];
   const name = flags["--name"];
   const child = spawn(words[0], words.slice(1), { cwd: source, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env }, stdio: ["ignore", "inherit", "inherit"] });
   writeFileSync(join(runningDir, name), JSON.stringify({ pid: child.pid, label: flags["--label"] }));

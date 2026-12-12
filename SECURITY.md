@@ -23,10 +23,11 @@ limited to an allowlist and run without a shell. Without a container they run
 as the service's user, with that user's files and network, so a project's own
 tests can do anything that user can. With `tasks.container` (see
 [docs/API.md](docs/API.md#containers-for-coding-jobs)) they run in a Docker or
-Podman container that mounts only the worktree, has no network unless you
-allow it, and has CPU, memory and process limits. `git` runs on the host
-either way. A container is a strong boundary, not a perfect one: a kernel or
-runtime bug can break out of it.
+Podman container that mounts only the worktree, with its `.git` read-only,
+has no network unless you allow it, and has CPU, memory and process limits.
+`git` runs on the host either way, with hooks and `core.fsmonitor` turned off.
+A container narrows what a command can reach; a kernel or runtime bug can
+still break out of it.
 
 Commands nobody is watching run in the sandbox (macOS, or bubblewrap on
 Linux). Where there is none, they run in a container when the container

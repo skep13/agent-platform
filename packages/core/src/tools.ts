@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
+import { hardenedGit } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
 import { isPublishCommand, publishReason, type Tier } from "./safety.js";
@@ -251,7 +252,8 @@ function runnerFor(words: string[], ctx: ToolContext): Runner {
   }
   if (inContainer) return { launch: containerLaunch(words, ctx, job) };
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
-  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv() } };
+  const args = words[0] === "git" ? hardenedGit(words.slice(1)) : words.slice(1);
+  return { launch: { file: words[0]!, args, env: hostEnv() } };
 }
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {

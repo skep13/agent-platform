@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { hardenedGit } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -58,7 +59,7 @@ function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string>
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      args,
+      hardenedGit(args),
       { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
       (error, stdout, stderr) => {
         if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
@@ -94,7 +95,7 @@ export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since 
   if (since !== "HEAD" && !COMMIT_SHA.test(since)) throw new Error("That is not a commit.");
   await git(sandbox.path, ["add", "-A"], signal);
   const names = await git(sandbox.path, ["diff", "--cached", "--name-status", since], signal);
-  let patch = await git(sandbox.path, ["diff", "--cached", "--no-color", since], signal);
+  let patch = await git(sandbox.path, ["diff", "--cached", "--no-ext-diff", "--no-color", since], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")

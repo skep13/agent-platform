@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 export type RuntimeName = "docker" | "podman";
 
@@ -53,6 +55,7 @@ const PROBE_TIMEOUT_MS = 10_000;
 const REMOVE_TIMEOUT_MS = 30_000;
 const PIDS_LIMIT = "512";
 const WORK_DIR = "/work";
+const WORK_GIT = `${WORK_DIR}/.git`;
 const TASK_LABEL = "annex.task";
 
 export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job nobody is watching may not run it where there is no sandbox. Nothing was run.";
@@ -82,6 +85,11 @@ function userArgs(runtime: ContainerRuntime): string[] {
   return uid === undefined || gid === undefined ? [] : ["--user", `${uid}:${gid}`];
 }
 
+function gitMount(root: string): string[] {
+  const git = join(root, ".git");
+  return existsSync(git) ? ["--mount", `type=bind,source=${git},target=${WORK_GIT},readonly`] : [];
+}
+
 export function runArgs(job: JobContainer, root: string, name: string, words: string[]): string[] {
   if (root.includes(",")) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
   const { settings } = job;
@@ -109,6 +117,7 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
     "/tmp",
     "--mount",
     `type=bind,source=${root},target=${WORK_DIR}`,
+    ...gitMount(root),
     "-w",
     WORK_DIR,
     "-e",

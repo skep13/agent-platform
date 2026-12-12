@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { hardenedGit } from "./git-hardening.js";
 import type { Sandbox } from "./sandbox.js";
 
 export interface GitHubSettings {
@@ -102,7 +103,7 @@ export function pushEnv(remoteUrl: string, token: string): NodeJS.ProcessEnv {
 }
 
 export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signal?: AbortSignal): Promise<{ url: string; slug: string }> {
-  const url = await run("git", ["remote", "get-url", settings.remote], sandbox.repo, { ...process.env, GIT_TERMINAL_PROMPT: "0" }, "", signal).catch(() => {
+  const url = await run("git", hardenedGit(["remote", "get-url", settings.remote]), sandbox.repo, { ...process.env, GIT_TERMINAL_PROMPT: "0" }, "", signal).catch(() => {
     throw new GitHubError(`The repository has no remote called "${settings.remote}".`);
   });
   const slug = settings.repo ?? slugOf(url);
@@ -111,7 +112,7 @@ export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signa
 }
 
 export async function pushBranch(sandbox: Sandbox, settings: GitHubSettings, remoteUrl: string, token: string, signal?: AbortSignal): Promise<void> {
-  await run("git", ["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`], sandbox.path, pushEnv(remoteUrl, token), token, signal);
+  await run("git", hardenedGit(["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`]), sandbox.path, pushEnv(remoteUrl, token), token, signal);
 }
 
 export class GitHubApi {

@@ -800,7 +800,9 @@ one:
 
 - Each command the job runs (`run_command`) runs in a fresh container of
   `image` (`run --rm`), removed when the command ends. Only the job's
-  worktree is mounted, at `/work`, which is the working directory. Nothing
+  worktree is mounted, at `/work`, which is the working directory; its `.git`
+  is mounted again on top, read-only, so nothing in the container can point
+  the host's git somewhere else. Nothing
   else from the host is mounted: no home folder, no SSH or cloud keys, no
   Docker socket. `HOME` is `/tmp`, an in-memory folder; the rest of the
   image is read-only.
@@ -810,7 +812,9 @@ one:
 - Files the job writes belong to the service's user (`--user` on Docker,
   `--userns=keep-id` on Podman).
 - `git` still runs on the host, in the worktree, because the worktree's
-  history lives in your repository, which is not mounted. The allowlist and
+  history lives in your repository, which is not mounted. It runs with hooks
+  and `core.fsmonitor` turned off, and the service's own diffs with no
+  external diff program, so the worktree cannot make it run anything. The allowlist and
   the argument checks apply to every command, in a container or not.
 - File tools (read, write, edit, list) are not commands; they run in the
   service, confined to the worktree as before.
