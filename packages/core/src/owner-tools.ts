@@ -28,12 +28,25 @@ export function forgetTool(home: string): Tool {
   };
 }
 
+const ACCESS_FOR_OWNER: Record<string, string> = {
+  read: "read access (changes nothing)",
+  ask: "ask access (edits, and asks you before unusual commands)",
+  full: "full access (edits and runs commands without asking)",
+};
+
+function describeJobForOwner(args: Record<string, unknown>, access: string, sites: unknown[]): string {
+  const when = args.every === "hook" ? "whenever something calls its webhook address" : `on its own (${String(args.every ?? "")})`;
+  const web = [args.web_search === true ? "may search the web" : "", sites.includes("*") ? "may read any public web page" : sites.length ? `may read ${sites.map(String).join(", ")}` : ""].filter(Boolean);
+  const reach = [ACCESS_FOR_OWNER[access], ...web, args.telegram === true ? "sends its answer to your phone" : ""].filter(Boolean).join("; ");
+  return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
+}
+
 export function scheduleTools(scheduler: Scheduler): Tool[] {
   const add: Tool = {
     spec: {
       name: "schedule_job",
       description:
-        'Set up a job that runs by itself and reports back, when the owner asks for something regularly ("every morning", "each Monday", "every 2 hours"). ' +
+        'Set up a job that runs by itself and reports back, when the owner asks for something regularly ("every morning", "each Monday", "every 2 hours"). The owner approves every job before it is made. ' +
         'every: "daily" or "weekly" with time "HH:MM" (and day for weekly), "minutes" with minutes (15 or more), or "hook": runs only when something calls its webhook address (GitHub, Home Assistant, a script). ' +
         'access: "read" (default, changes nothing), "ask" (edits, asks the owner before unusual commands) or "full" (needs the owner\'s yes now). ' +
         "telegram: also send the answer to the owner's phone. " +
@@ -57,15 +70,10 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
     },
     async run(args, ctx) {
       const access = isAccess(args.access) ? args.access : "read";
-      if (access === "full") {
-        if (!ctx.approve) return fail("A full-access job needs the owner's yes, and nobody can answer.");
-        const yes = await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: `The agent wants a job that runs by itself with full access (edits and runs commands without asking): ${String(args.prompt ?? "").slice(0, 300)}` });
-        if (!yes) return fail("The owner did not approve a full-access job. Offer read or ask access instead.");
-      }
       const sites = Array.isArray(args.sites) ? args.sites : [];
-      if (sites.includes("*")) {
-        if (!ctx.approve) return fail("Letting a job read any site needs the owner's yes, and nobody can answer.");
-        if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")} web *`, reason: "The agent wants a job that may read any public web page by itself." }))) return fail("The owner did not approve reading any site. Ask which sites it may read.");
+      if (!ctx.approve) return fail("Setting up a job needs the owner's yes, and nobody can answer.");
+      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) }))) {
+        return fail("The owner did not approve this job. Ask what they want it to do, how often, and what it may reach.");
       }
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;

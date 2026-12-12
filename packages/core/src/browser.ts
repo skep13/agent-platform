@@ -1,17 +1,18 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync } from "node:fs";
+import type { Readable, Writable } from "node:stream";
 
 /**
  * A browser the agent drives and the owner can watch and take over, for pages that need a
  * sign-in. It is the owner's Chrome (or Chromium) run without a window, with its own profile
  * under ~/.annex/browser, so sign-ins persist between chats. Each chat gets its own tab.
- * It talks to Chrome over the DevTools protocol on a local port; nothing else is installed.
  */
 
 const VIEW = { width: 1280, height: 800 };
 const NAV_TIMEOUT_MS = 20_000;
 const CALL_TIMEOUT_MS = 30_000;
+const DEVTOOLS_IN = 3;
+const DEVTOOLS_OUT = 4;
 
 const CANDIDATES =
   process.platform === "darwin"
@@ -52,6 +53,48 @@ export type OwnerInput =
 
 const KEYS: Record<string, number> = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46 };
 
+export interface FieldFacts {
+  tag: string;
+  type: string;
+  wasPassword: boolean;
+  inputMode: string;
+  maxLength: number;
+  names: string;
+}
+
+export function looksSecret(field: FieldFacts): boolean {
+  const longestShortCode = 8;
+  if (field.tag !== "input" && field.tag !== "textarea") return false;
+  if (field.wasPassword || field.type === "password") return true;
+  if (/password|passcode|passphrase|passwd|(^|[^a-z])pin(code|number)?([^a-z]|$)|(^|[^a-z])otp|one[^a-z]?time|cvc|cvv|csc|card[^a-z]?(number|num|no)([^a-z]|$)|cc-|security[^a-z]?code/.test(field.names)) return true;
+  return field.inputMode === "numeric" && field.maxLength > 0 && field.maxLength <= longestShortCode;
+}
+
+const PASSWORD_FIELDS_SEEN = "__annexPasswordFields";
+
+const NOTE_PASSWORD_FIELDS = `(() => {
+  const seen = new WeakSet();
+  Object.defineProperty(window, "${PASSWORD_FIELDS_SEEN}", { value: seen });
+  new MutationObserver((records) => {
+    for (const r of records) if ((r.oldValue || "").toLowerCase() === "password") seen.add(r.target);
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
+})()`;
+
+const SECRET_FIELD = `((el) => {
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const seen = window["${PASSWORD_FIELDS_SEEN}"];
+  if (seen && type === "password") seen.add(el);
+  const names = [el.getAttribute("name"), el.id, el.getAttribute("autocomplete"), el.getAttribute("aria-label"), el.getAttribute("placeholder"), ...Array.from(el.labels || [], (l) => l.innerText)];
+  return (${looksSecret})({
+    tag: el.tagName.toLowerCase(),
+    type,
+    wasPassword: Boolean(seen && seen.has(el)),
+    inputMode: (el.getAttribute("inputmode") || "").toLowerCase(),
+    maxLength: Number(el.getAttribute("maxlength")) || 0,
+    names: names.filter(Boolean).join(" ").toLowerCase(),
+  });
+})`;
+
 /** Runs in the page: numbers what can be clicked or typed into, and gathers the visible text. */
 const READ_SCRIPT = `(() => {
   const seen = [];
@@ -68,8 +111,7 @@ const READ_SCRIPT = `(() => {
     const role = el.getAttribute("role") || (tag === "a" ? "link" : tag === "input" ? (type || "text") + " field" : tag === "textarea" ? "text box" : tag === "select" ? "choice" : tag);
     let label = el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("title") || el.getAttribute("name") || el.getAttribute("alt") || "";
     if (!label && el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) label = l.innerText; }
-    const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-    const secret = type === "password" || /password|one-time-code|cc-/.test(ac);
+    const secret = (${SECRET_FIELD})(el);
     if (secret) label += " (for the owner to fill in)";
     else if (tag === "input" && el.value && !/^(checkbox|radio|submit|button)$/.test(type)) label += ' (has "' + String(el.value).slice(0, 40) + '")';
     if (tag === "a") { try { label += " -> " + new URL(el.href).host; } catch {} }
@@ -83,7 +125,7 @@ type Tab = { target: string; session: string };
 
 export class Browser {
   private proc: ChildProcess | undefined;
-  private ws: WebSocket | undefined;
+  private toChrome: Writable | undefined;
   private starting: Promise<void> | undefined;
   private next = 1;
   private waiting = new Map<number, Waiter>();
@@ -101,18 +143,15 @@ export class Browser {
   }
 
   private async start(): Promise<void> {
-    if (this.ws?.readyState === WebSocket.OPEN) return;
+    if (this.toChrome) return;
     this.starting ??= (async () => {
       if (!this.chrome) throw new BrowserError("No Chrome or Chromium was found. Install one, or set ANNEX_BROWSER to its path.");
       mkdirSync(this.profile, { recursive: true, mode: 0o700 });
-      const portFile = join(this.profile, "DevToolsActivePort");
-      rmSync(portFile, { force: true });
       this.proc = spawn(
         this.chrome,
         [
           "--headless=new",
-          "--remote-debugging-port=0",
-          "--remote-debugging-address=127.0.0.1",
+          "--remote-debugging-pipe",
           `--user-data-dir=${this.profile}`,
           `--window-size=${VIEW.width},${VIEW.height}`,
           "--no-first-run",
@@ -121,40 +160,45 @@ export class Browser {
           "--password-store=basic",
           "about:blank",
         ],
-        { stdio: "ignore" },
+        { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
       );
       this.proc.on("exit", () => this.reset());
+      const toChrome = this.proc.stdio[DEVTOOLS_IN] as Writable;
+      toChrome.on("error", () => this.reset());
+      this.listen(this.proc.stdio[DEVTOOLS_OUT] as Readable);
+      this.toChrome = toChrome;
       try {
-        const deadline = Date.now() + 30_000;
-        while (!existsSync(portFile)) {
-          if (Date.now() > deadline || this.proc.exitCode !== null) throw new BrowserError("Chrome did not start.");
-          await new Promise((r) => setTimeout(r, 100));
-        }
-        const [port, path] = readFileSync(portFile, "utf8").trim().split("\n");
-        const ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-        await new Promise<void>((resolve, reject) => {
-          ws.onopen = () => resolve();
-          ws.onerror = () => reject(new BrowserError("Could not connect to Chrome."));
-        });
-        this.ws = ws;
+        await this.send("Browser.getVersion");
       } catch (e) {
         // Do not leave a Chrome behind: it would hold the profile and every later start would fail.
-        this.proc.kill();
+        this.proc?.kill();
         this.proc = undefined;
-        throw e;
+        this.toChrome = undefined;
+        throw new BrowserError(`Chrome did not start. (${e instanceof Error ? e.message : String(e)})`);
       }
-      const ws = this.ws!;
-      ws.onmessage = (m) => this.receive(JSON.parse(String(m.data)));
-      ws.onclose = () => this.reset();
     })().finally(() => (this.starting = undefined));
     return this.starting;
+  }
+
+  private listen(fromChrome: Readable): void {
+    let unread = "";
+    fromChrome.setEncoding("utf8");
+    fromChrome.on("data", (chunk: string) => {
+      unread += chunk;
+      for (let end = unread.indexOf("\0"); end >= 0; end = unread.indexOf("\0")) {
+        const message = unread.slice(0, end);
+        unread = unread.slice(end + 1);
+        this.receive(JSON.parse(message));
+      }
+    });
+    fromChrome.on("close", () => this.reset());
   }
 
   private reset(): void {
     for (const w of this.waiting.values()) (clearTimeout(w.timer), w.reject(new BrowserError("The browser closed.")));
     this.waiting.clear();
     this.tabs.clear();
-    this.ws = undefined;
+    this.toChrome = undefined;
   }
 
   private receive(msg: { id?: number; result?: unknown; error?: { message: string }; method?: string; params?: Record<string, unknown>; sessionId?: string }): void {
@@ -175,13 +219,13 @@ export class Browser {
   }
 
   private send<T = Record<string, unknown>>(method: string, params: Record<string, unknown> = {}, session?: string): Promise<T> {
-    const ws = this.ws;
-    if (!ws) return Promise.reject(new BrowserError("The browser is not running."));
+    const toChrome = this.toChrome;
+    if (!toChrome) return Promise.reject(new BrowserError("The browser is not running."));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => (this.waiting.delete(id), reject(new BrowserError(`Chrome did not answer ${method}.`))), CALL_TIMEOUT_MS);
       this.waiting.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
-      ws.send(JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) }));
+      toChrome.write(`${JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) })}\0`);
     });
   }
 
@@ -192,6 +236,7 @@ export class Browser {
     const { targetId } = await this.send<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await this.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
     await this.send("Page.enable", {}, sessionId);
+    await this.send("Page.addScriptToEvaluateOnNewDocument", { source: NOTE_PASSWORD_FIELDS }, sessionId);
     await this.send("Emulation.setDeviceMetricsOverride", { ...VIEW, deviceScaleFactor: 1, mobile: false }, sessionId);
     const tab = { target: targetId, session: sessionId };
     this.tabs.set(chat, tab);
@@ -237,8 +282,7 @@ export class Browser {
     const found = await this.evaluate<{ x: number; y: number; kind: string } | null>(
       tab,
       `(() => { const el = document.querySelector('[data-annex-n="${n}"]'); if (!el) return null; el.scrollIntoView({ block: "center", inline: "center" }); const r = el.getBoundingClientRect();
-        const t = (el.getAttribute("type") || "").toLowerCase(); const ac = (el.getAttribute("autocomplete") || "").toLowerCase();
-        const kind = t === "password" || /password|one-time-code|cc-/.test(ac) ? "secret" : "plain";
+        const kind = (${SECRET_FIELD})(el) ? "secret" : "plain";
         return { x: r.left + r.width / 2, y: r.top + r.height / 2, kind }; })()`,
     );
     if (!found) throw new BrowserError(`There is no element ${n} on the page now. Read the page again.`);
@@ -364,7 +408,7 @@ export class Browser {
   }
 
   stop(): void {
-    this.ws?.close();
+    this.toChrome?.end();
     this.proc?.kill();
   }
 }

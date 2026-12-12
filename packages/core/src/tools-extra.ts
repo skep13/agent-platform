@@ -1,4 +1,8 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import { Readable } from "node:stream";
 import { join, relative } from "node:path";
 import { clip, fail, HIDDEN_DIRS, int, ok, resolveInside, str, TOOLS, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
@@ -141,10 +145,32 @@ export function htmlToText(html: string): string {
     .trim();
 }
 
-export type FetchFn = (url: string, init: { redirect: "manual"; signal: AbortSignal; headers: Record<string, string> }) => Promise<Response>;
+export type FetchFn = (url: string, init: { redirect: "manual"; signal: AbortSignal; headers: Record<string, string>; addresses?: string[] }) => Promise<Response>;
+
+const STATUSES_WITHOUT_BODY = new Set([101, 204, 205, 304]);
+
+export function fetchFromAddresses(url: string, init: { signal: AbortSignal; headers: Record<string, string> }, addresses: string[]): Promise<Response> {
+  const target = new URL(url);
+  const checked = addresses.map((address) => ({ address, family: isIP(address) }));
+  const lookup: LookupFunction = (_host, options, callback) => (options.all ? callback(null, checked) : callback(null, checked[0]!.address, checked[0]!.family));
+  const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const req = send(target, { method: "GET", headers: init.headers, signal: init.signal, lookup }, (res) => {
+      const headers = new Headers();
+      for (const [name, value] of Object.entries(res.headers)) for (const one of [value ?? []].flat()) headers.append(name, one);
+      const status = res.statusCode ?? 0;
+      if (STATUSES_WITHOUT_BODY.has(status)) res.resume();
+      resolve(new Response(STATUSES_WITHOUT_BODY.has(status) ? null : (Readable.toWeb(res) as ReadableStream<Uint8Array>), { status, headers }));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+const fetchFromCheckedAddresses: FetchFn = (url, { addresses, ...init }) => (addresses ? fetchFromAddresses(url, init, addresses) : fetch(url, init));
 
 /** Builds the web_fetch tool. `fetchFn` is swapped in tests. */
-export function createFetchTool(fetchFn: FetchFn = (url, init) => fetch(url, init)): Tool {
+export function createFetchTool(fetchFn: FetchFn = fetchFromCheckedAddresses): Tool {
   return {
     spec: {
       name: "web_fetch",
@@ -160,15 +186,18 @@ export function createFetchTool(fetchFn: FetchFn = (url, init) => fetch(url, ini
         return fail("That is not a valid URL.");
       }
       const approvedHosts = new Set<string>();
+      const checkedAddresses = new Map<string, string[]>();
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         if (url.protocol !== "http:" && url.protocol !== "https:") return fail("Only http and https addresses can be fetched.");
         if (!approvedHosts.has(url.host)) {
-          const yes = await ctx.approve({ command: `fetch ${url.href}`, reason: `The agent wants to read ${url.host} over the network.` });
+          const host = url.host;
+          const yes = await ctx.approve({ command: `fetch ${url.href}`, reason: `The agent wants to read ${host} over the network.`, pin: (addresses) => checkedAddresses.set(host, addresses) });
           if (!yes) return fail(`The owner did not approve fetching ${url.host}.`);
           approvedHosts.add(url.host);
         }
         const signal = ctx.signal ? AbortSignal.any([ctx.signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS);
-        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "annex-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" } });
+        const addresses = checkedAddresses.get(url.host);
+        const res = await fetchFn(url.href, { redirect: "manual", signal, headers: { "user-agent": "annex-agent", accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.5" }, ...(addresses ? { addresses } : {}) });
         if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
           url = new URL(res.headers.get("location")!, url);
           continue;

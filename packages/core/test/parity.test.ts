@@ -81,10 +81,10 @@ describe("owner tools", () => {
     expect((await forgetTool(home).run({ text: "ab" }, ctx())).ok).toBe(false);
   });
 
-  it("schedule_job makes read jobs freely, takes weekday names, and needs a yes for full access", async () => {
+  it("schedule_job takes weekday names, and needs a yes for full access", async () => {
     const s = new Scheduler(tmp(), async () => ({ chat: "c" }));
     const [add, list, cancel] = scheduleTools(s);
-    expect((await add!.run({ name: "news", prompt: "summarise", every: "weekly", day: "Monday", time: "08:00" }, ctx())).ok).toBe(true);
+    expect((await add!.run({ name: "news", prompt: "summarise", every: "weekly", day: "Monday", time: "08:00" }, ctx(yes))).ok).toBe(true);
     expect(s.list()[0]).toMatchObject({ access: "read", day: 1 });
     expect((await add!.run({ name: "fix", prompt: "fix it", every: "daily", time: "09:00", access: "full" }, ctx())).ok).toBe(false);
     expect((await add!.run({ name: "fix", prompt: "fix it", every: "daily", time: "09:00", access: "full" }, ctx(async () => false))).ok).toBe(false);
@@ -92,6 +92,30 @@ describe("owner tools", () => {
     expect((await list!.run({}, ctx())).output).toContain("Monday at 08:00");
     await cancel!.run({ id: s.list()[0]!.id }, ctx());
     expect(s.list().map((j) => j.name)).toEqual(["fix"]);
+  });
+
+  it("schedule_job asks the owner every time, for any job, and makes nothing on a no", async () => {
+    const { rememberable } = await import("../src/chat.js");
+    const s = new Scheduler(tmp(), async () => ({ chat: "c" }));
+    const [add] = scheduleTools(s);
+    const jobs = [
+      { name: "news", prompt: "summarise", every: "daily", time: "08:00" },
+      { name: "watch", prompt: "look", every: "minutes", minutes: 30, access: "ask", sites: ["example.com"] },
+      { name: "news", prompt: "summarise", every: "daily", time: "08:00", web_search: true },
+      { name: "on-push", prompt: "review", every: "hook" },
+    ];
+    for (const job of jobs) {
+      expect((await add!.run(job, ctx())).ok).toBe(false);
+      expect((await add!.run(job, ctx(async () => false))).ok).toBe(false);
+    }
+    expect(s.list()).toEqual([]);
+    const asked: { command: string; reason: string }[] = [];
+    for (const job of jobs) expect((await add!.run(job, ctx(async (q) => (asked.push(q), true)))).ok).toBe(true);
+    expect(asked).toHaveLength(jobs.length);
+    expect(asked.every((q) => !rememberable(q.command))).toBe(true);
+    expect(asked[1]!.reason).toContain("may read example.com");
+    expect(asked[2]!.reason).toContain("may search the web");
+    expect(asked[3]!.reason).toContain("webhook");
   });
 
   it("are offered in chats the owner is in, never in unattended ones", async () => {

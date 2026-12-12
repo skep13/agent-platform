@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { protectFromJail } from "./jail.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -62,7 +63,8 @@ const leftovers = agent ? await removeLeftoverContainers(config.tasks.container,
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue);
 const annexHome = join(homedir(), ".annex");
-protectFromJail(annexHome, config.dataDir);
+protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
+keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const chats = agent
   ? new ChatService({
