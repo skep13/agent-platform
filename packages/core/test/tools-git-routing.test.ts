@@ -11,12 +11,10 @@ import { distrust, forgetDistrustAfterEachTest, git, leaveMark, trustAgainAfterT
 
 forgetDistrustAfterEachTest();
 
-async function withGitAlso(root: string, names: string[], work: () => Promise<void>): Promise<void> {
+async function withGitAlso(bin: string, name: string, work: () => Promise<void>): Promise<void> {
   if (process.platform === "win32") return work();
-  const bin = join(root, "bin");
   mkdirSync(bin);
-  const realGit = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
-  for (const name of names) symlinkSync(realGit, join(bin, name));
+  symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), join(bin, name));
   const pathBefore = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${pathBefore}`;
   try {
@@ -115,11 +113,11 @@ describe("git in run_command on the host", () => {
     writeFileSync(join(repo, ".git", "info", "attributes"), "* diff=planted\n");
     writeFileSync(join(box.path, "a.txt"), "changed\n");
     const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
-    await withGitAlso(root, ["git.exe", "Git.EXE"], async () => {
-      for (const spelling of ["git.exe", "Git.EXE"]) {
+    for (const spelling of ["git.exe", "Git.EXE"]) {
+      await withGitAlso(join(root, spelling), spelling, async () => {
         expect((await run.run({ command: `${spelling} diff` }, approved)).output, spelling).not.toMatch(/is not installed/);
-      }
-    });
+      });
+    }
     expect(existsSync(marker)).toBe(false);
   });
 

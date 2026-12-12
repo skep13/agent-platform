@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -94,6 +94,7 @@ describe("annex diff", () => {
   it("reads the job's own git folder, whatever the worktree's .git file now says", async () => {
     const { store, id } = await finishedJob();
     const worktree = (store.get(id)!.events.find((e) => e.type === "sandbox") as { path: string }).path;
+    rmSync(join(worktree, ".git"), { force: true });
     writeFileSync(join(worktree, ".git"), "gitdir: nowhere\n");
     const diff = await store.diff(id);
     expect(diff.files).toEqual(["M sum.js"]);
