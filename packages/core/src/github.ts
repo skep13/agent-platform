@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { hardenedGit } from "./git-hardening.js";
-import type { Sandbox } from "./sandbox.js";
+import { captureHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { pinnedTo, type Sandbox } from "./sandbox.js";
 
 export interface GitHubSettings {
   remote: string;
@@ -75,6 +75,13 @@ export class GitHubError extends Error {
   }
 }
 
+export class GitRefusedError extends GitHubError {
+  constructor(message: string) {
+    super(message);
+    this.name = "GitRefusedError";
+  }
+}
+
 export class NotGitHubError extends GitHubError {
   constructor(host: string) {
     super(`The remote's host ${host} is not GitHub (github.com or the host of tasks.github.apiUrl), so the GitHub token is not sent there. Nothing was pushed.`);
@@ -115,15 +122,6 @@ export const readToken: TokenSource = async (settings) => {
 
 const hide = (text: string, token: string): string => (token ? text.split(token).join("***") : text);
 
-function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, token: string, signal?: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(file, args, { cwd, env, timeout: PUSH_TIMEOUT_MS, signal, windowsHide: true }, (error, stdout, stderr) => {
-      if (!error) return resolve(stdout.trim());
-      reject(new GitHubError(`${file} ${args[0]} failed: ${hide((stderr || error.message).trim(), token).slice(0, ERROR_CHARS)}`));
-    });
-  });
-}
-
 export function slugOf(remoteUrl: string): string | null {
   const match = /^(?:https?:\/\/(?:[^@/]+@)?[^/]+\/|ssh:\/\/(?:[^@/]+@)?[^/]+\/|[^@/:]+@[^:]+:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(remoteUrl.trim());
   return match ? `${match[1]}/${match[2]}` : null;
@@ -138,8 +136,18 @@ export function pushEnv(remoteUrl: string, token: string, settings: GitHubSettin
   return { ...env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `http.${origin}/.extraheader`, GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}` };
 }
 
+async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, token: string, pinned: PinnedGitDir | undefined, signal?: AbortSignal): Promise<string> {
+  const run = await captureHardenedGit(cwd, args, { env, pinned, signal, timeoutMs: PUSH_TIMEOUT_MS }).catch((e: unknown) => {
+    if (e instanceof UntrustedGitError) throw new GitRefusedError(e.message);
+    throw e;
+  });
+  if (run.error) throw new GitHubError(`git ${args[0]} failed: ${hide((run.stderr || run.error.message).trim(), token).slice(0, ERROR_CHARS)}`);
+  return run.stdout.trim();
+}
+
 export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signal?: AbortSignal): Promise<{ url: string; slug: string }> {
-  const url = await run("git", hardenedGit(["remote", "get-url", settings.remote]), sandbox.repo, { ...process.env, GIT_TERMINAL_PROMPT: "0" }, "", signal).catch(() => {
+  const url = await runGit(sandbox.repo, ["remote", "get-url", settings.remote], process.env, "", undefined, signal).catch((e: unknown) => {
+    if (e instanceof GitRefusedError) throw e;
     throw new GitHubError(`The repository has no remote called "${settings.remote}".`);
   });
   const slug = settings.repo ?? slugOf(url);
@@ -148,7 +156,7 @@ export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signa
 }
 
 export async function pushBranch(sandbox: Sandbox, settings: GitHubSettings, remoteUrl: string, token: string, signal?: AbortSignal): Promise<void> {
-  await run("git", hardenedGit(["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`]), sandbox.path, pushEnv(remoteUrl, token, settings), token, signal);
+  await runGit(sandbox.path, ["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`], pushEnv(remoteUrl, token, settings), token, pinnedTo(sandbox), signal);
 }
 
 export class GitHubApi {
