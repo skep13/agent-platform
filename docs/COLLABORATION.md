@@ -38,6 +38,28 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · M1 recheck fixes
+
+On `m1-complete-cteno`, after merging `security-followups` (318dab2): its two
+`execGit` fixes (settle only once git has exited, SIGKILL two seconds after a
+stop, timeout or error) now live in `captureGit`, which `execGit`,
+`captureHardenedGit` and `runHardenedGit` all use. Then one commit per finding
+of the recheck, each with a test that failed before:
+
+- Host git in `run_command` refuses any repository inside the folder other
+  than its own `.git` (`refuseRepositoriesInside`, the check `diffSandbox` and
+  `peekDiff` use), runs with `NO_SUBMODULE_RECURSION`, and container runs are
+  watched with `watchGitFilesDuring` like jailed ones. The settings alone do
+  not stop it: `.gitmodules` `ignore = none` beats `diff.ignoreSubmodules`.
+- `run_command` refuses git options before the subcommand except
+  `--no-pager` and `--version`.
+- `peekDiff` passes `NO_DIFF_PROGRAMS`.
+- The `sandbox` event records `gitDir`, so `sandboxOf` keeps the pin. Older
+  events have none and run unpinned as before.
+- `github-routing.test.ts` clears `GIT_SSH_COMMAND` and `GIT_SSH`.
+- `programName` (basename, lowercase, no `.exe`/`.cmd`/`.bat`) is used for
+  hardening, publish classification and the approval key.
+
 ### 2026-12-12 · drew-codes-things · M1 merged with security-followups
 
 `m1-complete-cteno` now contains `security-followups` (489a9a1) in one merge
