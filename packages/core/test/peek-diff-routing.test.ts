@@ -17,6 +17,24 @@ describe("peekDiff", () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it("never runs a textconv program, even one the service's own settings name", async () => {
+    const { root, box } = await worktree();
+    const marker = join(root, "TEXTCONV");
+    const globalSettings = join(root, "global-gitconfig");
+    git(root, "config", "--file", globalSettings, "diff.planted.textconv", `${leaveMark(marker)}; cat`);
+    writeFileSync(join(box.path, ".gitattributes"), "* diff=planted\n");
+    writeFileSync(join(box.path, "a.txt"), "changed\n");
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = globalSettings;
+    try {
+      await peekDiff(box, "HEAD");
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = before;
+    }
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("refuses a folder whose git files a sandboxed command changed", async () => {
     const { box } = await worktree();
     distrust(box.path);

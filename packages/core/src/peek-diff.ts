@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { holdGitIn, runHardenedGit } from "./git-hardening.js";
+import { holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit } from "./git-hardening.js";
 import { pinnedTo, refuseRepositoriesAnnexDidNotMake, type DiffResult, type Sandbox } from "./sandbox.js";
 
 const MAX_PATCH_CHARS = 200_000;
@@ -30,8 +30,8 @@ async function peekHeld(sandbox: Sandbox, since: string): Promise<DiffResult> {
   try {
     if (existsSync(realIndex)) copyFileSync(realIndex, index);
     await gitWithIndex(sandbox, ["add", "-A"], index);
-    const names = await gitWithIndex(sandbox, ["diff", "--cached", "--name-status", since], index);
-    const patch = await gitWithIndex(sandbox, ["diff", "--cached", "--no-ext-diff", "--no-color", since], index);
+    const names = await gitWithIndex(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], index);
+    const patch = await gitWithIndex(sandbox, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], index);
     const files = names
       .split("\n")
       .map((line) => line.trim().replace(/\s+/, " "))
