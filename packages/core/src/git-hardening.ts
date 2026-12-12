@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileException } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -76,21 +76,35 @@ export interface HardenedGitOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
   maxBuffer?: number;
+  killSignal?: NodeJS.Signals;
+}
+
+export interface GitRun {
+  stdout: string;
+  stderr: string;
+  error: ExecFileException | null;
 }
 
 const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 
-function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
-  return new Promise((resolveRun, reject) => {
-    execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, env }, (error, stdout, stderr) => {
-      if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
-      else resolveRun(stdout);
+function captureGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<GitRun> {
+  return new Promise((resolveRun) => {
+    execFile("git", hardenedGit(args), { cwd, timeout: opts.timeoutMs ?? GIT_TIMEOUT_MS, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, killSignal: opts.killSignal, windowsHide: true, env }, (error, stdout, stderr) => {
+      resolveRun({ stdout, stderr, error });
     });
   });
 }
 
-export function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
+const gitFailure = (args: readonly string[], { stderr, error }: GitRun): Error => new Error(`git ${args[0]} failed: ${(stderr || error?.message || "").trim().slice(0, 300)}`);
+
+async function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
+  const run = await captureGit(cwd, args, env, opts);
+  if (run.error) throw gitFailure(args, run);
+  return run.stdout;
+}
+
+export function captureHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<GitRun> {
   return holdGitIn(cwd, async () => {
     assertGitTrusted(cwd);
     const base = opts.env ?? process.env;
@@ -99,8 +113,14 @@ export function runHardenedGit(cwd: string, args: readonly string[], opts: Harde
     if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
       throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
     }
-    return execGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
+    return captureGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
   });
+}
+
+export async function runHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<string> {
+  const run = await captureHardenedGit(cwd, args, opts);
+  if (run.error) throw gitFailure(args, run);
+  return run.stdout;
 }
 
 export class UntrustedGitError extends Error {}

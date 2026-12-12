@@ -58,8 +58,8 @@ function git(cwd: string, args: string[], signal?: AbortSignal, pinned?: PinnedG
   return runHardenedGit(cwd, args, { signal, pinned });
 }
 
-const pinnedTo = (sandbox: Sandbox): PinnedGitDir | undefined => (sandbox.gitDir ? { gitDir: sandbox.gitDir, workTree: sandbox.path } : undefined);
-const inSandbox = (sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<string> => git(sandbox.path, args, signal, pinnedTo(sandbox));
+export const pinnedTo = (sandbox: Sandbox): PinnedGitDir | undefined => (sandbox.gitDir ? { gitDir: sandbox.gitDir, workTree: sandbox.path } : undefined);
+export const inSandbox = (sandbox: Sandbox, args: string[], signal?: AbortSignal): Promise<string> => git(sandbox.path, args, signal, pinnedTo(sandbox));
 const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
 const folderKey = (path: string): string => {
   const full = existsSync(path) ? realpathSync.native(path) : resolve(path);
@@ -90,7 +90,7 @@ async function submoduleEntries(sandbox: Sandbox, args: string[], signal?: Abort
   return new Map(entries.map((line) => [line.slice(line.indexOf("\t") + 1), COMMIT_ID.exec(line.slice(0, line.indexOf("\t")))?.[0] ?? ""]));
 }
 
-async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: AbortSignal): Promise<void> {
+export async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: AbortSignal): Promise<void> {
   const found = findGitFolders(sandbox.path);
   if (!found) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds too many files or folders to check for repositories inside it.`);
   const ownGitFile = join(sandbox.path, ".git");
