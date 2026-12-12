@@ -10,6 +10,7 @@ import type { ContainerRuntime } from "../src/containers.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { isPublishCommand } from "../src/safety.js";
+import { approvalKey } from "../src/chat.js";
 import { createApp } from "../src/server.js";
 import { jailAvailable } from "../src/jail.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type Task, type TaskEvent, type TaskOptions } from "../src/tasks.js";
@@ -124,6 +125,49 @@ describe("commands that reach the network or publish, behind a wrapper or a scri
   it("looks through env, xargs, sudo, nice, timeout, nohup, command, exec and sh -c to the program that runs", () => {
     for (const c of publish) expect(isPublishCommand(splitCommand(c)), c).toBe(true);
     for (const c of local) expect(isPublishCommand(splitCommand(c)), c).toBe(false);
+  });
+
+  it("finds the subcommand behind the program's own options", () => {
+    const behindOptions = [
+      "npm -w pkg publish",
+      "npm --workspace=pkg publish",
+      "npm --workspace pkg publish",
+      "npm --prefix . publish",
+      "npm -w x run deploy",
+      "pnpm -C web publish",
+      "yarn --cwd web publish",
+      "cargo +nightly publish",
+      "cargo --locked publish",
+      "cargo -Z unstable-options publish",
+      "pip --quiet install x",
+      "pip3 --proxy http://p install x",
+      "uv --quiet pip install x",
+      "uv --directory sub pip install x",
+      "go -C sub get x",
+      "gem --verbose push x.gem",
+      "git -C . push origin x",
+      "git -c x=y push",
+      "git -c credential.helper= push",
+      "git --git-dir=.git push",
+      "git --work-tree . push",
+      "git -c alias.ship=push ship origin x",
+      "git lfs push origin x",
+      "python3 -mpip install x",
+      "python -m uv pip install x",
+      "python3 -m pip.__main__ install x",
+      "mvn clean deploy",
+      "gradle build publish",
+    ];
+    const stillLocal = ["npm -w pkg test", "npm --workspace=pkg run build", "cargo +nightly build", "cargo --locked test", "pip --quiet list", "go -C sub build", "git -C . status", "git -c core.pager=cat log", "gem --verbose list", "python3 -m pytest -q", "mvn clean test"];
+    for (const c of behindOptions) expect(isPublishCommand(splitCommand(c)), c).toBe(true);
+    for (const c of stillLocal) expect(isPublishCommand(splitCommand(c)), c).toBe(false);
+  });
+
+  it("remembers always for a package or git command as the whole command, never for the program", () => {
+    for (const c of ["npm view left-pad", "cargo build", "pip list", "pip3 list", "gem list", "go build", "git status", "python3 -m pytest", "uv run x", "pnpm test", "yarn lint", "bun test", "poetry check", "mvn test", "gradle build"]) {
+      expect(approvalKey(c), c).toBe(c);
+    }
+    expect(approvalKey("uname -s")).toBe("uname");
   });
 
   it("never remembers an always answer under a wrapper's name", async () => {

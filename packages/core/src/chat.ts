@@ -2,7 +2,7 @@ import { readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatStep } from "./code.js";
-import { asksEveryTime, wrapsAnother, type Tier } from "./safety.js";
+import { asksEveryTime, keepsWholeCommand, type Tier } from "./safety.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent } from "./agent.js";
 import { loadConfig, type ProviderConfig } from "./config.js";
@@ -135,7 +135,7 @@ export function rememberable(command: string): boolean {
 
 export function approvalKey(command: string): string {
   const program = command.trim().split(/\s+/)[0] ?? "";
-  return program === "fetch" || program === "open" || program === "git" || program.includes(":") || wrapsAnother(program) ? command.trim() : program;
+  return program === "fetch" || program === "open" || program.includes(":") || keepsWholeCommand(program) ? command.trim() : program;
 }
 
 async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<ProviderConfig[]> {

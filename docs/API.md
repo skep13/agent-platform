@@ -575,15 +575,20 @@ before it runs (never by the prompt):
   `npm install`, `pip install`, `python -m twine`, `cargo publish` and
   `gem push`. It looks through wrappers (`env`, `xargs`, `sudo`, `nice`,
   `timeout`, `nohup`, `command`, `exec`) and into `sh -c` or `bash -c`
-  scripts; a script it cannot read (with `$(...)`, backquotes, `eval` or
+  scripts, and finds the subcommand behind the program's own options
+  (`npm -w pkg publish`, `cargo +nightly publish`, `git -C . push`,
+  `python3 -mpip install`; `git -c alias.*` counts as `publish`); a script it cannot read (with `$(...)`, backquotes, `eval` or
   `source`) counts as `publish`. A script or target run through `npm run`,
   `pnpm`, `yarn`, `bun` or `make` whose name has `publish`, `deploy`,
   `release`, `upload` or `push` in it counts too. It is a check on the command
   line, not on what a program does: an allowlisted `node` or `python` can still
   reach the network from its own code, which is what the sandbox and a
   container with the network off are for.
-- "Always" for a command behind a wrapper or a shell (`env`, `sh -c`, ...) is
-  remembered for that exact command only, never for the wrapper's name.
+- "Always" for a command behind a wrapper or a shell (`env`, `sh -c`, ...),
+  or for a package or git tool (`npm`, `pnpm`, `yarn`, `bun`, `cargo`, `go`,
+  `pip`, `uv`, `gem`, `git`, `python`, ...), is remembered for that exact
+  command only, never for the program's name, so it cannot spread to a
+  publish.
 - An approval goes on the timeline as an `approval` event (`id`, `command`,
   `reason`, `tier`) and waits up to ten minutes; no answer is a no, and so is
   stopping the task. Answer it with:

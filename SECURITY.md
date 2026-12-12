@@ -40,8 +40,9 @@ Each task has a safety tier (read-only, workspace-write, commands or ask) that
 the service enforces on every tool call. A command outside the allowlist is
 only run after the owner says yes, and a command that reaches the network or
 publishes (a `git push`, `npm publish`, `curl` and others, also behind
-`env`, `sudo`, `xargs` and similar wrappers or inside `sh -c`, and scripts or
-make targets named for publishing or deploying) is put to the owner every
+`env`, `sudo`, `xargs` and similar wrappers or inside `sh -c`, behind the
+program's own options such as `npm -w pkg publish`, and scripts or make
+targets named for publishing or deploying) is put to the owner every
 time, never remembered. That is a check on the command line: an allowed
 program such as `node` can still reach the network from its own code, which
 only the sandbox or a container without network stops. Every tool call, question, answer and owner
