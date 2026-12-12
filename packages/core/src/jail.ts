@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { join, resolve } from "node:path";
@@ -107,13 +107,14 @@ const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, 
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
 export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
   if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const root = real(writable);
+  const watch = watchGitFilesDuring(root);
+  const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
-  const finishWatching = watchGitFilesDuring(root);
   const done = () => {
     rmSync(scratch, { recursive: true, force: true });
-    finishWatching();
+    watch.finish();
   };
   if (process.platform === "linux") {
     const bwrap = linuxSandbox();
@@ -143,6 +144,7 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
         ...show,
         "--bind", root, root,
         ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
+        ...gitFolders.filter((p) => p !== git).flatMap((p) => ["--ro-bind", p, p]),
         "--bind", scratch, scratch,
         ...seal,
         "--chdir", root,
@@ -169,6 +171,7 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
     '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/tmp\\.[^/]+(/|$)"))',
     // Git runs hooks from here, outside any sandbox, when Annex later commits or diffs.
     `(deny file-write* (subpath ${quote(join(root, ".git"))}))`,
+    ...gitFolders.map((p) => `(deny file-write* (subpath ${quote(p)}))`),
     `(deny file-read* ${secrets.map((p) => `(subpath ${quote(p)})`).join(" ")})`,
     // The job's own folder stays readable even if it sits under a protected one.
     `(allow file-read* (subpath ${quote(root)}))`,

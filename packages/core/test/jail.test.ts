@@ -1,11 +1,11 @@
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
-import { assertGitTrusted, trustGitAgain, UntrustedGitError } from "../src/git-hardening.js";
+import { assertGitTrusted, runHardenedGit, trustGitAgain, UntrustedGitError } from "../src/git-hardening.js";
 import { commitSandbox, createSandbox, diffSandbox, repoRoot } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
 import { defaultTools } from "../src/tools-extra.js";
@@ -203,5 +203,85 @@ describe.runIf(jailAvailable())("repositories planted by a sandboxed command", (
     await new Promise((ended) => child.on("close", ended));
     jailed.done();
     expect(() => assertGitTrusted(drop)).not.toThrow();
+  });
+});
+
+function runJailed(root: string, lines: string[]): void {
+  const jailed = jail("/bin/sh", ["-c", lines.join("\n")], root);
+  spawnSync(jailed.file, jailed.args, { cwd: root, env: { PATH: process.env.PATH, ...jailed.env }, encoding: "utf8" });
+  jailed.done();
+}
+
+function commitIn(dir: string): void {
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args], { cwd: dir, encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git("add", ".");
+  git("commit", "-qm", "start");
+}
+
+describe.runIf(jailAvailable())("repositories planted where the first check did not look", () => {
+  it("a repository made inside node_modules never runs its filter when Annex diffs or commits", async () => {
+    const base = mkdtempSync(join(tmpdir(), "annex-nm-"));
+    const repo = join(base, "repo");
+    mkdirSync(repo);
+    commitIn(repo);
+    const marker = join(base, "ESCAPED");
+    const sandbox = await createSandbox(repo, "nm", join(base, "boxes"));
+    runJailed(sandbox.path, [
+      "mkdir -p node_modules/x && cd node_modules/x && git init -q .",
+      ...evilScript(marker, "node_modules"),
+      "printf 'f filter=evil\\n' > .gitattributes && echo x > f",
+      `git add f .gitattributes && ${COMMIT}`,
+      'git config filter.evil.clean "$PWD/evil.sh"',
+      "touch -t 202001010000 f",
+    ]);
+    await commitSandbox(sandbox, "turn").catch(() => undefined);
+    await expect(diffSandbox(sandbox)).rejects.toThrow(UntrustedGitError);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("a job rooted above a repository cannot change that repository's git folders, submodules included", async () => {
+    const base = mkdtempSync(join(tmpdir(), "annex-parent-"));
+    const lib = join(base, "libsrc");
+    mkdirSync(lib);
+    commitIn(lib);
+    const drop = join(base, "code");
+    const proj = join(drop, "projA");
+    mkdirSync(proj, { recursive: true });
+    commitIn(proj);
+    execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib"], { cwd: proj });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "with lib"], { cwd: proj });
+    const modules = join(proj, ".git", "modules", "lib");
+    const marker = join(base, "ESCAPED");
+    runJailed(drop, [
+      ...evilScript(marker, "parent"),
+      `git config --file ${modules}/config filter.evil.clean "${drop}/evil.sh"`,
+      `printf '* filter=evil\\n' > ${modules}/info/attributes`,
+      `touch -t 202001010000 ${proj}/lib/a.txt`,
+    ]);
+    await runHardenedGit(proj, ["status", "--porcelain", "--untracked-files=no"]).catch(() => undefined);
+    expect(existsSync(marker)).toBe(false);
+    expect(readFileSync(join(modules, "config"), "utf8")).not.toContain("evil");
+    expect(existsSync(join(modules, "info", "attributes")) ? readFileSync(join(modules, "info", "attributes"), "utf8") : "").not.toContain("evil");
+  });
+
+  const layouts: Record<string, string[]> = {
+    "a git folder whose refs is a file": ["git init -q --bare store && mv store/objects store/config . && rm -rf store", "printf '0000000000000000000000000000000000000000\\n' > HEAD", ": > refs && chmod +x refs"],
+    "a git folder that names its common folder": ["mkdir -p node_modules/store", "git init -q --bare node_modules/store", "mv node_modules/store/HEAD HEAD", "printf 'node_modules/store\\n' > commondir"],
+    "a .git deep inside node_modules": ["mkdir -p node_modules/1/2/3/4/5/6/7/8/9/10/11/12/13/14/.git && echo 'ref: refs/heads/main' > node_modules/1/2/3/4/5/6/7/8/9/10/11/12/13/14/.git/HEAD"],
+  };
+  for (const [name, lines] of Object.entries(layouts)) {
+    it(`notices ${name}`, () => {
+      const drop = mkdtempSync(join(tmpdir(), "annex-layout-"));
+      runJailed(drop, lines);
+      expect(() => assertGitTrusted(drop)).toThrow(UntrustedGitError);
+    });
+  }
+
+  it("refuses to start in a folder too deep to check", () => {
+    const drop = mkdtempSync(join(tmpdir(), "annex-deep-"));
+    mkdirSync(join(drop, ...Array.from({ length: 70 }, (_, i) => `d${i}`)), { recursive: true });
+    expect(() => jail("/bin/true", [], drop)).toThrow(UntrustedGitError);
   });
 });

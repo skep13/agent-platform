@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export const HARDENED_GIT_CONFIG: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
@@ -169,11 +169,18 @@ export interface SnapshotLimits {
   maxEntries: number;
 }
 
-const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 12, maxEntries: 50_000 };
-const SKIPPED_FOLDERS = new Set(["node_modules"]);
+const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 64, maxEntries: 500_000 };
 const GIT_FILES_ANYWHERE = new Set([".gitattributes", ".gitmodules"]);
-const GIT_DIR_FILES = ["config", "config.worktree", "HEAD", "commondir", "gitdir", "info/attributes"];
-const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gm;
+const UNWATCHED_IN_A_GIT_DIR = new Set(["objects", "logs", "index", "lfs"]);
+const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gim;
+const isDotGit = (name: string): boolean => (NAMES_IGNORE_CASE ? name.toLowerCase() : name) === ".git";
+
+class PastTheLimits extends Error {}
+
+interface GitWalk {
+  seen: Map<string, string>;
+  gitFolders: string[];
+}
 
 function fingerprint(file: string): string {
   if (!existsSync(file)) return "missing";
@@ -183,60 +190,105 @@ function fingerprint(file: string): string {
   return createHash("sha256").update(readFileSync(file)).digest("hex");
 }
 
-function isGitDir(dir: string): boolean {
-  const has = (name: string, folder: boolean) => {
-    const path = join(dir, name);
-    return existsSync(path) && (folder ? statSync(path).isDirectory() : statSync(path).isFile());
-  };
-  return has("HEAD", false) && has("objects", true) && has("refs", true);
+function looksLikeGitDir(entries: readonly Dirent[]): boolean {
+  const head = entries.find((e) => e.name === "HEAD");
+  return !!head && !head.isDirectory() && entries.some((e) => e.name === "objects" || e.name === "commondir");
 }
 
-function noteGitDir(dir: string, seen: Map<string, string>): void {
-  for (const name of GIT_DIR_FILES) {
-    const file = join(dir, name);
-    seen.set(file, fingerprint(file));
-    if (name !== "config" || !existsSync(file) || !statSync(file).isFile()) continue;
-    for (const [, given] of readFileSync(file, "utf8").matchAll(INCLUDED_FILE)) {
-      const included = resolve(dirname(file), given!.replace(/^"|"$/g, ""));
-      seen.set(included, fingerprint(included));
-    }
+function walker(limits: SnapshotLimits) {
+  let entries = 0;
+  return (dir: string, depth: number): Dirent[] => {
+    if (depth > limits.maxDepth) throw new PastTheLimits();
+    const found = readdirSync(dir, { withFileTypes: true });
+    entries += found.length;
+    if (entries > limits.maxEntries) throw new PastTheLimits();
+    return found;
+  };
+}
+
+function noteIncludes(config: string, seen: Map<string, string>): void {
+  for (const [, given] of readFileSync(config, "utf8").matchAll(INCLUDED_FILE)) {
+    const included = resolve(dirname(config), given!.replace(/^"|"$/g, ""));
+    seen.set(included, fingerprint(included));
   }
 }
 
-export function snapshotGitFiles(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): Map<string, string> | null {
+function noteGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries = list(dir, depth)): void {
+  for (const entry of entries) {
+    if (UNWATCHED_IN_A_GIT_DIR.has(entry.name)) continue;
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      noteFolderInGitDir(path, depth + 1, list, seen);
+      continue;
+    }
+    seen.set(path, fingerprint(path));
+    if (entry.name === "config" && entry.isFile()) noteIncludes(path, seen);
+  }
+}
+
+function noteFolderInGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>): void {
+  const entries = list(dir, depth);
+  if (looksLikeGitDir(entries)) return noteGitDir(dir, depth, list, seen, entries);
+  seen.set(dir, "folder");
+  for (const entry of entries) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) noteFolderInGitDir(path, depth + 1, list, seen);
+    else seen.set(path, fingerprint(path));
+  }
+}
+
+function walkForGit(root: string, limits: SnapshotLimits): GitWalk {
+  const list = walker(limits);
   const seen = new Map<string, string>();
-  if (isGitDir(root)) noteGitDir(root, seen);
+  const gitFolders: string[] = [];
   const folders: [string, number][] = [[root, 0]];
-  let entries = 0;
   for (let next = folders.pop(); next; next = folders.pop()) {
     const [dir, depth] = next;
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (++entries > limits.maxEntries) return null;
+    const entries = list(dir, depth);
+    if (looksLikeGitDir(entries)) {
+      seen.set(dir, "git folder");
+      if (dir !== root) gitFolders.push(dir);
+      noteGitDir(dir, depth, list, seen, entries);
+      continue;
+    }
+    for (const entry of entries) {
       const path = join(dir, entry.name);
-      if (entry.name === ".git") {
-        const isEmptyFolder = entry.isDirectory() && readdirSync(path).length === 0;
+      if (isDotGit(entry.name)) {
+        const isEmptyFolder = entry.isDirectory() && list(path, depth + 1).length === 0;
         if (isEmptyFolder) continue;
+        gitFolders.push(path);
         seen.set(path, entry.isDirectory() ? "folder" : fingerprint(path));
-        if (entry.isDirectory()) noteGitDir(path, seen);
+        if (entry.isDirectory()) noteGitDir(path, depth + 1, list, seen);
         continue;
       }
       if (GIT_FILES_ANYWHERE.has(entry.name)) seen.set(path, fingerprint(path));
-      if (!entry.isDirectory() || SKIPPED_FOLDERS.has(entry.name)) continue;
-      if (isGitDir(path)) {
-        seen.set(path, "bare repository");
-        noteGitDir(path, seen);
-        continue;
-      }
-      if (depth + 1 > limits.maxDepth) return null;
-      folders.push([path, depth + 1]);
+      if (entry.isDirectory()) folders.push([path, depth + 1]);
     }
   }
-  return seen;
+  return { seen, gitFolders };
 }
 
-function safeSnapshot(root: string): Map<string, string> | null {
+export function snapshotGitFiles(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): Map<string, string> | null {
   try {
-    return snapshotGitFiles(root);
+    return walkForGit(root, limits).seen;
+  } catch (e) {
+    if (e instanceof PastTheLimits) return null;
+    throw e;
+  }
+}
+
+export function findGitFolders(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): string[] | null {
+  try {
+    return walkForGit(root, limits).gitFolders;
+  } catch (e) {
+    if (e instanceof PastTheLimits) return null;
+    throw e;
+  }
+}
+
+function safeSnapshot(root: string, limits: SnapshotLimits): Map<string, string> | null {
+  try {
+    return snapshotGitFiles(root, limits);
   } catch {
     return null;
   }
@@ -248,18 +300,33 @@ export function gitFilesChanged(before: Map<string, string> | null, after: Map<s
   return [...keys].filter((k) => before.get(k) !== after.get(k)).map((k) => relative(root, k) || ".");
 }
 
-export function watchGitFilesDuring(root: string): () => void {
+export interface GitFilesWatch {
+  gitFolders: string[];
+  finish(): void;
+}
+
+function walkBeforeARun(folder: string, limits: SnapshotLimits): GitWalk {
+  try {
+    return walkForGit(folder, limits);
+  } catch (e) {
+    const why = e instanceof PastTheLimits ? "it holds too many files or folders, or folders too deep, to check its git files" : `its git files could not be read (${e instanceof Error ? e.message : String(e)})`;
+    throw new UntrustedGitError(`Annex will not run a sandboxed command in ${folder}: ${why}.`);
+  }
+}
+
+export function watchGitFilesDuring(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): GitFilesWatch {
   const folder = canonical(root);
-  const before = safeSnapshot(folder);
+  const before = walkBeforeARun(folder, limits);
   watchedRuns.set(folder, (watchedRuns.get(folder) ?? 0) + 1);
   let finished = false;
-  return () => {
+  const finish = () => {
     if (finished) return;
     finished = true;
-    const changes = gitFilesChanged(before, safeSnapshot(folder), folder);
+    const changes = gitFilesChanged(before.seen, safeSnapshot(folder, limits), folder);
     if (changes.length) distrustGitIn(folder, changes);
     const left = watchedRuns.get(folder)! - 1;
     if (left > 0) watchedRuns.set(folder, left);
     else watchedRuns.delete(folder);
   };
+  return { gitFolders: before.gitFolders, finish };
 }

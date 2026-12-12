@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   assertGitTrusted,
   distrustGitIn,
+  findGitFolders,
   gitFilesChanged,
   hardenedGitEnv,
   keepUntrustedGitFoldersIn,
@@ -74,7 +75,7 @@ describe("git hardening", () => {
     expect(await runHardenedGit(repo, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main\n");
   });
 
-  it("snapshots git files at any depth, skips node_modules and empty .git folders, and gives up past its limits", () => {
+  it("snapshots git files at any depth, node_modules included, skips empty .git folders, and gives up past its limits", () => {
     const root = folder();
     mkdirSync(join(root, "a", "b", ".git"), { recursive: true });
     writeFileSync(join(root, "a", "b", ".git", "config"), "[core]\n");
@@ -83,7 +84,7 @@ describe("git hardening", () => {
     mkdirSync(join(root, ".git"));
     writeFileSync(join(root, "a", ".gitattributes"), "* -text\n");
     const seen = snapshotGitFiles(root)!;
-    expect([...seen.keys()].some((k) => k.includes("node_modules"))).toBe(false);
+    expect(seen.has(join(root, "node_modules", "x", ".git", "config"))).toBe(true);
     expect(seen.has(join(root, ".git"))).toBe(false);
     expect(seen.has(join(root, "a", "b", ".git", "config"))).toBe(true);
     expect(seen.has(join(root, "a", ".gitattributes"))).toBe(true);
@@ -92,6 +93,46 @@ describe("git hardening", () => {
     expect(gitFilesChanged(seen, null, root)).toHaveLength(1);
     writeFileSync(join(root, "a", ".gitattributes"), "* filter=x\n");
     expect(gitFilesChanged(seen, snapshotGitFiles(root), root)).toEqual([join("a", ".gitattributes")]);
+  });
+
+  it("fingerprints whole git folders, submodules and worktrees included, but not objects, logs or the index", () => {
+    const root = folder();
+    const repo = join(root, "proj");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    const gitDir = join(repo, ".git");
+    for (const file of [join("modules", "lib", "config"), join("modules", "lib", "info", "attributes"), join("worktrees", "w", "commondir"), join("objects", "ab", "cd"), join("logs", "HEAD"), "index"]) {
+      mkdirSync(dirname(join(gitDir, file)), { recursive: true });
+      writeFileSync(join(gitDir, file), "before\n");
+    }
+    writeFileSync(join(gitDir, "modules", "lib", "HEAD"), "ref: refs/heads/main\n");
+    mkdirSync(join(gitDir, "modules", "lib", "objects"));
+    writeFileSync(join(gitDir, "worktrees", "w", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(gitDir, "config"), `${readFileSync(join(gitDir, "config"), "utf8")}[include]\n\tPath = ../../shared.inc\n`);
+    writeFileSync(join(root, "shared.inc"), "[core]\n");
+    const before = snapshotGitFiles(root)!;
+    for (const file of [join("objects", "ab", "cd"), join("logs", "HEAD"), "index"]) writeFileSync(join(gitDir, file), "after\n");
+    expect(gitFilesChanged(before, snapshotGitFiles(root), root)).toEqual([]);
+    for (const file of [join("modules", "lib", "config"), join("modules", "lib", "info", "attributes"), join("worktrees", "w", "commondir")]) writeFileSync(join(gitDir, file), "after\n");
+    writeFileSync(join(root, "shared.inc"), "[filter]\n");
+    expect(gitFilesChanged(before, snapshotGitFiles(root), root).sort()).toEqual(
+      [join("proj", ".git", "modules", "lib", "config"), join("proj", ".git", "modules", "lib", "info", "attributes"), join("proj", ".git", "worktrees", "w", "commondir"), "shared.inc"].sort(),
+    );
+  });
+
+  it("knows a git folder by its HEAD and its objects or common folder, whatever refs is", () => {
+    for (const layout of [["HEAD", "objects/"], ["HEAD", "commondir"], ["HEAD", "objects/", "refs"]]) {
+      const root = folder();
+      const store = join(root, "store");
+      mkdirSync(store);
+      for (const name of layout) {
+        if (name.endsWith("/")) mkdirSync(join(store, name));
+        else writeFileSync(join(store, name), "x\n");
+      }
+      writeFileSync(join(store, "config"), "[core]\n");
+      expect(findGitFolders(root), layout.join(" ")).toEqual([store]);
+      expect(snapshotGitFiles(root)!.has(join(store, "config")), layout.join(" ")).toBe(true);
+    }
   });
 
   it("keeps the folders it distrusts in a file until the owner removes them", () => {
