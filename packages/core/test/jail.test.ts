@@ -285,3 +285,41 @@ describe.runIf(jailAvailable())("repositories planted where the first check did 
     expect(() => jail("/bin/true", [], drop)).toThrow(UntrustedGitError);
   });
 });
+
+function repoWithSubmoduleAt(base: string, where: string, tracked: Record<string, string> = {}): string {
+  const lib = join(base, "libsrc");
+  mkdirSync(lib);
+  commitIn(lib);
+  const repo = join(base, "repo");
+  mkdirSync(repo);
+  for (const [file, content] of Object.entries(tracked)) {
+    mkdirSync(dirname(join(repo, file)), { recursive: true });
+    writeFileSync(join(repo, file), content);
+  }
+  commitIn(repo);
+  execFileSync("git", ["-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, where], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "with a submodule"], { cwd: repo });
+  return repo;
+}
+
+const plantRepositoryIn = (dir: string, marker: string): string[] => [
+  `cd ${dir} && git init -q .`,
+  ...evilScript(marker, dir),
+  "printf 'f filter=evil\\n' > .git/info/attributes && echo x > f",
+  "git add f",
+  'git config filter.evil.clean "$PWD/evil.sh"',
+  "touch -t 202001010000 f",
+];
+
+describe.runIf(jailAvailable())("a working copy that looks like a git folder", () => {
+  it("still finds a repository planted under objects/ when the working copy tracks HEAD and objects", async () => {
+    const base = mkdtempSync(join(tmpdir(), "annex-rootlike-"));
+    const repo = repoWithSubmoduleAt(base, "objects/x", { HEAD: "ref: refs/heads/main\n", "objects/keep": "k\n" });
+    const marker = join(base, "ESCAPED");
+    const sandbox = await createSandbox(repo, "rootlike", join(base, "boxes"));
+    runJailed(sandbox.path, plantRepositoryIn("objects/x", marker));
+    await commitSandbox(sandbox, "turn").catch(() => undefined);
+    await expect(diffSandbox(sandbox)).rejects.toThrow(UntrustedGitError);
+    expect(existsSync(marker)).toBe(false);
+  });
+});

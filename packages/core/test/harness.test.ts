@@ -278,6 +278,15 @@ describe("sandbox", () => {
     await expect(diffSandbox(sb)).rejects.toThrow(/lib/);
   });
 
+  it("names a folder called .GIT instead of failing on it", async () => {
+    const repo = buggyRepo();
+    const sb = await createSandbox(repo, "uppergit", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    mkdirSync(join(sb.path, "v", ".GIT"), { recursive: true });
+    writeFileSync(join(sb.path, "v", ".GIT", "config"), "[core]\n");
+    await expect(diffSandbox(sb)).rejects.toThrow(UntrustedGitError);
+    await expect(commitSandbox(sb, "turn")).rejects.toThrow(/\.GIT/);
+  });
+
   it("explains a workspace that is not usable", async () => {
     const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
     await expect(createSandbox(join(sandboxes, "missing"), "x", sandboxes)).rejects.toThrow(/does not exist/);

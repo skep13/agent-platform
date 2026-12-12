@@ -140,6 +140,19 @@ describe("git hardening", () => {
     }
   });
 
+  it("walks a folder that looks like a git folder as a normal one, and finds repositories inside it", () => {
+    const root = folder();
+    writeFileSync(join(root, "HEAD"), "ref: refs/heads/main\n");
+    mkdirSync(join(root, "objects", "x", ".git"), { recursive: true });
+    writeFileSync(join(root, "objects", "x", ".git", "HEAD"), "ref: refs/heads/main\n");
+    mkdirSync(join(root, "logs", "y", ".git"), { recursive: true });
+    writeFileSync(join(root, "logs", "y", ".git", "config"), "[core]\n");
+    expect(findGitFolders(root)?.sort()).toEqual([join(root, "logs", "y", ".git"), join(root, "objects", "x", ".git")]);
+    const seen = snapshotGitFiles(root)!;
+    expect(seen.has(join(root, "objects", "x", ".git", "HEAD"))).toBe(true);
+    expect(seen.has(join(root, "HEAD"))).toBe(true);
+  });
+
   it("keeps the folders it distrusts in a file until the owner removes them", () => {
     const list = join(folder(), "untrusted-git.json");
     keepUntrustedGitFoldersIn(list);

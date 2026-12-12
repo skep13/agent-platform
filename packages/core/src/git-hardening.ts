@@ -173,7 +173,8 @@ const SNAPSHOT_LIMITS: SnapshotLimits = { maxDepth: 64, maxEntries: 500_000 };
 const GIT_FILES_ANYWHERE = new Set([".gitattributes", ".gitmodules"]);
 const UNWATCHED_IN_A_GIT_DIR = new Set(["objects", "logs", "index", "lfs"]);
 const INCLUDED_FILE = /^\s*path\s*=\s*(.+?)\s*$/gim;
-const isDotGit = (name: string): boolean => (NAMES_IGNORE_CASE ? name.toLowerCase() : name) === ".git";
+const PARTS_OF_A_GIT_DIR = new Set(["HEAD", "config", "config.worktree", "commondir", "gitdir", "packed-refs", "shallow", "info", "hooks", "refs", "modules", "worktrees", "branches", "remotes"]);
+const isDotGit = (name: string): boolean => name.toLowerCase() === ".git";
 
 class PastTheLimits extends Error {}
 
@@ -226,6 +227,11 @@ function noteGitDir(dir: string, depth: number, list: ReturnType<typeof walker>,
   }
 }
 
+function notePartsOfAGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>, entries: readonly Dirent[]): void {
+  seen.set(dir, "git folder");
+  noteGitDir(dir, depth, list, seen, entries.filter((entry) => PARTS_OF_A_GIT_DIR.has(entry.name)));
+}
+
 function noteFolderInGitDir(dir: string, depth: number, list: ReturnType<typeof walker>, seen: Map<string, string>): void {
   const entries = list(dir, depth);
   if (looksLikeGitDir(entries)) return noteGitDir(dir, depth, list, seen, entries);
@@ -246,10 +252,8 @@ function walkForGit(root: string, limits: SnapshotLimits): GitWalk {
     const [dir, depth] = next;
     const entries = list(dir, depth);
     if (looksLikeGitDir(entries)) {
-      seen.set(dir, "git folder");
       if (dir !== root) gitFolders.push(dir);
-      noteGitDir(dir, depth, list, seen, entries);
-      continue;
+      notePartsOfAGitDir(dir, depth, list, seen, entries);
     }
     for (const entry of entries) {
       const path = join(dir, entry.name);
