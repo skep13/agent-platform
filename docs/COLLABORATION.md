@@ -53,6 +53,24 @@ each with a test that failed before it and passes after.
   editor, askpass, ssh command, credential helpers, gpg). Diffs skip external
   diff and textconv. Tests: `jail.test.ts` (missing `.git`, the planted-hook
   scenario), `harness.test.ts` (planted hooks and drivers never run).
+- **.git escape, second round.** A recheck planted a repository in a
+  subfolder, a bare one in the folder itself, or one behind a `.git` file, with
+  a filter included only on `annex/**` branches, so it was not blanked when the
+  settings were read on the default branch. Now, in
+  `packages/core/src/git-hardening.ts` (the same file and `hardenedGit` export
+  as on `m1-complete-cteno`, so the two merge into one helper):
+  - every sandboxed run snapshots git files under its folder before and after
+    (any `.git` at any depth, bare layouts, their config, HEAD and includes,
+    `.gitattributes`, `.gitmodules`, `info/attributes`; node_modules skipped;
+    12 levels and 50,000 entries at most, past that it fails closed). A change
+    marks the folder untrusted: Annex refuses its own git there, saying why,
+    until the owner removes it from `~/.annex/untrusted-git.json`. Annex also
+    refuses git in a folder while a sandboxed command runs in it.
+  - `createSandbox` adds the worktree with `--no-checkout`, then reads the
+    settings from inside it, on the job branch, and only then checks out. Every
+    program the repository's settings name, includes and `includeIf` too, is
+    blanked, `core.attributesFile` points at /dev/null, and
+    `GIT_CONFIG_NOSYSTEM` and `GIT_ATTR_NOSYSTEM` are set.
 - **Browser secret fields.** A password shown as text, a PIN, a one-time code
   or a short numeric field is never read back and cannot be typed into: a field
   is secret if it ever was `type=password` (each page notes fields that change

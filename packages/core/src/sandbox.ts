@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { assertGitTrusted, hardenedGit, hardenedGitEnv, LIST_GIT_SETTINGS, NO_DIFF_PROGRAMS, programsTheRepositoryNames } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -24,26 +25,12 @@ export interface DiffResult {
 const GIT_TIMEOUT_MS = 60_000;
 const MAX_PATCH_CHARS = 200_000;
 
-const NO_HOOKS: [string, string][] = [
-  ["core.hooksPath", "/dev/null"],
-  ["core.fsmonitor", "false"],
-  ["commit.gpgSign", "false"],
-];
-const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
-const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
-
-function runGit(cwd: string, args: string[], settings: [string, string][], signal?: AbortSignal): Promise<string> {
-  const inherited = Number(process.env.GIT_CONFIG_COUNT) || 0;
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_COUNT: String(inherited + settings.length) };
-  settings.forEach(([key, value], i) => {
-    env[`GIT_CONFIG_KEY_${inherited + i}`] = key;
-    env[`GIT_CONFIG_VALUE_${inherited + i}`] = value;
-  });
+function runGit(cwd: string, args: string[], repositoryPrograms: string[], signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     execFile(
       "git",
-      args,
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env },
+      hardenedGit(args),
+      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env: hardenedGitEnv(process.env, repositoryPrograms) },
       (error, stdout, stderr) => {
         if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
         else resolve(stdout);
@@ -52,19 +39,10 @@ function runGit(cwd: string, args: string[], settings: [string, string][], signa
   });
 }
 
-function programsTheRepositoryNames(listing: string): [string, string][] {
-  const fields = listing.split("\0");
-  const named = new Set<string>();
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [scope, key] = [fields[i]!, fields[i + 1]!];
-    if (REPOSITORY_SCOPES.has(scope) && RUNS_A_PROGRAM.test(key)) named.add(key);
-  }
-  return [...named].map((key) => [key, ""]);
-}
-
 async function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
-  const listing = await runGit(cwd, ["config", "--list", "--show-scope", "--name-only", "-z"], NO_HOOKS, signal);
-  return runGit(cwd, args, [...NO_HOOKS, ...programsTheRepositoryNames(listing)], signal);
+  assertGitTrusted(cwd);
+  const listing = await runGit(cwd, [...LIST_GIT_SETTINGS], [], signal);
+  return runGit(cwd, args, programsTheRepositoryNames(listing), signal);
 }
 
 /** A short branch-safe id: letters and digits from the task id. */
@@ -73,6 +51,7 @@ const slug = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "jo
 /** Makes the worktree for a job. The repository must be a git repository with at least one commit. */
 export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
   if (!existsSync(repo)) throw new Error(`The workspace "${repo}" does not exist.`);
+  assertGitTrusted(repo);
   const top = (await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" is not a git repository.`);
   })).trim();
@@ -83,7 +62,8 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   const name = slug(taskId);
   const path = join(sandboxesDir, name);
   const branch = `annex/${name}`;
-  await git(top, ["worktree", "add", "-b", branch, path, "HEAD"], signal);
+  await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, "HEAD"], signal);
+  await git(path, ["reset", "--hard", "-q", "HEAD"], signal);
   return { path, branch, repo: top };
 }
 
@@ -91,8 +71,8 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
   await git(sandbox.path, ["add", "-A"], signal);
-  const names = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-status", since], signal);
-  let patch = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--no-color", since], signal);
+  const names = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-status", since], signal);
+  let patch = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--no-color", since], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")
@@ -110,7 +90,7 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await git(sandbox.path, ["add", "-A"], signal);
-  const staged = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-only"], signal);
+  const staged = await git(sandbox.path, ["diff", ...NO_DIFF_PROGRAMS, "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
   await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
   return true;
@@ -155,6 +135,7 @@ export async function resetSandbox(sandbox: Sandbox, sha: string, signal?: Abort
 /** The top folder of the repository that holds a directory, or null when it is not in one. */
 export async function repoRoot(dir: string): Promise<string | null> {
   if (!existsSync(dir)) return null;
+  assertGitTrusted(dir);
   return (await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim() || null;
 }
 

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { watchGitFilesDuring } from "./git-hardening.js";
 import { join, resolve } from "node:path";
 
 /**
@@ -105,10 +106,15 @@ const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, 
 
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
 export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
+  if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const root = real(writable);
   const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
-  const done = () => rmSync(scratch, { recursive: true, force: true });
+  const finishWatching = watchGitFilesDuring(root);
+  const done = () => {
+    rmSync(scratch, { recursive: true, force: true });
+    finishWatching();
+  };
   if (process.platform === "linux") {
     const bwrap = linuxSandbox();
     if (!bwrap) throw new Error(NO_JAIL);

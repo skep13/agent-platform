@@ -255,7 +255,9 @@ export class ChatService {
     let plain = false;
     if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
       const folder = checkFolder(opts.repo);
-      const top = await repoRoot(folder);
+      const top = await repoRoot(folder).catch((e) => {
+        throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
+      });
       repo = top ? checkFolder(top) : folder;
       plain = !top;
     }

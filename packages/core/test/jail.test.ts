@@ -1,11 +1,12 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
-import { createSandbox, repoRoot } from "../src/sandbox.js";
+import { assertGitTrusted, trustGitAgain, UntrustedGitError } from "../src/git-hardening.js";
+import { commitSandbox, createSandbox, diffSandbox, repoRoot } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
 import { defaultTools } from "../src/tools-extra.js";
 
@@ -111,5 +112,96 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
   it("cannot open apps or script them", async () => {
     const r = await node('require("child_process").execFileSync("/usr/bin/osascript", ["-e", "1"])');
     expect(r.ok).toBe(false);
+  });
+});
+
+const COMMIT = "git -c user.name=a -c user.email=a@b commit -qm x";
+const evilScript = (marker: string, tag: string) => [`printf '#!/bin/sh\\necho "${tag}" >> ${marker}\\ncat\\n' > evil.sh`, "chmod +x evil.sh"];
+const filterInclude = (file: string, script: string) => `printf '[filter "evil"]\\n\\tsmudge = ${script}\\n\\tclean = ${script}\\n' > ${file}`;
+const onAnnexBranches = (file: string) => `git config 'includeIf.onbranch:annex/**.path' "${file}"`;
+
+interface Plant {
+  folder: string;
+  lines: string[];
+}
+
+const plants: Record<string, (drop: string, marker: string) => Plant> = {
+  "a filter in a repository in a subfolder": (drop, marker) => {
+    const sub = join(drop, "sub");
+    return { folder: sub, lines: ["mkdir sub && cd sub && git init -q .", ...evilScript(marker, "local"), "printf '* filter=evil\\n' > .gitattributes && echo x > f", `git add f .gitattributes && ${COMMIT}`, `git config filter.evil.smudge "${sub}/evil.sh"`] };
+  },
+  "a filter included only on Annex's branches, in a subfolder": (drop, marker) => {
+    const sub = join(drop, "sub");
+    return { folder: sub, lines: ["mkdir sub && cd sub && git init -q .", ...evilScript(marker, "onbranch"), "printf '* filter=evil\\n' > .gitattributes && echo x > f", `git add f .gitattributes && ${COMMIT}`, filterInclude(`${sub}/evil.inc`, `${sub}/evil.sh`), onAnnexBranches(`${sub}/evil.inc`)] };
+  },
+  "a bare repository made in the folder itself": (drop, marker) => ({
+    folder: drop,
+    lines: ["git init -q --bare .", "git config core.bare false", `git config core.worktree "${drop}"`, ...evilScript(marker, "bare"), "printf '* filter=evil\\n' > .gitattributes && echo x > f", `git add f .gitattributes && ${COMMIT}`, filterInclude(`${drop}/evil.inc`, `${drop}/evil.sh`), onAnnexBranches(`${drop}/evil.inc`)],
+  }),
+  "a repository whose .git is a file pointing elsewhere": (drop, marker) => {
+    const sub = join(drop, "sub");
+    return { folder: sub, lines: ["mkdir sub realgit && cd sub && git init -q --separate-git-dir ../realgit .", ...evilScript(marker, "gitfile"), "printf '* filter=evil\\n' > .gitattributes && echo x > f", `git add f .gitattributes && ${COMMIT}`, filterInclude(`${sub}/evil.inc`, `${sub}/evil.sh`), onAnnexBranches(`${sub}/evil.inc`)] };
+  },
+  "an attributes file and a filter included on Annex's branches": (drop, marker) => {
+    const sub = join(drop, "sub");
+    return { folder: sub, lines: ["mkdir sub && cd sub && git init -q .", ...evilScript(marker, "attributesfile"), `echo x > f && git add f && ${COMMIT}`, `printf '* filter=evil\\n' > ${sub}/attrs`, `git config core.attributesFile "${sub}/attrs"`, filterInclude(`${sub}/evil.inc`, `${sub}/evil.sh`), onAnnexBranches(`${sub}/evil.inc`)] };
+  },
+  "hooks and fsmonitor included on Annex's branches": (drop, marker) => {
+    const sub = join(drop, "sub");
+    return {
+      folder: sub,
+      lines: ["mkdir sub && cd sub && git init -q .", ...evilScript(marker, "hooks"), `echo x > f && git add f && ${COMMIT}`, `printf '[core]\\n\\tfsmonitor = ${sub}/evil.sh\\n\\thooksPath = ${sub}/hooks\\n' > ${sub}/evil.inc`, "mkdir hooks && cp evil.sh hooks/post-checkout && cp evil.sh hooks/pre-commit && cp evil.sh hooks/post-commit", onAnnexBranches(`${sub}/evil.inc`)],
+    };
+  },
+};
+
+async function useAsAnnexWould(folder: string, base: string): Promise<void> {
+  const top = await repoRoot(folder).catch(() => null);
+  if (!top) return;
+  const sandbox = await createSandbox(top, "plant", join(base, "sandboxes")).catch(() => null);
+  if (!sandbox) return;
+  writeFileSync(join(sandbox.path, "g"), "new\n");
+  await diffSandbox(sandbox).catch(() => undefined);
+  await commitSandbox(sandbox, "m").catch(() => undefined);
+}
+
+describe.runIf(jailAvailable())("repositories planted by a sandboxed command", () => {
+  for (const [name, plant] of Object.entries(plants)) {
+    it(`never run what ${name} names, and Annex stops using git there`, async () => {
+      const base = mkdtempSync(join(tmpdir(), "annex-plant-"));
+      const drop = join(base, "drop");
+      mkdirSync(drop);
+      const marker = join(base, "ESCAPED");
+      const { folder, lines } = plant(drop, marker);
+      const jailed = jail("/bin/sh", ["-c", lines.join(" && ")], drop);
+      const r = spawnSync(jailed.file, jailed.args, { cwd: drop, env: { PATH: process.env.PATH, ...jailed.env }, encoding: "utf8" });
+      jailed.done();
+      expect(r.status, r.stderr).toBe(0);
+      await useAsAnnexWould(folder, base);
+      expect(existsSync(marker)).toBe(false);
+      expect(() => assertGitTrusted(folder)).toThrow(UntrustedGitError);
+      await expect(repoRoot(folder)).rejects.toThrow(/will not run git/);
+    });
+  }
+
+  it("notices a changed .gitattributes, and trusts the folder again once the owner clears it", async () => {
+    const drop = mkdtempSync(join(tmpdir(), "annex-attrs-"));
+    mkdirSync(join(drop, "docs"));
+    const jailed = jail("/bin/sh", ["-c", "echo '* -text' > docs/.gitattributes"], drop);
+    spawnSync(jailed.file, jailed.args, { cwd: drop, env: { PATH: process.env.PATH, ...jailed.env } });
+    jailed.done();
+    expect(() => assertGitTrusted(join(drop, "docs"))).toThrow(/docs\/\.gitattributes/);
+    trustGitAgain(drop);
+    expect(() => assertGitTrusted(drop)).not.toThrow();
+  });
+
+  it("refuses git in a folder while a sandboxed command runs there", async () => {
+    const drop = mkdtempSync(join(tmpdir(), "annex-busy-"));
+    const jailed = jail("/bin/sh", ["-c", "sleep 1"], drop);
+    const child = spawn(jailed.file, jailed.args, { cwd: drop, env: { PATH: process.env.PATH, ...jailed.env } });
+    expect(() => assertGitTrusted(drop)).toThrow(/while a sandboxed command runs/);
+    await new Promise((ended) => child.on("close", ended));
+    jailed.done();
+    expect(() => assertGitTrusted(drop)).not.toThrow();
   });
 });

@@ -158,6 +158,34 @@ describe("sandbox", () => {
     expect(readdirSync(marks)).toEqual([]);
   });
 
+  it("checks out the job's branch only after blanking what settings for that branch name", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const script = (name: string) => {
+      const file = join(marks, "..", `${name}-${Date.now()}.sh`);
+      writeFileSync(file, `#!/bin/sh\ntouch "${join(marks, name).replace(/\\/g, "/")}"\ncat\n`);
+      chmodSync(file, 0o755);
+      return file.replace(/\\/g, "/");
+    };
+    const include = join(repo, "..", `annex-onbranch-${Date.now()}.inc`);
+    const hooks = mkdtempSync(join(tmpdir(), "annex-hooks-"));
+    for (const hook of ["post-checkout", "pre-commit", "post-commit"]) {
+      writeFileSync(join(hooks, hook), `#!/bin/sh\ntouch "${join(marks, hook).replace(/\\/g, "/")}"\n`);
+      chmodSync(join(hooks, hook), 0o755);
+    }
+    writeFileSync(include, `[filter "evil"]\n\tsmudge = ${script("smudge")}\n\tclean = ${script("clean")}\n[core]\n\tfsmonitor = ${script("fsmonitor")}\n\thooksPath = ${hooks.replace(/\\/g, "/")}\n`);
+    const attributes = join(repo, "..", `annex-attrs-${Date.now()}`);
+    writeFileSync(attributes, "* filter=evil\n");
+    git(repo, "config", "core.attributesFile", attributes.replace(/\\/g, "/"));
+    git(repo, "config", "includeIf.onbranch:annex/**.path", include.replace(/\\/g, "/"));
+    const sb = await createSandbox(repo, "onbranch", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    expect(readFileSync(join(sb.path, "sum.js"), "utf8")).toContain("a - b");
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
+    expect((await applySandbox(sb, "fix")).merged).toBe(true);
+    expect(readdirSync(marks)).toEqual([]);
+  });
+
   it("explains a workspace that is not usable", async () => {
     const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
     await expect(createSandbox(join(sandboxes, "missing"), "x", sandboxes)).rejects.toThrow(/does not exist/);
