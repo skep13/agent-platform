@@ -73,6 +73,11 @@ describe("where the token comes from", () => {
     expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", ANNEX_DATA_DIR: "/srv/annex" }, readTextFile: files(both) })).toBe("dir");
   });
 
+  it("looks for the Windows service's copy under APPDATA", () => {
+    const copy = join("/Users/alice/AppData/Roaming", "annex", "owner-token");
+    expect(resolveToken({ ...base, env: { APPDATA: "/Users/alice/AppData/Roaming" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
+  });
+
   it("never reads the local file for a server that is not on loopback", () => {
     const given = { ...base, server: "http://box.lan:4400", readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBeUndefined();

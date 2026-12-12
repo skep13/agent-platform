@@ -38,7 +38,7 @@ export function sendsTokenInClear(server: string): boolean {
 const SYSTEM_SERVICE_PORT = new URL(DEFAULT_SERVER).port;
 
 function systemServiceTokenCopies(env: Record<string, string | undefined>): string[] {
-  const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined];
+  const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined, env.APPDATA?.trim()];
   const copies = configHomes.filter((home): home is string => !!home).map((home) => join(home, "annex", OWNER_TOKEN_FILE));
   return [...new Set(copies)];
 }

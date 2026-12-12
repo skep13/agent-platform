@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { posix } from "node:path";
 import { RequestError, UsageError } from "./errors.js";
+import { installWindowsService, uninstallWindowsService } from "./system-service-windows.js";
 import {
   ENV_FILE_HEADER,
   chooseConfigPath,
@@ -486,6 +487,7 @@ function hasSystemService(host: ServiceHost): boolean {
 }
 
 export async function installSystemService(host: ServiceHost, options: SystemInstallOptions): Promise<string[]> {
+  if (host.platform === "win32") return installWindowsService(host, options);
   if (!hasSystemService(host)) throw new RequestError(manualStartMessage(host, "install --system"));
   const script = installScriptFor(host, options);
   if (options.print) return [script];
@@ -497,6 +499,7 @@ export async function installSystemService(host: ServiceHost, options: SystemIns
 }
 
 export async function uninstallSystemService(host: ServiceHost, options: SystemUninstallOptions): Promise<string[]> {
+  if (host.platform === "win32") return uninstallWindowsService(host, options);
   if (!hasSystemService(host)) throw new RequestError(manualStartMessage(host, "uninstall --system"));
   const script = uninstallScriptFor(host, options);
   if (options.print) return [script];

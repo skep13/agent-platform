@@ -57,7 +57,10 @@ Some later pieces were built first, to make it usable every day.
   refresh, restart after a kill and a reboot, uninstall and purge all worked.
   On macOS it makes a hidden `_annex` account and a LaunchDaemon, and was run
   on a real macOS 15 machine except `--purge`'s account removal, which macOS
-  refuses over ssh. Left: Windows. **Docker is built:** a `Dockerfile` and
+  refuses over ssh. Windows: **built, VM test pending** (`annex install
+  --system` makes an `annex` local account, a boot-time Scheduled Task,
+  `%ProgramFiles%\Annex`, `%ProgramData%\Annex` and a shared folder; unit
+  tests only so far). **Docker is built:** a `Dockerfile` and
   `compose.yaml` run the core as a non-root user with token auth, its data in
   a volume, published on 127.0.0.1 only, a read-only root and no
   capabilities. Unattended commands are refused there, as there is no sandbox

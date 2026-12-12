@@ -663,3 +663,40 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 ### annex code from another machine (done)
 
 Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.
+
+### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, VM test pending)
+
+- New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script
+  the way Linux builds its shell script, so `--print` shows it. The dispatch in
+  `system-service.ts` gained two lines (win32 goes to the new module). The CLI
+  also now looks for the owner token copy in `%APPDATA%\annex\owner-token`
+  (`token.ts`), since `HOME` and `XDG_CONFIG_HOME` are normally unset on Windows.
+- Design and what it makes: [SERVICE.md](SERVICE.md#windows). Only unit tests
+  have run (script text, quoting, marker, purge-only-with-marker, refusal
+  without elevation, `--print` changes nothing). The script has never been run
+  by PowerShell, on Windows 10 or anywhere else.
+- Known risks for the VM test, in the order they are likely to bite:
+  1. `New-LocalUser` may leave `annex` without the `Log on as a batch job`
+     right, so the task fails with 0x8007052E or "logon failure". Fix to try:
+     `secpol.msc` > Local Policies > User Rights Assignment > Log on as a batch
+     job > add `annex`; then build that into the script.
+  2. `Stop-ScheduledTask` may leave `node.exe` running (child of `run.ps1`), so
+     replacing `%ProgramFiles%\Annex` fails on a second install.
+  3. `GIT_CONFIG_COUNT` safe.directory in `run.ps1` may not reach the git that
+     the core starts if the core filters its environment.
+  4. `-EncodedCommand` limit (checked in a test: under 32000 characters).
+  5. Default profile access lists keep `annex` out of the owner's profile;
+     check with `icacls`.
+- VM test (Windows 10, elevated PowerShell, repo built with `npm run build`):
+  `annex install --system --print > i.ps1`, read it, then
+  `annex install --system` (or run `i.ps1`). Check `Get-LocalUser annex`,
+  `Get-ScheduledTask Annex | Get-ScheduledTaskInfo` (state Running),
+  `Test-NetConnection 127.0.0.1 -Port 4400`, `icacls "$env:ProgramData\Annex"`
+  (only annex, SYSTEM, Administrators; no inheritance), `annex list` as the
+  normal user (finds the token), `type "$env:ProgramData\Annex\annex-error.log"`.
+  As the `annex` account (`runas` is not possible: use a test job that reads
+  `C:\Users\<you>\Documents`) it must fail with access denied. Reboot: the
+  task must start by itself. Kill `node.exe`: it must come back within about a
+  minute. Run install a second time (upgrade path), then `annex uninstall
+  --system`, then `annex uninstall --system --purge`; check nothing of
+  `annex` is left except `%ProgramData%\annex-work`.
