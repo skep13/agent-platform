@@ -324,6 +324,25 @@ describe.skipIf(!onLinux)("the config reader, run for real as it runs for the ow
     expect((await read("config.yaml", nativeJoin(realRoot, "srv"))).err).toContain("not absolute");
   });
 
+  it("refuses a /proc/self/root path into the shared folder, whose walk resolves a different process", async () => {
+    const { shared, real } = throughSharedAndBack();
+    symlinkSync(real, nativeJoin(shared, "hop"));
+    const refused = await read(`/proc/self/root${nativeJoin(shared, "hop", "config.yaml")}`, shared);
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("which the walk checked");
+  });
+
+  it("refuses a link whose target ends in a newline, which the walk cannot read exactly", async () => {
+    const { shared, real } = throughSharedAndBack();
+    symlinkSync(real, nativeJoin(shared, "hop"));
+    mkdirSync(nativeJoin(realRoot, "t"));
+    symlinkSync(nativeJoin(shared, "hop"), nativeJoin(realRoot, "t", "x\n"));
+    symlinkSync("x\n", nativeJoin(realRoot, "t", "cfg"));
+    const refused = await read(nativeJoin(realRoot, "t", "cfg", "config.yaml"), shared);
+    expect(refused).toMatchObject({ code: 1, out: "" });
+    expect(refused.err).toContain("which the walk checked");
+  });
+
   it("follows links that stay outside the shared folder", async () => {
     const { shared, real } = throughSharedAndBack();
     symlinkSync(real, nativeJoin(realRoot, "configs"));

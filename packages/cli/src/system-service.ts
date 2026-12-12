@@ -235,6 +235,7 @@ export const CONFIG_READER = [
   'done',
   'exec 3< "$1"',
   'target=$(readlink /proc/self/fd/3) || { echo "Cannot tell which file the config $1 opened." >&2; exit 1; }',
+  '[ "$target" = "$walked" ] || refuse "it opens $target, not $walked, which the walk checked."',
   '[ -f /proc/self/fd/3 ] || { echo "Refusing the config $1: it is not a regular file." >&2; exit 1; }',
   `case "$target/" in "$2"/${EVERY_REPO}) echo "Refusing the config $1: it opens $target, in $2, where the service can change it." >&2; exit 1;; esac`,
   "exec cat <&3",
