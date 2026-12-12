@@ -45,6 +45,7 @@ const SECRET_PATHS = [
   ".pypirc",
   ".zhistory",
   ".local/share/fish/fish_history",
+  ".config/annex",
   ".config/gh",
   ".config/gcloud",
   ".config/git/credentials",
