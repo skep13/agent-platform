@@ -259,6 +259,16 @@ const agentOwnerRequest = (note: string) =>
 
 const now = () => new Date().toISOString();
 
+function approvalWaitMs(events: TaskEvent[]): number {
+  const asked = new Map<string, number>();
+  let waited = 0;
+  for (const e of events) {
+    if (e.type === "approval") asked.set(e.id, Date.parse(e.at));
+    if (e.type === "approval_answer" && asked.has(e.id)) waited += Date.parse(e.at) - asked.get(e.id)!;
+  }
+  return waited;
+}
+
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 
 type Outcome = { ok: true; title: string; result: string; model: string } | { ok: false; title: string; error: string };
@@ -456,7 +466,7 @@ export class TaskStore extends EventEmitter {
   private recordDuration(task: Task): void {
     const finished = task.events.find((e) => e.type === "done" || e.type === "failed");
     if (!task.started || !finished) return;
-    this.queue.recordDuration(task.started.model, Date.parse(finished.at) - Date.parse(task.started.at));
+    this.queue.recordDuration(task.started.model, Date.parse(finished.at) - Date.parse(task.started.at) - approvalWaitMs(task.events));
   }
 
   withQueue(task: Task): QueuedTask {
@@ -808,6 +818,7 @@ export class TaskStore extends EventEmitter {
     const key = `${task.id}:${id}`;
     this.push(task, { type: "approval", at: now(), id, command: req.command, reason: req.reason, tier });
     this.record(task, asker, tier, "ask", req.command, "waiting for the owner");
+    const resumeClock = this.queue.pause(task.id);
     const answer = await new Promise<{ decision: ApprovalDecision; by: string }>((resolve) => {
       let answered = false;
       let stopAskingRemote: () => void = () => undefined;
@@ -826,6 +837,7 @@ export class TaskStore extends EventEmitter {
       this.pending.set(key, { taskId: task.id, tier, resolve: finish });
       stopAskingRemote = this.askRemote(task, req, finish);
     });
+    resumeClock();
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
     if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by });
     this.record(task, answer.by, tier, "answer", req.command, decision === "deny" ? "denied" : decision === "always" ? `allowed "${program}" for the rest of the job` : "allowed once");
@@ -932,12 +944,11 @@ export class TaskStore extends EventEmitter {
       release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
       if (signal.aborted) return;
       task.status = "running";
-      const startedAt = Date.now();
       task.started = { at: now(), model: slot };
       this.save();
       const finish = release;
       release = () => {
-        this.queue.recordDuration(slot, Date.now() - startedAt);
+        this.queue.recordDuration(slot, this.queue.activeMs(task.id) ?? 0);
         finish();
       };
 

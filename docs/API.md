@@ -485,12 +485,16 @@ tasks:
   queue:
     perModel: 2
     models: { "home/big-coder": 1 }
+    agingMinutes: 30
 ```
 
 A new task is routed first, then waits, still `queued`, for a slot on the
 worker it will start with (the `model` option, or the best worker for its
 skill; `any` when there is none). Waiting tasks go in by priority, `high`
-before `normal` before `low`, then oldest first. When a slot frees, the first
+before `normal` before `low`, then oldest first. A task that has waited
+`tasks.queue.agingMinutes` (default 30, 0 turns it off) moves up one priority,
+and another after twice that, so a `low` job is never held back for ever; it
+then goes before tasks of its new priority that came in after it. When a slot frees, the first
 one for that model starts (`running`) and gets
 `"started": { "at", "model" }`. A revision (a note, review comments) goes
 straight to work without queueing again; model calls inside a job are still
@@ -504,8 +508,11 @@ A waiting task, wherever it is returned (`GET /api/tasks`,
 ```
 
 `position` is 1 for the next to start on that model. `estimatedWaitSeconds`
-is the average of up to the last 20 finished jobs on that model, times the
-rounds of slots ahead of it, and `null` with no history yet. While the task is
+uses the average of up to the last 20 finished jobs on that model: each
+running job is taken to need the average less the time it has already run,
+and each waiting job ahead the whole average. Time a job spends waiting for an
+approval counts neither in a finished job's length nor in how long a running
+job has run. It is `null` with no history yet. While the task is
 still being routed, `model`, `position` and `estimatedWaitSeconds` are `null`.
 
 Waiting tasks are kept in `tasks.json`: after a restart they get a `requeued`

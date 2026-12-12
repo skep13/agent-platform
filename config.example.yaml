@@ -54,6 +54,7 @@ tasks:
   queue:
     perModel: 2
     models: {}
+    agingMinutes: 30
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.

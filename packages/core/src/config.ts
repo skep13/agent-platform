@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
-import { DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
+import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -143,7 +143,11 @@ function normalizeQueue(raw: unknown): QueueSettings {
   for (const [model, slots] of Object.entries(models)) {
     if (!isSlotCount(slots)) throw new Error(`tasks.queue.models["${model}"] must be a whole number from ${min} to ${max}`);
   }
-  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) } };
+  const aging = queue.agingMinutes;
+  if (typeof aging !== "number" || !Number.isInteger(aging) || aging < AGING_LIMITS.min || aging > AGING_LIMITS.max) {
+    throw new Error(`tasks.queue.agingMinutes must be a whole number from ${AGING_LIMITS.min} (off) to ${AGING_LIMITS.max}`);
+  }
+  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) }, agingMinutes: aging };
 }
 
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
