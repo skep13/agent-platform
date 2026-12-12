@@ -1,12 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { ChatService } from "../src/chat-service.js";
-import { DEFAULT_CONTAINER, detectRuntime, NO_CONTAINER_GIT, removeLeftoverContainers, runArgs, type ContainerRuntime, type ContainerSettings, type JobContainer } from "../src/containers.js";
+import { DEFAULT_CONTAINER, detectRuntime, loadInstanceId, NO_CONTAINER_GIT, removeLeftoverContainers, runArgs, type ContainerRuntime, type ContainerSettings, type JobContainer } from "../src/containers.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task, type TaskOptions } from "../src/tasks.js";
@@ -50,7 +50,7 @@ const script = (commands: string[]): TurnFn => async (req) => {
   return { content: "Done.", toolCalls: [] };
 };
 
-async function setup(opts: { commands: string[]; runtime: ContainerRuntime | null; settings?: (workspaceName: string) => Partial<ContainerSettings> }) {
+async function setup(opts: { commands: string[]; runtime: ContainerRuntime | null; settings?: (workspaceName: string) => Partial<ContainerSettings>; instance?: string }) {
   const workspace = repo();
   const cfg = normalizeConfig({
     providers: [{ id: "home", baseUrl: "http://home.test/v1" }],
@@ -65,6 +65,7 @@ async function setup(opts: { commands: string[]; runtime: ContainerRuntime | nul
     sandboxDir: mkdtempSync(join(tmpdir(), "annex-ctr-sbx-")),
     container: { ...DEFAULT_CONTAINER, ...opts.settings?.(workspace.split(/[\\/]/).pop()!) },
     detectRuntime: async () => opts.runtime,
+    instance: opts.instance,
   });
   return { store, workspace };
 }
@@ -85,19 +86,44 @@ const CODE: TaskOptions = { skill: "code", review: false, interactive: true };
 const UNWATCHED: TaskOptions = { skill: "code", review: false };
 
 describe("containers left from before a restart", () => {
-  it("are removed when the service starts", async () => {
+  const ON = { ...DEFAULT_CONTAINER, enabled: true };
+
+  it("are removed when the service starts, only the ones this core made", async () => {
     const fake = fakeRuntime();
     const state = fake.runtime.prefix[1]!;
     const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
     const gone = new Promise((r) => sleeper.on("exit", r));
-    writeFileSync(join(state, "running", "annex-old-1"), JSON.stringify({ pid: sleeper.pid, label: "annex.task=old-task" }));
-    writeFileSync(join(state, "running", "someone-else"), JSON.stringify({ pid: 0, label: "other=1" }));
-    expect(await removeLeftoverContainers(DEFAULT_CONTAINER, async () => fake.runtime)).toEqual(["annex-old-1"]);
+    const plant = (name: string, pid: number, labels: string[]) => writeFileSync(join(state, "running", name), JSON.stringify({ pid, labels }));
+    plant("annex-old-1", sleeper.pid!, ["annex.task=old-task", "annex.instance=mine"]);
+    plant("annex-other-core", 0, ["annex.task=t", "annex.instance=theirs"]);
+    plant("annex-unlabelled", 0, ["annex.task=t"]);
+    plant("someone-else", 0, ["other=1"]);
+    expect(await removeLeftoverContainers(ON, "mine", async () => fake.runtime)).toEqual(["annex-old-1"]);
     await gone;
-    expect(existsSync(join(state, "running", "annex-old-1"))).toBe(false);
-    expect(existsSync(join(state, "running", "someone-else"))).toBe(true);
-    expect(fake.calls()).toContainEqual(["ps", "-aq", "--filter", "label=annex.task"]);
-    expect(await removeLeftoverContainers(DEFAULT_CONTAINER, async () => null)).toEqual([]);
+    expect(readdirSync(join(state, "running")).sort()).toEqual(["annex-other-core", "annex-unlabelled", "someone-else"]);
+    expect(fake.calls()).toContainEqual(["ps", "-aq", "--filter", "label=annex.instance=mine"]);
+    expect(await removeLeftoverContainers(ON, "mine", async () => null)).toEqual([]);
+  });
+
+  it("does not look for a container runtime at all when containers are off", async () => {
+    let probed = 0;
+    const detect = async () => (probed++, null);
+    expect(await removeLeftoverContainers(DEFAULT_CONTAINER, "mine", detect)).toEqual([]);
+    expect(probed).toBe(0);
+    await removeLeftoverContainers({ ...DEFAULT_CONTAINER, repos: ["api"] }, "mine", detect);
+    expect(probed).toBe(1);
+  });
+
+  it("labels each job's container with this core's id, which stays the same across restarts", async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), "annex-ctr-id-"));
+    const id = loadInstanceId(dataDir);
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
+    expect(loadInstanceId(dataDir)).toBe(id);
+    expect(runArgs({ runtime: { name: "docker", command: "docker", prefix: [] }, settings: DEFAULT_CONTAINER, taskId: "t1", instance: id }, "/w", "n", ["ls"])).toContain(`annex.instance=${id}`);
+    const fake = fakeRuntime();
+    const { store } = await setup({ commands: ["node make.js"], runtime: fake.runtime, instance: id });
+    await settled(store, store.create("make it", { ...CODE, container: true }).id);
+    expect(fake.calls().find((c) => c[0] === "run")).toContain(`annex.instance=${id}`);
   });
 });
 

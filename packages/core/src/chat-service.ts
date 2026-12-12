@@ -106,6 +106,7 @@ export interface ChatServiceDeps {
   ownerTools?: () => Tool[];
   container?: ContainerSettings;
   detectRuntime?: RuntimeDetector;
+  instance?: string;
 }
 
 interface Pending {
@@ -414,7 +415,7 @@ export class ChatService {
     const repo = this.deps.repos().find((r) => r.path === l.sandbox.repo) ?? { name: "", path: l.sandbox.repo };
     if (!wantsContainer(settings, repo, undefined)) return undefined;
     const runtime = await (this.deps.detectRuntime ?? detectRuntime)(settings.runtime);
-    return runtime ? { runtime, settings, taskId: l.id } : undefined;
+    return runtime ? { runtime, settings, taskId: l.id, instance: this.deps.instance } : undefined;
   }
 
   private async askOwner(l: Live, req: { command: string; reason: string; tier?: Tier }): Promise<boolean> {

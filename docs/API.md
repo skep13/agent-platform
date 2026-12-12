@@ -887,9 +887,13 @@ one:
 - File tools (read, write, edit, list) are not commands; they run in the
   service, confined to the worktree as before.
 - Stopping the task, or a command running past its time limit, removes its
-  container (`rm -f`), so nothing is left running. When the service starts
-  with the coding agent on, it removes every container labelled
-  `annex.task` that a crash or a kill left behind, before any job runs.
+  container (`rm -f`), so nothing is left running. Each container is also
+  labelled `annex.instance=<id>`, an id this core keeps in `instance-id` in
+  its data directory. When the service starts with the coding agent on and
+  containers configured (`enabled`, or `repos` not empty), it removes the
+  containers with its own id that a crash or a kill left behind, before any
+  job runs; other cores' containers on the same Docker or Podman are left
+  alone, and with containers off it does not look for a runtime at all.
 - The image is pulled by the runtime the first time it is used, so that
   first command needs the network on the host and may take a while.
 

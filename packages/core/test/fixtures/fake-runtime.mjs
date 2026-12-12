@@ -13,6 +13,7 @@ function startContainer(args) {
   const flags = {};
   const env = {};
   const mounts = [];
+  const labels = [];
   let i = 0;
   while (i < args.length && args[i].startsWith("-")) {
     const flag = args[i];
@@ -21,6 +22,7 @@ function startContainer(args) {
         const [key, value] = args[i + 1].split("=");
         env[key] = value;
       } else if (flag === "--mount") mounts.push(args[i + 1]);
+      else if (flag === "--label") labels.push(args[i + 1]);
       else flags[flag] = args[i + 1];
       i += 2;
     } else i += 1;
@@ -30,7 +32,7 @@ function startContainer(args) {
   const source = /source=([^,]+)/.exec(work)[1];
   const name = flags["--name"];
   const child = spawn(words[0], words.slice(1), { cwd: source, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env }, stdio: ["ignore", "inherit", "inherit"] });
-  writeFileSync(join(runningDir, name), JSON.stringify({ pid: child.pid, label: flags["--label"] }));
+  writeFileSync(join(runningDir, name), JSON.stringify({ pid: child.pid, labels }));
   child.on("error", (e) => {
     rmSync(join(runningDir, name), { force: true });
     process.stderr.write(`${e.message}\n`);
@@ -60,6 +62,7 @@ else if (verb === "rm") removeContainer(rest.at(-1));
 else if (verb === "ps") {
   const wanted = rest.at(-1).replace(/^label=/, "");
   const matches = (label) => label === wanted || (!wanted.includes("=") && label.startsWith(`${wanted}=`));
-  const names = readdirSync(runningDir).filter((n) => matches(JSON.parse(readFileSync(join(runningDir, n), "utf8")).label));
+  const labelsOf = (n) => JSON.parse(readFileSync(join(runningDir, n), "utf8")).labels;
+  const names = readdirSync(runningDir).filter((n) => labelsOf(n).some(matches));
   process.stdout.write(names.join("\n"));
 } else process.exit(2);

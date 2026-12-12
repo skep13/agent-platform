@@ -231,6 +231,7 @@ export interface AgentSettings {
   detectRuntime?: RuntimeDetector;
   github?: GitHubSettings;
   githubToken?: TokenSource;
+  instance?: string;
 }
 
 export interface PullRequestOptions {
@@ -1083,7 +1084,7 @@ export class TaskStore extends EventEmitter {
       this.push(task, { type: "container", at: now(), runtime: runtime?.name ?? null, image, network, cpus, memory, ...(runtime ? {} : { notice: NO_RUNTIME_NOTICE }) });
     }
     if (runtime) this.runtimes.set(task.id, runtime);
-    return runtime ? { runtime, settings, taskId: task.id } : undefined;
+    return runtime ? { runtime, settings, taskId: task.id, instance: this.agent?.instance } : undefined;
   }
 
   private secondOpinionOverseer(author: Model): Model | undefined {

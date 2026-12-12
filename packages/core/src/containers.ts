@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type RuntimeName = "docker" | "podman";
@@ -45,6 +45,7 @@ export interface JobContainer {
   runtime: ContainerRuntime;
   settings: ContainerSettings;
   taskId: string;
+  instance?: string;
 }
 
 export type Probe = (command: string, args: string[]) => Promise<boolean>;
@@ -57,6 +58,10 @@ const PIDS_LIMIT = "512";
 const WORK_DIR = "/work";
 const WORK_GIT = `${WORK_DIR}/.git`;
 const TASK_LABEL = "annex.task";
+const INSTANCE_LABEL = "annex.instance";
+const INSTANCE_FILE = "instance-id";
+const INSTANCE_ID = /^[0-9a-f]{32}$/;
+const INSTANCE_ID_BYTES = 16;
 
 export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job nobody is watching may not run it where there is no sandbox. Nothing was run.";
 
@@ -101,6 +106,7 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
     name,
     "--label",
     `${TASK_LABEL}=${job.taskId}`,
+    ...(job.instance ? ["--label", `${INSTANCE_LABEL}=${job.instance}`] : []),
     ...(settings.network ? [] : ["--network", "none"]),
     "--cpus",
     String(settings.cpus),
@@ -151,9 +157,22 @@ export function removeTaskContainers(runtime: ContainerRuntime, taskId: string):
   return removeLabelled(runtime, `label=${TASK_LABEL}=${taskId}`);
 }
 
-export async function removeLeftoverContainers(settings: ContainerSettings, detect: RuntimeDetector = detectRuntime): Promise<string[]> {
+export function loadInstanceId(dataDir: string): string {
+  const file = join(dataDir, INSTANCE_FILE);
+  const kept = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (INSTANCE_ID.test(kept)) return kept;
+  const made = randomBytes(INSTANCE_ID_BYTES).toString("hex");
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(file, `${made}\n`, { mode: 0o600 });
+  return made;
+}
+
+const containersConfigured = (settings: ContainerSettings): boolean => settings.enabled || settings.repos.length > 0;
+
+export async function removeLeftoverContainers(settings: ContainerSettings, instance: string, detect: RuntimeDetector = detectRuntime): Promise<string[]> {
+  if (!containersConfigured(settings)) return [];
   const runtime = await detect(settings.runtime);
-  return runtime ? removeLabelled(runtime, `label=${TASK_LABEL}`) : [];
+  return runtime ? removeLabelled(runtime, `label=${INSTANCE_LABEL}=${instance}`) : [];
 }
 
 export function wantsContainer(settings: ContainerSettings, repo: { name: string; path: string }, asked: boolean | undefined): boolean {

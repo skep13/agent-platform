@@ -6,7 +6,7 @@ import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
-import { removeLeftoverContainers } from "./containers.js";
+import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
@@ -55,9 +55,10 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github } : undefined;
+const instance = loadInstanceId(config.dataDir);
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
-const leftovers = agent ? await removeLeftoverContainers(config.tasks.container) : [];
+const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue);
 const annexHome = join(homedir(), ".annex");
@@ -75,6 +76,7 @@ const chats = agent
       browser: new Browser(join(annexHome, "browser")),
       ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
       container: config.tasks.container,
+      instance,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
