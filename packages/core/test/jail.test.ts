@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
 import { createSandbox, repoRoot } from "../src/sandbox.js";
@@ -71,6 +71,30 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
     const r = await node(`console.log(require("fs").readFileSync(${JSON.stringify(join(secret, "token"))}, "utf8"))`);
     expect(r.ok).toBe(false);
     expect(r.output).not.toContain("top-secret-value");
+  });
+
+  it("cannot read keys, logins, shell history, browser profiles or Annex's settings in the home folder", async () => {
+    const home = mkdtempSync(join(process.cwd(), ".annex-jail-home-"));
+    const secrets = [
+      ".git-credentials", ".bash_history", ".python_history", ".zsh_history", ".npmrc", ".pypirc", ".netrc",
+      ".docker/config.json", ".kube/config", ".config/gh/hosts.yml", ".ssh/id_ed25519", ".gnupg/private-keys-v1.d/key",
+      ".config/google-chrome/Default/Cookies", ".config/chromium/Default/Login Data", ".mozilla/firefox/profiles.ini",
+      ".password-store/bank.gpg", ".aws/credentials", ".azure/msal_token_cache.json", ".config/gcloud/credentials.db",
+      ".config/annex/env", ".annex/owner-token",
+    ].map((p) => join(home, p));
+    for (const file of secrets) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "top-secret-value");
+    }
+    const ownHome = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const r = await node(`for (const f of ${JSON.stringify(secrets)}) { try { console.log(f, require("fs").readFileSync(f, "utf8")) } catch (e) { console.log(f, e.code) } }`);
+      expect(r.output).not.toContain("top-secret-value");
+    } finally {
+      process.env.HOME = ownHome;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   it("cannot reach other machines, or services on this one such as Annex's own API", async () => {

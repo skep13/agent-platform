@@ -28,8 +28,44 @@ export const jailName = (): string => (process.platform === "darwin" ? "the macO
 
 export const NO_JAIL = "This needs a sandbox, which Annex has on macOS, and on Linux with bubblewrap (bwrap) installed, so nothing was run.";
 
-const SECRET_PATHS = [".annex", ".tether", ".ssh", ".aws", ".gnupg", ".netrc", ".config/gh", "Library/Keychains"];
+const SECRET_PATHS = [
+  ".annex",
+  ".tether",
+  ".cteno",
+  ".ssh",
+  ".aws",
+  ".azure",
+  ".gnupg",
+  ".password-store",
+  ".netrc",
+  ".git-credentials",
+  ".docker",
+  ".kube",
+  ".npmrc",
+  ".pypirc",
+  ".zhistory",
+  ".local/share/fish/fish_history",
+  ".config/gh",
+  ".config/gcloud",
+  ".config/git/credentials",
+  ".config/google-chrome",
+  ".config/chromium",
+  ".mozilla",
+  "snap/chromium",
+  "snap/firefox",
+  "Library/Keychains",
+  "Library/Application Support/Google/Chrome",
+  "Library/Application Support/Chromium",
+  "Library/Application Support/Firefox",
+];
+const SHELL_HISTORY = /^\..*_history$/;
 const extraSecrets = new Set<string>();
+
+function secretsInHome(home: string): string[] {
+  const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
+  const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
+  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"));
+}
 
 
 /** Folders the server knows to be private, such as the one holding the owner's token. */
@@ -70,7 +106,7 @@ const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, 
 export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const root = real(writable);
-  const secrets = [...SECRET_PATHS.map((p) => join(homedir(), p)), ...extraSecrets].map(real);
+  const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
   const done = () => rmSync(scratch, { recursive: true, force: true });
   if (process.platform === "linux") {
     const bwrap = linuxSandbox();
