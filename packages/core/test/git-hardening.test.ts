@@ -158,6 +158,23 @@ describe("git hardening", () => {
     }
   });
 
+  it.runIf(process.platform === "darwin" || process.platform === "win32")("knows git files and git folders in any letter case where file names ignore case", () => {
+    const root = folder();
+    mkdirSync(join(root, "a"));
+    writeFileSync(join(root, "a", ".GitAttributes"), "* -text\n");
+    const store = join(root, "store");
+    mkdirSync(join(store, "Objects"), { recursive: true });
+    writeFileSync(join(store, "head"), "ref: refs/heads/main\n");
+    writeFileSync(join(store, "Config"), "[Include]\n\tpath = ../shared.inc\n");
+    writeFileSync(join(root, "shared.inc"), "[core]\n");
+    expect(findGitFolders(root)).toEqual([store]);
+    const before = snapshotGitFiles(root)!;
+    expect(before.has(join(store, "Config"))).toBe(true);
+    writeFileSync(join(root, "a", ".GitAttributes"), "* filter=x\n");
+    writeFileSync(join(root, "shared.inc"), "[filter]\n");
+    expect(gitFilesChanged(before, snapshotGitFiles(root), root).sort()).toEqual([join("a", ".GitAttributes"), "shared.inc"].sort());
+  });
+
   it("walks a folder that looks like a git folder as a normal one, and finds repositories inside it", () => {
     const root = folder();
     writeFileSync(join(root, "HEAD"), "ref: refs/heads/main\n");
