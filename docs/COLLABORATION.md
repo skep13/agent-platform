@@ -38,6 +38,55 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · Security follow-ups to the review of #13
+
+Fixes for what a review of `cteno-parity` (962de6b) found, one commit each,
+each with a test that failed before it and passes after.
+
+- **.git escape (high).** A sandboxed command in a folder without `.git` could
+  `git init`, plant `.git/hooks/post-checkout` and commit; the next chat's
+  `git worktree add` ran the hook outside the sandbox. bubblewrap now binds an
+  empty read-only `.git` when the folder has none (removed again when the last
+  command using it ends), and every git command Annex runs itself
+  (`sandbox.ts`) turns off hooks and fsmonitor and blanks the programs the
+  repository's own settings name (filter, diff and merge drivers, pager,
+  editor, askpass, ssh command, credential helpers, gpg). Diffs skip external
+  diff and textconv. Tests: `jail.test.ts` (missing `.git`, the planted-hook
+  scenario), `harness.test.ts` (planted hooks and drivers never run).
+- **Browser secret fields.** A password shown as text, a PIN, a one-time code
+  or a short numeric field is never read back and cannot be typed into: a field
+  is secret if it ever was `type=password` (each page notes fields that change
+  away from it), if its name, id, autocomplete, label or placeholder speaks of
+  one, or if it is `inputmode=numeric` with `maxlength` 8 or less
+  (`looksSecret` in `browser.ts`). Real-Chrome tests run where Chrome is found.
+- **schedule_job.** Every job made from chat needs the owner's yes, whatever
+  its access, sites, web search or webhook; never remembered.
+- **Store checks and DevTools.** Store checks lose the macOS localhost
+  exception (the `localhost` option of `jail()` is gone). The browser uses
+  `--remote-debugging-pipe`, so Chrome has no DevTools port.
+- **Secret list.** The sandbox also hides `~/.git-credentials`, `~/.docker`,
+  `~/.kube`, `~/.npmrc`, `~/.pypirc`, `~/.azure`, `~/.config/gcloud`,
+  `~/.password-store`, shell histories, Chrome, Chromium and Firefox profiles,
+  `~/.config/annex` and the server's config file. Hiding all of home was not
+  chosen: tools installed there (nvm, pyenv, cargo) would stop working.
+- **DNS rebinding.** When a job's web settings approve a fetch, `web_fetch`
+  connects to the addresses that were checked, keeping the site's name for
+  Host and TLS.
+
+For the owner:
+- On macOS, nine store checks start a local server and connect to it
+  (check-url-status, check-https-redirect, extract-meta-tags,
+  fetch-page-title, find-broken-links, json-api-quick-check, port-open-check,
+  robots-sitemap-check, service-up-check). Without the localhost exception
+  they fail there. Either rewrite them without a local server, or find a way to
+  allow only ports the check itself opened.
+- The macOS sandbox still lets a command copy `launchctl` and run the copy.
+  `(deny job-creation)` exists in Apple's own profiles but Apple does not
+  document the profile language, and nobody here has a Mac to try it, so it was
+  not added. Worth trying on a Mac.
+- The red runs were on Linux. The macOS localhost change has no red run (on
+  Linux each check already has its own network).
+
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
 - The name and look are Annex again, to match main: the Extension icon, the
