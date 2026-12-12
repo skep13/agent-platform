@@ -143,12 +143,20 @@ For the owner:
   robots-sitemap-check, service-up-check). Without the localhost exception
   they fail there. Either rewrite them without a local server, or find a way to
   allow only ports the check itself opened.
-- The macOS sandbox still lets a command copy `launchctl` and run the copy.
-  `(deny job-creation)` exists in Apple's own profiles but Apple does not
-  document the profile language, and nobody here has a Mac to try it, so it was
-  not added. Worth trying on a Mac.
-- The red runs were on Linux. The macOS localhost change has no red run (on
-  Linux each check already has its own network).
+- Checked on a macOS 15.8.3 VM on 12 Dec: 95 store checks pass and only the
+  nine above fail. A copied `launchctl` is killed before it can submit a job,
+  and `launchctl` itself, a hard link to it, `open` and `osascript` are all
+  refused, so `(deny job-creation)` was not needed. The same run found that the
+  git walk missed names the Mac folds (`.GitAttributes`, a long s, an fi
+  ligature); those are now folded the way the file system does (red on the
+  Mac before, green after).
+
+### 2026-12-12 · drew-codes-things · Windows test timeouts
+
+- Three tests that start a git worktree and merge it (the code task revise, the
+  remote-code apply, the chat todo list) took longer than vitest's 5 s default
+  on the windows-latest runner and timed out. Nothing hung: sibling tests in the
+  same files pass at 0.4 to 2.7 s there. Each of the three now has a 30 s limit.
 
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
