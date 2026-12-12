@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { protectFromJail } from "./jail.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
@@ -8,11 +9,18 @@ import { loadConfig } from "./config.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
+import { forgetTool, scheduleTools } from "./owner-tools.js";
+import { Browser } from "./browser.js";
+import type { Scheduler } from "./schedules.js";
+import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
+import { adoptLegacy } from "./legacy.js";
+
+adoptLegacy();
 
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   try {
@@ -50,6 +58,7 @@ const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const annexHome = join(homedir(), ".annex");
+protectFromJail(annexHome, config.dataDir);
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const chats = agent
   ? new ChatService({
@@ -60,21 +69,25 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
+      browser: new Browser(join(annexHome, "browser")),
+      ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
+const scheduler: Scheduler | undefined = assistant?.scheduler;
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     assistant?.scheduler.stop();
+    chats?.browser?.stop();
     assistant?.telegram.stop();
     chats?.stopAll();
     mcp?.stop();
     process.exit(0);
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome });
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

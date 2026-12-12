@@ -76,3 +76,13 @@ Decided 2026-12-09:
   Code" only.
 - Unverified: how ACP is carried between T3 Code and a custom command. Test
   with a throwaway command first.
+
+### 2026-12-11 · Back to Annex
+
+- The product stays **Annex**, with the Extension icon, the blue accent and the
+  block-letter ANNEX, to match the work already on main. For a day the
+  branches called it Cteno with a red comb jelly icon; that name and icon are
+  dropped. Do not use either.
+- The `annex` command, ANNEX_* settings, `~/.annex` and `annex://` are the
+  names. A setup made under the Cteno name moves back on first start:
+  `~/.cteno` returns to `~/.annex` and CTENO_* settings are read as ANNEX_*.

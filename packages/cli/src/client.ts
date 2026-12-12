@@ -50,6 +50,14 @@ class IdleLimit {
   }
 }
 
+export interface HermesImport {
+  notes: number;
+  notesSkipped: number;
+  skills: string[];
+  skillsSkipped: string[];
+  jobs: string[];
+}
+
 export class Client {
   constructor(
     readonly server: string,
@@ -201,6 +209,14 @@ export class Client {
 
   async stopAll(): Promise<Task[]> {
     return (await this.call<{ stopped: Task[] }>("POST", "/api/stop")).stopped;
+  }
+
+  doctor(): Promise<{ checks: { name: string; ok: boolean | null; detail: string }[] }> {
+    return this.call("GET", "/api/doctor");
+  }
+
+  importHermes(from?: string): Promise<HermesImport> {
+    return this.call("POST", "/api/import/hermes", from ? { from } : {});
   }
 
   tokens(): Promise<TokenList> {

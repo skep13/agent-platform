@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { api } from "./api";
 import { Chat } from "./Chat";
 import "./styles.css";
 
@@ -15,8 +16,18 @@ function Root() {
   return hash === "#tasks" ? <App /> : <Chat />;
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <Root />
-  </StrictMode>,
+/** The desktop app opens the page with #login=<token>: trade it for a session and drop it from the address. */
+async function signInFromApp(): Promise<void> {
+  const m = /^#login=(.+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  await api.login(decodeURIComponent(m[1]!)).catch(() => undefined);
+}
+
+void signInFromApp().then(() =>
+  createRoot(document.getElementById("root")!).render(
+    <StrictMode>
+      <Root />
+    </StrictMode>,
+  ),
 );

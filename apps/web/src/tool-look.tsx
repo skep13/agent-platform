@@ -1,0 +1,103 @@
+import type { ReactNode } from "react";
+
+/** Line icons drawn on a 24-unit grid, 1.8 stroke, in the current text colour. */
+const paths: Record<string, ReactNode> = {
+  file: <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></>,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  pencil: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13.5 6.5l4 4" /></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 9l3 3-3 3M12 15h5" /></>,
+  search: <><circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.8 2.6 15.2 0 18M12 3c-2.6 2.8-2.6 15.2 0 18" /></>,
+  link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+  list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></>,
+  brain: <><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1z" /><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1" /></>,
+  eraser: <><path d="M16 4l4 4-10 10H6l-2-2z" /><path d="M12 8l4 4M10 20h10" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  book: <><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z" /><path d="M4 19a2 2 0 0 1 2-2h13" /></>,
+  spark: <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />,
+  history: <><path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.7" /><path d="M4 4v4.7h4.7M12 8v4l3 2" /></>,
+  plug: <><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0z" /><path d="M12 16v5" /></>,
+  compass: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></>,
+  pointer: <path d="M6 3l12 7-5 1.5L10 17z" />,
+  keyboard: <><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></>,
+  hand: <><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11V6.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1a6 6 0 0 1-5-2.7L3 14.5a1.6 1.6 0 0 1 2.6-1.8L8 15" /></>,
+  scroll: <><path d="M12 4v16M8 16l4 4 4-4M8 8l4-4 4 4" /></>,
+  tool: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L3 17.8V21h3.2l6.3-6.3a4 4 0 0 0 5.2-5.4l-2.5 2.5-2.5-.5-.5-2.5z" />,
+};
+
+export function Icon({ name, size = 15 }: { name: string; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {paths[name] ?? paths.tool}
+    </svg>
+  );
+}
+
+const host = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+};
+
+type Look = { icon: string; doing: string; done: string };
+
+/** How a step reads in the chat: an icon, what it is doing, and what it did. */
+export function toolLook(name: string, arg: string): Look {
+  const a = arg ? ` ${arg}` : "";
+  const q = arg ? ` "${arg}"` : "";
+  switch (name) {
+    case "read_file":
+      return { icon: "file", doing: `Reading${a}`, done: `Read${a}` };
+    case "list_files":
+      return { icon: "folder", doing: `Looking in ${arg || "the folder"}`, done: `Looked in ${arg || "the folder"}` };
+    case "write_file":
+      return { icon: "pencil", doing: `Writing${a}`, done: `Wrote${a}` };
+    case "edit_file":
+      return { icon: "pencil", doing: `Editing${a}`, done: `Edited${a}` };
+    case "run_command":
+      return { icon: "terminal", doing: `Running${a}`, done: `Ran${a}` };
+    case "search_text":
+      return { icon: "search", doing: `Searching files for${q}`, done: `Searched files for${q}` };
+    case "find_files":
+      return { icon: "search", doing: `Finding files${a}`, done: `Found files${a}` };
+    case "web_search":
+      return { icon: "globe", doing: `Searching the web for${q}`, done: `Searched the web for${q}` };
+    case "web_fetch":
+      return { icon: "link", doing: `Reading ${host(arg)}`, done: `Read ${host(arg)}` };
+    case "todo_write":
+      return { icon: "list", doing: "Updating the plan", done: "Updated the plan" };
+    case "remember":
+      return { icon: "brain", doing: "Remembering", done: `Remembered${q}` };
+    case "forget":
+      return { icon: "eraser", doing: "Forgetting", done: `Forgot notes with${q}` };
+    case "search_chats":
+      return { icon: "history", doing: `Searching earlier chats for${q}`, done: `Searched earlier chats for${q}` };
+    case "use_skill":
+      return { icon: "book", doing: `Loading skill${a}`, done: `Used skill${a}` };
+    case "propose_skill":
+      return { icon: "spark", doing: "Proposing a skill", done: `Proposed skill${a}` };
+    case "schedule_job":
+      return { icon: "clock", doing: "Setting up a job", done: `Set up job${q}` };
+    case "list_jobs":
+      return { icon: "clock", doing: "Checking jobs", done: "Checked jobs" };
+    case "cancel_job":
+      return { icon: "clock", doing: "Deleting a job", done: "Deleted a job" };
+    case "browser_open":
+      return { icon: "compass", doing: `Opening ${host(arg)}`, done: `Opened ${host(arg)}` };
+    case "browser_read":
+      return { icon: "file", doing: "Reading the page", done: "Read the page" };
+    case "browser_click":
+      return { icon: "pointer", doing: "Clicking", done: `Clicked${a}` };
+    case "browser_type":
+      return { icon: "keyboard", doing: "Typing", done: "Typed" };
+    case "browser_scroll":
+      return { icon: "scroll", doing: "Scrolling", done: "Scrolled" };
+    case "browser_ask_owner":
+      return { icon: "hand", doing: "Waiting for you in the browser", done: "You finished in the browser" };
+    default:
+      if (name.startsWith("mcp_")) return { icon: "plug", doing: `Using ${name.slice(4)}`, done: `Used ${name.slice(4)}` };
+      return { icon: "tool", doing: `Using ${name}${a}`, done: `Used ${name}${a}` };
+  }
+}

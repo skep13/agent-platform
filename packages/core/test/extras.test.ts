@@ -269,6 +269,10 @@ describe("review fixes", () => {
     expect(approvalKey("fetch https://docs.test/x")).toBe("fetch https://docs.test/x");
     expect(approvalKey("git push origin main")).toBe("git push origin main");
     expect(approvalKey('srv:tool {"a":1}')).toBe('srv:tool {"a":1}');
+    const { rememberable } = await import("../src/chat.js");
+    expect(rememberable("schedule Backup")).toBe(false);
+    expect(rememberable("schedule Backup web *")).toBe(false);
+    expect(rememberable("uname -s")).toBe(true);
   });
 
   it("refuses a regular expression that could backtrack forever", async () => {

@@ -38,6 +38,63 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
+
+- The name and look are Annex again, to match main: the Extension icon, the
+  blue accent and the block-letter ANNEX (DECISIONS.md). The branches had
+  called it Cteno with a red comb jelly for a day. A setup made under that name
+  moves back on first start (`packages/core/src/legacy.ts`): `~/.cteno` to
+  `~/.annex`, CTENO_* read as ANNEX_*. Branches built on the Cteno names (#15,
+  #16) need the same rename when they are next merged.
+- Desktop app (`apps/desktop`): signs in with the owner token (passed in the
+  address fragment, dropped by the page at once), stays in the menu bar when
+  closed, Cmd+Shift+Space shows or hides it, notifications when an answer is
+  ready, an approval is asked or the agent needs you in its browser.
+- Tool steps show an icon and what they are doing, live (`step_start` event,
+  `apps/web/src/tool-look.tsx`).
+- `browser_open/read/click/type/scroll/ask_owner` (`browser.ts`,
+  `browser-tools.ts`): Chrome without a window, one tab per chat, each new site
+  approved once, password, code and card fields refused. The chat shows the
+  page live; the owner can take over to sign in and hand it back.
+- Tried with Qwen4: it opened a page and followed a link while the view
+  followed; a click in the live view moved the real page.
+
+### 2026-12-11 · Claude · Web access for jobs; Linux sandbox
+
+- A job can now search and read pages without anyone to ask: `web: { search,
+  sites }` on the job (`web-policy.ts`). `"*"` allows any public site. Home, lab
+  and Tailscale addresses are refused even then, including names that resolve
+  to them; a later DNS change could still slip through between check and fetch.
+- `jail.ts` uses bubblewrap on Linux: no network, writes only in the job folder
+  and a scratch folder, `.git` read-only, secret folders hidden, `/run` empty,
+  its own processes. Tried as root and as a normal user on Alpine (container
+  117). The GitHub Ubuntu runner has no bubblewrap, so CI still takes the
+  "no sandbox" path there.
+- Tests get 30 s each on Windows (`vitest.config.mjs`).
+
+### 2026-12-11 · Claude · Closing the gap with Hermes and OpenClaw
+
+- `web_search` (`tools-extra.ts`): DuckDuckGo's HTML page, or SearXNG with
+  `ANNEX_SEARCH_URL`. Asks the owner first; read-only, so plan mode has it.
+- `owner-tools.ts`: `forget`, `schedule_job`, `list_jobs`, `cancel_job`. Only
+  chats the owner is in get them (`ownerTools` in ChatService), never
+  scheduled jobs or Telegram. A full-access job needs the owner's yes.
+- Webhook jobs (`every: "hook"`, `POST /api/hooks/:id/:secret`): the body
+  reaches the job marked as outside data. Secrets compare in constant time.
+- `annex doctor` (`GET /api/doctor`) and `annex import hermes`
+  (`import-hermes.ts`): memories to notes, the owner's own skills to pending,
+  Hermes' bundled skills skipped by `.bundled_manifest`, cron jobs listed only.
+- Tried against Qwen4 on lab3: it searched, read the page, remembered and
+  forgot a note, and set up a weekly job, each from a plain request.
+
+### 2026-12-11 · Claude · Sandbox and skills store
+
+- Unattended commands and store checks run in a sandbox
+  (`packages/core/src/jail.ts`): no network, no writes outside the job folder,
+  no reading secret folders. Without one they are refused.
+- Skills store with 104 entries; a decision is refused if the entry changed
+  since it was read, and an install will not replace a different skill unasked.
+
 ### 2026-12-11 · drew-codes-things · Annex name restored, README brought up to date
 
 - The product is Annex again, on Jacob's call, everywhere in the repository:
@@ -67,6 +124,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Left: `findOnPath` still ignores PATHEXT, so a delegate installed as `claude.cmd`
   or `claude.exe` is not found on Windows, and `.cmd` shims cannot be spawned without
   a shell. Real Windows delegate support is a separate piece of work.
+
+### 2026-12-10 · Claude · Plan and roadmap brought up to date
+
+- ROADMAP.md now starts with what is built and what is not; PLAN.md records the
+  unattended access levels, the missing containers, the `agent` account and
+  Qwen4 as the only model for now. The name is Annex again (see DECISIONS.md).
 
 ### 2026-12-09 · Claude · `annex install` and `annex uninstall`
 
