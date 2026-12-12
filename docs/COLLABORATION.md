@@ -75,7 +75,9 @@ with a test that failed before it.
 
 Decisions for Jacob (each is easy to change):
 
-- Every paired Telegram chat can approve a job's command, not only one.
+- Every paired Telegram chat can approve a job's command outside the
+  allowed list, not only one (publish questions go to the owner's chat only,
+  see below).
 - Without a terminal, commands outside the allowed list are refused at once,
   but network or publish commands wait up to 10 minutes for an answer on the
   web page or by phone.
@@ -88,6 +90,10 @@ Decisions for Jacob (each is easy to change):
 - Owner-only routes: opening a pull request, pushing, sending review comments
   and answering publish questions refuse named tokens. This is a tightening;
   relax it in `server.ts` (`heldByOwner`) if named tokens should keep them.
+- Phones follow the same rule: a publish question goes only to the owner's
+  Telegram chat, taken to be the earliest paired chat still paired (Discord
+  already counts only the owner's account). Relax it in `tasks.ts`
+  (`askRemote`, the `ownerOnly` argument), or pick the owner another way.
 
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 

@@ -231,6 +231,14 @@ describe("approvals by phone", () => {
     confirm: async (q) => (calls.push(q), { yes: answer, who }),
   });
 
+  it("asks the phone for the owner alone when the command reaches the network or publishes", async () => {
+    const { store } = await setup([run("uname -s"), run("git push origin main")]);
+    const ownerOnly: boolean[] = [];
+    store.setRemoteApprover({ reachable: () => true, channel: () => "telegram", confirm: async (_q, _s, onlyOwner) => (ownerOnly.push(onlyOwner), { yes: false, who: "ann" }) });
+    await settled(store, store.create("work", { ...CODE, tier: "ask" }).id);
+    expect(ownerOnly).toEqual([false, true]);
+  });
+
   it("records which paired person answered", async () => {
     const { store } = await setup([run("git push origin main")]);
     store.setRemoteApprover({ reachable: () => true, channel: () => "telegram", confirm: async () => ({ yes: false, who: "ann" }) });

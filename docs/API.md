@@ -611,7 +611,12 @@ before it runs (never by the prompt):
   chats. The first answer from any of them counts. A phone answer is "once"
   or "deny". Once the question is settled (answered anywhere, timed out or
   stopped), Discord stops watching for reactions and says "Already
-  answered.", and a late Telegram reply gets the same.
+  answered.", and a late Telegram reply gets the same. A `publish` question
+  follows the owner-token rule: on Discord only the owner's account counts
+  (as for every question there), and on Telegram it goes only to the owner's
+  phone, the earliest paired chat still paired (`owner` in the Telegram
+  status); another paired phone that answers is told "Only the owner's phone
+  can answer this one." and its answer does not count.
 - The `approval_answer` event has `decision` and `by`: `owner`,
   `token <name>` for a named token, `discord <user id>`, `telegram <name>`
   (the paired person who answered), `stopped`, or

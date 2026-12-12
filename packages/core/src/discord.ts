@@ -17,6 +17,7 @@ const NO = "❌";
 export interface ConfirmOptions {
   signal?: AbortSignal;
   answeredBy?: (who: string) => void;
+  ownerOnly?: boolean;
 }
 
 export const ALREADY_ANSWERED = "Already answered.";

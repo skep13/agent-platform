@@ -175,6 +175,40 @@ describe("telegram questions", () => {
     t.stop();
   });
 
+  it("puts a network or publish question to the owner's phone only, the first one paired", async () => {
+    const sent: { chat: number; text: string }[] = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) {
+        const body = JSON.parse(init!.body as string);
+        sent.push({ chat: body.chat_id, text: body.text });
+      }
+      if (String(url).endsWith("/getUpdates")) return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      return new Response(JSON.stringify({ ok: true, result: { username: "mybot" } }));
+    }) as typeof fetch;
+    const t = new Telegram(tmp(), async () => "", fakeFetch);
+    await t.setToken(`123456:${"a".repeat(35)}`);
+    expect(await t.confirm("Nobody?", 60_000, { ownerOnly: true })).toBe(false);
+    for (const [id, username] of [[7, "ann"], [8, "bob"]] as const) {
+      await t.receive({ chat: { id }, from: { username }, text: "hi" });
+      t.approve(t.status().waiting[0]!.code);
+    }
+    expect(t.status().owner).toBe(7);
+    let who = "";
+    const asked = t.confirm("Publish?", 60_000, { ownerOnly: true, answeredBy: (name) => (who = name) });
+    for (let i = 0; i < 100 && !sent.some((s) => s.text.includes("Publish?")); i++) await new Promise((r) => setTimeout(r, 5));
+    const question = sent.filter((s) => s.text.includes("Publish?"));
+    expect(question.map((s) => s.chat)).toEqual([7]);
+    const code = /yes (\d{4})/.exec(question[0]!.text)![1]!;
+    await t.receive({ chat: { id: 8 }, text: `yes ${code}` });
+    expect(sent.at(-1)).toEqual({ chat: 8, text: "Only the owner's phone can answer this one." });
+    await t.receive({ chat: { id: 7 }, text: `no ${code}` });
+    expect(await asked).toBe(false);
+    expect(who).toBe("ann");
+    t.unpair(7);
+    expect(t.status().owner).toBe(8);
+    t.stop();
+  });
+
   it("names who answered, and once a question is settled elsewhere says so to a late reply", async () => {
     const sent: { chat: number; text: string }[] = [];
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
