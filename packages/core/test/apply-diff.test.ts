@@ -91,6 +91,14 @@ describe("annex diff", () => {
     expect(git(worktree, "status", "--porcelain")).toContain("?? new.txt");
   });
 
+  it("reads the job's own git folder, whatever the worktree's .git file now says", async () => {
+    const { store, id } = await finishedJob();
+    const worktree = (store.get(id)!.events.find((e) => e.type === "sandbox") as { path: string }).path;
+    writeFileSync(join(worktree, ".git"), "gitdir: nowhere\n");
+    const diff = await store.diff(id);
+    expect(diff.files).toEqual(["M sum.js"]);
+  });
+
   it("answers over HTTP, and 409 for a task with no worktree", async () => {
     const { app, id, store } = await finishedJob();
     const res = await app.fetch(request(`/api/tasks/${id}/diff`));

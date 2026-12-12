@@ -66,7 +66,7 @@ export type TaskEvent =
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
   /** A coding job's own worktree, made from the workspace repository. */
-  | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string }
+  | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string; gitDir?: string }
   /** One tool call a coding worker made, and what came back. */
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   /** What the job changed so far, against where it started. */
@@ -1010,7 +1010,7 @@ export class TaskStore extends EventEmitter {
   /** A coding job's worktree, if it has one that still exists. */
   private sandboxOf(task: Task): Sandbox | null {
     const made = task.events.findLast((e) => e.type === "sandbox");
-    return made?.type === "sandbox" && existsSync(made.path) ? { path: made.path, branch: made.branch, repo: made.repo, ...(made.base ? { base: made.base } : {}) } : null;
+    return made?.type === "sandbox" && existsSync(made.path) ? { path: made.path, branch: made.branch, repo: made.repo, ...(made.base ? { base: made.base } : {}), ...(made.gitDir ? { gitDir: made.gitDir } : {}) } : null;
   }
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
@@ -1022,7 +1022,7 @@ export class TaskStore extends EventEmitter {
     const repo = this.resolveRepo(task.options?.repo);
     if (!repo) throw new Error(`The repository "${task.options?.repo}" is not on this server's list.`);
     const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
-    this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}) });
+    this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}), ...(sandbox.gitDir ? { gitDir: sandbox.gitDir } : {}) });
     const answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
     lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
     if (task.options?.review === false) return answer;
