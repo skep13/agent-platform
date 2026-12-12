@@ -8,6 +8,8 @@ There are two ways to run the core in the background:
   so agents cannot read your personal files. This is the M1 setup. It is built
   for Linux; on macOS it points you to `scripts/move-core-to-agent.sh`;
   Windows is not supported yet. See [Own account](#own-account-annex-install---system).
+- A container runs the core from the `Dockerfile` and `compose.yaml` in the
+  repository, with its data in a volume. See [Docker](#docker).
 
 ## Commands
 
@@ -209,3 +211,87 @@ repository at `~/agent-platform` and `~/.annex/lab3-key`. Undo it with
 ### Windows
 
 Not supported yet. Start the core by hand as described above.
+
+## Docker
+
+The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
+image is built in stages from `node:22-bookworm-slim`: the first builds the core
+and the web app, the second installs only the core's runtime dependencies, and
+the last holds just the built core, its dependencies and the web app, owned by
+root and run as the user `annex` (uid 10001, no shell).
+
+```sh
+docker compose up -d --build
+```
+
+Open `http://127.0.0.1:4400`. The defaults are the safe ones:
+
+| Setting | Default |
+|---|---|
+| Auth | `server.auth: token`, from `docker/image-config.yaml`, which the image copies to `/etc/annex/config.yaml`. The image and the compose file never turn it off, and the core would refuse `auth: off` with a non-loopback host anyway |
+| Data | The named volume `annex-data`, mounted at `/var/lib/annex`. The data directory is `/var/lib/annex/data` and the core's own folder (sessions, providers) is `/var/lib/annex/.annex`, because `HOME` is `/var/lib/annex` |
+| Network | Published as `127.0.0.1:4400:4400`: only this machine reaches it. The core listens on `0.0.0.0` inside the container, which is why the publishing address matters |
+| Host files | No folder of the host is mounted, and the Docker socket is not mounted |
+| Container | Read-only root filesystem (with a `tmpfs` on `/tmp`), `cap_drop: ALL`, `no-new-privileges`, a Docker `init` process, restart `unless-stopped` |
+| Health | A Docker healthcheck calls `/api/health` from inside; `docker compose ps` shows `healthy` |
+
+**The owner token** lives in the volume and is made on the first start:
+
+```sh
+docker compose exec annex cat /var/lib/annex/data/owner-token
+```
+
+Use it as `ANNEX_TOKEN` for the `annex` client, or to sign in to the web app.
+Keep it out of shell history on a shared machine: `docker compose exec` prints
+it only to your terminal. Deleting the volume (`docker compose down -v`)
+deletes the token and all the data.
+
+**Other devices and a proxy.** Publishing on `0.0.0.0` or a LAN address is a
+choice you make in `compose.yaml` (`ports`). The core answers only to
+`localhost`, `127.0.0.1` and `[::1]` Host names, so a name or address you open
+it by also goes in `server.allowedHosts` (see [API.md](API.md)), and a proxy in
+front of it must send `X-Forwarded-For`. Put the proxy on https. Do this with a
+config file of your own (below), not by editing the image.
+
+**Your own config and a work folder.** Nothing is mounted by default. To
+change settings, or to give the coding agent a repository to work on, add
+mounts under `volumes` in `compose.yaml`:
+
+```yaml
+    volumes:
+      - annex-data:/var/lib/annex
+      - ./config.yaml:/etc/annex/config.yaml:ro
+      - /srv/annex-work:/work
+```
+
+A config file you mount replaces the image's, so keep `server.host: 0.0.0.0`
+(or the published port will not answer), `server.auth: token` and
+`dataDir: /var/lib/annex/data`. Point `tasks.workspace` at `/work/<repo>`. The
+container user is uid 10001, so that folder must be writable by it
+(`chown -R 10001 /srv/annex-work`, or an ACL), and everything the agent writes
+there is written as that user. Mounting a folder is giving the container that
+folder: choose one that holds only what the agent may change. The image has no
+`git`, so the coding agent also needs an image built with it (add `git` to the
+last stage of the `Dockerfile`). Provider keys named by `apiKeyEnv` go in
+`environment:` or `env_file:` in `compose.yaml`.
+
+**No sandbox for unattended commands.** The jail that runs commands nobody is
+watching (scheduled jobs, Telegram, skills) is bubblewrap on Linux. A normal
+container cannot run it: with Docker's default seccomp profile and every
+capability dropped, `bwrap` stops with "No permissions to create new
+namespace" (tried on Debian 13 with Docker 26 by installing it in a copy of the
+image). The image does not contain `bwrap`, and the core checks that the
+sandbox works before it uses it. Without one it refuses such commands and runs nothing: a tool call
+that needs the jail gets "This needs a sandbox ... so nothing was run", and
+`Sandbox` in the status shows "No sandbox here". Commands you approve yourself
+in a coding task are a separate path and are not jailed on any system. Do not
+loosen the container (`--privileged`, `seccomp=unconfined`, extra
+capabilities) to make bubblewrap work: that removes the walls the container
+gives you. For unattended commands use [`annex install --system`](#own-account-annex-install---system)
+on the host instead.
+
+**Checking it.** `scripts/check-docker.sh` builds the image, starts it with the
+same restrictions as `compose.yaml` on a spare port and volume, and checks:
+health answers 200, an API call without a token gets 401 and with the owner
+token 200, the process is not root, and the token survives a restart. It
+removes what it made. CI runs it in the `docker` job.

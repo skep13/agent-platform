@@ -38,6 +38,21 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · Docker setup for the core
+
+On `docker-setup`, from origin/main 8dc8dd1. New: `Dockerfile` (three stages on
+`node:22-bookworm-slim`, runs as uid 10001), `compose.yaml`, `.dockerignore`,
+`docker/image-config.yaml` (the image's config: host 0.0.0.0, token auth, data in
+`/var/lib/annex/data`), `scripts/check-docker.sh` and a `docker` job in CI.
+Docs: SERVICE.md "Docker", ROADMAP M1.
+
+- The jail needs bubblewrap, which does not work in a container with the
+  default seccomp profile and no capabilities. The image has no `bwrap`, and
+  the core refuses unattended commands (`NO_JAIL`) rather than run them. Not
+  weakened; documented.
+- The image has no `git`, so the coding agent (`tasks.workspace`) needs it
+  added. The core's own start, health, auth and data paths work without it.
+
 ### 2026-12-12 · drew-codes-things · M1 recheck fixes
 
 On `m1-complete-cteno`, after merging `security-followups` (318dab2): its two

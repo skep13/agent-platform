@@ -1,0 +1,20 @@
+services:
+  annex:
+    build: .
+    image: annex-core:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4400:4400"
+    volumes:
+      - annex-data:/var/lib/annex
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  annex-data:
