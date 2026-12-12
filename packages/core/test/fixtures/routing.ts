@@ -18,9 +18,13 @@ export function forgetDistrustAfterEachTest(): void {
 
 const untrusted: string[] = [];
 
+export function trustAgainAfterTheTest(folder: string): void {
+  untrusted.push(folder);
+}
+
 export function distrust(folder: string): void {
   distrustGitIn(folder, ["hooks/post-checkout"]);
-  untrusted.push(folder);
+  trustAgainAfterTheTest(folder);
 }
 
 export async function worktree(): Promise<{ root: string; repo: string; box: Sandbox }> {

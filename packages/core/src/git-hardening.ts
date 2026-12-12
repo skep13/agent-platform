@@ -9,6 +9,14 @@ export const hardenedGit = (args: readonly string[]): string[] => [...HARDENED_G
 
 export const NO_DIFF_PROGRAMS: readonly string[] = ["--no-ext-diff", "--no-textconv"];
 
+export const NO_SUBMODULE_RECURSION: readonly [string, string][] = [
+  ["diff.ignoreSubmodules", "all"],
+  ["submodule.recurse", "false"],
+  ["status.submoduleSummary", "false"],
+  ["fetch.recurseSubmodules", "false"],
+  ["push.recurseSubmodules", "no"],
+];
+
 export const LIST_GIT_SETTINGS: readonly string[] = ["config", "--list", "--show-origin", "--show-scope", "--name-only", "-z"];
 
 const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
@@ -77,6 +85,7 @@ export interface HardenedGitOptions {
   timeoutMs?: number;
   maxBuffer?: number;
   killSignal?: NodeJS.Signals;
+  settings?: readonly [string, string][];
 }
 
 export interface GitRun {
@@ -136,7 +145,7 @@ export function captureHardenedGit(cwd: string, args: readonly string[], opts: H
     if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
       throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
     }
-    return captureGit(cwd, args, hardenedGitEnv(base, settings.overrides, opts.pinned), opts);
+    return captureGit(cwd, args, hardenedGitEnv(base, [...settings.overrides, ...(opts.settings ?? [])], opts.pinned), opts);
   });
 }
 

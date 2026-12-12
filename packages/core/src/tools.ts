@@ -2,10 +2,11 @@ import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
-import { captureHardenedGit } from "./git-hardening.js";
+import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
 import { isPublishCommand, publishReason, type Tier } from "./safety.js";
+import { refuseRepositoriesInside } from "./sandbox.js";
 
 export interface ToolResult {
   ok: boolean;
@@ -260,7 +261,9 @@ type Runner = { launch: Launch } | { refused: string };
 
 function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): Launch {
   const name = containerName(job.taskId);
-  return { file: job.runtime.command, args: runArgs(job, realpathSync(ctx.root), name, words), env: process.env, container: { job, name } };
+  const args = runArgs(job, realpathSync(ctx.root), name, words);
+  const watch = watchGitFilesDuring(ctx.root);
+  return { file: job.runtime.command, args, env: process.env, container: { job, name }, done: watch.finish };
 }
 
 function runnerFor(words: string[], ctx: ToolContext): Runner {
@@ -276,6 +279,13 @@ function runnerFor(words: string[], ctx: ToolContext): Runner {
 }
 
 const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
+
+function runHostGit(root: string, args: string[], options: HardenedGitOptions): Promise<GitRun> {
+  return holdGitIn(root, async () => {
+    refuseRepositoriesInside(root);
+    return captureHardenedGit(root, args, options);
+  });
+}
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
   const runner = runnerFor(words, ctx);
@@ -298,8 +308,8 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
     };
     if (launch.hardenedGit) {
-      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const };
-      captureHardenedGit(ctx.root, launch.args, options).then(
+      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const, settings: NO_SUBMODULE_RECURSION };
+      runHostGit(ctx.root, launch.args, options).then(
         (run) => finish(run.error, run.stdout, run.stderr),
         (e: unknown) => resolveResult(fail(ctx.signal?.aborted ? "Stopped." : e instanceof Error ? e.message : String(e))),
       );

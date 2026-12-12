@@ -90,15 +90,27 @@ async function submoduleEntries(sandbox: Sandbox, args: string[], signal?: Abort
   return new Map(entries.map((line) => [line.slice(line.indexOf("\t") + 1), COMMIT_ID.exec(line.slice(0, line.indexOf("\t")))?.[0] ?? ""]));
 }
 
+function repositoriesInside(folder: string): string[] {
+  const found = findGitFolders(folder);
+  if (!found) throw new UntrustedGitError(`Annex will not run git in ${folder}: it holds too many files or folders to check for repositories inside it.`);
+  const ownGitFile = join(folder, ".git");
+  return found.filter((path) => path !== ownGitFile).map((path) => relative(folder, path));
+}
+
+const strangersFound = (folder: string, strangers: string[]): UntrustedGitError =>
+  new UntrustedGitError(`Annex will not run git in ${folder}: it holds repositories Annex did not make (${strangers.slice(0, 5).join(", ")}). Remove them, then try again.`);
+
+export function refuseRepositoriesInside(folder: string): void {
+  const strangers = repositoriesInside(folder);
+  if (strangers.length) throw strangersFound(folder, strangers);
+}
+
 export async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal?: AbortSignal): Promise<void> {
-  const found = findGitFolders(sandbox.path);
-  if (!found) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds too many files or folders to check for repositories inside it.`);
-  const ownGitFile = join(sandbox.path, ".git");
-  const embedded = found.filter((path) => path !== ownGitFile).map((path) => relative(sandbox.path, path));
+  const embedded = repositoriesInside(sandbox.path);
   const started = sandbox.base ? await submoduleEntries(sandbox, ["ls-tree", "-r", "-z", sandbox.base], signal) : new Map<string, string>();
   const added = [...(await submoduleEntries(sandbox, ["ls-files", "--stage", "-z"], signal))].filter(([path, commit]) => started.get(path) !== commit).map(([path]) => path);
   const strangers = [...embedded, ...added];
-  if (strangers.length) throw new UntrustedGitError(`Annex will not run git in ${sandbox.path}: it holds repositories Annex did not make (${strangers.slice(0, 5).join(", ")}). Remove them, then try again.`);
+  if (strangers.length) throw strangersFound(sandbox.path, strangers);
 }
 
 /** A short branch-safe id: letters and digits from the task id. */
