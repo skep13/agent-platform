@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { DEFAULT_GITHUB, NO_TOKEN, pushEnv, slugOf, summarize, type GitHubSettings } from "../src/github.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
@@ -13,6 +14,19 @@ import { createApp } from "../src/server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "../src/tasks.js";
 
 const TOKEN = "ghp_test_token_never_shown";
+const FAKE_SSH = fileURLToPath(new URL("./fixtures/fake-ssh.mjs", import.meta.url)).replace(/\\/g, "/");
+const posixPath = (path: string) => path.replace(/\\/g, "/");
+let sshBefore: string | undefined;
+
+beforeAll(() => {
+  sshBefore = process.env.GIT_SSH_COMMAND;
+  process.env.GIT_SSH_COMMAND = `node "${FAKE_SSH}"`;
+});
+
+afterAll(() => {
+  if (sshBefore === undefined) delete process.env.GIT_SSH_COMMAND;
+  else process.env.GIT_SSH_COMMAND = sshBefore;
+});
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
 interface Seen {
@@ -67,6 +81,7 @@ function repoWithRemote() {
   git(dir, "commit", "-q", "-m", "start");
   git(dir, "remote", "add", "origin", remote);
   git(dir, "push", "-q", "origin", "main");
+  git(dir, "remote", "set-url", "origin", `ssh://git@localhost/${posixPath(remote).replace(/^\//, "")}`);
   return { dir, remote };
 }
 
