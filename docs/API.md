@@ -642,12 +642,16 @@ pull request; no second one is opened.
 
 The token goes to git as an HTTP header for the remote's own host
 (`GIT_CONFIG_*` in git's environment), only for an `https` remote, never in the remote address, the
-command line, the timeline, the action log or an error. An SSH remote is
-pushed with the service account's own keys.
+command line, the timeline, the action log or an error. That host must be
+`github.com` or the host of `apiUrl` (for GitHub Enterprise); an `https`
+remote anywhere else is refused with **409** before anything is pushed, so the
+token never reaches another server. An SSH remote is pushed with the service
+account's own keys.
 
 Every attempt goes in the [action log](#action-log) with tier `publish`.
 400 for a bad body, 404 for an unknown task, 409 when the task is not waiting
-for approval, has no worktree or changed nothing, 503 with no token, and
+for approval, has no worktree, changed nothing or has a remote that is not on
+GitHub, 503 with no token, and
 **502** with GitHub's or git's own message when either refuses.
 
 The terminal client: `annex pr <id> [--base <branch>] [--title <text>]

@@ -109,7 +109,7 @@ async function setup(opts: { api: string; token?: string | null }) {
   });
   const task = store.create("fix sum", { skill: "code", review: false });
   await settled(store, task.id);
-  return { store, remote, id: task.id, app: createApp(cfg, reg, store) };
+  return { store, remote, dir, id: task.id, app: createApp(cfg, reg, store) };
 }
 
 const settled = async (store: TaskStore, id: string) => {
@@ -232,11 +232,30 @@ describe("GitHub from a coding job", () => {
 
 describe("GitHub helpers", () => {
   it("gives git the token as a header for the remote's own host only", () => {
-    const env = pushEnv("https://github.com/o/r.git", TOKEN);
+    const env = pushEnv("https://github.com/o/r.git", TOKEN, DEFAULT_GITHUB);
     expect(env.GIT_CONFIG_KEY_0).toBe("http.https://github.com/.extraheader");
     expect(env.GIT_CONFIG_VALUE_0).toBe(`AUTHORIZATION: basic ${Buffer.from(`x-access-token:${TOKEN}`).toString("base64")}`);
-    expect(pushEnv("git@github.com:o/r.git", TOKEN).GIT_CONFIG_COUNT).toBeUndefined();
-    expect(pushEnv("http://git.example.test/o/r.git", TOKEN).GIT_CONFIG_COUNT).toBeUndefined();
+    expect(pushEnv("git@github.com:o/r.git", TOKEN, DEFAULT_GITHUB).GIT_CONFIG_COUNT).toBeUndefined();
+    expect(pushEnv("http://git.example.test/o/r.git", TOKEN, DEFAULT_GITHUB).GIT_CONFIG_COUNT).toBeUndefined();
+  });
+
+  it("sends the token only to GitHub or the host of tasks.github.apiUrl, and refuses any other https remote", () => {
+    expect(() => pushEnv("https://gitea.example.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/gitea\.example\.test is not GitHub.*Nothing was pushed/);
+    expect(() => pushEnv("https://github.com.evil.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/not GitHub/);
+    const enterprise: GitHubSettings = { ...DEFAULT_GITHUB, apiUrl: "https://git.corp.test/api/v3" };
+    expect(pushEnv("https://git.corp.test/o/r.git", TOKEN, enterprise).GIT_CONFIG_KEY_0).toBe("http.https://git.corp.test/.extraheader");
+    expect(() => pushEnv("https://github.com/o/r.git", TOKEN, enterprise)).not.toThrow();
+  });
+
+  it("pushes nothing and opens nothing when the remote is not on GitHub", async () => {
+    const gh = await fakeGitHub(standardRoutes());
+    const { app, id, store, dir } = await setup({ api: gh.url });
+    git(dir, "remote", "set-url", "origin", "https://gitea.example.test/o/r.git");
+    const res = await post(app, `/api/tasks/${id}/pr`);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toMatch(/not GitHub/);
+    expect(gh.seen.filter((s) => s.method === "POST")).toEqual([]);
+    expect(JSON.stringify(store.actionsOf(id))).not.toContain(TOKEN);
   });
 
   it("reads owner/name from the usual remote forms", () => {

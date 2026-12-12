@@ -43,7 +43,9 @@ action goes into an append-only action log per task. See
 [docs/API.md](docs/API.md#safety-tiers-and-approvals).
 
 A pull request from a job uses a GitHub token from the service's environment
-or `gh`. It reaches git as an HTTP header for the remote's host only and is
+or `gh`. It reaches git as an HTTP header, only when the remote is on
+`github.com` or the host of `tasks.github.apiUrl` (any other remote is
+refused), and is
 kept out of the timeline, the action log and error messages. Review comments
 from GitHub reach the worker only from people with write access to the
 repository, only after the owner has seen them and said yes, and marked as

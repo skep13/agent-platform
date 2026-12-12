@@ -63,6 +63,22 @@ export class GitHubError extends Error {
   }
 }
 
+export class NotGitHubError extends GitHubError {
+  constructor(host: string) {
+    super(`The remote's host ${host} is not GitHub (github.com or the host of tasks.github.apiUrl), so the GitHub token is not sent there. Nothing was pushed.`);
+    this.name = "NotGitHubError";
+  }
+}
+
+const GITHUB_HOST = "github.com";
+
+export function requireGitHubHost(remoteUrl: string, settings: GitHubSettings): void {
+  if (!/^https:\/\//.test(remoteUrl)) return;
+  const host = new URL(remoteUrl).host.toLowerCase();
+  if (host === GITHUB_HOST || host === new URL(settings.apiUrl).host.toLowerCase()) return;
+  throw new NotGitHubError(host);
+}
+
 export const NO_TOKEN =
   "No GitHub token: set the variable named by tasks.github.tokenEnv (ANNEX_GITHUB_TOKEN by default) or GITHUB_TOKEN for the service, or sign in with gh.";
 
@@ -101,9 +117,10 @@ export function slugOf(remoteUrl: string): string | null {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
-export function pushEnv(remoteUrl: string, token: string): NodeJS.ProcessEnv {
+export function pushEnv(remoteUrl: string, token: string, settings: GitHubSettings): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
   if (!/^https:\/\//.test(remoteUrl)) return env;
+  requireGitHubHost(remoteUrl, settings);
   const origin = new URL(remoteUrl).origin;
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
   return { ...env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `http.${origin}/.extraheader`, GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}` };
@@ -119,7 +136,7 @@ export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signa
 }
 
 export async function pushBranch(sandbox: Sandbox, settings: GitHubSettings, remoteUrl: string, token: string, signal?: AbortSignal): Promise<void> {
-  await run("git", hardenedGit(["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`]), sandbox.path, pushEnv(remoteUrl, token), token, signal);
+  await run("git", hardenedGit(["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`]), sandbox.path, pushEnv(remoteUrl, token, settings), token, signal);
 }
 
 export class GitHubApi {

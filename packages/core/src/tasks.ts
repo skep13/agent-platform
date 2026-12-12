@@ -6,7 +6,7 @@ import type { SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
-import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, pushBranch, readToken, remoteOf, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
+import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
@@ -655,6 +655,7 @@ export class TaskStore extends EventEmitter {
       const token = await (this.agent?.githubToken ?? readToken)(settings);
       if (!token) throw new TaskStateError(NO_TOKEN, "unavailable");
       const { url, slug } = await remoteOf(sandbox, settings);
+      requireGitHubHost(url, settings);
       await commitSandbox(sandbox, `Annex: ${oneLine(task.prompt).slice(0, 60)}`);
       if (sandbox.base && !(await commitsSince(sandbox, sandbox.base))) throw new TaskStateError("The job changed nothing, so there is nothing to send.", "conflict");
       const api = new GitHubApi(settings, token);
@@ -678,6 +679,7 @@ export class TaskStore extends EventEmitter {
     } catch (e) {
       this.record(task, by, "publish", "pull request", sandbox.branch, `refused: ${errorText(e)}`);
       if (e instanceof TaskStateError) throw e;
+      if (e instanceof NotGitHubError) throw new TaskStateError(e.message, "conflict");
       if (e instanceof GitHubError) throw new TaskStateError(e.message, "upstream");
       throw e;
     }
