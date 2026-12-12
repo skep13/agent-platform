@@ -62,7 +62,7 @@ describe("adding a tunnel's host name to server.allowedHosts", () => {
   it("refuses a named token, a request through a tunnel or from elsewhere, a bad name, and a core with no config file", async () => {
     const { add, named, path } = setup();
     expect((await add("annex.example.com", named)).status).toBe(403);
-    expect((await add("annex.example.com", undefined, { incoming: { socket: { remoteAddress: "10.0.0.5" } } })).status).toBe(403);
+    expect((await add("annex.example.com", undefined, { incoming: { socket: { remoteAddress: "203.0.113.5" } } })).status).toBe(403);
     expect((await add("annex.example.com", undefined, LOCAL, "annex.example.com")).status).toBe(403);
     expect((await add("bad host")).status).toBe(400);
     expect(readFileSync(path, "utf8")).toBe(CONFIG);

@@ -105,7 +105,7 @@ describe.skipIf(isWindows)("annex setup", () => {
   });
 
   it("refuses a core on another machine", async () => {
-    const r = await setup([], { server: "http://10.0.0.5:4400" });
+    const r = await setup([], { server: "http://203.0.113.5:4400" });
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("Run it on the machine the core runs on");
     expect(r.seen).toEqual([]);
