@@ -1,7 +1,7 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -199,8 +199,8 @@ export class Client {
     return this.call<ReviewPreview>("GET", `/api/tasks/${id}/pr/comments`);
   }
 
-  sendReviewComments(id: string, ids: string[]): Promise<{ task: Task; sent: number }> {
-    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`, { ids });
+  sendReviewComments(id: string, comments: Pick<ReviewComment, "id" | "hash">[]): Promise<{ task: Task; sent: number }> {
+    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`, { comments: comments.map(({ id: commentId, hash }) => ({ id: commentId, hash })) });
   }
 
   async actions(id: string): Promise<ActionEntry[]> {

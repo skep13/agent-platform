@@ -56,9 +56,9 @@ or `gh`. It reaches git as an HTTP header, only when the remote is on
 `github.com` or the host of `tasks.github.apiUrl` (any other remote is
 refused), and is
 kept out of the timeline, the action log and error messages. Review comments
-from GitHub reach the worker only from people with write access to the
-repository, only after the owner has seen them and said yes, and marked as
-other people's words.
+from GitHub reach the worker only from the repository's owner or its
+collaborators, only after the owner has seen them and said yes (a comment
+edited after that is not sent), and marked as other people's words.
 
 ## In scope
 

@@ -47,7 +47,7 @@ describe("annex pr, checks and reviews", () => {
 });
 
 describe("annex reviews", () => {
-  const preview = { comments: [{ id: "review-12", author: "rita", association: "MEMBER", where: null, body: "Please add a test." }, { id: "line-11", author: "sam", association: "OWNER", where: "sum.js:1", body: "Name this add?" }], ignored: 1 };
+  const preview = { comments: [{ id: "review-12", author: "rita", association: "COLLABORATOR", where: null, body: "Please add a test.", hash: "a".repeat(64) }, { id: "line-11", author: "sam", association: "OWNER", where: "sum.js:1", body: "Name this add?", hash: "b".repeat(64) }], ignored: 1 };
   const reviewServer = () => fakeServer((method) => (method === "GET" ? preview : { task: { id: ID }, sent: 2 }));
 
   async function reviews(answer: string | undefined, server = reviewServer()) {
@@ -60,12 +60,12 @@ describe("annex reviews", () => {
 
   it("prints the comments it would send and sends them only after a yes", async () => {
     const yes = await reviews("y");
-    expect(yes.out).toContain("rita (MEMBER): Please add a test.");
+    expect(yes.out).toContain("rita (COLLABORATOR): Please add a test.");
     expect(yes.out).toContain("sam (OWNER) on sum.js:1: Name this add?");
-    expect(yes.out).toContain("1 comment from people without write access was left out.");
+    expect(yes.out).toContain("1 comment from people who are not the owner or a collaborator was left out.");
     expect(yes.asked).toEqual(["Send these 2 comments to the worker? [y/N] "]);
     expect(yes.server.seen.map((s) => s.method)).toEqual(["GET", "POST"]);
-    expect(yes.server.seen[1]).toEqual({ method: "POST", path: `/api/tasks/${ID}/pr/comments`, body: { ids: ["review-12", "line-11"] } });
+    expect(yes.server.seen[1]).toEqual({ method: "POST", path: `/api/tasks/${ID}/pr/comments`, body: { comments: [{ id: "review-12", hash: "a".repeat(64) }, { id: "line-11", hash: "b".repeat(64) }] } });
     expect(yes.out).toContain("Sent 2 new review comments to the worker");
   });
 

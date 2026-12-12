@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { hardenedGit } from "./git-hardening.js";
 import type { Sandbox } from "./sandbox.js";
 
@@ -48,9 +49,20 @@ export interface ReviewComment {
   association: string;
   where: string | null;
   body: string;
+  hash: string;
 }
 
-const WRITE_ACCESS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+export interface ChosenComment {
+  id: string;
+  hash: string;
+}
+
+const WRITE_ACCESS = new Set(["OWNER", "COLLABORATOR"]);
+
+export const COMMENT_HASH = /^[0-9a-f]{64}$/;
+
+const hashOf = (comment: Omit<ReviewComment, "hash">): string =>
+  createHash("sha256").update(JSON.stringify([comment.author, comment.where, comment.body])).digest("hex");
 
 export const fromWriter = (comment: ReviewComment): boolean => WRITE_ACCESS.has(comment.association);
 
@@ -203,7 +215,9 @@ export class GitHubApi {
       ...reviews.filter((r) => r.body?.trim()).map((r) => ({ id: `review-${r.id}`, ...by(r), where: null, body: r.body!.trim() })),
       ...inline.map((c) => ({ id: `line-${c.id}`, ...by(c), where: c.line ? `${c.path}:${c.line}` : c.path, body: c.body.trim() })),
       ...thread.map((c) => ({ id: `comment-${c.id}`, ...by(c), where: null, body: c.body.trim() })),
-    ].filter((c) => c.body);
+    ]
+      .filter((c) => c.body)
+      .map((c) => ({ ...c, hash: hashOf(c) }));
   }
 }
 

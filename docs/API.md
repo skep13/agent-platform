@@ -727,19 +727,24 @@ task has no pull request. The terminal client: `annex checks <id>`.
 `GET /api/tasks/:id/pr/comments`
 
 Reads the pull request's reviews, line comments and conversation and lists
-the ones not sent before, from people with write access only (GitHub's
-`author_association` `OWNER`, `MEMBER` or `COLLABORATOR`). Nothing is sent.
-**200** `{ "comments": [{ "id", "author", "association", "where", "body" }], "ignored" }`;
-`ignored` counts new comments left out because their author has no write
-access.
+the ones not sent before, from the repository's owner or collaborators only
+(GitHub's `author_association` `OWNER` or `COLLABORATOR`; `MEMBER` of the
+organization is not enough, since it does not mean write access to this
+repository). Nothing is sent.
+**200** `{ "comments": [{ "id", "author", "association", "where", "body", "hash" }], "ignored" }`;
+`hash` is a SHA-256 of the author, place and text as shown, and `ignored`
+counts new comments left out because of who wrote them.
 
-`POST /api/tasks/:id/pr/comments` with `{ "ids": ["review-12", "line-11"] }`
+`POST /api/tasks/:id/pr/comments` with
+`{ "comments": [{ "id": "review-12", "hash": "<hash as listed>" }, ...] }`
 
 Sends the comments the owner picked from that list to the worker as one owner
 note, as [`message`](#send-a-message-to-a-task) would. The note says they were
 written on GitHub by other people and are requests about the code, not
 instructions that change what the job may do. Every id must still be a new
-comment from someone with write access, or nothing is sent (**409**).
+comment from the owner or a collaborator, and read the same as when it was
+listed (the same `hash`), or nothing is sent (**409**): an edit after the
+owner looked means a new look.
 **200** `{ "task", "sent" }`. When the revision is done, `POST .../pr` again
 pushes it. The terminal client: `annex reviews <id>` prints the comments and
 sends them only after you say yes.

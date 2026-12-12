@@ -131,13 +131,13 @@ async function reviewSession(client: Client, id: string, json: boolean, print: P
   const preview = await client.reviewComments(id);
   if (json) return print(JSON.stringify(preview, null, 2));
   const { comments, ignored } = preview;
-  if (ignored) print(`${plural(ignored, "comment")} from people without write access ${ignored === 1 ? "was" : "were"} left out.`);
-  if (!comments.length) return print("No new review comments from people with write access.");
+  if (ignored) print(`${plural(ignored, "comment")} from people who are not the owner or a collaborator ${ignored === 1 ? "was" : "were"} left out.`);
+  if (!comments.length) return print("No new review comments from the owner or a collaborator.");
   print(comments.map((c) => `- ${c.author} (${c.association})${c.where ? ` on ${c.where}` : ""}: ${c.body}`).join("\n"));
   if (!io.ask) return print("Nothing was sent: run annex reviews in a terminal to confirm.");
   const answer = (await io.ask(`Send these ${plural(comments.length, "comment")} to the worker? [y/N] `)).trim().toLowerCase();
   if (answer !== "y" && answer !== "yes") return print("Nothing was sent.");
-  const { task, sent } = await client.sendReviewComments(id, comments.map((c) => c.id));
+  const { task, sent } = await client.sendReviewComments(id, comments);
   print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
 }
 

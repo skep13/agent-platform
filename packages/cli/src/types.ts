@@ -58,6 +58,7 @@ export interface ReviewComment {
   association: string;
   where: string | null;
   body: string;
+  hash: string;
 }
 
 export interface ReviewPreview {

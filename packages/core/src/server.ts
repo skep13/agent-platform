@@ -22,7 +22,7 @@ import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
-import { REVIEW_COMMENT_ID } from "./github.js";
+import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
@@ -376,11 +376,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.post("/api/tasks/:id/pr/comments", limitBody, async (c) => {
     if (!heldByOwner(c)) return ownerTokenOnly(c, "send review comments to a job");
-    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { ids?: unknown };
-    const ids = body.ids;
-    const valid = Array.isArray(ids) && ids.length > 0 && ids.length <= REVIEW_COMMENTS_MAX && ids.every((i) => typeof i === "string" && REVIEW_COMMENT_ID.test(i));
-    if (!valid) return c.json({ error: `ids must list 1 to ${REVIEW_COMMENTS_MAX} comment ids from GET .../pr/comments` }, 400);
-    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), ids as string[], whoOf(c)));
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { comments?: unknown };
+    const picked = body.comments;
+    const isChosen = (v: unknown): v is ChosenComment => {
+      const c = v as Partial<ChosenComment> | null;
+      return typeof c?.id === "string" && REVIEW_COMMENT_ID.test(c.id) && typeof c.hash === "string" && COMMENT_HASH.test(c.hash);
+    };
+    const valid = Array.isArray(picked) && picked.length > 0 && picked.length <= REVIEW_COMMENTS_MAX && picked.every(isChosen);
+    if (!valid) return c.json({ error: `comments must list 1 to ${REVIEW_COMMENTS_MAX} { id, hash } pairs as GET .../pr/comments showed them` }, 400);
+    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), picked as ChosenComment[], whoOf(c)));
   });
 
   app.get("/api/tasks/:id/diff", async (c) => {

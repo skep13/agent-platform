@@ -7,7 +7,7 @@ import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import { approvalKey } from "./chat.js";
 import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
-import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
+import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type ChosenComment, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { peekDiff } from "./peek-diff.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
@@ -714,13 +714,15 @@ export class TaskStore extends EventEmitter {
     return { comments, ignored: fresh.length - comments.length };
   }
 
-  async sendReviewComments(id: string, ids: string[], by = OWNER): Promise<{ task: Task; sent: number }> {
+  async sendReviewComments(id: string, picked: ChosenComment[], by = OWNER): Promise<{ task: Task; sent: number }> {
     const { task, ref, api } = await this.openedPullRequest(id);
     this.requireStatus(task, ["awaiting_approval"], "send review comments to");
     const offered = new Map((await this.freshComments(task, ref, api)).filter(fromWriter).map((c) => [c.id, c]));
-    const unknown = ids.filter((c) => !offered.has(c));
-    if (unknown.length) throw new TaskStateError(`Not new comments from people with write access: ${unknown.join(", ")}. List the comments again.`, "conflict");
-    const chosen = [...new Set(ids)].map((c) => offered.get(c)!);
+    const unknown = picked.filter((c) => !offered.has(c.id)).map((c) => c.id);
+    if (unknown.length) throw new TaskStateError(`Not new comments from the owner or a collaborator: ${unknown.join(", ")}. List the comments again.`, "conflict");
+    const changed = picked.filter((c) => offered.get(c.id)!.hash !== c.hash).map((c) => c.id);
+    if (changed.length) throw new TaskStateError(`These comments changed since they were shown, so nothing was sent: ${changed.join(", ")}. List the comments again.`, "conflict");
+    const chosen = [...new Set(picked.map((c) => c.id))].map((c) => offered.get(c)!);
     if (!chosen.length) return { task, sent: 0 };
     this.requireStatus(task, ["awaiting_approval"], "send review comments to");
     this.push(task, { type: "review_comments", at: now(), ids: chosen.map((c) => c.id) });
