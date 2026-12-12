@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { ChatService } from "../src/chat-service.js";
-import { DEFAULT_CONTAINER, detectRuntime, NO_CONTAINER_GIT, runArgs, type ContainerRuntime, type ContainerSettings, type JobContainer } from "../src/containers.js";
+import { DEFAULT_CONTAINER, detectRuntime, NO_CONTAINER_GIT, removeLeftoverContainers, runArgs, type ContainerRuntime, type ContainerSettings, type JobContainer } from "../src/containers.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task, type TaskOptions } from "../src/tasks.js";
@@ -83,6 +83,23 @@ const worktreeOf = (t: Task) => (t.events.find((e) => e.type === "sandbox") as {
 const containerEvent = (t: Task) => t.events.find((e) => e.type === "container");
 const CODE: TaskOptions = { skill: "code", review: false, interactive: true };
 const UNWATCHED: TaskOptions = { skill: "code", review: false };
+
+describe("containers left from before a restart", () => {
+  it("are removed when the service starts", async () => {
+    const fake = fakeRuntime();
+    const state = fake.runtime.prefix[1]!;
+    const sleeper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });
+    const gone = new Promise((r) => sleeper.on("exit", r));
+    writeFileSync(join(state, "running", "annex-old-1"), JSON.stringify({ pid: sleeper.pid, label: "annex.task=old-task" }));
+    writeFileSync(join(state, "running", "someone-else"), JSON.stringify({ pid: 0, label: "other=1" }));
+    expect(await removeLeftoverContainers(DEFAULT_CONTAINER, async () => fake.runtime)).toEqual(["annex-old-1"]);
+    await gone;
+    expect(existsSync(join(state, "running", "annex-old-1"))).toBe(false);
+    expect(existsSync(join(state, "running", "someone-else"))).toBe(true);
+    expect(fake.calls()).toContainEqual(["ps", "-aq", "--filter", "label=annex.task"]);
+    expect(await removeLeftoverContainers(DEFAULT_CONTAINER, async () => null)).toEqual([]);
+  });
+});
 
 describe("the container a job's commands run in", () => {
   const job: JobContainer = { runtime: { name: "docker", command: "docker", prefix: [] }, settings: DEFAULT_CONTAINER, taskId: "0b0c8f2e-5f2a" };

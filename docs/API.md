@@ -870,7 +870,9 @@ one:
 - File tools (read, write, edit, list) are not commands; they run in the
   service, confined to the worktree as before.
 - Stopping the task, or a command running past its time limit, removes its
-  container (`rm -f`), so nothing is left running.
+  container (`rm -f`), so nothing is left running. When the service starts
+  with the coding agent on, it removes every container labelled
+  `annex.task` that a crash or a kill left behind, before any job runs.
 - The image is pulled by the runtime the first time it is used, so that
   first command needs the network on the host and may take a while.
 

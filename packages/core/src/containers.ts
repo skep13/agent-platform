@@ -140,11 +140,20 @@ export async function removeContainer(runtime: ContainerRuntime, name: string): 
   await runtimeCall(runtime, ["rm", "-f", name]);
 }
 
-export async function removeTaskContainers(runtime: ContainerRuntime, taskId: string): Promise<string[]> {
-  const listed = await runtimeCall(runtime, ["ps", "-aq", "--filter", `label=${TASK_LABEL}=${taskId}`]);
+async function removeLabelled(runtime: ContainerRuntime, filter: string): Promise<string[]> {
+  const listed = await runtimeCall(runtime, ["ps", "-aq", "--filter", filter]);
   const ids = listed.split(/\s+/).filter(Boolean);
   for (const id of ids) await removeContainer(runtime, id);
   return ids;
+}
+
+export function removeTaskContainers(runtime: ContainerRuntime, taskId: string): Promise<string[]> {
+  return removeLabelled(runtime, `label=${TASK_LABEL}=${taskId}`);
+}
+
+export async function removeLeftoverContainers(settings: ContainerSettings, detect: RuntimeDetector = detectRuntime): Promise<string[]> {
+  const runtime = await detect(settings.runtime);
+  return runtime ? removeLabelled(runtime, `label=${TASK_LABEL}`) : [];
 }
 
 export function wantsContainer(settings: ContainerSettings, repo: { name: string; path: string }, asked: boolean | undefined): boolean {

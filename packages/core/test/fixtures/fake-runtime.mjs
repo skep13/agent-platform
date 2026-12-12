@@ -59,6 +59,7 @@ else if (verb === "run") startContainer(rest);
 else if (verb === "rm") removeContainer(rest.at(-1));
 else if (verb === "ps") {
   const wanted = rest.at(-1).replace(/^label=/, "");
-  const names = readdirSync(runningDir).filter((n) => JSON.parse(readFileSync(join(runningDir, n), "utf8")).label === wanted);
+  const matches = (label) => label === wanted || (!wanted.includes("=") && label.startsWith(`${wanted}=`));
+  const names = readdirSync(runningDir).filter((n) => matches(JSON.parse(readFileSync(join(runningDir, n), "utf8")).label));
   process.stdout.write(names.join("\n"));
 } else process.exit(2);
