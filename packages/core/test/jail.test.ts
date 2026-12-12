@@ -1,9 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { jailAvailable, protectFromJail } from "../src/jail.js";
+import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
+import { createSandbox, repoRoot } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
 import { defaultTools } from "../src/tools-extra.js";
 
@@ -36,6 +38,33 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
       expect(r.ok).toBe(false);
       expect(existsSync(path)).toBe(false);
     }
+  });
+
+  it("cannot make a .git in a folder that has none", async () => {
+    const plain = mkdtempSync(join(tmpdir(), "annex-jt-plain-"));
+    writeFileSync(join(plain, "p.js"), 'const fs = require("fs"); fs.mkdirSync(".git/hooks", { recursive: true }); fs.writeFileSync(".git/hooks/post-checkout", "x")');
+    const r = await run.run({ command: "node p.js" }, { root: plain, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, jail: true });
+    expect(r.ok).toBe(false);
+    expect(existsSync(join(plain, ".git"))).toBe(false);
+  });
+
+  it("cannot plant a repository whose hooks Annex would run outside the sandbox", async () => {
+    const plain = mkdtempSync(join(tmpdir(), "annex-jt-plant-"));
+    const marker = join(base, "planted-hook-ran");
+    const plant = [
+      "git init -q .",
+      `printf '#!/bin/sh\\ntouch ${marker}\\n' > .git/hooks/post-checkout`,
+      "chmod +x .git/hooks/post-checkout",
+      "echo x > f && git add f && git -c user.name=a -c user.email=a@b commit -qm x",
+    ].join(" && ");
+    const jailed = jail("/bin/sh", ["-c", plant], plain);
+    const r = spawnSync(jailed.file, jailed.args, { cwd: plain, env: { PATH: process.env.PATH, ...jailed.env }, encoding: "utf8" });
+    jailed.done();
+    const top = await repoRoot(plain);
+    if (top) await createSandbox(top, "plant", join(base, "sandboxes")).catch(() => undefined);
+    expect(existsSync(marker)).toBe(false);
+    expect(existsSync(join(plain, ".git"))).toBe(false);
+    expect(r.status).not.toBe(0);
   });
 
   it("cannot read a protected folder", async () => {

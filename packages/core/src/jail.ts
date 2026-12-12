@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -45,6 +45,24 @@ export interface Jailed {
   done(): void;
 }
 
+const emptyGitFolders = new Map<string, number>();
+
+function keepGitFolderFromBeingMade(git: string): () => void {
+  const ours = emptyGitFolders.has(git);
+  if (!ours && existsSync(git)) return () => undefined;
+  if (!ours) mkdirSync(git);
+  emptyGitFolders.set(git, (emptyGitFolders.get(git) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = emptyGitFolders.get(git)! - 1;
+    if (left > 0) return void emptyGitFolders.set(git, left);
+    emptyGitFolders.delete(git);
+    if (readdirSync(git).length === 0) rmdirSync(git);
+  };
+}
+
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
 const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 
@@ -65,6 +83,7 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
     // so a command could seem to succeed; make them read-only once everything is mounted.
     const seal = ["/tmp", "/run", ...hidden.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
+    const releaseGit = keepGitFolderFromBeingMade(git);
     return {
       file: bwrap,
       args: [
@@ -89,7 +108,10 @@ export function jail(file: string, args: string[], writable: string, opts: { loc
         ...args,
       ],
       env: { HOME: scratch, TMPDIR: scratch },
-      done,
+      done: () => {
+        releaseGit();
+        done();
+      },
     };
   }
   const profile = [

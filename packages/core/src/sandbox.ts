@@ -24,18 +24,47 @@ export interface DiffResult {
 const GIT_TIMEOUT_MS = 60_000;
 const MAX_PATCH_CHARS = 200_000;
 
-function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
+const NO_HOOKS: [string, string][] = [
+  ["core.hooksPath", "/dev/null"],
+  ["core.fsmonitor", "false"],
+  ["commit.gpgSign", "false"],
+];
+const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
+const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
+
+function runGit(cwd: string, args: string[], settings: [string, string][], signal?: AbortSignal): Promise<string> {
+  const inherited = Number(process.env.GIT_CONFIG_COUNT) || 0;
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_COUNT: String(inherited + settings.length) };
+  settings.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${inherited + i}`] = key;
+    env[`GIT_CONFIG_VALUE_${inherited + i}`] = value;
+  });
   return new Promise((resolve, reject) => {
     execFile(
       "git",
       args,
-      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } },
+      { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, signal, env },
       (error, stdout, stderr) => {
         if (error) reject(new Error(`git ${args[0]} failed: ${(stderr || error.message).trim().slice(0, 300)}`));
         else resolve(stdout);
       },
     );
   });
+}
+
+function programsTheRepositoryNames(listing: string): [string, string][] {
+  const fields = listing.split("\0");
+  const named = new Set<string>();
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [scope, key] = [fields[i]!, fields[i + 1]!];
+    if (REPOSITORY_SCOPES.has(scope) && RUNS_A_PROGRAM.test(key)) named.add(key);
+  }
+  return [...named].map((key) => [key, ""]);
+}
+
+async function git(cwd: string, args: string[], signal?: AbortSignal): Promise<string> {
+  const listing = await runGit(cwd, ["config", "--list", "--show-scope", "--name-only", "-z"], NO_HOOKS, signal);
+  return runGit(cwd, args, [...NO_HOOKS, ...programsTheRepositoryNames(listing)], signal);
 }
 
 /** A short branch-safe id: letters and digits from the task id. */
@@ -62,8 +91,8 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
 export async function diffSandbox(sandbox: Sandbox, signal?: AbortSignal, since = "HEAD"): Promise<DiffResult> {
   if (since !== "HEAD" && !/^[0-9a-f]{7,40}$/.test(since)) throw new Error("That is not a commit.");
   await git(sandbox.path, ["add", "-A"], signal);
-  const names = await git(sandbox.path, ["diff", "--cached", "--name-status", since], signal);
-  let patch = await git(sandbox.path, ["diff", "--cached", "--no-color", since], signal);
+  const names = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-status", since], signal);
+  let patch = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--no-color", since], signal);
   if (patch.length > MAX_PATCH_CHARS) patch = `${patch.slice(0, MAX_PATCH_CHARS)}\n[patch cut: ${patch.length - MAX_PATCH_CHARS} more characters]`;
   const files = names
     .split("\n")
@@ -81,7 +110,7 @@ export async function removeSandbox(sandbox: Sandbox): Promise<void> {
 /** Commits what the job changed on its branch. Returns false when there is nothing to commit. */
 export async function commitSandbox(sandbox: Sandbox, message: string, signal?: AbortSignal): Promise<boolean> {
   await git(sandbox.path, ["add", "-A"], signal);
-  const staged = await git(sandbox.path, ["diff", "--cached", "--name-only"], signal);
+  const staged = await git(sandbox.path, ["diff", "--no-ext-diff", "--no-textconv", "--cached", "--name-only"], signal);
   if (!staged.trim()) return false;
   await git(sandbox.path, ["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "commit", "-q", "-m", message], signal);
   return true;

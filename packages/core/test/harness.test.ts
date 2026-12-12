@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTextAction, runAgent, type AgentStep } from "../src/agent.js";
 import { ToolsUnsupportedError, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
-import { createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
+import { applySandbox, createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY, resolveInside, splitCommand, TOOLS } from "../src/tools.js";
 
 const provider = { id: "test", baseUrl: "http://test.invalid/v1" };
@@ -128,6 +128,34 @@ describe("sandbox", () => {
     await removeSandbox(sb);
     expect(existsSync(sb.path)).toBe(false);
     expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+  });
+
+  it("never runs the repository's hooks or the programs its settings name", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const leaveMark = (name: string) => `touch "${join(marks, name).replace(/\\/g, "/")}"`;
+    const hooks = ["post-checkout", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-merge-commit", "post-merge", "reference-transaction", "post-index-change"];
+    for (const hook of hooks) {
+      const file = join(repo, ".git", "hooks", hook);
+      writeFileSync(file, `#!/bin/sh\n${leaveMark(hook)}\n`);
+      chmodSync(file, 0o755);
+    }
+    const monitor = join(repo, ".git", "monitor.sh");
+    writeFileSync(monitor, `#!/bin/sh\n${leaveMark("fsmonitor")}\n`);
+    chmodSync(monitor, 0o755);
+    git(repo, "config", "core.fsmonitor", monitor.replace(/\\/g, "/"));
+    git(repo, "config", "filter.planted.clean", `${leaveMark("clean")}; cat`);
+    git(repo, "config", "filter.planted.smudge", `${leaveMark("smudge")}; cat`);
+    git(repo, "config", "diff.planted.textconv", `${leaveMark("textconv")}; cat`);
+    git(repo, "config", "diff.planted.command", leaveMark("diff-command"));
+    git(repo, "config", "merge.planted.driver", leaveMark("merge-driver"));
+    writeFileSync(join(repo, ".git", "info", "attributes"), "* filter=planted diff=planted merge=planted\n");
+    const sb = await createSandbox(repo, "planted", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
+    expect((await applySandbox(sb, "fix")).merged).toBe(true);
+    expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a + b");
+    expect(readdirSync(marks)).toEqual([]);
   });
 
   it("explains a workspace that is not usable", async () => {
