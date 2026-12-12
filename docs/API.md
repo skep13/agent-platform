@@ -825,7 +825,8 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/apply -H "Authorization: Bea
 ```
 
 The terminal client: `annex apply <id> [--mode merge|ff|patch] [--target
-<branch>]`. With `--mode patch` it prints the patch and nothing else, so
+<branch>]`. With `--mode patch` it writes the patch byte for byte (carriage returns and
+control characters as they are) and nothing else, so
 `annex apply <id> --mode patch > work.patch` saves it.
 
 ## Containers for coding jobs

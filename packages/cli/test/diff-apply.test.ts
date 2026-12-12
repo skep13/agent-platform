@@ -22,8 +22,8 @@ function fakeServer(reply: (method: string, path: string, body: unknown) => { st
 async function annex(argv: string[], server: ReturnType<typeof fakeServer>) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await run(argv, { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(t), err: (t) => err.push(t), fetch: server.fetch, cwd: "/nowhere" });
-  return { code, out: out.join("\n"), err: err.join("\n") };
+  const code = await run(argv, { env: { ANNEX_TOKEN: "t0k3n" }, out: (t) => out.push(`${t}\n`), write: (t) => out.push(t), err: (t) => err.push(t), fetch: server.fetch, cwd: "/nowhere" });
+  return { code, out: out.join(""), err: err.join("\n") };
 }
 
 describe("annex diff and annex apply", () => {
@@ -54,7 +54,15 @@ describe("annex diff and annex apply", () => {
     expect(server.seen[0]!.body).toEqual({ mode: "ff", target: "release" });
     expect(ff.out).toContain("release on the server was fast-forwarded");
     const patch = await annex(["apply", ID, "--mode", "patch"], server);
-    expect(patch.out).toBe("From abc\n+a + b");
+    expect(patch.out).toBe("From abc\n+a + b\n");
+  });
+
+  it("writes a patch byte for byte, carriage returns and control characters included", async () => {
+    const raw = "From abc\r\n+a\tb\x1b[0m\r\n+\u200b\n\n";
+    const server = fakeServer(() => ({ json: { ...task, events: [], patch: raw } }));
+    expect((await annex(["apply", ID, "--mode", "patch"], server)).out).toBe(raw);
+    const empty = fakeServer(() => ({ json: { ...task, events: [], patch: "" } }));
+    expect((await annex(["apply", ID, "--mode", "patch"], empty)).out).toBe("Nothing to put in a patch.\n");
   });
 
   it("shows the conflict the server reports and exits 1", async () => {

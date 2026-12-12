@@ -228,6 +228,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "apply": {
       const task = await client.apply(await client.resolveId(command.id), { ...(command.mode ? { mode: command.mode } : {}), ...(command.target ? { target: command.target } : {}) });
+      const hasPatch = task.patch !== undefined && task.patch.trim() !== "";
+      if (!json && hasPatch && io.write) return io.write(task.patch!);
       printTask(task, task.patch !== undefined ? task.patch.trimEnd() || "Nothing to put in a patch." : appliedText(task));
       return;
     }
