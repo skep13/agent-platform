@@ -82,6 +82,8 @@ describe("annex code", () => {
   it("with no one to ask, starts non-interactive and prints the commands to finish", async () => {
     const r = await run([], fakeClient(), false);
     expect(r.calls[0]).toContain('"interactive":false');
+    expect(r.out).toContain("commands outside the allowed list are refused");
+    expect(r.out).toContain("network or publishes waits up to 10 minutes for an answer on the web page or by phone");
     expect(r.out).toContain('annex apply 11111111');
     expect(r.calls).not.toContain("apply");
   });
