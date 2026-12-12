@@ -38,6 +38,57 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · M1 review fixes
+
+On `m1-complete-cteno`, one commit per finding of a review of 629e0b6, each
+with a test that failed before it.
+
+- A container job could rewrite `.git` (gitdir, `core.fsmonitor`, hooks) and
+  run code on the host the next time the service ran git there. `.git` is now
+  mounted read-only at `/work/.git`, and the git calls M1 adds run with
+  `-c core.hooksPath=/dev/null -c core.fsmonitor=false` through one helper,
+  `git-hardening.ts` (`hardenedGit`). In your `sandbox.ts` only `git()` uses
+  it, and the diff gained `--no-ext-diff`; the `security-followups` branch
+  hardens the rest.
+- `annex reviews` shows the comments first and sends nothing until the owner
+  says yes; only comments from OWNER, MEMBER or COLLABORATOR are offered.
+- The GitHub token goes only to github.com or the `apiUrl` host; any other
+  push remote is refused with a message.
+- `annex setup --tunnel` asks for (or takes) the host name and adds it to
+  `server.allowedHosts` through `POST /api/server/allowed-hosts`, showing the
+  change; `--quick` is gone.
+- Coding jobs nobody watches use your sandbox, else the container, else are
+  refused, the same as unattended chats.
+- The command classifier looks through `env`, `xargs`, `sudo`, `nice`,
+  `timeout`, `nohup`, `command`, `exec` and `sh -c`/`bash -c`; runner targets
+  named publish, deploy, release, upload or push ask every time; "always" is
+  never stored under a wrapper word.
+- Only the owner token opens pull requests, pushes, sends review comments and
+  answers publish questions.
+- Smaller ones: phone questions stop once answered elsewhere and say
+  "Already answered."; the log names the paired person who answered; queue
+  aging (`tasks.queue.agingMinutes`, default 30) and an estimate from elapsed
+  time without approval waits; `annex diff` uses a copy of the index;
+  leftover `annex.task` containers are removed at start-up; clearer
+  `annex code` message without a terminal; `annex apply --mode patch` is byte
+  exact.
+
+Decisions for Jacob (each is easy to change):
+
+- Every paired Telegram chat can approve a job's command, not only one.
+- Without a terminal, commands outside the allowed list are refused at once,
+  but network or publish commands wait up to 10 minutes for an answer on the
+  web page or by phone.
+- In an unattended chat at the "full" tier, publish commands are approved
+  without asking.
+- The queue ages waiting jobs up a priority after `agingMinutes` instead of
+  keeping strict priority; set it to 0 for strict priority.
+- For container jobs, git still runs on the host (with the hardened flags and
+  a read-only `.git` in the container), not in the container.
+- Owner-only routes: opening a pull request, pushing, sending review comments
+  and answering publish questions refuse named tokens. This is a tightening;
+  relax it in `server.ts` (`heldByOwner`) if named tokens should keep them.
+
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
 - The name and look are Annex again, to match main: the Extension icon, the
