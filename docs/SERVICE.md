@@ -6,8 +6,7 @@ There are two ways to run the core in the background:
   LaunchAgent). Simple, but the service can read whatever you can read.
 - `annex install --system` runs it under its own locked-down `annex` account,
   so agents cannot read your personal files. This is the M1 setup. It is built
-  for Linux; on macOS it points you to `scripts/move-core-to-agent.sh`;
-  Windows is not supported yet. See [Own account](#own-account-annex-install---system).
+  for Linux and macOS; Windows is not supported yet. See [Own account](#own-account-annex-install---system).
 - A container runs the core from the `Dockerfile` and `compose.yaml` in the
   repository, with its data in a volume. See [Docker](#docker).
 
@@ -198,15 +197,51 @@ group id. Uninstall removes `/opt/annex` only when install made it.
 
 ### macOS
 
-`annex install --system --print` shows the steps for
-[`scripts/move-core-to-agent.sh`](../scripts/move-core-to-agent.sh), which
-moves the core to a standard user called `agent` and starts it as a
-LaunchDaemon with `UserName` set to `agent`. `annex install --system` without
-`--print` shows the same steps and exits with status 1, because it does not
-run the script for you. Run `annex uninstall` first if you used the per-user
-LaunchAgent. The script expects Node at `/opt/homebrew/bin/node`, the
-repository at `~/agent-platform` and `~/.annex/lab3-key`. Undo it with
-`sudo bash scripts/move-core-to-agent.sh --undo`.
+`annex install --system` does the same job on macOS with a hidden `_annex`
+role account and a LaunchDaemon. It replaces `scripts/move-core-to-agent.sh`,
+which needed a hand-made `agent` user. The commands, `--print`, `--force`,
+`--config`, the owner rules and the refusal to run beside the per-user service
+work as on Linux; `sudo annex install --system` runs the script, and
+`annex install --system --print | sudo sh` runs it from a printed copy. The
+per-user `annex install` refuses while `/Library/LaunchDaemons/ai.annex.core.plist`
+exists. The script also refuses while the per-user LaunchAgent
+(`~/Library/LaunchAgents/ai.annex.core.plist`) or the old script's daemon
+(`/Library/LaunchDaemons/com.annex.core.plist`) is installed; for the old
+daemon, run `sudo bash scripts/move-core-to-agent.sh --undo` first.
+
+| Step | Result |
+|---|---|
+| Account | Hidden user and group `_annex` made with `dscl`, the first id from 300 that no user or group uses (always under 500), home `/var/lib/annex` (mode 0700), shell `/usr/bin/false`, no password, hidden from the login window |
+| Program | The built core copied to `/opt/annex`, owned by root. Node is used in place, or copied to `/opt/annex/bin/node` if it lives under `/Users` (outside `/Users/Shared`) or `/var/root`, which the account cannot read |
+| Config | As on Linux, except the file is read once as you with `sudo -u`, by its resolved path, and refused if it is a link, not a regular file, or inside `/Users/Shared/annex-work`. The `/proc` walk that Linux uses to check the opened file does not exist on macOS, so a link swapped in the instant between the check and the read is not caught; the check covers the folders the service can write |
+| Keys | `/etc/annex/env`, root-owned, group `_annex`, mode 0640. launchd has no `EnvironmentFile`, so the plist starts the core through `/bin/sh`, which reads this file as `_annex`. Made from your `~/.config/annex/env` the first time, else with the header line; never overwritten |
+| Shared folder | `/Users/Shared/annex-work` (yours, group `_annex`, mode 0770), with inherited access list entries for you and for `_annex`, because macOS has no setgid folders. Git in the service trusts repositories there (needs git 2.46 or later; Apple's git is older, so install prints the command to trust each repository you add) |
+| Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log` |
+| Token | Once the core answers, a copy of its owner token goes to `~/.config/annex/owner-token` (yours, 0600) |
+
+Install marks what it made with `/etc/annex/.annex-install`. An existing
+`_annex` account, `/var/lib/annex` or `/etc/annex` without that mark stops
+install; `--force` takes them over. It is safe to run again: that refreshes the
+program, config copy and plist and restarts the daemon. After changing your
+config or keys, or rebuilding the repository, run it again.
+
+`annex uninstall --system` stops the daemon and removes the plist,
+`/opt/annex` (only if install made it) and your token copy. It keeps the
+account, `/var/lib/annex`, `/etc/annex`, `/var/log/annex` and
+`/Users/Shared/annex-work`. `--purge` also removes the account, its group and
+those folders, but only when the marker shows install made them. It deletes the
+account records first, so if macOS refuses (`eDSPermissionError`, seen when the
+script is run over ssh), the data folders and the marker stay and the command
+can be run again from Terminal on the Mac itself, or by hand with
+`sudo sysadminctl -deleteUser _annex`. It never removes
+`/Users/Shared/annex-work`.
+
+The daemon is not sandboxed the way the Linux unit is: launchd has no
+equivalent of `ProtectSystem` or the system call filter. What keeps it away
+from your files is the account itself, so keep your home folder closed to
+other users (macOS does this by default). The shared folder is the same trust
+boundary as on Linux: the service can write inside it, including each
+repository's `.git/config` and `.git/hooks`.
 
 ### Windows
 

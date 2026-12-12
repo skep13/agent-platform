@@ -264,6 +264,34 @@ For the owner:
   ligature); those are now folded the way the file system does (red on the
   Mac before, green after).
 
+### 2026-12-12 · drew-codes-things · annex install --system on macOS
+
+- `annex install --system` and `annex uninstall --system [--purge]` now work on
+  macOS, replacing the by-hand `scripts/move-core-to-agent.sh` (left in place,
+  with its CI workflow, as Jacob's). New module `packages/cli/src/system-service-macos.ts`;
+  `system-service.ts` only dispatches to it. It makes a hidden `_annex` account
+  with `dscl` (first free id from 300, under 500), copies the built program to
+  `/opt/annex`, keeps data in `/var/lib/annex` (0700, `_annex` only), writes
+  `/Library/LaunchDaemons/ai.annex.core.plist` (`UserName`, `GroupName`,
+  `KeepAlive`, `Umask` 7, logs in `/var/log/annex`), makes
+  `/Users/Shared/annex-work` with inherited access list entries, marks its work
+  with `/etc/annex/.annex-install` so `--purge` removes only what install made,
+  and copies the owner token to `~/.config/annex/owner-token`. `--print` shows
+  the script and changes nothing. The per-user `annex install` now also refuses
+  while the system LaunchDaemon exists.
+- Tried on a macOS 15.8.3 test VM: print changed nothing; install ran the core as
+  `_annex` (`launchctl print` shows `username = _annex`, `umask = 7`),
+  `/api/health` answered, `annex list` worked with the token copy, and `_annex`
+  got "Permission denied" on `/Users/drew`; a second install refreshed it;
+  uninstall stopped it and removed the plist, program and token copy.
+  **Not done:** `--purge` could not delete the account there. Over ssh macOS
+  answers `eDSPermissionError` to `dscl . -delete` (and to `sysadminctl
+  -deleteUser`) for any local record, so the account removal is untested. Purge
+  now deletes the account first and keeps the data and marker if macOS refuses.
+- Differences from Linux that cannot be closed: no `/proc` walk when reading the
+  config, no launchd equivalent of the systemd sandbox, and `/etc/annex/env` is
+  readable by `_annex` because launchd cannot load it as root first.
+
 ### 2026-12-12 · drew-codes-things · Windows test timeouts
 
 - Three tests that start a git worktree and merge it (the code task revise, the

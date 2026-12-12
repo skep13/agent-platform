@@ -142,8 +142,8 @@ stage; its service and shared resources are not part of a personal install.
   you are already signed in to.
 - **Run it on login:** `annex install` writes a systemd user unit (Linux) or
   a LaunchAgent (macOS); `annex uninstall` removes it. Windows is not
-  supported yet. See [docs/SERVICE.md](docs/SERVICE.md). On macOS,
-  `scripts/move-core-to-agent.sh` can run the core as a separate user.
+  supported yet. See [docs/SERVICE.md](docs/SERVICE.md). `annex install
+  --system` runs the core under its own account on Linux and macOS.
 - **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
   sign-in page (email and password, Google, GitHub, Apple or company SSO,
   with two-factor codes). Provider sign-ins open in your system browser and

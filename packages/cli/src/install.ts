@@ -11,6 +11,7 @@ const { dirname, join, resolve } = posix;
 export const SYSTEMD_UNIT_NAME = "annex.service";
 export const SYSTEM_UNIT_PATH = join("/etc/systemd/system", SYSTEMD_UNIT_NAME);
 export const LAUNCHD_LABEL = "ai.annex.core";
+export const SYSTEM_LAUNCH_DAEMON_PATH = join("/Library/LaunchDaemons", `${LAUNCHD_LABEL}.plist`);
 const SYSTEMD_DESCRIPTION = "Annex job runner";
 const CONFIG_ENV = "AGENT_PLATFORM_CONFIG";
 const RESTART_DELAY_SECONDS = 5;
@@ -21,7 +22,7 @@ const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
 export const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
 const GROUP_OR_WORLD_ACCESS = 0o077;
-const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
+export const SOURCE_ENV_AND_RUN = '[ -f "$1" ] && { set -a; . "$1"; set +a; }; shift; exec "$@"';
 
 export interface RunResult {
   status: number;
@@ -324,8 +325,8 @@ export async function unloadLaunchAgent(host: ServiceHost, label = LAUNCHD_LABEL
 }
 
 function refuseBesideSystemService(host: ServiceHost): void {
-  const systemUnit = host.systemUnitPath ?? SYSTEM_UNIT_PATH;
-  if (host.platform !== "linux" || !existsSync(systemUnit)) return;
+  const systemUnit = host.systemUnitPath ?? (host.platform === "darwin" ? SYSTEM_LAUNCH_DAEMON_PATH : SYSTEM_UNIT_PATH);
+  if ((host.platform !== "linux" && host.platform !== "darwin") || !existsSync(systemUnit)) return;
   throw new RequestError(`The own-account service is installed (${systemUnit}) and uses the same port. Run sudo annex uninstall --system first, or keep using that one.`);
 }
 

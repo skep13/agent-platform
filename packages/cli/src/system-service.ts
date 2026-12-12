@@ -4,7 +4,6 @@ import { RequestError, UsageError } from "./errors.js";
 import {
   ENV_FILE_HEADER,
   chooseConfigPath,
-  launchAgentPath,
   manualStartMessage,
   quoteShellArgument,
   quoteSystemd,
@@ -14,6 +13,7 @@ import {
   SYSTEMD_UNIT_NAME,
   type ServiceHost,
 } from "./install.js";
+import { buildMacInstallScript, buildMacUninstallScript } from "./system-service-macos.js";
 
 const { dirname, join } = posix;
 
@@ -48,7 +48,6 @@ const START_LIMIT_INTERVAL_SECONDS = 60;
 const START_LIMIT_BURST = 5;
 const UNIT_END_MARKER = "ANNEX_UNIT_END";
 const USER_NAME = /^[a-z_][a-z0-9_.-]*\$?$/i;
-const MACOS_SCRIPT = join("scripts", "move-core-to-agent.sh");
 const EVERY_REPO = "*";
 const MIN_GIT_MAJOR = 2;
 const MIN_GIT_MINOR = 46;
@@ -465,33 +464,30 @@ function needsRootMessage(command: string): string {
   ].join("\n");
 }
 
-function macosSteps(host: ServiceHost, command: "install" | "uninstall"): string[] {
-  const script = join(repoRoot(host), MACOS_SCRIPT);
-  if (command === "uninstall") return ["On macOS the own-account service comes from a script. To go back to running as you:", `  sudo bash ${quoteShellArgument(script)} --undo`];
-  const perUser = existsSync(launchAgentPath(host)) ? ["Run annex uninstall first: the per-user LaunchAgent would take the same port."] : [];
-  return [
-    "On macOS the core moves to its own account with a script:",
-    ...perUser,
-    "1. Make a standard user called agent in System Settings > Users & Groups.",
-    `2. Run: sudo bash ${quoteShellArgument(script)}`,
-    "It copies ~/agent-platform to /Users/agent, starts it as a LaunchDaemon with UserName agent, and makes /Users/Shared/agent-work for you both.",
-    "It expects Node at /opt/homebrew/bin/node and ~/.annex/lab3-key; read it first.",
-  ];
-}
-
 async function runScript(host: ServiceHost, command: string, script: string): Promise<string[]> {
   const result = await host.run("/bin/sh", ["-c", script]);
   if (result.status !== 0) throw new RequestError(`annex ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
   return result.output ? [result.output] : [];
 }
 
+function installScriptFor(host: ServiceHost, options: SystemInstallOptions): string {
+  if (host.platform !== "darwin") return buildSystemInstallScript(host, options);
+  const source = repoRoot(host);
+  const config = chooseConfigPath(host, options.config).path ?? join(source, "config.yaml");
+  return buildMacInstallScript(host, serviceOwner(host), source, config, options);
+}
+
+function uninstallScriptFor(host: ServiceHost, options: SystemUninstallOptions): string {
+  return host.platform === "darwin" ? buildMacUninstallScript(serviceOwner(host), options) : buildSystemUninstallScript(host, options);
+}
+
+function hasSystemService(host: ServiceHost): boolean {
+  return host.platform === "linux" || host.platform === "darwin";
+}
+
 export async function installSystemService(host: ServiceHost, options: SystemInstallOptions): Promise<string[]> {
-  if (host.platform === "darwin") {
-    if (options.print) return macosSteps(host, "install");
-    throw new RequestError(["annex install --system does not set this up by itself on macOS yet.", ...macosSteps(host, "install")].join("\n"));
-  }
-  if (host.platform !== "linux") throw new RequestError(manualStartMessage(host, "install --system"));
-  const script = buildSystemInstallScript(host, options);
+  if (!hasSystemService(host)) throw new RequestError(manualStartMessage(host, "install --system"));
+  const script = installScriptFor(host, options);
   if (options.print) return [script];
   if (host.uid !== 0) throw new RequestError(needsRootMessage("install"));
   if (!existsSync(host.corePath)) throw new RequestError(`The core is not built: ${host.corePath} is missing. Run "npm run build" first.`);
@@ -501,9 +497,8 @@ export async function installSystemService(host: ServiceHost, options: SystemIns
 }
 
 export async function uninstallSystemService(host: ServiceHost, options: SystemUninstallOptions): Promise<string[]> {
-  if (host.platform === "darwin") return macosSteps(host, "uninstall");
-  if (host.platform !== "linux") throw new RequestError(manualStartMessage(host, "uninstall --system"));
-  const script = buildSystemUninstallScript(host, options);
+  if (!hasSystemService(host)) throw new RequestError(manualStartMessage(host, "uninstall --system"));
+  const script = uninstallScriptFor(host, options);
   if (options.print) return [script];
   if (host.uid !== 0) throw new RequestError(needsRootMessage("uninstall"));
   return runScript(host, "uninstall", script);
