@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,6 +8,9 @@ import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import type { Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
+import { Auth } from "../src/auth.js";
+import { createApp } from "../src/server.js";
+import { TaskStore } from "../src/tasks.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 const tmp = (p: string) => mkdtempSync(join(tmpdir(), p));
@@ -62,6 +65,40 @@ async function askedInTerminal(command: string): Promise<string[]> {
   await runChat([], io);
   return prompts.filter((p) => p.includes("Allow?"));
 }
+
+describe("a chat's network or publish question", () => {
+  it("is answered only with the owner token; a named token can still answer the others", async () => {
+    const cfg = normalizeConfig({ server: { auth: "token" }, providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"], skills: ["code"] } } });
+    const reg = new Registry(cfg, async () => ["m"]);
+    await reg.refresh();
+    const home = tmp("annex-pub-auth-");
+    const folder = repo();
+    const steps = ["uname -s", "git fetch"];
+    const turn: TurnFn = async (req) => {
+      const results = req.messages.filter((m) => m.role === "tool").length;
+      return results < steps.length ? call("run_command", { command: steps[results]! }) : { content: "Done.", toolCalls: [] };
+    };
+    const chats = new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => folder });
+    const auth = new Auth(join(home, "data"));
+    const laptop = auth.createToken("laptop").token;
+    const owner = readFileSync(auth.ownerTokenPath, "utf8").trim();
+    const app = createApp(cfg, reg, new TaskStore(reg, async () => "", null), auth, chats);
+    const answer = (token: string, chatId: string, approvalId: string, decision: string) =>
+      app.fetch(new Request(`http://127.0.0.1:4400/api/chats/${chatId}/approvals/${approvalId}`, { method: "POST", headers: { host: "127.0.0.1:4400", authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ decision }) }));
+    const chat = await chats.create({ repo: folder, anyFolder: true });
+    const statuses: number[] = [];
+    await chats.subscribe(chat.id, 0, (_seq, event: ChatEvent) => {
+      if (event.type !== "approval") return;
+      setTimeout(async () => {
+        const named = await answer(laptop, chat.id, event.id, "once");
+        statuses.push(named.status);
+        if (named.status === 403) statuses.push((await answer(owner, chat.id, event.id, "deny")).status);
+      }, 0);
+    });
+    await chats.ask(chat.id, "go");
+    expect(statuses).toEqual([200, 403, 200]);
+  });
+});
 
 describe("an always answer in a chat", () => {
   it("is not remembered for a command that reaches the network or publishes", async () => {

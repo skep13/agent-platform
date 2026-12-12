@@ -171,6 +171,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return principal.kind === "named" ? `token ${principal.name}` : "owner";
   };
 
+  const heldByOwner = (c: Context<Env>) => c.get("principal").kind === "owner";
+  const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
+
   const transition = (action: (id: string, by: string) => unknown) => (c: Context<Env>) => {
     try {
       return c.json(action(c.req.param("id")!, whoOf(c)));
@@ -340,6 +343,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks/:id/pr", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "push a branch and open a pull request");
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
     const problem = pullRequestProblem(body);
     if (problem) return c.json({ error: problem }, 400);
@@ -357,6 +361,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.get("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.reviewComments(c.req.param("id"))));
 
   app.post("/api/tasks/:id/pr/comments", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "send review comments to a job");
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { ids?: unknown };
     const ids = body.ids;
     const valid = Array.isArray(ids) && ids.length > 0 && ids.length <= REVIEW_COMMENTS_MAX && ids.every((i) => typeof i === "string" && REVIEW_COMMENT_ID.test(i));
@@ -377,6 +382,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const body = (await c.req.json().catch(() => null)) as { decision?: unknown } | null;
     const decision = body?.decision;
     if (decision !== "once" && decision !== "always" && decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+    if (!heldByOwner(c) && tasks.approvalTier(c.req.param("id")!, c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
     return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by))(c);
   });
 
@@ -480,6 +486,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (b.decision !== "once" && b.decision !== "always" && b.decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+      if (!heldByOwner(c) && chats.approvalTier(id(c), c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
       return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny"));
     });
     app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));

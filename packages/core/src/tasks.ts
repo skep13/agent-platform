@@ -402,7 +402,7 @@ export class TaskStore extends EventEmitter {
   private queue: JobQueue;
   private resumable: Task[] = [];
   private sandboxDir: string | null;
-  private pending = new Map<string, { taskId: string; resolve: (d: ApprovalDecision, by: string) => void }>();
+  private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string) => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
@@ -761,6 +761,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
+  approvalTier(taskId: string, approvalId: string): Tier | null {
+    return this.pending.get(`${taskId}:${approvalId}`)?.tier ?? null;
+  }
+
   private denyPending(taskId: string): void {
     for (const p of this.pending.values()) if (p.taskId === taskId) p.resolve("deny", "stopped");
   }
@@ -812,7 +816,7 @@ export class TaskStore extends EventEmitter {
       const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
       const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
-      this.pending.set(key, { taskId: task.id, resolve: finish });
+      this.pending.set(key, { taskId: task.id, tier, resolve: finish });
       this.askRemote(task, req, finish);
     });
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;

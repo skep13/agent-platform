@@ -150,7 +150,12 @@ process list.
 
 Only the owner token may call these. A named token gets 403
 `{ "error": "only the owner token can manage tokens" }`. Named tokens can use
-every other route.
+every other route, except the ones that act with the owner's GitHub token or
+let something reach the network: opening a pull request and pushing
+(`POST /api/tasks/:id/pr`), sending review comments
+(`POST /api/tasks/:id/pr/comments`), answering a `publish` question on a task
+or a chat, and `POST /api/server/allowed-hosts`. Those answer 403 to a named
+token.
 
 | Route | Reply |
 |---|---|
@@ -188,7 +193,7 @@ Every error from these endpoints is a JSON object with one field:
 |---|---|
 | 400 | A required field is missing, blank, or not a string, or the body is not JSON |
 | 401 | No token, a wrong or revoked token, or no valid session (see [authentication](#authentication)) |
-| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a token route |
+| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a route only the owner token may call |
 | 404 | No task with that id (or no token with that name) |
 | 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
 | 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
@@ -590,7 +595,9 @@ before it runs (never by the prompt):
 - The `approval_answer` event has `decision` and `by`: `owner`,
   `token <name>` for a named token, `discord`, `telegram`, `stopped`, or
   `nobody (no answer in time)`.
-- Any valid token can answer, as it can approve or apply a task.
+- Any valid token can answer an `outside` question, as it can approve or
+  apply a task. A `publish` question (on a task or a chat) takes the owner
+  token; a named token gets 403.
 - Chats follow the same rule for a command that reaches the network or
   publishes: an "always" answer counts as once and the next one is asked
   again, in `annex chat` (which offers only yes once or no) and in chats run

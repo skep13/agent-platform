@@ -112,6 +112,7 @@ interface Pending {
   id: string;
   command: string;
   reason: string;
+  tier?: Tier;
   resolve: (d: Decision) => void;
 }
 
@@ -423,7 +424,7 @@ export class ChatService {
     if (!everyTime && l.always.has(key)) return true;
     const id = randomUUID();
     const decision = await new Promise<Decision>((resolve) => {
-      l.pending.set(id, { id, command: req.command, reason: req.reason, resolve });
+      l.pending.set(id, { id, command: req.command, reason: req.reason, tier: req.tier, resolve });
       this.setStatus(l, "waiting");
       this.emit(l, { type: "approval", id, command: req.command, reason: req.reason });
       l.abort?.signal.addEventListener("abort", () => resolve("deny"), { once: true });
@@ -437,6 +438,10 @@ export class ChatService {
 
   get browser(): Browser | undefined {
     return this.deps.browser?.available ? this.deps.browser : undefined;
+  }
+
+  approvalTier(id: string, approvalId: string): Tier | null {
+    return this.live.get(id)?.pending.get(approvalId)?.tier ?? null;
   }
 
   answerApproval(id: string, approvalId: string, decision: Decision): void {

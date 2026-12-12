@@ -208,6 +208,34 @@ describe("approvals by phone", () => {
   });
 });
 
+describe("what only the owner token may do", () => {
+  const ask = (app: ReturnType<typeof createApp>, token: string, path: string, body?: unknown) =>
+    app.fetch(new Request(`http://127.0.0.1:4400${path}`, { method: "POST", headers: { host: "127.0.0.1:4400", authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }));
+
+  it("refuses a named token for pull requests, pushes, review comments and network or publish approvals, and lets it answer the rest", async () => {
+    const env = await setup([run("uname -s"), run("git push origin main")]);
+    const auth = new Auth(env.dataDir);
+    const laptop = auth.createToken("laptop").token;
+    const owner = readFileSync(auth.ownerTokenPath, "utf8").trim();
+    const app = createApp(env.cfg, env.reg, env.store, auth);
+    const task = env.store.create("work", { ...CODE, interactive: true });
+    const outside = await nextApproval(env.store, task.id, 1);
+    expect((await ask(app, laptop, `/api/tasks/${task.id}/approvals/${outside.id}`, { decision: "once" })).status).toBe(200);
+    const publish = await nextApproval(env.store, task.id, 2);
+    expect(publish.tier).toBe("publish");
+    const refused = await ask(app, laptop, `/api/tasks/${task.id}/approvals/${publish.id}`, { decision: "once" });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/owner token/);
+    expect((await ask(app, owner, `/api/tasks/${task.id}/approvals/${publish.id}`, { decision: "deny" })).status).toBe(200);
+    await settled(env.store, task.id);
+    for (const path of [`/api/tasks/${task.id}/pr`, `/api/tasks/${task.id}/pr/comments`]) {
+      const res = await ask(app, laptop, path, path.endsWith("comments") ? { ids: ["review-1"] } : {});
+      expect(res.status, path).toBe(403);
+    }
+    expect(env.store.actionsOf(task.id).some((a) => a.action === "pull request")).toBe(false);
+  });
+});
+
 describe("the action log", () => {
   it("records who did what, when and with what result, append-only on disk, and serves it over HTTP", async () => {
     const env = await setup([READ, EDIT]);
