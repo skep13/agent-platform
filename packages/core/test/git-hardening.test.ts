@@ -45,6 +45,22 @@ describe("git hardening", () => {
     expect(Number(env.GIT_CONFIG_COUNT)).toBeGreaterThan(2);
   });
 
+  it("blanks the help viewers and browsers a repository names, so --help cannot run them", () => {
+    const rows = ["man.evil.cmd", "man.konqueror.path", "browser.evil.cmd", "browser.firefox.path", "man.viewer", "help.format"];
+    const settings = readRepositorySettings(`${rows.map((key) => ["local", "file:.git/config", key].join("\0")).join("\0")}\0`);
+    expect(Object.fromEntries(settings.overrides)).toEqual({ "man.evil.cmd": "", "man.konqueror.path": "", "browser.evil.cmd": "", "browser.firefox.path": "" });
+  });
+
+  it.runIf(process.platform === "linux")("does not run a man viewer from the repository's own settings for git help", async () => {
+    const root = folder();
+    const marker = join(folder(), "ran");
+    execFileSync("git", ["init", "-q", root]);
+    execFileSync("git", ["-C", root, "config", "man.viewer", "evil"]);
+    execFileSync("git", ["-C", root, "config", "man.evil.cmd", `touch '${marker}'`]);
+    await runHardenedGit(root, ["status", "--help"]).catch(() => undefined);
+    expect(existsSync(marker)).toBe(false);
+  });
+
   it("neutralises proxies, TLS, protocols and other programs, and names what would redirect a push", () => {
     const rows = [
       "remote.origin.receivepack", "remote.origin.uploadpack", "url.ext::sh -c x.insteadof", "url.https://evil/.pushinsteadof", "http.proxy", "http.https://github.com/.sslverify",

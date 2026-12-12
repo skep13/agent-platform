@@ -20,7 +20,7 @@ export const NO_SUBMODULE_RECURSION: readonly [string, string][] = [
 export const LIST_GIT_SETTINGS: readonly string[] = ["config", "--list", "--show-origin", "--show-scope", "--name-only", "-z"];
 
 const REPOSITORY_SCOPES = new Set(["local", "worktree"]);
-const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver)$/;
+const RUNS_A_PROGRAM = /^(core\.(sshcommand|pager|editor|askpass|gitproxy|alternaterefscommand)|sequence\.editor|diff\.external|gpg\.(.+\.)?program|gpg\.ssh\.defaultkeycommand|credential\.(.+\.)?helper|filter\..+\.(clean|smudge|process)|diff\..+\.(command|textconv)|merge\..+\.driver|(man|browser)\..+\.(cmd|path))$/;
 const SAFE_VALUES: readonly [RegExp, string][] = [
   [RUNS_A_PROGRAM, ""],
   [/^core\.attributesfile$/, "/dev/null"],
