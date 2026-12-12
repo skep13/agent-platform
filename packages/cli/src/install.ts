@@ -86,7 +86,7 @@ export function escapeXml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 
-function quoteSystemd(text: string): string {
+export function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
@@ -106,7 +106,7 @@ function refuseControlCharacters(what: string, value: string): void {
   if (CONTROL_CHARACTERS.test(value)) throw new UsageError(`The ${what} contains a control character, which a service file cannot hold`);
 }
 
-function configHome(host: ServiceHost): string {
+export function configHome(host: ServiceHost): string {
   return host.env.XDG_CONFIG_HOME?.trim() || join(host.home, ".config");
 }
 
@@ -215,24 +215,24 @@ export function planService(host: ServiceHost, configPath: string | undefined, c
   throw new RequestError(manualStartMessage(host, command));
 }
 
-const launchdDomain = (host: ServiceHost) => `gui/${host.uid}`;
-const launchdTarget = (host: ServiceHost) => `${launchdDomain(host)}/${LAUNCHD_LABEL}`;
+export const launchdDomain = (host: ServiceHost) => `gui/${host.uid}`;
+const launchdTarget = (host: ServiceHost, label = LAUNCHD_LABEL) => `${launchdDomain(host)}/${label}`;
 
-async function runChecked(host: ServiceHost, command: string, args: string[]): Promise<void> {
+export async function runChecked(host: ServiceHost, command: string, args: string[]): Promise<void> {
   const result = await host.run(command, args);
   if (result.status !== 0) {
     throw new RequestError(`${[command, ...args].join(" ")} failed with exit status ${result.status}${result.output ? `: ${result.output}` : ""}`);
   }
 }
 
-async function writeReplacing(path: string, content: string): Promise<void> {
+export async function writeReplacing(path: string, content: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
   const staging = `${path}.tmp-${process.pid}`;
   await writeFile(staging, content, { mode: 0o644 });
   await rename(staging, path);
 }
 
-async function readIfPresent(path: string): Promise<string | undefined> {
+export async function readIfPresent(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");
   } catch (e) {
@@ -311,8 +311,8 @@ function assertConfigIsFile(path: string): void {
   if (!statSync(path).isFile()) throw new UsageError(`The config path ${path} is not a file`);
 }
 
-async function unloadLaunchAgent(host: ServiceHost): Promise<void> {
-  const target = launchdTarget(host);
+export async function unloadLaunchAgent(host: ServiceHost, label = LAUNCHD_LABEL): Promise<void> {
+  const target = launchdTarget(host, label);
   const bootout = await host.run("launchctl", ["bootout", target]);
   for (let attempt = 0; attempt < UNLOAD_POLL_ATTEMPTS; attempt++) {
     if ((await host.run("launchctl", ["print", target])).status !== 0) return;

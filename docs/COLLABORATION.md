@@ -38,6 +38,71 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-12 · drew-codes-things · M1 review fixes
+
+On `m1-complete-cteno`, one commit per finding of a review of 629e0b6, each
+with a test that failed before it.
+
+- A container job could rewrite `.git` (gitdir, `core.fsmonitor`, hooks) and
+  run code on the host the next time the service ran git there. `.git` is now
+  mounted read-only at `/work/.git`, and the git calls M1 adds run with
+  `-c core.hooksPath=/dev/null -c core.fsmonitor=false` through one helper,
+  `git-hardening.ts` (`hardenedGit`). In your `sandbox.ts` only `git()` uses
+  it, and the diff gained `--no-ext-diff`; the `security-followups` branch
+  hardens the rest.
+- `annex reviews` shows the comments first and sends nothing until the owner
+  says yes; only comments from OWNER or COLLABORATOR are offered, and the yes
+  is bound to a hash of each comment as shown (an edit since means 409).
+- The GitHub token goes only to github.com or the `apiUrl` host; any other
+  push remote is refused with a message.
+- `annex setup --tunnel` asks for (or takes) the host name and adds it to
+  `server.allowedHosts` through `POST /api/server/allowed-hosts` (owner,
+  direct loopback, no forwarding headers; exclusive temp file, a symlinked
+  config.yaml is refused), showing the change; `--quick` is gone.
+- Commands nobody watches (coding jobs and chats) run in the container when
+  one is configured, else in your sandbox, else are refused. This reverses
+  "the sandbox before a container" in `runnerFor` (tools.ts) and its test;
+  git still runs in the sandbox, since it cannot run in the container.
+- The command classifier looks through `env`, `xargs`, `sudo`, `nice`,
+  `timeout`, `nohup`, `command`, `exec` and `sh -c`/`bash -c`, and past a
+  program's own options (`npm -w pkg publish`, `cargo +nightly publish`,
+  `git -C . push`); runner targets named publish, deploy, release, upload or
+  push ask every time; "always" for a wrapper or a package or git tool is
+  stored for the whole command, never the program.
+- Only the owner token opens pull requests, pushes, sends review comments and
+  answers publish questions.
+- Smaller ones: phone questions stop once answered elsewhere and say
+  "Already answered."; the log names the paired person who answered; queue
+  aging (`tasks.queue.agingMinutes`, default 30) and an estimate from elapsed
+  time without approval waits; `annex diff` uses a copy of the index;
+  this core's leftover containers (label `annex.instance`, id in
+  `instance-id` in the data directory) are removed at start-up when
+  containers are on; clearer
+  `annex code` message without a terminal; `annex apply --mode patch` is byte
+  exact.
+
+Decisions for Jacob (each is easy to change):
+
+- Every paired Telegram chat can approve a job's command outside the
+  allowed list, not only one (publish questions go to the owner's chat only,
+  see below).
+- Without a terminal, commands outside the allowed list are refused at once,
+  but network or publish commands wait up to 10 minutes for an answer on the
+  web page or by phone.
+- In an unattended chat at the "full" tier, publish commands are approved
+  without asking.
+- The queue ages waiting jobs up a priority after `agingMinutes` instead of
+  keeping strict priority; set it to 0 for strict priority.
+- For container jobs, git still runs on the host (with the hardened flags and
+  a read-only `.git` in the container), not in the container.
+- Owner-only routes: opening a pull request, pushing, sending review comments
+  and answering publish questions refuse named tokens. This is a tightening;
+  relax it in `server.ts` (`heldByOwner`) if named tokens should keep them.
+- Phones follow the same rule: a publish question goes only to the owner's
+  Telegram chat, taken to be the earliest paired chat still paired (Discord
+  already counts only the owner's account). Relax it in `tasks.ts`
+  (`askRemote`, the `ownerOnly` argument), or pick the owner another way.
+
 ### 2026-12-11 · Claude · Back to Annex; desktop app; a browser the agent drives
 
 - The name and look are Annex again, to match main: the Extension icon, the
@@ -58,6 +123,50 @@ changes that touch the same files should be done one at a time, not in parallel.
   page live; the owner can take over to sign in and hand it back.
 - Tried with Qwen4: it opened a page and followed a link while the view
   followed; a click in the live view moved the real page.
+
+### 2026-12-11 · drew-codes-things · M1: diff and apply, containers, safety, GitHub, queue, setup
+
+On `m1-complete-cteno` (the branch keeps its name; everything in it uses the
+Annex names again), merged with `cteno-parity` up to 962de6b. Draft PR #16 is
+only for CI; do not merge it.
+
+- `annex diff` and apply modes (`merge`, `ff`, `patch`, `--target`) extend
+  `applySandbox`/`diffSandbox`, the path chats and `annex code` already use;
+  the default merge is unchanged.
+- Containers (`containers.ts`, `tasks.container`): an optional Docker or
+  Podman runner per coding job. For unattended commands your sandbox
+  (sandbox-exec, bubblewrap) always wins; a container is used only where there
+  is none, and `git` is refused there. Smoke test behind `ANNEX_CONTAINER_SMOKE`
+  in CI.
+- Safety (`safety.ts`, `actions.ts`): tiers per tool call, a `tier` option per
+  task, network or publish commands asked every time, approvals also through
+  Discord or Telegram for jobs nobody is at, `annex log` and
+  `GET /api/tasks/:id/actions` (append-only JSONL), stop removes containers.
+- GitHub (`github.ts`, `tasks.github`): `annex pr`, `annex checks`,
+  `annex reviews`; REST with a token from the environment or `gh`, passed to
+  git as a header for an https remote only.
+- Queue (`queue.ts`, `tasks.queue`): slots per worker model, priorities,
+  place and estimated wait on waiting tasks, `annex queue`, `annex cancel`,
+  waiting tasks survive a restart. The start time is `task.started`, not a new
+  event, so existing event sequences are unchanged.
+- `annex setup` (`packages/cli/src/tunnel.ts`, docs/REMOTE.md): refuses
+  unless token auth is on and the caller holds the owner token; `--quick`
+  try-out tunnel with a warning; `--tunnel` writes the ingress config and
+  prints the Cloudflare account steps, never runs them; `--service` installs
+  through the `annex install` paths (a few install.ts helpers are now
+  exported). Tested with a fake cloudflared.
+- Chats (`chat-service.ts`, `chat.ts`) no longer remember "always" for a
+  network or publish command, the same rule as jobs. Your "job setup is asked
+  every time" rule (`rememberable`) and this one are now one check in both
+  chat paths, so neither is remembered and `annex chat` offers only yes once
+  or no for them.
+- Changed in your code only where a feature needed it: `agent.ts` sends calls
+  to tools a job was not offered through `onStep`; `tools.ts` picks one runner
+  (sandbox, container or host); `core.test.ts` expects the new `tasks` keys.
+- Not done: GitHub, the queue and the tunnel are tested against fakes only;
+  no real tunnel was opened.
+  `jail.test.ts` (2) and `skill-store.test.ts` (2), which failed on Linux on
+  6d49ab8, pass on this branch after 962de6b.
 
 ### 2026-12-11 · Claude · Web access for jobs; Linux sandbox
 

@@ -3,6 +3,8 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, sep } from "node:path";
 import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./chat.js";
+import { asksEveryTime, type Tier } from "./safety.js";
+import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
@@ -102,12 +104,16 @@ export interface ChatServiceDeps {
   browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: () => Tool[];
+  container?: ContainerSettings;
+  detectRuntime?: RuntimeDetector;
+  instance?: string;
 }
 
 interface Pending {
   id: string;
   command: string;
   reason: string;
+  tier?: Tier;
   resolve: (d: Decision) => void;
 }
 
@@ -368,6 +374,7 @@ export class ChatService {
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home);
     try {
+      const container = l.unattended ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
         model: model.name,
@@ -383,6 +390,7 @@ export class ChatService {
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
         jail: l.unattended,
+        container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
@@ -401,13 +409,23 @@ export class ChatService {
     }
   }
 
-  private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
+  private async containerFor(l: Live): Promise<JobContainer | undefined> {
+    const settings = this.deps.container;
+    if (!settings) return undefined;
+    const repo = this.deps.repos().find((r) => r.path === l.sandbox.repo) ?? { name: "", path: l.sandbox.repo };
+    if (!wantsContainer(settings, repo, undefined)) return undefined;
+    const runtime = await (this.deps.detectRuntime ?? detectRuntime)(settings.runtime);
+    return runtime ? { runtime, settings, taskId: l.id, instance: this.deps.instance } : undefined;
+  }
+
+  private async askOwner(l: Live, req: { command: string; reason: string; tier?: Tier }): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
     const key = approvalKey(req.command);
-    if (l.always.has(key)) return true;
+    const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
+    if (!everyTime && l.always.has(key)) return true;
     const id = randomUUID();
     const decision = await new Promise<Decision>((resolve) => {
-      l.pending.set(id, { id, command: req.command, reason: req.reason, resolve });
+      l.pending.set(id, { id, command: req.command, reason: req.reason, tier: req.tier, resolve });
       this.setStatus(l, "waiting");
       this.emit(l, { type: "approval", id, command: req.command, reason: req.reason });
       l.abort?.signal.addEventListener("abort", () => resolve("deny"), { once: true });
@@ -415,12 +433,16 @@ export class ChatService {
     l.pending.delete(id);
     this.emit(l, { type: "approval_answer", id, decision });
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
-    if (decision === "always" && rememberable(req.command)) l.always.add(key);
+    if (decision === "always" && !everyTime) l.always.add(key);
     return decision !== "deny";
   }
 
   get browser(): Browser | undefined {
     return this.deps.browser?.available ? this.deps.browser : undefined;
+  }
+
+  approvalTier(id: string, approvalId: string): Tier | null {
+    return this.live.get(id)?.pending.get(approvalId)?.tier ?? null;
   }
 
   answerApproval(id: string, approvalId: string, decision: Decision): void {

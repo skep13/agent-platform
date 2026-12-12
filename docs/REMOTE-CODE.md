@@ -56,4 +56,6 @@ Worktrees go to `~/.annex/sandboxes`, outside every project, so a parent
   an ssh key and revoke it with `annex token revoke <name>`.
 - The link is plain http. The cable between the two machines is private; use
   https (a tunnel) for anything else.
-- Commands still run as your user on the Mac. Containers come later.
+- Commands still run as your user on the Mac, unless `tasks.container` (or
+  `container: true` on the task) puts them in a container; see
+  [API.md](API.md#containers-for-coding-jobs).

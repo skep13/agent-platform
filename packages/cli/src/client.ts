@@ -1,6 +1,7 @@
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
-import type { ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { AllowedHostChange } from "./tunnel.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -14,6 +15,9 @@ export interface StartOptions {
   skill?: "code";
   interactive?: boolean;
   review?: boolean;
+  container?: boolean;
+  tier?: "read-only" | "workspace-write" | "commands" | "ask";
+  priority?: "low" | "normal" | "high";
 }
 
 const BAD_PORT = "bad port";
@@ -179,8 +183,32 @@ export class Client {
     return this.call("POST", "/api/tasks", { prompt, ...options });
   }
 
-  apply(id: string): Promise<Task> {
-    return this.call("POST", `/api/tasks/${id}/apply`);
+  apply(id: string, options: { mode?: "merge" | "ff" | "patch"; target?: string } = {}): Promise<Task & { patch?: string }> {
+    return this.call("POST", `/api/tasks/${id}/apply`, options);
+  }
+
+  pullRequest(id: string, options: { base?: string; title?: string; draft?: boolean }): Promise<Task> {
+    return this.call<Task>("POST", `/api/tasks/${id}/pr`, options);
+  }
+
+  pullRequestStatus(id: string): Promise<PullRequestStatus> {
+    return this.call<PullRequestStatus>("GET", `/api/tasks/${id}/pr`);
+  }
+
+  reviewComments(id: string): Promise<ReviewPreview> {
+    return this.call<ReviewPreview>("GET", `/api/tasks/${id}/pr/comments`);
+  }
+
+  sendReviewComments(id: string, comments: Pick<ReviewComment, "id" | "hash">[]): Promise<{ task: Task; sent: number }> {
+    return this.call<{ task: Task; sent: number }>("POST", `/api/tasks/${id}/pr/comments`, { comments: comments.map(({ id: commentId, hash }) => ({ id: commentId, hash })) });
+  }
+
+  async actions(id: string): Promise<ActionEntry[]> {
+    return (await this.call<{ actions: ActionEntry[] }>("GET", `/api/tasks/${id}/actions`)).actions;
+  }
+
+  diff(id: string): Promise<TaskDiff> {
+    return this.call("GET", `/api/tasks/${id}/diff`);
   }
 
   reject(id: string): Promise<Task> {
@@ -203,6 +231,14 @@ export class Client {
     return this.call("POST", `/api/tasks/${id}/message`, { note });
   }
 
+  cancel(id: string): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/cancel`);
+  }
+
+  queue(): Promise<QueueSnapshot> {
+    return this.call("GET", "/api/queue");
+  }
+
   stop(id: string): Promise<Task> {
     return this.call("POST", `/api/tasks/${id}/stop`);
   }
@@ -217,6 +253,21 @@ export class Client {
 
   importHermes(from?: string): Promise<HermesImport> {
     return this.call("POST", "/api/import/hermes", from ? { from } : {});
+  }
+
+  async authMode(): Promise<"token" | "off"> {
+    return (await this.call<{ auth: "token" | "off" }>("GET", "/api/info")).auth;
+  }
+
+  allowHost(host: string): Promise<AllowedHostChange> {
+    return this.call<AllowedHostChange>("POST", "/api/server/allowed-hosts", { host });
+  }
+
+  async holdsOwnerToken(): Promise<boolean> {
+    const res = await this.send("GET", "/api/tokens");
+    if (res.ok) return true;
+    if (res.status === 403 || res.status === 409) return false;
+    throw await this.refused(res);
   }
 
   tokens(): Promise<TokenList> {

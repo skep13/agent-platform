@@ -26,8 +26,13 @@ Some later pieces were built first, to make it usable every day.
   webhook; web search and chosen sites for jobs; `annex doctor`;
   `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
-- **Still to build:** containers, the durable queue, GitHub pull requests,
-  `annex diff`, `annex setup`, the phone app, subscriptions as workers,
+- **Built on `m1-complete-cteno`:** `annex diff` and apply modes; containers
+  as an optional runner per coding job (Docker or Podman; on a host with no
+  sandbox, such as Windows, they also let unattended commands run); safety
+  tiers, approvals and an action log; GitHub pull requests, CI and review
+  comments from a job; the durable queue; `annex setup` with a Cloudflare
+  Tunnel.
+- **Still to build:** the phone app, subscriptions as workers,
   Slack and other chat apps, a browser the agent drives, secrets the agent
   never sees.
 
@@ -46,8 +51,11 @@ Some later pieces were built first, to make it usable every day.
 - The service runs in the background under its own account
   (`annex install`: launchd or systemd).
 - Terminal client `annex` and a documented HTTP API ([API.md](API.md)):
-  start a job, watch it, list, diff, message, approve, stop. Everything but
-  diff is built; diff waits for sandboxes, because jobs produce no files yet.
+  start a job, watch it, list, diff, message, approve, apply, stop. Built:
+  `annex diff` shows a coding job's changes against the commit it started
+  from, and `annex apply` brings an approved branch in as a merge, a
+  fast-forward or a patch, into a named branch or the checked-out one,
+  reporting conflicts and never touching a checkout with uncommitted changes.
 - Sandboxes per job (git worktree + container), carrying over the Room of
   AIs test bench; tools to read/edit files, run commands and tests.
   **First slice built:** with `tasks.workspace` set, a coding task runs a worker
@@ -55,16 +63,34 @@ Some later pieces were built first, to make it usable every day.
   own git worktree, every call goes on the timeline, the overseer reviews the
   diff, and reviewer or owner notes send the worker back into the same
   worktree. Tool calling falls back to JSON actions for models that refuse
-  `tools`. Not yet: containers, approval tiers for commands outside the
-  allowlist, `annex diff`, and applying an approved branch.
+  `tools`. Containers are built too: with `tasks.container` (or
+  `container: true` on a task) each command runs in a Docker or Podman
+  container with only the worktree mounted, no network unless allowed, and
+  CPU and memory limits; with no runtime the worktree-only sandbox carries
+  on with a notice. Approval tiers are built (see the Safety item below).
 - Tool calling over the OpenAI API, with a fallback for models that can't.
-- GitHub: open a PR from a job, answer review comments, read CI.
+- GitHub: open a PR from a job, answer review comments, read CI. **Built:**
+  `annex pr` pushes a coding job's branch and opens (or updates) a pull
+  request, `annex checks` reads its CI, and `annex reviews` sends new review
+  comments to the worker as a note; a token from the environment or `gh`.
 - Durable queue: slots per model, priorities, position and estimated wait
-  everywhere, cancel.
+  everywhere, cancel. **Built:** `tasks.queue` slots per worker model,
+  `low`/`normal`/`high` priority, the place and estimated wait on every
+  waiting task (`annex list`, `annex show`, `annex queue`, the web app),
+  `annex cancel`, and waiting tasks survive a restart.
 - Owner token, CLI tokens, web login and single-user mode (built; see
   [API.md](API.md#authentication)). One owner per install.
-- Safety: tiers, approvals, action log, stop.
-- `annex setup` offers a Cloudflare Tunnel for remote access.
+- Safety: tiers, approvals, action log, stop. **Built:** a coding job's tool
+  calls fall in read-only, workspace-write, allowlisted, outside-the-allowlist
+  (ask the owner) and network-or-publish (ask every time) tiers, capped per
+  task; approvals go to the timeline, the terminal, the web app and the
+  Discord or Telegram bot; an append-only action log per job (`annex log`);
+  stop kills the job's command and its container.
+- `annex setup` offers a Cloudflare Tunnel for remote access. **Built:** it
+  refuses unless token auth is on and you hold the owner token; `--tunnel`
+  adds the host name to `server.allowedHosts` (showing the change), writes a
+  named tunnel's ingress config and prints the account steps it never runs;
+  `--service` runs it at login. See [REMOTE.md](REMOTE.md).
 
 ### M2 – Your models, your subscriptions, your phone
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and

@@ -52,7 +52,18 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     return { chat };
   });
 
-  return { telegram, discord, scheduler };
+  const remote = {
+    reachable: () => discord.configured || (telegram.status().configured && telegram.status().allowed.length > 0),
+    channel: () => (discord.configured ? "discord" : "telegram"),
+    confirm: async (question: string, signal: AbortSignal, ownerOnly: boolean) => {
+      let who = "";
+      const options = { signal, ownerOnly, answeredBy: (name: string) => (who = name) };
+      const yes = discord.configured ? await discord.confirm(question, undefined, options) : await telegram.confirm(question, undefined, options);
+      return { yes, who };
+    },
+  };
+
+  return { telegram, discord, scheduler, remote };
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;

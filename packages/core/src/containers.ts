@@ -1,0 +1,180 @@
+import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export type RuntimeName = "docker" | "podman";
+
+export type RuntimeChoice = "auto" | RuntimeName;
+
+export const RUNTIME_CHOICES: RuntimeChoice[] = ["auto", "docker", "podman"];
+
+export interface ContainerSettings {
+  enabled: boolean;
+  repos: string[];
+  runtime: RuntimeChoice;
+  image: string;
+  network: boolean;
+  cpus: number;
+  memory: string;
+}
+
+export const DEFAULT_CONTAINER: ContainerSettings = {
+  enabled: false,
+  repos: [],
+  runtime: "auto",
+  image: "node:22-bookworm-slim",
+  network: false,
+  cpus: 2,
+  memory: "2g",
+};
+
+export const CONTAINER_LIMITS = { cpus: { min: 0.1, max: 64 } };
+
+export const MEMORY_SIZE = /^\d+(\.\d+)?[kmg]?$/i;
+
+export const IMAGE_NAME = /^[a-z0-9][a-z0-9._\-/:@]*$/i;
+
+export interface ContainerRuntime {
+  name: RuntimeName;
+  command: string;
+  prefix: string[];
+}
+
+export interface JobContainer {
+  runtime: ContainerRuntime;
+  settings: ContainerSettings;
+  taskId: string;
+  instance?: string;
+}
+
+export type Probe = (command: string, args: string[]) => Promise<boolean>;
+
+export type RuntimeDetector = (choice: RuntimeChoice) => Promise<ContainerRuntime | null>;
+
+const PROBE_TIMEOUT_MS = 10_000;
+const REMOVE_TIMEOUT_MS = 30_000;
+const PIDS_LIMIT = "512";
+const WORK_DIR = "/work";
+const WORK_GIT = `${WORK_DIR}/.git`;
+const TASK_LABEL = "annex.task";
+const INSTANCE_LABEL = "annex.instance";
+const INSTANCE_FILE = "instance-id";
+const INSTANCE_ID = /^[0-9a-f]{32}$/;
+const INSTANCE_ID_BYTES = 16;
+
+export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job nobody is watching may not run it where there is no sandbox. Nothing was run.";
+
+export const NO_RUNTIME_NOTICE =
+  "No Docker or Podman was found, so this job's commands run in its worktree only, as the service's user, with the network the service has.";
+
+const probeCommand: Probe = (command, args) =>
+  new Promise((resolve) => {
+    execFile(command, args, { timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error) => resolve(!error));
+  });
+
+export async function detectRuntime(choice: RuntimeChoice, probe: Probe = probeCommand): Promise<ContainerRuntime | null> {
+  const candidates: RuntimeName[] = choice === "auto" ? ["docker", "podman"] : [choice];
+  for (const name of candidates) {
+    if (await probe(name, ["version"])) return { name, command: name, prefix: [] };
+  }
+  return null;
+}
+
+export const containerName = (taskId: string) => `annex-${taskId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job"}-${randomBytes(4).toString("hex")}`;
+
+function userArgs(runtime: ContainerRuntime): string[] {
+  if (runtime.name === "podman") return ["--userns=keep-id"];
+  const uid = process.getuid?.();
+  const gid = process.getgid?.();
+  return uid === undefined || gid === undefined ? [] : ["--user", `${uid}:${gid}`];
+}
+
+function gitMount(root: string): string[] {
+  const git = join(root, ".git");
+  return existsSync(git) ? ["--mount", `type=bind,source=${git},target=${WORK_GIT},readonly`] : [];
+}
+
+export function runArgs(job: JobContainer, root: string, name: string, words: string[]): string[] {
+  if (root.includes(",")) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
+  const { settings } = job;
+  return [
+    ...job.runtime.prefix,
+    "run",
+    "--rm",
+    "--name",
+    name,
+    "--label",
+    `${TASK_LABEL}=${job.taskId}`,
+    ...(job.instance ? ["--label", `${INSTANCE_LABEL}=${job.instance}`] : []),
+    ...(settings.network ? [] : ["--network", "none"]),
+    "--cpus",
+    String(settings.cpus),
+    "--memory",
+    settings.memory,
+    "--pids-limit",
+    PIDS_LIMIT,
+    "--cap-drop",
+    "ALL",
+    "--security-opt",
+    "no-new-privileges",
+    "--read-only",
+    "--tmpfs",
+    "/tmp",
+    "--mount",
+    `type=bind,source=${root},target=${WORK_DIR}`,
+    ...gitMount(root),
+    "-w",
+    WORK_DIR,
+    "-e",
+    "CI=1",
+    "-e",
+    "HOME=/tmp",
+    ...userArgs(job.runtime),
+    settings.image,
+    ...words,
+  ];
+}
+
+function runtimeCall(runtime: ContainerRuntime, args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(runtime.command, [...runtime.prefix, ...args], { timeout: REMOVE_TIMEOUT_MS, windowsHide: true }, (error, stdout) => resolve(error ? "" : stdout));
+  });
+}
+
+export async function removeContainer(runtime: ContainerRuntime, name: string): Promise<void> {
+  await runtimeCall(runtime, ["rm", "-f", name]);
+}
+
+async function removeLabelled(runtime: ContainerRuntime, filter: string): Promise<string[]> {
+  const listed = await runtimeCall(runtime, ["ps", "-aq", "--filter", filter]);
+  const ids = listed.split(/\s+/).filter(Boolean);
+  for (const id of ids) await removeContainer(runtime, id);
+  return ids;
+}
+
+export function removeTaskContainers(runtime: ContainerRuntime, taskId: string): Promise<string[]> {
+  return removeLabelled(runtime, `label=${TASK_LABEL}=${taskId}`);
+}
+
+export function loadInstanceId(dataDir: string): string {
+  const file = join(dataDir, INSTANCE_FILE);
+  const kept = existsSync(file) ? readFileSync(file, "utf8").trim() : "";
+  if (INSTANCE_ID.test(kept)) return kept;
+  const made = randomBytes(INSTANCE_ID_BYTES).toString("hex");
+  mkdirSync(dataDir, { recursive: true });
+  writeFileSync(file, `${made}\n`, { mode: 0o600 });
+  return made;
+}
+
+const containersConfigured = (settings: ContainerSettings): boolean => settings.enabled || settings.repos.length > 0;
+
+export async function removeLeftoverContainers(settings: ContainerSettings, instance: string, detect: RuntimeDetector = detectRuntime): Promise<string[]> {
+  if (!containersConfigured(settings)) return [];
+  const runtime = await detect(settings.runtime);
+  return runtime ? removeLabelled(runtime, `label=${INSTANCE_LABEL}=${instance}`) : [];
+}
+
+export function wantsContainer(settings: ContainerSettings, repo: { name: string; path: string }, asked: boolean | undefined): boolean {
+  return asked === true || settings.enabled || settings.repos.includes(repo.name) || settings.repos.includes(repo.path);
+}

@@ -174,6 +174,73 @@ describe("telegram questions", () => {
     expect(sent.at(-1)).toBe("true");
     t.stop();
   });
+
+  it("puts a network or publish question to the owner's phone only, the first one paired", async () => {
+    const sent: { chat: number; text: string }[] = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) {
+        const body = JSON.parse(init!.body as string);
+        sent.push({ chat: body.chat_id, text: body.text });
+      }
+      if (String(url).endsWith("/getUpdates")) return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      return new Response(JSON.stringify({ ok: true, result: { username: "mybot" } }));
+    }) as typeof fetch;
+    const t = new Telegram(tmp(), async () => "", fakeFetch);
+    await t.setToken(`123456:${"a".repeat(35)}`);
+    expect(await t.confirm("Nobody?", 60_000, { ownerOnly: true })).toBe(false);
+    for (const [id, username] of [[7, "ann"], [8, "bob"]] as const) {
+      await t.receive({ chat: { id }, from: { username }, text: "hi" });
+      t.approve(t.status().waiting[0]!.code);
+    }
+    expect(t.status().owner).toBe(7);
+    let who = "";
+    const asked = t.confirm("Publish?", 60_000, { ownerOnly: true, answeredBy: (name) => (who = name) });
+    for (let i = 0; i < 100 && !sent.some((s) => s.text.includes("Publish?")); i++) await new Promise((r) => setTimeout(r, 5));
+    const question = sent.filter((s) => s.text.includes("Publish?"));
+    expect(question.map((s) => s.chat)).toEqual([7]);
+    const code = /yes (\d{4})/.exec(question[0]!.text)![1]!;
+    await t.receive({ chat: { id: 8 }, text: `yes ${code}` });
+    expect(sent.at(-1)).toEqual({ chat: 8, text: "Only the owner's phone can answer this one." });
+    await t.receive({ chat: { id: 7 }, text: `no ${code}` });
+    expect(await asked).toBe(false);
+    expect(who).toBe("ann");
+    t.unpair(7);
+    expect(t.status().owner).toBe(8);
+    t.stop();
+  });
+
+  it("names who answered, and once a question is settled elsewhere says so to a late reply", async () => {
+    const sent: { chat: number; text: string }[] = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) {
+        const body = JSON.parse(init!.body as string);
+        sent.push({ chat: body.chat_id, text: body.text });
+      }
+      if (String(url).endsWith("/getUpdates")) return new Promise<Response>((_, reject) => init!.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      return new Response(JSON.stringify({ ok: true, result: { username: "mybot" } }));
+    }) as typeof fetch;
+    const t = new Telegram(tmp(), async () => "", fakeFetch);
+    await t.setToken(`123456:${"a".repeat(35)}`);
+    await t.receive({ chat: { id: 7 }, from: { username: "ann" }, text: "hi" });
+    t.approve(t.status().waiting[0]!.code);
+    const codeOf = (question: string) => /yes (\d{4})/.exec(sent.find((s) => s.text.includes(question))!.text)![1]!;
+
+    let who = "";
+    const first = t.confirm("First?", 60_000, { answeredBy: (name) => (who = name) });
+    for (let i = 0; i < 100 && !sent.some((s) => s.text.includes("First?")); i++) await new Promise((r) => setTimeout(r, 5));
+    await t.receive({ chat: { id: 7 }, text: `no ${codeOf("First?")}` });
+    expect(await first).toBe(false);
+    expect(who).toBe("ann");
+
+    const settled = new AbortController();
+    const second = t.confirm("Second?", 60_000, { signal: settled.signal });
+    for (let i = 0; i < 100 && !sent.some((s) => s.text.includes("Second?")); i++) await new Promise((r) => setTimeout(r, 5));
+    settled.abort();
+    expect(await second).toBe(false);
+    await t.receive({ chat: { id: 7 }, text: `yes ${codeOf("Second?")}` });
+    expect(sent.at(-1)).toEqual({ chat: 7, text: "Already answered." });
+    t.stop();
+  });
 });
 
 describe("proposed skills and past chats", () => {
@@ -218,5 +285,32 @@ describe("discord", () => {
     const stranger = new Discord(tmp(), fake("999999999999999999"), 1);
     await stranger.connect(token, owner);
     expect(await stranger.confirm("Run it?", 30)).toBe(false);
+  });
+
+  it("names who answered, and stops watching for reactions once the question is settled elsewhere", async () => {
+    const owner = "123456789012345678";
+    const calls: string[] = [];
+    const quiet = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${decodeURIComponent(String(url))}${init?.body ? ` ${init.body}` : ""}`);
+      if (init?.method === "PUT") return new Response(null, { status: 204 });
+      if (init?.method === "GET") return new Response(JSON.stringify([{ id: "bot" }]));
+      return new Response(JSON.stringify({ id: "1" }));
+    }) as typeof fetch;
+    const d = new Discord(tmp(), quiet, 1);
+    await d.connect(token, owner);
+    const settled = new AbortController();
+    const asked = d.confirm("Run it?", 60_000, { signal: settled.signal });
+    for (let i = 0; i < 200 && !calls.some((c) => c.startsWith("GET") && c.includes("reactions")); i++) await new Promise((r) => setTimeout(r, 5));
+    settled.abort();
+    expect(await asked).toBe(false);
+    const after = calls.length;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls.slice(after).filter((c) => c.startsWith("GET"))).toEqual([]);
+    expect(calls.some((c) => c.includes("Already answered."))).toBe(true);
+    let who = "";
+    const mine = new Discord(tmp(), fake(owner), 1);
+    await mine.connect(token, owner);
+    expect(await mine.confirm("Run it?", 200, { answeredBy: (name) => (who = name) })).toBe(true);
+    expect(who).toBe(owner);
   });
 });

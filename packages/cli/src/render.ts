@@ -1,4 +1,4 @@
-import type { InnerEvent, Task, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -84,11 +84,23 @@ function describe(e: TaskEvent): string {
     case "diff":
       return e.files.length ? `Changes so far, ${e.files.length} ${e.files.length === 1 ? "file" : "files"}:\n${indent(e.files.join("\n"), 2)}` : "No files changed so far";
     case "approval":
-      return `Needs your approval: ${e.command}\n${indent(e.reason, 2)}`;
-    case "approval_answer":
-      return e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once";
+      return `Needs your approval${e.tier === "publish" ? " (network or publish, asked every time)" : ""}: ${e.command}\n${indent(e.reason, 2)}`;
+    case "approval_answer": {
+      const who = e.by && e.by !== "owner" ? ` (${e.by})` : "";
+      return (e.decision === "deny" ? "You said no to that command" : e.decision === "always" ? "You allowed that program for this task" : "You allowed that command once") + who;
+    }
     case "applied":
-      return e.merged ? `Merged ${e.branch} into the repository` : "Nothing to merge";
+      return describeApplied(e);
+    case "requeued":
+      return "The service restarted; the task is back in the queue";
+    case "pull_request":
+      return e.updated ? `Pushed ${e.branch} again to pull request #${e.number}: ${e.url}` : `Opened pull request #${e.number} on ${e.repo} (${e.branch} into ${e.base}): ${e.url}`;
+    case "review_comments":
+      return `Sent ${e.ids.length} review ${e.ids.length === 1 ? "comment" : "comments"} from GitHub to the worker`;
+    case "container":
+      return e.runtime
+        ? `Commands run in a ${e.runtime} container of ${e.image} (network ${e.network ? "on" : "off"}, ${e.cpus} CPUs, ${e.memory} memory)`
+        : e.notice ?? "No container runtime was found; commands run in the worktree only";
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":
@@ -100,6 +112,59 @@ function describe(e: TaskEvent): string {
     default:
       return describeInner(e);
   }
+}
+
+function describeApplied(e: Extract<TaskEvent, { type: "applied" }>): string {
+  if (e.mode === "patch") return `Made a patch of ${e.branch}; the branch is kept`;
+  if (!e.merged) return "Nothing to merge";
+  if (e.mode === "ff") return `Fast-forwarded ${e.target ?? "the checked-out branch"} to ${e.branch}`;
+  return `Merged ${e.branch} into ${e.target ?? "the repository"}`;
+}
+
+export function renderDiff(diff: TaskDiff): string {
+  const base = diff.base ? ` against ${diff.base.slice(0, 12)}` : "";
+  const when = diff.live ? "" : " (as last recorded on the timeline)";
+  if (!diff.files.length) return `No changes on ${diff.branch}${base}${when}.`;
+  const count = `${diff.files.length} ${diff.files.length === 1 ? "file" : "files"}`;
+  return [`${count} changed on ${diff.branch}${base}${when}:`, ...diff.files.map((f) => `  ${f}`), "", diff.patch.trimEnd()].join("\n");
+}
+
+const CHECK_MARK: Record<PullRequestStatus["checks"][number]["state"], string> = { passing: "ok", failing: "FAILED", pending: "waiting", skipped: "skipped" };
+
+export function renderPullRequest(pr: PullRequestStatus): string {
+  const head = `Pull request #${pr.number} is ${pr.state}${pr.draft ? " (draft)" : ""}: ${pr.url}`;
+  const ci = pr.ci === "none" ? "No CI checks yet." : `CI ${pr.ci}:`;
+  const rows = pr.checks.map((c) => `  ${CHECK_MARK[c.state].padEnd(8)}${c.name}${c.url ? `  ${c.url}` : ""}`);
+  return [head, ci, ...rows].join("\n");
+}
+
+const SECONDS_PER_MINUTE = 60;
+
+function waitText(seconds: number | null): string {
+  if (seconds === null) return "wait unknown";
+  return seconds < SECONDS_PER_MINUTE ? `about ${seconds}s` : `about ${Math.round(seconds / SECONDS_PER_MINUTE)} min`;
+}
+
+function statusText(task: TaskSummary): string {
+  const place = task.queue;
+  if (task.status !== "queued" || !place || place.position === null) return task.status;
+  return `queued, #${place.position} for ${place.model}, ${waitText(place.estimatedWaitSeconds)}`;
+}
+
+export function renderQueue(queue: QueueSnapshot): string {
+  if (!queue.slots.length) return "Nothing is running or waiting.";
+  const slots = queue.slots.map((s) => `${s.model}: ${s.running.length} of ${s.limit} slots in use${s.running.length ? ` (${s.running.map(shortId).join(", ")})` : ""}`);
+  const waiting = queue.waiting.map((w) => `  #${w.position} ${shortId(w.id)} for ${w.model}, ${w.priority} priority, ${waitText(w.estimatedWaitSeconds)}`);
+  return [...slots, ...(waiting.length ? ["Waiting:", ...waiting] : ["Nothing waiting."])].join("\n");
+}
+
+export function renderActions(actions: ActionEntry[]): string {
+  if (!actions.length) return "Nothing in the log yet.";
+  const rows = actions.map((a) => [`${a.at.slice(0, 10)} ${formatTime(a.at)}`, a.who, a.tier ?? "-", a.action, cut(oneLine(a.detail), LIST_PROMPT_CHARS), oneLine(a.result)]);
+  const header = ["WHEN", "WHO", "TIER", "ACTION", "DETAIL", "RESULT"];
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
+  const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
+  return [line(header), ...rows.map(line)].join("\n");
 }
 
 export function renderEvent(e: TaskEvent): string {
@@ -115,7 +180,7 @@ export function renderResult(result: string): string {
 
 export function renderList(tasks: TaskSummary[]): string {
   if (!tasks.length) return "No tasks.";
-  const rows = tasks.map((t) => [shortId(t.id), t.status, t.skill ?? "-", `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`, cut(oneLine(t.prompt), LIST_PROMPT_CHARS)]);
+  const rows = tasks.map((t) => [shortId(t.id), statusText(t), t.skill ?? "-", `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`, cut(oneLine(t.prompt), LIST_PROMPT_CHARS)]);
   const header = ["ID", "STATUS", "SKILL", "CREATED", "REQUEST"];
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
@@ -132,7 +197,7 @@ export function renderTokens(tokens: TokenInfo[]): string {
 export function renderTask(task: Task): string {
   const head = [
     `Task ${task.id}`,
-    `Status: ${task.status}${task.skill ? `, skill: ${task.skill}` : ""}`,
+    `Status: ${statusText(task)}${task.skill ? `, skill: ${task.skill}` : ""}`,
     `Request: ${oneLine(task.prompt)}`,
     "",
     ...task.events.map(renderEvent),

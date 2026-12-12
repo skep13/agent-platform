@@ -6,6 +6,7 @@ import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
+import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
@@ -54,9 +55,12 @@ function openAuthOrExit(dataDir: string): Auth {
 const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : undefined;
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes") } : undefined;
+const instance = loadInstanceId(config.dataDir);
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
-const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
+const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
+if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
+const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue);
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir);
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
@@ -71,10 +75,13 @@ const chats = agent
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
+      container: config.tasks.container,
+      instance,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
+if (assistant) tasks.setRemoteApprover(assistant.remote);
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -87,7 +94,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.exit(0);
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

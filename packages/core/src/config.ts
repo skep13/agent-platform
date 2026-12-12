@@ -1,6 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { parse } from "yaml";
+import { randomBytes } from "node:crypto";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { isMap, isSeq, parse, parseDocument } from "yaml";
+import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
+import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
+import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -52,6 +56,9 @@ export interface Config {
     workspace: string | null;
     /** More repositories a client may choose by name. The workspace is always allowed. */
     repos: string[];
+    container: ContainerSettings;
+    github: GitHubSettings;
+    queue: QueueSettings;
   };
   dataDir: string;
   providers: ProviderConfig[];
@@ -64,14 +71,16 @@ export interface Config {
 export const DEFAULT_CONFIG: Config = {
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [] },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
   dataDir: "./data",
   providers: [],
   models: {},
   slots: {},
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue"];
+const GITHUB_KEYS = Object.keys(DEFAULT_GITHUB);
+const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
 
 function readSection(raw: unknown, name: string, allowedKeys: string[]): Record<string, unknown> {
@@ -99,6 +108,49 @@ function normalizeSplit(raw: unknown): SplitSettings {
   return split as SplitSettings;
 }
 
+function normalizeContainer(raw: unknown): ContainerSettings {
+  const given = readSection(raw, "tasks.container", CONTAINER_KEYS);
+  const container = { ...DEFAULT_CONTAINER, ...given };
+  if (typeof container.enabled !== "boolean") throw new Error("tasks.container.enabled must be true or false");
+  if (typeof container.network !== "boolean") throw new Error("tasks.container.network must be true or false");
+  if (!Array.isArray(container.repos) || container.repos.some((r) => typeof r !== "string" || !r.trim())) {
+    throw new Error("tasks.container.repos must be a list of repository names or paths");
+  }
+  if (!RUNTIME_CHOICES.includes(container.runtime as RuntimeChoice)) throw new Error(`tasks.container.runtime must be ${RUNTIME_CHOICES.join(", ")}`);
+  if (typeof container.image !== "string" || !IMAGE_NAME.test(container.image)) throw new Error("tasks.container.image must be an image name such as node:22-bookworm-slim");
+  const { min, max } = CONTAINER_LIMITS.cpus;
+  if (typeof container.cpus !== "number" || !(container.cpus >= min && container.cpus <= max)) throw new Error(`tasks.container.cpus must be a number from ${min} to ${max}`);
+  if (typeof container.memory !== "string" || !MEMORY_SIZE.test(container.memory)) throw new Error('tasks.container.memory must be a size such as "2g" or "512m"');
+  return { ...container, repos: container.repos.map((r: string) => r.trim()) } as ContainerSettings;
+}
+
+function normalizeGitHub(raw: unknown): GitHubSettings {
+  const github = { ...DEFAULT_GITHUB, ...readSection(raw, "tasks.github", GITHUB_KEYS) };
+  if (typeof github.remote !== "string" || !REMOTE_NAME.test(github.remote)) throw new Error("tasks.github.remote must be the name of a git remote, such as origin");
+  if (github.repo !== null && (typeof github.repo !== "string" || !REPO_SLUG.test(github.repo))) throw new Error("tasks.github.repo must be owner/name");
+  if (typeof github.apiUrl !== "string" || !/^https?:\/\/[^\s]+$/.test(github.apiUrl)) throw new Error("tasks.github.apiUrl must be an http or https address");
+  if (typeof github.tokenEnv !== "string" || !ENV_NAME.test(github.tokenEnv)) throw new Error("tasks.github.tokenEnv must be the name of an environment variable");
+  if (typeof github.gh !== "boolean") throw new Error("tasks.github.gh must be true or false");
+  return github as GitHubSettings;
+}
+
+function normalizeQueue(raw: unknown): QueueSettings {
+  const queue = { ...DEFAULT_QUEUE, ...readSection(raw, "tasks.queue", Object.keys(DEFAULT_QUEUE)) };
+  const { min, max } = SLOT_LIMITS;
+  const isSlotCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
+  if (!isSlotCount(queue.perModel)) throw new Error(`tasks.queue.perModel must be a whole number from ${min} to ${max}`);
+  const models = queue.models ?? {};
+  if (typeof models !== "object" || Array.isArray(models)) throw new Error("tasks.queue.models must map a model id to its number of slots");
+  for (const [model, slots] of Object.entries(models)) {
+    if (!isSlotCount(slots)) throw new Error(`tasks.queue.models["${model}"] must be a whole number from ${min} to ${max}`);
+  }
+  const aging = queue.agingMinutes;
+  if (typeof aging !== "number" || !Number.isInteger(aging) || aging < AGING_LIMITS.min || aging > AGING_LIMITS.max) {
+    throw new Error(`tasks.queue.agingMinutes must be a whole number from ${AGING_LIMITS.min} (off) to ${AGING_LIMITS.max}`);
+  }
+  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) }, agingMinutes: aging };
+}
+
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
   const workspace = section.workspace;
   if (workspace !== undefined && workspace !== null && (typeof workspace !== "string" || !workspace.trim())) {
@@ -112,6 +164,9 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     split: normalizeSplit(section.split),
     workspace: typeof workspace === "string" ? resolve(baseDir, workspace.trim()) : null,
     repos: (repos as string[]).map((r) => resolve(baseDir, r.trim())),
+    container: normalizeContainer(section.container),
+    github: normalizeGitHub(section.github),
+    queue: normalizeQueue(section.queue),
   };
 }
 
@@ -172,6 +227,64 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     models: r.models ?? {},
     slots: r.slots ?? {},
   };
+}
+
+export const HOST_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+export interface AllowedHostChange {
+  path: string;
+  before: string[];
+  after: string[];
+  added: boolean;
+}
+
+export class AllowedHostError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "invalid" | "conflict",
+  ) {
+    super(message);
+    this.name = "AllowedHostError";
+  }
+}
+
+const TEMP_NAME_BYTES = 6;
+
+function writeBeside(path: string, text: string): void {
+  const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(TEMP_NAME_BYTES).toString("hex")}.tmp`);
+  const fd = openSync(tmp, "wx", statSync(path).mode & 0o777);
+  try {
+    writeSync(fd, text);
+  } finally {
+    closeSync(fd);
+  }
+  try {
+    renameSync(tmp, path);
+  } catch (e) {
+    rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+export function addAllowedHost(path: string, host: string): AllowedHostChange {
+  if (!HOST_NAME.test(host)) throw new AllowedHostError(`"${host}" is not a full host name, such as annex.example.com.`, "invalid");
+  if (lstatSync(path).isSymbolicLink()) {
+    throw new AllowedHostError(`${path} is a symbolic link (to ${readlinkSync(path)}), so Annex will not replace it. Add ${host} under server.allowedHosts in the file it points to, and restart the core.`, "conflict");
+  }
+  const doc = parseDocument(readFileSync(path, "utf8"));
+  if (doc.errors.length) throw new AllowedHostError(`${path} could not be read: ${doc.errors[0]!.message}`, "invalid");
+  if (doc.has("server") && !isMap(doc.get("server"))) {
+    throw new AllowedHostError(`server in ${path} has no settings under it. Give it settings (such as allowedHosts: [${host}]) or remove the empty server line, then try again.`, "invalid");
+  }
+  const listed = doc.getIn(["server", "allowedHosts"]);
+  const before = isSeq(listed) ? listed.items.map((item) => String((item as { value?: unknown }).value ?? item)) : [];
+  if (before.map((h) => h.toLowerCase()).includes(host)) return { path, before, after: before, added: false };
+  if (isSeq(listed)) listed.add(host);
+  else doc.setIn(["server", "allowedHosts"], [host]);
+  const text = doc.toString();
+  normalizeConfig(parse(text), resolve(path, ".."));
+  writeBeside(path, text);
+  return { path, before, after: [...before, host], added: true };
 }
 
 /**

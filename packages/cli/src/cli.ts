@@ -1,10 +1,11 @@
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { chatSession } from "./chatsession.js";
-import { Client, type FetchFn } from "./client.js";
+import { setupTunnel } from "./tunnel.js";
+import { Client, type FetchFn, type StartOptions } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { printable } from "./printable.js";
-import { renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
+import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
@@ -47,14 +48,23 @@ async function follow(client: Client, id: string, json: boolean, print: Print, o
 
 const codeKey = (answer: string) => answer.trim().toLowerCase();
 
+function appliedText(task: Task): string {
+  const applied = task.events.findLast((e) => e.type === "applied");
+  if (applied?.type !== "applied" || !applied.merged) return `Approved task ${shortId(task.id)}. There was nothing to merge.`;
+  const target = applied.target ?? "the checked-out branch";
+  return applied.mode === "ff"
+    ? `Applied task ${shortId(task.id)}. ${target} on the server was fast-forwarded to its branch.`
+    : `Applied task ${shortId(task.id)}. Its branch was merged into ${target} on the server.`;
+}
+
 /**
  * `annex code`: starts a coding task on the server, shows each step, puts commands outside the
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
-export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
-  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
-  print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused."}`);
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+  print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused, and a command that reaches the network or publishes waits up to 10 minutes for an answer on the web page or by phone, then is refused."}`);
   io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
 
   const shown = new Set<string>();
@@ -115,6 +125,22 @@ export async function codeSession(client: Client, request: string, options: { re
   }
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+async function reviewSession(client: Client, id: string, json: boolean, print: Print, io: Pick<Io, "ask">): Promise<void> {
+  const preview = await client.reviewComments(id);
+  if (json) return print(JSON.stringify(preview, null, 2));
+  const { comments, ignored } = preview;
+  if (ignored) print(`${plural(ignored, "comment")} from people who are not the owner or a collaborator ${ignored === 1 ? "was" : "were"} left out.`);
+  if (!comments.length) return print("No new review comments from the owner or a collaborator.");
+  print(comments.map((c) => `- ${c.author} (${c.association})${c.where ? ` on ${c.where}` : ""}: ${c.body}`).join("\n"));
+  if (!io.ask) return print("Nothing was sent: run annex reviews in a terminal to confirm.");
+  const answer = (await io.ask(`Send these ${plural(comments.length, "comment")} to the worker? [y/N] `)).trim().toLowerCase();
+  if (answer !== "y" && answer !== "yes") return print("Nothing was sent.");
+  const { task, sent } = await client.sendReviewComments(id, comments);
+  print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
+}
+
 async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder"> = {}): Promise<void> {
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
@@ -122,7 +148,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       print(USAGE);
       return;
     case "start": {
-      const task = await client.start(command.request);
+      const task = await client.start(command.request, { ...(command.tier ? { tier: command.tier } : {}), ...(command.priority ? { priority: command.priority } : {}) });
       if (command.watch) {
         print(json ? JSON.stringify({ taskId: task.id }) : `Started task ${task.id}`);
         await follow(client, task.id, json, print, { ...watchOptions, idleSeconds: command.idleSeconds });
@@ -132,7 +158,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "code":
-      await codeSession(client, command.request, { repo: command.repo, model: command.model }, print, io, watchOptions);
+      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);
       return;
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
@@ -177,9 +203,34 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       printTask(task, `Approved task ${shortId(task.id)}`);
       return;
     }
+    case "pr": {
+      const task = await client.pullRequest(await client.resolveId(command.id), { base: command.base, title: command.title, draft: command.draft });
+      const made = task.events.findLast((e) => e.type === "pull_request");
+      print(json ? JSON.stringify(task, null, 2) : made ? renderEvent(made) : "Nothing was sent.");
+      return;
+    }
+    case "checks": {
+      const pr = await client.pullRequestStatus(await client.resolveId(command.id));
+      print(json ? JSON.stringify(pr, null, 2) : renderPullRequest(pr));
+      return;
+    }
+    case "reviews":
+      return reviewSession(client, await client.resolveId(command.id), json, print, io);
+    case "log": {
+      const actions = await client.actions(await client.resolveId(command.id));
+      print(json ? JSON.stringify({ actions }, null, 2) : renderActions(actions));
+      return;
+    }
+    case "diff": {
+      const diff = await client.diff(await client.resolveId(command.id));
+      print(json ? JSON.stringify(diff, null, 2) : renderDiff(diff));
+      return;
+    }
     case "apply": {
-      const task = await client.apply(await client.resolveId(command.id));
-      printTask(task, `Applied task ${shortId(task.id)}. Its branch was merged into the repository on the server.`);
+      const task = await client.apply(await client.resolveId(command.id), { ...(command.mode ? { mode: command.mode } : {}), ...(command.target ? { target: command.target } : {}) });
+      const hasPatch = task.patch !== undefined && task.patch.trim() !== "";
+      if (!json && hasPatch && io.write) return io.write(task.patch!);
+      printTask(task, task.patch !== undefined ? task.patch.trimEnd() || "Nothing to put in a patch." : appliedText(task));
       return;
     }
     case "reject": {
@@ -190,6 +241,16 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "message": {
       const task = await client.message(await client.resolveId(command.id), command.note);
       printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "annex watch ${shortId(task.id)}".`);
+      return;
+    }
+    case "cancel": {
+      const task = await client.cancel(await client.resolveId(command.id));
+      printTask(task, `Cancelled task ${shortId(task.id)} before it started`);
+      return;
+    }
+    case "queue": {
+      const queue = await client.queue();
+      print(json ? JSON.stringify(queue, null, 2) : renderQueue(queue));
       return;
     }
     case "stop": {
@@ -245,6 +306,11 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
+    if (command.name === "setup") {
+      const client = new Client(server, io.fetch, token);
+      const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
+      return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
+    }
     await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
     return EXIT_OK;
   } catch (e) {

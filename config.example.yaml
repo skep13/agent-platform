@@ -37,6 +37,24 @@ tasks:
   # diff on the task. Commands run as the user running Annex, so point it only
   # at code you trust. Leave it out to keep coding tasks as plain text answers.
   # workspace: ~/code/my-project
+  container:
+    enabled: false
+    repos: []
+    runtime: auto
+    image: node:22-bookworm-slim
+    network: false
+    cpus: 2
+    memory: 2g
+  github:
+    remote: origin
+    repo: null
+    apiUrl: https://api.github.com
+    tokenEnv: ANNEX_GITHUB_TOKEN
+    gh: true
+  queue:
+    perModel: 2
+    models: {}
+    agingMinutes: 30
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.

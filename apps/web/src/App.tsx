@@ -20,6 +20,9 @@ function statusAfter(event: TaskEvent, current: TaskStatus, hasAnswer: boolean):
   const revising = current === "running" && hasAnswer;
   switch (event.type) {
     case "message": return "running";
+    case "routed":
+    case "requeued":
+      return current;
     case "done": return "awaiting_approval";
     case "failed": return revising ? "awaiting_approval" : "failed";
     case "stopped": return revising ? "awaiting_approval" : "stopped";
@@ -191,6 +194,14 @@ function EventView({ e }: { e: TaskEvent }) {
           <p className="muted">{e.error}</p>
         </Step>
       );
+    case "approval":
+      return (
+        <Step icon="?" title={<>Asked to run <code>{e.command}</code></>} meta={time(e.at)}>
+          <p className="muted">{e.reason}</p>
+        </Step>
+      );
+    case "approval_answer":
+      return <Step icon={e.decision === "deny" ? "✕" : "✓"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`} />;
   }
 }
 
@@ -236,11 +247,47 @@ function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: Tas
 
 interface TaskActions {
   stop: (id: string) => void;
+  cancel: (id: string) => void;
   approve: (id: string) => void;
   reject: (id: string) => void;
+  answer: (id: string, approvalId: string, decision: "once" | "always" | "deny") => void;
+}
+
+type ApprovalEvent = Extract<TaskEvent, { type: "approval" }>;
+
+function waitingApproval(task: Task): ApprovalEvent | null {
+  if (!isActive(task.status)) return null;
+  const answered = new Set(task.events.flatMap((e) => (e.type === "approval_answer" ? [e.id] : [])));
+  return task.events.findLast((e): e is ApprovalEvent => e.type === "approval" && !answered.has(e.id)) ?? null;
+}
+
+function ApprovalCard({ task, ask, actions }: { task: Task; ask: ApprovalEvent; actions: TaskActions }) {
+  const everyTime = ask.tier === "publish";
+  return (
+    <section className="result" role="alert">
+      <h2>Needs your approval</h2>
+      <pre className="tool-output">{ask.command}</pre>
+      <p className="muted">{ask.reason}</p>
+      <div className="approval">
+        <button className="approve" onClick={() => actions.answer(task.id, ask.id, "once")}>Allow once</button>
+        {!everyTime && <button className="ghost" onClick={() => actions.answer(task.id, ask.id, "always")}>Always for this job</button>}
+        <button className="ghost danger" onClick={() => actions.answer(task.id, ask.id, "deny")}>Deny</button>
+      </div>
+    </section>
+  );
+}
+
+const QUEUE_REFRESH_MS = 5_000;
+const SECONDS_PER_MINUTE = 60;
+
+function queueText(place: NonNullable<Task["queue"]>): string {
+  const wait = place.estimatedWaitSeconds;
+  const estimate = wait === null ? "wait unknown" : wait < SECONDS_PER_MINUTE ? `about ${wait}s` : `about ${Math.round(wait / SECONDS_PER_MINUTE)} min`;
+  return `#${place.position} in line for ${place.model}, ${estimate}`;
 }
 
 function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
+  const ask = waitingApproval(task);
   return (
     <article className="task">
       <header className="task-head">
@@ -248,10 +295,14 @@ function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
           <StatusDot status={task.status} />
           <span>{STATUS_LABEL[task.status]}</span>
           {task.skill && <span className="tag">{SKILL_LABEL[task.skill]}</span>}
+          {task.status === "queued" && task.queue?.position && <span className="tag">{queueText(task.queue)}</span>}
+          {task.status === "queued" && <button className="ghost" onClick={() => actions.cancel(task.id)}>Cancel</button>}
           {isActive(task.status) && <button className="ghost danger" onClick={() => actions.stop(task.id)}>Stop</button>}
         </div>
         <h1>{task.prompt}</h1>
       </header>
+
+      {ask && <ApprovalCard task={task} ask={ask} actions={actions} />}
 
       {task.result && (
         <section className="result">
@@ -448,6 +499,15 @@ export function App() {
     if (info) document.title = info.name;
   }, [info]);
 
+  const queuedId = selected?.status === "queued" ? selected.id : null;
+  useEffect(() => {
+    if (!queuedId) return;
+    const timer = setInterval(() => {
+      api.task(queuedId).then((full) => setSelected((cur) => (cur?.id === full.id ? full : cur))).catch(() => {});
+    }, QUEUE_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [queuedId]);
+
   const open = async (id: string) => {
     try {
       setSelected(await api.task(id));
@@ -507,7 +567,16 @@ export function App() {
     }
   };
 
-  const actions: TaskActions = { stop: act(api.stop), approve: act(api.approve), reject: act(api.reject) };
+  const answer = async (id: string, approvalId: string, decision: "once" | "always" | "deny") => {
+    try {
+      await api.answerApproval(id, approvalId, decision);
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const actions: TaskActions = { stop: act(api.stop), cancel: act(api.cancel), approve: act(api.approve), reject: act(api.reject), answer: (id, approvalId, decision) => void answer(id, approvalId, decision) };
 
   const stopAll = async () => {
     try {

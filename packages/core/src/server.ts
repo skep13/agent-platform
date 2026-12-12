@@ -7,7 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
-import type { Config } from "./config.js";
+import { addAllowedHost, AllowedHostError, HOST_NAME, type Config } from "./config.js";
 import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
@@ -21,6 +21,10 @@ import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
+import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
+import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
+import { TIER_LEVELS, type TierLevel } from "./safety.js";
+import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 
 const TYPES: Record<string, string> = {
@@ -42,9 +46,41 @@ function webDist(): string | null {
 
 const MAX_NOTE_CHARS = 20_000;
 const MAX_BODY_BYTES = 256 * 1024;
-const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503 } as const;
+const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstream: 502 } as const;
+const PR_TITLE_MAX = 256;
+const PR_BODY_MAX = 60_000;
+const BRANCH_MAX = 200;
+const REVIEW_COMMENTS_MAX = 300;
+
+function pullRequestProblem(body: Record<string, unknown>): string | null {
+  if (body.title !== undefined && (typeof body.title !== "string" || !body.title.trim() || body.title.length > PR_TITLE_MAX)) return `title must be text of up to ${PR_TITLE_MAX} characters`;
+  if (body.body !== undefined && (typeof body.body !== "string" || body.body.length > PR_BODY_MAX)) return `body must be text of up to ${PR_BODY_MAX} characters`;
+  if (body.base !== undefined && (typeof body.base !== "string" || !body.base.trim() || body.base.length > BRANCH_MAX)) return "base must be a branch name";
+  if (body.draft !== undefined && typeof body.draft !== "boolean") return "draft must be true or false";
+  return null;
+}
+
+async function taskCall<T>(c: Context, action: () => Promise<T>) {
+  try {
+    return c.json(await action());
+  } catch (e) {
+    if (!(e instanceof TaskStateError)) throw e;
+    return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
+  }
+}
 const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"];
+const LOOPBACK_ADDRESSES = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
+const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "via", "x-real-ip", "cf-connecting-ip", "true-client-ip"];
+
+function isForwarded(c: Context): boolean {
+  return FORWARDING_HEADERS.some((name) => c.req.header(name) !== undefined);
+}
+
+function isDirectFromThisMachine(c: Context): boolean {
+  const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
+  return from !== undefined && LOOPBACK_ADDRESSES.includes(from) && !isForwarded(c);
+}
 const PUBLIC_ROUTES = [
   { method: "GET", path: "/api/health" },
   { method: "POST", path: "/api/login" },
@@ -88,7 +124,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -140,9 +176,17 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     onError: (c) => c.json({ error: "request body is too large" }, 413),
   });
 
-  const transition = (action: (id: string) => unknown) => (c: Context) => {
+  const whoOf = (c: Context<Env>) => {
+    const principal = c.get("principal");
+    return principal.kind === "named" ? `token ${principal.name}` : "owner";
+  };
+
+  const heldByOwner = (c: Context<Env>) => c.get("principal").kind === "owner";
+  const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
+
+  const transition = (action: (id: string, by: string) => unknown) => (c: Context<Env>) => {
     try {
-      return c.json(action(c.req.param("id")!));
+      return c.json(action(c.req.param("id")!, whoOf(c)));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
       return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
@@ -178,6 +222,24 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (c.get("principal").kind !== "owner") return c.json({ error: OWNER_ONLY_MESSAGE }, 403);
     return handler(c, tokenAuth);
   };
+
+  app.post("/api/server/allowed-hosts", limitBody, ownerRoutes(async (c) => {
+    const requestHost = parsedHost(c.req.header("host") ?? new URL(c.req.url).host);
+    const fromThisMachine = isDirectFromThisMachine(c) && requestHost !== null && LOOPBACK_HOSTNAMES.includes(requestHost.hostname);
+    if (!fromThisMachine) return c.json({ error: "server.allowedHosts can only be changed from this machine, at a loopback address, not through a proxy or tunnel" }, 403);
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { host?: unknown };
+    const host = typeof body.host === "string" ? body.host.trim().toLowerCase() : "";
+    if (!HOST_NAME.test(host)) return c.json({ error: "host must be a full host name, such as annex.example.com" }, 400);
+    if (configPath === null) return c.json({ error: "The core started with no config file, so there is nowhere to write server.allowedHosts. Make a config.yaml with server.allowedHosts listing the name, and restart the core." }, 409);
+    try {
+      const change = addAllowedHost(configPath, host);
+      if (!config.server.allowedHosts.includes(host)) config.server.allowedHosts.push(host);
+      return c.json(change);
+    } catch (e) {
+      if (!(e instanceof AllowedHostError)) throw e;
+      return c.json({ error: e.message }, e.kind === "invalid" ? 400 : 409);
+    }
+  }));
 
   app.get("/api/tokens", ownerRoutes((c, manager) => c.json({ ownerTokenFile: manager.ownerTokenPath, tokens: manager.listTokens() })));
 
@@ -217,17 +279,20 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.get("/api/tasks", (c) =>
     c.json({
-      tasks: tasks.list().map(({ events: _events, ...t }) => t),
+      tasks: tasks.list().map((task) => {
+        const { events: _events, ...t } = tasks.withQueue(task);
+        return t;
+      }),
     }),
   );
 
   app.get("/api/tasks/:id", (c) => {
     const t = tasks.get(c.req.param("id"));
-    return t ? c.json(t) : c.json({ error: "not found" }, 404);
+    return t ? c.json(tasks.withQueue(t)) : c.json({ error: "not found" }, 404);
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -260,15 +325,71 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (typeof body.review !== "boolean") return c.json({ error: "review must be true or false" }, 400);
       options.review = body.review;
     }
+    if (body.container !== undefined) {
+      if (typeof body.container !== "boolean") return c.json({ error: "container must be true or false" }, 400);
+      options.container = body.container;
+    }
+    if (body.tier !== undefined) {
+      if (!TIER_LEVELS.includes(body.tier as TierLevel)) return c.json({ error: `tier must be ${TIER_LEVELS.map((t) => `"${t}"`).join(", ")}` }, 400);
+      options.tier = body.tier as TierLevel;
+    }
+    if (body.priority !== undefined) {
+      if (!PRIORITIES.includes(body.priority as Priority)) return c.json({ error: `priority must be ${PRIORITIES.map((p) => `"${p}"`).join(", ")}` }, 400);
+      options.priority = body.priority as Priority;
+    }
     const t = tasks.create(prompt, options);
-    return c.json(t, 201);
+    return c.json(tasks.withQueue(t), 201);
   });
 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
 
-  app.post("/api/tasks/:id/apply", async (c) => {
+  app.post("/api/tasks/:id/apply", limitBody, async (c) => {
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { mode?: unknown; target?: unknown };
+    if (body.mode !== undefined && !APPLY_MODES.includes(body.mode as ApplyMode)) return c.json({ error: `mode must be ${APPLY_MODES.map((m) => `"${m}"`).join(", ")}` }, 400);
+    if (body.target !== undefined && (typeof body.target !== "string" || !body.target.trim() || body.target.length > 200)) return c.json({ error: "target must be a branch name" }, 400);
+    if (body.mode === "patch" && body.target !== undefined) return c.json({ error: "a patch has no target branch" }, 400);
     try {
-      return c.json(await tasks.apply(c.req.param("id")));
+      return c.json(await tasks.apply(c.req.param("id"), { ...(body.mode ? { mode: body.mode as ApplyMode } : {}), ...(typeof body.target === "string" ? { target: body.target.trim() } : {}) }, whoOf(c)));
+    } catch (e) {
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message, ...e.details }, STATUS_OF_KIND[e.kind]);
+    }
+  });
+
+  app.post("/api/tasks/:id/pr", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "push a branch and open a pull request");
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
+    const problem = pullRequestProblem(body);
+    if (problem) return c.json({ error: problem }, 400);
+    const options = {
+      ...(typeof body.title === "string" ? { title: body.title.trim() } : {}),
+      ...(typeof body.body === "string" ? { body: body.body } : {}),
+      ...(typeof body.base === "string" ? { base: body.base.trim() } : {}),
+      ...(body.draft === true ? { draft: true } : {}),
+    };
+    return taskCall(c, () => tasks.pullRequest(c.req.param("id"), options, whoOf(c)));
+  });
+
+  app.get("/api/tasks/:id/pr", (c) => taskCall(c, () => tasks.pullRequestStatus(c.req.param("id"))));
+
+  app.get("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.reviewComments(c.req.param("id"))));
+
+  app.post("/api/tasks/:id/pr/comments", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "send review comments to a job");
+    const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { comments?: unknown };
+    const picked = body.comments;
+    const isChosen = (v: unknown): v is ChosenComment => {
+      const c = v as Partial<ChosenComment> | null;
+      return typeof c?.id === "string" && REVIEW_COMMENT_ID.test(c.id) && typeof c.hash === "string" && COMMENT_HASH.test(c.hash);
+    };
+    const valid = Array.isArray(picked) && picked.length > 0 && picked.length <= REVIEW_COMMENTS_MAX && picked.every(isChosen);
+    if (!valid) return c.json({ error: `comments must list 1 to ${REVIEW_COMMENTS_MAX} { id, hash } pairs as GET .../pr/comments showed them` }, 400);
+    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), picked as ChosenComment[], whoOf(c)));
+  });
+
+  app.get("/api/tasks/:id/diff", async (c) => {
+    try {
+      return c.json(await tasks.diff(c.req.param("id")));
     } catch (e) {
       if (!(e instanceof TaskStateError)) throw e;
       return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
@@ -279,22 +400,26 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const body = (await c.req.json().catch(() => null)) as { decision?: unknown } | null;
     const decision = body?.decision;
     if (decision !== "once" && decision !== "always" && decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
-    return transition((id) => tasks.answerApproval(id, c.req.param("approvalId")!, decision))(c);
+    if (!heldByOwner(c) && tasks.approvalTier(c.req.param("id")!, c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
+    return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by))(c);
   });
 
-  app.post("/api/tasks/:id/stop", transition((id) => tasks.stop(id)));
-  app.post("/api/tasks/:id/approve", transition((id) => tasks.approve(id)));
-  app.post("/api/tasks/:id/reject", transition((id) => tasks.reject(id)));
+  app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
+  app.post("/api/tasks/:id/cancel", transition((id, by) => tasks.cancel(id, by)));
+  app.get("/api/queue", (c) => c.json(tasks.queueSnapshot()));
+  app.post("/api/tasks/:id/approve", transition((id, by) => tasks.approve(id, by)));
+  app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
+  app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));
 
   app.post("/api/tasks/:id/message", limitBody, async (c) => {
     const body = (await c.req.json().catch(() => null)) as { note?: unknown } | null;
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id) => tasks.message(id, note))(c);
+    return transition((id, by) => tasks.message(id, note, by))(c);
   });
 
-  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll() }));
+  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll(whoOf(c)) }));
 
   /** Live stream of every task event, for the timeline and the host screen. */
   app.get("/api/events", (c) =>
@@ -379,6 +504,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (b.decision !== "once" && b.decision !== "always" && b.decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+      if (!heldByOwner(c) && chats.approvalTier(id(c), c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
       return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny"));
     });
     app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));

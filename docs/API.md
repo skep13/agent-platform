@@ -21,8 +21,14 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Approve a task](#approve-a-task)
 - [Reject a task](#reject-a-task)
 - [Send a message to a task](#send-a-message-to-a-task)
+- [The queue](#the-queue)
 - [Stop a task](#stop-a-task)
 - [Stop all](#stop-all)
+- [Safety tiers and approvals](#safety-tiers-and-approvals)
+- [Action log](#action-log)
+- [GitHub pull requests](#github-pull-requests)
+- [See a coding task's changes](#see-a-coding-tasks-changes)
+- [Apply a coding task](#apply-a-coding-task)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -47,6 +53,21 @@ apply to every `/api` path and run before the token check:
 
 To reach the service through a name other than the loopback ones (another
 device, a reverse proxy, a tunnel), add that name to `server.allowedHosts`.
+
+`POST /api/server/allowed-hosts` with `{ "host": "annex.example.com" }` adds a
+name for you: to the config file the core started from (its comments kept) and
+to the running core at once. It is what `annex setup --tunnel` calls. Owner
+token only, and only from this machine: the peer must be a loopback address,
+the `Host` header a loopback name, and the request must carry no forwarding
+header (`Forwarded`, `X-Forwarded-For`, `Via`, `CF-Connecting-IP`, ...), so a
+request through a tunnel or a proxy on this machine is refused (403).
+**200** `{ "path", "before", "after", "added" }`; `added` is false when the
+file already listed the name, and the running core accepts it either way. The
+file is written to a new temporary file beside it (random name, created
+exclusively) and renamed over it. 400 for a name that is not a full host name
+or a `server:` line with no settings under it; 409 when the core started with
+no config file, the config file is a symbolic link (it is not replaced), or
+token auth is off.
 
 ## Authentication
 
@@ -135,7 +156,12 @@ process list.
 
 Only the owner token may call these. A named token gets 403
 `{ "error": "only the owner token can manage tokens" }`. Named tokens can use
-every other route.
+every other route, except the ones that act with the owner's GitHub token or
+let something reach the network: opening a pull request and pushing
+(`POST /api/tasks/:id/pr`), sending review comments
+(`POST /api/tasks/:id/pr/comments`), answering a `publish` question on a task
+or a chat, and `POST /api/server/allowed-hosts`. Those answer 403 to a named
+token.
 
 | Route | Reply |
 |---|---|
@@ -173,7 +199,7 @@ Every error from these endpoints is a JSON object with one field:
 |---|---|
 | 400 | A required field is missing, blank, or not a string, or the body is not JSON |
 | 401 | No token, a wrong or revoked token, or no valid session (see [authentication](#authentication)) |
-| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a token route |
+| 403 | Unknown `Host`, a cross-origin request (see above), or a named token used on a route only the owner token may call |
 | 404 | No task with that id (or no token with that name) |
 | 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
 | 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
@@ -245,6 +271,7 @@ event; nothing happens off the timeline.
 | `type` | Extra fields | Recorded when |
 |---|---|---|
 | `created` | `prompt` | The task is created |
+| `requeued` | | The service restarted while the task waited for a slot; it is back in the queue and will run |
 | `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
 | `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
 | `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
@@ -257,6 +284,12 @@ event; nothing happens off the timeline.
 | `approved`, `rejected` | none | The owner decided |
 | `stopped` | none | The task was stopped. When it cancels a revision, the status goes back to `awaiting_approval` |
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
+| `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
+| `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
+| `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
+| `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
+| `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 
 ## Start a task
 
@@ -268,6 +301,17 @@ event; nothing happens off the timeline.
 
 - `prompt` (string, required): the request. Surrounding whitespace is
   trimmed. At most 20,000 characters.
+- `priority` (optional): `low`, `normal` (default) or `high`; see
+  [the queue](#the-queue).
+- `tier` (optional): what a coding task may do, `read-only`,
+  `workspace-write`, `commands` or `ask` (see
+  [safety tiers](#safety-tiers-and-approvals)). Default: `ask` when
+  `interactive` is true, else `commands`.
+- `container` (boolean, optional): run a coding task's commands in a
+  container (see [containers](#containers-for-coding-jobs)). `false` cannot
+  turn off a container that `tasks.container` asks for. The other coding
+  options (`repo`, `model`, `skill`, `interactive`, `review`) are in
+  [REMOTE-CODE.md](REMOTE-CODE.md).
 
 **201** with the new task. The task starts at once, so `status` is normally
 `running` and `events` holds only `created`. Follow it with
@@ -437,13 +481,68 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
   -d '{"note":"Make it shorter"}'
 ```
 
+## The queue
+
+Each worker model has slots: `tasks.queue.perModel` jobs at once (default 2),
+or the number given for that model id in `tasks.queue.models`.
+
+```yaml
+tasks:
+  queue:
+    perModel: 2
+    models: { "home/big-coder": 1 }
+    agingMinutes: 30
+```
+
+A new task is routed first, then waits, still `queued`, for a slot on the
+worker it will start with (the `model` option, or the best worker for its
+skill; `any` when there is none). Waiting tasks go in by priority, `high`
+before `normal` before `low`, then oldest first. A task that has waited
+`tasks.queue.agingMinutes` (default 30, 0 turns it off) moves up one priority,
+and another after twice that, so a `low` job is never held back for ever; it
+then goes before tasks of its new priority that came in after it. When a slot frees, the first
+one for that model starts (`running`) and gets
+`"started": { "at", "model" }`. A revision (a note, review comments) goes
+straight to work without queueing again; model calls inside a job are still
+limited per model by `tasks.split.maxConcurrency` as before.
+
+A waiting task, wherever it is returned (`GET /api/tasks`,
+`GET /api/tasks/:id`, `POST /api/tasks`), has:
+
+```json
+"queue": { "model": "home/coder", "priority": "normal", "position": 2, "estimatedWaitSeconds": 300 }
+```
+
+`position` is 1 for the next to start on that model. `estimatedWaitSeconds`
+uses the average of up to the last 20 finished jobs on that model: each
+running job is taken to need the average less the time it has already run,
+and each waiting job ahead the whole average. Time a job spends waiting for an
+approval counts neither in a finished job's length nor in how long a running
+job has run. It is `null` with no history yet. While the task is
+still being routed, `model`, `position` and `estimatedWaitSeconds` are `null`.
+
+Waiting tasks are kept in `tasks.json`: after a restart they get a `requeued`
+event and wait again in the same order of priority; a task that was already
+running still fails, as before.
+
+`GET /api/queue`: **200**
+`{ "slots": [{ "model", "limit", "running": [ids] }], "waiting": [{ "id", "model", "priority", "position", "estimatedWaitSeconds" }] }`.
+The terminal client: `annex queue`.
+
+`POST /api/tasks/:id/cancel`: takes a task that has not started out of the
+queue. **200** with the task, now `stopped`; 409 once it has started (use
+stop), 404 for an unknown id. The terminal client: `annex cancel <id>`; the
+web app has a Cancel button on a waiting task and shows its place.
+
 ## Stop a task
 
 `POST /api/tasks/:id/stop`, no body.
 
 **200** with the task, now `stopped`. The model call in flight is cancelled,
 unfinished sub-tasks get a `stopped` event, and a reply that arrives late is
-ignored. A task that is only being revised after a
+ignored. A command the job is running is killed, its container (if it has
+one) is removed, any other container labelled with the task is removed too,
+and a waiting approval is answered no. A task that is only being revised after a
 [message](#send-a-message-to-a-task) is the exception: only the revision is
 cancelled, and the task is `awaiting_approval` again with its earlier
 `result` and a `stopped` event. Errors: 404 for an unknown id, 409
@@ -459,6 +558,365 @@ cancelled, and the task is `awaiting_approval` again with its earlier
 with its earlier answer (see [stop a task](#stop-a-task)). The list is empty
 when nothing was running. Tasks waiting for approval are not touched. It never
 fails with 404 or 409.
+
+## Safety tiers and approvals
+
+Every tool call a coding job makes falls in one tier, decided by the service
+before it runs (never by the prompt):
+
+| Tier | What | Allowed when the task's `tier` is |
+|---|---|---|
+| `read-only` | `list_files`, `read_file` | always |
+| `workspace-write` | `write_file`, `edit_file`, inside the worktree | `workspace-write`, `commands`, `ask` |
+| `allowlisted` | a command on the allowlist | `commands`, `ask` |
+| `outside` | a command outside the allowlist | `ask`: the owner is asked. `commands`: refused at once, and the job is told why |
+| `publish` | a command that reaches the network or publishes something | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
+
+- With `read-only` and `workspace-write` the job is not offered the tools it
+  may not use, and is told so in its instructions. A call to one anyway is
+  refused and goes on the timeline as a failed `tool` event.
+- `publish` is a list kept in `packages/core/src/safety.ts`: programs such
+  as `curl`, `wget`, `ssh`, `gh`, `docker`, `npx` and `twine`, and
+  subcommands such as `git push`, `git fetch`, `git clone`, `npm publish`,
+  `npm install`, `pip install`, `python -m twine`, `cargo publish` and
+  `gem push`. It looks through wrappers (`env`, `xargs`, `sudo`, `nice`,
+  `timeout`, `nohup`, `command`, `exec`) and into `sh -c` or `bash -c`
+  scripts, and finds the subcommand behind the program's own options
+  (`npm -w pkg publish`, `cargo +nightly publish`, `git -C . push`,
+  `python3 -mpip install`; `git -c alias.*` counts as `publish`); a script it cannot read (with `$(...)`, backquotes, `eval` or
+  `source`) counts as `publish`. A script or target run through `npm run`,
+  `pnpm`, `yarn`, `bun` or `make` whose name has `publish`, `deploy`,
+  `release`, `upload` or `push` in it counts too. It is a check on the command
+  line, not on what a program does: an allowlisted `node` or `python` can still
+  reach the network from its own code, which is what the sandbox and a
+  container with the network off are for.
+- "Always" for a command behind a wrapper or a shell (`env`, `sh -c`, ...),
+  or for a package or git tool (`npm`, `pnpm`, `yarn`, `bun`, `cargo`, `go`,
+  `pip`, `uv`, `gem`, `git`, `python`, ...), is remembered for that exact
+  command only, never for the program's name, so it cannot spread to a
+  publish.
+- An approval goes on the timeline as an `approval` event (`id`, `command`,
+  `reason`, `tier`) and waits up to ten minutes; no answer is a no, and so is
+  stopping the task. Answer it with:
+
+  `POST /api/tasks/:id/approvals/:approvalId` with
+  `{ "decision": "once" | "always" | "deny" }`
+
+  **200** with the task. 400 for another decision, 404 when no such approval
+  is waiting. `annex code` asks in the terminal, and the web app shows the
+  question on the task with Allow once, Always for this job and Deny.
+- For a task started without `interactive` (nobody is at a terminal for it),
+  the same question also goes to Discord, or to the paired Telegram phones
+  when Discord is not set up: the bots already used for scheduled jobs and
+  chats. The first answer from any of them counts. A phone answer is "once"
+  or "deny". Once the question is settled (answered anywhere, timed out or
+  stopped), Discord stops watching for reactions and says "Already
+  answered.", and a late Telegram reply gets the same. A `publish` question
+  follows the owner-token rule: on Discord only the owner's account counts
+  (as for every question there), and on Telegram it goes only to the owner's
+  phone, the earliest paired chat still paired (`owner` in the Telegram
+  status); another paired phone that answers is told "Only the owner's phone
+  can answer this one." and its answer does not count.
+- The `approval_answer` event has `decision` and `by`: `owner`,
+  `token <name>` for a named token, `discord <user id>`, `telegram <name>`
+  (the paired person who answered), `stopped`, or
+  `nobody (no answer in time)`.
+- Any valid token can answer an `outside` question, as it can approve or
+  apply a task. A `publish` question (on a task or a chat) takes the owner
+  token; a named token gets 403.
+- Chats follow the same rule for a command that reaches the network or
+  publishes: an "always" answer counts as once and the next one is asked
+  again, in `annex chat` (which offers only yes once or no) and in chats run
+  by the service.
+
+## Action log
+
+`GET /api/tasks/:id/actions`
+
+**200** `{ "actions": [...] }`, oldest first: everything done in or to the
+task, one entry each.
+
+```json
+{ "at": "2026-12-11T10:00:04.000Z", "who": "worker home/coder", "tier": "publish", "action": "ask", "detail": "git push origin main", "result": "waiting for the owner" }
+```
+
+| Field | Meaning |
+|---|---|
+| `at` | When it happened |
+| `who` | `worker <model>`, `owner`, `token <name>`, `discord`, `telegram`, `service`, or why nobody answered |
+| `tier` | The tier of a tool call or approval; `null` for the owner's own actions |
+| `action` | The tool (`read_file`, `run_command`...), `ask`, `answer`, `allowed` (an "always" used again), or the owner's `approve`, `reject`, `apply`, `message`, `stop`; `remove containers` |
+| `detail` | The call, command, note or apply mode, cut at 2,000 characters |
+| `result` | `ok`, `failed: <first line>`, `refused: <why>`, the decision, and so on, cut at 500 characters |
+
+The log is a file per task, `actions/<id>.jsonl` in the data directory (mode
+0600 on Linux and macOS), that lines are only ever added to. It survives a
+restart and is kept when the task is rejected. A line that cannot be read is
+shown as an `unreadable` entry instead of being dropped. It holds commands and
+notes as they were written, so treat it like `tasks.json`. 404 for an unknown
+id.
+
+The terminal client: `annex log <id>`.
+
+## GitHub pull requests
+
+A coding task waiting for approval can go to GitHub instead of (or before)
+being applied. It needs a token that may push to the repository and open
+pull requests: the environment variable named by `tasks.github.tokenEnv`
+(`ANNEX_GITHUB_TOKEN` by default), else `GITHUB_TOKEN`, else `gh auth token`
+when the GitHub CLI is signed in (turn that off with `gh: false`).
+
+```yaml
+tasks:
+  github:
+    remote: origin              # the git remote to push to
+    repo: null                  # owner/name; null reads it from the remote's address
+    apiUrl: https://api.github.com
+    tokenEnv: ANNEX_GITHUB_TOKEN
+    gh: true
+```
+
+### Open a pull request
+
+`POST /api/tasks/:id/pr` with an optional body
+`{ "title"?, "body"?, "base"?, "draft"? }`.
+
+The job's work is committed in its worktree, its branch (`annex/<id>`) is
+pushed to the remote (`git push --no-verify`, so the repository's hooks do not
+run), and a pull request is opened into `base`, or the repository's default
+branch. The title defaults to the request's first line, the body to the request
+and the task id. **200** with the task, which gets a `pull_request` event and
+stays `awaiting_approval`.
+
+Calling it again pushes the branch again (after a revision, say) to the same
+pull request; no second one is opened.
+
+The token goes to git as an HTTP header for the remote's own host
+(`GIT_CONFIG_*` in git's environment), only for an `https` remote, never in the remote address, the
+command line, the timeline, the action log or an error. That host must be
+`github.com` or the host of `apiUrl` (for GitHub Enterprise); an `https`
+remote anywhere else is refused with **409** before anything is pushed, so the
+token never reaches another server. An SSH remote is pushed with the service
+account's own keys.
+
+Every attempt goes in the [action log](#action-log) with tier `publish`.
+400 for a bad body, 404 for an unknown task, 409 when the task is not waiting
+for approval, has no worktree, changed nothing or has a remote that is not on
+GitHub, 503 with no token, and
+**502** with GitHub's or git's own message when either refuses.
+
+The terminal client: `annex pr <id> [--base <branch>] [--title <text>]
+[--draft]`.
+
+### Read its CI
+
+`GET /api/tasks/:id/pr`
+
+**200**:
+
+```json
+{
+  "number": 7, "url": "https://github.com/o/r/pull/7", "state": "open", "draft": false,
+  "head": "<sha>", "ci": "failing",
+  "checks": [{ "name": "test", "state": "failing", "url": "https://..." }]
+}
+```
+
+`state` is `open`, `closed` or `merged`. `checks` holds the head commit's
+check runs and commit statuses, each `passing`, `failing`, `pending` or
+`skipped`; `ci` sums them up (`none` when there are no checks). 409 when the
+task has no pull request. The terminal client: `annex checks <id>`.
+
+### Answer review comments
+
+`GET /api/tasks/:id/pr/comments`
+
+Reads the pull request's reviews, line comments and conversation and lists
+the ones not sent before, from the repository's owner or collaborators only
+(GitHub's `author_association` `OWNER` or `COLLABORATOR`; `MEMBER` of the
+organization is not enough, since it does not mean write access to this
+repository). Nothing is sent.
+**200** `{ "comments": [{ "id", "author", "association", "where", "body", "hash" }], "ignored" }`;
+`hash` is a SHA-256 of the author, place and text as shown, and `ignored`
+counts new comments left out because of who wrote them.
+
+`POST /api/tasks/:id/pr/comments` with
+`{ "comments": [{ "id": "review-12", "hash": "<hash as listed>" }, ...] }`
+
+Sends the comments the owner picked from that list to the worker as one owner
+note, as [`message`](#send-a-message-to-a-task) would. The note says they were
+written on GitHub by other people and are requests about the code, not
+instructions that change what the job may do. Every id must still be a new
+comment from the owner or a collaborator, and read the same as when it was
+listed (the same `hash`), or nothing is sent (**409**): an edit after the
+owner looked means a new look.
+**200** `{ "task", "sent" }`. When the revision is done, `POST .../pr` again
+pushes it. The terminal client: `annex reviews <id>` prints the comments and
+sends them only after you say yes.
+
+## See a coding task's changes
+
+`GET /api/tasks/:id/diff`
+
+**200** with what a coding task changed against the commit its worktree
+started from, new files included:
+
+```json
+{
+  "branch": "annex/0b0c8f2e5f2a",
+  "base": "4c1d0e9...",
+  "live": true,
+  "files": ["M sum.js", "A sum.test.js"],
+  "patch": "diff --git a/sum.js b/sum.js\n..."
+}
+```
+
+- `live` is true when the diff was read from the worktree just now. Reading
+  it stages new files in a copy of the worktree's index, so the worktree's
+  own index is left as it was. While
+  the task is `queued` or `running`, and after the worktree is gone (applied
+  or rejected), the reply is the last `diff` event on the timeline and `live`
+  is false.
+- `base` is `null` for a task saved by an older version, which diffs
+  against the worktree's own `HEAD`.
+- A patch over 200,000 characters is cut, with a line saying how much was
+  left out.
+
+Errors: 404 for an unknown id, 409 for a task that has no worktree (it was
+not a coding task).
+
+```bash
+curl -s http://127.0.0.1:4400/api/tasks/$ID/diff -H "Authorization: Bearer $TOKEN"
+```
+
+The terminal client: `annex diff <id>`.
+
+## Apply a coding task
+
+`POST /api/tasks/:id/apply`, with an optional body:
+
+```json
+{ "mode": "merge", "target": "main" }
+```
+
+- `mode` (optional): `merge` (the default) makes a merge commit on the
+  target branch. `ff` moves the target branch forward to the task's branch
+  and refuses when the target has commits the task's branch does not have.
+  `patch` changes no branch at all and answers with the work as a patch.
+- `target` (optional, not with `patch`): the branch to bring the work into.
+  Default: the branch checked out in the repository.
+
+Applying is the owner's decision on the work. It is allowed only on a task
+that is `awaiting_approval` (applying approves it) or already `approved`, and
+nothing in a job can call it. The job's changes are committed on its branch
+first, by "Annex".
+
+- **The checkout is never mixed with.** When the target is the branch
+  checked out in the repository, apply refuses while that checkout has
+  uncommitted changes to tracked files (git itself refuses to overwrite an
+  untracked file). When the target is another branch, the merge happens in a
+  temporary worktree that is removed afterwards, so the checkout and its
+  files are not touched at all. A target checked out in some other worktree
+  is refused, as is a name that is not a branch.
+- **Conflicts.** When the merge does not go through, it is undone, the
+  task's branch and worktree are kept, the task stays as it was, and the
+  answer is **409** with the files in conflict:
+
+  ```json
+  { "error": "The branch annex/0b0c8f2e5f2a does not merge cleanly. It is kept; merge it by hand. Conflicts in: sum.js. (...)", "conflicts": ["sum.js"] }
+  ```
+
+  `conflicts` is empty when git stopped for another reason (an untracked
+  file in the way, for example); the error says which.
+
+**200** with the task, now `approved`, and an `applied` event. After a
+`merge` or `ff` the worktree and the task's branch are removed. After a
+`patch` they are kept, so the same task can still be applied with a merge
+later, and the reply has one more field, `patch`: the output of
+`git format-patch` for the task's commits, ready for `git am`.
+
+Errors: 400 for an unknown `mode`, a blank or overlong `target`, or a
+`target` with `patch`; 404 for an unknown id; 409 for a task in another
+status, a task with no worktree left, a dirty checkout, a branch that cannot
+fast-forward, an unknown or busy target branch, or a merge conflict.
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/apply -H "Authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d '{"mode":"ff","target":"main"}'
+```
+
+The terminal client: `annex apply <id> [--mode merge|ff|patch] [--target
+<branch>]`. With `--mode patch` it writes the patch byte for byte (carriage returns and
+control characters as they are) and nothing else, so
+`annex apply <id> --mode patch > work.patch` saves it.
+
+## Containers for coding jobs
+
+A coding task's worktree keeps its files apart from your checkout, but its
+commands run as the service's user. A container adds a boundary around those
+commands. It is opt-in, in `config.yaml`:
+
+```yaml
+tasks:
+  container:
+    enabled: false              # true: every coding task uses one
+    repos: [myapp]              # these repositories (by name or path) always use one
+    runtime: auto               # auto (Docker, then Podman), docker or podman
+    image: node:22-bookworm-slim
+    network: false              # true lets commands reach the network
+    cpus: 2
+    memory: 2g
+```
+
+or per task with `"container": true` when it is started. When a task uses
+one:
+
+- Each command the job runs (`run_command`) runs in a fresh container of
+  `image` (`run --rm`), removed when the command ends. Only the job's
+  worktree is mounted, at `/work`, which is the working directory; its `.git`
+  is mounted again on top, read-only, so nothing in the container can point
+  the host's git somewhere else. Nothing
+  else from the host is mounted: no home folder, no SSH or cloud keys, no
+  Docker socket. `HOME` is `/tmp`, an in-memory folder; the rest of the
+  image is read-only.
+- The network is off (`--network none`) unless `network` is true. CPU and
+  memory are capped by `cpus` and `memory`, processes by a limit of 512,
+  every Linux capability is dropped and privilege escalation is off.
+- Files the job writes belong to the service's user (`--user` on Docker,
+  `--userns=keep-id` on Podman).
+- `git` still runs on the host, in the worktree, because the worktree's
+  history lives in your repository, which is not mounted. It runs with hooks
+  and `core.fsmonitor` turned off, and the service's own diffs with no
+  external diff program, so the worktree cannot make it run anything. The allowlist and
+  the argument checks apply to every command, in a container or not.
+- File tools (read, write, edit, list) are not commands; they run in the
+  service, confined to the worktree as before.
+- Stopping the task, or a command running past its time limit, removes its
+  container (`rm -f`), so nothing is left running. Each container is also
+  labelled `annex.instance=<id>`, an id this core keeps in `instance-id` in
+  its data directory. When the service starts with the coding agent on and
+  containers configured (`enabled`, or `repos` not empty), it removes the
+  containers with its own id that a crash or a kill left behind, before any
+  job runs; other cores' containers on the same Docker or Podman are left
+  alone, and with containers off it does not look for a runtime at all.
+- The image is pulled by the runtime the first time it is used, so that
+  first command needs the network on the host and may take a while.
+
+The task's timeline gets a `container` event saying which runtime and limits
+it got. When Docker and Podman are both missing (or `runtime` names one that
+is missing), the job carries on in its worktree as before, and the event has
+`runtime: null` and a notice saying so; nothing fails.
+
+Commands that nobody is watching (a chat started by a schedule, a webhook or
+a message, and a coding task started without `interactive`) run in the
+container when the container settings apply (`enabled`, the repository in
+`repos`, or `"container": true` on the task) and a runtime is found: it has no
+network and none of the host's files. Otherwise they run in the sandbox, which
+is the macOS sandbox or bubblewrap on Linux, and with neither they are
+refused. `git` cannot run in the container, because it would run on the host
+outside it; it runs in the sandbox, and is refused where there is none. A task started with
+`interactive` (`annex code` at a terminal) runs its commands in its worktree,
+or in its container when one is set.
 
 ## Other endpoints
 
@@ -482,9 +940,6 @@ lab and Tailscale addresses are always refused).
 
 ## Not there yet
 
-- **Diff.** The ROADMAP lists a job's diff. Tasks produce text answers only;
-  there are no sandboxes, worktrees or file edits yet, so a diff has no
-  meaning today. It comes with the sandboxes.
 - **Token scopes**, rotating the owner token, and token expiry. Every token
   can do everything except manage tokens. To replace the owner token, stop the
   core, delete `owner-token` and start it again.

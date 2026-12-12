@@ -86,7 +86,7 @@ describe("config", () => {
   it("keeps only the known split keys", () => {
     const c = normalizeConfig({ tasks: { split: { maxSubtasks: 3 } } });
     expect(Object.keys(c.tasks.split).sort()).toEqual(["enabled", "maxConcurrency", "maxSubtasks"]);
-    expect(Object.keys(c.tasks).sort()).toEqual(["repos", "split", "workspace"]);
+    expect(Object.keys(c.tasks).sort()).toEqual(["container", "github", "queue", "repos", "split", "workspace"]);
   });
   it("lowercases allowed hosts and rejects a bad list", () => {
     expect(normalizeConfig({ server: { allowedHosts: ["Box.LAN:4400"] } }).server.allowedHosts).toEqual(["box.lan:4400"]);

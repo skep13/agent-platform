@@ -1,29 +1,50 @@
 import { parseArgs } from "node:util";
 import { UsageError } from "./errors.js";
+import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
 export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
-  code "<request>" [--repo <name>] [--model <name>]
+  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>]
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
-                                allowed list, then lets you apply, revise or reject
+                                allowed list, then lets you apply, revise or reject.
+                                --container runs its commands in a container.
+                                --tier is read-only, workspace-write, commands or
+                                ask (default ask here); see annex log
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
   repos                         List the repositories the server lets you work on
-  start "<request>" [--watch]   Start a task; --watch follows it until it settles
-                                (--timeout <s> applies to --watch too)
+  start "<request>" [--watch] [--tier <tier>]
+                                Start a task; --watch follows it until it settles
+                                (--timeout <s> applies to --watch too). --tier limits
+                                what a coding task may do (default commands)
   list                          List tasks, newest first
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
-  apply <id>                    Merge a finished coding task's branch into its repository
+  diff <id>                     Show what a coding task changed, against where it started
+  log <id>                      Show a task's action log: who did what, when, and the result
+  pr <id> [--base <branch>] [--title <text>] [--draft]
+                                Push a coding task's branch to GitHub and open a pull
+                                request, or push again to the one it has
+  checks <id>                   Show the CI checks on a task's pull request
+  reviews <id>                  Show new review comments on the pull request from people
+                                with write access and, once you say yes, send them to
+                                the worker, which revises the job
+  apply <id> [--mode merge|ff|patch] [--target <branch>]
+                                Bring an approved coding task's branch into its repository:
+                                a merge commit (default), a fast-forward only, or a patch
+                                printed here that leaves the repository alone. --target
+                                names the branch (default: the one checked out)
   reject <id>                   Discard a task that is waiting for approval
   message <id> "<note>"         Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
+  cancel <id>                   Take a task that is still waiting out of the queue
+  queue                         Show each model's slots and the tasks waiting for them
   stop --all                    Stop every queued or running task
   token                         Show where the owner token is stored
   token new <name>              Make a named token for another device or script
@@ -34,6 +55,13 @@ Commands:
   install --force               Replace a service file annex install did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
+  setup                         Check the core is ready for remote access through a
+                                Cloudflare Tunnel, and show how to set one up
+  setup --tunnel <name> [--hostname <host>] [--credentials <file>] [--service] [--print]
+                                Write a named tunnel's ingress config, add the host name
+                                (asked for when not given) to server.allowedHosts, and
+                                print the steps that need your Cloudflare account;
+                                --service runs it at login next to the core
   doctor                        Check the server, models, sandbox, jobs and messaging
   import hermes [<folder>]      Bring over Hermes Agent's memories and skills (from
                                 ~/.hermes of the account the core runs as, or <folder>);
@@ -65,24 +93,32 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
-  | { name: "start"; request: string; watch: boolean; idleSeconds?: number }
-  | { name: "code"; request: string; repo?: string; model?: string }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority }
+  | { name: "log"; id: string }
+  | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
+  | { name: "checks"; id: string }
+  | { name: "reviews"; id: string }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
   | { name: "repos" }
   | { name: "list" }
   | { name: "show"; id: string }
   | { name: "watch"; id: string; idleSeconds?: number }
   | { name: "approve"; id: string }
-  | { name: "apply"; id: string }
+  | { name: "diff"; id: string }
+  | { name: "apply"; id: string; mode?: ApplyMode; target?: string }
   | { name: "reject"; id: string }
   | { name: "message"; id: string; note: string }
   | { name: "stop"; id: string }
   | { name: "stopAll" }
+  | { name: "cancel"; id: string }
+  | { name: "queue" }
   | { name: "tokenInfo" }
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
   | { name: "install"; print: boolean; force: boolean; config?: string }
+  | SetupCommand
   | { name: "uninstall" }
   | { name: "importHermes"; from?: string }
   | { name: "doctor" };
@@ -108,6 +144,18 @@ const OPTIONS = {
   print: { type: "boolean" },
   force: { type: "boolean" },
   config: { type: "string" },
+  mode: { type: "string" },
+  container: { type: "boolean" },
+  tier: { type: "string" },
+  target: { type: "string" },
+  base: { type: "string" },
+  title: { type: "string" },
+  draft: { type: "boolean" },
+  priority: { type: "string" },
+  tunnel: { type: "string" },
+  hostname: { type: "string" },
+  credentials: { type: "string" },
+  service: { type: "boolean" },
   timeout: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -167,6 +215,48 @@ interface Flags {
   model?: string;
   resume?: string;
   plan?: boolean;
+  mode?: string;
+  target?: string;
+  container?: boolean;
+  tier?: string;
+  base?: string;
+  title?: string;
+  draft?: boolean;
+  priority?: string;
+  tunnel?: string;
+  hostname?: string;
+  credentials?: string;
+  service?: boolean;
+}
+
+export type Priority = "low" | "normal" | "high";
+
+const PRIORITIES: Priority[] = ["low", "normal", "high"];
+
+function priorityOf(value: string | undefined): { priority?: Priority } {
+  if (value === undefined) return {};
+  if (!PRIORITIES.includes(value as Priority)) throw new UsageError(`--priority must be ${PRIORITIES.join(", ")}, got "${value}"`);
+  return { priority: value as Priority };
+}
+
+export type TierLevel = "read-only" | "workspace-write" | "commands" | "ask";
+
+const TIER_LEVELS: TierLevel[] = ["read-only", "workspace-write", "commands", "ask"];
+
+function tierLevel(value: string | undefined): { tier?: TierLevel } {
+  if (value === undefined) return {};
+  if (!TIER_LEVELS.includes(value as TierLevel)) throw new UsageError(`--tier must be ${TIER_LEVELS.join(", ")}, got "${value}"`);
+  return { tier: value as TierLevel };
+}
+
+export type ApplyMode = "merge" | "ff" | "patch";
+
+const APPLY_MODES: ApplyMode[] = ["merge", "ff", "patch"];
+
+function applyMode(value: string | undefined): ApplyMode | undefined {
+  if (value === undefined) return undefined;
+  if (!APPLY_MODES.includes(value as ApplyMode)) throw new UsageError(`--mode must be merge, ff or patch, got "${value}"`);
+  return value as ApplyMode;
 }
 
 function buildTokenCommand(positionals: string[]): Command {
@@ -197,9 +287,20 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
-  onlyFor("--print", !flags.print || name === "install", name);
+  onlyFor("--print", !flags.print || name === "install" || name === "setup", name);
+  for (const [flag, given] of [["--tunnel", flags.tunnel !== undefined], ["--hostname", flags.hostname !== undefined], ["--credentials", flags.credentials !== undefined], ["--service", flags.service]] as const) {
+    onlyFor(flag, !given || name === "setup", name);
+  }
   onlyFor("--force", !flags.force || name === "install", name);
   onlyFor("--config", flags.config === undefined || name === "install", name);
+  onlyFor("--mode", flags.mode === undefined || name === "apply", name);
+  onlyFor("--container", !flags.container || name === "code", name);
+  onlyFor("--tier", flags.tier === undefined || name === "code" || name === "start", name);
+  onlyFor("--target", flags.target === undefined || name === "apply", name);
+  onlyFor("--base", flags.base === undefined || name === "pr", name);
+  onlyFor("--title", flags.title === undefined || name === "pr", name);
+  onlyFor("--draft", !flags.draft || name === "pr", name);
+  onlyFor("--priority", flags.priority === undefined || name === "code" || name === "start", name);
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -209,16 +310,17 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority) };
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}) };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority) };
     }
     case "chat":
       exactly(positionals, [], name);
       return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
     case "repos":
+    case "queue":
       exactly(positionals, [], name);
       return { name };
     case "list":
@@ -228,8 +330,28 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id!, ...idle };
     }
+    case "apply": {
+      const [id] = exactly(positionals, ["id"], name);
+      const mode = applyMode(flags.mode);
+      if (mode === "patch" && flags.target !== undefined) throw new UsageError("--target does not apply to a patch");
+      return { name, id: id!, ...(mode ? { mode } : {}), ...(flags.target !== undefined ? { target: nonBlank(flags.target, "target branch") } : {}) };
+    }
+    case "pr": {
+      const [id] = exactly(positionals, ["id"], name);
+      return {
+        name,
+        id: id!,
+        ...(flags.base !== undefined ? { base: nonBlank(flags.base, "base branch") } : {}),
+        ...(flags.title !== undefined ? { title: nonBlank(flags.title, "title") } : {}),
+        ...(flags.draft ? { draft: true } : {}),
+      };
+    }
+    case "checks":
+    case "reviews":
+    case "cancel":
     case "show":
-    case "apply":
+    case "log":
+    case "diff":
     case "reject":
     case "approve": {
       const [id] = exactly(positionals, ["id"], name);
@@ -257,6 +379,12 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "uninstall":
       exactly(positionals, [], name);
       return { name };
+    case "setup": {
+      exactly(positionals, [], name);
+      const setup = { service: flags.service === true, print: flags.print, ...(flags.tunnel !== undefined ? { tunnel: flags.tunnel } : {}), ...(flags.hostname !== undefined ? { hostname: flags.hostname.toLowerCase() } : {}), ...(flags.credentials !== undefined ? { credentials: nonBlank(flags.credentials, "credentials file") } : {}) };
+      checkSetupFlags(setup);
+      return { name, ...setup };
+    }
     case "doctor":
       exactly(positionals, [], name);
       return { name };
@@ -283,7 +411,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true });
+  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

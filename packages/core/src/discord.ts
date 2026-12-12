@@ -14,6 +14,14 @@ export class DiscordError extends Error {}
 
 const YES = "✅";
 const NO = "❌";
+export interface ConfirmOptions {
+  signal?: AbortSignal;
+  answeredBy?: (who: string) => void;
+  ownerOnly?: boolean;
+}
+
+export const ALREADY_ANSWERED = "Already answered.";
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms).unref());
 
 export class Discord {
@@ -91,9 +99,10 @@ export class Discord {
   }
 
   /** Asks for a ✅ or ❌. No answer in time, or any trouble reaching Discord, means no. */
-  async confirm(question: string, waitMs = 15 * 60_000): Promise<boolean> {
+  async confirm(question: string, waitMs = 15 * 60_000, options: ConfirmOptions = {}): Promise<boolean> {
     const saved = this.load();
     if (!saved.token || !saved.user) return false;
+    const { signal, answeredBy } = options;
     try {
       const channel = await this.channel(saved);
       const sent = await this.api<{ id: string }>("POST", `/channels/${channel}/messages`, { content: `${question.slice(0, 1800)}\n\nReact ${YES} to allow or ${NO} to refuse.`, allowed_mentions: { parse: [] } });
@@ -106,8 +115,15 @@ export class Discord {
       const chose = async (emoji: string) => (await this.api<{ id: string }[]>("GET", reaction(emoji))).some((u) => u.id === saved.user);
       while (Date.now() < until) {
         await sleep(this.pollMs);
-        if (await chose(NO)) return false;
-        if (await chose(YES)) return true;
+        if (signal?.aborted) {
+          await this.api("POST", `/channels/${channel}/messages`, { content: ALREADY_ANSWERED, message_reference: { message_id: sent.id }, allowed_mentions: { parse: [] } });
+          return false;
+        }
+        for (const [emoji, yes] of [[NO, false], [YES, true]] as const) {
+          if (!(await chose(emoji))) continue;
+          answeredBy?.(saved.user);
+          return yes;
+        }
       }
       return false;
     } catch (e) {

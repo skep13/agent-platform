@@ -2,6 +2,7 @@ import { readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { formatStep } from "./code.js";
+import { asksEveryTime, keepsWholeCommand, type Tier } from "./safety.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent } from "./agent.js";
 import { loadConfig, type ProviderConfig } from "./config.js";
@@ -134,7 +135,7 @@ export function rememberable(command: string): boolean {
 
 export function approvalKey(command: string): string {
   const program = command.trim().split(/\s+/)[0] ?? "";
-  return program === "fetch" || program === "open" || program === "git" || program.includes(":") ? command.trim() : program;
+  return program === "fetch" || program === "open" || program.includes(":") || keepsWholeCommand(program) ? command.trim() : program;
 }
 
 async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<ProviderConfig[]> {
@@ -311,15 +312,18 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     for (const t of todos) io.line(`  [${t.status === "done" ? "x" : t.status === "doing" ? "~" : " "}] ${t.text}`);
   };
 
-  const ask = async (req: { command: string; reason: string }): Promise<boolean> => {
+  const ask = async (req: { command: string; reason: string; tier?: Tier }): Promise<boolean> => {
     const program = approvalKey(req.command);
-    if (always.has(program)) return true;
+    const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
+    if (!everyTime && always.has(program)) return true;
     spin?.stop();
     io.line(`approval needed: ${req.command}\n  ${req.reason}`);
-    const a = ((await io.read("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
+    const question = everyTime ? "  Allow? [y]es once (asked every time), [n]o: " : "  Allow? [y]es once, [a]lways for this one, [n]o: ";
+    const a = ((await io.read(question)) ?? "n").trim().toLowerCase();
     if (io.banner) spin?.start();
+    if (everyTime) return ["y", "yes", "a", "always"].includes(a);
     if (a === "a" || a === "always") {
-      if (rememberable(req.command)) always.add(program);
+      always.add(program);
       return true;
     }
     return a === "y" || a === "yes";
