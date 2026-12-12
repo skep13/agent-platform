@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import type { ToolSpec } from "./llm.js";
@@ -54,6 +54,10 @@ function inside(root: string, abs: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
+const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
+const isGitFolderName = (name: string | undefined): boolean => (NAMES_IGNORE_CASE ? name?.toLowerCase() : name) === ".git";
+const isLink = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+
 /**
  * Turns a path the model gave into an absolute path inside the worktree, or throws.
  * Rejects `..` escapes, absolute paths elsewhere, symlinks that lead outside, and anything in `.git`.
@@ -65,10 +69,14 @@ export function resolveInside(root: string, given: string): string {
   if (!inside(realRoot, abs)) throw new Error(`"${given}" is outside the job's folder.`);
   // Follow symlinks on the part that exists, so a link inside the folder can't lead out of it.
   let probe = abs;
-  while (!existsSync(probe) && probe !== realRoot) probe = dirname(probe);
+  while (!existsSync(probe) && probe !== realRoot) {
+    if (isLink(probe)) throw new Error(`"${given}" is a link to something that does not exist.`);
+    probe = dirname(probe);
+  }
+  const followed = join(realpathSync(probe), relative(probe, abs));
   if (!inside(realRoot, realpathSync(probe))) throw new Error(`"${given}" leads outside the job's folder.`);
   const first = relative(realRoot, abs).split(sep)[0];
-  if (first === ".git") throw new Error("The .git folder is off limits.");
+  if (isGitFolderName(first) || isGitFolderName(relative(realRoot, followed).split(sep)[0])) throw new Error("The .git folder is off limits.");
   return abs;
 }
 
@@ -96,7 +104,7 @@ export interface CommandPolicy {
 }
 
 /** Asked before a command outside the allowlist runs. Resolves true to run it. */
-export type ApproveFn = (request: { command: string; reason: string }) => Promise<boolean>;
+export type ApproveFn = (request: { command: string; reason: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
 
 /**
  * Names models commonly use instead of ours. Applied only when the real name is missing, so a
@@ -176,6 +184,15 @@ export function splitCommand(command: string): string[] {
   return words;
 }
 
+const OPENS_FILES_IN_A_PROGRAM = /^(-[^-]*O|--op)/;
+const GIT_OPTIONS_WITH_A_VALUE = new Set(["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env"]);
+
+function gitSubcommandAt(words: string[]): number {
+  let i = 1;
+  while (i < words.length && words[i]!.startsWith("-")) i += GIT_OPTIONS_WITH_A_VALUE.has(words[i]!) ? 2 : 1;
+  return i;
+}
+
 /**
  * Refuses what no approval can fix (paths outside the folder, git flags that write elsewhere).
  * Returns why the command is outside the allowlist, or null when it is on it.
@@ -191,11 +208,13 @@ function checkCommand(words: string[], policy: CommandPolicy): string | null {
   } else if (rule !== true && !rule.includes(words[1] ?? "")) {
     outside = `"${program} ${words[1] ?? ""}" is not allowed. ${program} may only run: ${rule.join(", ")}.`;
   }
+  const runsGitGrep = program === "git" && words[gitSubcommandAt(words)] === "grep";
   for (const arg of words.slice(1)) {
     if (arg.startsWith("~") || isAbsolute(arg) || arg.split(/[\\/]/).includes("..")) {
       throw new Error(`The argument "${arg}" points outside the job's folder.`);
     }
     if (program === "git" && /^--(output|exec-path|upload-pack|receive-pack)/.test(arg)) throw new Error(`git ${arg.split("=")[0]} is not allowed.`);
+    if (runsGitGrep && OPENS_FILES_IN_A_PROGRAM.test(arg)) throw new Error("git grep may not open files in another program (-O).");
   }
   return outside;
 }

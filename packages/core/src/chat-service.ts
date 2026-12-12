@@ -54,7 +54,7 @@ export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
-export type Approver = (req: { command: string; reason: string }) => Promise<boolean>;
+export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
 
 export class ChatStateError extends Error {
   constructor(
@@ -255,7 +255,9 @@ export class ChatService {
     let plain = false;
     if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
       const folder = checkFolder(opts.repo);
-      const top = await repoRoot(folder);
+      const top = await repoRoot(folder).catch((e) => {
+        throw new ChatStateError(e instanceof Error ? e.message : String(e), "unavailable");
+      });
       repo = top ? checkFolder(top) : folder;
       plain = !top;
     }
@@ -401,7 +403,7 @@ export class ChatService {
     }
   }
 
-  private async askOwner(l: Live, req: { command: string; reason: string }): Promise<boolean> {
+  private async askOwner(l: Live, req: Parameters<Approver>[0]): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
     const key = approvalKey(req.command);
     if (l.always.has(key)) return true;

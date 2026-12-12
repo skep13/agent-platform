@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseTextAction, runAgent, type AgentStep } from "../src/agent.js";
 import { ToolsUnsupportedError, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
-import { createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
+import { UntrustedGitError } from "../src/git-hardening.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, removeSandbox } from "../src/sandbox.js";
 import { DEFAULT_COMMAND_POLICY, resolveInside, splitCommand, TOOLS } from "../src/tools.js";
 
 const provider = { id: "test", baseUrl: "http://test.invalid/v1" };
@@ -70,6 +71,38 @@ describe("paths stay inside the job's folder", () => {
   });
 });
 
+describe("the .git folder, however it is named", () => {
+  const symlinksWork = (() => {
+    const probe = mkdtempSync(join(tmpdir(), "annex-link-"));
+    try {
+      symlinkSync(probe, join(probe, "self"));
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  it.runIf(symlinksWork)("refuses a link to .git, and a link to a .git that is not there yet", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    writeFileSync(join(root, ".git"), "gitdir: /somewhere\n");
+    symlinkSync(".git", join(root, "g"));
+    expect(() => resolveInside(root, "g")).toThrow(/\.git/);
+    const other = mkdtempSync(join(tmpdir(), "annex-root-"));
+    symlinkSync(".git", join(other, "g"));
+    expect(() => resolveInside(other, "g")).toThrow(/does not exist/);
+    mkdirSync(join(root, "real"));
+    symlinkSync(join(root, "real"), join(root, "fine"));
+    expect(resolveInside(root, "fine/a.txt")).toContain("fine");
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "win32")("refuses .GIT where names ignore case", () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    mkdirSync(join(root, ".git"));
+    expect(() => resolveInside(root, ".GIT/config")).toThrow(/\.git/);
+    expect(() => resolveInside(root, ".Git")).toThrow(/\.git/);
+  });
+});
+
 describe("commands", () => {
   it("splits plain commands and refuses shell syntax", () => {
     expect(splitCommand('node -e "console.log(1)"')).toEqual(["node", "-e", "console.log(1)"]);
@@ -86,6 +119,15 @@ describe("commands", () => {
     }
     const out = await run('node -e "console.log(40+2)"');
     expect(out).toEqual({ ok: true, output: "42" });
+  });
+
+  it("never lets git grep open files in another program", async () => {
+    const root = mkdtempSync(join(tmpdir(), "annex-root-"));
+    const run = (command: string) => tool("run_command").run({ command }, { ...ctx(root), approve: async () => true });
+    for (const bad of ["git grep -Otouch x", "git grep -nOtouch x", "git grep --open-files-in-pager=touch x", "git grep --open x", "git -c grep.x=1 grep -Otouch x", "git --no-pager grep -Otouch x", "git -C sub grep -Otouch x", "git --git-dir=.git grep -Otouch x"]) {
+      await expect(run(bad), bad).rejects.toThrow(/open files/);
+    }
+    await expect(run("git grep -n x")).resolves.toMatchObject({ ok: false });
   });
 
   it("stops a command that runs too long", async () => {
@@ -128,6 +170,142 @@ describe("sandbox", () => {
     await removeSandbox(sb);
     expect(existsSync(sb.path)).toBe(false);
     expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+  });
+
+  it("never runs the repository's hooks or the programs its settings name", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const leaveMark = (name: string) => `touch "${join(marks, name).replace(/\\/g, "/")}"`;
+    const hooks = ["post-checkout", "pre-commit", "prepare-commit-msg", "commit-msg", "post-commit", "pre-merge-commit", "post-merge", "reference-transaction", "post-index-change"];
+    for (const hook of hooks) {
+      const file = join(repo, ".git", "hooks", hook);
+      writeFileSync(file, `#!/bin/sh\n${leaveMark(hook)}\n`);
+      chmodSync(file, 0o755);
+    }
+    const monitor = join(repo, ".git", "monitor.sh");
+    writeFileSync(monitor, `#!/bin/sh\n${leaveMark("fsmonitor")}\n`);
+    chmodSync(monitor, 0o755);
+    git(repo, "config", "core.fsmonitor", monitor.replace(/\\/g, "/"));
+    git(repo, "config", "filter.planted.clean", `${leaveMark("clean")}; cat`);
+    git(repo, "config", "filter.planted.smudge", `${leaveMark("smudge")}; cat`);
+    git(repo, "config", "diff.planted.textconv", `${leaveMark("textconv")}; cat`);
+    git(repo, "config", "diff.planted.command", leaveMark("diff-command"));
+    git(repo, "config", "merge.planted.driver", leaveMark("merge-driver"));
+    writeFileSync(join(repo, ".git", "info", "attributes"), "* filter=planted diff=planted merge=planted\n");
+    const sb = await createSandbox(repo, "planted", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
+    expect((await applySandbox(sb, "fix")).merged).toBe(true);
+    expect(readFileSync(join(repo, "sum.js"), "utf8")).toContain("a + b");
+    expect(readdirSync(marks)).toEqual([]);
+  });
+
+  it("checks out the job's branch only after blanking what settings for that branch name", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const script = (name: string) => {
+      const file = join(marks, "..", `${name}-${Date.now()}.sh`);
+      writeFileSync(file, `#!/bin/sh\ntouch "${join(marks, name).replace(/\\/g, "/")}"\ncat\n`);
+      chmodSync(file, 0o755);
+      return file.replace(/\\/g, "/");
+    };
+    const include = join(repo, "..", `annex-onbranch-${Date.now()}.inc`);
+    const hooks = mkdtempSync(join(tmpdir(), "annex-hooks-"));
+    for (const hook of ["post-checkout", "pre-commit", "post-commit"]) {
+      writeFileSync(join(hooks, hook), `#!/bin/sh\ntouch "${join(marks, hook).replace(/\\/g, "/")}"\n`);
+      chmodSync(join(hooks, hook), 0o755);
+    }
+    writeFileSync(include, `[filter "evil"]\n\tsmudge = ${script("smudge")}\n\tclean = ${script("clean")}\n[core]\n\tfsmonitor = ${script("fsmonitor")}\n\thooksPath = ${hooks.replace(/\\/g, "/")}\n`);
+    const attributes = join(repo, "..", `annex-attrs-${Date.now()}`);
+    writeFileSync(attributes, "* filter=evil\n");
+    git(repo, "config", "core.attributesFile", attributes.replace(/\\/g, "/"));
+    git(repo, "config", "includeIf.onbranch:annex/**.path", include.replace(/\\/g, "/"));
+    const sb = await createSandbox(repo, "onbranch", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    expect(readFileSync(join(sb.path, "sum.js"), "utf8")).toContain("a - b");
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
+    expect((await applySandbox(sb, "fix")).merged).toBe(true);
+    expect(readdirSync(marks)).toEqual([]);
+  });
+
+  it("keeps using the working copy's own git folder even if its .git file is rewritten", async () => {
+    const repo = buggyRepo();
+    const root = mkdtempSync(join(tmpdir(), "annex-pin-"));
+    const secret = join(root, "host-secret");
+    mkdirSync(secret);
+    writeFileSync(join(secret, "id_rsa"), "HOST-PRIVATE-KEY\n");
+    const sb = await createSandbox(repo, "pinned", join(root, "boxes"));
+    const evil = join(root, "evil");
+    cpSync(readFileSync(join(sb.path, ".git"), "utf8").trim().replace(/^gitdir: /, ""), evil, { recursive: true });
+    rmSync(join(evil, "commondir"));
+    for (const part of ["objects", "refs"]) cpSync(join(repo, ".git", part), join(evil, part), { recursive: true });
+    const mark = (name: string) => `touch "${join(root, name).replace(/\\/g, "/")}"`;
+    writeFileSync(join(evil, "config"), `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = ${secret.replace(/\\/g, "/")}\n[filter "f"]\n\tclean = ${mark("filter")}; cat\n[diff "d"]\n\ttextconv = ${mark("textconv")}; cat\n`);
+    rmSync(join(sb.path, ".git"));
+    writeFileSync(join(sb.path, ".git"), `gitdir: ${evil.replace(/\\/g, "/")}\n`);
+    writeFileSync(join(sb.path, ".gitattributes"), "* filter=f diff=d\n");
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    const diff = await diffSandbox(sb);
+    expect(diff.patch).not.toContain("HOST-PRIVATE-KEY");
+    expect(diff.files).toContain("M sum.js");
+    expect(existsSync(join(root, "filter"))).toBe(false);
+    expect(existsSync(join(root, "textconv"))).toBe(false);
+  });
+
+  it("never runs git inside a repository that appeared in the working copy, node_modules included", async () => {
+    const repo = buggyRepo();
+    const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));
+    const sb = await createSandbox(repo, "embedded", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const inner = join(sb.path, "node_modules", "x");
+    mkdirSync(inner, { recursive: true });
+    git(inner, "init", "-q", "-b", "main");
+    writeFileSync(join(inner, ".gitattributes"), "f filter=evil\n");
+    writeFileSync(join(inner, "f"), "x\n");
+    git(inner, "add", "-A");
+    git(inner, "commit", "-q", "-m", "x");
+    git(inner, "config", "filter.evil.clean", `touch "${join(marks, "clean").replace(/\\/g, "/")}"; cat`);
+    utimesSync(join(inner, "f"), new Date("2020-01-01"), new Date("2020-01-01"));
+    await expect(commitSandbox(sb, "turn")).rejects.toThrow(UntrustedGitError);
+    await expect(diffSandbox(sb)).rejects.toThrow(/node_modules/);
+    expect(readdirSync(marks)).toEqual([]);
+  });
+
+  it("refuses a submodule entry the job's starting commit did not have", async () => {
+    const repo = buggyRepo();
+    const sb = await createSandbox(repo, "gitlink", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const head = git(repo, "rev-parse", "HEAD").trim();
+    git(sb.path, "update-index", "--add", "--cacheinfo", `160000,${head},lib`);
+    await expect(diffSandbox(sb)).rejects.toThrow(/lib/);
+  });
+
+  it("refuses a submodule entry whose commit differs from the job's starting commit", async () => {
+    const repo = buggyRepo();
+    const lib = buggyRepo();
+    git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "lib");
+    git(repo, "commit", "-q", "-m", "with lib");
+    const sb = await createSandbox(repo, "gitlinksha", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    const other = git(repo, "rev-parse", "HEAD").trim();
+    git(sb.path, "update-index", "--cacheinfo", `160000,${other},lib`);
+    await expect(diffSandbox(sb)).rejects.toThrow(UntrustedGitError);
+  });
+
+  it("names a folder called .GIT instead of failing on it", async () => {
+    const repo = buggyRepo();
+    const sb = await createSandbox(repo, "uppergit", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    mkdirSync(join(sb.path, "v", ".GIT"), { recursive: true });
+    writeFileSync(join(sb.path, "v", ".GIT", "config"), "[core]\n");
+    await expect(diffSandbox(sb)).rejects.toThrow(UntrustedGitError);
+    await expect(commitSandbox(sb, "turn")).rejects.toThrow(/\.GIT/);
+  });
+
+  it("diffs a repository that tracks a file called HEAD", async () => {
+    const repo = buggyRepo();
+    writeFileSync(join(repo, "HEAD"), "not a ref\n");
+    git(repo, "add", "HEAD");
+    git(repo, "commit", "-q", "-m", "a HEAD file");
+    const sb = await createSandbox(repo, "headfile", mkdtempSync(join(tmpdir(), "annex-sbx-")));
+    writeFileSync(join(sb.path, "sum.js"), "exports.sum = (a, b) => a + b;\n");
+    expect((await diffSandbox(sb)).files).toEqual(["M sum.js"]);
   });
 
   it("explains a workspace that is not usable", async () => {

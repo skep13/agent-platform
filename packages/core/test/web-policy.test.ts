@@ -41,6 +41,18 @@ describe("web access for jobs", () => {
     }
   });
 
+  it("asks DNS once, and hands the addresses it checked to the fetch that follows", async () => {
+    const answers = [["93.184.215.14"], ["192.168.1.10"]];
+    let asked = 0;
+    const rebinding = async () => answers[Math.min(asked++, answers.length - 1)]!;
+    const pinned: string[][] = [];
+    expect(await jobWebAllows({ search: false, sites: ["example.org"] }, "fetch https://example.org/", rebinding, (a) => pinned.push(a))).toBe(true);
+    expect(asked).toBe(1);
+    expect(pinned).toEqual([["93.184.215.14"]]);
+    expect(await jobWebAllows({ search: false, sites: ["example.org"] }, "fetch https://example.org/", rebinding, (a) => pinned.push(a))).toBe(false);
+    expect(pinned).toHaveLength(1);
+  });
+
   it("knows which addresses are private", () => {
     for (const ip of ["10.1.2.3", "172.16.0.1", "192.168.3.7", "127.0.0.1", "169.254.1.1", "100.64.0.1", "100.127.255.255", "0.0.0.0", "::1", "fd7a:115c:a1e0::1", "fe80::1", "::ffff:192.168.1.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
     for (const ip of ["8.8.8.8", "100.128.0.1", "172.32.0.1", "151.101.0.81", "2606:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);

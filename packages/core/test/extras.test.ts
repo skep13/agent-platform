@@ -1,4 +1,6 @@
 import { chmodSync, mkdirSync, mkdtempSync, statSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +13,7 @@ import { chatTurn, sseData, ThinkFilter, type AgentMessage, type Turn, type Turn
 import { startMcp } from "../src/mcp.js";
 import { profileFor } from "../src/profiles.js";
 import { discoverProviders, ProviderBook } from "../src/providers.js";
-import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
+import { DEFAULT_COMMAND_POLICY, type ToolContext } from "../src/tools.js";
 import { createFetchTool, createTodoTool, defaultTools, globToRegExp, htmlToText } from "../src/tools-extra.js";
 
 const provider = { id: "t", baseUrl: "http://t.invalid/v1" };
@@ -145,6 +147,27 @@ describe("search, find, fetch and todo", () => {
     expect((await fetchTool.run({ url: "https://c.test/img" }, ctx(root, approve))).output).toMatch(/not text/);
     expect((await fetchTool.run({ url: "file:///etc/passwd" }, ctx(root, approve))).ok).toBe(false);
     expect((await fetchTool.run({ url: "https://a.test/" }, ctx(root))).output).toMatch(/needs an owner/);
+  });
+
+  it("connects to the addresses the approval checked, not to a second DNS answer, and keeps the site's name", async () => {
+    const seen: { host?: string }[] = [];
+    const server = createHttpServer((req, res) => (seen.push({ host: req.headers.host }), res.writeHead(200, { "content-type": "text/plain" }).end("from the checked address")));
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const pinToLoopback: ToolContext["approve"] = async (r) => (r.pin?.(["127.0.0.1"]), true);
+      const r = await createFetchTool().run({ url: `http://rebinding.invalid:${port}/page` }, ctx(tmp(), pinToLoopback));
+      expect(r.output).toBe("from the checked address");
+      expect(seen).toEqual([{ host: `rebinding.invalid:${port}` }]);
+      const given: (string[] | undefined)[] = [];
+      const fake = createFetchTool(async (_url, init) => (given.push(init.addresses), new Response("ok", { headers: { "content-type": "text/plain" } })));
+      const pinToPublic: ToolContext["approve"] = async (q) => (q.pin?.(["93.184.215.14"]), true);
+      await fake.run({ url: "https://example.org/" }, ctx(tmp(), pinToPublic));
+      await fake.run({ url: "https://example.org/" }, ctx(tmp(), async () => true));
+      expect(given).toEqual([["93.184.215.14"], undefined]);
+    } finally {
+      server.close();
+    }
   });
 
   it("keeps the todo list", async () => {

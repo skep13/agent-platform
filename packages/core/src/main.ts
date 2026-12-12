@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { protectFromJail } from "./jail.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -58,7 +59,8 @@ const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent);
 const annexHome = join(homedir(), ".annex");
-protectFromJail(annexHome, config.dataDir);
+protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
+keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const chats = agent
   ? new ChatService({
