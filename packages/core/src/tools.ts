@@ -96,7 +96,7 @@ export interface CommandPolicy {
 }
 
 /** Asked before a command outside the allowlist runs. Resolves true to run it. */
-export type ApproveFn = (request: { command: string; reason: string }) => Promise<boolean>;
+export type ApproveFn = (request: { command: string; reason: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
 
 /**
  * Names models commonly use instead of ours. Applied only when the real name is missing, so a
