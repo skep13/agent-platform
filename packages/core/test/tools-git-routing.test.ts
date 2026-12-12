@@ -13,7 +13,6 @@ forgetDistrustAfterEachTest();
 
 async function withGitAlso(bin: string, name: string, work: () => Promise<void>): Promise<void> {
   if (process.platform === "win32") return work();
-  mkdirSync(bin);
   symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), join(bin, name));
   const pathBefore = process.env.PATH;
   process.env.PATH = `${bin}${delimiter}${pathBefore}`;
@@ -114,7 +113,7 @@ describe("git in run_command on the host", () => {
     writeFileSync(join(box.path, "a.txt"), "changed\n");
     const approved = { root: box.path, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 20_000, approve: async () => true };
     for (const spelling of ["git.exe", "Git.EXE"]) {
-      await withGitAlso(join(root, spelling), spelling, async () => {
+      await withGitAlso(mkdtempSync(join(root, "bin-")), spelling, async () => {
         expect((await run.run({ command: `${spelling} diff` }, approved)).output, spelling).not.toMatch(/is not installed/);
       });
     }
