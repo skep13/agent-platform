@@ -11,6 +11,7 @@ import {
   folderCheckFunctions,
   freeIdLines,
   lockKeptConfig,
+  removeServiceCrontab,
   MAC_ACCOUNT,
   MAC_DAEMON_PATH,
   MAC_HOME,
@@ -250,7 +251,7 @@ describe("the macOS install script", () => {
     expect(stop).toBeGreaterThan(text.indexOf("launchctl bootout system/ai.annex.core"));
     expect(stop).toBeLessThan(text.indexOf("3/6 Config"));
     expect(text).toContain("pkill -KILL -u _annex || [ $? -eq 1 ]");
-    const removeCrontab = text.indexOf("if crontab -u _annex -l >/dev/null 2>&1; then crontab -u _annex -r; fi");
+    const removeCrontab = text.indexOf("CRONTAB_ANSWER=$(crontab -u _annex -r 2>&1)");
     expect(removeCrontab).toBeGreaterThan(-1);
     expect(removeCrontab).toBeLessThan(stop);
     expect(stop).toBeLessThan(text.indexOf("chown -h root:wheel /var/log/annex"));
@@ -406,13 +407,25 @@ describe("annex uninstall --system on macOS", () => {
 
   it("kills every process of the account and removes its crontab before it deletes the account", () => {
     const text = uninstallScript(true);
-    const removeCrontab = text.indexOf("if crontab -u _annex -l >/dev/null 2>&1; then crontab -u _annex -r; fi");
+    const removeCrontab = text.indexOf("CRONTAB_ANSWER=$(crontab -u _annex -r 2>&1)");
     const kill = text.indexOf("pkill -KILL -U _annex");
     expect(removeCrontab).toBeGreaterThan(-1);
     expect(kill).toBeGreaterThan(removeCrontab);
     expect(kill).toBeLessThan(text.indexOf("dscl . -delete /Users/_annex"));
     expect(text.indexOf("Some _annex processes are still running")).toBeLessThan(text.indexOf("dscl . -delete /Users/_annex"));
-    expect(uninstallScript(false)).not.toContain("pkill");
+  });
+
+  it("also removes the crontab and kills every process of the account on a plain uninstall, after bootout and before the program goes", () => {
+    const text = uninstallScript(false);
+    const bootout = text.indexOf("launchctl bootout system/ai.annex.core");
+    const removeCrontab = text.indexOf("crontab -u _annex -r");
+    const kill = text.indexOf("pkill -KILL -U _annex");
+    expect(bootout).toBeGreaterThan(-1);
+    expect(removeCrontab).toBeGreaterThan(bootout);
+    expect(kill).toBeGreaterThan(removeCrontab);
+    expect(text).toContain("pkill -KILL -u _annex || [ $? -eq 1 ]");
+    expect(text.indexOf("Some _annex processes are still running")).toBeLessThan(text.indexOf("rm -rf /opt/annex"));
+    expect(uninstallScript(true).match(/pkill -KILL -U _annex/g)).toHaveLength(1);
   });
 
   it("deletes the account records before the data, so a refusal from macOS leaves the marker for another try", () => {
@@ -565,5 +578,24 @@ describe.skipIf(onWindows)("the config check, run for real", () => {
     expect((await guard(nativeJoin(shared, "repo", "config.yaml"), shared)).code).toBe(1);
     writeFileSync(nativeJoin(realRoot, "config.yaml"), "");
     expect((await guard(nativeJoin(realRoot, "config.yaml"), alias)).out).toContain("passed");
+  });
+});
+
+describe.skipIf(onWindows)("removing the account's crontab, run for real", () => {
+  const remove = (answer: string, status: number) =>
+    runShell([`crontab() { echo "crontab $*" >> '${root}/calls'; printf '%s\\n' '${answer}' >&2; return ${status}; }`, ...removeServiceCrontab(), "echo removed"].join("\n"));
+
+  it("removes it with crontab -r, and treats having none as fine", async () => {
+    const none = await remove("crontab: no crontab for _annex", 1);
+    expect(none.code).toBe(0);
+    expect(none.out).toContain("removed");
+    expect(readFileSync(nativeJoin(realRoot, "calls"), "utf8")).toBe("crontab -u _annex -r\n");
+    expect((await remove("", 0)).out).toContain("removed");
+  });
+
+  it("fails loudly on any other crontab error", async () => {
+    const refused = await remove("crontab: tmp/tmp.4242: Operation not permitted", 1);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain("Could not remove the crontab of _annex: crontab: tmp/tmp.4242: Operation not permitted");
   });
 });

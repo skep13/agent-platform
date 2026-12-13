@@ -227,13 +227,16 @@ config or keys, or rebuilding the repository, run it again.
 
 `annex uninstall --system` stops the daemon and removes the plist,
 `/opt/annex` (only if install made it) and your token copy (removed as you).
-It always tries to unload the job, even when the plist is gone. It keeps the
+It always tries to unload the job, even when the plist is gone, then removes
+the `_annex` crontab (only "no crontab" counts as nothing to do; any other
+error stops it) and kills every process still running as `_annex`, stopping if
+any is left. It keeps the
 account, `/var/lib/annex`, `/etc/annex`, `/var/log/annex` and
 `/Users/Shared/annex/work`. `--purge` also removes the account, its group and
 those folders (clearing the config's `uchg` flag first), but only when the
-marker shows install made them. Before it deletes the account it removes its
-crontab and kills every process still running as `_annex`, so nothing keeps
-running under an id that no longer has a name. It deletes the
+marker shows install made them. Because the crontab and processes are gone
+before the account is deleted, nothing keeps running under an id that no
+longer has a name. It deletes the
 account records first, so if macOS refuses (`eDSPermissionError`, seen when the
 script is run over ssh), the data folders and the marker stay and the command
 can be run again from Terminal on the Mac itself, or by hand with

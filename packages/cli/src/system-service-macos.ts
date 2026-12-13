@@ -30,7 +30,7 @@ const NEW_LOG_TEMPLATE = `${MAC_LOG_FILE}.XXXXXX`;
 const USER_IMMUTABLE_FLAG = 2;
 const CLEAR_LOCK_FLAGS = "nouchg,nouappnd";
 const PROCESS_STOP_WAIT_SECONDS = 10;
-const REMOVE_SERVICE_CRONTAB = `if crontab -u ${MAC_ACCOUNT} -l >/dev/null 2>&1; then crontab -u ${MAC_ACCOUNT} -r; fi`;
+const NO_CRONTAB_ANSWER = `no crontab for ${MAC_ACCOUNT}`;
 const MAC_CONFIG_PATH = join(MAC_HOME, "config.yaml");
 const MAC_TOKEN_PATH = join(MAC_HOME, "data", "owner-token");
 const MAC_NODE_COPY = join(MAC_PROGRAM_DIR, "bin", "node");
@@ -296,10 +296,16 @@ function refuseNodeTheServiceCannotRun(nodePath: string): string[] {
   ];
 }
 
+export function removeServiceCrontab(): string[] {
+  return [
+    `CRONTAB_ANSWER=$(crontab -u ${MAC_ACCOUNT} -r 2>&1) || case "$CRONTAB_ANSWER" in *${quoteShellArgument(NO_CRONTAB_ANSWER)}*) ;; *) echo "Could not remove the crontab of ${MAC_ACCOUNT}: $CRONTAB_ANSWER" >&2; exit 1;; esac`,
+  ];
+}
+
 function stopEveryServiceProcess(): string[] {
   const anyLeft = `pgrep -U ${MAC_ACCOUNT} >/dev/null || pgrep -u ${MAC_ACCOUNT} >/dev/null`;
   return [
-    REMOVE_SERVICE_CRONTAB,
+    ...removeServiceCrontab(),
     "waited=0",
     `while { ${anyLeft}; } && [ "$waited" -lt ${PROCESS_STOP_WAIT_SECONDS} ]; do`,
     `  pkill -KILL -U ${MAC_ACCOUNT} || [ $? -eq 1 ]`,
@@ -578,9 +584,6 @@ function deleteDirectoryRecord(kind: "Users" | "Groups"): string {
 function purgeAccount(): string[] {
   return [
     `echo "Removing the ${MAC_ACCOUNT} account, ${MAC_HOME}, ${MAC_CONFIG_DIR} and ${MAC_LOG_DIR}"`,
-    `if id -u ${MAC_ACCOUNT} >/dev/null 2>&1; then`,
-    ...stopEveryServiceProcess().map((line) => `  ${line}`),
-    "fi",
     deleteDirectoryRecord("Users"),
     deleteDirectoryRecord("Groups"),
     ...[MAC_HOME, MAC_LOG_DIR].map((dir) => `if [ -e ${dir} ]; then chflags -R ${CLEAR_LOCK_FLAGS} ${dir}; fi`),
@@ -610,6 +613,9 @@ export function buildMacUninstallScript(owner: string, options: SystemUninstallO
     `launchctl bootout system/${LAUNCHD_LABEL} 2>/dev/null || true`,
     `rm -f ${MAC_DAEMON_PATH}`,
     ...waitForUnload(),
+    `if id -u ${MAC_ACCOUNT} >/dev/null 2>&1; then`,
+    ...stopEveryServiceProcess().map((line) => `  ${line}`),
+    "fi",
     ...removeProgram(),
     `sudo -u "$OWNER" rm -f "$OWNER_HOME/${OWNER_TOKEN_COPY}"`,
     ...(options.purge ? purgeAccount() : keepAccount()),
