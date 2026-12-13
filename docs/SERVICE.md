@@ -215,7 +215,9 @@ Not supported yet. Start the core by hand as described above.
 ## Docker
 
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
-image is built in stages from `node:22-bookworm-slim`: the first builds the core
+image is built in stages from `node:22-bookworm-slim`, pinned by digest in the
+`NODE_IMAGE` build argument at the top of the `Dockerfile` (Dependabot's
+`docker` entry watches the image): the first builds the core
 and the web app, the second installs only the core's runtime dependencies, and
 the last holds just the built core, its dependencies and the web app, owned by
 root and run as the user `annex` (uid 10001, no shell).
@@ -232,8 +234,9 @@ Open `http://127.0.0.1:4400`. The defaults are the safe ones:
 | Data | The named volume `annex-data`, mounted at `/var/lib/annex`. The data directory is `/var/lib/annex/data` and the core's own folder (sessions, providers) is `/var/lib/annex/.annex`, because `HOME` is `/var/lib/annex` |
 | Network | Published as `127.0.0.1:4400:4400`: only this machine reaches it. The core listens on `0.0.0.0` inside the container, which is why the publishing address matters |
 | Host files | No folder of the host is mounted, and the Docker socket is not mounted |
-| Container | Read-only root filesystem (with a `tmpfs` on `/tmp`), `cap_drop: ALL`, `no-new-privileges`, a Docker `init` process, restart `unless-stopped` |
-| Health | A Docker healthcheck calls `/api/health` from inside; `docker compose ps` shows `healthy` |
+| Container | Read-only root filesystem (with a 64 MB `tmpfs` on `/tmp`), `cap_drop: ALL`, `no-new-privileges`, a Docker `init` process, restart `unless-stopped` |
+| Health | A Docker healthcheck calls `/api/health` from inside on the port in `ANNEX_HEALTH_PORT` (default `4400`, set in the `Dockerfile`); if you mounted a config with another `server.port`, set the same value in `environment:`. `docker compose ps` shows `healthy` |
+| Skill store | The image holds the built-in skill store at `/opt/annex/skill-store`, where the core looks for it |
 
 **The owner token** lives in the volume and is made on the first start:
 
@@ -252,6 +255,23 @@ choice you make in `compose.yaml` (`ports`). The core answers only to
 it by also goes in `server.allowedHosts` (see [API.md](API.md)), and a proxy in
 front of it must send `X-Forwarded-For`. Put the proxy on https. Do this with a
 config file of your own (below), not by editing the image.
+
+Before you publish beyond this machine, know what it means:
+
+- `-p 4400:4400` (or `"4400:4400"` in `ports`) with no address publishes on
+  every interface, and Docker's published ports bypass `ufw` and `firewalld`,
+  so those firewalls do not protect it. Name the address, as the compose file
+  does with `127.0.0.1`.
+- Publishing on the LAN sends the owner token over plain http. Put https in
+  front of it before you do.
+- The Host check only stops browsers (DNS rebinding). On the LAN only the token
+  protects the API.
+- The owner-local features are off in the container. `annex setup --tunnel`
+  and the allowed-hosts route answer 403, and the config is read-only, so add
+  names by editing a mounted config. `annex chat` with a folder that is not on
+  the list is refused.
+- Never mount `/var/run/docker.sock` to turn on `tasks.container`: that is root
+  on the host.
 
 **Your own config and a work folder.** Nothing is mounted by default. To
 change settings, or to give the coding agent a repository to work on, add
@@ -290,8 +310,12 @@ capabilities) to make bubblewrap work: that removes the walls the container
 gives you. For unattended commands use [`annex install --system`](#own-account-annex-install---system)
 on the host instead.
 
-**Checking it.** `scripts/check-docker.sh` builds the image, starts it with the
-same restrictions as `compose.yaml` on a spare port and volume, and checks:
-health answers 200, an API call without a token gets 401 and with the owner
-token 200, the process is not root, and the token survives a restart. It
-removes what it made. CI runs it in the `docker` job.
+**Checking it.** `scripts/check-docker.sh` runs `compose.yaml` itself, under
+its own project name, image tag and volume (each ends in a per-run id) and on a
+free port Docker picks on `127.0.0.1`, so it can run twice at once and never
+touches your own containers. It checks: health answers 200, an API call
+without a token gets 401 and with the owner token 200, the process is not root,
+and the token survives a restart. On exit it removes the container, the volume
+and the image it made, and prints the container logs on a failure. Every
+request has a 3 second limit and the token is sent through stdin, not the
+command line. CI runs it in the `docker` job, limited to 15 minutes.

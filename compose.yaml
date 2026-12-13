@@ -1,16 +1,16 @@
 services:
   annex:
     build: .
-    image: annex-core:local
+    image: ${ANNEX_IMAGE:-annex-core:local}
     init: true
     restart: unless-stopped
     ports:
-      - "127.0.0.1:4400:4400"
+      - "127.0.0.1:${ANNEX_PORT-4400}:4400"
     volumes:
       - annex-data:/var/lib/annex
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m
     cap_drop:
       - ALL
     security_opt:
