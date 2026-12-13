@@ -290,6 +290,20 @@ describe("GitHub helpers", () => {
     }
   });
 
+  it("puts the token header at 0 when the inherited GIT_CONFIG_COUNT is not a non-negative integer", () => {
+    const before = process.env.GIT_CONFIG_COUNT;
+    try {
+      for (const count of ["-1", "1.5", "abc"]) {
+        process.env.GIT_CONFIG_COUNT = count;
+        const env = pushEnv("https://github.com/o/r.git", TOKEN, DEFAULT_GITHUB);
+        expect([env.GIT_CONFIG_COUNT, env.GIT_CONFIG_KEY_0], count).toEqual(["1", "http.https://github.com/.extraheader"]);
+      }
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_COUNT;
+      else process.env.GIT_CONFIG_COUNT = before;
+    }
+  });
+
   it("sends the token only to GitHub or the host of tasks.github.apiUrl, and refuses any other https remote", () => {
     expect(() => pushEnv("https://gitea.example.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/gitea\.example\.test is not GitHub.*Nothing was pushed/);
     expect(() => pushEnv("https://github.com.evil.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/not GitHub/);

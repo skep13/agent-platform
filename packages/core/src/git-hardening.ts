@@ -66,9 +66,16 @@ export interface PinnedGitDir {
   workTree: string;
 }
 
+const GIT_CONFIG_COUNT = /^\d+$/;
+
+export function inheritedGitConfigCount(env: NodeJS.ProcessEnv): number {
+  const count = env.GIT_CONFIG_COUNT?.trim() ?? "";
+  return GIT_CONFIG_COUNT.test(count) ? Number(count) : 0;
+}
+
 export function hardenedGitEnv(base: NodeJS.ProcessEnv, overrides: readonly [string, string][] = [], pinned?: PinnedGitDir): NodeJS.ProcessEnv {
   const settings = [...overrides, ...ALWAYS];
-  const inherited = Number(base.GIT_CONFIG_COUNT) || 0;
+  const inherited = inheritedGitConfigCount(base);
   const env: NodeJS.ProcessEnv = { ...base, GIT_TERMINAL_PROMPT: "0", GIT_CONFIG_NOSYSTEM: "1", GIT_ATTR_NOSYSTEM: "1", GIT_CONFIG_COUNT: String(inherited + settings.length) };
   settings.forEach(([key, value], i) => {
     env[`GIT_CONFIG_KEY_${inherited + i}`] = key;
