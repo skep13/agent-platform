@@ -10,6 +10,7 @@ import {
   buildWindowsRunScript,
   buildWindowsUninstallScript,
   encodeCommand,
+  hereStringBody,
   packForPowerShell,
   quotePowerShell,
   WINDOWS_MARKER_NAME,
@@ -96,7 +97,10 @@ beforeEach(() => {
   calls = [];
   elevated = false;
 });
-afterEach(() => rmSync(realRoot, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  rmSync(realRoot, { recursive: true, force: true });
+});
 
 describe("quoting for PowerShell", () => {
   it("doubles every kind of single quote", () => {
@@ -294,7 +298,8 @@ describe("H3: no elevated step follows a junction in the top folders", () => {
     expect(script).toContain("function Get-ReaderRules([string]$Sid) { @(New-Rule $Sid 'ReadAndExecute' 'ContainerInherit, ObjectInherit' 'None') }");
     expect(script).toContain("Use-LockedFolder $WorkDir (@(Get-AdminRules) + @(Get-WriterRules $AccountSid) + @(Get-WriterRules $OwnerSid)) @($AccountSid, $OwnerSid)");
     const grants = [...script.matchAll(/New-Rule \$(\w+) '([^']+)'/g)].map((match) => `${match[1]} ${match[2]}`);
-    expect(grants.filter((grant) => !/^(SystemSid|AdministratorsSid) /.test(grant))).toEqual(["Sid ReadAndExecute", "Sid ReadAndExecute, Write", "Sid Modify"]);
+    expect(grants.filter((grant) => !/^(SystemSid|AdministratorsSid) /.test(grant))).toEqual(["Sid ReadAndExecute", "Sid ReadAndExecute, Write", "Sid Modify", "sid FullControl", "sid ReadAndExecute"]);
+    expect(functionBody(script, "New-Sentinel")).toContain("foreach ($sid in @($SystemSid, $AdministratorsSid)) { $security.AddAccessRule((New-Rule $sid 'FullControl' 'None' 'None')) }");
   });
 
   it("removes trees only after refusing links, with rd, which does not follow junctions", () => {
@@ -308,11 +313,12 @@ describe("H3: no elevated step follows a junction in the top folders", () => {
 
 describe("M3 and M4: the config", () => {
   it("walks every part of the config path, refuses a link anywhere, and compares the resolved path", () => {
-    const resolveConfig = functionBody(install(hostFor()), "Resolve-ConfigSource");
+    expect(functionBody(install(hostFor()), "Resolve-ConfigSource")).toContain("$found = Resolve-SafePath $Config 'the config'");
+    const resolveConfig = functionBody(install(hostFor()), "Resolve-SafePath");
     expect(resolveConfig).toContain("$entries = @($current.GetFileSystemInfos($parts[$index]))");
     expect(resolveConfig).toContain("if (Test-ReparsePoint $found) { Fail");
     expect(resolveConfig).toContain("foreach ($guarded in @($WorkDir, $DataRoot))");
-    expect(resolveConfig).toContain("$found.FullName.StartsWith($guarded.TrimEnd('\\') + '\\', [StringComparison]::OrdinalIgnoreCase)");
+    expect(resolveConfig).toContain("($found.FullName + '\\').StartsWith($guarded.TrimEnd('\\') + '\\', [StringComparison]::OrdinalIgnoreCase)");
     expect(resolveConfig).toContain("'^[A-Za-z]:\\\\[^\\\\]'");
     const copy = functionBody(install(hostFor()), "Copy-ConfigFile");
     expect(copy).toContain("[IO.File]::Open($ConfigSource");
@@ -371,7 +377,7 @@ describe("M6: the service restarts itself and stops cleanly", () => {
   it("stops the task and every process under the program folder, by full path, before replacing or removing it", () => {
     const script = install(hostFor());
     expect(statementAt(script, "Stop-AnnexService")).toBeLessThan(lineAt(script, "if (Test-Present $ProgramDir) { Remove-Tree $ProgramDir }"));
-    const test = functionBody(script, "Test-ProgramProcess");
+    const test = functionBody(script, "Test-ServiceProcess");
     expect(test).toContain("$Process.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)");
     expect(test).toContain("$prefix = $dir.TrimEnd('\\') + '\\'");
     expect(script).not.toMatch(/Get-Process -Name|Stop-Process -Name/);
@@ -411,6 +417,157 @@ describe("the LOW findings", () => {
 
   it("keeps other hidden accounts when it adds annex to the hidden list", () => {
     expect(install(hostFor())).toContain("if (-not (Test-Path -LiteralPath $HiddenList)) { New-Item -Path $HiddenList -Force | Out-Null }");
+  });
+});
+
+describe("second review: MEDIUM 1, nobody else can change the config or the source before install reads them", () => {
+  const trusted = "$PathTrusted = @($OwnerSid, $TrustedInstallerSid) + $TrustedOwners";
+
+  it("trusts only the owner, Administrators, SYSTEM and TrustedInstaller on the path", () => {
+    const script = install(hostFor());
+    expect(script).toContain("$TrustedInstallerSid = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'");
+    expect(script).toContain("$TrustedOwners = @($SystemSid, $AdministratorsSid)");
+    expect(statementAt(script, trusted)).toBe(statementAt(script, "$OwnerSid = Get-OwnerSid") + 1);
+    expect(functionBody(script, "Get-OtherHolder")).toContain("($rule.AccessControlType -eq $Allow) -and (Test-AppliesToFolder $rule) -and ($PathTrusted -notcontains $rule.IdentityReference.Value) -and (([int]$rule.FileSystemRights -band $Rights) -ne 0)");
+  });
+
+  it("checks Delete, WriteDAC and WriteOwner on every part, DeleteSubdirectoriesAndFiles on its parent, and WriteData or AppendData on the file", () => {
+    const script = install(hostFor());
+    expect(script).toContain("$PathControlRights = 0x10000000 -bor [int][Security.AccessControl.FileSystemRights]'Delete, ChangePermissions, TakeOwnership'");
+    expect(script).toContain("$DeleteChildRights = 0x10000000 -bor [int][Security.AccessControl.FileSystemRights]'DeleteSubdirectoriesAndFiles'");
+    expect(script).toContain("$FileWriteRights = 0x50000000 -bor [int][Security.AccessControl.FileSystemRights]'WriteData, AppendData'");
+    const walk = functionBody(script, "Resolve-SafePath");
+    const loopStart = walk.indexOf("for ($index = 0;");
+    expect(walk.indexOf("$deleter = Get-OtherHolder $current $DeleteChildRights")).toBeGreaterThan(loopStart);
+    expect(walk.indexOf("$controller = Get-OtherHolder $found $PathControlRights")).toBeGreaterThan(loopStart);
+    expect(walk.indexOf("if ($PathTrusted -notcontains $partOwner) { Fail")).toBeGreaterThan(walk.indexOf("$partOwner = Get-OwnerSidOf $found"));
+    expect(walk.indexOf("$partOwner = Get-OwnerSidOf $found")).toBeGreaterThan(loopStart);
+    expect(walk.indexOf("$current = $found")).toBeGreaterThan(walk.indexOf("$controller = Get-OtherHolder $found $PathControlRights"));
+    expect(walk).toContain("if ($null -ne $deleter) { Fail");
+    expect(walk).toContain("if ($null -ne $controller) { Fail");
+    const config = functionBody(script, "Resolve-ConfigSource");
+    expect(config.indexOf("$writer = Get-OtherHolder $found $FileWriteRights")).toBeGreaterThan(config.indexOf("-is [IO.FileInfo]"));
+    expect(config).toContain("if ($null -ne $writer) { Fail");
+  });
+
+  it("resolves the config again on the line right before it is copied", () => {
+    const all = lines(install(hostFor()));
+    const copy = all.indexOf("  Copy-ConfigFile");
+    expect(all.slice(copy - 2, copy)).toEqual(["$ConfigSource = Resolve-ConfigSource", "if ($null -ne $ConfigSource) {"]);
+    expect(all.filter((line) => line === "$ConfigSource = Resolve-ConfigSource")).toHaveLength(2);
+    expect(all.indexOf("$ConfigSource = Resolve-ConfigSource")).toBeLessThan(all.findIndex((line) => line.includes("New-LocalUser")));
+  });
+
+  it("checks the source folder the same way, before any change", () => {
+    const script = install(hostFor());
+    expect(functionBody(script, "Assert-SafeSource")).toContain("$found = Resolve-SafePath $Source 'the source'");
+    expect(statementAt(script, "Assert-SafeSource")).toBeGreaterThan(statementAt(script, trusted));
+    expect(statementAt(script, "Assert-SafeSource")).toBeLessThan(lineAt(script, "New-LocalUser"));
+    expect(statementAt(script, "Assert-SafeSource")).toBeLessThan(lineAt(script, "Copy-Tree (Join-Path $Source"));
+  });
+});
+
+describe("second review: MEDIUM 2, stopping the service", () => {
+  it("matches processes by the annex account's SID or a program under the program folder, never by command line", () => {
+    for (const script of [install(hostFor()), uninstall(hostFor(), true)]) {
+      const test = functionBody(script, "Test-ServiceProcess");
+      expect(test).not.toContain("CommandLine");
+      expect(test).toContain("$owner = Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid -ErrorAction SilentlyContinue");
+      expect(test).toContain("return ($null -ne $owner) -and ($owner.ReturnValue -eq 0) -and ($owner.Sid -eq $AccountSid)");
+      expect(test).toContain("if ($null -eq $AccountSid) { return $false }");
+      const stop = functionBody(script, "Stop-AnnexService");
+      expect(stop).toContain("$left = @(Get-ServiceProcesses)");
+      expect(stop).toContain("Start-Sleep -Seconds 1");
+      expect(stop).toMatch(/Fail "Processes of the \$Account account or under \$ProgramDir are still running after 30 seconds/);
+      expect(statementAt(script, "$AccountSid = Get-AccountSidOrNull")).toBeLessThan(statementAt(script, "Stop-AnnexService"));
+    }
+  });
+});
+
+describe("second review: the LOW findings", () => {
+  it("takes the owner SID from the token running the script and refuses a USERNAME that names someone else", () => {
+    const owner = functionBody(install(hostFor()), "Get-OwnerSid {");
+    expect(owner).toContain("$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
+    expect(owner).toContain("if ($named -ne $current) { Fail");
+    expect(owner).toContain("return $current");
+  });
+
+  it("run.ps1 logs any error starting node and backs off instead of ending", () => {
+    const all = lines(buildWindowsRunScript());
+    const loop = all.indexOf("while ($true) {");
+    const tryAt = all.indexOf("  try {", loop);
+    const catchAt = all.indexOf("  } catch {", loop);
+    expect(tryAt).toBeGreaterThan(loop);
+    expect(all.findIndex((line) => line.includes("$process = Start-Process"))).toBeGreaterThan(tryAt);
+    expect(all.findIndex((line) => line.includes("$process = Start-Process"))).toBeLessThan(catchAt);
+    expect(all[catchAt + 1]).toBe("    Write-RunLog ('could not run node, ' + $_.Exception.Message)");
+    expect(all.indexOf("  Start-Sleep -Seconds $delay")).toBeGreaterThan(catchAt);
+    expect(functionBody(buildWindowsRunScript(), "Write-RunLog")).toContain("catch { [Console]::Error.WriteLine($Text) }");
+  });
+
+  it("run.ps1 keeps the last error log as annex-error.log.1 before each start", () => {
+    const runScript = buildWindowsRunScript();
+    const rotate = "    if (Test-Path -LiteralPath $ErrorLog) { Move-Item -LiteralPath $ErrorLog -Destination ($ErrorLog + '.1') -Force }";
+    expect(runScript).toContain("$ErrorLog = Join-Path $LogDir 'annex-error.log'");
+    expect(lineAt(runScript, rotate)).toBe(lineAt(runScript, "$process = Start-Process") - 1);
+    expect(runScript).toContain("-RedirectStandardError $ErrorLog");
+  });
+
+  it("puts an admin-owned file annex can only read in data, logs and annex-work, so it cannot empty them into mount points", () => {
+    const script = install(hostFor());
+    const sentinel = functionBody(script, "New-Sentinel");
+    expect(script).toContain("$SentinelName = '.annex-keep'");
+    expect(sentinel).toContain("$security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))");
+    expect(sentinel).toContain("$security.SetAccessRuleProtection($true, $false)");
+    expect(sentinel).toContain("foreach ($sid in $Readers) { $security.AddAccessRule((New-Rule $sid 'ReadAndExecute' 'None' 'None')) }");
+    expect(sentinel).toContain("if (Test-Present $path) { Assert-AdminOwned $path; return }");
+    expect(sentinel.trimEnd().split("\n").at(-2)).toBe("  Assert-AdminOwned $path");
+    for (const [folder, readers] of [["DataDir", "@($AccountSid)"], ["LogDir", "@($AccountSid)"], ["WorkDir", "@($AccountSid, $OwnerSid)"]]) {
+      const made = lineAt(script, `Use-LockedFolder $${folder} `);
+      expect(statementAt(script, `New-Sentinel $${folder} ${readers}`), folder).toBeGreaterThan(made);
+    }
+  });
+
+  it("purges the data folder before the account, so a failed purge can run again", () => {
+    const script = uninstall(hostFor(), true);
+    expect(statementAt(script, "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }")).toBeLessThan(lineAt(script, "Remove-LocalUser -Name $Account"));
+    expect(functionBody(script, "Get-AccountDescription")).toContain("(Get-LocalUser -SID $AccountSid).Description");
+    expect(script).toContain("$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and ((Get-AccountDescription) -ne $AccountDescription)");
+    expect(install(hostFor())).toContain("-AccountNeverExpires -Description $AccountDescription");
+  });
+});
+
+describe("second review: the nits", () => {
+  it("refuses a run script that would end the here-string install writes it with", () => {
+    expect(() => hereStringBody(["a", "'@ b"])).toThrow(/here-string/);
+    expect(hereStringBody(["a", " '@"])).toEqual(["a", " '@"]);
+    const all = lines(install(hostFor()));
+    const open = all.findIndex((line) => line.endsWith("-Encoding ASCII -Value @'"));
+    expect(all.indexOf("'@", open)).toBe(open + lines(buildWindowsRunScript()).length);
+  });
+
+  it("the lint accepts what PowerShell 5.1 accepts", () => {
+    const fine = [
+      "$a, $b = 1, 2\r\nWrite-Host $b",
+      "$block = { param($x) $x }",
+      "Get-Item -LiteralPath 'x' -OutVariable got | Out-Null\r\nWrite-Host $got",
+      "Write-Host $MyInvocation.MyCommand $PID",
+      "Get-ChildItem | Where-Object Name -match 'x'",
+    ];
+    for (const script of fine) expect(lintPowerShell(script), script).toEqual([]);
+  });
+
+  it("the lint catches else if, the ternary, a capitalised operator after a command, and calls to functions nobody defined", () => {
+    const cases: [string, RegExp][] = [
+      ["$a = 1\r\nif ($a) { } else if ($a) { }", /else if/],
+      ["$a = 1\r\n$b = $a ? 1 : 2", /5\.1 does not have/],
+      ["$a = 1\r\nif (Test-Path $a -And $a) { }", /operator after a command/],
+      ["Assert-Missing 'x'", /Assert-Missing is not a function/],
+      ["$a = Get-Missing", /Get-Missing is not a function/],
+      ["if (Test-Typo $x) { }", /Test-Typo is not a function/],
+    ];
+    for (const [script, problem] of cases) expect(lintPowerShell(script).join("\n"), script).toMatch(problem);
+    expect(lintPowerShell("function Assert-Here { }\r\nAssert-Here\r\n$a = @{ Name = 1 }")).toEqual([]);
   });
 });
 
@@ -499,7 +656,7 @@ describe("annex uninstall --system on Windows", () => {
   it("M1: purges only with a trusted marker and no links anywhere in the data folder, before changing anything, and never with Remove-Item", () => {
     const script = uninstall(hostFor(), true);
     const firstChange = statementAt(script, "Stop-AnnexService");
-    expect(lineAt(script, "if (Test-Present $DataRoot) { Assert-SafeDataRoot }")).toBeLessThan(lineAt(script, "-not (Test-Present $MarkerPath)"));
+    expect(lineAt(script, "if (Test-Present $DataRoot) { Assert-SafeDataRoot }")).toBeLessThan(statementAt(script, "$HasMarker = Test-Present $MarkerPath"));
     expect(lineAt(script, "so --purge leaves them. Nothing was changed.")).toBeLessThan(firstChange);
     expect(lineAt(script, "if (Test-Present $DataRoot) { Assert-NoLinksUnder $DataRoot @() $false }")).toBeLessThan(firstChange);
     expect(script).toContain("Remove-LocalUser -Name $Account");

@@ -400,7 +400,11 @@ owner (Administrators) and a protected access list (no inheritance):
 
 Neither you nor `annex` gets DELETE or the right to change the access list
 on a folder this table names, so neither can rename one away and put a
-junction in its place.
+junction in its place. A writer could still empty `data`, `logs` or
+`annex-work` and turn the empty folder into a mount point, so install puts a
+file `.annex-keep` in each, owned by Administrators with a protected access
+list that lets `annex` (and you, in `annex-work`) only read it. Neither of you
+can delete it, so those folders are never empty.
 
 **Squatting and links.** Any user can make folders in `%ProgramData%`, and
 the maker owns them. So before it changes anything, install refuses (even
@@ -420,12 +424,24 @@ with `--force`) when:
 
 The marker counts only after those checks pass. The owner token is copied
 only from a file the `annex` account owns, read through one open handle, and
-only when it looks like a token. The config is copied only after every part
-of its path has been checked for links, its real path is outside
-`annex-work` and `%ProgramData%\Annex`, and the file (read through one
-handle) is owned by you or Administrators. Paths come from the system's
-known folders, not from environment variables such as `%ProgramData%`, which
-a user can override for their own processes.
+only when it looks like a token. Paths come from the system's known folders,
+not from environment variables such as `%ProgramData%`, which a user can
+override for their own processes.
+
+**Where the repository and the config live.** Keep the repository you run
+install from, and the config, in your profile (for example
+`C:\Users\<you>\annex`), never in a folder at the root of a drive (such as
+`C:\annex`) or in `annex-work`. A folder made at the root of `C:` lets every
+signed-in user, `annex` included, change what is in it. So, for the
+repository and the config, install refuses when any part of the path is a
+link or is owned by anyone but you, Administrators, SYSTEM or
+TrustedInstaller, or when anyone else can delete, rename, change the access
+list of, or take over a part of the path, or delete what is inside the
+folder above it. For the config it also refuses
+when anyone else can write the file, when the file is in `annex-work` or
+`%ProgramData%\Annex`, or when it is owned by anyone but you, SYSTEM or
+Administrators. It checks the config before changing anything and again on
+the line right before it copies it (read through one handle).
 
 The task runs `run.ps1`, which drops any inherited `NODE_OPTIONS`,
 `AGENT_PLATFORM_CONFIG` and `GIT_CONFIG_*` (the `annex` account could set
@@ -434,9 +450,12 @@ those for itself), loads `NAME='value'` lines from `%ProgramData%\Annex\env`
 to restart; an `AGENT_PLATFORM_CONFIG` line is ignored), then sets
 `AGENT_PLATFORM_CONFIG` to `%ProgramData%\Annex\config.yaml`, adds
 `safe.directory` for `annex-work` after any `GIT_CONFIG_*` entries from the
-env file, and starts the copied Node on the copied core. `logs\annex.log` and
-`logs\annex-error.log` are overwritten at each start; `logs\run.log` keeps
-one line per exit. Because `config.yaml` is read-only for the service, the
+env file, and starts the copied Node on the copied core. Before each start it
+moves `logs\annex-error.log` to `logs\annex-error.log.1`, so the error output
+of the run before is kept; `logs\annex.log` is overwritten. `logs\run.log`
+keeps one line per exit. When Node cannot be started at all, `run.ps1` writes
+why to `run.log` and tries again with the same backoff, so the task does not
+end on an error. Because `config.yaml` is read-only for the service, the
 core cannot add allowed hosts to it by itself, as on Linux.
 
 **Why the shared folder is under ProgramData and not `%PUBLIC%`.** The Public
@@ -464,21 +483,26 @@ a folder in it, `annex` can read what that grants. Check it with
 `icacls "%USERPROFILE%"`. Its password is random and only Task Scheduler
 holds it, so nobody signs in as `annex`.
 
-**The owner.** The owner is the account that runs the command
-(`%USERNAME%`), who must be the person who works with the service; running as
-`SYSTEM` or as a machine account is refused. When you elevate with a
-different administrator account, `%USERNAME%` is that account, so the token
-copy and the shared folder are for it.
+**The owner.** The owner is the account that runs the command, taken from the
+running process's own identity, and `%USERNAME%` must name that same account
+(a domain or Entra ID account with the same short name as a local one is
+refused rather than mixed up); running as `SYSTEM` or as a machine account is
+refused. When you elevate with a different administrator account, that
+account is the owner, so the token copy and the shared folder are for it.
 
 `annex uninstall --system` (elevated, or with `--print`) stops and removes
-the `\Annex` scheduled task, ends every process whose program is in
-`%ProgramFiles%\Annex` (matched by full path, never by name), removes that
-folder and your token copy, and disables the `annex` account. It keeps the
-account, `%ProgramData%\Annex` and `%ProgramData%\annex-work`. `--purge` also
-removes the account, its profile folder, the sign-in screen entry and
-`%ProgramData%\Annex`, but only when `%ProgramData%\Annex\.annex-install`
-shows install made them and the checks above pass; otherwise it changes
-nothing and says why. `--purge` also refuses while anything in
+the `\Annex` scheduled task, ends every process that runs as the `annex`
+account (so Git, shells and dev servers the service started stop too) or
+whose program is in `%ProgramFiles%\Annex` (matched by full path, never by
+name or command line), removes that folder and your token copy, and disables
+the `annex` account. It keeps the account, `%ProgramData%\Annex` and
+`%ProgramData%\annex-work`. `--purge` also removes `%ProgramData%\Annex`, then
+the account, its profile folder and the sign-in screen entry, but only when
+`%ProgramData%\Annex\.annex-install` shows install made them and the checks
+above pass; otherwise it changes nothing and says why. If a purge stops after
+`%ProgramData%\Annex` is gone, run it again: an `annex` account whose
+description is the one install gives it (`Annex service`) is then removed
+without the marker. `--purge` also refuses while anything in
 `%ProgramData%\Annex`, `data` included, is a link (a sandbox that ran
 `npm install` can leave junctions there): remove those first. Folders are
 deleted with `cmd /c rd /s /q`, which removes a junction without following
@@ -507,8 +531,14 @@ folder, and never skips the ownership and link checks.
 - A token copy made for one owner stays if another user later installs;
   `annex uninstall --system` run by the first owner removes it.
 - `Stop-ScheduledTask` ends `run.ps1`; install and uninstall then end what
-  is left under the program folder and wait up to 30 seconds before they
-  give up.
+  is left that runs as `annex` or from the program folder, and wait up to 30
+  seconds before they give up.
+- If `rd` fails part way through `%ProgramData%\Annex` during `--purge`,
+  the marker may already be gone; purge then refuses and the rest must be
+  removed by hand.
+- Only the path to the repository is checked for other writers, not every
+  file inside it. What is copied from it runs as `annex`, not as an
+  administrator.
 
 ## Docker
 

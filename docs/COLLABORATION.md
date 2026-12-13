@@ -684,6 +684,20 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
   non-zero exit when no token appears. Core `pushEnv` now appends its
   `GIT_CONFIG_*` entry after inherited ones, so the service's
   `safe.directory` survives a push. Design: [SERVICE.md](SERVICE.md#windows).
+- 2026-12-13, after the recheck: the config and the repository path are
+  refused when a part is owned by anyone but the owner, Administrators,
+  SYSTEM or TrustedInstaller, or anyone else can delete, rename, re-ACL or take over a part of it (or
+  delete inside its parent), the config also when anyone else can write it,
+  and the config is resolved again right before it is copied. Processes are
+  stopped by the `annex` account's SID or by program path, never by command
+  line. The owner SID comes from the running process and `USERNAME` must
+  match it. `run.ps1` survives errors starting node and keeps
+  `annex-error.log.1`. An admin-owned `.annex-keep` in `data`, `logs` and
+  `annex-work` stops them being emptied into mount points. `--purge` removes
+  the data folder before the account, so it can be run again. The lint now
+  also catches `else if`, the ternary, `-And` after a command and calls to
+  functions the script does not define; `pushEnv` and `hardenedGitEnv` ignore
+  a `GIT_CONFIG_COUNT` that is not a non-negative integer.
 - Only unit tests have run, plus a cross-platform lint in
   `packages/cli/test/powershell-lint.ts` (`$Name:` scope traps, brackets,
   here-strings, variables read but never set, function calls with
@@ -738,12 +752,34 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
      junction. Remove it, purge again: it must succeed.
   8. Config: put a junction in the `--config` path, then a config in
      `annex-work`: both refused. A plain config in your profile: copied.
+     Then a config in a new `C:\annexconf` folder made as you (it inherits
+     Authenticated Users Modify from `C:\`): refused, naming that SID. Then
+     `icacls <config> /grant Users:W` on a config in your profile: refused.
+     Then a repository clone in `C:\annexrepo`, built, install run from
+     there: refused before any change ("the source").
   9. Kill `node.exe` in Task Manager: `logs\run.log` gets a line and node is
-     back within about 10 seconds. Reboot: the task starts by itself.
+     back within about 10 seconds; `logs\annex-error.log.1` holds the error
+     output of the run before. Rename `C:\Program Files\Annex\node.exe` as
+     admin and kill node: `run.log` gets "could not run node" lines with a
+     growing delay and the task stays Running; rename it back and it
+     recovers. Reboot: the task starts by itself.
+  9a. Open `C:\Program Files\Annex\run.ps1` in Notepad as you, and from a
+     task as annex start `git --version` in a loop (or `ping -t 127.0.0.1`).
+     Run install again: Notepad stays open, the annex ping or git is ended.
+  9b. `icacls` on `data\.annex-keep`, `logs\.annex-keep` and
+     `annex-work\.annex-keep`: owner Administrators, no inherited entries,
+     annex (and you, in annex-work) RX only. As annex, `del` it: denied.
+  9c. Run install from an elevated prompt where `$env:USERNAME` is set to
+     another existing user: refused ("USERNAME says").
   10. Run install a second time (upgrade path; no "still running" error, the
       program folder is replaced), then `annex uninstall --system`, then
       `annex uninstall --system --purge`; check nothing of `annex` is left
       except `%ProgramData%\annex-work`. Install again: it must ask you to
-      move `annex-work` away (new account SID).
+      move `annex-work` away (new account SID). For a re-run of purge: after an
+      install, remove `%ProgramData%\Annex` by hand as admin, then
+      `--purge`: the `annex` account (description `Annex service`) is
+      removed without the marker. (If `rd` fails part way through the data
+      folder instead, the marker may be gone while the folder is left; purge
+      then refuses and the rest is removed by hand.)
   11. A GitHub push from a task in `annex-work` (checks `safe.directory`
       survives `pushEnv`).
