@@ -344,6 +344,10 @@ For the owner:
   since a `uchg` file cannot be moved or linked. Rotation and purge also clear
   `uappnd`. The test that linked a locked file now links a separate file, and
   the Linux flag stand-in refuses a link on a locked file the way macOS does.
+- Third recheck: `--purge` removes the `_annex` crontab and kills every
+  `_annex` process before it deletes the account; install removes the crontab
+  before its kill and now rotates the log after it; the repair finds the old
+  id first (`sudo find -nouser`, no `head`) and kills that id too.
 
 ### 2026-12-12 · drew-codes-things · Windows test timeouts
 

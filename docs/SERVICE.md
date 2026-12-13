@@ -213,7 +213,7 @@ daemon, run `sudo bash scripts/move-core-to-agent.sh --undo` first.
 |---|---|
 | Account | Hidden user and group `_annex` made with `dscl`, the highest id from 499 down to 300 that no user or group in any directory (`dscl /Search`) uses, so it stays clear of the ids macOS 15 takes from 300 up; home `/var/lib/annex` (mode 0700), shell `/usr/bin/false`, no password, hidden from the login window |
 | Program | The built core copied to `/opt/annex`, owned by root. Install refuses an `/opt` that is a link, not owned by root, or writable by group or others. Node is used in place, or copied to `/opt/annex/bin/node` if it lives under `/Users` (outside `/Users/Shared`) or `/var/root`, which the account cannot read; install checks that `_annex` can run it before it stops the old daemon |
-| Config | Read once as you with `sudo -u`, by its resolved path, and refused if it is a link, not a regular file, or inside `/Users/Shared/annex/work` (compared by device and inode, so another spelling of the path does not slip past). The copy is staged in `/etc/annex`, made root-owned, group `_annex`, mode 0640, moved to `/var/lib/annex/config.yaml` and locked with the `uchg` flag, so `_annex`, which owns `/var/lib/annex`, cannot replace it (macOS has no `ReadOnlyPaths`). Install checks with one `stat` that the locked file is the one it moved in and carries the `uchg` flag, and stops if not. A config kept from an earlier install must be root-owned with a single name before it is locked the same way. Before it changes the config, log or shared folder, install stops the job and kills every process still running as `_annex` (and stops if any is left), so nothing can swap or hard-link a file between a check and the lock. Adding a host name from the web page then answers that the config is read-only: add it to your own config and run install again. The `/proc` walk that Linux uses to check the opened file does not exist on macOS, so a link swapped in the instant between the check and the read is not caught; the check covers the folders the service can write |
+| Config | Read once as you with `sudo -u`, by its resolved path, and refused if it is a link, not a regular file, or inside `/Users/Shared/annex/work` (compared by device and inode, so another spelling of the path does not slip past). The copy is staged in `/etc/annex`, made root-owned, group `_annex`, mode 0640, moved to `/var/lib/annex/config.yaml` and locked with the `uchg` flag, so `_annex`, which owns `/var/lib/annex`, cannot replace it (macOS has no `ReadOnlyPaths`). Install checks with one `stat` that the locked file is the one it moved in and carries the `uchg` flag, and stops if not. A config kept from an earlier install must be root-owned with a single name before it is locked the same way. Before it changes the config, log or shared folder, install stops the job, removes any `_annex` crontab (cron keeps tabs by name, so a new `_annex` would inherit one) and kills every process still running as `_annex` (and stops if any is left), so nothing can swap or hard-link a file between a check and the lock. Adding a host name from the web page then answers that the config is read-only: add it to your own config and run install again. The `/proc` walk that Linux uses to check the opened file does not exist on macOS, so a link swapped in the instant between the check and the read is not caught; the check covers the folders the service can write |
 | Keys | `/etc/annex/env`, root-owned, group `_annex`, mode 0640. launchd has no `EnvironmentFile`, so the plist starts the core through `/bin/sh`, which reads this file as `_annex`. Made from your `~/.config/annex/env` the first time, else with the header line; never overwritten |
 | Shared folder | `/Users/Shared/annex/work` (yours, group `_annex`, mode 0770). Its parent `/Users/Shared/annex` is root-owned, mode 0755, because `/Users/Shared` is writable by everyone: anyone could plant a link there, and nobody but root can change the parent. Install refuses if `/Users`, `/Users/Shared`, the parent or the folder is a link, not a folder or has the wrong owner, makes them with plain `mkdir`, changes them only with `chown -h` and `chmod -h`, and checks them again after. Because macOS has no setgid folders, you and `_annex` each get two access list entries: one on the folder itself without the right to delete or rename it, and one inherited only by what is inside, with full rights. Install resets the folder's access list to these entries each time. Git in the service trusts repositories there when the git the service runs is 2.46 or later; install checks that git as `_annex` with the daemon's PATH. Apple's `/usr/bin/git` (first on that PATH) is older, so install prints the command to trust each repository you add. The core also uses this folder for files dropped on the web page |
 | Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log`. `/var/log/annex` is root-owned, mode 0755, and only `annex.log` belongs to `_annex`, so the account cannot plant a link where launchd opens the log. Install clears `uchg` and `uappnd` on the old log, moves it to `annex.log.1`, and puts a new file made under a fresh name in its place, rather than changing or truncating the old file. The folder's access list is cleared. Purge clears `uchg` and `uappnd` before it removes the folder. The job is enabled before it is loaded. The install script sets `PATH` to `/usr/bin:/bin:/usr/sbin:/sbin` first, so it never runs tools from your own PATH as root |
@@ -231,7 +231,9 @@ It always tries to unload the job, even when the plist is gone. It keeps the
 account, `/var/lib/annex`, `/etc/annex`, `/var/log/annex` and
 `/Users/Shared/annex/work`. `--purge` also removes the account, its group and
 those folders (clearing the config's `uchg` flag first), but only when the
-marker shows install made them. It deletes the
+marker shows install made them. Before it deletes the account it removes its
+crontab and kills every process still running as `_annex`, so nothing keeps
+running under an id that no longer has a name. It deletes the
 account records first, so if macOS refuses (`eDSPermissionError`, seen when the
 script is run over ssh), the data folders and the marker stay and the command
 can be run again from Terminal on the Mac itself, or by hand with
@@ -257,10 +259,23 @@ A `chmod +a` on such a name changes the real file and would give the new
 account write access to it. So every `find` below keeps to one owner with
 `-user`, and skips any file with more than one name with `-links 1`.
 
-1. Stop the service, remove anything that would start `_annex` code again,
-   and stop every process still running as `_annex`. `launchctl bootout`
-   stops the job, but a child that started its own session or forked twice
-   can outlive it.
+1. Find out who owns the old account's files:
+
+   ```sh
+   sudo find /Users/Shared/annex/work -nouser -exec stat -f '%u %N' {} +
+   ```
+
+   Nothing printed means the new `_annex` got the old id (install takes the
+   highest free id from 499 down, so it usually does) and owns them.
+   Otherwise the first number on each line is the old id; call it `OLD_ID`
+   below.
+
+2. Stop the service, remove anything that would start `_annex` code again,
+   and stop every process still running as `_annex`, or as the old id if
+   step 1 printed one. `launchctl bootout` stops the job, but a child that
+   started its own session or forked twice can outlive it. `--purge` already
+   kills the old account's processes before it deletes the account, so the
+   old id lines should find nothing.
 
    ```sh
    sudo launchctl bootout system/ai.annex.core
@@ -270,21 +285,15 @@ account write access to it. So every `find` below keeps to one owner with
    sudo launchctl bootout user/$(id -u _annex)
    sudo pkill -KILL -U _annex
    sudo pkill -KILL -u _annex
-   pgrep -U _annex; pgrep -u _annex
+   sudo pkill -KILL -U "$OLD_ID"
+   sudo pkill -KILL -u "$OLD_ID"
+   pgrep -U _annex; pgrep -u _annex; pgrep -U "$OLD_ID"; pgrep -u "$OLD_ID"
    ```
 
-   Run `crontab -r` only if `crontab -l` listed something, and the `user/`
-   bootout only if `print` shows that domain. Both `pgrep` lines must print
-   nothing; if they print process ids, run the `pkill` lines again.
-
-2. Find out who owns the old account's files:
-
-   ```sh
-   find /Users/Shared/annex/work -nouser -print | head
-   ```
-
-   Nothing printed means the new `_annex` got the old id (install takes the
-   highest free id from 499 down, so it usually does) and owns them.
+   Run `crontab -r` only if `crontab -l` listed something, the `user/`
+   bootout only if `print` shows that domain, and the `OLD_ID` lines only if
+   step 1 printed an id. Every `pgrep` must print nothing; if one prints
+   process ids, run the `pkill` lines again.
 
 3. As yourself, without `sudo`, for your own files:
 
@@ -293,7 +302,7 @@ account write access to it. So every `find` below keeps to one owner with
    find /Users/Shared/annex/work -mindepth 1 -type f -user "$(id -u)" -links 1 -execdir chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} \;
    ```
 
-4. As the new `_annex`, for the files it now owns (only when step 2 printed
+4. As the new `_annex`, for the files it now owns (only when step 1 printed
    nothing):
 
    ```sh
@@ -301,13 +310,12 @@ account write access to it. So every `find` below keeps to one owner with
    sudo -u _annex find /Users/Shared/annex/work -mindepth 1 -type f -user _annex -links 1 -execdir chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} \;
    ```
 
-5. Only if step 2 printed files: their owner id no longer exists, so only
-   root can change them. Take the number `ls -ln` shows as their owner, and
-   keep the same `-user` and `-links 1` guards, so names for files of any
-   other owner are skipped:
+5. Only if step 1 printed files: their owner id no longer exists, so only
+   root can change them. Keep the same `-user` and `-links 1` guards, so
+   names for files of any other owner are skipped:
 
    ```sh
-   OLD_ID=<the number ls -ln shows>
+   OLD_ID=<the id step 1 printed>
    sudo find /Users/Shared/annex/work -mindepth 1 -type d -user "$OLD_ID" -execdir chmod -h +a "group:_annex allow list,add_file,search,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,delete,file_inherit,directory_inherit" {} \;
    sudo find /Users/Shared/annex/work -mindepth 1 -type f -user "$OLD_ID" -links 1 -execdir chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} \;
    ```

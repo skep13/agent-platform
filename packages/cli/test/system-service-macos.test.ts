@@ -250,6 +250,11 @@ describe("the macOS install script", () => {
     expect(stop).toBeGreaterThan(text.indexOf("launchctl bootout system/ai.annex.core"));
     expect(stop).toBeLessThan(text.indexOf("3/6 Config"));
     expect(text).toContain("pkill -KILL -u _annex || [ $? -eq 1 ]");
+    const removeCrontab = text.indexOf("if crontab -u _annex -l >/dev/null 2>&1; then crontab -u _annex -r; fi");
+    expect(removeCrontab).toBeGreaterThan(-1);
+    expect(removeCrontab).toBeLessThan(stop);
+    expect(stop).toBeLessThan(text.indexOf("chown -h root:wheel /var/log/annex"));
+    expect(stop).toBeLessThan(text.indexOf("NEW_LOG=$(mktemp"));
     expect(text).toContain('if pgrep -U _annex >/dev/null || pgrep -u _annex >/dev/null; then echo "Some _annex processes are still running');
   });
 
@@ -397,6 +402,17 @@ describe("annex uninstall --system on macOS", () => {
     expect(text).toContain("so --purge leaves them. Nothing was changed.");
     expect(text).toContain(`Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md.`);
     expect(text).not.toMatch(new RegExp(`rm -rf[^\\n]*${MAC_SHARED_WORK_DIR}`));
+  });
+
+  it("kills every process of the account and removes its crontab before it deletes the account", () => {
+    const text = uninstallScript(true);
+    const removeCrontab = text.indexOf("if crontab -u _annex -l >/dev/null 2>&1; then crontab -u _annex -r; fi");
+    const kill = text.indexOf("pkill -KILL -U _annex");
+    expect(removeCrontab).toBeGreaterThan(-1);
+    expect(kill).toBeGreaterThan(removeCrontab);
+    expect(kill).toBeLessThan(text.indexOf("dscl . -delete /Users/_annex"));
+    expect(text.indexOf("Some _annex processes are still running")).toBeLessThan(text.indexOf("dscl . -delete /Users/_annex"));
+    expect(uninstallScript(false)).not.toContain("pkill");
   });
 
   it("deletes the account records before the data, so a refusal from macOS leaves the marker for another try", () => {

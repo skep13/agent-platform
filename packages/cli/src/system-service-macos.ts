@@ -30,6 +30,7 @@ const NEW_LOG_TEMPLATE = `${MAC_LOG_FILE}.XXXXXX`;
 const USER_IMMUTABLE_FLAG = 2;
 const CLEAR_LOCK_FLAGS = "nouchg,nouappnd";
 const PROCESS_STOP_WAIT_SECONDS = 10;
+const REMOVE_SERVICE_CRONTAB = `if crontab -u ${MAC_ACCOUNT} -l >/dev/null 2>&1; then crontab -u ${MAC_ACCOUNT} -r; fi`;
 const MAC_CONFIG_PATH = join(MAC_HOME, "config.yaml");
 const MAC_TOKEN_PATH = join(MAC_HOME, "data", "owner-token");
 const MAC_NODE_COPY = join(MAC_PROGRAM_DIR, "bin", "node");
@@ -261,7 +262,6 @@ function makeAccount(): string[] {
     `install -d -o ${MAC_ACCOUNT} -g ${MAC_ACCOUNT} -m 0700 ${MAC_HOME}`,
     `install -d -o root -g wheel -m 0755 ${MAC_CONFIG_DIR}`,
     `[ -f ${INSTALL_MARKER} ] || printf '%s\\n' ${quoteShellArgument(INSTALL_MARKER_TEXT)} > ${INSTALL_MARKER}`,
-    ...makeLogFile(),
   ];
 }
 
@@ -299,13 +299,14 @@ function refuseNodeTheServiceCannotRun(nodePath: string): string[] {
 function stopEveryServiceProcess(): string[] {
   const anyLeft = `pgrep -U ${MAC_ACCOUNT} >/dev/null || pgrep -u ${MAC_ACCOUNT} >/dev/null`;
   return [
+    REMOVE_SERVICE_CRONTAB,
     "waited=0",
     `while { ${anyLeft}; } && [ "$waited" -lt ${PROCESS_STOP_WAIT_SECONDS} ]; do`,
     `  pkill -KILL -U ${MAC_ACCOUNT} || [ $? -eq 1 ]`,
     `  pkill -KILL -u ${MAC_ACCOUNT} || [ $? -eq 1 ]`,
     "  sleep 1; waited=$((waited + 1))",
     "done",
-    `if ${anyLeft}; then echo "Some ${MAC_ACCOUNT} processes are still running, so install stops before it changes files the account can reach. See: pgrep -lU ${MAC_ACCOUNT}" >&2; exit 1; fi`,
+    `if ${anyLeft}; then echo "Some ${MAC_ACCOUNT} processes are still running, so this stops before it changes files the account can reach or deletes the account. See: pgrep -lU ${MAC_ACCOUNT}" >&2; exit 1; fi`,
   ];
 }
 
@@ -552,6 +553,7 @@ export function buildMacInstallScript(host: ServiceHost, owner: string, source: 
     ...refuseForeignProgram(),
     ...makeAccount(),
     ...copyProgram(nodePath === MAC_NODE_COPY, nodePath),
+    ...makeLogFile(),
     ...copyConfigAndKeys(),
     ...makeSharedFolder(),
     ...startService(buildMacDaemonPlist(nodePath)),
@@ -576,6 +578,9 @@ function deleteDirectoryRecord(kind: "Users" | "Groups"): string {
 function purgeAccount(): string[] {
   return [
     `echo "Removing the ${MAC_ACCOUNT} account, ${MAC_HOME}, ${MAC_CONFIG_DIR} and ${MAC_LOG_DIR}"`,
+    `if id -u ${MAC_ACCOUNT} >/dev/null 2>&1; then`,
+    ...stopEveryServiceProcess().map((line) => `  ${line}`),
+    "fi",
     deleteDirectoryRecord("Users"),
     deleteDirectoryRecord("Groups"),
     ...[MAC_HOME, MAC_LOG_DIR].map((dir) => `if [ -e ${dir} ]; then chflags -R ${CLEAR_LOCK_FLAGS} ${dir}; fi`),
