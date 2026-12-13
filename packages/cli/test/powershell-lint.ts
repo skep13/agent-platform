@@ -11,7 +11,7 @@ const AUTOMATIC = new Set([
 const KEYWORDS = new Set(["if", "elseif", "else", "foreach", "for", "while", "do", "until", "switch", "try", "catch", "finally", "function", "filter", "param", "return", "exit", "break", "continue", "throw", "trap", "in", "begin", "process", "end", "data", "class", "enum", "using"]);
 const KNOWN_COMMANDS = new Set(
   [
-    "Add-Content", "Clear-Content", "ConvertTo-SecureString", "Copy-Item", "Disable-LocalUser", "Enable-LocalUser", "ForEach-Object", "Get-Acl", "Get-ChildItem",
+    "Add-Content", "Add-Type", "Clear-Content", "ConvertTo-SecureString", "Copy-Item", "Disable-LocalUser", "Enable-LocalUser", "ForEach-Object", "Get-Acl", "Get-ChildItem",
     "Get-CimInstance", "Get-Content", "Get-Date", "Get-Item", "Get-ItemProperty", "Get-LocalGroupMember", "Get-LocalUser", "Get-Process", "Get-ScheduledTask",
     "Get-ScheduledTaskInfo", "Invoke-CimMethod", "Invoke-Expression", "Join-Path", "Measure-Object", "Move-Item", "New-Item", "New-ItemProperty", "New-LocalUser",
     "New-Object", "New-ScheduledTaskAction", "New-ScheduledTaskSettingsSet", "New-ScheduledTaskTrigger", "New-TimeSpan", "Out-File", "Out-Null", "Register-ScheduledTask",

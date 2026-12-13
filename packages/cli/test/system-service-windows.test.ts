@@ -358,7 +358,8 @@ describe("M2: the owner token copy", () => {
     expect(script).toContain("$OwnerTokenCopy = Join-Path $OwnerCopyDir 'owner-token'");
     expect(script).toContain("Use-LockedFolder $OwnerCopyDir (@(Get-AdminRules) + @(Get-ReaderRules $OwnerSid)) @()");
     expect(lineAt(script, "Use-LockedFolder $OwnerCopyDir")).toBeLessThan(lineAt(script, "[IO.File]::WriteAllText($OwnerTokenCopy, $Token)"));
-    expect(script).not.toMatch(/AppData|OwnerAppData/i);
+    const withoutHostPaths = lines(script).filter((line) => !/^\$(Source|Config|Node) = /.test(line));
+    expect(withoutHostPaths.join("\n")).not.toMatch(/AppData|OwnerAppData/i);
     expect(uninstall(hostFor())).toContain("if (Test-Present $OwnerCopyDir) { Remove-Tree $OwnerCopyDir }");
   });
 });
@@ -643,6 +644,39 @@ describe("third review", () => {
     expect(lintPowerShell("function Do-It { param([Parameter(Mandatory)][string]$Name, [int]$Count) $Name + $Count }\r\nDo-It -Name 'x' -Count 1")).toEqual([]);
     expect(lintPowerShell("$block = { param([Parameter(Mandatory = $true)]$x) $x }")).toEqual([]);
     expect(lintPowerShell("function Do-It { param([Parameter(Mandatory)]$Name) $Nmae }").join("\n")).toMatch(/\$nmae is read but never set/i);
+  });
+});
+
+describe("VM test: the batch logon right", () => {
+  it("grants annex Log on as a batch job right after the account exists and before the task is registered", () => {
+    const script = install(hostFor());
+    const grant = statementAt(script, "Grant-BatchLogon");
+    expect(grant).toBeGreaterThan(lineAt(script, "  $AccountSid = Get-AccountSidOrNull"));
+    expect(grant).toBeLessThan(lineAt(script, "Register-ScheduledTask "));
+    expect(script).toContain("function Grant-BatchLogon { [AnnexAccountRights]::Grant((Get-AccountSidBytes), 'SeBatchLogonRight') }");
+    expect(script).toContain("[DllImport(\"advapi32.dll\")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);");
+    expect(statementAt(script, "Add-Type -TypeDefinition @'")).toBeLessThan(statementAt(script, "'@"));
+  });
+
+  it("revokes the right before purge removes the account, and only purge loads the LSA code", () => {
+    const purge = uninstall(hostFor(), true);
+    expect(statementAt(purge, "  Revoke-BatchLogon")).toBeLessThan(lineAt(purge, "Remove-LocalUser -Name $Account"));
+    expect(statementAt(purge, "  Revoke-BatchLogon")).toBeGreaterThan(lineAt(purge, "if ($null -ne $AccountSid) {"));
+    expect(purge).toContain("if (!grant && status == NoRightsHeld) return;");
+    expect(uninstall(hostFor(), false)).not.toContain("Add-Type");
+  });
+
+  it("waits for Windows to unload the profile, and otherwise disables the account and asks for a restart before removing anything else", () => {
+    const purge = uninstall(hostFor(), true);
+    const all = lines(purge);
+    const check = all.indexOf("  if (-not (Test-ProfileUnloaded)) {");
+    expect(check).toBeGreaterThan(all.indexOf("  Revoke-BatchLogon"));
+    expect(all[check + 1]).toBe("    Disable-LocalUser -Name $Account");
+    expect(all[check + 2]).toMatch(/^    Fail "Windows still has the profile of \$Account loaded after 30 seconds.*Restart Windows, then run annex uninstall --system --purge again\."$/);
+    expect(check).toBeLessThan(lineAt(purge, "Remove-CimInstance"));
+    expect(check).toBeLessThan(lineAt(purge, "Remove-LocalUser -Name $Account"));
+    expect(functionBody(purge, "Test-ProfileUnloaded")).toContain("if (($userProfile.Count -eq 0) -or -not $userProfile[0].Loaded) { return $true }");
+    expect(purge).not.toMatch(/\$profile\b/i);
   });
 });
 

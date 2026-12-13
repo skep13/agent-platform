@@ -357,7 +357,9 @@ is readable by `_annex`: launchd has no way to load it as root first.
 
 ### Windows
 
-Built, with unit tests only: **not yet tried on a real Windows machine.**
+Tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
+2026-12-13, with every step of the test list in
+[COLLABORATION.md](COLLABORATION.md) except a real GitHub push.
 `annex install --system` makes the same kind of setup as on Linux, using only
 what Windows has built in (Windows PowerShell 5.1, Task Scheduler, .NET
 access control classes, `robocopy` and `cmd /c rd`). Run it from an elevated
@@ -382,7 +384,7 @@ What it makes:
 
 | What | Where |
 |---|---|
-| Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
+| Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen, and given the `Log on as a batch job` right (`SeBatchLogonRight`, through `LsaAddAccountRights`), which a task that runs whether anyone is logged on or not needs; by default only Administrators, Backup Operators and Performance Log Users have it. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
 | Program | `%ProgramFiles%\Annex` (the built core, `node_modules`, a copy of `node.exe`, and `run.ps1`); only Administrators can write it |
 | Data | `%ProgramData%\Annex`: `config.yaml`, `env`, the marker (the service can only read these), `data\` (the core's data, owner token included) and `logs\` (the service can write these two) |
 | Shared work folder | `%ProgramData%\annex-work`, for you and `annex` |
@@ -514,10 +516,15 @@ the `annex` account. It keeps the account, `%ProgramData%\Annex` and
 `%ProgramData%\annex-work`. `--purge` also removes `%ProgramData%\Annex`, then
 the account, its profile folder and the sign-in screen entry, but only when
 `%ProgramData%\Annex\.annex-install` shows install made them and the checks
-above pass; otherwise it changes nothing and says why. If a purge stops after
-`%ProgramData%\Annex` is gone, run it again: an `annex` account whose
-description is the one install gives it (`Annex service`) is then removed
-without the marker. `--purge` also refuses while anything in
+above pass; otherwise it changes nothing and says why. It also takes the
+`Log on as a batch job` right away from `annex` before removing it. Windows
+keeps the profile of an account whose task has run loaded until a restart,
+so `--purge` usually stops once `%ProgramData%\Annex` is gone, with `annex`
+disabled, and asks you to restart Windows and run it again; the second run
+removes the account and its profile. A purge that stopped for any reason can
+be run again: an `annex` account whose description is the one install gives
+it (`Annex service`) is then removed without the marker, with or without
+what is left of `%ProgramData%\Annex`. `--purge` also refuses while anything in
 `%ProgramData%\Annex`, `data` included, is a link (a sandbox that ran
 `npm install` can leave junctions there): remove those first. Folders are
 deleted with `cmd /c rd /s /q`, which removes a junction without following
@@ -532,9 +539,6 @@ folder, and never skips the ownership and link checks.
 
 - Not done: the Linux hardening (system call filter, read-only system,
   private temp). The account's lack of rights is the boundary here.
-- Not done: granting the `Log on as a batch job` right, which the task
-  needs; if the task does not start with a logon failure, see the test notes
-  in [COLLABORATION.md](COLLABORATION.md).
 - The task logs on with a password, not S4U: S4U would avoid storing a
   password, but its logon has no network credentials or DPAPI keys, and it
   has not been tried for a boot task as another user.

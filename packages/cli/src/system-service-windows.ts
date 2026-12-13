@@ -37,6 +37,7 @@ const GENERIC_WRITE_AND_ALL = "0x50000000";
 const GENERIC_ALL = "0x10000000";
 const TOKEN_WAIT_SECONDS = 30;
 const PROCESS_STOP_SECONDS = 30;
+const PROFILE_UNLOAD_SECONDS = 30;
 const RESTART_COUNT = 999;
 const RESTART_INTERVAL_MINUTES = 1;
 const FIRST_RESTART_DELAY_SECONDS = 5;
@@ -436,6 +437,7 @@ function makeAccount(): string[] {
     "  $Password = $null",
     "  $AccountSid = Get-AccountSidOrNull",
     "}",
+    "Grant-BatchLogon",
     "$HiddenList = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList'",
     "if (-not (Test-Path -LiteralPath $HiddenList)) { New-Item -Path $HiddenList -Force | Out-Null }",
     "New-ItemProperty -LiteralPath $HiddenList -Name $Account -Value 0 -PropertyType DWord -Force | Out-Null",
@@ -597,6 +599,68 @@ function handOverToken(): string[] {
   ];
 }
 
+const BATCH_LOGON_RIGHT = "SeBatchLogonRight";
+
+const ACCOUNT_RIGHTS_HELPERS = [
+  "Add-Type -TypeDefinition @'",
+  "using System;",
+  "using System.ComponentModel;",
+  "using System.Runtime.InteropServices;",
+  "public static class AnnexAccountRights {",
+  "  const uint PolicyAccess = 0x810;",
+  "  const uint NoRightsHeld = 0xC0000034;",
+  "  [StructLayout(LayoutKind.Sequential)] struct LsaString { public ushort Length; public ushort MaximumLength; public IntPtr Buffer; }",
+  "  [StructLayout(LayoutKind.Sequential)] struct LsaAttributes { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }",
+  "  [DllImport(\"advapi32.dll\")] static extern uint LsaOpenPolicy(IntPtr system, ref LsaAttributes attributes, uint access, out IntPtr policy);",
+  "  [DllImport(\"advapi32.dll\")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);",
+  "  [DllImport(\"advapi32.dll\")] static extern uint LsaRemoveAccountRights(IntPtr policy, byte[] sid, bool all, LsaString[] rights, uint count);",
+  "  [DllImport(\"advapi32.dll\")] static extern uint LsaClose(IntPtr policy);",
+  "  [DllImport(\"advapi32.dll\")] static extern int LsaNtStatusToWinError(uint status);",
+  "  public static void Grant(byte[] sid, string right) { Change(sid, right, true); }",
+  "  public static void Revoke(byte[] sid, string right) { Change(sid, right, false); }",
+  "  static void Change(byte[] sid, string right, bool grant) {",
+  "    LsaAttributes attributes = new LsaAttributes();",
+  "    attributes.Length = Marshal.SizeOf(typeof(LsaAttributes));",
+  "    IntPtr policy;",
+  "    Check(LsaOpenPolicy(IntPtr.Zero, ref attributes, PolicyAccess, out policy));",
+  "    LsaString name = new LsaString();",
+  "    name.Buffer = Marshal.StringToHGlobalUni(right);",
+  "    name.Length = (ushort)(right.Length * 2);",
+  "    name.MaximumLength = (ushort)(name.Length + 2);",
+  "    try {",
+  "      LsaString[] names = new LsaString[] { name };",
+  "      uint status = grant ? LsaAddAccountRights(policy, sid, names, 1) : LsaRemoveAccountRights(policy, sid, false, names, 1);",
+  "      if (!grant && status == NoRightsHeld) return;",
+  "      Check(status);",
+  "    } finally {",
+  "      Marshal.FreeHGlobal(name.Buffer);",
+  "      LsaClose(policy);",
+  "    }",
+  "  }",
+  "  static void Check(uint status) { if (status != 0) throw new Win32Exception(LsaNtStatusToWinError(status)); }",
+  "}",
+  HERE_STRING_END,
+  "function Get-AccountSidBytes {",
+  "  $sid = New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AccountSid",
+  "  $bytes = New-Object -TypeName byte[] -ArgumentList $sid.BinaryLength",
+  "  $sid.GetBinaryForm($bytes, 0)",
+  "  return ,$bytes",
+  "}",
+  `function Grant-BatchLogon { [AnnexAccountRights]::Grant((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
+  `function Revoke-BatchLogon { [AnnexAccountRights]::Revoke((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
+];
+
+const PROFILE_HELPERS = [
+  "function Test-ProfileUnloaded {",
+  `  for ($second = 0; $second -lt ${PROFILE_UNLOAD_SECONDS}; $second++) {`,
+  "    $userProfile = @(Get-CimInstance -ClassName Win32_UserProfile | Where-Object { $_.SID -eq $AccountSid })",
+  "    if (($userProfile.Count -eq 0) -or -not $userProfile[0].Loaded) { return $true }",
+  "    Start-Sleep -Seconds 1",
+  "  }",
+  "  return $false",
+  "}",
+];
+
 const COPY_HELPERS = [
   "function Copy-Tree([string]$From, [string]$To) {",
   "  & robocopy.exe $From $To /E /XJ /NFL /NDL /NJH /NJS /NP | Out-Null",
@@ -618,6 +682,7 @@ export function buildWindowsInstallScript(host: ServiceHost, options: SystemInst
     declare("Node", normalize(host.nodePath)),
     ...CHECK_HELPERS,
     ...MAKE_HELPERS,
+    ...ACCOUNT_RIGHTS_HELPERS,
     ...COPY_HELPERS,
     "if (-not (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\dist\\main.js'))) { Fail \"The core is not built. Run npm run build in $Source first.\" }",
     "if (-not (Test-Path -LiteralPath $Node)) { Fail \"Node is not at $Node.\" }",
@@ -672,6 +737,11 @@ function purgeAccount(): string[] {
     "Write-Host \"Removing $DataRoot and the $Account account\"",
     "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }",
     "if ($null -ne $AccountSid) {",
+    "  Revoke-BatchLogon",
+    "  if (-not (Test-ProfileUnloaded)) {",
+    "    Disable-LocalUser -Name $Account",
+    `    Fail "Windows still has the profile of $Account loaded after ${PROFILE_UNLOAD_SECONDS} seconds, so it cannot be removed yet. $DataRoot is gone and $Account is disabled. Restart Windows, then run annex uninstall --system --purge again."`,
+    "  }",
     "  Get-CimInstance -ClassName Win32_UserProfile | Where-Object { $_.SID -eq $AccountSid } | Remove-CimInstance",
     "  Remove-LocalUser -Name $Account",
     "}",
@@ -691,6 +761,7 @@ export function buildWindowsUninstallScript(host: ServiceHost, options: SystemUn
   return [
     ...scriptHeader(windowsServiceOwner(host)),
     ...CHECK_HELPERS,
+    ...(options.purge ? [...ACCOUNT_RIGHTS_HELPERS, ...PROFILE_HELPERS] : []),
     ...checkBeforeUninstall(options.purge),
     "Write-Host \"Stopping and removing the $TaskName scheduled task and $ProgramDir\"",
     "Stop-AnnexService",

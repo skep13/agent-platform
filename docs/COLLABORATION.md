@@ -702,13 +702,13 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
   `packages/cli/test/powershell-lint.ts` (`$Name:` scope traps, brackets,
   here-strings, variables read but never set, function calls with
   parentheses, operators after commands, syntax newer than 5.1). The real
-  PowerShell parse test runs only on Windows (skipped elsewhere). The script
-  has never been run by PowerShell.
+  PowerShell parse test runs only on Windows (skipped elsewhere). Until the
+  VM test below, the script had never been run by PowerShell.
 - Known risks for the VM test, in the order they are likely to bite:
   1. `New-LocalUser` may leave `annex` without the `Log on as a batch job`
-     right, so the task fails with 0x8007052E or "logon failure". Fix to try:
-     `secpol.msc` > Local Policies > User Rights Assignment > Log on as a batch
-     job > add `annex`; then build that into the script.
+     right, so the task fails with 0x8007052E or "logon failure". (Seen on
+     the VM on 2026-12-13: task result 0x41303, Security event 4625 with
+     0xC000015B. Install now grants the right; purge revokes it.)
   2. Files made by the elevated script are given owner Administrators
      explicitly; folders get it at creation. If any check still reports an
      owner such as your own account SID, the default-owner policy differs
@@ -720,11 +720,26 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
   4. `rd /s /q` on read-only files (git objects in `data`) during `--purge`.
   5. `Get-LocalGroupMember` fails on some machines with orphaned SIDs in
      Administrators; the script then stops with that message.
-- Not fixed, listed as limits in SERVICE.md: batch logon right, password
-  logon instead of S4U, OneDrive configs refused, `annex` can still set its
+- Not fixed, listed as limits in SERVICE.md: password logon instead of S4U, OneDrive configs refused, `annex` can still set its
   own user environment (only the named variables are dropped), a token copy
   of a previous owner stays until that owner uninstalls, `--purge` refuses
   while sandboxes hold junctions.
+- VM test run 2026-12-13 on VM 107 (Windows 10 Pro, PowerShell 5.1.19041,
+  Node 26.13.0, Git 2.56.1; repo in the test user's profile, `npm ci` and
+  `npm run build`): the Windows test file passed there (69 tests, the real
+  PowerShell parse included). Two faults found and fixed with tests: the
+  task could not log on without `Log on as a batch job` (install now grants
+  it), and `--purge` failed on the still-loaded profile of `annex` (it now
+  waits 30 seconds, then disables `annex` and asks for a restart and a second
+  `--purge`, which works). Steps 1 to 10, 9a, 9b and 9c passed as written
+  (step 7's successful purge and step 10's purge each needed the restart).
+  Step 4's second user cannot start a console program with
+  `Start-Process -Credential` from an SSH session (0xC0000142), so its
+  commands ran as a scheduled task with a temporary batch right; it gets a
+  clear 401 "missing token" message. Step 11 ran only in part: as `annex`,
+  git refuses a repository in `annex-work` without the setting and accepts
+  it with `run.ps1`'s `safe.directory` entry plus a later pushEnv-style
+  entry; a real GitHub push was not tried (no credentials on the VM).
 - VM test (Windows 10, elevated 64-bit Windows PowerShell, repo built with
   `npm run build`, second standard user account present):
   1. `annex install --system --print > i.ps1`, read it, then
