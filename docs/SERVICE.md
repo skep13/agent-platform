@@ -555,8 +555,9 @@ folder, and never skips the ownership and link checks.
   is left that runs as `annex` or from the program folder, and wait up to 30
   seconds before they give up.
 - If `rd` fails part way through `%ProgramData%\Annex` during `--purge`,
-  the marker may already be gone; purge then refuses and the rest must be
-  removed by hand.
+  run the purge again once nothing is using the folder: the account is only
+  removed after the folder, and the `Annex service` description plus its read
+  grant on the folder let the re-run finish without the marker.
 - Only the path to the repository is checked for other writers, not every
   file inside it, and that check runs only after the elevated CLI has
   already started from it (see above).

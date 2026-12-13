@@ -172,9 +172,9 @@ changes that touch the same files should be done one at a time, not in parallel.
       move `annex-work` away (new account SID). For a re-run of purge: after an
       install, remove `%ProgramData%\Annex` by hand as admin, then
       `--purge`: the `annex` account (description `Annex service`) is
-      removed without the marker. (If `rd` fails part way through the data
-      folder instead, the marker may be gone while the folder is left; purge
-      then refuses and the rest is removed by hand.)
+      removed without the marker. The same rule (description `Annex service`
+      plus the account's read grant on the folder) lets a purge that stopped
+      part way through the data folder finish on a re-run.
   11. A GitHub push from a task in `annex-work` (checks `safe.directory`
       survives `pushEnv`).
 

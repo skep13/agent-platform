@@ -717,13 +717,33 @@ describe("fourth review", () => {
         "} finally {",
         "$env:TMP = $savedTmp",
         "$env:TEMP = $savedTemp",
-        "Remove-Tree $compileDir",
+        "Remove-CompileFolder $compileDir",
       ];
       const positions = order.map((text) => importer.indexOf(text));
       expect(positions.every((at) => at >= 0), JSON.stringify(positions)).toBe(true);
       expect([...positions].sort((a, b) => a - b)).toEqual(positions);
       expect(script.match(/Add-Type/g)).toHaveLength(1);
       expect(script).toContain("function Revoke-BatchLogon { Import-AccountRights; [AnnexAccountRights]::Revoke(");
+    }
+  });
+
+  it("retries removing the compile folder and only warns if it stays, so cleanup never aborts the run", () => {
+    for (const script of [install(hostFor()), uninstall(hostFor(), true)]) {
+      const cleanup = functionBody(script, "Remove-CompileFolder");
+      const order = [
+        "Assert-AdminOwned $Path",
+        "Assert-NoLinksUnder $Path @() $false",
+        "for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {",
+        "& cmd.exe /d /c rd /s /q $Path",
+        "if (-not (Test-Present $Path)) { return }",
+        "Start-Sleep -Seconds 1",
+        "Write-Warning",
+      ];
+      const positions = order.map((text) => cleanup.indexOf(text));
+      expect(positions.every((at) => at >= 0), JSON.stringify(positions)).toBe(true);
+      expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+      expect(cleanup).not.toContain("Fail");
+      expect(functionBody(script, "Import-AccountRights")).not.toContain("Remove-Tree");
     }
   });
 
