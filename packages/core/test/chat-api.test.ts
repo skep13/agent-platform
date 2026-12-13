@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -234,6 +234,10 @@ describe("shared folder", () => {
       expect(isWritableFolder(locked)).toBe(false);
       expect(isWritableFolder(file)).toBe(false);
       expect(isWritableFolder(join(dir, "missing"))).toBe(false);
+      symlinkSync(join(dir, "loop-b"), join(dir, "loop-a"));
+      symlinkSync(join(dir, "loop-a"), join(dir, "loop-b"));
+      expect(isWritableFolder(join(dir, "loop-a"))).toBe(false);
+      expect(isWritableFolder(join(dir, "x".repeat(300)))).toBe(false);
     } finally {
       chmodSync(locked, 0o755);
     }

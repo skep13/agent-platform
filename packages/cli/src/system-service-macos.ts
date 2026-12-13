@@ -28,6 +28,8 @@ const MAC_LOG_FILE = join(MAC_LOG_DIR, "annex.log");
 const PREVIOUS_LOG_FILE = `${MAC_LOG_FILE}.1`;
 const NEW_LOG_TEMPLATE = `${MAC_LOG_FILE}.XXXXXX`;
 const USER_IMMUTABLE_FLAG = 2;
+const CLEAR_LOCK_FLAGS = "nouchg,nouappnd";
+const PROCESS_STOP_WAIT_SECONDS = 10;
 const MAC_CONFIG_PATH = join(MAC_HOME, "config.yaml");
 const MAC_TOKEN_PATH = join(MAC_HOME, "data", "owner-token");
 const MAC_NODE_COPY = join(MAC_PROGRAM_DIR, "bin", "node");
@@ -270,7 +272,7 @@ function makeLogFile(): string[] {
     `chown -h root:wheel ${MAC_LOG_DIR}`,
     `chmod -h 0755 ${MAC_LOG_DIR}`,
     `chmod -h -N ${MAC_LOG_DIR}`,
-    ...[PREVIOUS_LOG_FILE, MAC_LOG_FILE].map((file) => `if ${pathExists(file)}; then chflags -h nouchg ${file}; fi`),
+    ...[PREVIOUS_LOG_FILE, MAC_LOG_FILE].map((file) => `if ${pathExists(file)}; then chflags -h ${CLEAR_LOCK_FLAGS} ${file}; fi`),
     `if ${pathExists(MAC_LOG_FILE)}; then rm -rf ${PREVIOUS_LOG_FILE}; mv -f ${MAC_LOG_FILE} ${PREVIOUS_LOG_FILE}; fi`,
     `NEW_LOG=$(mktemp ${NEW_LOG_TEMPLATE})`,
     `chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} "$NEW_LOG"`,
@@ -294,6 +296,19 @@ function refuseNodeTheServiceCannotRun(nodePath: string): string[] {
   ];
 }
 
+function stopEveryServiceProcess(): string[] {
+  const anyLeft = `pgrep -U ${MAC_ACCOUNT} >/dev/null || pgrep -u ${MAC_ACCOUNT} >/dev/null`;
+  return [
+    "waited=0",
+    `while { ${anyLeft}; } && [ "$waited" -lt ${PROCESS_STOP_WAIT_SECONDS} ]; do`,
+    `  pkill -KILL -U ${MAC_ACCOUNT} || [ $? -eq 1 ]`,
+    `  pkill -KILL -u ${MAC_ACCOUNT} || [ $? -eq 1 ]`,
+    "  sleep 1; waited=$((waited + 1))",
+    "done",
+    `if ${anyLeft}; then echo "Some ${MAC_ACCOUNT} processes are still running, so install stops before it changes files the account can reach. See: pgrep -lU ${MAC_ACCOUNT}" >&2; exit 1; fi`,
+  ];
+}
+
 function copyProgram(copyNode: boolean, daemonNode: string): string[] {
   const core = join(STAGING_DIR, "packages", "core");
   return [
@@ -311,6 +326,7 @@ function copyProgram(copyNode: boolean, daemonNode: string): string[] {
     ...refuseNodeTheServiceCannotRun(copyNode ? STAGING_NODE_COPY : daemonNode),
     `launchctl bootout system/${LAUNCHD_LABEL} 2>/dev/null || true`,
     ...waitForUnload(),
+    ...stopEveryServiceProcess(),
     `rm -rf ${MAC_PROGRAM_DIR}`,
     `mv ${STAGING_DIR} ${MAC_PROGRAM_DIR}`,
   ];
@@ -562,7 +578,7 @@ function purgeAccount(): string[] {
     `echo "Removing the ${MAC_ACCOUNT} account, ${MAC_HOME}, ${MAC_CONFIG_DIR} and ${MAC_LOG_DIR}"`,
     deleteDirectoryRecord("Users"),
     deleteDirectoryRecord("Groups"),
-    ...[MAC_HOME, MAC_LOG_DIR].map((dir) => `if [ -e ${dir} ]; then chflags -R nouchg ${dir}; fi`),
+    ...[MAC_HOME, MAC_LOG_DIR].map((dir) => `if [ -e ${dir} ]; then chflags -R ${CLEAR_LOCK_FLAGS} ${dir}; fi`),
     `rm -rf ${MAC_HOME} ${MAC_CONFIG_DIR} ${MAC_LOG_DIR}`,
     `echo "Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md."`,
   ];

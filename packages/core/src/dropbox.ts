@@ -4,7 +4,7 @@ import { basename, extname, join } from "node:path";
 
 const SHARED_MAC_DROP_DIRS = ["/Users/Shared/annex/work", "/Users/Shared/agent-work"];
 
-const NOT_A_WRITABLE_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS"]);
+const NOT_A_WRITABLE_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS", "ELOOP", "ENAMETOOLONG"]);
 
 export function isWritableFolder(path: string): boolean {
   try {

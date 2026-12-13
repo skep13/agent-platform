@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from "node:child_process";
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,6 +30,13 @@ const BSD_STAT_STAND_IN = [
   '  stat() { follow=""; if [ "$1" = -L ]; then follow=-L; shift; fi; if [ "$1" != -f ]; then command stat $follow "$@"; return; fi; shift; for last; do :; done; flags=0; if [ -e "$last.test-uchg" ]; then flags=2; fi; format=$(printf \'%s\' "$1" | sed "s/%l/%h/g; s/%f/$flags/g"); shift; command stat $follow -c "$format" "$@"; }',
   "fi",
 ].join("\n");
+function linkLikeMacOS(existing: string, newName: string): void {
+  if (existsSync(`${existing}.test-uchg`)) {
+    throw Object.assign(new Error(`EPERM: operation not permitted, link '${existing}' -> '${newName}'`), { code: "EPERM" });
+  }
+  linkSync(existing, newName);
+}
+
 const SET_TEST_FLAGS = [
   "if command -v chflags >/dev/null 2>&1; then",
   '  set_test_flags() { command chflags "$@"; }',
@@ -154,7 +161,8 @@ describe("the macOS install script", () => {
     expect(text).toContain("chown -h root:wheel /var/log/annex");
     expect(text).toContain("then rm -rf /var/log/annex/annex.log.1; mv -f /var/log/annex/annex.log /var/log/annex/annex.log.1; fi");
     expect(text).toContain("chmod -h -N /var/log/annex");
-    expect(text.indexOf("chflags -h nouchg /var/log/annex/annex.log;")).toBeLessThan(text.indexOf("mv -f /var/log/annex/annex.log"));
+    expect(text.indexOf("chflags -h nouchg,nouappnd /var/log/annex/annex.log;")).toBeLessThan(text.indexOf("mv -f /var/log/annex/annex.log"));
+    expect(text).toContain("chflags -h nouchg,nouappnd /var/log/annex/annex.log.1;");
     expect(text).not.toContain(": > /var/log/annex/annex.log");
     expect(text).toContain("NEW_LOG=$(mktemp /var/log/annex/annex.log.XXXXXX)");
     expect(text).toContain(`chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} "$NEW_LOG"`);
@@ -234,6 +242,15 @@ describe("the macOS install script", () => {
     expect(text).toContain("chflags -h uchg '/var/lib/annex/config.yaml'");
     expect(text.indexOf("chflags -h nouchg '/var/lib/annex/config.yaml'")).toBeLessThan(text.indexOf('mv -f "$CONFIG_COPY"'));
     expect(text).toContain(`  chflags -h uchg '/var/lib/annex/config.yaml'\n    LOCKED=$(stat -f %d:%i:%f '/var/lib/annex/config.yaml' 2>/dev/null)`);
+  });
+
+  it("stops every process left running as the account before it touches the config, so nothing can swap a file between a check and a lock", () => {
+    const text = script();
+    const stop = text.indexOf("pkill -KILL -U _annex");
+    expect(stop).toBeGreaterThan(text.indexOf("launchctl bootout system/ai.annex.core"));
+    expect(stop).toBeLessThan(text.indexOf("3/6 Config"));
+    expect(text).toContain("pkill -KILL -u _annex || [ $? -eq 1 ]");
+    expect(text).toContain('if pgrep -U _annex >/dev/null || pgrep -u _annex >/dev/null; then echo "Some _annex processes are still running');
   });
 
   it("refuses an /opt that is not root's alone, and checks the account can run Node before it stops the old daemon", () => {
@@ -373,9 +390,9 @@ describe("annex uninstall --system on macOS", () => {
     expect(text).toContain("dscl . -delete /Users/_annex");
     expect(text).toContain("dscl . -delete /Groups/_annex");
     expect(text).toContain(`rm -rf ${MAC_HOME} /etc/annex /var/log/annex`);
-    expect(text).toContain(`if [ -e ${MAC_HOME} ]; then chflags -R nouchg ${MAC_HOME}; fi`);
-    expect(text).toContain("if [ -e /var/log/annex ]; then chflags -R nouchg /var/log/annex; fi");
-    expect(text.indexOf("chflags -R nouchg")).toBeLessThan(text.indexOf(`rm -rf ${MAC_HOME}`));
+    expect(text).toContain(`if [ -e ${MAC_HOME} ]; then chflags -R nouchg,nouappnd ${MAC_HOME}; fi`);
+    expect(text).toContain("if [ -e /var/log/annex ]; then chflags -R nouchg,nouappnd /var/log/annex; fi");
+    expect(text.indexOf("chflags -R nouchg,nouappnd")).toBeLessThan(text.indexOf(`rm -rf ${MAC_HOME}`));
     expect(text.indexOf("[ ! -f /etc/annex/.annex-install ]")).toBeLessThan(text.indexOf("launchctl bootout"));
     expect(text).toContain("so --purge leaves them. Nothing was changed.");
     expect(text).toContain(`Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md.`);
@@ -476,9 +493,12 @@ describe.skipIf(onWindows)("moving the config into the account's home, run for r
     writeFileSync(dest, "server: {}\n");
     const me = process.getuid?.() ?? 0;
     const keep = (owner: number) => runShell([BSD_STAT_STAND_IN, SET_TEST_FLAGS, `chflags() { set_test_flags "$@"; }`, ...lockKeptConfig(dest, owner), "echo kept"].join("\n"));
+    const twoNames = nativeJoin(realRoot, "two-names.yaml");
+    writeFileSync(twoNames, "server: {}\n");
+    linkLikeMacOS(twoNames, nativeJoin(realRoot, "second-name"));
     expect((await keep(me)).out).toContain("kept");
-    linkSync(dest, nativeJoin(realRoot, "second-name"));
-    const linked = await keep(me);
+    const keepTwoNames = runShell([BSD_STAT_STAND_IN, SET_TEST_FLAGS, `chflags() { set_test_flags "$@"; }`, ...lockKeptConfig(twoNames, me), "echo kept"].join("\n"));
+    const linked = await keepTwoNames;
     expect(linked.code).toBe(1);
     expect(linked.err).toContain("not a root-owned regular file with one name");
   });

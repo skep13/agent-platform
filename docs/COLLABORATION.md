@@ -329,7 +329,21 @@ For the owner:
   `mv /Users/Shared/annex/work /Users/Shared/annex/x` and
   `mv /var/lib/annex/config.yaml /var/lib/annex/c2` (both must fail), check
   `ls -le` on the work folder, `ls -lO` on the config, and who owns
-  `/var/log/annex/annex.log` while the daemon runs.
+  `/var/log/annex/annex.log` while the daemon runs. Also: as a normal user,
+  `ln /etc/hosts /Users/Shared/annex/work/x` (expected to work), then show
+  that the repair steps in SERVICE.md skip `x` (`-user` and `-links 1`);
+  `ln` of a file with `uchg` set fails with "Operation not permitted"
+  (EPERM), and so does `mv` of it; install stops leftover `_annex` processes
+  (start `sudo -u _annex sleep 600 &` first and check it is gone).
+- Second recheck: the repair runs as each file's owner with `-user` and
+  `-links 1` (root only for files whose old owner id is gone, with the same
+  guards), after removing `_annex` crontab and user launchd jobs and killing
+  its processes. Install now kills every `_annex` process after bootout and
+  before it touches the config, log or shared folder, which closes the window
+  between a check and a lock; locking in `/etc/annex` first would not work,
+  since a `uchg` file cannot be moved or linked. Rotation and purge also clear
+  `uappnd`. The test that linked a locked file now links a separate file, and
+  the Linux flag stand-in refuses a link on a locked file the way macOS does.
 
 ### 2026-12-12 · drew-codes-things · Windows test timeouts
 
