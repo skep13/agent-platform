@@ -29,3 +29,10 @@ jobs:
       - run: python3 -m unittest discover -s network/tests
       - run: python3 -m unittest test_app_signin.py
         working-directory: network
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: scripts/check-docker.sh

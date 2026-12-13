@@ -49,13 +49,19 @@ Some later pieces were built first, to make it usable every day.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`annex install`: launchd or systemd). **Built for Linux, not yet tried on a
-  real machine:** `annex install --system` makes an `annex` system account and
-  a hardened systemd system unit, and gives the owner's CLI a copy of the
-  token ([SERVICE.md](SERVICE.md#own-account-annex-install---system)). Left:
-  a real Linux install test; macOS still goes through
+  (`annex install`: launchd or systemd). **Built for Linux and tried on a
+  real Debian 13 machine (2026-12-12):** `annex install --system` makes an
+  `annex` system account and a hardened systemd system unit, and gives the
+  owner's CLI a copy of the token
+  ([SERVICE.md](SERVICE.md#own-account-annex-install---system)); install,
+  refresh, restart after a kill and a reboot, uninstall and purge all
+  worked. Left: macOS still goes through
   `scripts/move-core-to-agent.sh` by hand (no `annex install --system` of its
-  own); Windows; Docker.
+  own); Windows. **Docker is built:** a `Dockerfile` and `compose.yaml` run
+  the core as a non-root user with token auth, its data in a volume, published
+  on 127.0.0.1 only, a read-only root and no capabilities. Unattended commands
+  are refused there, as there is no sandbox in a container
+  ([SERVICE.md](SERVICE.md#docker)).
 - Delegates (your own coding CLIs) also run on
   Windows: `PATHEXT` is honoured, npm shims run their target, and `.cmd`,
   `.bat` and `.ps1` files run without a shell.
