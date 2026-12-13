@@ -315,7 +315,15 @@ For the owner:
   `/Users/Shared/agent-work`. The `/bin/sh` tests skip on Windows. After
   `--purge` and a new install, files already in the work folder keep access
   entries for the old account's UUID; SERVICE.md gives the repair commands
-  (service stopped, `find` without `-L`, `chmod -h +a`) and purge points there.
+  (job booted out, every `_annex` process killed and checked with `pgrep`,
+  `find -execdir chmod -h +a` without `-L`) and purge points there.
+- Recheck fixes: the test `stat` stand-in is used only where `stat -f` fails,
+  so macOS runs the real BSD `stat` (checked here with a BSD-like `stat` and
+  `chflags` first on PATH); the config lock is checked with one `stat` of
+  device, inode and flags; a kept config must be root-owned with one name;
+  the log folder's access list is cleared, `uchg` is cleared before rotation
+  and purge, and the new log is made under a fresh name and moved in;
+  `dropDir` takes a shared folder only if this user can write to it.
 - **Mac VM checks still to run** for these fixes: install twice on the VM,
   then as `_annex` try
   `mv /Users/Shared/annex/work /Users/Shared/annex/x` and

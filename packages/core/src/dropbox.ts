@@ -1,13 +1,25 @@
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 
-/** The one folder people hand files to the agent through. Shared between macOS users when it exists. */
 const SHARED_MAC_DROP_DIRS = ["/Users/Shared/annex/work", "/Users/Shared/agent-work"];
 
-export function dropDir(env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): string {
+const NOT_A_WRITABLE_FOLDER = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM", "EROFS"]);
+
+export function isWritableFolder(path: string): boolean {
+  try {
+    accessSync(path, constants.W_OK);
+    return statSync(path).isDirectory();
+  } catch (e) {
+    if (NOT_A_WRITABLE_FOLDER.has((e as NodeJS.ErrnoException).code ?? "")) return false;
+    throw e;
+  }
+}
+
+/** The one folder people hand files to the agent through. Shared between macOS users when it exists. */
+export function dropDir(env: NodeJS.ProcessEnv = process.env, usable: (path: string) => boolean = isWritableFolder): string {
   if (env.ANNEX_DROP_DIR) return env.ANNEX_DROP_DIR;
-  return SHARED_MAC_DROP_DIRS.find(exists) ?? join(homedir(), "annex-files");
+  return SHARED_MAC_DROP_DIRS.find(usable) ?? join(homedir(), "annex-files");
 }
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;

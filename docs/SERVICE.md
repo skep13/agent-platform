@@ -213,10 +213,10 @@ daemon, run `sudo bash scripts/move-core-to-agent.sh --undo` first.
 |---|---|
 | Account | Hidden user and group `_annex` made with `dscl`, the highest id from 499 down to 300 that no user or group in any directory (`dscl /Search`) uses, so it stays clear of the ids macOS 15 takes from 300 up; home `/var/lib/annex` (mode 0700), shell `/usr/bin/false`, no password, hidden from the login window |
 | Program | The built core copied to `/opt/annex`, owned by root. Install refuses an `/opt` that is a link, not owned by root, or writable by group or others. Node is used in place, or copied to `/opt/annex/bin/node` if it lives under `/Users` (outside `/Users/Shared`) or `/var/root`, which the account cannot read; install checks that `_annex` can run it before it stops the old daemon |
-| Config | Read once as you with `sudo -u`, by its resolved path, and refused if it is a link, not a regular file, or inside `/Users/Shared/annex/work` (compared by device and inode, so another spelling of the path does not slip past). The copy is staged in `/etc/annex`, made root-owned, group `_annex`, mode 0640, moved to `/var/lib/annex/config.yaml` and locked with the `uchg` flag, so `_annex`, which owns `/var/lib/annex`, cannot replace it (macOS has no `ReadOnlyPaths`). Install checks the locked file is the one it moved in and stops if it is not. Adding a host name from the web page then answers that the config is read-only: add it to your own config and run install again. The `/proc` walk that Linux uses to check the opened file does not exist on macOS, so a link swapped in the instant between the check and the read is not caught; the check covers the folders the service can write |
+| Config | Read once as you with `sudo -u`, by its resolved path, and refused if it is a link, not a regular file, or inside `/Users/Shared/annex/work` (compared by device and inode, so another spelling of the path does not slip past). The copy is staged in `/etc/annex`, made root-owned, group `_annex`, mode 0640, moved to `/var/lib/annex/config.yaml` and locked with the `uchg` flag, so `_annex`, which owns `/var/lib/annex`, cannot replace it (macOS has no `ReadOnlyPaths`). Install checks with one `stat` that the locked file is the one it moved in and carries the `uchg` flag, and stops if not. A config kept from an earlier install must be root-owned with a single name before it is locked the same way. Adding a host name from the web page then answers that the config is read-only: add it to your own config and run install again. The `/proc` walk that Linux uses to check the opened file does not exist on macOS, so a link swapped in the instant between the check and the read is not caught; the check covers the folders the service can write |
 | Keys | `/etc/annex/env`, root-owned, group `_annex`, mode 0640. launchd has no `EnvironmentFile`, so the plist starts the core through `/bin/sh`, which reads this file as `_annex`. Made from your `~/.config/annex/env` the first time, else with the header line; never overwritten |
 | Shared folder | `/Users/Shared/annex/work` (yours, group `_annex`, mode 0770). Its parent `/Users/Shared/annex` is root-owned, mode 0755, because `/Users/Shared` is writable by everyone: anyone could plant a link there, and nobody but root can change the parent. Install refuses if `/Users`, `/Users/Shared`, the parent or the folder is a link, not a folder or has the wrong owner, makes them with plain `mkdir`, changes them only with `chown -h` and `chmod -h`, and checks them again after. Because macOS has no setgid folders, you and `_annex` each get two access list entries: one on the folder itself without the right to delete or rename it, and one inherited only by what is inside, with full rights. Install resets the folder's access list to these entries each time. Git in the service trusts repositories there when the git the service runs is 2.46 or later; install checks that git as `_annex` with the daemon's PATH. Apple's `/usr/bin/git` (first on that PATH) is older, so install prints the command to trust each repository you add. The core also uses this folder for files dropped on the web page |
-| Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log`. `/var/log/annex` is root-owned, mode 0755, and only `annex.log` belongs to `_annex`, so the account cannot plant a link where launchd opens the log. Install moves an old log to `annex.log.1` and starts a new one rather than changing the old file. The job is enabled before it is loaded. The install script sets `PATH` to `/usr/bin:/bin:/usr/sbin:/sbin` first, so it never runs tools from your own PATH as root |
+| Service | `/Library/LaunchDaemons/ai.annex.core.plist`: `UserName` and `GroupName` `_annex`, `RunAtLoad`, `KeepAlive` after a failed exit, a 10 second throttle, `Umask` 7, logs in `/var/log/annex/annex.log`. `/var/log/annex` is root-owned, mode 0755, and only `annex.log` belongs to `_annex`, so the account cannot plant a link where launchd opens the log. Install clears `uchg` on the old log, moves it to `annex.log.1`, and puts a new file made under a fresh name in its place, rather than changing or truncating the old file. The folder's access list is cleared. Purge clears `uchg` before it removes the folder. The job is enabled before it is loaded. The install script sets `PATH` to `/usr/bin:/bin:/usr/sbin:/sbin` first, so it never runs tools from your own PATH as root |
 | Token | Once the core answers, a copy of its owner token goes to `~/.config/annex/owner-token` (yours, 0600) |
 
 Install marks what it made with `/etc/annex/.annex-install`. An existing
@@ -247,19 +247,39 @@ folder `/Users/Shared/annex/work` itself gets fresh entries, and new files
 inherit them, but files and folders already inside keep entries for the old
 account: `ls -le` shows a long UUID instead of `group:_annex`, and the new
 service cannot change them. Install does not repair them itself, because that
-would mean root walking a tree the service can write. Repair them once, with
-the service stopped so nothing can swap a folder for a link during the walk:
+would mean root walking a tree the service can write.
+
+Repair them once by hand. First stop the service and every process still
+running as `_annex`: `launchctl bootout` stops the job, but a child that
+started its own session or forked twice can outlive it, and such a process
+could swap a folder for a link while the walk runs.
 
 ```sh
 sudo launchctl bootout system/ai.annex.core
-sudo find /Users/Shared/annex/work -mindepth 1 -type d -exec chmod -h +a "group:_annex allow list,add_file,search,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,delete,file_inherit,directory_inherit" {} +
-sudo find /Users/Shared/annex/work -mindepth 1 -type f -exec chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} +
+sudo pkill -KILL -u _annex
+pgrep -u _annex
+```
+
+`pgrep` must print nothing. If it prints process ids, run the `pkill` line
+again. Then add the entries for the new account:
+
+```sh
+sudo find /Users/Shared/annex/work -mindepth 1 -type d -execdir chmod -h +a "group:_annex allow list,add_file,search,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,delete,file_inherit,directory_inherit" {} \;
+sudo find /Users/Shared/annex/work -mindepth 1 -type f -execdir chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} \;
 sudo launchctl bootstrap system /Library/LaunchDaemons/ai.annex.core.plist
 ```
 
-`find` without `-L` never follows links and `-type d` and `-type f` skip
-them, `chmod -h` changes the entry itself, and `-mindepth 1` leaves the work
-folder to install. The stale UUID entries do no harm and can stay. A plain
+This needs root for files the old account made, since only an owner or root
+can change a file's access list; for a tree that holds only your own files,
+the same `find` lines work without `sudo`. `find` without `-L` does not
+follow links, `-type d` and `-type f` skip them, and `-execdir` runs `chmod`
+from inside the folder `find` has already entered, on the name alone, so a
+folder higher up that is renamed and replaced by a link during the walk does
+not send `chmod` elsewhere. `chmod -h` changes a link itself if one is put in
+place of the name between `find` and `chmod`. What this relies on is that
+nothing else writes the folder during the walk: with `_annex` stopped, only
+you and root can. `-mindepth 1` leaves the work folder itself to install.
+The stale UUID entries do no harm and can stay. A plain
 uninstall and reinstall keeps the account, so this is needed only after
 `--purge` (or after deleting `_annex` by hand).
 

@@ -26,6 +26,8 @@ const MAC_ENV_FILE = join(MAC_CONFIG_DIR, "env");
 const MAC_LOG_DIR = "/var/log/annex";
 const MAC_LOG_FILE = join(MAC_LOG_DIR, "annex.log");
 const PREVIOUS_LOG_FILE = `${MAC_LOG_FILE}.1`;
+const NEW_LOG_TEMPLATE = `${MAC_LOG_FILE}.XXXXXX`;
+const USER_IMMUTABLE_FLAG = 2;
 const MAC_CONFIG_PATH = join(MAC_HOME, "config.yaml");
 const MAC_TOKEN_PATH = join(MAC_HOME, "data", "owner-token");
 const MAC_NODE_COPY = join(MAC_PROGRAM_DIR, "bin", "node");
@@ -267,10 +269,15 @@ function makeLogFile(): string[] {
     `install -d -o root -g wheel -m 0755 ${MAC_LOG_DIR}`,
     `chown -h root:wheel ${MAC_LOG_DIR}`,
     `chmod -h 0755 ${MAC_LOG_DIR}`,
+    `chmod -h -N ${MAC_LOG_DIR}`,
+    ...[PREVIOUS_LOG_FILE, MAC_LOG_FILE].map((file) => `if ${pathExists(file)}; then chflags -h nouchg ${file}; fi`),
     `if ${pathExists(MAC_LOG_FILE)}; then rm -rf ${PREVIOUS_LOG_FILE}; mv -f ${MAC_LOG_FILE} ${PREVIOUS_LOG_FILE}; fi`,
-    `(umask 077; : > ${MAC_LOG_FILE})`,
-    `chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} ${MAC_LOG_FILE}`,
-    `chmod -h 0640 ${MAC_LOG_FILE}`,
+    `NEW_LOG=$(mktemp ${NEW_LOG_TEMPLATE})`,
+    `chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} "$NEW_LOG"`,
+    `chmod -h 0640 "$NEW_LOG"`,
+    `if ${pathExists(MAC_LOG_FILE)}; then echo "Refusing ${MAC_LOG_FILE}: something made it again while install rotated the log. Stop any leftover ${MAC_ACCOUNT} process and run install again." >&2; rm -f "$NEW_LOG"; exit 1; fi`,
+    `mv "$NEW_LOG" ${MAC_LOG_FILE}`,
+    `if [ -L ${MAC_LOG_FILE} ] || [ ! -f ${MAC_LOG_FILE} ]; then echo "${MAC_LOG_FILE} is not the new log file. Check ${MAC_LOG_DIR} and run install again." >&2; exit 1; fi`,
   ];
 }
 
@@ -317,6 +324,17 @@ function refuseUnsafeConfigTarget(dest: string): string[] {
   ];
 }
 
+function refuseUnlockedConfig(target: string, dest: string, expectedId: string): string[] {
+  return [
+    `LOCKED=$(stat -f %d:%i:%f ${target} 2>/dev/null) || LOCKED=""`,
+    `case "$LOCKED" in`,
+    `  ${expectedId}:*) ;;`,
+    `  *) echo "${dest} changed while install moved the config in. Something else, perhaps a leftover ${MAC_ACCOUNT} process, writes to ${posix.dirname(dest)}. Stop it and run install again." >&2; exit 1;;`,
+    "esac",
+    `[ $(( \${LOCKED##*:} & ${USER_IMMUTABLE_FLAG} )) -ne 0 ] || { echo "${dest} did not take the uchg flag, so the service could replace it. Install stops here." >&2; exit 1; }`,
+  ];
+}
+
 export function publishConfig(dest = MAC_CONFIG_PATH): string[] {
   const target = quoteShellArgument(dest);
   return [
@@ -327,20 +345,24 @@ export function publishConfig(dest = MAC_CONFIG_PATH): string[] {
     `if [ -e ${target} ]; then chflags -h nouchg ${target}; fi`,
     `mv -f "$CONFIG_COPY" ${target}`,
     `chflags -h uchg ${target}`,
-    `if [ -L ${target} ] || [ "$(stat -f %d:%i ${target})" != "$CONFIG_ID" ]; then`,
-    `  echo "${dest} changed while install moved the config in. Something else, perhaps a leftover ${MAC_ACCOUNT} process, writes to ${posix.dirname(dest)}. Stop it and run install again." >&2; exit 1`,
-    "fi",
+    ...refuseUnlockedConfig(target, dest, '"$CONFIG_ID"'),
   ];
 }
 
-function lockKeptConfig(): string[] {
+export function lockKeptConfig(dest = MAC_CONFIG_PATH, ownerId = ROOT_ID): string[] {
+  const target = quoteShellArgument(dest);
   return [
-    `  if [ -e ${MAC_CONFIG_PATH} ] || [ -L ${MAC_CONFIG_PATH} ]; then`,
-    `    if [ -L ${MAC_CONFIG_PATH} ] || [ -z "$(find ${MAC_CONFIG_PATH} -prune -type f -user ${ROOT_ID} -print)" ]; then`,
-    `      echo "Refusing ${MAC_CONFIG_PATH}: it is not a root-owned regular file, so the service may have written it. Pass your config with --config, or remove it." >&2; exit 1`,
-    "    fi",
-    `    chflags -h uchg ${MAC_CONFIG_PATH}`,
-    "  fi",
+    `if [ -e ${target} ] || [ -L ${target} ]; then`,
+    `  KEPT=""`,
+    `  if [ -f ${target} ] && [ ! -L ${target} ]; then KEPT=$(stat -f %u:%l:%d:%i ${target}) || KEPT=""; fi`,
+    `  case "$KEPT" in`,
+    `    ${ownerId}:1:*) ;;`,
+    `    *) echo "Refusing ${dest}: it is not a root-owned regular file with one name, so the service may have written it. Pass your config with --config, or remove it." >&2; exit 1;;`,
+    "  esac",
+    `  KEPT_ID=\${KEPT#${ownerId}:1:}`,
+    `  chflags -h uchg ${target}`,
+    ...refuseUnlockedConfig(target, dest, '"$KEPT_ID"').map((line) => `  ${line}`),
+    "fi",
   ];
 }
 
@@ -357,7 +379,7 @@ function copyConfigAndKeys(): string[] {
     "  trap - EXIT INT TERM HUP",
     "else",
     `  echo "No config at $CONFIG, so the core keeps ${MAC_CONFIG_PATH} if there is one, else starts with defaults."`,
-    ...lockKeptConfig(),
+    ...lockKeptConfig().map((line) => `  ${line}`),
     "fi",
     `if [ ! -e ${MAC_ENV_FILE} ]; then`,
     `  if [ -f ${ownerEnv} ]; then`,
@@ -540,7 +562,7 @@ function purgeAccount(): string[] {
     `echo "Removing the ${MAC_ACCOUNT} account, ${MAC_HOME}, ${MAC_CONFIG_DIR} and ${MAC_LOG_DIR}"`,
     deleteDirectoryRecord("Users"),
     deleteDirectoryRecord("Groups"),
-    `if [ -e ${MAC_HOME} ]; then chflags -R nouchg ${MAC_HOME}; fi`,
+    ...[MAC_HOME, MAC_LOG_DIR].map((dir) => `if [ -e ${dir} ]; then chflags -R nouchg ${dir}; fi`),
     `rm -rf ${MAC_HOME} ${MAC_CONFIG_DIR} ${MAC_LOG_DIR}`,
     `echo "Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md."`,
   ];

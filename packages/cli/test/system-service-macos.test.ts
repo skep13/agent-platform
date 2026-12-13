@@ -1,5 +1,5 @@
-import { execFile } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { chmodSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +10,7 @@ import {
   buildMacUninstallScript,
   folderCheckFunctions,
   freeIdLines,
+  lockKeptConfig,
   MAC_ACCOUNT,
   MAC_DAEMON_PATH,
   MAC_HOME,
@@ -24,7 +25,18 @@ import { cli } from "./harness.js";
 const { join } = posix;
 const onWindows = process.platform === "win32";
 const runsAsRoot = !onWindows && process.getuid?.() === 0;
-const GNU_STAT_FOR_BSD_FLAGS = 'stat() { follow=""; if [ "$1" = -L ]; then follow=-L; shift; fi; if [ "$1" = -f ]; then shift; command stat $follow -c "$@"; else command stat $follow "$@"; fi; }';
+const BSD_STAT_STAND_IN = [
+  "if ! stat -f %i / >/dev/null 2>&1; then",
+  '  stat() { follow=""; if [ "$1" = -L ]; then follow=-L; shift; fi; if [ "$1" != -f ]; then command stat $follow "$@"; return; fi; shift; for last; do :; done; flags=0; if [ -e "$last.test-uchg" ]; then flags=2; fi; format=$(printf \'%s\' "$1" | sed "s/%l/%h/g; s/%f/$flags/g"); shift; command stat $follow -c "$format" "$@"; }',
+  "fi",
+].join("\n");
+const SET_TEST_FLAGS = [
+  "if command -v chflags >/dev/null 2>&1; then",
+  '  set_test_flags() { command chflags "$@"; }',
+  "else",
+  '  set_test_flags() { case "$2" in uchg) : > "$3.test-uchg";; nouchg) rm -f "$3.test-uchg";; esac; }',
+  "fi",
+].join("\n");
 const posixPath = (path: string) => path.split(sep).join("/").replace(/^[A-Za-z]:/, "");
 
 let root: string;
@@ -58,7 +70,10 @@ beforeEach(() => {
   root = posixPath(realRoot);
   calls = [];
 });
-afterEach(() => rmSync(realRoot, { recursive: true, force: true }));
+afterEach(() => {
+  if (process.platform === "darwin") execFileSync("chflags", ["-R", "nouchg", realRoot]);
+  rmSync(realRoot, { recursive: true, force: true });
+});
 
 describe("the LaunchDaemon plist", () => {
   const plist = buildMacDaemonPlist("/usr/local/bin/node");
@@ -138,8 +153,12 @@ describe("the macOS install script", () => {
     expect(text).toContain("install -d -o root -g wheel -m 0755 /var/log/annex");
     expect(text).toContain("chown -h root:wheel /var/log/annex");
     expect(text).toContain("then rm -rf /var/log/annex/annex.log.1; mv -f /var/log/annex/annex.log /var/log/annex/annex.log.1; fi");
-    expect(text).toContain("(umask 077; : > /var/log/annex/annex.log)");
-    expect(text).toContain(`chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} /var/log/annex/annex.log`);
+    expect(text).toContain("chmod -h -N /var/log/annex");
+    expect(text.indexOf("chflags -h nouchg /var/log/annex/annex.log;")).toBeLessThan(text.indexOf("mv -f /var/log/annex/annex.log"));
+    expect(text).not.toContain(": > /var/log/annex/annex.log");
+    expect(text).toContain("NEW_LOG=$(mktemp /var/log/annex/annex.log.XXXXXX)");
+    expect(text).toContain(`chown -h ${MAC_ACCOUNT}:${MAC_ACCOUNT} "$NEW_LOG"`);
+    expect(text).toContain('mv "$NEW_LOG" /var/log/annex/annex.log');
     expect(text.indexOf("chown -h root:wheel /var/log/annex")).toBeLessThan(text.indexOf("mv -f /var/log/annex/annex.log"));
   });
 
@@ -214,7 +233,7 @@ describe("the macOS install script", () => {
     expect(text).toContain(`mv -f "$CONFIG_COPY" '/var/lib/annex/config.yaml'`);
     expect(text).toContain("chflags -h uchg '/var/lib/annex/config.yaml'");
     expect(text.indexOf("chflags -h nouchg '/var/lib/annex/config.yaml'")).toBeLessThan(text.indexOf('mv -f "$CONFIG_COPY"'));
-    expect(text).toContain("chflags -h uchg /var/lib/annex/config.yaml");
+    expect(text).toContain(`  chflags -h uchg '/var/lib/annex/config.yaml'\n    LOCKED=$(stat -f %d:%i:%f '/var/lib/annex/config.yaml' 2>/dev/null)`);
   });
 
   it("refuses an /opt that is not root's alone, and checks the account can run Node before it stops the old daemon", () => {
@@ -355,6 +374,7 @@ describe("annex uninstall --system on macOS", () => {
     expect(text).toContain("dscl . -delete /Groups/_annex");
     expect(text).toContain(`rm -rf ${MAC_HOME} /etc/annex /var/log/annex`);
     expect(text).toContain(`if [ -e ${MAC_HOME} ]; then chflags -R nouchg ${MAC_HOME}; fi`);
+    expect(text).toContain("if [ -e /var/log/annex ]; then chflags -R nouchg /var/log/annex; fi");
     expect(text.indexOf("chflags -R nouchg")).toBeLessThan(text.indexOf(`rm -rf ${MAC_HOME}`));
     expect(text.indexOf("[ ! -f /etc/annex/.annex-install ]")).toBeLessThan(text.indexOf("launchctl bootout"));
     expect(text).toContain("so --purge leaves them. Nothing was changed.");
@@ -419,7 +439,7 @@ describe.skipIf(onWindows)("the folder checks, run for real", () => {
 });
 
 describe.skipIf(onWindows)("moving the config into the account's home, run for real", () => {
-  const shims = [GNU_STAT_FOR_BSD_FLAGS, "chown() { :; }"];
+  const shims = [BSD_STAT_STAND_IN, SET_TEST_FLAGS, "chown() { :; }"];
   const publish = (dest: string, chflags: string) =>
     runShell([...shims, chflags, `CONFIG_COPY='${nativeJoin(realRoot, "staged")}'`, ...publishConfig(dest), "echo published"].join("\n"));
 
@@ -427,7 +447,7 @@ describe.skipIf(onWindows)("moving the config into the account's home, run for r
     const dest = nativeJoin(realRoot, "config.yaml");
     writeFileSync(nativeJoin(realRoot, "staged"), "server: {}\n");
     writeFileSync(dest, "old\n");
-    const result = await publish(dest, `chflags() { echo "chflags $*"; }`);
+    const result = await publish(dest, `chflags() { echo "chflags $*"; set_test_flags "$@"; }`);
     expect(result.code).toBe(0);
     expect(readFileSync(dest, "utf8")).toBe("server: {}\n");
     expect(result.out).toContain(`chflags -h nouchg ${dest}`);
@@ -437,10 +457,30 @@ describe.skipIf(onWindows)("moving the config into the account's home, run for r
   it("fails if the file is swapped between the move and the lock", async () => {
     const dest = nativeJoin(realRoot, "config.yaml");
     writeFileSync(nativeJoin(realRoot, "staged"), "server: {}\n");
-    const swap = `chflags() { if [ "$2" = uchg ]; then mv "$3" "$3.moved"; echo planted > "$3"; fi; }`;
+    const swap = `chflags() { if [ "$2" = uchg ]; then mv "$3" "$3.moved"; echo planted > "$3"; fi; set_test_flags "$@"; }`;
     const result = await publish(dest, swap);
     expect(result.code).toBe(1);
     expect(result.err).toContain("changed while install moved the config in");
+  });
+
+  it("fails if the lock flag did not take", async () => {
+    const dest = nativeJoin(realRoot, "config.yaml");
+    writeFileSync(nativeJoin(realRoot, "staged"), "server: {}\n");
+    const result = await publish(dest, "chflags() { :; }");
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("did not take the uchg flag");
+  });
+
+  it("locks a kept root-owned config only when it is a plain file with one name", async () => {
+    const dest = nativeJoin(realRoot, "kept.yaml");
+    writeFileSync(dest, "server: {}\n");
+    const me = process.getuid?.() ?? 0;
+    const keep = (owner: number) => runShell([BSD_STAT_STAND_IN, SET_TEST_FLAGS, `chflags() { set_test_flags "$@"; }`, ...lockKeptConfig(dest, owner), "echo kept"].join("\n"));
+    expect((await keep(me)).out).toContain("kept");
+    linkSync(dest, nativeJoin(realRoot, "second-name"));
+    const linked = await keep(me);
+    expect(linked.code).toBe(1);
+    expect(linked.err).toContain("not a root-owned regular file with one name");
   });
 
   it("refuses a destination that is a link or a folder", async () => {
@@ -477,7 +517,7 @@ describe.skipIf(onWindows)("the owner's home, run for real", () => {
 
 describe.skipIf(onWindows)("the config check, run for real", () => {
   const guard = (config: string, sharedDir: string) =>
-    runShell([GNU_STAT_FOR_BSD_FLAGS, `CONFIG='${config}'`, ...refuseUnsafeConfig(sharedDir), "echo passed"].join("\n"));
+    runShell([BSD_STAT_STAND_IN, `CONFIG='${config}'`, ...refuseUnsafeConfig(sharedDir), "echo passed"].join("\n"));
 
   it("refuses a config in the shared folder even when the folder is named through a link", async () => {
     const shared = nativeJoin(realRoot, "shared");
