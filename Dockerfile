@@ -1,6 +1,6 @@
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS node-base
 
-FROM ${NODE_IMAGE} AS build
+FROM node-base AS build
 WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
@@ -12,7 +12,7 @@ COPY packages/core packages/core
 COPY apps/web apps/web
 RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
 
-FROM ${NODE_IMAGE} AS dependencies
+FROM node-base AS dependencies
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
@@ -21,7 +21,7 @@ COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core
 
-FROM ${NODE_IMAGE}
+FROM node-base
 RUN groupadd --system --gid 10001 annex \
  && useradd --system --uid 10001 --gid annex --home-dir /var/lib/annex --no-create-home --shell /usr/sbin/nologin annex \
  && install -d -o annex -g annex -m 0700 /var/lib/annex

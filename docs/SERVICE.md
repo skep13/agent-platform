@@ -216,8 +216,8 @@ Not supported yet. Start the core by hand as described above.
 
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
 image is built in stages from `node:22-bookworm-slim`, pinned by digest in the
-`NODE_IMAGE` build argument at the top of the `Dockerfile` (Dependabot's
-`docker` entry watches the image): the first builds the core
+first `FROM` line of the `Dockerfile` (Dependabot's `docker` entry updates that
+line): the first builds the core
 and the web app, the second installs only the core's runtime dependencies, and
 the last holds just the built core, its dependencies and the web app, owned by
 root and run as the user `annex` (uid 10001, no shell).
@@ -226,7 +226,7 @@ root and run as the user `annex` (uid 10001, no shell).
 docker compose up -d --build
 ```
 
-Open `http://127.0.0.1:4400`. The defaults are the safe ones:
+Open `http://127.0.0.1:4400`. Two environment variables change the compose file: `ANNEX_PORT` is the host port on `127.0.0.1` (default `4400`; set but empty, Docker picks a random free loopback port, see `docker compose port annex 4400`) and `ANNEX_IMAGE` is the image tag (default `annex-core:local`). The defaults are the safe ones:
 
 | Setting | Default |
 |---|---|
@@ -235,7 +235,7 @@ Open `http://127.0.0.1:4400`. The defaults are the safe ones:
 | Network | Published as `127.0.0.1:4400:4400`: only this machine reaches it. The core listens on `0.0.0.0` inside the container, which is why the publishing address matters |
 | Host files | No folder of the host is mounted, and the Docker socket is not mounted |
 | Container | Read-only root filesystem (with a 64 MB `tmpfs` on `/tmp`), `cap_drop: ALL`, `no-new-privileges`, a Docker `init` process, restart `unless-stopped` |
-| Health | A Docker healthcheck calls `/api/health` from inside on the port in `ANNEX_HEALTH_PORT` (default `4400`, set in the `Dockerfile`); if you mounted a config with another `server.port`, set the same value in `environment:`. `docker compose ps` shows `healthy` |
+| Health | A Docker healthcheck calls `/api/health` from inside on the port in `ANNEX_HEALTH_PORT` (default `4400`, set in the `Dockerfile`). If you mount a config with another `server.port`, change the container side of `ports` too and add `environment:` with `ANNEX_HEALTH_PORT` set to that port. `docker compose ps` shows `healthy` |
 | Skill store | The image holds the built-in skill store at `/opt/annex/skill-store`, where the core looks for it |
 
 **The owner token** lives in the volume and is made on the first start:
@@ -311,7 +311,7 @@ gives you. For unattended commands use [`annex install --system`](#own-account-a
 on the host instead.
 
 **Checking it.** `scripts/check-docker.sh` runs `compose.yaml` itself, under
-its own project name, image tag and volume (each ends in a per-run id) and on a
+its own project name, image tag and volume (`annex-check-<id>`, `annex-core:check-<id>` and `annex-check-<id>_annex-data`) and on a
 free port Docker picks on `127.0.0.1`, so it can run twice at once and never
 touches your own containers. It checks: health answers 200, an API call
 without a token gets 401 and with the owner token 200, the process is not root,
