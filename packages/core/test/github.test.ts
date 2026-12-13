@@ -274,6 +274,22 @@ describe("GitHub helpers", () => {
     expect(pushEnv("http://git.example.test/o/r.git", TOKEN, DEFAULT_GITHUB).GIT_CONFIG_COUNT).toBeUndefined();
   });
 
+  it("adds the token header after git settings the service already has, such as safe.directory", () => {
+    const before = { count: process.env.GIT_CONFIG_COUNT, key: process.env.GIT_CONFIG_KEY_0, value: process.env.GIT_CONFIG_VALUE_0 };
+    Object.assign(process.env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.directory", GIT_CONFIG_VALUE_0: "C:/ProgramData/annex-work/*" });
+    try {
+      const env = pushEnv("https://github.com/o/r.git", TOKEN, DEFAULT_GITHUB);
+      expect(env.GIT_CONFIG_COUNT).toBe("2");
+      expect([env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0]).toEqual(["safe.directory", "C:/ProgramData/annex-work/*"]);
+      expect(env.GIT_CONFIG_KEY_1).toBe("http.https://github.com/.extraheader");
+    } finally {
+      for (const [name, value] of [["GIT_CONFIG_COUNT", before.count], ["GIT_CONFIG_KEY_0", before.key], ["GIT_CONFIG_VALUE_0", before.value]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   it("sends the token only to GitHub or the host of tasks.github.apiUrl, and refuses any other https remote", () => {
     expect(() => pushEnv("https://gitea.example.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/gitea\.example\.test is not GitHub.*Nothing was pushed/);
     expect(() => pushEnv("https://github.com.evil.test/o/r.git", TOKEN, DEFAULT_GITHUB)).toThrow(/not GitHub/);
