@@ -41,6 +41,9 @@ cleanup() {
   docker image rm "$ANNEX_IMAGE" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 130' INT
 
 compose build --quiet >/dev/null
 pass "image builds"
