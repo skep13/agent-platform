@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -35,7 +35,24 @@ function setup(opts: { path?: string | null } = {}) {
   return { app, path, dir, config, owner, named, add };
 }
 
+const canBypassFileModes = process.platform === "win32" || process.getuid?.() === 0;
+
 describe("adding a tunnel's host name to server.allowedHosts", () => {
+  it.skipIf(canBypassFileModes)("answers 409 with what to do, not 500, when the core may not change its config, as under annex install --system", async () => {
+    const { add, path, dir } = setup();
+    chmodSync(dir, 0o555);
+    try {
+      const res = await add("annex.example.com");
+      expect(res.status).toBe(409);
+      const error = ((await res.json()) as { error: string }).error;
+      expect(error).toContain(`cannot change ${path}`);
+      expect(error).toContain("annex install --system");
+      expect(readFileSync(path, "utf8")).toBe(CONFIG);
+    } finally {
+      chmodSync(dir, 0o755);
+    }
+  });
+
   it("writes it into the config file, keeps the file's comments, and shows the change", () => {
     const dir = mkdtempSync(join(tmpdir(), "annex-hosts-file-"));
     const path = join(dir, "config.yaml");

@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
+import { dropDir, isWritableFolder } from "../src/dropbox.js";
 import type { Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
@@ -213,6 +214,35 @@ describe("chat API", () => {
 });
 
 describe("shared folder", () => {
+  it("is the system service's shared work folder on macOS, then the older agent-work folder, then one in the home folder", () => {
+    const only = (path: string) => (candidate: string) => candidate === path;
+    expect(dropDir({}, only("/Users/Shared/annex/work"))).toBe("/Users/Shared/annex/work");
+    expect(dropDir({}, only("/Users/Shared/agent-work"))).toBe("/Users/Shared/agent-work");
+    expect(dropDir({}, () => true)).toBe("/Users/Shared/annex/work");
+    expect(dropDir({}, () => false)).toBe(join(homedir(), "annex-files"));
+    expect(dropDir({ ANNEX_DROP_DIR: "/srv/drop" }, () => true)).toBe("/srv/drop");
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("counts a shared folder only when this user can write to it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "annex-drop-writable-"));
+    const file = join(dir, "file");
+    writeFileSync(file, "");
+    const locked = mkdtempSync(join(tmpdir(), "annex-drop-locked-"));
+    chmodSync(locked, 0o555);
+    try {
+      expect(isWritableFolder(dir)).toBe(true);
+      expect(isWritableFolder(locked)).toBe(false);
+      expect(isWritableFolder(file)).toBe(false);
+      expect(isWritableFolder(join(dir, "missing"))).toBe(false);
+      symlinkSync(join(dir, "loop-b"), join(dir, "loop-a"));
+      symlinkSync(join(dir, "loop-a"), join(dir, "loop-b"));
+      expect(isWritableFolder(join(dir, "loop-a"))).toBe(false);
+      expect(isWritableFolder(join(dir, "x".repeat(300)))).toBe(false);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  });
+
   it("takes files without overwriting or escaping, and opens a read-only chat on it", async () => {
     const dir = mkdtempSync(join(tmpdir(), "annex-drop-"));
     process.env.ANNEX_DROP_DIR = dir;

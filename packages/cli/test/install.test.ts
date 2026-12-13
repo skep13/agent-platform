@@ -348,6 +348,16 @@ describe("beside the own-account service", () => {
     expect(existsSync(join(root, "home/.config/systemd/user/annex.service"))).toBe(false);
   });
 
+  it("refuses a per-user install on macOS while the system LaunchDaemon exists, and runs nothing", async () => {
+    const systemUnitPath = join(root, "etc", "ai.annex.core.plist");
+    mkdirSync(join(root, "etc"), { recursive: true });
+    writeFileSync(systemUnitPath, "<plist/>\n");
+    const r = await install(hostFor("darwin", { systemUnitPath }));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("sudo annex uninstall --system");
+    expect(calls).toEqual([]);
+  });
+
   it("installs as before when there is no system unit", async () => {
     expect((await install(hostFor("linux", { systemUnitPath: join(root, "missing.service") }))).code).toBe(0);
   });

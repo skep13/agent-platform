@@ -264,6 +264,113 @@ For the owner:
   ligature); those are now folded the way the file system does (red on the
   Mac before, green after).
 
+### 2026-12-12 · drew-codes-things · annex install --system on macOS
+
+- `annex install --system` and `annex uninstall --system [--purge]` now work on
+  macOS, replacing the by-hand `scripts/move-core-to-agent.sh` (left in place,
+  with its CI workflow, as Jacob's). New module `packages/cli/src/system-service-macos.ts`;
+  `system-service.ts` only dispatches to it. It makes a hidden `_annex` account
+  with `dscl` (the highest id from 499 down that no directory uses), copies the
+  built program to `/opt/annex`, keeps data in `/var/lib/annex` (0700, `_annex`
+  only), writes `/Library/LaunchDaemons/ai.annex.core.plist` (`UserName`,
+  `GroupName`, `KeepAlive`, `Umask` 7, logs in `/var/log/annex`), makes
+  `/Users/Shared/annex/work` with inherited access list entries, marks its work
+  with `/etc/annex/.annex-install` so `--purge` removes only what install made,
+  and copies the owner token to `~/.config/annex/owner-token`. `--print` shows
+  the script and changes nothing. The per-user `annex install` now also refuses
+  while the system LaunchDaemon exists.
+- Tried on a macOS 15.8.3 test VM: print changed nothing; install ran the core as
+  `_annex` (`launchctl print` shows `username = _annex`, `umask = 7`),
+  `/api/health` answered, `annex list` worked with the token copy, and `_annex`
+  got "Permission denied" on `/Users/drew`; a second install refreshed it;
+  uninstall stopped it and removed the plist, program and token copy.
+  **Not done:** `--purge` could not delete the account there. Over ssh macOS
+  answers `eDSPermissionError` to `dscl . -delete` (and to `sysadminctl
+  -deleteUser`) for any local record, so the account removal is untested. Purge
+  now deletes the account first and keeps the data and marker if macOS refuses.
+- Differences from Linux that cannot be closed: no `/proc` walk when reading the
+  config, no launchd equivalent of the systemd sandbox, and `/etc/annex/env` is
+  readable by `_annex` because launchd cannot load it as root first.
+- Security review fixes (same day, before any push). The shared folder sat
+  straight in `/Users/Shared` (mode 1777), so anyone could plant a link there
+  and root's `install -d` and `chmod +a` would follow it (for example into
+  `/Library/LaunchDaemons`). It is now `/Users/Shared/annex/work` under a
+  root-owned `/Users/Shared/annex`; every part is checked for links and owner,
+  made with `mkdir`, changed only with `chown -h` and `chmod -h`, and checked
+  again. The access list is split: the folder itself without delete, and an
+  `only_inherit` entry with full rights for what is inside. The config is
+  staged in `/etc/annex`, moved into `/var/lib/annex` and locked with `uchg`,
+  since `_annex` owns that folder and macOS has no `ReadOnlyPaths`; adding a
+  host name from the web page now answers 409 with what to do instead of 500
+  when the config is read-only (`core/src/config.ts`). The install script runs
+  with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, and the git version check runs as
+  `_annex` with the daemon's PATH. Also: ids count down from 499 through
+  `dscl /Search`, `/var/log/annex` is root-owned with only `annex.log` for
+  `_annex`, `/opt` is checked, Node is checked as `_annex` before the old
+  daemon stops, the config check compares device and inode, the owner's home
+  comes from `dscl /Search` and must exist, the token copy is removed as the
+  owner, a lone `_annex` group or `/var/log/annex` counts as an existing
+  install, enable comes before bootstrap, and uninstall always tries bootout.
+  `core/src/dropbox.ts` now prefers `/Users/Shared/annex/work`, then the old
+  `/Users/Shared/agent-work`. The `/bin/sh` tests skip on Windows. After
+  `--purge` and a new install, files already in the work folder keep access
+  entries for the old account's UUID; SERVICE.md gives the repair commands
+  (job booted out, every `_annex` process killed and checked with `pgrep`,
+  `find -execdir chmod -h +a` without `-L`) and purge points there.
+- Recheck fixes: the test `stat` stand-in is used only where `stat -f` fails,
+  so macOS runs the real BSD `stat` (checked here with a BSD-like `stat` and
+  `chflags` first on PATH); the config lock is checked with one `stat` of
+  device, inode and flags; a kept config must be root-owned with one name;
+  the log folder's access list is cleared, `uchg` is cleared before rotation
+  and purge, and the new log is made under a fresh name and moved in;
+  `dropDir` takes a shared folder only if this user can write to it.
+- **Mac VM checks still to run** for these fixes: install twice on the VM,
+  then as `_annex` try
+  `mv /Users/Shared/annex/work /Users/Shared/annex/x` and
+  `mv /var/lib/annex/config.yaml /var/lib/annex/c2` (both must fail), check
+  `ls -le` on the work folder, `ls -lO` on the config, and who owns
+  `/var/log/annex/annex.log` while the daemon runs. Also: as a normal user,
+  `ln /etc/hosts /Users/Shared/annex/work/x` (expected to work), then show
+  that the repair steps in SERVICE.md skip `x` (`-user` and `-links 1`);
+  `ln` of a file with `uchg` set fails with "Operation not permitted"
+  (EPERM), and so does `mv` of it; install stops leftover `_annex` processes
+  (start `sudo -u _annex sleep 600 &` first and check it is gone).
+- Second recheck: the repair runs as each file's owner with `-user` and
+  `-links 1` (root only for files whose old owner id is gone, with the same
+  guards), after removing `_annex` crontab and user launchd jobs and killing
+  its processes. Install now kills every `_annex` process after bootout and
+  before it touches the config, log or shared folder, which closes the window
+  between a check and a lock; locking in `/etc/annex` first would not work,
+  since a `uchg` file cannot be moved or linked. Rotation and purge also clear
+  `uappnd`. The test that linked a locked file now links a separate file, and
+  the Linux flag stand-in refuses a link on a locked file the way macOS does.
+- Third recheck: `--purge` removes the `_annex` crontab and kills every
+  `_annex` process before it deletes the account; install removes the crontab
+  before its kill and now rotates the log after it; the repair finds the old
+  id first (`sudo find -nouser`, no `head`) and kills that id too.
+- Fourth recheck: the crontab is removed with `crontab -u _annex -r`, and
+  only "no crontab for _annex" counts as nothing to remove; any other answer
+  stops the script. A plain uninstall also removes the crontab and kills
+  every `_annex` process after bootout.
+- **Run on the macOS 15 VM (2026-12-13)**, over ssh: install (it killed a
+  leftover `_annex` `sleep`), health 200, the token copy and `annex list`
+  worked, a second install refreshed, and launchd restarted the core after
+  `kill -9`. As `_annex` with group `_annex`, `mv` of the work folder failed
+  (Permission denied) and `mv` of the config failed (Operation not
+  permitted); the service could add to, create and delete files in the work
+  folder, and its new files carried both inherited entries. `ls -lO` showed
+  `uchg`, `stat -f %f` printed `2`, and `ln` and `mv` of a `uchg` file gave
+  EPERM. `/var/log/annex` is `root:wheel 0755` with `annex.log` owned by
+  `_annex`. A hard link to `/etc/hosts` made by the owner in the work folder
+  was skipped by the `-user`/`-links 1` repair. Adding a host from the API
+  answered 409 with the read-only message. Apple git 2.39.5 gave the
+  safe.directory warning. A plain uninstall killed a running `_annex`
+  process. `--purge` stopped at the account delete with eDSPermissionError
+  and kept the data folders, as its message says; deleting the account needs
+  Terminal on the Mac. Not checked: removing an existing `_annex` crontab,
+  since writing one over ssh is blocked by macOS privacy controls, and the
+  SERVICE.md repair after a purge, which needs that purge to finish.
+
 ### 2026-12-12 · drew-codes-things · Windows test timeouts
 
 - Three tests that start a git worktree and merge it (the code task revise, the

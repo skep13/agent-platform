@@ -467,16 +467,6 @@ describe("annex uninstall --system", () => {
 });
 
 describe("other systems", () => {
-  it("points macOS at the move-core-to-agent script", async () => {
-    const printed = await run(["install", "--system", "--print"], hostFor("darwin"));
-    expect(printed.code).toBe(0);
-    expect(printed.out).toContain(join(root, "repo", "scripts", "move-core-to-agent.sh"));
-    const ran = await run(["install", "--system"], hostFor("darwin"));
-    expect(ran.code).toBe(1);
-    expect((await run(["uninstall", "--system"], hostFor("darwin"))).out).toContain("--undo");
-    expect(calls).toEqual([]);
-  });
-
   it("says Windows is not supported yet", async () => {
     const r = await run(["install", "--system", "--print"], hostFor("win32"));
     expect(r.code).toBe(1);
