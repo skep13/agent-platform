@@ -542,7 +542,7 @@ function purgeAccount(): string[] {
     deleteDirectoryRecord("Groups"),
     `if [ -e ${MAC_HOME} ]; then chflags -R nouchg ${MAC_HOME}; fi`,
     `rm -rf ${MAC_HOME} ${MAC_CONFIG_DIR} ${MAC_LOG_DIR}`,
-    `echo "Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its access list entry for the service now shows a numeric id."`,
+    `echo "Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md."`,
   ];
 }
 

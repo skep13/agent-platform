@@ -238,6 +238,31 @@ can be run again from Terminal on the Mac itself, or by hand with
 `sudo sysadminctl -deleteUser _annex`. It never removes
 `/Users/Shared/annex/work`.
 
+#### After --purge and a new install
+
+macOS access list entries name an account by its UUID, not its name, and
+files keep the group id they were made with. `--purge` deletes `_annex`, so a
+later install makes a new `_annex` with a new UUID (and often a new id). The
+folder `/Users/Shared/annex/work` itself gets fresh entries, and new files
+inherit them, but files and folders already inside keep entries for the old
+account: `ls -le` shows a long UUID instead of `group:_annex`, and the new
+service cannot change them. Install does not repair them itself, because that
+would mean root walking a tree the service can write. Repair them once, with
+the service stopped so nothing can swap a folder for a link during the walk:
+
+```sh
+sudo launchctl bootout system/ai.annex.core
+sudo find /Users/Shared/annex/work -mindepth 1 -type d -exec chmod -h +a "group:_annex allow list,add_file,search,add_subdirectory,delete_child,readattr,writeattr,readextattr,writeextattr,readsecurity,delete,file_inherit,directory_inherit" {} +
+sudo find /Users/Shared/annex/work -mindepth 1 -type f -exec chmod -h +a "group:_annex allow read,write,append,execute,delete,readattr,writeattr,readextattr,writeextattr,readsecurity" {} +
+sudo launchctl bootstrap system /Library/LaunchDaemons/ai.annex.core.plist
+```
+
+`find` without `-L` never follows links and `-type d` and `-type f` skip
+them, `chmod -h` changes the entry itself, and `-mindepth 1` leaves the work
+folder to install. The stale UUID entries do no harm and can stay. A plain
+uninstall and reinstall keeps the account, so this is needed only after
+`--purge` (or after deleting `_annex` by hand).
+
 The daemon is not sandboxed the way the Linux unit is: launchd has no
 equivalent of `ProtectSystem` or the system call filter. What keeps it away
 from your files is the account itself, so keep your home folder closed to

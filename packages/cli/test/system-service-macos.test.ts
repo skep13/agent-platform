@@ -358,6 +358,7 @@ describe("annex uninstall --system on macOS", () => {
     expect(text.indexOf("chflags -R nouchg")).toBeLessThan(text.indexOf(`rm -rf ${MAC_HOME}`));
     expect(text.indexOf("[ ! -f /etc/annex/.annex-install ]")).toBeLessThan(text.indexOf("launchctl bootout"));
     expect(text).toContain("so --purge leaves them. Nothing was changed.");
+    expect(text).toContain(`Kept ${MAC_SHARED_WORK_DIR}: it holds your work. Its files keep access entries for the removed account; if you install again, give the new account access as shown under After --purge and a new install in docs/SERVICE.md.`);
     expect(text).not.toMatch(new RegExp(`rm -rf[^\\n]*${MAC_SHARED_WORK_DIR}`));
   });
 
