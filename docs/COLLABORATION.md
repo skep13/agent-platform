@@ -740,6 +740,10 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
   git refuses a repository in `annex-work` without the setting and accepts
   it with `run.ps1`'s `safe.directory` entry plus a later pushEnv-style
   entry; a real GitHub push was not tried (no credentials on the VM).
+  Re-run after the fourth review (purge disables and revokes first, Add-Type
+  compiles in an admin-only folder): steps 1, 2, 7 and 10 passed again; after
+  the first purge run `annex` was disabled and out of `SeBatchLogonRight`,
+  and no compile folder was left.
 - VM test (Windows 10, elevated 64-bit Windows PowerShell, repo built with
   `npm run build`, second standard user account present):
   1. `annex install --system --print > i.ps1`, read it, then

@@ -522,7 +522,7 @@ describe("second review: the LOW findings", () => {
     expect(sentinel).toContain("$security.SetAccessRuleProtection($true, $false)");
     expect(sentinel).toContain("foreach ($sid in $Readers) { $security.AddAccessRule((New-Rule $sid 'ReadAndExecute' 'None' 'None')) }");
     expect(sentinel).toContain("if (Test-Present $path) { Assert-Sentinel $path; return }");
-    expect(sentinel.trimEnd().split("\n").at(-2)).toBe("  Assert-Sentinel $path");
+    expect(sentinel.trimEnd().split("\n").slice(-3, -1)).toEqual(["  Assert-Sentinel $path", "  Assert-AdminOwned $Folder"]);
     for (const [folder, readers] of [["DataDir", "@($AccountSid)"], ["LogDir", "@($AccountSid)"], ["WorkDir", "@($AccountSid, $OwnerSid)"]]) {
       const made = lineAt(script, `Use-LockedFolder $${folder} `);
       expect(statementAt(script, `New-Sentinel $${folder} ${readers}`), folder).toBeGreaterThan(made);
@@ -636,7 +636,7 @@ describe("third review", () => {
   it("purges a data folder without its marker when the annex account is the one install made", () => {
     const script = uninstall(hostFor(), true);
     expect(script).toContain("$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)");
-    expect(script).toContain("$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurAccount");
+    expect(script).toContain("$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurData");
     expect(statementAt(script, "$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)")).toBeLessThan(statementAt(script, "Stop-AnnexService"));
   });
 
@@ -653,9 +653,9 @@ describe("VM test: the batch logon right", () => {
     const grant = statementAt(script, "Grant-BatchLogon");
     expect(grant).toBeGreaterThan(lineAt(script, "  $AccountSid = Get-AccountSidOrNull"));
     expect(grant).toBeLessThan(lineAt(script, "Register-ScheduledTask "));
-    expect(script).toContain("function Grant-BatchLogon { [AnnexAccountRights]::Grant((Get-AccountSidBytes), 'SeBatchLogonRight') }");
+    expect(script).toContain("function Grant-BatchLogon { Import-AccountRights; [AnnexAccountRights]::Grant((Get-AccountSidBytes), 'SeBatchLogonRight') }");
     expect(script).toContain("[DllImport(\"advapi32.dll\")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);");
-    expect(statementAt(script, "Add-Type -TypeDefinition @'")).toBeLessThan(statementAt(script, "'@"));
+    expect(statementAt(script, "$AccountRightsSource = @'")).toBeLessThan(statementAt(script, "'@"));
   });
 
   it("revokes the right before purge removes the account, and only purge loads the LSA code", () => {
@@ -671,12 +671,69 @@ describe("VM test: the batch logon right", () => {
     const all = lines(purge);
     const check = all.indexOf("  if (-not (Test-ProfileUnloaded)) {");
     expect(check).toBeGreaterThan(all.indexOf("  Revoke-BatchLogon"));
-    expect(all[check + 1]).toBe("    Disable-LocalUser -Name $Account");
-    expect(all[check + 2]).toMatch(/^    Fail "Windows still has the profile of \$Account loaded after 30 seconds.*Restart Windows, then run annex uninstall --system --purge again\."$/);
+    expect(all[check + 1]).toMatch(/^    Fail "Windows still has the profile of \$Account loaded after 30 seconds.*Restart Windows, then run annex uninstall --system --purge again\."$/);
     expect(check).toBeLessThan(lineAt(purge, "Remove-CimInstance"));
     expect(check).toBeLessThan(lineAt(purge, "Remove-LocalUser -Name $Account"));
     expect(functionBody(purge, "Test-ProfileUnloaded")).toContain("if (($userProfile.Count -eq 0) -or -not $userProfile[0].Loaded) { return $true }");
     expect(purge).not.toMatch(/\$profile\b/i);
+  });
+});
+
+describe("fourth review", () => {
+  it("purges a data folder without a marker only when the annex account install made can read it", () => {
+    const script = uninstall(hostFor(), true);
+    const ours = "$OurData = $OurAccount -and (Test-Present $DataRoot) -and (Test-Grants $DataRoot $AccountSid 'ReadAndExecute')";
+    expect(statementAt(script, ours)).toBeGreaterThan(statementAt(script, "$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)"));
+    expect(statementAt(script, ours)).toBeLessThan(statementAt(script, "$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurData"));
+    expect(script).toContain("$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and -not $OurAccount");
+  });
+
+  it("disables annex and revokes its batch right before purge removes anything", () => {
+    const all = lines(uninstall(hostFor(), true));
+    const start = all.indexOf("Write-Host \"Removing $DataRoot and the $Account account\"");
+    expect(all.slice(start + 1, start + 6)).toEqual([
+      "if ($null -ne $AccountSid) {",
+      "  Disable-LocalUser -Name $Account",
+      "  Revoke-BatchLogon",
+      "}",
+      "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }",
+    ]);
+  });
+
+  it("compiles the LSA code in a new admin-only folder, with TMP and TEMP pointed there and restored", () => {
+    for (const script of [install(hostFor()), uninstall(hostFor(), true)]) {
+      const importer = functionBody(script, "Import-AccountRights");
+      const order = [
+        "if ($null -ne ('AnnexAccountRights' -as [type])) { return }",
+        "$compileDir = Join-Path ([Environment]::GetFolderPath('Windows')) ('Temp\\annex-compile-' + [Guid]::NewGuid().ToString('N'))",
+        "if (Test-Present $compileDir) { Fail",
+        "[void][IO.Directory]::CreateDirectory($compileDir, (New-FolderSecurity @(Get-AdminRules)))",
+        "Assert-AdminOwned $compileDir",
+        "Assert-OnlyWriters $compileDir @()",
+        "$savedTmp = $env:TMP",
+        "$env:TMP = $compileDir",
+        "$env:TEMP = $compileDir",
+        "Add-Type -TypeDefinition $AccountRightsSource",
+        "} finally {",
+        "$env:TMP = $savedTmp",
+        "$env:TEMP = $savedTemp",
+        "Remove-Tree $compileDir",
+      ];
+      const positions = order.map((text) => importer.indexOf(text));
+      expect(positions.every((at) => at >= 0), JSON.stringify(positions)).toBe(true);
+      expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+      expect(script.match(/Add-Type/g)).toHaveLength(1);
+      expect(script).toContain("function Revoke-BatchLogon { Import-AccountRights; [AnnexAccountRights]::Revoke(");
+    }
+  });
+
+  it("checks the folder is still admin-owned after the sentinel is moved into it", () => {
+    const sentinel = functionBody(install(hostFor()), "New-Sentinel");
+    expect(sentinel.indexOf("  Assert-AdminOwned $Folder")).toBeGreaterThan(sentinel.indexOf("[IO.File]::Move($staged, $path)"));
+  });
+
+  it("marshals the bool of LsaRemoveAccountRights as one byte, like BOOLEAN", () => {
+    expect(uninstall(hostFor(), true)).toContain("static extern uint LsaRemoveAccountRights(IntPtr policy, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, LsaString[] rights, uint count);");
   });
 });
 

@@ -384,7 +384,7 @@ What it makes:
 
 | What | Where |
 |---|---|
-| Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen, and given the `Log on as a batch job` right (`SeBatchLogonRight`, through `LsaAddAccountRights`), which a task that runs whether anyone is logged on or not needs; by default only Administrators, Backup Operators and Performance Log Users have it. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
+| Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen, and given the `Log on as a batch job` right (`SeBatchLogonRight`, through `LsaAddAccountRights`), which a task that runs whether anyone is logged on or not needs; by default only Administrators, Backup Operators and Performance Log Users have it. The small C# helper that calls it is compiled by `Add-Type` in a new folder under `%SystemRoot%\Temp` that only Administrators and SYSTEM can use, with `TMP` and `TEMP` pointed there for the compile only, and the folder is removed afterwards. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
 | Program | `%ProgramFiles%\Annex` (the built core, `node_modules`, a copy of `node.exe`, and `run.ps1`); only Administrators can write it |
 | Data | `%ProgramData%\Annex`: `config.yaml`, `env`, the marker (the service can only read these), `data\` (the core's data, owner token included) and `logs\` (the service can write these two) |
 | Shared work folder | `%ProgramData%\annex-work`, for you and `annex` |
@@ -516,15 +516,17 @@ the `annex` account. It keeps the account, `%ProgramData%\Annex` and
 `%ProgramData%\annex-work`. `--purge` also removes `%ProgramData%\Annex`, then
 the account, its profile folder and the sign-in screen entry, but only when
 `%ProgramData%\Annex\.annex-install` shows install made them and the checks
-above pass; otherwise it changes nothing and says why. It also takes the
-`Log on as a batch job` right away from `annex` before removing it. Windows
+above pass; otherwise it changes nothing and says why. Before it removes
+anything, it disables `annex` and takes its `Log on as a batch job` right
+away, so a purge that stops part way never leaves `annex` enabled with that
+right. Windows
 keeps the profile of an account whose task has run loaded until a restart,
 so `--purge` usually stops once `%ProgramData%\Annex` is gone, with `annex`
 disabled, and asks you to restart Windows and run it again; the second run
 removes the account and its profile. A purge that stopped for any reason can
 be run again: an `annex` account whose description is the one install gives
-it (`Annex service`) is then removed without the marker, with or without
-what is left of `%ProgramData%\Annex`. `--purge` also refuses while anything in
+it (`Annex service`) is then removed without the marker, and what is left of
+`%ProgramData%\Annex` too, if `annex` can read it. `--purge` also refuses while anything in
 `%ProgramData%\Annex`, `data` included, is a link (a sandbox that ran
 `npm install` can leave junctions there): remove those first. Folders are
 deleted with `cmd /c rd /s /q`, which removes a junction without following

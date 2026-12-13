@@ -235,14 +235,12 @@ const CHECK_HELPERS = [
   "}",
 ];
 
-const MAKE_HELPERS = [
+const SECURITY_HELPERS = [
   "function New-Rule([string]$Sid, [string]$Rights, [string]$Inheritance, [string]$Propagation) {",
   "  $identity = New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $Sid",
   "  New-Object -TypeName Security.AccessControl.FileSystemAccessRule -ArgumentList @($identity, [Security.AccessControl.FileSystemRights]$Rights, [Security.AccessControl.InheritanceFlags]$Inheritance, [Security.AccessControl.PropagationFlags]$Propagation, $Allow)",
   "}",
   "function Get-AdminRules { @((New-Rule $SystemSid 'FullControl' 'ContainerInherit, ObjectInherit' 'None'), (New-Rule $AdministratorsSid 'FullControl' 'ContainerInherit, ObjectInherit' 'None')) }",
-  "function Get-ReaderRules([string]$Sid) { @(New-Rule $Sid 'ReadAndExecute' 'ContainerInherit, ObjectInherit' 'None') }",
-  "function Get-WriterRules([string]$Sid) { @((New-Rule $Sid 'ReadAndExecute, Write' 'None' 'None'), (New-Rule $Sid 'Modify' 'ContainerInherit, ObjectInherit' 'InheritOnly')) }",
   "function New-FolderSecurity([object[]]$Rules) {",
   "  $security = New-Object -TypeName Security.AccessControl.DirectorySecurity",
   "  $security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))",
@@ -250,6 +248,11 @@ const MAKE_HELPERS = [
   "  foreach ($rule in $Rules) { $security.AddAccessRule($rule) }",
   "  return $security",
   "}",
+];
+
+const MAKE_HELPERS = [
+  "function Get-ReaderRules([string]$Sid) { @(New-Rule $Sid 'ReadAndExecute' 'ContainerInherit, ObjectInherit' 'None') }",
+  "function Get-WriterRules([string]$Sid) { @((New-Rule $Sid 'ReadAndExecute, Write' 'None' 'None'), (New-Rule $Sid 'Modify' 'ContainerInherit, ObjectInherit' 'InheritOnly')) }",
   "function Set-AdminOwner([string]$Path) {",
   "  $item = Get-Item -LiteralPath $Path -Force",
   "  if (Test-ReparsePoint $item) { Fail \"Refusing $Path, it is a link (reparse point).\" }",
@@ -299,6 +302,7 @@ const MAKE_HELPERS = [
   "    Fail \"Refusing $path, something made it while install was running. $($_.Exception.Message)\"",
   "  }",
   "  Assert-Sentinel $path",
+  "  Assert-AdminOwned $Folder",
   "}",
   "function Assert-NotAdministrator {",
   "  try { $members = @(Get-LocalGroupMember -SID $AdministratorsSid) }",
@@ -602,7 +606,7 @@ function handOverToken(): string[] {
 const BATCH_LOGON_RIGHT = "SeBatchLogonRight";
 
 const ACCOUNT_RIGHTS_HELPERS = [
-  "Add-Type -TypeDefinition @'",
+  "$AccountRightsSource = @'",
   "using System;",
   "using System.ComponentModel;",
   "using System.Runtime.InteropServices;",
@@ -613,7 +617,7 @@ const ACCOUNT_RIGHTS_HELPERS = [
   "  [StructLayout(LayoutKind.Sequential)] struct LsaAttributes { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }",
   "  [DllImport(\"advapi32.dll\")] static extern uint LsaOpenPolicy(IntPtr system, ref LsaAttributes attributes, uint access, out IntPtr policy);",
   "  [DllImport(\"advapi32.dll\")] static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LsaString[] rights, uint count);",
-  "  [DllImport(\"advapi32.dll\")] static extern uint LsaRemoveAccountRights(IntPtr policy, byte[] sid, bool all, LsaString[] rights, uint count);",
+  "  [DllImport(\"advapi32.dll\")] static extern uint LsaRemoveAccountRights(IntPtr policy, byte[] sid, [MarshalAs(UnmanagedType.U1)] bool all, LsaString[] rights, uint count);",
   "  [DllImport(\"advapi32.dll\")] static extern uint LsaClose(IntPtr policy);",
   "  [DllImport(\"advapi32.dll\")] static extern int LsaNtStatusToWinError(uint status);",
   "  public static void Grant(byte[] sid, string right) { Change(sid, right, true); }",
@@ -640,14 +644,33 @@ const ACCOUNT_RIGHTS_HELPERS = [
   "  static void Check(uint status) { if (status != 0) throw new Win32Exception(LsaNtStatusToWinError(status)); }",
   "}",
   HERE_STRING_END,
+  "function Import-AccountRights {",
+  "  if ($null -ne ('AnnexAccountRights' -as [type])) { return }",
+  "  $compileDir = Join-Path ([Environment]::GetFolderPath('Windows')) ('Temp\\annex-compile-' + [Guid]::NewGuid().ToString('N'))",
+  "  if (Test-Present $compileDir) { Fail \"Refusing $compileDir, it already exists.\" }",
+  "  [void][IO.Directory]::CreateDirectory($compileDir, (New-FolderSecurity @(Get-AdminRules)))",
+  "  Assert-AdminOwned $compileDir",
+  "  Assert-OnlyWriters $compileDir @()",
+  "  $savedTmp = $env:TMP",
+  "  $savedTemp = $env:TEMP",
+  "  try {",
+  "    $env:TMP = $compileDir",
+  "    $env:TEMP = $compileDir",
+  "    Add-Type -TypeDefinition $AccountRightsSource",
+  "  } finally {",
+  "    $env:TMP = $savedTmp",
+  "    $env:TEMP = $savedTemp",
+  "    Remove-Tree $compileDir",
+  "  }",
+  "}",
   "function Get-AccountSidBytes {",
   "  $sid = New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AccountSid",
   "  $bytes = New-Object -TypeName byte[] -ArgumentList $sid.BinaryLength",
   "  $sid.GetBinaryForm($bytes, 0)",
   "  return ,$bytes",
   "}",
-  `function Grant-BatchLogon { [AnnexAccountRights]::Grant((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
-  `function Revoke-BatchLogon { [AnnexAccountRights]::Revoke((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
+  `function Grant-BatchLogon { Import-AccountRights; [AnnexAccountRights]::Grant((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
+  `function Revoke-BatchLogon { Import-AccountRights; [AnnexAccountRights]::Revoke((Get-AccountSidBytes), ${quotePowerShell(BATCH_LOGON_RIGHT)}) }`,
 ];
 
 const PROFILE_HELPERS = [
@@ -681,6 +704,7 @@ export function buildWindowsInstallScript(host: ServiceHost, options: SystemInst
     declare("Config", config),
     declare("Node", normalize(host.nodePath)),
     ...CHECK_HELPERS,
+    ...SECURITY_HELPERS,
     ...MAKE_HELPERS,
     ...ACCOUNT_RIGHTS_HELPERS,
     ...COPY_HELPERS,
@@ -709,7 +733,8 @@ function checkBeforeUninstall(purge: boolean): string[] {
       ? [
           "$HasMarker = Test-Present $MarkerPath",
           "$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)",
-          "$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurAccount",
+          "$OurData = $OurAccount -and (Test-Present $DataRoot) -and (Test-Grants $DataRoot $AccountSid 'ReadAndExecute')",
+          "$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurData",
           "$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and -not $OurAccount",
           "if ($ForeignData -or $ForeignAccount) {",
           "  Fail \"The $Account account or $DataRoot was not made by annex install (there is no $MarkerPath), so --purge leaves them. Nothing was changed.\"",
@@ -735,11 +760,13 @@ function removeProgram(): string[] {
 function purgeAccount(): string[] {
   return [
     "Write-Host \"Removing $DataRoot and the $Account account\"",
+    "if ($null -ne $AccountSid) {",
+    "  Disable-LocalUser -Name $Account",
+    "  Revoke-BatchLogon",
+    "}",
     "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }",
     "if ($null -ne $AccountSid) {",
-    "  Revoke-BatchLogon",
     "  if (-not (Test-ProfileUnloaded)) {",
-    "    Disable-LocalUser -Name $Account",
     `    Fail "Windows still has the profile of $Account loaded after ${PROFILE_UNLOAD_SECONDS} seconds, so it cannot be removed yet. $DataRoot is gone and $Account is disabled. Restart Windows, then run annex uninstall --system --purge again."`,
     "  }",
     "  Get-CimInstance -ClassName Win32_UserProfile | Where-Object { $_.SID -eq $AccountSid } | Remove-CimInstance",
@@ -761,7 +788,7 @@ export function buildWindowsUninstallScript(host: ServiceHost, options: SystemUn
   return [
     ...scriptHeader(windowsServiceOwner(host)),
     ...CHECK_HELPERS,
-    ...(options.purge ? [...ACCOUNT_RIGHTS_HELPERS, ...PROFILE_HELPERS] : []),
+    ...(options.purge ? [...SECURITY_HELPERS, ...ACCOUNT_RIGHTS_HELPERS, ...PROFILE_HELPERS] : []),
     ...checkBeforeUninstall(options.purge),
     "Write-Host \"Stopping and removing the $TaskName scheduled task and $ProgramDir\"",
     "Stop-AnnexService",
