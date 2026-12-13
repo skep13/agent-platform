@@ -49,18 +49,21 @@ Some later pieces were built first, to make it usable every day.
 
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
-  (`annex install`: launchd or systemd). **Built for Linux and macOS.** On
-  Linux it was tried on a real Debian 13 machine (2026-12-12): `annex install
-  --system` makes an `annex` system account and a hardened systemd system unit,
-  and gives the owner's CLI a copy of the token
-  ([SERVICE.md](SERVICE.md#own-account-annex-install---system)); install,
-  refresh, restart after a kill and a reboot, uninstall and purge all worked.
-  On macOS it makes a hidden `_annex` account and a LaunchDaemon, and was run
-  on a real macOS 15 machine except `--purge`'s account removal, which macOS
-  refuses over ssh. Windows: **built, VM test pending** (`annex install
-  --system` makes an `annex` local account, a boot-time Scheduled Task,
-  `%ProgramFiles%\Annex`, `%ProgramData%\Annex` and a shared folder; unit
-  tests only so far). **Docker is built:** a `Dockerfile` and
+  (`annex install`: launchd or systemd). **Built for Linux, macOS, Windows
+  and Docker; nothing is left.** On Linux it was tried on a real Debian 13
+  machine (2026-12-12): `annex install --system` makes an `annex` system
+  account and a hardened systemd system unit, and gives the owner's CLI a copy
+  of the token ([SERVICE.md](SERVICE.md#own-account-annex-install---system));
+  install, refresh, restart after a kill and a reboot, uninstall and purge all
+  worked. On macOS it makes a hidden `_annex` account and a LaunchDaemon, and
+  was run on a real macOS 15 machine except `--purge`'s account removal, which
+  macOS refuses over ssh. On Windows it makes an `annex` local account with the
+  `Log on as a batch job` right, a boot-time scheduled task,
+  `%ProgramFiles%\Annex`, an admin-owned `%ProgramData%\Annex` and a shared
+  `annex-work` folder, and was run on a real Windows 10 machine (2026-12-13):
+  install, the squatting, link and config refusals, restart after a kill and
+  a reboot, uninstall and purge (which needs one restart) all worked
+  ([SERVICE.md](SERVICE.md#windows)). **Docker:** a `Dockerfile` and
   `compose.yaml` run the core as a non-root user with token auth, its data in
   a volume, published on 127.0.0.1 only, a read-only root and no
   capabilities. Unattended commands are refused there, as there is no sandbox
