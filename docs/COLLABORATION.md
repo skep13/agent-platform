@@ -348,6 +348,28 @@ For the owner:
   `_annex` process before it deletes the account; install removes the crontab
   before its kill and now rotates the log after it; the repair finds the old
   id first (`sudo find -nouser`, no `head`) and kills that id too.
+- Fourth recheck: the crontab is removed with `crontab -u _annex -r`, and
+  only "no crontab for _annex" counts as nothing to remove; any other answer
+  stops the script. A plain uninstall also removes the crontab and kills
+  every `_annex` process after bootout.
+- **Run on the macOS 15 VM (2026-12-13)**, over ssh: install (it killed a
+  leftover `_annex` `sleep`), health 200, the token copy and `annex list`
+  worked, a second install refreshed, and launchd restarted the core after
+  `kill -9`. As `_annex` with group `_annex`, `mv` of the work folder failed
+  (Permission denied) and `mv` of the config failed (Operation not
+  permitted); the service could add to, create and delete files in the work
+  folder, and its new files carried both inherited entries. `ls -lO` showed
+  `uchg`, `stat -f %f` printed `2`, and `ln` and `mv` of a `uchg` file gave
+  EPERM. `/var/log/annex` is `root:wheel 0755` with `annex.log` owned by
+  `_annex`. A hard link to `/etc/hosts` made by the owner in the work folder
+  was skipped by the `-user`/`-links 1` repair. Adding a host from the API
+  answered 409 with the read-only message. Apple git 2.39.5 gave the
+  safe.directory warning. A plain uninstall killed a running `_annex`
+  process. `--purge` stopped at the account delete with eDSPermissionError
+  and kept the data folders, as its message says; deleting the account needs
+  Terminal on the Mac. Not checked: removing an existing `_annex` crontab,
+  since writing one over ssh is blocked by macOS privacy controls, and the
+  SERVICE.md repair after a purge, which needs that purge to finish.
 
 ### 2026-12-12 · drew-codes-things · Windows test timeouts
 
