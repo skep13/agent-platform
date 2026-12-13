@@ -669,34 +669,81 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script
   the way Linux builds its shell script, so `--print` shows it. The dispatch in
   `system-service.ts` gained two lines (win32 goes to the new module). The CLI
-  also now looks for the owner token copy in `%APPDATA%\annex\owner-token`
-  (`token.ts`), since `HOME` and `XDG_CONFIG_HOME` are normally unset on Windows.
-- Design and what it makes: [SERVICE.md](SERVICE.md#windows). Only unit tests
-  have run (script text, quoting, marker, purge-only-with-marker, refusal
-  without elevation, `--print` changes nothing). The script has never been run
-  by PowerShell, on Windows 10 or anywhere else.
+  also looks for the owner token copy in
+  `%ProgramData%\Annex\owner\%USERNAME%\owner-token` (`token.ts`), a folder
+  install makes with an admin-only access list.
+- 2026-12-13, after a security review: rebuilt around folders made in one
+  step with owner Administrators and a protected access list, owner and link
+  checks on everything the elevated script touches (even with `--force`), no
+  DELETE for `annex` or the owner on the top folders, config and env
+  read-only for the service, a config path walked for links, the token read
+  through one handle and checked to be the service's, purge with
+  `cmd /c rd` after a link check, a restart loop in `run.ps1`, process
+  clean-up by full path, `-TaskPath '\'`, the password reset right before
+  the task is registered, refusal when `annex` is an administrator, and a
+  non-zero exit when no token appears. Core `pushEnv` now appends its
+  `GIT_CONFIG_*` entry after inherited ones, so the service's
+  `safe.directory` survives a push. Design: [SERVICE.md](SERVICE.md#windows).
+- Only unit tests have run, plus a cross-platform lint in
+  `packages/cli/test/powershell-lint.ts` (`$Name:` scope traps, brackets,
+  here-strings, variables read but never set, function calls with
+  parentheses, operators after commands, syntax newer than 5.1). The real
+  PowerShell parse test runs only on Windows (skipped elsewhere). The script
+  has never been run by PowerShell.
 - Known risks for the VM test, in the order they are likely to bite:
   1. `New-LocalUser` may leave `annex` without the `Log on as a batch job`
      right, so the task fails with 0x8007052E or "logon failure". Fix to try:
      `secpol.msc` > Local Policies > User Rights Assignment > Log on as a batch
      job > add `annex`; then build that into the script.
-  2. `Stop-ScheduledTask` may leave `node.exe` running (child of `run.ps1`), so
-     replacing `%ProgramFiles%\Annex` fails on a second install.
-  3. `GIT_CONFIG_COUNT` safe.directory in `run.ps1` may not reach the git that
-     the core starts if the core filters its environment.
-  4. `-EncodedCommand` limit (checked in a test: under 32000 characters).
-  5. Default profile access lists keep `annex` out of the owner's profile;
-     check with `icacls`.
-- VM test (Windows 10, elevated PowerShell, repo built with `npm run build`):
-  `annex install --system --print > i.ps1`, read it, then
-  `annex install --system` (or run `i.ps1`). Check `Get-LocalUser annex`,
-  `Get-ScheduledTask Annex | Get-ScheduledTaskInfo` (state Running),
-  `Test-NetConnection 127.0.0.1 -Port 4400`, `icacls "$env:ProgramData\Annex"`
-  (only annex, SYSTEM, Administrators; no inheritance), `annex list` as the
-  normal user (finds the token), `type "$env:ProgramData\Annex\annex-error.log"`.
-  As the `annex` account (`runas` is not possible: use a test job that reads
-  `C:\Users\<you>\Documents`) it must fail with access denied. Reboot: the
-  task must start by itself. Kill `node.exe`: it must come back within about a
-  minute. Run install a second time (upgrade path), then `annex uninstall
-  --system`, then `annex uninstall --system --purge`; check nothing of
-  `annex` is left except `%ProgramData%\annex-work`.
+  2. Files made by the elevated script are given owner Administrators
+     explicitly; folders get it at creation. If any check still reports an
+     owner such as your own account SID, the default-owner policy differs
+     from what the script expects.
+  3. The `-EncodedCommand` loader (`Invoke-Expression` of the unpacked
+     script): check that a `Fail` inside it ends `powershell.exe` with exit
+     status 1.
+  4. `rd /s /q` on read-only files (git objects in `data`) during `--purge`.
+  5. `Get-LocalGroupMember` fails on some machines with orphaned SIDs in
+     Administrators; the script then stops with that message.
+- Not fixed, listed as limits in SERVICE.md: batch logon right, password
+  logon instead of S4U, OneDrive configs refused, `annex` can still set its
+  own user environment (only the named variables are dropped), a token copy
+  of a previous owner stays until that owner uninstalls, `--purge` refuses
+  while sandboxes hold junctions.
+- VM test (Windows 10, elevated 64-bit Windows PowerShell, repo built with
+  `npm run build`, second standard user account present):
+  1. `annex install --system --print > i.ps1`, read it, then
+     `powershell -ExecutionPolicy Bypass -File i.ps1` once, and
+     `annex install --system` once (the packed path).
+  2. `Get-LocalUser annex`; `Get-LocalGroupMember -SID S-1-5-32-544` (no
+     annex); `Get-ScheduledTask -TaskPath '\' -TaskName Annex |
+     Get-ScheduledTaskInfo` (running); `Test-NetConnection 127.0.0.1 -Port
+     4400`.
+  3. `icacls "$env:ProgramData\Annex"`, `...\Annex\data`, `...\Annex\logs`,
+     `...\Annex\owner\<you>` and `"$env:ProgramData\annex-work"`: owner
+     (`(Get-Acl <path>).Owner`) is BUILTIN\Administrators, no inherited
+     entries, and the rights match the table in SERVICE.md (no `D` or `F`
+     for annex or you on the folder itself).
+  4. `annex list` as you (finds the token), then as the second user (no
+     error, just no token).
+  5. As the second user: `mkdir C:\ProgramData\Annex` before a fresh install,
+     then install: it must refuse with "its owner is". Remove it as admin.
+     Then the same for `annex-work`, and with `--force`: still refused.
+  6. With the service installed, from a task running as annex (for example a
+     test job): try to rename `C:\ProgramData\annex-work` and
+     `C:\ProgramData\Annex\data`, write `C:\ProgramData\Annex\config.yaml`
+     and `env`, and read `C:\Users\<you>\Documents`: all must be denied.
+  7. As annex, make a junction in `C:\ProgramData\Annex\data` (`mklink /J`),
+     then `annex uninstall --system --purge`: it must refuse and name the
+     junction. Remove it, purge again: it must succeed.
+  8. Config: put a junction in the `--config` path, then a config in
+     `annex-work`: both refused. A plain config in your profile: copied.
+  9. Kill `node.exe` in Task Manager: `logs\run.log` gets a line and node is
+     back within about 10 seconds. Reboot: the task starts by itself.
+  10. Run install a second time (upgrade path; no "still running" error, the
+      program folder is replaced), then `annex uninstall --system`, then
+      `annex uninstall --system --purge`; check nothing of `annex` is left
+      except `%ProgramData%\annex-work`. Install again: it must ask you to
+      move `annex-work` away (new account SID).
+  11. A GitHub push from a task in `annex-work` (checks `safe.directory`
+      survives `pushEnv`).

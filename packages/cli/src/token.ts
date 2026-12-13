@@ -4,6 +4,9 @@ import { DEFAULT_SERVER } from "./args.js";
 import { UsageError } from "./errors.js";
 
 export const OWNER_TOKEN_FILE = "owner-token";
+export const WINDOWS_SERVICE_FOLDER = "Annex";
+export const WINDOWS_OWNER_COPIES_FOLDER = "owner";
+const WINDOWS_USER_NAME = /^(?!\.+$)[^\\/:*?"<>|]+$/;
 const DEFAULT_DATA_DIR = "data";
 const TOKEN_CHARACTERS = /^[A-Za-z0-9_-]+$/;
 
@@ -37,10 +40,17 @@ export function sendsTokenInClear(server: string): boolean {
 
 const SYSTEM_SERVICE_PORT = new URL(DEFAULT_SERVER).port;
 
+function windowsServiceTokenCopy(env: Record<string, string | undefined>): string[] {
+  const programData = env.ProgramData?.trim();
+  const user = env.USERNAME?.trim();
+  if (!programData || !user || !WINDOWS_USER_NAME.test(user)) return [];
+  return [join(programData, WINDOWS_SERVICE_FOLDER, WINDOWS_OWNER_COPIES_FOLDER, user, OWNER_TOKEN_FILE)];
+}
+
 function systemServiceTokenCopies(env: Record<string, string | undefined>): string[] {
-  const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined, env.APPDATA?.trim()];
+  const configHomes = [env.XDG_CONFIG_HOME?.trim(), env.HOME?.trim() ? join(env.HOME.trim(), ".config") : undefined];
   const copies = configHomes.filter((home): home is string => !!home).map((home) => join(home, "annex", OWNER_TOKEN_FILE));
-  return [...new Set(copies)];
+  return [...new Set([...copies, ...windowsServiceTokenCopy(env)])];
 }
 
 function targetsSystemServicePort(server: string): boolean {

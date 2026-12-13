@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { win32 } from "node:path";
+import { gzipSync } from "node:zlib";
 import { RequestError, UsageError } from "./errors.js";
 import { refuseControlCharacters, type ServiceHost } from "./install.js";
 import type { SystemInstallOptions, SystemUninstallOptions } from "./system-service.js";
+import { OWNER_TOKEN_FILE, WINDOWS_OWNER_COPIES_FOLDER, WINDOWS_SERVICE_FOLDER } from "./token.js";
 
 const { dirname, join, normalize, resolve } = win32;
 
@@ -11,26 +13,39 @@ export const WINDOWS_TASK_NAME = "Annex";
 export const WINDOWS_TASK_DESCRIPTION = "Annex job runner, own account";
 export const WINDOWS_MARKER_NAME = ".annex-install";
 export const WINDOWS_MARKER_TEXT = "Made by annex install. While this file is here, annex uninstall --system --purge removes the annex account and the data folder.";
+const TASK_PATH = "\\";
 const PROGRAM_FOLDER = "Annex";
-const DATA_FOLDER = "Annex";
 const WORK_FOLDER = "annex-work";
+const DATA_SUBFOLDER = "data";
+const LOG_SUBFOLDER = "logs";
+const CONFIG_NAME = "config.yaml";
 const ENV_FILE_NAME = "env";
 const RUN_SCRIPT_NAME = "run.ps1";
 const LOG_NAME = "annex.log";
 const ERROR_LOG_NAME = "annex-error.log";
-const OWNER_TOKEN_COPY = join("annex", "owner-token");
+const RUN_LOG_NAME = "run.log";
 const DEFAULT_SYSTEM_ROOT = "C:\\Windows";
 const POWERSHELL_UNDER_SYSTEM_ROOT = ["System32", "WindowsPowerShell", "v1.0", "powershell.exe"];
+const POWERSHELL_UNDER_SYSTEM_FOLDER = "WindowsPowerShell\\v1.0\\powershell.exe";
 const SID_SYSTEM = "S-1-5-18";
 const SID_ADMINISTRATORS = "S-1-5-32-544";
+const GENERIC_WRITE_AND_ALL = "0x50000000";
+const GENERIC_ALL = "0x10000000";
 const TOKEN_WAIT_SECONDS = 30;
+const PROCESS_STOP_SECONDS = 30;
 const RESTART_COUNT = 999;
 const RESTART_INTERVAL_MINUTES = 1;
-const RUN_SCRIPT_END_MARKER = "ANNEX_RUN_END";
+const FIRST_RESTART_DELAY_SECONDS = 5;
+const LONGEST_RESTART_DELAY_SECONDS = 60;
+const HEALTHY_RUN_SECONDS = 60;
+const RANDOM_PASSWORD_BYTES = 32;
+const TOKEN_SHAPE = "^[A-Za-z0-9_-]{16,512}$";
 const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Provider API keys go here.";
+const ENV_NAMES_RUN_SCRIPT_OWNS = "^(AGENT_PLATFORM_CONFIG|NODE_OPTIONS|GIT_CONFIG_.*)$";
 const USER_NAME_FORBIDDEN = /["/\\[\]:;|=,+*?<>@%]/;
 const LINE_BREAKS_AND_CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const POWERSHELL_QUOTES = /['\u2018\u2019\u201a\u201b]/g;
+const HERE_STRING_END = "'@";
 const ELEVATION_PROBE = "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
 const POWERSHELL_ARGUMENTS = ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass"];
 const ENCODED_COMMAND_LIMIT = 32000;
@@ -63,137 +78,309 @@ function sourceRoot(host: ServiceHost): string {
 function chooseWindowsConfig(host: ServiceHost, requested: string | undefined): string {
   const fromEnv = host.env.AGENT_PLATFORM_CONFIG?.trim() || undefined;
   const chosen = requested ?? fromEnv;
-  if (chosen === undefined) return join(sourceRoot(host), "config.yaml");
+  if (chosen === undefined) return join(sourceRoot(host), CONFIG_NAME);
   const base = requested !== undefined ? host.cwd : join(sourceRoot(host), "packages", "core");
   return resolve(base, chosen);
 }
 
-function ownerAppData(host: ServiceHost): string {
-  return normalize(host.env.APPDATA?.trim() || join(host.home, "AppData", "Roaming"));
-}
-
 const declare = (name: string, value: string) => `$${name} = ${quotePowerShell(value)}`;
+const fileSystemRights = (rights: string) => `[int][Security.AccessControl.FileSystemRights]${quotePowerShell(rights)}`;
 
-function scriptHeader(host: ServiceHost, owner: string): string[] {
-  for (const [what, value] of [["node path", host.nodePath], ["core path", host.corePath], ["home folder", host.home], ["config folder", host.env.APPDATA ?? ""]] as const) {
-    refuseUnsafeText(what, value);
-  }
+function scriptHeader(owner: string): string[] {
   return [
     "$ErrorActionPreference = 'Stop'",
     "$ProgressPreference = 'SilentlyContinue'",
     "Set-StrictMode -Version 2",
-    declare("Owner", owner),
-    declare("OwnerAppData", ownerAppData(host)),
-    declare("Account", WINDOWS_ACCOUNT),
-    declare("TaskName", WINDOWS_TASK_NAME),
-    declare("TaskDescription", WINDOWS_TASK_DESCRIPTION),
-    declare("MarkerName", WINDOWS_MARKER_NAME),
     "function Fail([string]$Message) { [Console]::Error.WriteLine($Message); exit 1 }",
+    "if ($PSVersionTable.PSEdition -ne 'Desktop') { Fail 'Run this in Windows PowerShell 5.1 (powershell.exe), not in PowerShell 7 (pwsh).' }",
+    "if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { Fail 'Run this in 64-bit Windows PowerShell.' }",
     `$IsElevated = ${ELEVATION_PROBE}`,
     "if (-not $IsElevated) { Fail 'Run this from an elevated PowerShell (Run as administrator).' }",
-    "$ProgramFilesRoot = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }",
-    `$ProgramDir = Join-Path $ProgramFilesRoot ${quotePowerShell(PROGRAM_FOLDER)}`,
+    declare("Owner", owner),
+    declare("Account", WINDOWS_ACCOUNT),
+    declare("TaskName", WINDOWS_TASK_NAME),
+    declare("TaskPath", TASK_PATH),
+    declare("TaskDescription", WINDOWS_TASK_DESCRIPTION),
+    declare("MarkerName", WINDOWS_MARKER_NAME),
+    `$ProgramDir = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ${quotePowerShell(PROGRAM_FOLDER)}`,
     "$StagingDir = $ProgramDir + '.new'",
-    `$DataRoot = Join-Path $env:ProgramData ${quotePowerShell(DATA_FOLDER)}`,
-    `$WorkDir = Join-Path $env:ProgramData ${quotePowerShell(WORK_FOLDER)}`,
-    `$MarkerPath = Join-Path $DataRoot ${quotePowerShell(WINDOWS_MARKER_NAME)}`,
-    `$TokenPath = Join-Path $DataRoot ${quotePowerShell(join("data", "owner-token"))}`,
-    `$OwnerTokenCopy = Join-Path $OwnerAppData ${quotePowerShell(OWNER_TOKEN_COPY)}`,
-    `$SidSystem = ${quotePowerShell(`*${SID_SYSTEM}`)}`,
-    `$SidAdministrators = ${quotePowerShell(`*${SID_ADMINISTRATORS}`)}`,
+    `$RunScript = Join-Path $ProgramDir ${quotePowerShell(RUN_SCRIPT_NAME)}`,
+    "$ProgramData = [Environment]::GetFolderPath('CommonApplicationData')",
+    `$DataRoot = Join-Path $ProgramData ${quotePowerShell(WINDOWS_SERVICE_FOLDER)}`,
+    `$DataDir = Join-Path $DataRoot ${quotePowerShell(DATA_SUBFOLDER)}`,
+    `$LogDir = Join-Path $DataRoot ${quotePowerShell(LOG_SUBFOLDER)}`,
+    `$CopiesDir = Join-Path $DataRoot ${quotePowerShell(WINDOWS_OWNER_COPIES_FOLDER)}`,
+    "$OwnerCopyDir = Join-Path $CopiesDir $Owner",
+    `$OwnerTokenCopy = Join-Path $OwnerCopyDir ${quotePowerShell(OWNER_TOKEN_FILE)}`,
+    `$WorkDir = Join-Path $ProgramData ${quotePowerShell(WORK_FOLDER)}`,
+    "$MarkerPath = Join-Path $DataRoot $MarkerName",
+    `$TokenPath = Join-Path $DataDir ${quotePowerShell(OWNER_TOKEN_FILE)}`,
+    `$ConfigCopy = Join-Path $DataRoot ${quotePowerShell(CONFIG_NAME)}`,
+    `$EnvFile = Join-Path $DataRoot ${quotePowerShell(ENV_FILE_NAME)}`,
+    declare("SystemSid", SID_SYSTEM),
+    declare("AdministratorsSid", SID_ADMINISTRATORS),
+    "$TrustedOwners = @($SystemSid, $AdministratorsSid)",
+    `$WriteRights = ${GENERIC_WRITE_AND_ALL} -bor ${fileSystemRights("WriteData, AppendData, WriteExtendedAttributes, WriteAttributes, Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership")}`,
+    `$FolderControlRights = ${GENERIC_ALL} -bor ${fileSystemRights("Delete, DeleteSubdirectoriesAndFiles, ChangePermissions, TakeOwnership")}`,
+    "$InheritOnly = [int][Security.AccessControl.PropagationFlags]::InheritOnly",
+    "$ReparsePoint = [int][IO.FileAttributes]::ReparsePoint",
+    "$Allow = [Security.AccessControl.AccessControlType]::Allow",
   ];
 }
 
-const HELPERS = [
-  "function Test-Link([string]$Path) { [bool]((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) }",
-  "function Set-OnlyAccess([string]$Path, [string[]]$Rules) {",
-  "  $arguments = @($Path, '/inheritance:r')",
-  "  foreach ($rule in $Rules) { $arguments += '/grant:r'; $arguments += $rule }",
-  "  & icacls.exe @arguments | Out-Null",
-  "  if ($LASTEXITCODE -ne 0) { Fail \"icacls could not set the access rules on $Path\" }",
+const CHECK_HELPERS = [
+  "function Get-ItemOrNull([string]$Path) { Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }",
+  "function Test-Present([string]$Path) { $null -ne (Get-ItemOrNull $Path) }",
+  "function Test-ReparsePoint($Item) { ([int]$Item.Attributes -band $ReparsePoint) -ne 0 }",
+  "function Get-OwnerSidOf($Item) { $Item.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner).GetOwner([Security.Principal.SecurityIdentifier]).Value }",
+  "function Get-AccessRules([string]$Path) { (Get-Item -LiteralPath $Path -Force).GetAccessControl([Security.AccessControl.AccessControlSections]::Access).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) }",
+  "function Test-AppliesToFolder($Rule) { ([int]$Rule.PropagationFlags -band $InheritOnly) -eq 0 }",
+  "function Assert-AdminOwned([string]$Path) {",
+  "  $item = Get-ItemOrNull $Path",
+  "  if ($null -eq $item) { Fail \"Refusing $Path, it is missing or cannot be read.\" }",
+  "  if (Test-ReparsePoint $item) { Fail \"Refusing $Path, it is a link (reparse point). Remove the link and run this again.\" }",
+  "  $ownerSid = Get-OwnerSidOf $item",
+  "  if ($TrustedOwners -notcontains $ownerSid) { Fail \"Refusing $Path, its owner is $ownerSid and not Administrators or SYSTEM, so another account made it or took it over. Check it and move it away; --force does not skip this.\" }",
   "}",
-  "function Copy-Tree([string]$From, [string]$To) {",
-  "  & robocopy.exe $From $To /E /XJ /NFL /NDL /NJH /NJS /NP | Out-Null",
-  "  if ($LASTEXITCODE -ge 8) { Fail \"Copying $From failed (robocopy exit status $LASTEXITCODE)\" }",
+  "function Assert-OnlyWriters([string]$Path, [string[]]$Writers) {",
+  "  foreach ($rule in (Get-AccessRules $Path)) {",
+  "    if ($rule.AccessControlType -ne $Allow) { continue }",
+  "    $sid = $rule.IdentityReference.Value",
+  "    if ($TrustedOwners -contains $sid) { continue }",
+  "    $rights = [int]$rule.FileSystemRights",
+  "    if ((Test-AppliesToFolder $rule) -and (($rights -band $FolderControlRights) -ne 0)) { Fail \"Refusing $Path, $sid can rename it or change who may use it. Check it and move it away; --force does not skip this.\" }",
+  "    if (($Writers -notcontains $sid) -and (($rights -band $WriteRights) -ne 0)) { Fail \"Refusing $Path, $sid can write in it. Check it and move it away; --force does not skip this.\" }",
+  "  }",
   "}",
-  "function Test-AccountExists { [bool](Get-LocalUser | Where-Object { $_.Name -eq $Account }) }",
-  "function Get-AccountSid { (Get-LocalUser | Where-Object { $_.Name -eq $Account }).SID.Value }",
-  "function Get-OwnerSid {",
-  "  try { (New-Object System.Security.Principal.NTAccount($Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value }",
-  "  catch { Fail \"There is no user $Owner.\" }",
+  "function Test-Grants([string]$Path, [string]$Sid, [string]$Right) {",
+  "  $wanted = [int][Security.AccessControl.FileSystemRights]$Right",
+  "  foreach ($rule in (Get-AccessRules $Path)) {",
+  "    if (($rule.AccessControlType -eq $Allow) -and ($rule.IdentityReference.Value -eq $Sid) -and (Test-AppliesToFolder $rule) -and (([int]$rule.FileSystemRights -band $wanted) -eq $wanted)) { return $true }",
+  "  }",
+  "  return $false",
   "}",
-  "function Stop-AnnexTask {",
-  "  $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue",
-  "  if ($task) { Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue }",
+  "function Assert-NoLinksUnder([string]$Root, [string[]]$Skip, [bool]$AdminOwnedOnly) {",
+  "  $pending = New-Object -TypeName 'System.Collections.Generic.Stack[System.IO.DirectoryInfo]'",
+  "  $pending.Push((Get-Item -LiteralPath $Root -Force))",
+  "  while ($pending.Count -gt 0) {",
+  "    foreach ($child in $pending.Pop().GetFileSystemInfos()) {",
+  "      if ($Skip -contains $child.FullName) { continue }",
+  "      if (Test-ReparsePoint $child) { Fail \"Refusing $Root, it holds a link (reparse point) at $($child.FullName). Remove the link and run this again.\" }",
+  "      if ($AdminOwnedOnly -and ($TrustedOwners -notcontains (Get-OwnerSidOf $child))) { Fail \"Refusing $Root, $($child.FullName) belongs to another account. Check it and move it away.\" }",
+  "      if ($child -is [IO.DirectoryInfo]) { $pending.Push($child) }",
+  "    }",
+  "  }",
+  "}",
+  "function Assert-SafeDataRoot {",
+  "  Assert-AdminOwned $DataRoot",
+  "  Assert-OnlyWriters $DataRoot @()",
+  "  Assert-NoLinksUnder $DataRoot @($DataDir, $LogDir) $true",
+  "  foreach ($dir in @($DataDir, $LogDir)) {",
+  "    if (Test-Present $dir) { Assert-AdminOwned $dir; Assert-OnlyWriters $dir @($AccountSid) }",
+  "  }",
+  "  foreach ($dir in @($CopiesDir, $OwnerCopyDir)) {",
+  "    if (Test-Present $dir) { Assert-OnlyWriters $dir @() }",
+  "  }",
+  "}",
+  "function Remove-Tree([string]$Path) {",
+  "  Assert-AdminOwned $Path",
+  "  Assert-NoLinksUnder $Path @() $false",
+  "  & cmd.exe /d /c rd /s /q $Path",
+  "  if (Test-Present $Path) { Fail \"Could not remove $Path (rd exit status $LASTEXITCODE). Close what is using it and run this again.\" }",
+  "}",
+  "function Get-AccountSidOrNull {",
+  "  $user = @(Get-LocalUser | Where-Object { $_.Name -eq $Account })",
+  "  if ($user.Count -eq 0) { return $null }",
+  "  return $user[0].SID.Value",
+  "}",
+  "function Test-ProgramProcess($Process) {",
+  "  foreach ($dir in @($ProgramDir, $StagingDir)) {",
+  "    $prefix = $dir.TrimEnd('\\') + '\\'",
+  "    if ($Process.ExecutablePath -and $Process.ExecutablePath.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $true }",
+  "    if ($Process.CommandLine -and ($Process.CommandLine.IndexOf($prefix + 'run.ps1', [StringComparison]::OrdinalIgnoreCase) -ge 0)) { return $true }",
+  "  }",
+  "  return $false",
+  "}",
+  "function Get-ProgramProcesses { @(Get-CimInstance -ClassName Win32_Process | Where-Object { Test-ProgramProcess $_ }) }",
+  "function Stop-AnnexService {",
+  "  if ($null -ne (Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue)) { Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath }",
+  `  for ($round = 0; $round -lt ${PROCESS_STOP_SECONDS}; $round++) {`,
+  "    $left = @(Get-ProgramProcesses)",
+  "    if ($left.Count -eq 0) { return }",
+  "    foreach ($running in $left) { Stop-Process -Id $running.ProcessId -Force -ErrorAction SilentlyContinue }",
+  "    Start-Sleep -Seconds 1",
+  "  }",
+  `  Fail "Programs under $ProgramDir are still running after ${PROCESS_STOP_SECONDS} seconds. Stop them and run this again."`,
   "}",
 ];
 
-function refuseForeignFiles(force: boolean): string[] {
-  const foreignTask = [
-    "$existingTask = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue",
-    "if ($existingTask -and $existingTask.Description -ne $TaskDescription) {",
+const MAKE_HELPERS = [
+  "function New-Rule([string]$Sid, [string]$Rights, [string]$Inheritance, [string]$Propagation) {",
+  "  $identity = New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $Sid",
+  "  New-Object -TypeName Security.AccessControl.FileSystemAccessRule -ArgumentList @($identity, [Security.AccessControl.FileSystemRights]$Rights, [Security.AccessControl.InheritanceFlags]$Inheritance, [Security.AccessControl.PropagationFlags]$Propagation, $Allow)",
+  "}",
+  "function Get-AdminRules { @((New-Rule $SystemSid 'FullControl' 'ContainerInherit, ObjectInherit' 'None'), (New-Rule $AdministratorsSid 'FullControl' 'ContainerInherit, ObjectInherit' 'None')) }",
+  "function Get-ReaderRules([string]$Sid) { @(New-Rule $Sid 'ReadAndExecute' 'ContainerInherit, ObjectInherit' 'None') }",
+  "function Get-WriterRules([string]$Sid) { @((New-Rule $Sid 'ReadAndExecute, Write' 'None' 'None'), (New-Rule $Sid 'Modify' 'ContainerInherit, ObjectInherit' 'InheritOnly')) }",
+  "function New-FolderSecurity([object[]]$Rules) {",
+  "  $security = New-Object -TypeName Security.AccessControl.DirectorySecurity",
+  "  $security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))",
+  "  $security.SetAccessRuleProtection($true, $false)",
+  "  foreach ($rule in $Rules) { $security.AddAccessRule($rule) }",
+  "  return $security",
+  "}",
+  "function Set-AdminOwner([string]$Path) {",
+  "  $item = Get-Item -LiteralPath $Path -Force",
+  "  if (Test-ReparsePoint $item) { Fail \"Refusing $Path, it is a link (reparse point).\" }",
+  "  $security = $item.GetAccessControl([Security.AccessControl.AccessControlSections]::Owner)",
+  "  $security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))",
+  "  $item.SetAccessControl($security)",
+  "}",
+  "function Use-LockedFolder([string]$Path, [object[]]$Rules, [string[]]$Writers) {",
+  "  $isNew = -not (Test-Present $Path)",
+  "  if ($isNew) { [void][IO.Directory]::CreateDirectory($Path, (New-FolderSecurity $Rules)) }",
+  "  Assert-AdminOwned $Path",
+  "  Assert-OnlyWriters $Path $Writers",
+  "  if ($isNew -and (@(Get-ChildItem -LiteralPath $Path -Force).Count -ne 0)) { Fail \"Refusing $Path, something else put files in it while install was running.\" }",
+  "}",
+  "function New-RandomSecret {",
+  `  $bytes = New-Object -TypeName byte[] -ArgumentList ${RANDOM_PASSWORD_BYTES}`,
+  "  $generator = [Security.Cryptography.RandomNumberGenerator]::Create()",
+  "  $generator.GetBytes($bytes)",
+  "  $generator.Dispose()",
+  "  return [Convert]::ToBase64String($bytes) + '-aA1'",
+  "}",
+  "function Get-OwnerSid {",
+  "  try { return (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $Owner).Translate([Security.Principal.SecurityIdentifier]).Value }",
+  "  catch { Fail \"There is no user $Owner.\" }",
+  "}",
+  "function Assert-NotAdministrator {",
+  "  try { $members = @(Get-LocalGroupMember -SID $AdministratorsSid) }",
+  "  catch { Fail \"Could not list the Administrators group to check that $Account is not in it. $($_.Exception.Message)\" }",
+  "  if (@($members | Where-Object { $_.SID.Value -eq $AccountSid }).Count -ne 0) { Fail \"The $Account account is in Administrators. Take it out of that group first, because the service must not run as an administrator.\" }",
+  "}",
+  "function Assert-SafeWorkDir {",
+  "  Assert-AdminOwned $WorkDir",
+  "  if (($null -eq $AccountSid) -or -not (Test-Grants $WorkDir $AccountSid 'Write') -or -not (Test-Grants $WorkDir $OwnerSid 'Write')) {",
+  "    Fail \"$WorkDir exists but was not made for $Owner and the current $Account account. Move it away (your work stays in it), run install again, then move your work into the new one.\"",
+  "  }",
+  "  Assert-OnlyWriters $WorkDir @($AccountSid, $OwnerSid)",
+  "}",
+  "function Assert-SafeProgramDir([string]$Dir) {",
+  "  if (-not (Test-Present $Dir)) { return }",
+  "  Assert-AdminOwned $Dir",
+  "  if (-not (Test-Present (Join-Path $Dir $MarkerName))) { Fail \"$Dir exists and was not made by annex install. Move it away first.\" }",
+  "  Assert-NoLinksUnder $Dir @() $false",
+  "}",
+  "function Resolve-ConfigSource {",
+  "  $full = [IO.Path]::GetFullPath($Config)",
+  "  if ($full -notmatch '^[A-Za-z]:\\\\[^\\\\]') { Fail \"Refusing the config $Config, give a full path on a local drive, such as C:\\Users\\you\\config.yaml.\" }",
+  "  $current = New-Object -TypeName IO.DirectoryInfo -ArgumentList ($full.Substring(0, 3))",
+  "  $parts = @($full.Substring(3).Split([char]92) | Where-Object { $_ -ne '' })",
+  "  $found = $null",
+  "  for ($index = 0; $index -lt $parts.Count; $index++) {",
+  "    $entries = @($current.GetFileSystemInfos($parts[$index]))",
+  "    if ($entries.Count -ne 1) { return $null }",
+  "    $found = $entries[0]",
+  "    if (Test-ReparsePoint $found) { Fail \"Refusing the config $Config, $($found.FullName) is a link (reparse point). Pass the real file with --config.\" }",
+  "    if ($index -lt ($parts.Count - 1)) {",
+  "      if (-not ($found -is [IO.DirectoryInfo])) { return $null }",
+  "      $current = $found",
+  "    }",
+  "  }",
+  "  if (($null -eq $found) -or -not ($found -is [IO.FileInfo])) { Fail \"Refusing the config $Config, it is not a regular file. Pass the file itself with --config.\" }",
+  "  foreach ($guarded in @($WorkDir, $DataRoot)) {",
+  "    if ($found.FullName.StartsWith($guarded.TrimEnd('\\') + '\\', [StringComparison]::OrdinalIgnoreCase)) { Fail \"Refusing the config $Config, it is in $guarded, where the service can change it or install writes. Keep it somewhere else.\" }",
+  "  }",
+  "  return $found.FullName",
+  "}",
+  "function Copy-ConfigFile {",
+  "  $stream = [IO.File]::Open($ConfigSource, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
+  "  try {",
+  "    $fileOwner = $stream.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value",
+  "    $buffer = New-Object -TypeName IO.MemoryStream",
+  "    $stream.CopyTo($buffer)",
+  "  } finally { $stream.Dispose() }",
+  "  if ((@($OwnerSid) + $TrustedOwners) -notcontains $fileOwner) { Fail \"Refusing the config $ConfigSource, its owner is $fileOwner and not $Owner or Administrators.\" }",
+  "  [IO.File]::WriteAllBytes($ConfigCopy, $buffer.ToArray())",
+  "  Set-AdminOwner $ConfigCopy",
+  "}",
+  "function Read-ServiceToken {",
+  "  if (Test-ReparsePoint (Get-Item -LiteralPath $TokenPath -Force)) { Fail \"Refusing $TokenPath, it is a link (reparse point).\" }",
+  "  $stream = [IO.File]::Open($TokenPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)",
+  "  try {",
+  "    $fileOwner = $stream.GetAccessControl().GetOwner([Security.Principal.SecurityIdentifier]).Value",
+  "    $reader = New-Object -TypeName IO.StreamReader -ArgumentList $stream",
+  "    $text = $reader.ReadToEnd().Trim()",
+  "  } finally { $stream.Dispose() }",
+  "  if ($fileOwner -ne $AccountSid) { Fail \"Refusing $TokenPath, its owner is $fileOwner and not the $Account account.\" }",
+  `  if ($text -notmatch ${quotePowerShell(TOKEN_SHAPE)}) { Fail "Refusing $TokenPath, it does not hold a token." }`,
+  "  return $text",
+  "}",
+];
+
+function refuseForeignTask(): string[] {
+  return [
+    "if ($existingTask -and ($existingTask.Description -ne $TaskDescription)) {",
     "  Fail \"A scheduled task called $TaskName exists and was not made by annex install. Rename it, or use --force.\"",
     "}",
   ];
-  const foreignAccount = [
-    "if (((Test-AccountExists) -or (Test-Path -LiteralPath $DataRoot)) -and -not (Test-Path -LiteralPath $MarkerPath)) {",
+}
+
+function refuseForeignAccount(): string[] {
+  return [
+    "if ((($null -ne $AccountSid) -or (Test-Present $DataRoot)) -and -not $TrustedInstall) {",
     "  Fail \"An $Account account or $DataRoot exists and was not made by annex install. Check it, then use --force to take it over.\"",
     "}",
   ];
-  const foreignProgram = [
-    "foreach ($dir in @($StagingDir, $ProgramDir)) {",
-    "  if ((Test-Path -LiteralPath $dir) -and -not (Test-Path -LiteralPath (Join-Path $dir $MarkerName))) {",
-    "    Fail \"$dir exists and was not made by annex install. Move it away first.\"",
-    "  }",
-    "}",
-  ];
-  return [...(force ? [] : [...foreignTask, ...foreignAccount]), ...foreignProgram];
 }
 
-function refuseUnsafeConfig(): string[] {
+function checkBeforeInstall(force: boolean): string[] {
   return [
-    "if (Test-Path -LiteralPath $Config) {",
-    "  if ((Test-Link $Config) -or (Test-Path -LiteralPath $Config -PathType Container)) {",
-    "    Fail \"Refusing the config $Config: it is a link or not a regular file. Pass the file itself with --config.\"",
-    "  }",
+    "$AccountSid = Get-AccountSidOrNull",
+    "$OwnerSid = Get-OwnerSid",
+    "$existingTask = Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue",
+    "$TrustedInstall = $false",
+    "if (Test-Present $DataRoot) {",
+    "  Assert-SafeDataRoot",
+    "  $TrustedInstall = Test-Present $MarkerPath",
     "}",
-    "$ConfigFull = [IO.Path]::GetFullPath($Config)",
-    "$WorkFull = [IO.Path]::GetFullPath($WorkDir).TrimEnd('\\') + '\\'",
-    "if ($ConfigFull.StartsWith($WorkFull, [StringComparison]::OrdinalIgnoreCase)) {",
-    "  Fail \"Refusing the config $Config: it is in $WorkDir, where the service can change it. Keep it outside that folder.\"",
-    "}",
+    ...(force ? [] : [...refuseForeignTask(), ...refuseForeignAccount()]),
+    "if ($null -ne $AccountSid) { Assert-NotAdministrator }",
+    "if ((Test-Present $DataRoot) -and ($null -eq $AccountSid)) { Fail \"$DataRoot is from an earlier install whose $Account account is gone. Run annex uninstall --system --purge, or move it away, then install again.\" }",
+    "if ((Test-Present $DataRoot) -and -not (Test-Grants $DataRoot $AccountSid 'ReadAndExecute')) { Fail \"$DataRoot was made for another $Account account. Run annex uninstall --system --purge, or move it away, then install again.\" }",
+    "if (Test-Present $WorkDir) { Assert-SafeWorkDir }",
+    "Assert-SafeProgramDir $StagingDir",
+    "Assert-SafeProgramDir $ProgramDir",
+    "$ConfigSource = Resolve-ConfigSource",
   ];
 }
 
 function makeAccount(): string[] {
   return [
     "Write-Host \"1/6 Making the $Account account (no interactive use, random password kept only by the scheduled task)\"",
-    "$bytes = New-Object byte[] 32",
-    "$generator = [Security.Cryptography.RandomNumberGenerator]::Create()",
-    "$generator.GetBytes($bytes)",
-    "$generator.Dispose()",
-    "$Password = [Convert]::ToBase64String($bytes) + '-aA1'",
-    "$SecurePassword = ConvertTo-SecureString $Password -AsPlainText -Force",
-    "if (Test-AccountExists) {",
-    "  Set-LocalUser -Name $Account -Password $SecurePassword",
-    "  Enable-LocalUser -Name $Account",
-    "} else {",
-    "  New-LocalUser -Name $Account -Password $SecurePassword -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Annex service' | Out-Null",
+    "if ($null -eq $AccountSid) {",
+    "  $Password = New-RandomSecret",
+    "  New-LocalUser -Name $Account -Password (ConvertTo-SecureString $Password -AsPlainText -Force) -PasswordNeverExpires -UserMayNotChangePassword -AccountNeverExpires -Description 'Annex service' | Out-Null",
+    "  $Password = $null",
+    "  $AccountSid = Get-AccountSidOrNull",
     "}",
-    "$AccountSid = Get-AccountSid",
     "$HiddenList = 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList'",
-    "New-Item -Path $HiddenList -Force | Out-Null",
-    "New-ItemProperty -Path $HiddenList -Name $Account -Value 0 -PropertyType DWord -Force | Out-Null",
-    "New-Item -ItemType Directory -Force -Path (Join-Path $DataRoot 'data') | Out-Null",
-    "Set-OnlyAccess $DataRoot @(\"$SidSystem`:(OI)(CI)F\", \"$SidAdministrators`:(OI)(CI)F\", \"*$AccountSid`:(OI)(CI)M\")",
-    "if (-not (Test-Path -LiteralPath $MarkerPath)) { Set-Content -LiteralPath $MarkerPath -Value " + quotePowerShell(WINDOWS_MARKER_TEXT) + " }",
+    "if (-not (Test-Path -LiteralPath $HiddenList)) { New-Item -Path $HiddenList -Force | Out-Null }",
+    "New-ItemProperty -LiteralPath $HiddenList -Name $Account -Value 0 -PropertyType DWord -Force | Out-Null",
+    "Use-LockedFolder $DataRoot (@(Get-AdminRules) + @(Get-ReaderRules $AccountSid)) @()",
+    `if (-not (Test-Present $MarkerPath)) { [IO.File]::WriteAllText($MarkerPath, ${quotePowerShell(WINDOWS_MARKER_TEXT)}); Set-AdminOwner $MarkerPath }`,
+    "Use-LockedFolder $DataDir (@(Get-AdminRules) + @(Get-WriterRules $AccountSid)) @($AccountSid)",
+    "Use-LockedFolder $LogDir (@(Get-AdminRules) + @(Get-WriterRules $AccountSid)) @($AccountSid)",
   ];
 }
 
 function copyProgram(): string[] {
   return [
     "Write-Host \"2/6 Copying the built program to $ProgramDir\"",
-    "if (Test-Path -LiteralPath $StagingDir) { Remove-Item -LiteralPath $StagingDir -Recurse -Force }",
+    "if (Test-Present $StagingDir) { Remove-Tree $StagingDir }",
+    "New-Item -ItemType Directory -Path $StagingDir | Out-Null",
+    "Set-AdminOwner $StagingDir",
     "$StagedCore = Join-Path $StagingDir 'packages\\core'",
     "New-Item -ItemType Directory -Force -Path $StagedCore, (Join-Path $StagingDir 'bin') | Out-Null",
     "Set-Content -LiteralPath (Join-Path $StagingDir $MarkerName) -Value ''",
@@ -206,71 +393,100 @@ function copyProgram(): string[] {
     "Copy-Item -LiteralPath $Node -Destination (Join-Path $StagingDir 'bin\\node.exe')",
     `Set-Content -LiteralPath (Join-Path $StagingDir ${quotePowerShell(RUN_SCRIPT_NAME)}) -Encoding ASCII -Value @'`,
     ...runScriptLines(),
-    "'@",
-    "Stop-AnnexTask",
-    "if (Test-Path -LiteralPath $ProgramDir) { Remove-Item -LiteralPath $ProgramDir -Recurse -Force }",
+    HERE_STRING_END,
+    "Stop-AnnexService",
+    "if (Test-Present $ProgramDir) { Remove-Tree $ProgramDir }",
     "Move-Item -LiteralPath $StagingDir -Destination $ProgramDir",
   ];
 }
 
 function runScriptLines(): string[] {
-  const lines = [
+  return [
     "$ErrorActionPreference = 'Stop'",
+    "Set-StrictMode -Version 2",
     "$ProgramDir = $PSScriptRoot",
-    `$DataRoot = Join-Path $env:ProgramData ${quotePowerShell(DATA_FOLDER)}`,
-    `$WorkDir = Join-Path $env:ProgramData ${quotePowerShell(WORK_FOLDER)}`,
-    `$env:AGENT_PLATFORM_CONFIG = Join-Path $DataRoot 'config.yaml'`,
-    "$env:GIT_CONFIG_COUNT = '1'",
-    "$env:GIT_CONFIG_KEY_0 = 'safe.directory'",
-    "$env:GIT_CONFIG_VALUE_0 = $WorkDir.Replace('\\', '/') + '/*'",
+    "$ProgramData = [Environment]::GetFolderPath('CommonApplicationData')",
+    `$DataRoot = Join-Path $ProgramData ${quotePowerShell(WINDOWS_SERVICE_FOLDER)}`,
+    `$LogDir = Join-Path $DataRoot ${quotePowerShell(LOG_SUBFOLDER)}`,
+    `$WorkDir = Join-Path $ProgramData ${quotePowerShell(WORK_FOLDER)}`,
     `$EnvFile = Join-Path $DataRoot ${quotePowerShell(ENV_FILE_NAME)}`,
+    `$RunLog = Join-Path $LogDir ${quotePowerShell(RUN_LOG_NAME)}`,
+    `$OwnedNames = ${quotePowerShell(ENV_NAMES_RUN_SCRIPT_OWNS)}`,
+    "function Write-RunLog([string]$Text) { Add-Content -LiteralPath $RunLog -Value ((Get-Date -Format o) + ' ' + $Text) }",
+    "foreach ($variable in @(Get-ChildItem -Path Env:)) {",
+    "  if ($variable.Name -match $OwnedNames) { Remove-Item -LiteralPath ('Env:' + $variable.Name) }",
+    "}",
     "if (Test-Path -LiteralPath $EnvFile) {",
     "  foreach ($line in Get-Content -LiteralPath $EnvFile) {",
-    "    if ($line -match \"^([A-Za-z_][A-Za-z0-9_]*)='(.*)'$\") { Set-Item -LiteralPath (\"Env:\" + $Matches[1]) -Value $Matches[2] }",
+    "    if ($line -notmatch \"^([A-Za-z_][A-Za-z0-9_]*)='(.*)'$\") { continue }",
+    "    $name = $Matches[1]",
+    "    $value = $Matches[2]",
+    "    if ($name -eq 'AGENT_PLATFORM_CONFIG') { Write-RunLog ('ignored ' + $name + ' in ' + $EnvFile + ', run.ps1 sets it'); continue }",
+    "    Set-Item -LiteralPath ('Env:' + $name) -Value $value",
     "  }",
     "}",
+    `$env:AGENT_PLATFORM_CONFIG = Join-Path $DataRoot ${quotePowerShell(CONFIG_NAME)}`,
+    "$gitCount = 0",
+    "if ($env:GIT_CONFIG_COUNT -match '^[0-9]+$') { $gitCount = [int]$env:GIT_CONFIG_COUNT }",
+    "Set-Item -LiteralPath ('Env:GIT_CONFIG_KEY_' + $gitCount) -Value 'safe.directory'",
+    "Set-Item -LiteralPath ('Env:GIT_CONFIG_VALUE_' + $gitCount) -Value ($WorkDir.Replace('\\', '/') + '/*')",
+    "$env:GIT_CONFIG_COUNT = [string]($gitCount + 1)",
     "$Node = Join-Path $ProgramDir 'bin\\node.exe'",
     "$Core = Join-Path $ProgramDir 'packages\\core\\dist\\main.js'",
-    `$Process = Start-Process -FilePath $Node -ArgumentList ('"' + $Core + '"') -WorkingDirectory $DataRoot -NoNewWindow -Wait -PassThru -RedirectStandardOutput (Join-Path $DataRoot ${quotePowerShell(LOG_NAME)}) -RedirectStandardError (Join-Path $DataRoot ${quotePowerShell(ERROR_LOG_NAME)})`,
-    "exit $Process.ExitCode",
+    `$delay = ${FIRST_RESTART_DELAY_SECONDS}`,
+    "while ($true) {",
+    "  $started = Get-Date",
+    `  $process = Start-Process -FilePath $Node -ArgumentList ('"' + $Core + '"') -WorkingDirectory $DataRoot -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $LogDir ${quotePowerShell(LOG_NAME)}) -RedirectStandardError (Join-Path $LogDir ${quotePowerShell(ERROR_LOG_NAME)})`,
+    "  $handle = $process.Handle",
+    "  $process.WaitForExit()",
+    "  $code = $process.ExitCode",
+    "  if ($code -eq 0) { Write-RunLog 'node exited with 0, so run.ps1 stops'; exit 0 }",
+    `  if (((Get-Date) - $started).TotalSeconds -ge ${HEALTHY_RUN_SECONDS}) { $delay = ${FIRST_RESTART_DELAY_SECONDS} }`,
+    "  Write-RunLog ('node exited with ' + $code + ', starting it again in ' + $delay + ' seconds')",
+    "  Start-Sleep -Seconds $delay",
+    `  $delay = [Math]::Min($delay * 2, ${LONGEST_RESTART_DELAY_SECONDS})`,
+    "}",
   ];
-  if (lines.some((line) => line.startsWith(`'@`) || line.includes(RUN_SCRIPT_END_MARKER))) throw new Error("The run script would end its own here-string");
-  return lines;
+}
+
+export function buildWindowsRunScript(): string {
+  const lines = runScriptLines();
+  if (lines.some((line) => line.startsWith(HERE_STRING_END))) throw new Error("The run script would end its own here-string");
+  return [...lines, ""].join("\r\n");
 }
 
 function copyConfigAndKeys(): string[] {
   return [
-    "Write-Host \"3/6 Config in $DataRoot\\config.yaml, provider keys in $DataRoot\\env\"",
-    "if (Test-Path -LiteralPath $Config) {",
-    "  Copy-Item -LiteralPath $Config -Destination (Join-Path $DataRoot 'config.yaml') -Force",
+    "Write-Host \"3/6 Config in $ConfigCopy, provider keys in $EnvFile\"",
+    "if ($null -ne $ConfigSource) {",
+    "  Copy-ConfigFile",
     "} else {",
-    "  Write-Host \"No config at $Config, so the core keeps $DataRoot\\config.yaml if there is one, else starts with defaults.\"",
+    "  Write-Host \"No config at $Config, so the core keeps $ConfigCopy if there is one, else starts with defaults.\"",
     "}",
-    `$EnvFile = Join-Path $DataRoot ${quotePowerShell(ENV_FILE_NAME)}`,
-    `if (-not (Test-Path -LiteralPath $EnvFile)) { Set-Content -LiteralPath $EnvFile -Value ${quotePowerShell(ENV_FILE_HEADER)} }`,
+    `if (-not (Test-Present $EnvFile)) { [IO.File]::WriteAllText($EnvFile, ${quotePowerShell(ENV_FILE_HEADER)}); Set-AdminOwner $EnvFile }`,
   ];
 }
 
 function makeSharedFolder(): string[] {
   return [
     "Write-Host \"4/6 Making the shared folder $WorkDir for you and the service\"",
-    "$OwnerSid = Get-OwnerSid",
-    "New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null",
-    "Set-OnlyAccess $WorkDir @(\"$SidSystem`:(OI)(CI)F\", \"$SidAdministrators`:(OI)(CI)F\", \"*$AccountSid`:(OI)(CI)M\", \"*$OwnerSid`:(OI)(CI)M\")",
+    "Use-LockedFolder $WorkDir (@(Get-AdminRules) + @(Get-WriterRules $AccountSid) + @(Get-WriterRules $OwnerSid)) @($AccountSid, $OwnerSid)",
   ];
 }
 
 function startService(): string[] {
-  const powershell = "(Join-Path $env:SystemRoot 'System32\\WindowsPowerShell\\v1.0\\powershell.exe')";
   return [
     "Write-Host \"5/6 Starting the $TaskName scheduled task as $Account\"",
-    `$RunScript = Join-Path $ProgramDir ${quotePowerShell(RUN_SCRIPT_NAME)}`,
-    `$Action = New-ScheduledTaskAction -Execute ${powershell} -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $RunScript + '"') -WorkingDirectory $DataRoot`,
+    `$PowerShellExe = Join-Path ([Environment]::GetFolderPath('System')) ${quotePowerShell(POWERSHELL_UNDER_SYSTEM_FOLDER)}`,
+    "$Action = New-ScheduledTaskAction -Execute $PowerShellExe -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"' + $RunScript + '\"') -WorkingDirectory $DataRoot",
     "$Trigger = New-ScheduledTaskTrigger -AtStartup",
     `$Settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -RestartCount ${RESTART_COUNT} -RestartInterval (New-TimeSpan -Minutes ${RESTART_INTERVAL_MINUTES}) -ExecutionTimeLimit ([TimeSpan]::Zero)`,
-    "Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Settings $Settings -User ($env:COMPUTERNAME + '\\' + $Account) -Password $Password -RunLevel Limited -Description $TaskDescription -Force | Out-Null",
-    "$Password = $null; $SecurePassword = $null",
-    "Start-ScheduledTask -TaskName $TaskName",
+    "$Password = New-RandomSecret",
+    "Set-LocalUser -Name $Account -Password (ConvertTo-SecureString $Password -AsPlainText -Force)",
+    "Enable-LocalUser -Name $Account",
+    "Register-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Action $Action -Trigger $Trigger -Settings $Settings -User ([Environment]::MachineName + '\\' + $Account) -Password $Password -RunLevel Limited -Description $TaskDescription -Force | Out-Null",
+    "$Password = $null",
+    "Start-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath",
   ];
 }
 
@@ -278,36 +494,46 @@ function handOverToken(): string[] {
   return [
     "Write-Host \"6/6 Giving $Owner a copy of the owner token\"",
     "$waited = 0",
-    `while (-not (Test-Path -LiteralPath $TokenPath) -and $waited -lt ${TOKEN_WAIT_SECONDS}) { Start-Sleep -Seconds 1; $waited++ }`,
-    "$info = Get-ScheduledTaskInfo -TaskName $TaskName",
-    "if (-not (Test-Path -LiteralPath $TokenPath)) {",
-    "  Write-Host \"There is no owner token at $TokenPath (task result $($info.LastTaskResult), see $DataRoot\\annex-error.log): if your config turns auth off or moves dataDir that is expected; otherwise the service did not start.\"",
-    "  exit 0",
+    `while (-not (Test-Present $TokenPath) -and ($waited -lt ${TOKEN_WAIT_SECONDS})) { Start-Sleep -Seconds 1; $waited++ }`,
+    "if (-not (Test-Present $TokenPath)) {",
+    "  $info = Get-ScheduledTaskInfo -TaskName $TaskName -TaskPath $TaskPath",
+    `  Fail "There is no owner token at $TokenPath after ${TOKEN_WAIT_SECONDS} seconds (task result $($info.LastTaskResult), logs in $LogDir). If your config turns auth off or moves dataDir, copy the token by hand; otherwise the service did not start."`,
     "}",
-    "if (Test-Link $TokenPath) { Fail \"Refusing to copy $TokenPath: it is a link.\" }",
-    "$CopyDir = Split-Path -Parent $OwnerTokenCopy",
-    "New-Item -ItemType Directory -Force -Path $CopyDir | Out-Null",
-    "Copy-Item -LiteralPath $TokenPath -Destination $OwnerTokenCopy -Force",
-    "Set-OnlyAccess $OwnerTokenCopy @(\"*$OwnerSid`:F\", \"$SidSystem`:F\", \"$SidAdministrators`:F\")",
-    "Write-Host \"Done. The core runs as $Account, and annex on this machine finds the token in $OwnerTokenCopy. Logs: $DataRoot\\annex.log and annex-error.log\"",
+    "$Token = Read-ServiceToken",
+    "Use-LockedFolder $CopiesDir @(Get-AdminRules) @()",
+    "Use-LockedFolder $OwnerCopyDir (@(Get-AdminRules) + @(Get-ReaderRules $OwnerSid)) @()",
+    "[IO.File]::WriteAllText($OwnerTokenCopy, $Token)",
+    "Set-AdminOwner $OwnerTokenCopy",
+    "$Token = $null",
+    "Write-Host \"Done. The core runs as $Account, and annex on this machine finds the token in $OwnerTokenCopy. Logs are in $LogDir.\"",
   ];
 }
+
+const COPY_HELPERS = [
+  "function Copy-Tree([string]$From, [string]$To) {",
+  "  & robocopy.exe $From $To /E /XJ /NFL /NDL /NJH /NJS /NP | Out-Null",
+  "  if ($LASTEXITCODE -ge 8) { Fail \"Copying $From failed (robocopy exit status $LASTEXITCODE)\" }",
+  "}",
+];
 
 export function buildWindowsInstallScript(host: ServiceHost, options: SystemInstallOptions): string {
   const owner = windowsServiceOwner(host);
   const source = sourceRoot(host);
   const config = chooseWindowsConfig(host, options.config);
-  refuseUnsafeText("config path", config);
+  for (const [what, value] of [["node path", host.nodePath], ["core path", host.corePath], ["config path", config]] as const) {
+    refuseUnsafeText(what, value);
+  }
   return [
-    ...scriptHeader(host, owner),
+    ...scriptHeader(owner),
     declare("Source", source),
     declare("Config", config),
     declare("Node", normalize(host.nodePath)),
-    ...HELPERS,
-    "if (-not (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\dist\\main.js'))) { Fail \"The core is not built: run npm run build in $Source first.\" }",
+    ...CHECK_HELPERS,
+    ...MAKE_HELPERS,
+    ...COPY_HELPERS,
+    "if (-not (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\dist\\main.js'))) { Fail \"The core is not built. Run npm run build in $Source first.\" }",
     "if (-not (Test-Path -LiteralPath $Node)) { Fail \"Node is not at $Node.\" }",
-    ...refuseUnsafeConfig(),
-    ...refuseForeignFiles(options.force),
+    ...checkBeforeInstall(options.force),
     ...makeAccount(),
     ...copyProgram(),
     ...copyConfigAndKeys(),
@@ -318,10 +544,33 @@ export function buildWindowsInstallScript(host: ServiceHost, options: SystemInst
   ].join("\r\n");
 }
 
-function refusePurgeOfForeignAccount(): string[] {
+function checkBeforeUninstall(purge: boolean): string[] {
   return [
-    "if (((Test-AccountExists) -or (Test-Path -LiteralPath $DataRoot)) -and -not (Test-Path -LiteralPath $MarkerPath)) {",
-    "  Fail \"The $Account account or $DataRoot was not made by annex install (there is no $MarkerPath), so --purge leaves them. Nothing was changed.\"",
+    "$AccountSid = Get-AccountSidOrNull",
+    "$existingTask = Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue",
+    "if ($existingTask -and ($existingTask.Description -ne $TaskDescription)) {",
+    "  Fail \"The scheduled task $TaskName was not made by annex install, so it was left alone.\"",
+    "}",
+    "if (Test-Present $DataRoot) { Assert-SafeDataRoot }",
+    ...(purge
+      ? [
+          "if ((($null -ne $AccountSid) -or (Test-Present $DataRoot)) -and -not (Test-Present $MarkerPath)) {",
+          "  Fail \"The $Account account or $DataRoot was not made by annex install (there is no $MarkerPath), so --purge leaves them. Nothing was changed.\"",
+          "}",
+          "if (Test-Present $DataRoot) { Assert-NoLinksUnder $DataRoot @() $false }",
+        ]
+      : []),
+    "foreach ($dir in @($StagingDir, $ProgramDir)) {",
+    "  if (Test-Present (Join-Path $dir $MarkerName)) { Assert-AdminOwned $dir; Assert-NoLinksUnder $dir @() $false }",
+    "}",
+  ];
+}
+
+function removeProgram(): string[] {
+  return [
+    "foreach ($dir in @($StagingDir, $ProgramDir)) {",
+    "  if (Test-Present (Join-Path $dir $MarkerName)) { Remove-Tree $dir }",
+    "  elseif (Test-Present $dir) { Write-Host \"Left $dir because annex install did not make it.\" }",
     "}",
   ];
 }
@@ -329,50 +578,48 @@ function refusePurgeOfForeignAccount(): string[] {
 function purgeAccount(): string[] {
   return [
     "Write-Host \"Removing the $Account account and $DataRoot\"",
-    "if (Test-AccountExists) {",
-    "  $PurgeSid = Get-AccountSid",
-    "  Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq $PurgeSid } | Remove-CimInstance",
+    "if ($null -ne $AccountSid) {",
+    "  Get-CimInstance -ClassName Win32_UserProfile | Where-Object { $_.SID -eq $AccountSid } | Remove-CimInstance",
     "  Remove-LocalUser -Name $Account",
     "}",
-    "Remove-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' -Name $Account -ErrorAction SilentlyContinue",
-    "if (Test-Path -LiteralPath $DataRoot) { Remove-Item -LiteralPath $DataRoot -Recurse -Force }",
-    "Write-Host \"Kept $WorkDir: it holds your work. Access entries for the removed account stay on it as an unknown SID.\"",
+    "Remove-ItemProperty -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon\\SpecialAccounts\\UserList' -Name $Account -ErrorAction SilentlyContinue",
+    "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }",
+    "Write-Host \"Kept $WorkDir because it holds your work. Access entries for the removed account stay on it as an unknown SID, so a later install asks you to move it away first.\"",
   ];
 }
 
 function keepAccount(): string[] {
   return [
-    "if (Test-AccountExists) { Disable-LocalUser -Name $Account }",
+    "if ($null -ne $AccountSid) { Disable-LocalUser -Name $Account }",
     "Write-Host \"Kept the $Account account (disabled), its data in $DataRoot and $WorkDir. Use --purge to remove all but the shared folder.\"",
-  ];
-}
-
-function removeProgram(): string[] {
-  return [
-    "foreach ($dir in @($StagingDir, $ProgramDir)) {",
-    "  if (Test-Path -LiteralPath (Join-Path $dir $MarkerName)) { Remove-Item -LiteralPath $dir -Recurse -Force }",
-    "  elseif (Test-Path -LiteralPath $dir) { Write-Host \"Left $dir: annex install did not make it.\" }",
-    "}",
   ];
 }
 
 export function buildWindowsUninstallScript(host: ServiceHost, options: SystemUninstallOptions): string {
   return [
-    ...scriptHeader(host, windowsServiceOwner(host)),
-    ...HELPERS,
-    "$existingTask = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue",
-    "if ($existingTask -and $existingTask.Description -ne $TaskDescription) {",
-    "  Fail \"The scheduled task $TaskName was not made by annex install, so it was left alone.\"",
-    "}",
-    ...(options.purge ? refusePurgeOfForeignAccount() : []),
+    ...scriptHeader(windowsServiceOwner(host)),
+    ...CHECK_HELPERS,
+    ...checkBeforeUninstall(options.purge),
     "Write-Host \"Stopping and removing the $TaskName scheduled task and $ProgramDir\"",
-    "if ($existingTask) {",
-    "  Stop-AnnexTask",
-    "  Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false",
-    "}",
+    "Stop-AnnexService",
+    "if ($existingTask) { Unregister-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -Confirm:$false }",
     ...removeProgram(),
-    "if (Test-Path -LiteralPath $OwnerTokenCopy) { Remove-Item -LiteralPath $OwnerTokenCopy -Force }",
+    "if (Test-Present $OwnerCopyDir) { Remove-Tree $OwnerCopyDir }",
     ...(options.purge ? purgeAccount() : keepAccount()),
+    "",
+  ].join("\r\n");
+}
+
+export function packForPowerShell(script: string): string {
+  const packed = gzipSync(Buffer.from(script, "utf8")).toString("base64");
+  return [
+    `$packed = [Convert]::FromBase64String('${packed}')`,
+    "$memory = New-Object -TypeName IO.MemoryStream -ArgumentList (,$packed)",
+    "$unzip = New-Object -TypeName IO.Compression.GZipStream -ArgumentList $memory, ([IO.Compression.CompressionMode]::Decompress)",
+    "$reader = New-Object -TypeName IO.StreamReader -ArgumentList $unzip, ([Text.Encoding]::UTF8)",
+    "$text = $reader.ReadToEnd()",
+    "$reader.Dispose()",
+    "Invoke-Expression $text",
     "",
   ].join("\r\n");
 }
@@ -399,7 +646,7 @@ async function isElevated(host: ServiceHost): Promise<boolean> {
 }
 
 async function runScript(host: ServiceHost, command: string, script: string): Promise<string[]> {
-  const encoded = encodeCommand(script);
+  const encoded = encodeCommand(packForPowerShell(script));
   if (encoded.length > ENCODED_COMMAND_LIMIT) throw new RequestError(`The ${command} script is too long to pass to PowerShell (${encoded.length} characters). Use --print and run the saved script.`);
   const result = await host.run(powershellPath(host), [...POWERSHELL_ARGUMENTS, "-EncodedCommand", encoded]);
   if (result.status !== 0) throw new RequestError(`annex ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
