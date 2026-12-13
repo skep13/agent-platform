@@ -112,7 +112,8 @@ stage; its service and shared resources are not part of a personal install.
   changes panel and a shared-files panel. Chats that edit code work in their
   own git worktree, and nothing reaches your repository until you apply it.
   Files dropped on the page go to a shared folder: `ANNEX_DROP_DIR` if
-  set, else `/Users/Shared/agent-work` when it exists, else `~/annex-files`.
+  set, else `/Users/Shared/annex/work` (made by `annex install --system` on
+  macOS) or `/Users/Shared/agent-work` when one exists, else `~/annex-files`.
 - **Chat in the terminal:** `annex chat` is the same conversation from a
   terminal, using the same saved chats. It can start in plan mode (read
   only), shows diffs, and can undo, apply or discard changes. Sessions can be

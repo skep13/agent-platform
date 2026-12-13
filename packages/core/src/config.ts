@@ -283,8 +283,23 @@ export function addAllowedHost(path: string, host: string): AllowedHostChange {
   else doc.setIn(["server", "allowedHosts"], [host]);
   const text = doc.toString();
   normalizeConfig(parse(text), resolve(path, ".."));
-  writeBeside(path, text);
+  writeConfigOrExplain(path, host, text);
   return { path, before, after: [...before, host], added: true };
+}
+
+const NOT_ALLOWED_TO_WRITE = new Set(["EACCES", "EPERM", "EROFS", "EBUSY"]);
+
+function writeConfigOrExplain(path: string, host: string, text: string): void {
+  try {
+    writeBeside(path, text);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (!code || !NOT_ALLOWED_TO_WRITE.has(code)) throw e;
+    throw new AllowedHostError(
+      `The core cannot change ${path} (${code}): it is read-only to the core, as it is when annex install --system runs it. Add ${host} under server.allowedHosts in your own config, then run annex install --system again (or restart the core).`,
+      "conflict",
+    );
+  }
 }
 
 /**

@@ -3,9 +3,11 @@ import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 
 /** The one folder people hand files to the agent through. Shared between macOS users when it exists. */
-export function dropDir(env: NodeJS.ProcessEnv = process.env): string {
+const SHARED_MAC_DROP_DIRS = ["/Users/Shared/annex/work", "/Users/Shared/agent-work"];
+
+export function dropDir(env: NodeJS.ProcessEnv = process.env, exists: (path: string) => boolean = existsSync): string {
   if (env.ANNEX_DROP_DIR) return env.ANNEX_DROP_DIR;
-  return existsSync("/Users/Shared/agent-work") ? "/Users/Shared/agent-work" : join(homedir(), "annex-files");
+  return SHARED_MAC_DROP_DIRS.find(exists) ?? join(homedir(), "annex-files");
 }
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
