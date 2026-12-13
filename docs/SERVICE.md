@@ -371,10 +371,12 @@ annex install --system --print > annex-install.ps1
 powershell -ExecutionPolicy Bypass -File annex-install.ps1
 ```
 
-Without `--print`, the script is gzip-packed and passed to `powershell.exe`
-with `-EncodedCommand` (a small loader unpacks it and runs it with
-`Invoke-Expression`), because the plain script is longer than a Windows
-command line allows. Nothing is written to a temporary file.
+Without `--print`, the script is gzip-packed, base64-encoded and passed to
+`powershell.exe` as one `-Command` line (a small loader unpacks it and runs
+it with `Invoke-Expression`), because the plain script is longer than a
+Windows command line allows. The loader has no double quotes or
+backslashes, so Windows passes it as one argument. Nothing is written to a
+temporary file.
 
 What it makes:
 
@@ -404,7 +406,12 @@ junction in its place. A writer could still empty `data`, `logs` or
 `annex-work` and turn the empty folder into a mount point, so install puts a
 file `.annex-keep` in each, owned by Administrators with a protected access
 list that lets `annex` (and you, in `annex-work`) only read it. Neither of you
-can delete it, so those folders are never empty.
+can delete it, so those folders are never empty. The file is made under a
+random name in `%ProgramData%\Annex`, where only administrators can write,
+and then renamed into place; a rename never replaces or follows a name that
+is already there. If `.annex-keep` already exists and is not an
+Administrators-owned plain file that only administrators can write, install
+refuses.
 
 **Squatting and links.** Any user can make folders in `%ProgramData%`, and
 the maker owns them. So before it changes anything, install refuses (even
@@ -442,6 +449,14 @@ when anyone else can write the file, when the file is in `annex-work` or
 `%ProgramData%\Annex`, or when it is owned by anyone but you, SYSTEM or
 Administrators. It checks the config before changing anything and again on
 the line right before it copies it (read through one handle).
+
+The repository matters even more than the config: `annex install --system`
+itself runs elevated from it (Node loads the CLI from
+`packages\cli\dist` and its `node_modules`), before any check of the
+script can run. Whoever can write anything in the repository can run code
+as an administrator the next time you install or uninstall. So the whole
+repository, not only its path, must be writable only by you and
+administrators; a clone in your profile is, by default.
 
 The task runs `run.ps1`, which drops any inherited `NODE_OPTIONS`,
 `AGENT_PLATFORM_CONFIG` and `GIT_CONFIG_*` (the `annex` account could set
@@ -537,8 +552,8 @@ folder, and never skips the ownership and link checks.
   the marker may already be gone; purge then refuses and the rest must be
   removed by hand.
 - Only the path to the repository is checked for other writers, not every
-  file inside it. What is copied from it runs as `annex`, not as an
-  administrator.
+  file inside it, and that check runs only after the elevated CLI has
+  already started from it (see above).
 
 ## Docker
 

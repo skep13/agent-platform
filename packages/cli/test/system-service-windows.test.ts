@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep, win32 } from "node:path";
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandRunner, ServiceHost } from "../src/install.js";
@@ -9,7 +10,6 @@ import {
   buildWindowsInstallScript,
   buildWindowsRunScript,
   buildWindowsUninstallScript,
-  encodeCommand,
   hereStringBody,
   packForPowerShell,
   quotePowerShell,
@@ -31,7 +31,7 @@ let elevated: boolean;
 
 const runner: CommandRunner = async (command, args) => {
   calls.push([command, ...args].join(" "));
-  if (args.includes("-Command")) return { status: 0, output: elevated ? "True" : "False" };
+  if (args.at(-1)!.includes("IsInRole")) return { status: 0, output: elevated ? "True" : "False" };
   return { status: 0, output: "ran" };
 };
 
@@ -476,7 +476,8 @@ describe("second review: MEDIUM 2, stopping the service", () => {
       expect(test).toContain("return ($null -ne $owner) -and ($owner.ReturnValue -eq 0) -and ($owner.Sid -eq $AccountSid)");
       expect(test).toContain("if ($null -eq $AccountSid) { return $false }");
       const stop = functionBody(script, "Stop-AnnexService");
-      expect(stop).toContain("$left = @(Get-ServiceProcesses)");
+      expect(stop).toContain("$left = @(Get-ServiceProcessIds)");
+      expect(stop).toContain("foreach ($id in $left) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }");
       expect(stop).toContain("Start-Sleep -Seconds 1");
       expect(stop).toMatch(/Fail "Processes of the \$Account account or under \$ProgramDir are still running after 30 seconds/);
       expect(statementAt(script, "$AccountSid = Get-AccountSidOrNull")).toBeLessThan(statementAt(script, "Stop-AnnexService"));
@@ -487,9 +488,8 @@ describe("second review: MEDIUM 2, stopping the service", () => {
 describe("second review: the LOW findings", () => {
   it("takes the owner SID from the token running the script and refuses a USERNAME that names someone else", () => {
     const owner = functionBody(install(hostFor()), "Get-OwnerSid {");
-    expect(owner).toContain("$current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value");
-    expect(owner).toContain("if ($named -ne $current) { Fail");
-    expect(owner).toContain("return $current");
+    expect(owner).toContain("$identity = [Security.Principal.WindowsIdentity]::GetCurrent()");
+    expect(owner).toContain("return $identity.User.Value");
   });
 
   it("run.ps1 logs any error starting node and backs off instead of ending", () => {
@@ -520,8 +520,8 @@ describe("second review: the LOW findings", () => {
     expect(sentinel).toContain("$security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))");
     expect(sentinel).toContain("$security.SetAccessRuleProtection($true, $false)");
     expect(sentinel).toContain("foreach ($sid in $Readers) { $security.AddAccessRule((New-Rule $sid 'ReadAndExecute' 'None' 'None')) }");
-    expect(sentinel).toContain("if (Test-Present $path) { Assert-AdminOwned $path; return }");
-    expect(sentinel.trimEnd().split("\n").at(-2)).toBe("  Assert-AdminOwned $path");
+    expect(sentinel).toContain("if (Test-Present $path) { Assert-Sentinel $path; return }");
+    expect(sentinel.trimEnd().split("\n").at(-2)).toBe("  Assert-Sentinel $path");
     for (const [folder, readers] of [["DataDir", "@($AccountSid)"], ["LogDir", "@($AccountSid)"], ["WorkDir", "@($AccountSid, $OwnerSid)"]]) {
       const made = lineAt(script, `Use-LockedFolder $${folder} `);
       expect(statementAt(script, `New-Sentinel $${folder} ${readers}`), folder).toBeGreaterThan(made);
@@ -532,7 +532,7 @@ describe("second review: the LOW findings", () => {
     const script = uninstall(hostFor(), true);
     expect(statementAt(script, "if (Test-Present $DataRoot) { Remove-Tree $DataRoot }")).toBeLessThan(lineAt(script, "Remove-LocalUser -Name $Account"));
     expect(functionBody(script, "Get-AccountDescription")).toContain("(Get-LocalUser -SID $AccountSid).Description");
-    expect(script).toContain("$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and ((Get-AccountDescription) -ne $AccountDescription)");
+    expect(script).toContain("$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and -not $OurAccount");
     expect(install(hostFor())).toContain("-AccountNeverExpires -Description $AccountDescription");
   });
 });
@@ -571,14 +571,89 @@ describe("second review: the nits", () => {
   });
 });
 
+const randomPath = (ending: string) => {
+  const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  const bytes = randomBytes(300);
+  let path = "C:\\";
+  for (let index = 0; path.length < 260 - ending.length; index++) path += path.length % 40 === 39 ? "\\" : alphabet[bytes[index]! % alphabet.length];
+  return path + ending;
+};
+
+describe("third review", () => {
+  it("leaves at least 2000 characters under the command line limit with three random 260 character paths", () => {
+    const paths = [randomPath("\\node.exe"), randomPath("\\packages\\core\\dist\\main.js"), randomPath("\\annex.yaml")];
+    for (const path of paths) expect(path).toHaveLength(260);
+    const host = hostFor({ nodePath: paths[0]!, corePath: paths[1]! });
+    const loader = packForPowerShell(buildWindowsInstallScript(host, { print: true, force: false, config: paths[2]! }));
+    expect(loader.length).toBeLessThanOrEqual(32000 - 2000);
+  });
+
+  it("passes the loader as one line with no double quote or backslash, so Windows quoting keeps it one argument", () => {
+    const loader = packForPowerShell(install(hostFor()));
+    expect(loader).not.toMatch(/["\\\r\n]/);
+    expect(unpack(loader)).toBe(install(hostFor()));
+  });
+
+  it("stages the sentinel in the admin-only data folder and renames it into place, never opening the final name", () => {
+    const sentinel = functionBody(install(hostFor()), "New-Sentinel");
+    expect(sentinel).toContain("$staged = Join-Path $DataRoot ($SentinelName + '-' + [Guid]::NewGuid().ToString('N'))");
+    expect(sentinel).toContain("$stream = [IO.File]::Create($staged, 1, [IO.FileOptions]::None, $security)");
+    expect(sentinel).toContain("try { [IO.File]::Move($staged, $path) }");
+    expect(sentinel).not.toMatch(/Create\(\$path|Open\(\$path|Set-Content|Out-File/);
+    expect(sentinel.indexOf("[IO.File]::Move($staged, $path)")).toBeGreaterThan(sentinel.indexOf("$stream.Dispose()"));
+    expect(sentinel).toMatch(/catch \{\n\s+Remove-Item -LiteralPath \$staged -Force\n\s+Fail /);
+  });
+
+  it("refuses an existing sentinel name that is not an admin-owned plain file nobody else can write", () => {
+    const check = functionBody(install(hostFor()), "Assert-Sentinel");
+    expect(check).toContain("Assert-AdminOwned $Path");
+    expect(check).toContain("if (-not ((Get-ItemOrNull $Path) -is [IO.FileInfo])) { Fail");
+    expect(check).toContain("Assert-OnlyWriters $Path @()");
+  });
+
+  it("stops processes the annex account owns even when their owner SID cannot be read, by user name too", () => {
+    for (const script of [install(hostFor()), uninstall(hostFor(), true)]) {
+      const ids = functionBody(script, "Get-ServiceProcessIds");
+      expect(ids).toContain("$byProcess = @(Get-CimInstance -ClassName Win32_Process | Where-Object { Test-ServiceProcess $_ } | ForEach-Object { [int]$_.ProcessId })");
+      expect(ids).toContain("$accountName = [Environment]::MachineName + '\\' + $Account");
+      expect(ids).toContain("$byName = @(Get-Process -IncludeUserName | Where-Object { $_.UserName -eq $accountName } | ForEach-Object { [int]$_.Id })");
+      expect(ids).toContain("return @(@($byProcess) + @($byName) | Sort-Object -Unique)");
+      const test = functionBody(script, "Test-ServiceProcess");
+      expect(test.indexOf("$Process.ExecutablePath.StartsWith($prefix")).toBeLessThan(test.indexOf("GetOwnerSid"));
+    }
+  });
+
+  it("compares USERNAME with the short name of the running identity and never translates the name", () => {
+    const owner = functionBody(install(hostFor()), "Get-OwnerSid {");
+    expect(owner).toContain("$shortName = $identity.Name.Substring($identity.Name.LastIndexOf([char]92) + 1)");
+    expect(owner).toContain("if ($shortName -ne $Owner) { Fail");
+    expect(owner).toContain("return $identity.User.Value");
+    expect(owner).not.toContain("NTAccount");
+    expect(owner).not.toContain("Translate(");
+  });
+
+  it("purges a data folder without its marker when the annex account is the one install made", () => {
+    const script = uninstall(hostFor(), true);
+    expect(script).toContain("$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)");
+    expect(script).toContain("$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurAccount");
+    expect(statementAt(script, "$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)")).toBeLessThan(statementAt(script, "Stop-AnnexService"));
+  });
+
+  it("the lint reads parameters with attributes in the parameter list", () => {
+    expect(lintPowerShell("function Do-It { param([Parameter(Mandatory)][string]$Name, [int]$Count) $Name + $Count }\r\nDo-It -Name 'x' -Count 1")).toEqual([]);
+    expect(lintPowerShell("$block = { param([Parameter(Mandatory = $true)]$x) $x }")).toEqual([]);
+    expect(lintPowerShell("function Do-It { param([Parameter(Mandatory)]$Name) $Nmae }").join("\n")).toMatch(/\$nmae is read but never set/i);
+  });
+});
+
 describe("passing the script to PowerShell", () => {
   it("packs the script so it fits in one command line, and unpacks to the same text", () => {
     const script = install(hostFor());
     const packed = packForPowerShell(script);
     expect(unpack(packed)).toBe(script);
     expect(packed).toContain("Invoke-Expression $text");
-    expect(encodeCommand(packed).length).toBeLessThan(32000);
-    expect(encodeCommand(packForPowerShell(uninstall(hostFor(), true))).length).toBeLessThan(32000);
+    expect(packed.length).toBeLessThan(32000);
+    expect(packForPowerShell(uninstall(hostFor(), true)).length).toBeLessThan(32000);
   });
 });
 
@@ -600,14 +675,14 @@ describe("annex install --system on Windows", () => {
     expect(calls[0]).not.toContain("-EncodedCommand");
   });
 
-  it("runs the packed script once, encoded, when elevated", async () => {
+  it("runs the packed script once, as one -Command argument, when elevated", async () => {
     elevated = true;
     const host = hostFor();
     const r = await run(["install", "--system"], host);
     expect(r.code).toBe(0);
     expect(calls).toHaveLength(2);
-    const encoded = calls[1]!.split(" -EncodedCommand ")[1]!;
-    expect(unpack(Buffer.from(encoded, "base64").toString("utf16le"))).toBe(buildWindowsInstallScript(host, { print: false, force: false }));
+    const loader = calls[1]!.split(" -Command ")[1]!;
+    expect(unpack(loader)).toBe(buildWindowsInstallScript(host, { print: false, force: false }));
     expect(calls[1]).toContain("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
   });
 
@@ -628,7 +703,7 @@ describe("annex install --system on Windows", () => {
 
   it("reports a failing script with its output", async () => {
     elevated = true;
-    const host = hostFor({ run: async (_c, args) => (args.includes("-Command") ? { status: 0, output: "True" } : { status: 1, output: "New-LocalUser: access denied" }) });
+    const host = hostFor({ run: async (_c, args) => (args.at(-1)!.includes("IsInRole") ? { status: 0, output: "True" } : { status: 1, output: "New-LocalUser: access denied" }) });
     const r = await run(["install", "--system"], host);
     expect(r.code).toBe(1);
     expect(r.err).toContain("New-LocalUser: access denied");
@@ -677,6 +752,6 @@ describe("annex uninstall --system on Windows", () => {
     elevated = true;
     expect((await run(["uninstall", "--system", "--purge"], hostFor())).code).toBe(0);
     expect(calls).toHaveLength(2);
-    expect(calls[1]).toContain("-EncodedCommand");
+    expect(calls[1]).toContain(" -Command $packed = [Convert]::FromBase64String('");
   });
 });

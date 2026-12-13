@@ -713,9 +713,10 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
      explicitly; folders get it at creation. If any check still reports an
      owner such as your own account SID, the default-owner policy differs
      from what the script expects.
-  3. The `-EncodedCommand` loader (`Invoke-Expression` of the unpacked
-     script): check that a `Fail` inside it ends `powershell.exe` with exit
-     status 1.
+  3. The `-Command` loader (`Invoke-Expression` of the unpacked script,
+     passed as one argument since the third review, which more than halved
+     its length): check that a `Fail` inside it ends `powershell.exe` with
+     exit status 1.
   4. `rd /s /q` on read-only files (git objects in `data`) during `--purge`.
   5. `Get-LocalGroupMember` fails on some machines with orphaned SIDs in
      Administrators; the script then stops with that message.

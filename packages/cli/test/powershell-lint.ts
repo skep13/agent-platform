@@ -22,8 +22,8 @@ const KNOWN_COMMANDS = new Set(
   ].map((name) => name.toLowerCase()),
 );
 const OUTPUT_VARIABLE = /-(?:OutVariable|ErrorVariable|WarningVariable|InformationVariable|PipelineVariable|ov|ev|wv|iv|pv)\s*:?\s*['"]?\+?([A-Za-z_][A-Za-z0-9_]*)/gi;
-const PARAMETER_LIST = /\b(?:function\s+[\w-]+\s*|param\s*)\(([^)]*)\)/gi;
-const COMMAND_START = /(^|[;{(|&=])[ \t]*([A-Za-z_][\w.-]*)(?![\w.-])(?!\s*=(?!=))/gm;
+const PARAMETER_LIST_START = /\b(?:function\s+[\w-]+\s*|param\s*)\(/gi;
+const COMMAND_START = /(^|[;{|&=]|(?<![\w-])\()[ \t]*([A-Za-z_][\w.-]*)(?![\w.-])(?!\s*=(?!=))/gm;
 const COMMAND_NAME = /(?<![\w$.:\-\[\\/])([A-Za-z]+-[A-Za-z]+)(?![\w-])/g;
 const anyCase = (word: string) => word.replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`);
 const OPERATOR_NAMES = ["and", "or", "xor", "not", "eq", "ne", "lt", "le", "gt", "ge", "like", "notlike", "match", "notmatch", "contains", "notcontains", "in", "notin", "is", "isnot", "band", "bor"];
@@ -50,8 +50,8 @@ function scan(script: string): Scan {
   const used = new Map<string, number>();
   const defined = new Set<string>();
   const stack: string[] = [];
-  for (const header of script.matchAll(PARAMETER_LIST)) {
-    for (const parameter of header[1]!.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)) defined.add(parameter[1]!.toLowerCase());
+  for (const list of parameterLists(script)) {
+    for (const parameter of list.matchAll(/\$([A-Za-z_][A-Za-z0-9_]*)/g)) defined.add(parameter[1]!.toLowerCase());
   }
   for (const output of script.matchAll(OUTPUT_VARIABLE)) defined.add(output[1]!.toLowerCase());
   const problem = (at: number, text: string) => problems.push(`line ${lineOf(script, at)}: ${text}`);
@@ -206,6 +206,19 @@ function callsWithParentheses(code: string): string[] {
   return names.flatMap((name) => {
     const call = new RegExp(`(?<!function\\s)(?<![\\w.-])${name.replace(/-/g, "\\-")}\\(`, "g");
     return [...code.matchAll(call)].map((match) => `line ${lineOf(code, match.index!)}: ${name}( calls a PowerShell function like a method; pass arguments with spaces`);
+  });
+}
+
+function parameterLists(script: string): string[] {
+  return [...script.matchAll(PARAMETER_LIST_START)].map((start) => {
+    const open = start.index! + start[0].length;
+    let depth = 1;
+    let at = open;
+    for (; at < script.length && depth > 0; at++) {
+      if (script[at] === "(") depth++;
+      if (script[at] === ")") depth--;
+    }
+    return script.slice(open, at - 1);
   });
 }
 

@@ -52,7 +52,7 @@ const POWERSHELL_QUOTES = /['\u2018\u2019\u201a\u201b]/g;
 const HERE_STRING_END = "'@";
 const ELEVATION_PROBE = "([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)";
 const POWERSHELL_ARGUMENTS = ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass"];
-const ENCODED_COMMAND_LIMIT = 32000;
+const COMMAND_LIMIT = 32000;
 
 export function quotePowerShell(text: string): string {
   return `'${text.replace(POWERSHELL_QUOTES, (quote) => quote + quote)}'`;
@@ -213,13 +213,21 @@ const CHECK_HELPERS = [
   "  $owner = Invoke-CimMethod -InputObject $Process -MethodName GetOwnerSid -ErrorAction SilentlyContinue",
   "  return ($null -ne $owner) -and ($owner.ReturnValue -eq 0) -and ($owner.Sid -eq $AccountSid)",
   "}",
-  "function Get-ServiceProcesses { @(Get-CimInstance -ClassName Win32_Process | Where-Object { Test-ServiceProcess $_ }) }",
+  "function Get-ServiceProcessIds {",
+  "  $byProcess = @(Get-CimInstance -ClassName Win32_Process | Where-Object { Test-ServiceProcess $_ } | ForEach-Object { [int]$_.ProcessId })",
+  "  $byName = @()",
+  "  if ($null -ne $AccountSid) {",
+  "    $accountName = [Environment]::MachineName + '\\' + $Account",
+  "    $byName = @(Get-Process -IncludeUserName | Where-Object { $_.UserName -eq $accountName } | ForEach-Object { [int]$_.Id })",
+  "  }",
+  "  return @(@($byProcess) + @($byName) | Sort-Object -Unique)",
+  "}",
   "function Stop-AnnexService {",
   "  if ($null -ne (Get-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath -ErrorAction SilentlyContinue)) { Stop-ScheduledTask -TaskName $TaskName -TaskPath $TaskPath }",
   `  for ($round = 0; $round -lt ${PROCESS_STOP_SECONDS}; $round++) {`,
-  "    $left = @(Get-ServiceProcesses)",
+  "    $left = @(Get-ServiceProcessIds)",
   "    if ($left.Count -eq 0) { return }",
-  "    foreach ($running in $left) { Stop-Process -Id $running.ProcessId -Force -ErrorAction SilentlyContinue }",
+  "    foreach ($id in $left) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }",
   "    Start-Sleep -Seconds 1",
   "  }",
   `  Fail "Processes of the $Account account or under $ProgramDir are still running after ${PROCESS_STOP_SECONDS} seconds. Stop them and run this again."`,
@@ -263,23 +271,33 @@ const MAKE_HELPERS = [
   "  return [Convert]::ToBase64String($bytes) + '-aA1'",
   "}",
   "function Get-OwnerSid {",
-  "  $current = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value",
-  "  try { $named = (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $Owner).Translate([Security.Principal.SecurityIdentifier]).Value }",
-  "  catch { Fail \"There is no user $Owner.\" }",
-  "  if ($named -ne $current) { Fail \"USERNAME says $Owner ($named), but this runs as $current. Run it from your own account with USERNAME unchanged.\" }",
-  "  return $current",
+  "  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()",
+  "  $shortName = $identity.Name.Substring($identity.Name.LastIndexOf([char]92) + 1)",
+  "  if ($shortName -ne $Owner) { Fail \"USERNAME says $Owner, but this runs as $($identity.Name). Run it from your own account with USERNAME unchanged.\" }",
+  "  return $identity.User.Value",
+  "}",
+  "function Assert-Sentinel([string]$Path) {",
+  "  Assert-AdminOwned $Path",
+  "  if (-not ((Get-ItemOrNull $Path) -is [IO.FileInfo])) { Fail \"Refusing $Path, it is not the file install makes. Move it away and run this again.\" }",
+  "  Assert-OnlyWriters $Path @()",
   "}",
   "function New-Sentinel([string]$Folder, [string[]]$Readers) {",
   "  $path = Join-Path $Folder $SentinelName",
-  "  if (Test-Present $path) { Assert-AdminOwned $path; return }",
+  "  if (Test-Present $path) { Assert-Sentinel $path; return }",
   "  $security = New-Object -TypeName Security.AccessControl.FileSecurity",
   "  $security.SetOwner((New-Object -TypeName Security.Principal.SecurityIdentifier -ArgumentList $AdministratorsSid))",
   "  $security.SetAccessRuleProtection($true, $false)",
   "  foreach ($sid in @($SystemSid, $AdministratorsSid)) { $security.AddAccessRule((New-Rule $sid 'FullControl' 'None' 'None')) }",
   "  foreach ($sid in $Readers) { $security.AddAccessRule((New-Rule $sid 'ReadAndExecute' 'None' 'None')) }",
-  "  $stream = [IO.File]::Create($path, 1, [IO.FileOptions]::None, $security)",
+  "  $staged = Join-Path $DataRoot ($SentinelName + '-' + [Guid]::NewGuid().ToString('N'))",
+  "  $stream = [IO.File]::Create($staged, 1, [IO.FileOptions]::None, $security)",
   "  $stream.Dispose()",
-  "  Assert-AdminOwned $path",
+  "  try { [IO.File]::Move($staged, $path) }",
+  "  catch {",
+  "    Remove-Item -LiteralPath $staged -Force",
+  "    Fail \"Refusing $path, something made it while install was running. $($_.Exception.Message)\"",
+  "  }",
+  "  Assert-Sentinel $path",
   "}",
   "function Assert-NotAdministrator {",
   "  try { $members = @(Get-LocalGroupMember -SID $AdministratorsSid) }",
@@ -625,8 +643,9 @@ function checkBeforeUninstall(purge: boolean): string[] {
     ...(purge
       ? [
           "$HasMarker = Test-Present $MarkerPath",
-          "$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker",
-          "$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and ((Get-AccountDescription) -ne $AccountDescription)",
+          "$OurAccount = ($null -ne $AccountSid) -and ((Get-AccountDescription) -eq $AccountDescription)",
+          "$ForeignData = (Test-Present $DataRoot) -and -not $HasMarker -and -not $OurAccount",
+          "$ForeignAccount = ($null -ne $AccountSid) -and -not $HasMarker -and -not $OurAccount",
           "if ($ForeignData -or $ForeignAccount) {",
           "  Fail \"The $Account account or $DataRoot was not made by annex install (there is no $MarkerPath), so --purge leaves them. Nothing was changed.\"",
           "}",
@@ -693,8 +712,7 @@ export function packForPowerShell(script: string): string {
     "$text = $reader.ReadToEnd()",
     "$reader.Dispose()",
     "Invoke-Expression $text",
-    "",
-  ].join("\r\n");
+  ].join("; ");
 }
 
 export function needsAdministratorMessage(command: string): string {
@@ -711,17 +729,15 @@ export function powershellPath(host: ServiceHost): string {
   return join(host.env.SystemRoot?.trim() || DEFAULT_SYSTEM_ROOT, ...POWERSHELL_UNDER_SYSTEM_ROOT);
 }
 
-export const encodeCommand = (script: string): string => Buffer.from(script, "utf16le").toString("base64");
-
 async function isElevated(host: ServiceHost): Promise<boolean> {
   const result = await host.run(powershellPath(host), [...POWERSHELL_ARGUMENTS, "-Command", ELEVATION_PROBE]);
   return result.status === 0 && result.output.trim() === "True";
 }
 
 async function runScript(host: ServiceHost, command: string, script: string): Promise<string[]> {
-  const encoded = encodeCommand(packForPowerShell(script));
-  if (encoded.length > ENCODED_COMMAND_LIMIT) throw new RequestError(`The ${command} script is too long to pass to PowerShell (${encoded.length} characters). Use --print and run the saved script.`);
-  const result = await host.run(powershellPath(host), [...POWERSHELL_ARGUMENTS, "-EncodedCommand", encoded]);
+  const loader = packForPowerShell(script);
+  if (loader.length > COMMAND_LIMIT) throw new RequestError(`The ${command} script is too long to pass to PowerShell (${loader.length} characters). Use --print and run the saved script.`);
+  const result = await host.run(powershellPath(host), [...POWERSHELL_ARGUMENTS, "-Command", loader]);
   if (result.status !== 0) throw new RequestError(`annex ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
   return result.output ? [result.output] : [];
 }
