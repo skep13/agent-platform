@@ -467,8 +467,8 @@ describe("annex uninstall --system", () => {
 });
 
 describe("other systems", () => {
-  it("says Windows is not supported yet", async () => {
-    const r = await run(["install", "--system", "--print"], hostFor("win32"));
+  it("says other systems are not supported yet", async () => {
+    const r = await run(["install", "--system", "--print"], hostFor("freebsd"));
     expect(r.code).toBe(1);
     expect(r.err).toContain("not supported");
   });

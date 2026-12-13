@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { captureHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { captureHardenedGit, inheritedGitConfigCount, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
 import { pinnedTo, type Sandbox } from "./sandbox.js";
 
 export interface GitHubSettings {
@@ -133,7 +133,13 @@ export function pushEnv(remoteUrl: string, token: string, settings: GitHubSettin
   requireGitHubHost(remoteUrl, settings);
   const origin = new URL(remoteUrl).origin;
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  return { ...env, GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `http.${origin}/.extraheader`, GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}` };
+  const inherited = inheritedGitConfigCount(env);
+  return {
+    ...env,
+    GIT_CONFIG_COUNT: String(inherited + 1),
+    [`GIT_CONFIG_KEY_${inherited}`]: `http.${origin}/.extraheader`,
+    [`GIT_CONFIG_VALUE_${inherited}`]: `AUTHORIZATION: basic ${basic}`,
+  };
 }
 
 async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, token: string, pinned: PinnedGitDir | undefined, signal?: AbortSignal): Promise<string> {

@@ -73,6 +73,22 @@ describe("where the token comes from", () => {
     expect(resolveToken({ ...base, env: { XDG_CONFIG_HOME: "/cfg", ANNEX_DATA_DIR: "/srv/annex" }, readTextFile: files(both) })).toBe("dir");
   });
 
+  it("looks for the Windows service's copy in the admin-only owner folder under ProgramData, not in APPDATA", () => {
+    const copy = join("/ProgramData", "Annex", "owner", "alice", "owner-token");
+    const env = { ProgramData: "/ProgramData", USERNAME: "alice", APPDATA: "/Users/alice/AppData/Roaming" };
+    expect(resolveToken({ ...base, env, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");
+    const inAppData = join("/Users/alice/AppData/Roaming", "annex", "owner-token");
+    expect(resolveToken({ ...base, env, readTextFile: files({ [inAppData]: "old\n" }) })).toBeUndefined();
+  });
+
+  it("does not let USERNAME climb out of the owner folder", () => {
+    const outside = join("/ProgramData", "Annex", "owner-token");
+    for (const name of ["..", ".", "../x", "a\\b", "a:b"]) {
+      const env = { ProgramData: "/ProgramData", USERNAME: name };
+      expect(resolveToken({ ...base, env, readTextFile: files({ [outside]: "no\n", [join("/ProgramData", "Annex", "x", "owner-token")]: "no\n" }) }), name).toBeUndefined();
+    }
+  });
+
   it("never reads the local file for a server that is not on loopback", () => {
     const given = { ...base, server: "http://box.lan:4400", readTextFile: files({ [join("/work", "data", "owner-token")]: "file\n" }) };
     expect(resolveToken(given)).toBeUndefined();

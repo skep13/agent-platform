@@ -6,7 +6,7 @@ There are two ways to run the core in the background:
   LaunchAgent). Simple, but the service can read whatever you can read.
 - `annex install --system` runs it under its own locked-down `annex` account,
   so agents cannot read your personal files. This is the M1 setup. It is built
-  for Linux and macOS; Windows is not supported yet. See [Own account](#own-account-annex-install---system).
+  for Linux, macOS and Windows. See [Own account](#own-account-annex-install---system).
 - A container runs the core from the `Dockerfile` and `compose.yaml` in the
   repository, with its data in a volume. See [Docker](#docker).
 
@@ -31,7 +31,7 @@ There are two ways to run the core in the background:
 |---|---|
 | Linux | `$XDG_CONFIG_HOME/systemd/user/annex.service` (else `~/.config/...`) |
 | macOS | `~/Library/LaunchAgents/ai.annex.core.plist`, logs in `~/Library/Logs/annex/annex.log` |
-| Windows | Not supported yet. Start the core by hand: `node dist/main.js` in `packages/core` |
+| Windows | `annex install` (per user) is not supported yet: start the core by hand with `node dist/main.js` in `packages/core`, or use `annex install --system` below |
 
 The service runs `node dist/main.js` from `packages/core`, so the config lookup
 and the data directory are the same as with `npm start`. The owner token stays
@@ -357,7 +357,210 @@ is readable by `_annex`: launchd has no way to load it as root first.
 
 ### Windows
 
-Not supported yet. Start the core by hand as described above.
+Tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
+2026-12-13, with every step of the test list in
+[COLLABORATION.md](COLLABORATION.md) except a real GitHub push.
+`annex install --system` makes the same kind of setup as on Linux, using only
+what Windows has built in (Windows PowerShell 5.1, Task Scheduler, .NET
+access control classes, `robocopy` and `cmd /c rd`). Run it from an elevated
+64-bit Windows PowerShell (Run as administrator), in the repository after
+`npm run build`; without elevation it refuses and says how, and in
+PowerShell 7 (`pwsh`) it refuses too. `--print` shows the PowerShell script
+and changes nothing; to run a checked copy yourself:
+
+```
+annex install --system --print > annex-install.ps1
+powershell -ExecutionPolicy Bypass -File annex-install.ps1
+```
+
+Without `--print`, the script is gzip-packed, base64-encoded and passed to
+`powershell.exe` as one `-Command` line (a small loader unpacks it and runs
+it with `Invoke-Expression`), because the plain script is longer than a
+Windows command line allows. The loader has no double quotes or
+backslashes, so Windows passes it as one argument. Nothing is written to a
+temporary file.
+
+What it makes:
+
+| What | Where |
+|---|---|
+| Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen, and given the `Log on as a batch job` right (`SeBatchLogonRight`, through `LsaAddAccountRights`), which a task that runs whether anyone is logged on or not needs; by default only Administrators, Backup Operators and Performance Log Users have it. The small C# helper that calls it is compiled by `Add-Type` in a new folder under `%SystemRoot%\Temp` that only Administrators and SYSTEM can use, with `TMP` and `TEMP` pointed there for the compile only, and the folder is removed afterwards. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
+| Program | `%ProgramFiles%\Annex` (the built core, `node_modules`, a copy of `node.exe`, and `run.ps1`); only Administrators can write it |
+| Data | `%ProgramData%\Annex`: `config.yaml`, `env`, the marker (the service can only read these), `data\` (the core's data, owner token included) and `logs\` (the service can write these two) |
+| Shared work folder | `%ProgramData%\annex-work`, for you and `annex` |
+| Service | scheduled task `\Annex`: starts at boot as `annex` with its stored password (runs whether anyone is logged on or not), no time limit. `run.ps1` restarts the core when it exits with an error (5 seconds, doubling to 60) and stops when it exits cleanly |
+| Marker | `%ProgramData%\Annex\.annex-install`, and `.annex-install` in the program folder |
+| Token copy | `%ProgramData%\Annex\owner\<you>\owner-token`, readable by you, SYSTEM and Administrators only; `annex` cannot read or change it. `annex` (the CLI) finds it there from `ProgramData` and `USERNAME` (and reads it only for port 4400, as on Linux) |
+
+Every folder above under ProgramData is made in one step with its final
+owner (Administrators) and a protected access list (no inheritance):
+
+| Folder | Access list |
+|---|---|
+| `%ProgramData%\Annex` | SYSTEM and Administrators full; `annex` read and execute |
+| `data`, `logs` | SYSTEM and Administrators full; `annex` read, execute and write on the folder itself, and modify on what is inside |
+| `owner`, `owner\<you>` | SYSTEM and Administrators full; you read and execute on your own folder |
+| `%ProgramData%\annex-work` | SYSTEM and Administrators full; you and `annex` read, execute and write on the folder itself, and modify on what is inside |
+
+Neither you nor `annex` gets DELETE or the right to change the access list
+on a folder this table names, so neither can rename one away and put a
+junction in its place. A writer could still empty `data`, `logs` or
+`annex-work` and turn the empty folder into a mount point, so install puts a
+file `.annex-keep` in each, owned by Administrators with a protected access
+list that lets `annex` (and you, in `annex-work`) only read it. Neither of you
+can delete it, so those folders are never empty. The file is made under a
+random name in `%ProgramData%\Annex`, where only administrators can write,
+and then renamed into place; a rename never replaces or follows a name that
+is already there. If `.annex-keep` already exists and is not an
+Administrators-owned plain file that only administrators can write, install
+refuses.
+
+**Squatting and links.** Any user can make folders in `%ProgramData%`, and
+the maker owns them. So before it changes anything, install refuses (even
+with `--force`) when:
+
+- `%ProgramData%\Annex`, `annex-work` or the program folder exists and its
+  owner is not Administrators (S-1-5-32-544) or SYSTEM (S-1-5-18), or it is a
+  link (reparse point);
+- anyone but SYSTEM and Administrators can write in `%ProgramData%\Annex`
+  (and anyone but `annex` too in `data` and `logs`; you and `annex` too in
+  `annex-work`), or anyone else can rename it or change its access list;
+- anything in `%ProgramData%\Annex` outside `data` and `logs` is a link or is
+  owned by another account, or anything in the program folder is a link;
+- `annex-work` exists but does not give you and the current `annex` account
+  write access (for example after `--purge` made a new account necessary):
+  move it away, install, then move your work into the new one.
+
+The marker counts only after those checks pass. The owner token is copied
+only from a file the `annex` account owns, read through one open handle, and
+only when it looks like a token. Paths come from the system's known folders,
+not from environment variables such as `%ProgramData%`, which a user can
+override for their own processes.
+
+**Where the repository and the config live.** Keep the repository you run
+install from, and the config, in your profile (for example
+`C:\Users\<you>\annex`), never in a folder at the root of a drive (such as
+`C:\annex`) or in `annex-work`. A folder made at the root of `C:` lets every
+signed-in user, `annex` included, change what is in it. So, for the
+repository and the config, install refuses when any part of the path is a
+link or is owned by anyone but you, Administrators, SYSTEM or
+TrustedInstaller, or when anyone else can delete, rename, change the access
+list of, or take over a part of the path, or delete what is inside the
+folder above it. For the config it also refuses
+when anyone else can write the file, when the file is in `annex-work` or
+`%ProgramData%\Annex`, or when it is owned by anyone but you, SYSTEM or
+Administrators. It checks the config before changing anything and again on
+the line right before it copies it (read through one handle).
+
+The repository matters even more than the config: `annex install --system`
+itself runs elevated from it (Node loads the CLI from
+`packages\cli\dist` and its `node_modules`), before any check of the
+script can run. Whoever can write anything in the repository can run code
+as an administrator the next time you install or uninstall. So the whole
+repository, not only its path, must be writable only by you and
+administrators; a clone in your profile is, by default.
+
+The task runs `run.ps1`, which drops any inherited `NODE_OPTIONS`,
+`AGENT_PLATFORM_CONFIG` and `GIT_CONFIG_*` (the `annex` account could set
+those for itself), loads `NAME='value'` lines from `%ProgramData%\Annex\env`
+(the same form as on Linux; put provider keys there, then run install again
+to restart; an `AGENT_PLATFORM_CONFIG` line is ignored), then sets
+`AGENT_PLATFORM_CONFIG` to `%ProgramData%\Annex\config.yaml`, adds
+`safe.directory` for `annex-work` after any `GIT_CONFIG_*` entries from the
+env file, and starts the copied Node on the copied core. Before each start it
+moves `logs\annex-error.log` to `logs\annex-error.log.1`, so the error output
+of the run before is kept; `logs\annex.log` is overwritten. `logs\run.log`
+keeps one line per exit. When Node cannot be started at all, `run.ps1` writes
+why to `run.log` and tries again with the same backoff, so the task does not
+end on an error. Because `config.yaml` is read-only for the service, the
+core cannot add allowed hosts to it by itself, as on Linux.
+
+**Why the shared folder is under ProgramData and not `%PUBLIC%`.** The Public
+profile is meant to be shared by every user and its defaults let all of them
+write; here the folder gets its own access list, so only you and `annex` can
+use it, and nothing depends on what the Public defaults are. It also keeps
+work out of Explorer's Public shortcuts and out of your profile, which `annex`
+must not read. Put the repositories the service works on there and point
+`tasks.workspace` at one. Git in the service trusts everything in that folder
+through `safe.directory` set in `run.ps1` with `GIT_CONFIG_COUNT`; the `/*`
+form needs git 2.46 or later, and with older git you must trust each
+repository by hand, as on Linux. The same trust-boundary warning applies: the
+service can write `.git/config` and `.git/hooks` there.
+
+**How `annex` is kept out of your profile.** The `annex` account is a plain
+local user, not an administrator. Like every account it counts as Everyone
+and Authenticated Users, and Authenticated Users is itself a member of the
+local Users group, so `annex` gets whatever Users, Authenticated Users or
+Everyone are granted. A profile folder such as `C:\Users\<you>` gets, by
+default, full control only for you, SYSTEM and Administrators, so `annex`
+cannot read it. Nothing is denied explicitly (an explicit deny would be
+broader than needed); this relies on those default profile access lists. If
+you gave Users, Authenticated Users or Everyone access to your profile or to
+a folder in it, `annex` can read what that grants. Check it with
+`icacls "%USERPROFILE%"`. Its password is random and only Task Scheduler
+holds it, so nobody signs in as `annex`.
+
+**The owner.** The owner is the account that runs the command, taken from the
+running process's own identity, and `%USERNAME%` must name that same account
+(a domain or Entra ID account with the same short name as a local one is
+refused rather than mixed up); running as `SYSTEM` or as a machine account is
+refused. When you elevate with a different administrator account, that
+account is the owner, so the token copy and the shared folder are for it.
+
+`annex uninstall --system` (elevated, or with `--print`) stops and removes
+the `\Annex` scheduled task, ends every process that runs as the `annex`
+account (so Git, shells and dev servers the service started stop too) or
+whose program is in `%ProgramFiles%\Annex` (matched by full path, never by
+name or command line), removes that folder and your token copy, and disables
+the `annex` account. It keeps the account, `%ProgramData%\Annex` and
+`%ProgramData%\annex-work`. `--purge` also removes `%ProgramData%\Annex`, then
+the account, its profile folder and the sign-in screen entry, but only when
+`%ProgramData%\Annex\.annex-install` shows install made them and the checks
+above pass; otherwise it changes nothing and says why. Before it removes
+anything, it disables `annex` and takes its `Log on as a batch job` right
+away, so a purge that stops part way never leaves `annex` enabled with that
+right. Windows
+keeps the profile of an account whose task has run loaded until a restart,
+so `--purge` usually stops once `%ProgramData%\Annex` is gone, with `annex`
+disabled, and asks you to restart Windows and run it again; the second run
+removes the account and its profile. A purge that stopped for any reason can
+be run again: an `annex` account whose description is the one install gives
+it (`Annex service`) is then removed without the marker, and what is left of
+`%ProgramData%\Annex` too, if `annex` can read it. `--purge` also refuses while anything in
+`%ProgramData%\Annex`, `data` included, is a link (a sandbox that ran
+`npm install` can leave junctions there): remove those first. Folders are
+deleted with `cmd /c rd /s /q`, which removes a junction without following
+it. It never removes `annex-work`; access entries for the removed account
+stay on it as an unknown SID. A scheduled task named `Annex` that install
+did not make (its description differs), a program folder without the
+marker, or an existing `annex` account without the marker are refused;
+`--force` takes over the task and account only, never a foreign program
+folder, and never skips the ownership and link checks.
+
+**Known limits on Windows.**
+
+- Not done: the Linux hardening (system call filter, read-only system,
+  private temp). The account's lack of rights is the boundary here.
+- The task logs on with a password, not S4U: S4U would avoid storing a
+  password, but its logon has no network credentials or DPAPI keys, and it
+  has not been tried for a boot task as another user.
+- A config inside a OneDrive folder is refused (its files are reparse
+  points); copy it out first.
+- The `annex` account can still set environment variables, PowerShell
+  modules and the like for its own processes. `run.ps1` drops the variables
+  above; anything else only affects code that already runs as `annex`.
+- A token copy made for one owner stays if another user later installs;
+  `annex uninstall --system` run by the first owner removes it.
+- `Stop-ScheduledTask` ends `run.ps1`; install and uninstall then end what
+  is left that runs as `annex` or from the program folder, and wait up to 30
+  seconds before they give up.
+- If `rd` fails part way through `%ProgramData%\Annex` during `--purge`,
+  run the purge again once nothing is using the folder: the account is only
+  removed after the folder, and the `Annex service` description plus its read
+  grant on the folder let the re-run finish without the marker.
+- Only the path to the repository is checked for other writers, not every
+  file inside it, and that check runs only after the elevated CLI has
+  already started from it (see above).
 
 ## Docker
 

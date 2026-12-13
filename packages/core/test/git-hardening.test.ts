@@ -45,6 +45,16 @@ describe("git hardening", () => {
     expect(Number(env.GIT_CONFIG_COUNT)).toBeGreaterThan(2);
   });
 
+  it("starts its git settings at 0 when the inherited GIT_CONFIG_COUNT is not a non-negative integer", () => {
+    for (const count of ["-1", "1.5", "abc", "1e1", ""]) {
+      const env = hardenedGitEnv({ GIT_CONFIG_COUNT: count });
+      expect(env.GIT_CONFIG_KEY_0, count).toBeDefined();
+      expect(Object.keys(env).filter((name) => /^GIT_CONFIG_KEY_(-|\d+\.)/.test(name)), count).toEqual([]);
+    }
+    expect(hardenedGitEnv({ GIT_CONFIG_COUNT: "2" }).GIT_CONFIG_KEY_1).toBeUndefined();
+    expect(hardenedGitEnv({ GIT_CONFIG_COUNT: "2" }).GIT_CONFIG_KEY_2).toBeDefined();
+  });
+
   it("blanks the help viewers and browsers a repository names, so --help cannot run them", () => {
     const rows = ["man.evil.cmd", "man.konqueror.path", "browser.evil.cmd", "browser.firefox.path", "man.viewer", "help.format"];
     const settings = readRepositorySettings(`${rows.map((key) => ["local", "file:.git/config", key].join("\0")).join("\0")}\0`);
