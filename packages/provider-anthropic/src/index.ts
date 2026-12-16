@@ -1,4 +1,4 @@
-import Anthropic, { APIError } from "@anthropic-ai/sdk";
+import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, CredentialsError } from "@anthropic-ai/sdk";
 
 export interface ProviderInfo {
   id: string;
@@ -63,11 +63,9 @@ const CHAT_MAX_TOKENS = 2048;
 const TURN_MAX_TOKENS = 4096;
 const REQUEST_TIMEOUT_MS = 300_000;
 const MAX_RETRIES = 2;
-const ERROR_DETAIL_LENGTH = 200;
 const CACHE_WHOLE_REQUEST: Anthropic.CacheControlEphemeral = { type: "ephemeral" };
 const JSON_INSTRUCTION = "Reply with one JSON object and nothing else.";
 const SYSTEM_SEPARATOR = "\n\n";
-const REDACTED = "[redacted]";
 
 class RefusalError extends Error {
   constructor(where: string) {
@@ -76,8 +74,9 @@ class RefusalError extends Error {
   }
 }
 
-const CREDENTIAL_SHAPED = /[A-Za-z0-9_\-.~+/=]{24,}/g;
 const SILENT_LOGGER = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+const API_ERROR_TYPE = /^[a-z_]{1,64}$/;
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 
 type StopReason = "timeout" | "stopped";
 
@@ -94,16 +93,20 @@ interface Call {
   timeoutMs: number;
   stoppedBy: () => StopReason | undefined;
   finish: () => void;
-  secrets: string[];
 }
 
-function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Anthropic {
+function fetchBoundTo(signal: AbortSignal): typeof fetch {
+  return (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
+}
+
+function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: number, signal: AbortSignal): Anthropic {
   return new Anthropic({
     baseURL: provider.baseUrl,
     timeout: timeoutMs,
     maxRetries: MAX_RETRIES,
     logLevel: "off",
     logger: SILENT_LOGGER,
+    fetch: fetchBoundTo(signal),
     ...(credentials.apiKey ? { apiKey: credentials.apiKey } : {}),
   });
 }
@@ -113,12 +116,8 @@ function pinnedCredentialHeaders(credentials: Credentials): Record<string, strin
   return { Authorization: `Bearer ${credentials.apiKey}`, "X-Api-Key": null };
 }
 
-function knownSecrets(credentials: Credentials, client: Anthropic): string[] {
-  return [credentials.apiKey, client.apiKey, client.authToken].filter((s): s is string => typeof s === "string" && s.length > 0);
-}
-
-function startCall(where: string, provider: ProviderInfo, credentials: Credentials, timeoutMs: number, callerSignal: AbortSignal | undefined): Call {
-  const client = clientFor(provider, credentials, timeoutMs);
+function startCall(where: string, provider: ProviderInfo, credentials: Credentials, requestedTimeoutMs: number, callerSignal: AbortSignal | undefined): Call {
+  const timeoutMs = Math.min(Math.max(requestedTimeoutMs, 0), LONGEST_TIMER_MS);
   const controller = new AbortController();
   let reason: StopReason | undefined;
   const stopWith = (why: StopReason) => {
@@ -133,7 +132,7 @@ function startCall(where: string, provider: ProviderInfo, credentials: Credentia
   const headers = pinnedCredentialHeaders(credentials);
   return {
     where,
-    client,
+    client: clientFor(provider, credentials, timeoutMs, controller.signal),
     options: { signal: controller.signal, timeout: timeoutMs, ...(headers ? { headers } : {}) },
     timeoutMs,
     stoppedBy: () => reason,
@@ -141,7 +140,6 @@ function startCall(where: string, provider: ProviderInfo, credentials: Credentia
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", onCallerStop);
     },
-    secrets: knownSecrets(credentials, client),
   };
 }
 
@@ -149,15 +147,16 @@ function describe(provider: ProviderInfo, model: string): string {
   return `${provider.id}/${model}`;
 }
 
-function redact(text: string, secrets: string[]): string {
-  const withoutKnown = secrets.reduce((out, secret) => out.split(secret).join(REDACTED), text);
-  return withoutKnown.replace(CREDENTIAL_SHAPED, REDACTED);
+function apiErrorType(error: APIError): string {
+  return typeof error.type === "string" && API_ERROR_TYPE.test(error.type) ? ` ${error.type}` : "";
 }
 
-function safeFailureText(call: Call, error: unknown): string {
-  const status = error instanceof APIError && error.status !== undefined ? `HTTP ${error.status} ` : "";
-  const detail = error instanceof Error ? error.message : String(error);
-  return `${call.where}: ${status}${redact(detail, call.secrets).slice(0, ERROR_DETAIL_LENGTH)}`;
+function failureText(call: Call, error: unknown): string {
+  if (error instanceof APIError && error.status !== undefined) return `${call.where}: HTTP ${error.status}${apiErrorType(error)}`;
+  if (error instanceof APIConnectionTimeoutError) return `${call.where}: the connection timed out`;
+  if (error instanceof APIConnectionError) return `${call.where}: could not connect to the API`;
+  if (error instanceof CredentialsError) return `${call.where}: no Anthropic credentials found; name a key with apiKeyEnv or apiKeyFile, or sign in with ant auth login`;
+  return `${call.where}: failed (${error instanceof Error ? error.name : "unknown error"})`;
 }
 
 function untilStopped(signal: AbortSignal): Promise<never> {
@@ -181,7 +180,7 @@ async function explainFailures<T>(call: Call, run: () => Promise<T>): Promise<T>
     const reason = call.stoppedBy();
     if (reason === "timeout") throw new Error(`${call.where}: no reply within ${call.timeoutMs} ms`);
     if (reason === "stopped") throw new Error(`${call.where}: stopped`);
-    throw new Error(safeFailureText(call, e));
+    throw new Error(failureText(call, e));
   } finally {
     call.finish();
   }
@@ -293,7 +292,9 @@ export const adapter = {
     const message = await explainFailures(call, () => {
       if (!onText) return call.client.messages.create(params, call.options);
       const stream = call.client.messages.stream(params, call.options);
-      stream.on("text", (delta) => onText(delta));
+      stream.on("text", (delta) => {
+        if (!call.options.signal.aborted) onText(delta);
+      });
       return stream.finalMessage();
     });
     return readTurn(where, message);

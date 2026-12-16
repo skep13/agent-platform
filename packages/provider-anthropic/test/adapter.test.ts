@@ -394,3 +394,51 @@ describe("review round 2", () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 });
+
+describe("review round 3", () => {
+  it("passes on no upstream error prose, so a key sent back in pieces cannot leak", async () => {
+    const pieces = [LONG_KEY.slice(0, 12), LONG_KEY.slice(12, 24), LONG_KEY.slice(24, 36)];
+    replies.push(json(400, { type: "error", error: { type: "invalid_request_error", message: `invalid key chunks ${JSON.stringify(pieces)}` } }));
+    const error = await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: LONG_KEY }).catch((e: unknown) => e);
+    expect((error as Error).message).toBe("claude/claude-test: HTTP 400 invalid_request_error");
+    for (const piece of pieces) expect(everythingAbout(error)).not.toContain(piece);
+  });
+
+  it("keeps the model name in errors", async () => {
+    replies.push(json(404, { type: "error", error: { type: "not_found_error", message: "model: claude-test-very-long-model-name-20991231" } }));
+    const error = await adapter.chat({ provider, model: "claude-test-very-long-model-name-20991231", messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY }).catch((e: unknown) => e);
+    expect((error as Error).message).toBe("claude/claude-test-very-long-model-name-20991231: HTTP 404 not_found_error");
+  });
+
+  it("cancels a credential exchange it gave up on", async () => {
+    vi.stubEnv("ANTHROPIC_CONFIG_DIR", federationConfig(provider.baseUrl));
+    let closedBeforeAnswer = false;
+    replies.push((res) => res.on("close", () => (closedBeforeAnswer = !res.writableEnded)));
+    await expect(adapter.chat({ provider, model: MODEL, timeoutMs: SHORT_TIMEOUT_MS, messages: [{ role: "user", content: "x" }] }, {})).rejects.toThrow(/no reply within/);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(closedBeforeAnswer).toBe(true);
+  });
+
+  it("stops calling onText once the caller has stopped", async () => {
+    const events: Record<string, unknown>[] = [{ type: "message_start", message: message([], null as unknown as string) }, { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }];
+    for (let i = 0; i < 200; i++) events.push({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "x" } });
+    events.push({ type: "content_block_stop", index: 0 }, { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 200 } }, { type: "message_stop" });
+    replies.push(sse(events));
+    const stop = new AbortController();
+    let calls = 0;
+    const onText = () => {
+      calls += 1;
+      stop.abort();
+    };
+    await expect(adapter.turn({ provider, model: MODEL, signal: stop.signal, messages: [{ role: "user", content: "x" }], onText }, { apiKey: FAKE_KEY })).rejects.toThrow(/stopped/);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls).toBe(1);
+  });
+});
+
+describe("time limits beyond what a timer can hold", () => {
+  it("treats a huge timeoutMs as the longest timer, not as one millisecond", async () => {
+    replies.push(json(200, message([{ type: "text", text: "in time" }])));
+    expect(await adapter.chat({ provider, model: MODEL, timeoutMs: 2 ** 32, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).toBe("in time");
+  });
+});

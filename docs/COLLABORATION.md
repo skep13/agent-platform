@@ -62,6 +62,13 @@ changes that touch the same files should be done one at a time, not in parallel.
   SDK logging is switched off, and each call races one abort controller that
   remembers whether the caller or the deadline stopped it first, so a slow
   sign-in exchange is bounded and a caller's stop is never called a timeout.
+- After the third review: errors carry only the status and Anthropic's error
+  type, never the server's message text (a key sent back in short pieces got
+  past any redaction); every request, sign-in exchanges included, goes
+  through a fetch bound to the call, so a stopped call is cancelled; onText
+  is not called after a stop; a timeoutMs beyond a timer's range is clamped.
+  The cost: the server's explanation (for example which parameter was wrong)
+  is no longer shown; the status and error type are.
 - Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
   Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
   with the default kind keep working as before.
