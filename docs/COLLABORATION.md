@@ -38,6 +38,35 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · M2 eval suite
+
+- Branch `eval-suite`: 24 fixed `v1` tasks across answer, code, research and
+  ops, deterministic graders, no execution, no tools and no outside research.
+  Run through `annex eval [provider/model] [--skill s]` or the owner-only
+  `/api/evals` endpoints. Run timelines use existing `TaskEvent` records.
+- Results and reported usage/time live under `dataDir/evals/<version>`, with
+  atomic snapshots. Current completed results fill per-skill scores; config
+  per-skill scores, then config overall score, always win, including zero.
+  `/api/models` exposes score provenance. Stale runs remain readable and
+  never route work. A service restart marks interrupted runs failed.
+- Evals share the task queue at low priority, one run at a time; a model runs
+  as many eval tasks at once as its queue limit allows. A timeout fails that
+  task only. If a provider ignores cancellation, its slot stays held until
+  settlement and remaining tasks for that model are failed without more
+  calls. Partial observed usage survives stopping. No prices are invented and
+  cost does not affect ranking. Damaged run files are skipped with a warning.
+- Validation: red missing-module suite before implementation, then 5 red
+  review tests (timeout skipping, per-model concurrency, damaged run file,
+  symlinked data dir, fenced replies); 18 eval core tests and 4 CLI tests
+  pass, `npm run check` (core 585, CLI 401 passing) and `npm run build` pass,
+  plus a built-CLI smoke against a local fake provider. Linux only; no real
+  cloud/account calls were made.
+- Docs: [EVALS.md](EVALS.md), [API.md](API.md). Left: real-provider and
+  Windows/macOS trials, broader benchmark coverage, provider budget/policy
+  work from the other M2 branches. Baseline install reported two moderate
+  and two critical dependency audit findings, left untouched. ROADMAP can
+  mark the eval item built after review; it was not edited here.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script

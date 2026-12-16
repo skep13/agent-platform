@@ -29,6 +29,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [GitHub pull requests](#github-pull-requests)
 - [See a coding task's changes](#see-a-coding-tasks-changes)
 - [Apply a coding task](#apply-a-coding-task)
+- [Model evaluations](#model-evaluations)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -936,6 +937,31 @@ outside it; it runs in the sandbox, and is refused where there is none. A task s
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
+## Model evaluations
+
+All `/api/evals` routes require the owner token or its session. Named tokens
+receive 403, missing/invalid credentials 401. With auth off, existing direct
+loopback protections apply. Builds embedding `createApp` without an eval
+runner return 503. See [EVALS.md](EVALS.md) for grading and limits.
+
+| Endpoint | Result |
+|---|---|
+| `POST /api/evals` | Body `{ "model"?: "provider/model", "skill"?: "answer" or "code" or "research" or "ops", "timeoutMs"?: 30000 }`. Omitted model selects all online models, omitted skill selects all skills. 202 with a run; 400 invalid options or no matching online model; 409 another eval is active |
+| `GET /api/evals` | `{ "runs": [...] }`, newest finished/created first, including progress and timelines |
+| `GET /api/evals/results` | `{ "runs": [...] }` for runs no longer running, including stopped/failed and stale history |
+| `GET /api/evals/:id` | Run progress, results and `events` timeline; 404 unknown run |
+| `POST /api/evals/:id/stop` | Requests cancellation and returns the current run; poll until stopped. Completed runs are unchanged. 404 unknown run |
+
+Runs contain `id`, `version`, `status` (`running`, `completed`, `stopped`,
+`failed`), `createdAt`, optional `finishedAt`, `models`, `skills`, `completed`,
+`total`, `results` and `events`. Stored reads also expose `stale`. A result
+contains `model`, `skill`, `score`, `passed`, `total`, `timeMs`, and optional
+`inputTokens`, `outputTokens`, `cost` when reported. Unknown usage is absent.
+`timeoutMs` is an integer from 1 to 300000. Unknown body fields are rejected.
+The owner stop-all route also cancels evals. A named token cannot cancel evals
+through stop-all. Score provenance is in `/api/models`: `scoreSources` per
+skill and `scoreSource` for the overall score.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
@@ -944,7 +970,7 @@ These exist for the web UI and are not covered by the terminal client.
 |---|---|
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
-| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance and whether it is online |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
