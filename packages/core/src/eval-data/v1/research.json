@@ -1,0 +1,63 @@
+[
+  {
+    "prompt": "Use only this material: Trial A had 10 of 100 failures. Trial B had 3 of 100 failures. Which trial has the lower failure rate? Return only A or B.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "B"
+    },
+    "id": "research-01",
+    "skill": "research"
+  },
+  {
+    "prompt": "Use only these measurements: 8, 12, 16. Return only the arithmetic mean.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 12,
+      "tolerance": 0
+    },
+    "id": "research-02",
+    "skill": "research"
+  },
+  {
+    "prompt": "Material: North reports 20 units; South reports 35 units. Return JSON with keys total and leader, using North or South for leader.",
+    "grader": {
+      "kind": "json",
+      "value": {
+        "total": 55,
+        "leader": "South"
+      }
+    },
+    "id": "research-03",
+    "skill": "research"
+  },
+  {
+    "prompt": "Material: Note 1 dated 2024 says launch is planned for May. Note 2 dated 2025 says launch happened in June. Return only the actual launch month.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "June"
+    },
+    "id": "research-04",
+    "skill": "research"
+  },
+  {
+    "prompt": "Material: Study sampled 12 volunteers from one club. Does it prove all adults have the same preference? Reply yes or no.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "no"
+    },
+    "id": "research-05",
+    "skill": "research"
+  },
+  {
+    "prompt": "Material: Source A lists battery life as 8 hours and mass as 2 kg. Return the battery life and mass, including units, in one short sentence.",
+    "grader": {
+      "kind": "facts",
+      "facts": [
+        "8 hours",
+        "2 kg"
+      ]
+    },
+    "id": "research-06",
+    "skill": "research"
+  }
+]
