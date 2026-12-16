@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { ANTHROPIC_DEFAULT_URL, type ProviderConfig, type ProviderKind } from "./config.js";
+import { ANTHROPIC_DEFAULT_URL, GOOGLE_DEFAULT_URL, type ProviderConfig, type ProviderKind } from "./config.js";
 
 /** Servers people commonly run themselves. */
 const LOCAL_SERVERS: { id: string; baseUrl: string; label: string }[] = [
@@ -15,7 +15,7 @@ const HOSTED: { id: string; kind?: ProviderKind; baseUrl: string; env: string; l
   { id: "openai", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", label: "OpenAI" },
   { id: "anthropic", kind: "anthropic", baseUrl: ANTHROPIC_DEFAULT_URL, env: "ANTHROPIC_API_KEY", label: "Anthropic" },
   { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", label: "OpenRouter" },
-  { id: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", label: "Google Gemini" },
+  { id: "gemini", kind: "google", baseUrl: GOOGLE_DEFAULT_URL, env: "GEMINI_API_KEY", label: "Google Gemini" },
 ];
 
 export interface Discovered {
