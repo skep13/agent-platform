@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 
@@ -7,6 +8,7 @@ export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
+  eval [model] [--skill s]      Evaluate one model or all online models, with progress and scores
   code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>]
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
@@ -105,6 +107,7 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
+  | { name: "eval"; model?: string; skill?: EvalSkill }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority }
   | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority }
   | { name: "log"; id: string }
@@ -143,6 +146,7 @@ export interface Invocation {
 }
 
 const OPTIONS = {
+  skill: { type: "string" },
   server: { type: "string" },
   token: { type: "string" },
   json: { type: "boolean" },
@@ -219,6 +223,7 @@ function parseIdleSeconds(value: string): number {
 }
 
 interface Flags {
+  skill?: string;
   watch: boolean;
   all: boolean;
   print: boolean;
@@ -297,6 +302,7 @@ function buildTokenCommand(positionals: string[]): Command {
 }
 
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
+  onlyFor("--skill", flags.skill === undefined || name === "eval", name);
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop", name);
   onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat", name);
@@ -323,6 +329,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
   switch (name) {
+    case "eval": {
+      if (positionals.length > 1) throw new UsageError("Usage: annex eval [model] [--skill s]");
+      if (flags.skill !== undefined && !["answer", "code", "research", "ops"].includes(flags.skill)) throw new UsageError("--skill must be answer, code, research or ops");
+      return { name, ...(positionals[0] !== undefined ? { model: nonBlank(positionals[0], "model") } : {}), ...(flags.skill !== undefined ? { skill: flags.skill as EvalSkill } : {}) };
+    }
     case "help":
       exactly(positionals, [], name);
       return { name };
@@ -429,7 +440,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
+  const command = buildCommand(name, rest, { skill: values.skill, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

@@ -1,3 +1,4 @@
+import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { chatSession } from "./chatsession.js";
 import { setupTunnel } from "./tunnel.js";
@@ -158,6 +159,9 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       printTask(task, `Started task ${task.id}`);
       return;
     }
+    case "eval":
+      await evalCommand(client, { model: command.model, skill: command.skill }, print, json, io.signal);
+      return;
     case "code":
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);
       return;

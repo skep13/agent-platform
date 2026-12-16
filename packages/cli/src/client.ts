@@ -1,3 +1,4 @@
+import type { EvalSkill, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
@@ -169,6 +170,18 @@ export class Client {
       if (signal.aborted) return;
       throw new StreamLostError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
     }
+  }
+
+  startEval(options: { model?: string; skill?: EvalSkill }): Promise<EvalView> {
+    return this.call("POST", "/api/evals", options);
+  }
+
+  eval(id: string): Promise<EvalView> {
+    return this.call("GET", `/api/evals/${encodeURIComponent(id)}`);
+  }
+
+  stopEval(id: string): Promise<EvalView> {
+    return this.call("POST", `/api/evals/${encodeURIComponent(id)}/stop`);
   }
 
   async tasks(): Promise<TaskSummary[]> {
