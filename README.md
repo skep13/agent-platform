@@ -76,8 +76,8 @@ stage; its service and shared resources are not part of a personal install.
 
 - **Model registry** over any OpenAI-compatible server (llama-swap, Ollama,
   vLLM, LM Studio, cloud APIs). Models are discovered from `/v1/models`.
-  Anthropic's Claude models go through their own adapter on Anthropic's
-  official SDK (`kind: anthropic`, see below).
+  Anthropic's Claude and Google's Gemini models use their own adapters on
+  official SDKs (`kind: anthropic` or `kind: google`, see below).
 - **Slots by score:** router, worker and overseer slots go to the best-scoring
   online model allowed in that role. Pin a model to a slot in config.
 - **Routing:** a router model classifies each request (answer, code,
@@ -220,7 +220,7 @@ npm -w @agent-platform/desktop run build     # build the app bundle
 ```
 
 To run the checks CI runs (type checks and tests for core, the Anthropic
-adapter, cli and web, then a build): `npm run check && npm run build`.
+and Google adapters, cli and web, then a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
@@ -265,8 +265,51 @@ providers:
   through this adapter.
 - Not yet: the adapter is not copied by `annex install --system` or into the
   Docker image, so those installs report that it is not installed; thinking
-  blocks are not passed back between tool turns; Google's adapter, data
-  policies and budgets are later work (docs/ROADMAP.md, M2).
+  blocks are not passed back between tool turns; data policies and budgets
+  are later work (docs/ROADMAP.md, M2).
+
+### Gemini models with an API key
+
+Gemini models use `kind: google`, which the core hands to the adapter in
+`packages/provider-google` (Google's official TypeScript SDK,
+`@google/genai`) instead of the OpenAI-compatible endpoint. It takes a
+Gemini API key from AI Studio:
+
+```yaml
+providers:
+  - id: gemini
+    kind: google
+    apiKeyEnv: GEMINI_API_KEY
+```
+
+- `baseUrl` may be left out; it defaults to
+  `https://generativelanguage.googleapis.com`. If you give one, leave off
+  `/v1beta`, since the SDK adds it.
+- Set `apiKeyEnv` or `apiKeyFile`: the adapter needs the key from the core
+  and does not fall back to `GEMINI_API_KEY` or `GOOGLE_API_KEY` on its own.
+  The configured key, address and API version are passed to the SDK
+  explicitly, so the SDK's environment variables (`GOOGLE_GEMINI_BASE_URL`,
+  `GOOGLE_GENAI_USE_VERTEXAI` and the like) cannot change them.
+- System text, JSON mode, streamed text, tool calls and results, and model
+  lists (all pages) use Gemini's own API. A tool call that arrives without an
+  id gets a stable generated one so its result can be paired with it, and a
+  tool call's thought signature is sent back with it on the next turn.
+- A reply stopped for safety, recitation or any reason other than a normal
+  finish, a reply with no candidates or no content, and a reply that reaches
+  `MAX_TOKENS` part way through a tool call are reported as errors rather
+  than passed on.
+- Errors never repeat the server's own wording: they read like
+  `gemini/<model>: HTTP 400 INVALID_ARGUMENT`, and the SDK's own logging is
+  off. A request's time limit covers the whole call, retries, a streamed
+  reply and every model page included, and a stopped call is cancelled, not
+  left running.
+- `annex chat` finds a `GEMINI_API_KEY` in the environment and offers it
+  through this adapter. A config that names the OpenAI-compatible endpoint
+  with the default kind keeps working as before.
+- API keys only: no subscription sign-in and no Vertex AI.
+- Not yet: like the Anthropic adapter, it is not copied by
+  `annex install --system` or into the Docker image; data policies and
+  budgets are later work (docs/ROADMAP.md, M2).
 
 ## Layout
 
@@ -275,6 +318,7 @@ providers:
 | `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `annex-chat` and `annex-code` commands |
 | `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
 | `packages/provider-anthropic` | The adapter for Claude models (`kind: anthropic`), on Anthropic's official SDK |
+| `packages/provider-google` | The adapter for Gemini models (`kind: google`), on Google's official SDK |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
 | `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |

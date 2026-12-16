@@ -38,6 +38,41 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Google adapter (M2, API-key providers, second part)
+
+- `kind: google` joins `PROVIDER_KINDS` and `ADAPTER_PACKAGES`, with
+  `https://generativelanguage.googleapis.com` as its default `baseUrl`.
+  Discovery now offers `GEMINI_API_KEY` as `kind: google` instead of the
+  OpenAI-compatible endpoint; configs that name that endpoint keep working.
+- `packages/provider-google` is built on Google's official `@google/genai`
+  (3.11.0, Apache-2.0, a new dependency of that package only). API keys
+  only: no subscription sign-in, no Vertex. The key must come from the core;
+  key, address, API version and backend are passed explicitly, so the SDK's
+  environment variables cannot change them.
+- It follows the Anthropic adapter's final rules: errors carry only the HTTP
+  status and a strictly checked status word (fixed words for connection,
+  timeout and missing-key failures, no SDK error kept as the cause); one
+  abort controller per call remembers whether the caller or the deadline
+  stopped it first, the call races it and every request goes through a fetch
+  bound to it; onText is not called after a stop; `timeoutMs` is clamped to
+  a timer's range; safety, recitation, other stop reasons, empty replies and
+  a tool call cut off at `MAX_TOKENS` are errors.
+- Worth knowing: the SDK prints a warning from its constructor when both
+  `GOOGLE_API_KEY` and `GEMINI_API_KEY` are set, with no switch to turn it
+  off, so the adapter silences console output while the client is built (a
+  synchronous constructor). `automaticContinuation` is off, so a
+  `CONTINUATION` finish is reported as an error. A tool call's Gemini thought
+  signature rides on the tool call as `googleThoughtSignature`; the core's
+  `ToolCall` type does not declare it, so it survives the agent loop but not
+  anything that rebuilds tool calls. With a custom fetch, Node's own fetch
+  timeouts (300 s for headers and between body chunks) still apply.
+- Root `build` and `check` scripts and the Dockerfile's package.json COPY
+  lines include the package. Like the Anthropic adapter, it is not copied
+  into the Docker image or by `annex install --system` yet.
+- Tests run the real SDK against a local fake HTTP server; no cloud account
+  was used, so a live Gemini call, Windows and macOS are unverified. ROADMAP
+  could mark the Google part of M2 done once this is merged.
+
 ### 2026-12-16 · drew-codes-things · Anthropic adapter (M2, API-key providers, first part)
 
 - Providers get an optional `kind`: `openai` (the default, the existing
