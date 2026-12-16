@@ -38,6 +38,32 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Anthropic adapter (M2, API-key providers, first part)
+
+- Providers get an optional `kind`: `openai` (the default, the existing
+  client) or `anthropic`. `llm.ts` hands `chat`, `chatTurn` and `listModels`
+  for an adapter kind to `adapters.ts`, which loads the adapter package on
+  first use; nothing else in the core changed, and the core still has no
+  provider SDK. Core reads the key as before and passes it to the adapter; a
+  named key that is missing stops the call before the adapter runs.
+- New package `packages/provider-anthropic` on `@anthropic-ai/sdk` 1.22:
+  system text sent apart, tool calls and results translated both ways
+  (results of one turn go back in one user message), streaming through the
+  SDK's message stream, request-level prompt caching, `refusal` reported as
+  an error, HTTP errors as `provider/model: HTTP <status>` without the key,
+  paged model lists. No `temperature` (the SDK's request has none).
+- Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
+  Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
+  with the default kind keep working as before.
+- Tested with a local fake of the Messages and Models endpoints, through the
+  real SDK, and end to end through the built core. Not tried against the real
+  Anthropic API.
+- Left: copy adapters in `annex install --system` and the Docker image (they
+  say the adapter is not installed); pass thinking blocks back between tool
+  turns; the Google adapter; data policies, budgets and overflow.
+- For Jacob: ROADMAP.md still lists "a browser the agent drives" under "Still
+  to build", but #13 built it. Not edited, since ROADMAP is yours.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script
