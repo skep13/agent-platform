@@ -38,6 +38,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Optional ACP stdio bridge
+
+- Added `annex acp [--repo <name>]` using stable ACP v1, mapped to existing
+  allowlisted repository chats, replayable SSE, tool results, approvals and stop.
+  No core changes or runtime dependencies. See [ACP.md](ACP.md).
+- Proved official SDK 2.15.0 agent/client communication over child stdio with a
+  throwaway script before implementation; the SDK is not a dependency. Tests in
+  `packages/cli/test/acp.test.ts` drive a fake ACP client against a fake HTTP
+  core that follows the chat service (user echo first, 409 while a turn runs).
+  Native ACP full-file diffs are unavailable, so patches use tool text.
+- Cancel waits for the core to report the stopped turn (10 second cap) and each
+  prompt ignores events before its own user echo, so a late "Stopped." never
+  leaks into the next prompt.
+- T3 Code custom commands, its apps, real Zed UI, real models and cross-platform
+  execution remain unverified. Remote access follows the Tailscale decision.
+  ROADMAP was left untouched; the M2 ACP item can be marked built after review,
+  while client-specific verification stays open. No push or PR was made.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script
