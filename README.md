@@ -255,8 +255,10 @@ providers:
   `refusal`, or that reaches `max_tokens` part way through a tool call, is
   reported as an error rather than passed on.
 - The configured key is pinned on every request, so `ANTHROPIC_CUSTOM_HEADERS`
-  cannot swap in another credential, and a key echoed back in an error is
-  replaced with `[redacted]`. A request's time limit covers the whole call,
+  cannot swap in another credential. In error text, the key and anything
+  shaped like a credential (a run of 24 or more letters, digits or token
+  characters) are replaced with `[redacted]`, and the SDK's own logging is
+  off. A request's time limit covers the whole call: sign-in exchanges,
   retries and a streamed reply included.
 - `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
   through this adapter.

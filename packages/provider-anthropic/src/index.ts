@@ -76,6 +76,11 @@ class RefusalError extends Error {
   }
 }
 
+const CREDENTIAL_SHAPED = /[A-Za-z0-9_\-.~+/=]{24,}/g;
+const SILENT_LOGGER = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+
+type StopReason = "timeout" | "stopped";
+
 interface RequestOptions {
   signal: AbortSignal;
   timeout: number;
@@ -87,7 +92,8 @@ interface Call {
   client: Anthropic;
   options: RequestOptions;
   timeoutMs: number;
-  timedOut: () => boolean;
+  stoppedBy: () => StopReason | undefined;
+  finish: () => void;
   secrets: string[];
 }
 
@@ -96,6 +102,8 @@ function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: 
     baseURL: provider.baseUrl,
     timeout: timeoutMs,
     maxRetries: MAX_RETRIES,
+    logLevel: "off",
+    logger: SILENT_LOGGER,
     ...(credentials.apiKey ? { apiKey: credentials.apiKey } : {}),
   });
 }
@@ -111,15 +119,28 @@ function knownSecrets(credentials: Credentials, client: Anthropic): string[] {
 
 function startCall(where: string, provider: ProviderInfo, credentials: Credentials, timeoutMs: number, callerSignal: AbortSignal | undefined): Call {
   const client = clientFor(provider, credentials, timeoutMs);
-  const deadline = AbortSignal.timeout(timeoutMs);
-  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
+  const controller = new AbortController();
+  let reason: StopReason | undefined;
+  const stopWith = (why: StopReason) => {
+    if (reason) return;
+    reason = why;
+    controller.abort();
+  };
+  const onCallerStop = () => stopWith("stopped");
+  const timer = setTimeout(() => stopWith("timeout"), timeoutMs);
+  if (callerSignal?.aborted) stopWith("stopped");
+  else callerSignal?.addEventListener("abort", onCallerStop, { once: true });
   const headers = pinnedCredentialHeaders(credentials);
   return {
     where,
     client,
-    options: { signal, timeout: timeoutMs, ...(headers ? { headers } : {}) },
+    options: { signal: controller.signal, timeout: timeoutMs, ...(headers ? { headers } : {}) },
     timeoutMs,
-    timedOut: () => deadline.aborted,
+    stoppedBy: () => reason,
+    finish: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", onCallerStop);
+    },
     secrets: knownSecrets(credentials, client),
   };
 }
@@ -129,7 +150,8 @@ function describe(provider: ProviderInfo, model: string): string {
 }
 
 function redact(text: string, secrets: string[]): string {
-  return secrets.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+  const withoutKnown = secrets.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+  return withoutKnown.replace(CREDENTIAL_SHAPED, REDACTED);
 }
 
 function safeFailureText(call: Call, error: unknown): string {
@@ -138,12 +160,30 @@ function safeFailureText(call: Call, error: unknown): string {
   return `${call.where}: ${status}${redact(detail, call.secrets).slice(0, ERROR_DETAIL_LENGTH)}`;
 }
 
+function untilStopped(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    const stop = () => reject(new Error("stopped"));
+    if (signal.aborted) stop();
+    else signal.addEventListener("abort", stop, { once: true });
+  });
+}
+
+function ignoreLateFailure(work: Promise<unknown>): void {
+  work.catch(() => undefined);
+}
+
 async function explainFailures<T>(call: Call, run: () => Promise<T>): Promise<T> {
   try {
-    return await run();
+    const work = run();
+    ignoreLateFailure(work);
+    return await Promise.race([work, untilStopped(call.options.signal)]);
   } catch (e) {
-    if (call.timedOut()) throw new Error(`${call.where}: no reply within ${call.timeoutMs} ms`);
+    const reason = call.stoppedBy();
+    if (reason === "timeout") throw new Error(`${call.where}: no reply within ${call.timeoutMs} ms`);
+    if (reason === "stopped") throw new Error(`${call.where}: stopped`);
     throw new Error(safeFailureText(call, e));
+  } finally {
+    call.finish();
   }
 }
 

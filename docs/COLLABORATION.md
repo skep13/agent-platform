@@ -57,6 +57,11 @@ changes that touch the same files should be done one at a time, not in parallel.
   configured key is pinned per request over `ANTHROPIC_CUSTOM_HEADERS`; a
   tool call cut off at `max_tokens` is an error, not a call; `timeoutMs` is a
   deadline for the whole call (retry waits, stalled streams, model pages).
+- After the recheck: error text also drops anything credential-shaped (so
+  tokens the SDK found by itself and keys echoed back in part are hidden),
+  SDK logging is switched off, and each call races one abort controller that
+  remembers whether the caller or the deadline stopped it first, so a slow
+  sign-in exchange is bounded and a caller's stop is never called a timeout.
 - Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
   Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
   with the default kind keep working as before.

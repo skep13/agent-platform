@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -322,5 +325,72 @@ describe("review round 1", () => {
     const started = Date.now();
     await expect(adapter.listModels(provider, { apiKey: FAKE_KEY }, SHORT_TIMEOUT_MS)).rejects.toThrow(/no reply within/);
     expect(Date.now() - started).toBeLessThan(WELL_INSIDE_TEST_LIMIT_MS);
+  });
+});
+
+const LONG_KEY = `sk-ant-api03-${"a1B2c3D4e5".repeat(9)}`;
+const LONG_TOKEN = `tok_${"Z9y8X7w6V5".repeat(8)}`;
+const NO_PROFILES = () => mkdtempSync(join(tmpdir(), "annex-anthropic-empty-config-"));
+
+function federationConfig(baseUrl: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "annex-anthropic-federation-"));
+  mkdirSync(join(dir, "configs"));
+  writeFileSync(join(dir, "identity.txt"), "synthetic-identity", { mode: 0o600 });
+  writeFileSync(
+    join(dir, "configs", "default.json"),
+    JSON.stringify({
+      organization_id: "synthetic-org",
+      base_url: baseUrl,
+      authentication: { type: "oidc_federation", federation_rule_id: "synthetic-rule", identity_token: { source: "file", path: join(dir, "identity.txt") } },
+    }),
+  );
+  return dir;
+}
+
+describe("review round 2", () => {
+  it("hides a key that comes back cut short", async () => {
+    replies.push(json(401, { type: "error", error: { type: "authentication_error", message: `invalid key ${LONG_KEY.slice(0, -4)}****` } }));
+    const error = await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: LONG_KEY }).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/HTTP 401/);
+    expect(everythingAbout(error)).not.toContain(LONG_KEY.slice(0, 24));
+  });
+
+  it("hides a token the SDK found by itself when the core passed no key", async () => {
+    vi.stubEnv("ANTHROPIC_CONFIG_DIR", NO_PROFILES());
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", `Authorization: Bearer ${LONG_TOKEN}`);
+    replies.push((res, req) => json(403, { type: "error", error: { type: "permission_error", message: `bad ${String(req.headers.authorization)}` } })(res, req));
+    const error = await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, {}).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/HTTP 403/);
+    expect(everythingAbout(error)).not.toContain(LONG_TOKEN);
+  });
+
+  it("keeps the SDK quiet even when ANTHROPIC_LOG asks for debug output", async () => {
+    vi.stubEnv("ANTHROPIC_LOG", "debug");
+    const logged: unknown[] = [];
+    const spies = (["debug", "info", "warn", "error", "log"] as const).map((name) => vi.spyOn(console, name).mockImplementation((...args: unknown[]) => void logged.push(args)));
+    replies.push((res, req) => json(401, { type: "error", error: { type: "authentication_error", message: `bad ${keyHeaders(req)}` } })(res, req));
+    await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: LONG_KEY }).catch(() => undefined);
+    for (const spy of spies) spy.mockRestore();
+    expect(JSON.stringify(logged)).not.toContain(LONG_KEY);
+  });
+
+  it("holds the deadline while the SDK exchanges credentials", async () => {
+    vi.stubEnv("ANTHROPIC_CONFIG_DIR", federationConfig(provider.baseUrl));
+    replies.push(() => {});
+    const started = Date.now();
+    await expect(adapter.chat({ provider, model: MODEL, timeoutMs: SHORT_TIMEOUT_MS, messages: [{ role: "user", content: "x" }] }, {})).rejects.toThrow(/no reply within/);
+    expect(Date.now() - started).toBeLessThan(WELL_INSIDE_TEST_LIMIT_MS);
+  });
+
+  it("reports a stop by the caller as a stop, not a timeout, even during the credential exchange", async () => {
+    vi.stubEnv("ANTHROPIC_CONFIG_DIR", federationConfig(provider.baseUrl));
+    replies.push(() => {});
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    const started = Date.now();
+    const error = await adapter.chat({ provider, model: MODEL, timeoutMs: 1500, signal: stop.signal, messages: [{ role: "user", content: "x" }] }, {}).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/stopped/);
+    expect((error as Error).message).not.toMatch(/no reply within/);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
