@@ -1,4 +1,5 @@
 import { ROLES, SKILLS, type Config, type ProviderConfig, type Role, type Skill } from "./config.js";
+import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
 
 export interface Model {
@@ -12,7 +13,11 @@ export interface Model {
   /** Per-skill scores that override score for that skill. */
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  scoreSource?: "config" | "default";
+  scoreSources?: Record<Skill, ScoreSource>;
 }
+
+export type ScoreSource = "config" | "eval" | "default";
 
 /** A model's score for a skill: its per-skill score if set, else its overall score. */
 export function scoreFor(m: Model, skill?: Skill): number {
@@ -34,12 +39,16 @@ const DEFAULT_ROLES: Role[] = ["worker", "overseer"];
 /** Keeps the list of models from every provider and fills slots by score. */
 export class Registry {
   private models = new Map<string, Model>();
+  private evals: EvalStore;
+  private evalScores = new Map<string, Partial<Record<Skill, number>>>();
   private status = new Map<string, ProviderStatus>();
 
   constructor(
     private config: Config,
     private lister: Lister = (p) => listModels(p),
-  ) {}
+  ) {
+    this.evals = new EvalStore(config.dataDir);
+  }
 
   provider(id: string): ProviderConfig | undefined {
     return this.config.providers.find((p) => p.id === id);
@@ -47,6 +56,7 @@ export class Registry {
 
   /** Asks every provider for its models. Providers that fail are marked offline. */
   async refresh(): Promise<void> {
+    this.loadEvalScores();
     await Promise.all(
       this.config.providers.map(async (p) => {
         try {
@@ -72,16 +82,44 @@ export class Registry {
   private upsert(provider: string, name: string, online: boolean): void {
     const id = `${provider}/${name}`;
     const s = this.config.models[id] ?? {};
+    const evaluated = this.evalScores.get(id) ?? {};
+    const overallScore = typeof s.score === "number" ? s.score : undefined;
+    const hasOverallScore = overallScore !== undefined;
+    const scores: Partial<Record<Skill, number>> = {};
+    const scoreSources = {} as Record<Skill, ScoreSource>;
+    for (const skill of SKILLS) {
+      const configured = s.scores?.[skill];
+      const fromEval = hasOverallScore ? undefined : evaluated[skill];
+      const value = configured ?? fromEval;
+      if (value !== undefined) scores[skill] = value;
+      scoreSources[skill] = configured !== undefined || hasOverallScore ? "config" : fromEval !== undefined ? "eval" : "default";
+    }
     this.models.set(id, {
       id,
       provider,
       name,
       roles: (s.roles ?? DEFAULT_ROLES).filter((r) => ROLES.includes(r)),
       skills: (s.skills ?? SKILLS).filter((k) => SKILLS.includes(k)),
-      score: typeof s.score === "number" ? s.score : 0.5,
-      scores: s.scores ?? {},
+      score: overallScore ?? 0.5,
+      scores,
+      scoreSources,
+      scoreSource: hasOverallScore ? "config" : "default",
       online,
     });
+  }
+
+  private loadEvalScores(): void {
+    try {
+      this.evalScores = this.evals.allScores();
+    } catch (e) {
+      console.warn(`Eval scores unavailable, using config and defaults: ${(e as Error).message}`);
+      this.evalScores = new Map();
+    }
+  }
+
+  reloadEvalScores(): void {
+    this.loadEvalScores();
+    for (const model of this.models.values()) this.upsert(model.provider, model.name, model.online);
   }
 
   list(): Model[] {
