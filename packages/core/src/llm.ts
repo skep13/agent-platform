@@ -6,7 +6,19 @@ export interface ChatMessage {
   content: string;
 }
 
+export interface Usage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cost?: number;
+}
+
+function reportedUsage(raw: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | undefined): Usage | undefined {
+  if (!raw) return undefined;
+  return { inputTokens: raw.prompt_tokens, outputTokens: raw.completion_tokens, cost: raw.cost };
+}
+
 export interface ChatRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderConfig;
   model: string;
   messages: ChatMessage[];
@@ -66,7 +78,10 @@ export const chat: ChatFn = async (req) => {
   }
   const data = (await res.json()) as {
     choices?: { message?: { content?: string; reasoning_content?: string } }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
   };
+  const usage = reportedUsage(data.usage);
+  if (usage) req.onUsage?.(usage);
   const content = data.choices?.[0]?.message?.content ?? "";
   return stripThinking(content);
 };
@@ -118,6 +133,7 @@ export interface TurnRequest {
 }
 
 export interface Turn {
+  usage?: Usage;
   content: string;
   toolCalls: ToolCall[];
 }
@@ -274,6 +290,7 @@ export const chatTurn: TurnFn = async (req) => {
   if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
   if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
   const data = (await res.json()) as {
+    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
     choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
   };
   const message = data.choices?.[0]?.message;
@@ -282,5 +299,5 @@ export const chatTurn: TurnFn = async (req) => {
     name: c.function?.name ?? "",
     arguments: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}),
   }));
-  return { content: stripThinking(message?.content ?? ""), toolCalls };
+  return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage) };
 };
