@@ -32,6 +32,14 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
+## Connector health
+
+Authenticated `GET /api/info` includes `connectors` when the connector registry
+is wired by the core. Each entry has `id`, `state` (`stopped`, `connecting`,
+`connected`, or `error`), `pendingApprovals`, and an optional sanitized `error`.
+No token values or Slack API response bodies are returned. Setup and limits:
+[CONNECTORS.md](CONNECTORS.md).
+
 ## Who may call it
 
 One owner per install is the model: there are no user accounts, only the
