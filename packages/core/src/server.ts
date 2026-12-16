@@ -1,3 +1,4 @@
+import type { ConnectorRegistry } from "./connectors.js";
 import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -126,7 +127,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -270,7 +271,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   }));
 
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots() }),
+    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
