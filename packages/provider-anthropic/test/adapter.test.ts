@@ -1,0 +1,238 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { ProviderAdapter } from "../../core/src/adapters.js";
+import { adapter } from "../src/index.js";
+
+const FAKE_KEY = "sk-ant-fake-test-key";
+const MODEL = "claude-test";
+
+interface SeenRequest {
+  method: string;
+  url: string;
+  headers: IncomingMessage["headers"];
+  body: Record<string, unknown> | null;
+}
+
+type Reply = (res: ServerResponse, req: SeenRequest) => void;
+
+const seen: SeenRequest[] = [];
+const replies: Reply[] = [];
+let server: Server;
+let provider: { id: string; kind: "anthropic"; baseUrl: string };
+
+function json(status: number, body: unknown): Reply {
+  return (res) => {
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+}
+
+function message(content: unknown[], stopReason = "end_turn"): Record<string, unknown> {
+  return {
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: MODEL,
+    content,
+    stop_reason: stopReason,
+    stop_sequence: null,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  };
+}
+
+function sse(events: Record<string, unknown>[]): Reply {
+  return (res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    for (const event of events) res.write(`event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`);
+    res.end();
+  };
+}
+
+function keyHeaders(req: SeenRequest): string {
+  return `${String(req.headers["x-api-key"] ?? "")} ${String(req.headers.authorization ?? "")}`;
+}
+
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c: Buffer) => chunks.push(c));
+    req.on("end", () => {
+      const text = Buffer.concat(chunks).toString("utf8");
+      const request: SeenRequest = { method: req.method ?? "", url: req.url ?? "", headers: req.headers, body: text ? (JSON.parse(text) as Record<string, unknown>) : null };
+      seen.push(request);
+      const reply = replies.shift();
+      if (!reply) return json(500, { type: "error", error: { type: "api_error", message: "no reply queued" } })(res, request);
+      reply(res, request);
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  provider = { id: "claude", kind: "anthropic", baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+});
+
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+beforeEach(() => {
+  seen.length = 0;
+  replies.length = 0;
+});
+
+describe("the adapter contract", () => {
+  it("matches what the core expects of an adapter", () => {
+    const checked: ProviderAdapter = adapter;
+    expect(typeof checked.chat).toBe("function");
+  });
+});
+
+describe("chat", () => {
+  it("sends system text apart, caches the request, sends no temperature and returns the text", async () => {
+    replies.push(json(200, message([{ type: "text", text: "Hello " }, { type: "text", text: "there." }])));
+    const reply = await adapter.chat(
+      {
+        provider,
+        model: MODEL,
+        temperature: 0.3,
+        messages: [
+          { role: "system", content: "Be brief." },
+          { role: "system", content: "Answer in English." },
+          { role: "user", content: "Hi" },
+          { role: "assistant", content: "Hello." },
+          { role: "user", content: "How are you?" },
+        ],
+      },
+      { apiKey: FAKE_KEY },
+    );
+    expect(reply).toBe("Hello there.");
+    const [request] = seen;
+    expect(request!.method).toBe("POST");
+    expect(request!.url).toBe("/v1/messages");
+    expect(keyHeaders(request!)).toContain(FAKE_KEY);
+    expect(request!.body).toMatchObject({
+      model: MODEL,
+      max_tokens: 2048,
+      system: "Be brief.\n\nAnswer in English.",
+      cache_control: { type: "ephemeral" },
+      messages: [
+        { role: "user", content: "Hi" },
+        { role: "assistant", content: "Hello." },
+        { role: "user", content: "How are you?" },
+      ],
+    });
+    expect(request!.body).not.toHaveProperty("temperature");
+  });
+
+  it("asks for one JSON object in the system text when json is set", async () => {
+    replies.push(json(200, message([{ type: "text", text: '{"skill":"code"}' }])));
+    await adapter.chat({ provider, model: MODEL, json: true, maxTokens: 200, messages: [{ role: "user", content: "route this" }] }, { apiKey: FAKE_KEY });
+    expect(String(seen[0]!.body!.system)).toMatch(/one JSON object/);
+    expect(seen[0]!.body!.max_tokens).toBe(200);
+  });
+
+  it("reports a refusal instead of returning an empty reply", async () => {
+    replies.push(json(200, message([], "refusal")));
+    await expect(adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).rejects.toThrow(/claude\/claude-test: the model refused/);
+  });
+
+  it("names the provider, model and status on an HTTP error and never shows the key", async () => {
+    replies.push(json(401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }));
+    const failure = adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY });
+    await expect(failure).rejects.toThrow(/claude\/claude-test: HTTP 401/);
+    await expect(failure).rejects.not.toThrow(FAKE_KEY);
+  });
+});
+
+describe("turns with tools", () => {
+  it("translates tools, tool calls and tool results, and reads tool calls back", async () => {
+    replies.push(json(200, message([{ type: "text", text: "Reading it." }, { type: "tool_use", id: "toolu_2", name: "read_file", input: { path: "b.ts" } }], "tool_use")));
+    const turn = await adapter.turn(
+      {
+        provider,
+        model: MODEL,
+        tools: [{ name: "read_file", description: "Read a file", parameters: { type: "object", properties: { path: { type: "string" } } } }],
+        messages: [
+          { role: "system", content: "You edit code." },
+          { role: "user", content: "Look at a.ts and c.ts" },
+          {
+            role: "assistant",
+            content: "Looking.",
+            toolCalls: [
+              { id: "toolu_1", name: "read_file", arguments: '{"path":"a.ts"}' },
+              { id: "toolu_3", name: "read_file", arguments: "not json" },
+            ],
+          },
+          { role: "tool", toolCallId: "toolu_1", content: "export const a = 1;" },
+          { role: "tool", toolCallId: "toolu_3", content: "export const c = 3;" },
+        ],
+      },
+      { apiKey: FAKE_KEY },
+    );
+    expect(turn).toEqual({ content: "Reading it.", toolCalls: [{ id: "toolu_2", name: "read_file", arguments: '{"path":"b.ts"}' }] });
+    const body = seen[0]!.body!;
+    expect(body.max_tokens).toBe(4096);
+    expect(body.system).toBe("You edit code.");
+    expect(body.tools).toEqual([{ name: "read_file", description: "Read a file", input_schema: { type: "object", properties: { path: { type: "string" } } } }]);
+    expect(body.messages).toEqual([
+      { role: "user", content: "Look at a.ts and c.ts" },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Looking." },
+          { type: "tool_use", id: "toolu_1", name: "read_file", input: { path: "a.ts" } },
+          { type: "tool_use", id: "toolu_3", name: "read_file", input: { arguments: "not json" } },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: "export const a = 1;" },
+          { type: "tool_result", tool_use_id: "toolu_3", content: "export const c = 3;" },
+        ],
+      },
+    ]);
+  });
+
+  it("streams text to onText and still returns the whole turn", async () => {
+    replies.push(
+      sse([
+        { type: "message_start", message: message([], null as unknown as string) },
+        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Let me " } },
+        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "check." } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "toolu_9", name: "list_files", input: {} } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"dir":' } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '"src"}' } },
+        { type: "content_block_stop", index: 1 },
+        { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 12 } },
+        { type: "message_stop" },
+      ]),
+    );
+    const pieces: string[] = [];
+    const turn = await adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "list src" }], onText: (d) => pieces.push(d) }, { apiKey: FAKE_KEY });
+    expect(pieces.join("")).toBe("Let me check.");
+    expect(turn).toEqual({ content: "Let me check.", toolCalls: [{ id: "toolu_9", name: "list_files", arguments: '{"dir":"src"}' }] });
+    expect(seen[0]!.body!.stream).toBe(true);
+  });
+
+  it("reports a refusal that arrives at the end of a stream", async () => {
+    replies.push(
+      sse([
+        { type: "message_start", message: message([], null as unknown as string) },
+        { type: "message_delta", delta: { stop_reason: "refusal", stop_sequence: null }, usage: { output_tokens: 0 } },
+        { type: "message_stop" },
+      ]),
+    );
+    await expect(adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "x" }], onText: () => {} }, { apiKey: FAKE_KEY })).rejects.toThrow(/refused/);
+  });
+});
+
+describe("listing models", () => {
+  it("follows the pages and returns every model id", async () => {
+    replies.push(json(200, { data: [{ id: "claude-a", type: "model" }], has_more: true, first_id: "claude-a", last_id: "claude-a" }));
+    replies.push(json(200, { data: [{ id: "claude-b", type: "model" }], has_more: false, first_id: "claude-b", last_id: "claude-b" }));
+    expect(await adapter.listModels(provider, { apiKey: FAKE_KEY }, 5000)).toEqual(["claude-a", "claude-b"]);
+    expect(seen.map((r) => r.url.split("?")[0])).toEqual(["/v1/models", "/v1/models"]);
+    expect(seen[1]!.url).toContain("after_id=claude-a");
+    expect(keyHeaders(seen[0]!)).toContain(FAKE_KEY);
+  });
+});
