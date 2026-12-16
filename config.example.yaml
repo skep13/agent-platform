@@ -15,6 +15,15 @@ server:
 
 dataDir: ./data
 
+connectors:
+  slack:
+    enabled: false
+    teamId: TWORKSPACE
+    ownerIds: [UOWNER]
+    channelId: null
+    appTokenEnv: ANNEX_SLACK_APP_TOKEN
+    botTokenEnv: ANNEX_SLACK_BOT_TOKEN
+
 tasks:
   split:
     # Let the overseer split a task into sub-tasks that several workers run at
