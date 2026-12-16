@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { createInterface } from "node:readline/promises";
+import { runAcp } from "./acp.js";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
 
@@ -33,12 +34,15 @@ const interrupt = () => {
   }
   if (abort.signal.aborted) process.exit(130);
   abort.abort();
+  if (command === "acp") return;
   console.log("\nStopping the task on the server. Press Ctrl-C again to quit now.");
 };
 process.on("SIGINT", interrupt);
 rl?.on("SIGINT", interrupt); // a terminal sends Ctrl-C to readline, not to the process
 
-process.exitCode = await run(process.argv.slice(2), {
+process.exitCode = command === "acp" && !process.argv.includes("--help") && !process.argv.includes("-h")
+  ? await runAcp(process.argv.slice(2), process.env, process.stdin, process.stdout, abort.signal)
+  : await run(process.argv.slice(2), {
   ask: rl ? (q) => rl.question(q) : undefined,
   signal: abort.signal,
   turnSignal: () => (turn = new AbortController()).signal,
