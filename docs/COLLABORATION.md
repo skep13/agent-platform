@@ -52,6 +52,11 @@ changes that touch the same files should be done one at a time, not in parallel.
   SDK's message stream, request-level prompt caching, `refusal` reported as
   an error, HTTP errors as `provider/model: HTTP <status>` without the key,
   paged model lists. No `temperature` (the SDK's request has none).
+- After an independent review: errors are rebuilt as plain text with every
+  known key replaced by `[redacted]` and no SDK error kept as the cause; the
+  configured key is pinned per request over `ANTHROPIC_CUSTOM_HEADERS`; a
+  tool call cut off at `max_tokens` is an error, not a call; `timeoutMs` is a
+  deadline for the whole call (retry waits, stalled streams, model pages).
 - Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
   Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
   with the default kind keep working as before.

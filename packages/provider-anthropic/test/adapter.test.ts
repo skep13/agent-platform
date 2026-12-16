@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderAdapter } from "../../core/src/adapters.js";
 import { adapter } from "../src/index.js";
 
@@ -49,6 +49,28 @@ function sse(events: Record<string, unknown>[]): Reply {
   };
 }
 
+function stall(firstEvents: Record<string, unknown>[] = []): Reply {
+  return (res) => {
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    for (const event of firstEvents) res.write(`event: ${String(event.type)}\ndata: ${JSON.stringify(event)}\n\n`);
+  };
+}
+
+function rateLimited(retryAfterMs: number): Reply {
+  return (res) => {
+    res.writeHead(429, { "content-type": "application/json", "retry-after-ms": String(retryAfterMs) });
+    res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "slow down" } }));
+  };
+}
+
+function everythingAbout(error: unknown): string {
+  const e = error as Error & { cause?: unknown };
+  return [e.message, e.stack, String(e.cause), JSON.stringify(e.cause ?? null), JSON.stringify(Object.entries(e))].join("\n");
+}
+
+const SHORT_TIMEOUT_MS = 200;
+const WELL_INSIDE_TEST_LIMIT_MS = 2000;
+
 function keyHeaders(req: SeenRequest): string {
   return `${String(req.headers["x-api-key"] ?? "")} ${String(req.headers.authorization ?? "")}`;
 }
@@ -70,7 +92,14 @@ beforeAll(async () => {
   provider = { id: "claude", kind: "anthropic", baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 });
 
-afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+afterAll(() => {
+  server.closeAllConnections();
+  return new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 beforeEach(() => {
   seen.length = 0;
@@ -234,5 +263,64 @@ describe("listing models", () => {
     expect(seen.map((r) => r.url.split("?")[0])).toEqual(["/v1/models", "/v1/models"]);
     expect(seen[1]!.url).toContain("after_id=claude-a");
     expect(keyHeaders(seen[0]!)).toContain(FAKE_KEY);
+  });
+});
+
+describe("review round 1", () => {
+  it("never puts the key into an error, even when the server echoes it back", async () => {
+    replies.push((res, req) => json(401, { type: "error", error: { type: "authentication_error", message: `bad credential ${keyHeaders(req)}` } })(res, req));
+    const error = await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY }).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/claude\/claude-test: HTTP 401/);
+    expect(everythingAbout(error)).not.toContain(FAKE_KEY);
+  });
+
+  it("keeps the configured key when ANTHROPIC_CUSTOM_HEADERS names other credentials", async () => {
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "Authorization: Bearer other-token\nX-Api-Key: other-key");
+    replies.push(json(200, message([{ type: "text", text: "ok" }])));
+    await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY });
+    expect(seen[0]!.headers.authorization).toBe(`Bearer ${FAKE_KEY}`);
+    expect(seen[0]!.headers["x-api-key"]).toBeUndefined();
+  });
+
+  it("refuses a tool call that was cut off at max_tokens in a stream", async () => {
+    replies.push(
+      sse([
+        { type: "message_start", message: message([], null as unknown as string) },
+        { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "toolu_1", name: "write_file", input: {} } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"path":"config.json","content":"tru' } },
+        { type: "content_block_stop", index: 0 },
+        { type: "message_delta", delta: { stop_reason: "max_tokens", stop_sequence: null }, usage: { output_tokens: 4096 } },
+        { type: "message_stop" },
+      ]),
+    );
+    await expect(adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "x" }], onText: () => {} }, { apiKey: FAKE_KEY })).rejects.toThrow(/max_tokens.*tool call/);
+  });
+
+  it("refuses a tool call that was cut off at max_tokens without streaming", async () => {
+    replies.push(json(200, message([{ type: "tool_use", id: "toolu_1", name: "write_file", input: { path: "a" } }], "max_tokens")));
+    await expect(adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).rejects.toThrow(/max_tokens.*tool call/);
+  });
+
+  it("gives up on a stalled stream when timeoutMs runs out", async () => {
+    replies.push(stall([{ type: "message_start", message: message([], null as unknown as string) }]));
+    const started = Date.now();
+    await expect(adapter.turn({ provider, model: MODEL, timeoutMs: SHORT_TIMEOUT_MS, messages: [{ role: "user", content: "x" }], onText: () => {} }, { apiKey: FAKE_KEY })).rejects.toThrow(
+      new RegExp(`no reply within ${SHORT_TIMEOUT_MS} ms`),
+    );
+    expect(Date.now() - started).toBeLessThan(WELL_INSIDE_TEST_LIMIT_MS);
+  });
+
+  it("does not wait out a retry delay longer than timeoutMs", async () => {
+    replies.push(rateLimited(3000));
+    const started = Date.now();
+    await expect(adapter.chat({ provider, model: MODEL, timeoutMs: SHORT_TIMEOUT_MS, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).rejects.toThrow(/no reply within/);
+    expect(Date.now() - started).toBeLessThan(WELL_INSIDE_TEST_LIMIT_MS);
+  });
+
+  it("gives up on a stalled model list when its timeout runs out", async () => {
+    replies.push(() => {});
+    const started = Date.now();
+    await expect(adapter.listModels(provider, { apiKey: FAKE_KEY }, SHORT_TIMEOUT_MS)).rejects.toThrow(/no reply within/);
+    expect(Date.now() - started).toBeLessThan(WELL_INSIDE_TEST_LIMIT_MS);
   });
 });

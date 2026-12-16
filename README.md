@@ -252,7 +252,12 @@ providers:
   own (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`).
 - Each request asks Anthropic to cache the prompt. `temperature` is not sent:
   the SDK's Messages request has no such setting. A reply that stops with
-  `refusal` is reported as an error rather than an empty answer.
+  `refusal`, or that reaches `max_tokens` part way through a tool call, is
+  reported as an error rather than passed on.
+- The configured key is pinned on every request, so `ANTHROPIC_CUSTOM_HEADERS`
+  cannot swap in another credential, and a key echoed back in an error is
+  replaced with `[redacted]`. A request's time limit covers the whole call,
+  retries and a streamed reply included.
 - `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
   through this adapter.
 - Not yet: the adapter is not copied by `annex install --system` or into the

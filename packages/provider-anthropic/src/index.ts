@@ -67,12 +67,28 @@ const ERROR_DETAIL_LENGTH = 200;
 const CACHE_WHOLE_REQUEST: Anthropic.CacheControlEphemeral = { type: "ephemeral" };
 const JSON_INSTRUCTION = "Reply with one JSON object and nothing else.";
 const SYSTEM_SEPARATOR = "\n\n";
+const REDACTED = "[redacted]";
 
 class RefusalError extends Error {
   constructor(where: string) {
     super(`${where}: the model refused this request (stop reason "refusal").`);
     this.name = "RefusalError";
   }
+}
+
+interface RequestOptions {
+  signal: AbortSignal;
+  timeout: number;
+  headers?: Record<string, string | null>;
+}
+
+interface Call {
+  where: string;
+  client: Anthropic;
+  options: RequestOptions;
+  timeoutMs: number;
+  timedOut: () => boolean;
+  secrets: string[];
 }
 
 function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Anthropic {
@@ -84,18 +100,50 @@ function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: 
   });
 }
 
+function pinnedCredentialHeaders(credentials: Credentials): Record<string, string | null> | undefined {
+  if (!credentials.apiKey) return undefined;
+  return { Authorization: `Bearer ${credentials.apiKey}`, "X-Api-Key": null };
+}
+
+function knownSecrets(credentials: Credentials, client: Anthropic): string[] {
+  return [credentials.apiKey, client.apiKey, client.authToken].filter((s): s is string => typeof s === "string" && s.length > 0);
+}
+
+function startCall(where: string, provider: ProviderInfo, credentials: Credentials, timeoutMs: number, callerSignal: AbortSignal | undefined): Call {
+  const client = clientFor(provider, credentials, timeoutMs);
+  const deadline = AbortSignal.timeout(timeoutMs);
+  const signal = callerSignal ? AbortSignal.any([callerSignal, deadline]) : deadline;
+  const headers = pinnedCredentialHeaders(credentials);
+  return {
+    where,
+    client,
+    options: { signal, timeout: timeoutMs, ...(headers ? { headers } : {}) },
+    timeoutMs,
+    timedOut: () => deadline.aborted,
+    secrets: knownSecrets(credentials, client),
+  };
+}
+
 function describe(provider: ProviderInfo, model: string): string {
   return `${provider.id}/${model}`;
 }
 
-async function explainFailures<T>(where: string, call: () => Promise<T>): Promise<T> {
+function redact(text: string, secrets: string[]): string {
+  return secrets.reduce((out, secret) => out.split(secret).join(REDACTED), text);
+}
+
+function safeFailureText(call: Call, error: unknown): string {
+  const status = error instanceof APIError && error.status !== undefined ? `HTTP ${error.status} ` : "";
+  const detail = error instanceof Error ? error.message : String(error);
+  return `${call.where}: ${status}${redact(detail, call.secrets).slice(0, ERROR_DETAIL_LENGTH)}`;
+}
+
+async function explainFailures<T>(call: Call, run: () => Promise<T>): Promise<T> {
   try {
-    return await call();
+    return await run();
   } catch (e) {
-    if (e instanceof APIError && e.status !== undefined) {
-      throw new Error(`${where}: HTTP ${e.status} ${e.message.slice(0, ERROR_DETAIL_LENGTH)}`, { cause: e });
-    }
-    throw e;
+    if (call.timedOut()) throw new Error(`${call.where}: no reply within ${call.timeoutMs} ms`);
+    throw new Error(safeFailureText(call, e));
   }
 }
 
@@ -162,17 +210,20 @@ function readTurn(where: string, message: Anthropic.Message): Turn {
   const toolCalls = message.content
     .filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
     .map((block) => ({ id: block.id, name: block.name, arguments: JSON.stringify(block.input ?? {}) }));
+  const toolCallWasCutOff = message.stop_reason === "max_tokens" && toolCalls.length > 0;
+  if (toolCallWasCutOff) {
+    throw new Error(`${where}: the reply reached max_tokens while writing a tool call, so the call is incomplete and was not passed on.`);
+  }
   return { content, toolCalls };
 }
 
 export const adapter = {
   async chat(req: ChatRequest, credentials: Credentials): Promise<string> {
     const where = describe(req.provider, req.model);
-    const timeoutMs = req.timeoutMs ?? REQUEST_TIMEOUT_MS;
-    const client = clientFor(req.provider, credentials, timeoutMs);
+    const call = startCall(where, req.provider, credentials, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal);
     const system = systemText(req.messages, req.json === true);
-    const message = await explainFailures(where, () =>
-      client.messages.create(
+    const message = await explainFailures(call, () =>
+      call.client.messages.create(
         {
           model: req.model,
           max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
@@ -180,7 +231,7 @@ export const adapter = {
           cache_control: CACHE_WHOLE_REQUEST,
           ...(system ? { system } : {}),
         },
-        { signal: req.signal, timeout: timeoutMs },
+        call.options,
       ),
     );
     return readTurn(where, message).content;
@@ -188,8 +239,7 @@ export const adapter = {
 
   async turn(req: TurnRequest, credentials: Credentials): Promise<Turn> {
     const where = describe(req.provider, req.model);
-    const timeoutMs = req.timeoutMs ?? REQUEST_TIMEOUT_MS;
-    const client = clientFor(req.provider, credentials, timeoutMs);
+    const call = startCall(where, req.provider, credentials, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal);
     const system = systemText(req.messages, false);
     const params = {
       model: req.model,
@@ -199,11 +249,10 @@ export const adapter = {
       ...(system ? { system } : {}),
       ...(req.tools?.length ? { tools: toAnthropicTools(req.tools) } : {}),
     };
-    const options = { signal: req.signal, timeout: timeoutMs };
     const onText = req.onText;
-    const message = await explainFailures(where, () => {
-      if (!onText) return client.messages.create(params, options);
-      const stream = client.messages.stream(params, options);
+    const message = await explainFailures(call, () => {
+      if (!onText) return call.client.messages.create(params, call.options);
+      const stream = call.client.messages.stream(params, call.options);
       stream.on("text", (delta) => onText(delta));
       return stream.finalMessage();
     });
@@ -211,10 +260,10 @@ export const adapter = {
   },
 
   async listModels(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Promise<string[]> {
-    const client = clientFor(provider, credentials, timeoutMs);
-    return explainFailures(provider.id, async () => {
+    const call = startCall(provider.id, provider, credentials, timeoutMs, undefined);
+    return explainFailures(call, async () => {
       const ids: string[] = [];
-      for await (const model of client.models.list()) ids.push(model.id);
+      for await (const model of call.client.models.list({}, call.options)) ids.push(model.id);
       return ids;
     });
   },
