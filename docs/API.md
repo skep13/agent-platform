@@ -304,6 +304,7 @@ event; nothing happens off the timeline.
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
 | `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
 | `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `subscription` | `model`, `routeLabel`, `phase` (`started`, `finished`, `refused` or `failed`), `usage`, `isolation?` (`container`, `jail` or `unsandboxed`), `reason?` | A subscription worker ran, or was refused (switched off, over its limit, not installed, no sandbox). `usage` is as in `GET /api/models`. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
@@ -944,7 +945,7 @@ These exist for the web UI and are not covered by the terminal client.
 |---|---|
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
-| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |

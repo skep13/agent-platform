@@ -38,6 +38,27 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Subscription workers (M2, local branch, no real run)
+
+- New `subscription-config.ts`, `subscriptions.ts`, `subscription-switch.ts`;
+  wiring in `config.ts`, `registry.ts`, `tasks.ts`, `main.ts`, and an
+  optional `-i` in `containers.ts` `runArgs`. Owner's own Claude Code and
+  Codex CLI as coding workers `subscription/claude-code` and
+  `subscription/codex-cli`, off unless `subscriptions.<cli>.enabled`. Design
+  and limits: [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md).
+- Runs per hour and per day persist in `dataDir/subscription-usage.json`;
+  over the limit or switched off, the route is refused with a `subscription`
+  timeline event and the task falls back to the next worker unless the task
+  named the model. `GET /api/models` shows `routeLabel` and `usage`.
+- Task text goes to the CLI on stdin by default; a bare `{task}` argument must
+  follow `--`. Commands must be a name on PATH or an absolute path.
+- Tested only with fake CLIs (node scripts). No real Claude Code or Codex run;
+  flags come from `--help` of codex-cli 0.174.0 and Claude Code 2.1.348.
+- Know this: the host jail and task containers have no network and no CLI
+  login, so a real run only works with `allowUnsandboxed: true` on a host with
+  no jail. Making a safe sandbox for a signed-in CLI is open. Only `commands`
+  tier tasks may use these workers. ROADMAP M2 may want a line saying so.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script
