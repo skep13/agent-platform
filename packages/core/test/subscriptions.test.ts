@@ -2,7 +2,7 @@ import { serve } from "@hono/node-server";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -291,7 +291,7 @@ describe("subscription boundaries", () => {
     expect(result).toBe("Container finished");
     const args = JSON.parse(readFileSync(join(root, "launch.json"), "utf8")) as string[];
     expect(args).toEqual(expect.arrayContaining(["--read-only", "--network", "none", "--cap-drop", "ALL", "--pids-limit", "512", "HOME=/tmp"]));
-    expect(args).toContain(`type=bind,source=${join(root, ".git")},target=/work/.git,readonly`);
+    expect(args).toContain(`type=bind,source=${join(realpathSync(root), ".git")},target=/work/.git,readonly`);
     expect(args.slice(-3)).toEqual([process.execPath, "--", "owner request"]);
     expect(args).not.toContain("-i");
   });
