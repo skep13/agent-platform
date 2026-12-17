@@ -123,7 +123,7 @@ function connect(path: string, migrations: Migration[]): Shared {
 }
 
 const damaged = (path: string, detail: string): StorageError =>
-  new StorageError(`${path} is damaged (${detail}). It has not been changed or deleted. Copy it somewhere safe, restore a ${DATABASE_FILE}.before-v* or .pre-sqlite backup, or set storage.backend to files.`, "damaged");
+  new StorageError(`${path} is damaged (${detail}). It has not been changed or deleted. Copy it somewhere safe, restore a ${DATABASE_FILE}.before-v* or tasks.json.pre-sqlite backup, or move it away yourself (nothing is deleted for you).`, "damaged");
 
 function verifyIntact(db: DatabaseSync, path: string): void {
   const rows = db.prepare("PRAGMA quick_check").all() as { quick_check: string }[];
@@ -158,11 +158,14 @@ function backupInto(db: DatabaseSync, target: string): void {
   db.prepare("VACUUM INTO ?").run(free);
 }
 
-function abandon(db: DatabaseSync): void {
+const NO_TRANSACTION = /no transaction is active/i;
+
+function abandon(db: DatabaseSync, cause: unknown): void {
   try {
     db.exec("ROLLBACK");
-  } catch {
-    return;
+  } catch (e) {
+    if (NO_TRANSACTION.test(errorText(e))) return;
+    throw new Error(`${errorText(cause)}; the rollback also failed (${errorText(e)}), so restart the core`);
   }
 }
 
@@ -175,7 +178,7 @@ function inTransaction<T>(shared: Shared, work: () => T): T {
     shared.db.exec("COMMIT");
     return result;
   } catch (e) {
-    abandon(shared.db);
+    abandon(shared.db, e);
     throw e;
   } finally {
     shared.depth--;

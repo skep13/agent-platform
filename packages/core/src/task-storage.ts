@@ -41,7 +41,7 @@ export class FileTasks implements TaskPersistence {
     const database = join(dataDir, DATABASE_FILE);
     if (existsSync(database)) {
       throw new StorageError(
-        `${database} holds tasks from a SQLite run, so the files backend would show an empty list. Set storage.backend to sqlite (and unset ANNEX_STORAGE), or write them back to ${TASKS_FILE} first with: ${TASKS_EXPORT_COMMAND} -- ${dataDir}`,
+        `${database} holds tasks from a SQLite run, so the files backend would show an empty list. Set storage.backend to sqlite (and unset ANNEX_STORAGE), or write them back to ${TASKS_FILE} first with: ${TASKS_EXPORT_COMMAND} -- ${dataDir} . If ${database} is damaged or empty, move it away yourself (it is never deleted for you) and start again.`,
         "switched",
       );
     }
@@ -78,14 +78,14 @@ function readTasksFile(file: string): Task[] {
   try {
     parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    throw new StorageError(`${file} cannot be read (${e instanceof Error ? e.message : String(e)}). It has not been changed; fix or move it, or set storage.backend to files.`, "damaged");
+    throw new StorageError(`${file} cannot be read (${e instanceof Error ? e.message : String(e)}). It has not been changed; fix it or move it away.`, "damaged");
   }
   const sound = Array.isArray(parsed) && parsed.every((t) => t && typeof t === "object" && typeof t.id === "string" && Array.isArray(t.events));
-  if (!sound) throw new StorageError(`${file} is not a list of tasks. It has not been changed; fix or move it, or set storage.backend to files.`, "damaged");
+  if (!sound) throw new StorageError(`${file} is not a list of tasks. It has not been changed; fix it or move it away.`, "damaged");
   const tasks = parsed as Task[];
   for (const task of tasks) {
     const problem = taskProblem(task);
-    if (problem) throw new StorageError(`${file}: task ${task.id} ${problem}. The file has not been changed; fix or move it, or set storage.backend to files.`, "damaged");
+    if (problem) throw new StorageError(`${file}: task ${task.id} ${problem}. The file has not been changed; fix it or move it away.`, "damaged");
   }
   return tasks;
 }
@@ -107,23 +107,22 @@ export class SqliteTasks implements TaskPersistence {
   private log: (line: string) => void;
 
   constructor(
-    private dataDir: string,
+    dataDir: string,
     hooks: ImportHooks = {},
   ) {
     this.log = hooks.log ?? ((line) => console.warn(line));
+    const file = join(dataDir, TASKS_FILE);
+    const waiting = existsSync(file) ? readTasksFile(file) : null;
     this.db = Database.open(dataDir);
     try {
-      this.importFile(hooks);
+      if (waiting) this.importTasks(file, waiting, hooks);
     } catch (e) {
       this.db.close();
       throw e;
     }
   }
 
-  private importFile(hooks: ImportHooks): void {
-    const file = join(this.dataDir, TASKS_FILE);
-    if (!existsSync(file)) return;
-    const tasks = readTasksFile(file);
+  private importTasks(file: string, tasks: Task[], hooks: ImportHooks): void {
     this.db.transaction(() => {
       tasks.forEach((task, index) => {
         this.importTask(task);
@@ -210,6 +209,8 @@ export class SqliteTasks implements TaskPersistence {
 
 export function exportTasksToFile(dataDir: string): { count: number; file: string; database: string } {
   const file = join(dataDir, TASKS_FILE);
+  const database = join(dataDir, DATABASE_FILE);
+  if (!existsSync(database)) throw new StorageError(`There is no ${database}, so there is nothing to export. Check the data directory.`, "unsafe");
   if (existsSync(file)) throw new StorageError(`${file} already exists. Move it away first so nothing is overwritten.`, "unsafe");
   const store = new SqliteTasks(dataDir);
   let tasks: Task[];
@@ -221,7 +222,6 @@ export function exportTasksToFile(dataDir: string): { count: number; file: strin
   } finally {
     store.close();
   }
-  const database = join(dataDir, DATABASE_FILE);
   const moved = `${database}.exported-${Date.now()}`;
   renameSync(database, moved);
   return { count: tasks.length, file, database: moved };

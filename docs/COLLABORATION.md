@@ -80,6 +80,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   schedules, action logs, connectors, subscription usage, eval runs and push
   subscriptions are still files. `annex.db` is single-core by design (exclusive
   lock), so a read-only second tool cannot open it while the core runs.
+
 ### 2026-12-16 · drew-codes-things · M2 eval suite
 
 - Branch `eval-suite`: 24 fixed `v1` tasks across answer, code, research and

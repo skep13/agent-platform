@@ -92,9 +92,21 @@ for now.
   a message naming the file. Schema changes are numbered, forward only, and
   copy the database to `annex.db.before-vN` first.
 - Backups: a core that is running keeps recent writes in `annex.db-wal`, so
-  copying `annex.db` alone can miss tasks. Stop the core (it folds the log in
-  when it shuts down on SIGTERM or SIGINT) and copy `annex.db`, or copy
-  `annex.db` and `annex.db-wal` together.
+  copying `annex.db` alone can miss tasks. On Linux and macOS, stop the core
+  (it folds the log in when it shuts down on SIGTERM or SIGINT) and copy
+  `annex.db`. Windows services are stopped hard, so `annex.db-wal` stays behind
+  there: copy `annex.db` and `annex.db-wal` together after the stop, or run
+  `export-tasks` (below) for a copy as `tasks.json`.
+- With `annex install --system` the data directory belongs to the service
+  account, so run the export as that user, for example
+  `sudo -u annex node /opt/annex/packages/core/dist/export-tasks.js <dataDir>`
+  (use your install path and data directory). Run as root it would leave a
+  root-owned `tasks.json` the service cannot read.
+- `export-tasks` refuses a data directory with no `annex.db`; it never creates
+  folders or databases.
+- If `annex.db` is damaged or empty and the core will not start, move that file
+  away yourself (the core never deletes it) and start again; tasks come back
+  from a `tasks.json` or its `.pre-sqlite` backup, or from `annex.db.before-vN`.
 - A damaged `annex.db` or `tasks.json`, a locked database or a Node without
   `node:sqlite` stops the start with one line starting `storage error:` and
   exit code 1. Neither file is changed or deleted; restore a backup or move it

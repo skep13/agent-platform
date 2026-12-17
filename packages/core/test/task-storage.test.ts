@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -557,5 +557,41 @@ describe("the backend name in config", () => {
   it("ignores case and spaces like ANNEX_STORAGE", () => {
     const base = { providers: [{ id: "h", baseUrl: "http://h.test/v1" }] };
     expect(normalizeConfig({ ...base, storage: { backend: " SQLite " } }).storage.backend).toBe("sqlite");
+  });
+});
+
+describe("a start that is refused", () => {
+  it("leaves no annex.db behind when tasks.json cannot be imported, and never points at the files backend", () => {
+    const dir = tempDir();
+    const [first] = realisticTasks();
+    writeFileSync(join(dir, "tasks.json"), JSON.stringify([{ ...first, events: [{ type: "created", prompt: "p" }] }]));
+    let caught: Error | undefined;
+    try {
+      new SqliteTasks(dir, QUIET);
+    } catch (e) {
+      caught = e as Error;
+    }
+    expect(caught?.message).toMatch(/event/);
+    expect(caught?.message).not.toMatch(/storage\.backend to files/);
+    expect(existsSync(join(dir, DATABASE_FILE))).toBe(false);
+  });
+
+  it("tells the owner how to move a damaged annex.db away and does not point at the files backend", () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, DATABASE_FILE), Buffer.from("not a database ".repeat(300)));
+    expect(() => Database.open(dir)).toThrow(/move it away yourself/);
+    expect(() => Database.open(dir)).not.toThrow(/storage\.backend to files/);
+    expect(() => new FileTasks(dir)).toThrow(/damaged or empty, move it away yourself \(it is never deleted for you\)/);
+  });
+
+  it("export-tasks on a missing or mistyped data dir refuses and creates nothing", () => {
+    const parent = tempDir();
+    const missing = join(parent, "typo");
+    expect(() => exportTasksToFile(missing)).toThrow(/nothing to export/);
+    expect(existsSync(missing)).toBe(false);
+    const empty = join(parent, "empty");
+    mkdirSync(empty);
+    expect(() => exportTasksToFile(empty)).toThrow(/nothing to export/);
+    expect(readdirSync(empty)).toEqual([]);
   });
 });

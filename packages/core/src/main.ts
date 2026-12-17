@@ -133,6 +133,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     mcp?.stop();
     try {
       tasks.close();
+    } catch (e) {
+      console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
     } finally {
       process.exit(0);
     }
