@@ -25,7 +25,9 @@ import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions
 import { Alerts } from "./alerts.js";
 import { trackersFrom } from "./trackers.js";
 import { RunStore } from "./runs.js";
-import { runRoutes } from "./ops-routes.js";
+import { runRoutes, watcherRoutes } from "./ops-routes.js";
+import { readBranchChecks, Watchers } from "./watchers.js";
+import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
 import { ConnectorRegistry } from "./connectors.js";
 import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
@@ -171,6 +173,23 @@ function openRunsOrExit(): RunStore {
 }
 const runs = openRunsOrExit();
 runs.startPolling();
+const watchers = new Watchers({
+  dataDir: config.dataDir,
+  settings: config.watchers,
+  alerts,
+  resolveRepo: (given) => tasks.resolveRepo(given),
+  branchChecks: async (slug, branch) => {
+    const token = await readToken(config.tasks.github);
+    if (!token) throw new Error(NO_TOKEN);
+    return readBranchChecks(new GitHubApi(config.tasks.github, token), slug, branch);
+  },
+  models: registry,
+  ...(scheduler ? { scheduler } : {}),
+  approver: () => remoteApprover,
+  ...(agent ? { startJob: (prompt: string, options: TaskOptions) => tasks.create(prompt, options) } : {}),
+});
+if (watchers.loadProblem) console.warn(watchers.loadProblem);
+watchers.start();
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 void assistant?.discord.start();
@@ -178,6 +197,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     evals.stopAll();
     runs.stopAll();
+    watchers.stop();
     connectorController.abort();
     connectorService.stop();
     connectors.stop();
@@ -196,7 +216,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, [runRoutes(runs, alerts)]);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, [runRoutes(runs, alerts), watcherRoutes(watchers)]);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

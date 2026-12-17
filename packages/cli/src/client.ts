@@ -2,7 +2,7 @@ import type { EvalPlan, EvalSelection, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
-import type { AlertEntry, RunComparison, RunDetail, RunSummary } from "./runs-view.js";
+import type { AlertEntry, RunComparison, RunDetail, RunSummary, WatcherView } from "./runs-view.js";
 import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -327,6 +327,14 @@ export class Client {
 
   compareRuns(ids: string[]): Promise<RunComparison> {
     return this.call("GET", `/api/runs/compare?ids=${ids.map(encodeURIComponent).join(",")}`);
+  }
+
+  watchers(): Promise<{ watchers: WatcherView[] }> {
+    return this.call("GET", "/api/watchers");
+  }
+
+  checkWatcher(name: string): Promise<WatcherView> {
+    return this.call("POST", `/api/watchers/${encodeURIComponent(name)}/check`);
   }
 
   alerts(): Promise<{ alerts: AlertEntry[] }> {

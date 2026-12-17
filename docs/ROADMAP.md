@@ -195,6 +195,10 @@ Some later pieces were built first, to make it usable every day.
   Weights & Biases account; no runs screen in the web app yet.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
+  **Built:** `watchers` in config.yaml (`ci`, `models`, `schedules`), alerts
+  on change and on recovery, `fix` (a coding job) for CI and `rerun` for
+  failed jobs only when listed and approved, `annex watchers`
+  ([API.md](API.md#watchers)).
 - Quiet hours, bottleneck warnings, and more `annex doctor` checks
   (`annex doctor` itself is built).
 

@@ -593,6 +593,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "alerts":
       exactly(positionals, [], name);
       return { name: "alerts" };
+    case "watchers":
+      exactly(positionals, [], name);
+      return { name: "watchers" };
+    case "watcher": {
+      const [sub, watcher, ...extra] = positionals;
+      if (sub !== "check" || !watcher?.trim() || extra.length) throw new UsageError("Usage: annex watcher check <name>");
+      return { name: "watcherCheck", watcher };
+    }
     case "import": {
       const [what, from, ...extra] = positionals;
       if (what !== "hermes" || extra.length) throw new UsageError("Usage: annex import hermes [<folder>]");

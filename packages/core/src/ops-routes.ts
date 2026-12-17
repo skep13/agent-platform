@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import type { Alerts } from "./alerts.js";
 import { RunError, type Run, type RunStore } from "./runs.js";
 import type { Env, RouteMount } from "./server.js";
+import { WatcherError, type Watchers } from "./watchers.js";
 
 const RUN_STATUS = { invalid: 400, not_found: 404, conflict: 409, unavailable: 503 } as const;
 const MAX_COMPARED = 10;
@@ -52,5 +53,21 @@ export function runRoutes(runs: RunStore, alerts: Alerts): RouteMount {
     app.get("/api/runs/:id", ownerOnly((c) => runCall(c, () => ({ ...runs.get(idOf(c)), log: runs.logTail(idOf(c)) }))));
     app.post("/api/runs/:id/stop", ownerOnly((c) => runCall(c, () => runs.stop(idOf(c), "by the owner"))));
     app.post("/api/runs/:id/restart", ownerOnly((c) => runCall(c, () => runs.restart(idOf(c)), 201)));
+  };
+}
+
+const WATCHER_STATUS = { not_found: 404, conflict: 409 } as const;
+
+export function watcherRoutes(watchers: Watchers): RouteMount {
+  return (app) => {
+    app.get("/api/watchers", ownerOnly((c) => c.json({ watchers: watchers.list() })));
+    app.post("/api/watchers/:name/check", ownerOnly(async (c) => {
+      try {
+        return c.json(await watchers.check(c.req.param("name") ?? ""));
+      } catch (e) {
+        if (!(e instanceof WatcherError)) throw e;
+        return c.json({ error: e.message }, WATCHER_STATUS[e.kind]);
+      }
+    }));
   };
 }
