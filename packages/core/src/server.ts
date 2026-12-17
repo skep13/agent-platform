@@ -658,6 +658,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
       add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
       add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      const ledgerProblem = registry.subscriptions.ledgerProblem;
+      if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);

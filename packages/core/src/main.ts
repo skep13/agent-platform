@@ -38,6 +38,7 @@ const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
 const registry = new Registry(config);
+if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
 if (path) watchSubscriptionSwitch(path, registry.subscriptions, () => console.error("Subscription workers disabled because the config could not be reloaded"));
 await registry.refresh();
 const slots = registry.slots();

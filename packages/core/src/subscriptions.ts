@@ -1,6 +1,6 @@
 import { StringDecoder } from "node:string_decoder";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { isAbsolute, join, win32 } from "node:path";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
@@ -12,6 +12,9 @@ import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type Subsc
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const SWITCH_POLL_MS = 25;
+const CLOCK_SKEW_MS = 5 * 60_000;
+const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"] };
+const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
 export interface SubscriptionUsage {
@@ -36,6 +39,8 @@ export interface SubscriptionRunOptions {
 
 export class SubscriptionRefusedError extends Error {}
 
+const SUBSCRIPTION_MODEL_PREFIX = "subscription/";
+
 export function subscriptionId(model: string): SubscriptionId | undefined {
   return SUBSCRIPTION_IDS.find((id) => model === `${SUBSCRIPTION_MODEL_PREFIX}${id}`);
 }
@@ -43,8 +48,6 @@ export function subscriptionId(model: string): SubscriptionId | undefined {
 export function namesSubscription(model: string): boolean {
   return model.startsWith(SUBSCRIPTION_MODEL_PREFIX);
 }
-const SUBSCRIPTION_MODEL_PREFIX = "subscription/";
-
 
 function containerRuntimeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
   const env = delegateEnv(source);
@@ -78,21 +81,43 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
   return Promise.resolve();
 }
 
+function emptyRuns(): Record<SubscriptionId, number[]> {
+  return { "claude-code": [], "codex-cli": [] };
+}
+
+function plantedProjectConfig(id: SubscriptionId, root: string): string | undefined {
+  return PROJECT_CONFIG_FOLDERS[id].find((name) => lstatSync(join(root, name), { throwIfNoEntry: false }) !== undefined);
+}
+
 export class SubscriptionWorkers {
-  private runs: Record<SubscriptionId, number[]> = { "claude-code": [], "codex-cli": [] };
+  private runs = emptyRuns();
   private active = new Map<SubscriptionId, Set<AbortController>>();
   private file: string;
+  readonly ledgerProblem: string | null = null;
 
-  constructor(readonly settings: SubscriptionConfig, dataDir: string, private now: () => number = Date.now) {
+  constructor(readonly settings: SubscriptionConfig, dataDir: string, private now: () => number = Date.now, private hasJail: () => boolean = jailAvailable) {
     this.file = join(dataDir, "subscription-usage.json");
-    if (!existsSync(this.file)) return;
+    try {
+      this.runs = this.readLedger();
+    } catch (error) {
+      const cause = error instanceof Error ? error.message : String(error);
+      this.ledgerProblem = `Subscription workers are off: the usage file ${this.file} cannot be used (${cause}). Check it, or delete it to reset the run counts, then restart.`;
+    }
+  }
+
+  private readLedger(): Record<SubscriptionId, number[]> {
+    const runs = emptyRuns();
+    if (!existsSync(this.file)) return runs;
     const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8"));
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid subscription usage ledger");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it is not a map of runs");
+    const latest = this.now() + CLOCK_SKEW_MS;
     for (const id of SUBSCRIPTION_IDS) {
       const entries = (parsed as Record<string, unknown>)[id];
-      if (!Array.isArray(entries) || entries.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error("Invalid subscription usage ledger");
-      this.runs[id] = entries;
+      if (!Array.isArray(entries) || entries.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error(`its ${id} runs are not a list of times`);
+      if (entries.some((at: number) => at > latest)) throw new Error(`its ${id} runs include a time in the future`);
+      runs[id] = entries;
     }
+    return runs;
   }
 
   setEnabled(id: SubscriptionId, enabled: boolean): void {
@@ -112,7 +137,8 @@ export class SubscriptionWorkers {
       ...(daily ? [Math.max(...day.slice(0, day.length - settings.runsPerDay + 1)) + DAY_MS] : []),
     ];
     const resetsAt = waits.length ? new Date(Math.max(...waits)).toISOString() : null;
-    const reason = !settings.enabled ? "Subscription worker is disabled" : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null;
+    const canLaunch = this.hasJail() || settings.allowUnsandboxed;
+    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : !canLaunch ? NO_SANDBOX_HERE : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null);
     return { enabled: settings.enabled, available: reason === null, hour: hour.length, day: day.length, runsPerHour: settings.runsPerHour, runsPerDay: settings.runsPerDay, maxRunTimeMs: settings.maxRunTimeMs, resetsAt, reason };
   }
 
@@ -133,6 +159,8 @@ export class SubscriptionWorkers {
     const status = this.status(id);
     if (!status.available) throw new SubscriptionRefusedError(status.reason!);
     const settings = this.settings[id];
+    const planted = plantedProjectConfig(id, options.root);
+    if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted} folder, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));

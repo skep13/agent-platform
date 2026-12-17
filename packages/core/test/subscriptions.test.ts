@@ -298,8 +298,11 @@ describe("subscription boundaries", () => {
 
   it("does not silently clear a damaged usage ledger", () => {
     const cfg = config();
-    writeFileSync(join(cfg.dataDir, "subscription-usage.json"), '{"codex-cli":["bad"]}');
-    expect(() => new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir)).toThrow(/ledger/i);
+    const ledger = join(cfg.dataDir, "subscription-usage.json");
+    writeFileSync(ledger, '{"codex-cli":["bad"]}');
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    expect(workers.status("codex-cli")).toMatchObject({ available: false, reason: expect.stringContaining(ledger) });
+    expect(readFileSync(ledger, "utf8")).toBe('{"codex-cli":["bad"]}');
   });
 
   it.each(["read-only", "workspace-write", "ask"] as const)("refuses the %s task tier before launch", async (tier) => {

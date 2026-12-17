@@ -99,6 +99,32 @@ describe.runIf(jailAvailable())("sandboxed commands", () => {
     }
   });
 
+  it("cannot read the Claude Code and Codex logins, wherever CODEX_HOME and CLAUDE_CONFIG_DIR point", async () => {
+    const home = mkdtempSync(join(process.cwd(), ".annex-jail-home-"));
+    const elsewhere = mkdtempSync(join(process.cwd(), ".annex-jail-cli-homes-"));
+    const inHome = [".claude/.credentials.json", ".claude.json", ".codex/auth.json", ".config/claude/credentials.json"].map((p) => join(home, p));
+    const moved = [join(elsewhere, "codex", "auth.json"), join(elsewhere, "claude", ".credentials.json")];
+    for (const file of [...inHome, ...moved]) {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, "top-secret-value");
+    }
+    const saved = { HOME: process.env.HOME, CODEX_HOME: process.env.CODEX_HOME, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    Object.assign(process.env, { HOME: home, CODEX_HOME: join(elsewhere, "codex"), CLAUDE_CONFIG_DIR: join(elsewhere, "claude") });
+    try {
+      const files = [...inHome, ...moved];
+      const r = await node(`for (const f of ${JSON.stringify(files)}) { try { console.log(f, require("fs").readFileSync(f, "utf8")) } catch (e) { console.log(f, e.code) } }`);
+      expect(r.output).not.toContain("top-secret-value");
+      expect(r.output.split("\n").filter((line) => line.trim())).toHaveLength(files.length);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+      rmSync(home, { recursive: true, force: true });
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
   it("cannot reach other machines, or services on this one such as Annex's own API", async () => {
     const away = await node('require("net").connect(80, "1.1.1.1").on("connect", () => { console.log("OUT"); process.exit(0) }).on("error", (e) => { console.log(e.code); process.exit(1) })');
     expect(away.output).toMatch(/EPERM|ENETUNREACH|EACCES/);

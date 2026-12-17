@@ -3,6 +3,9 @@ import { posix, win32 } from "node:path";
 export const SUBSCRIPTION_IDS = ["claude-code", "codex-cli"] as const;
 export const TASK_PLACEHOLDER = "{task}";
 const END_OF_OPTIONS = "--";
+const SETTING_SOURCES = "--setting-sources";
+const USER_SETTINGS_ONLY = "user";
+const STRICT_MCP_CONFIG = "--strict-mcp-config";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
 export interface SubscriptionSettings {
@@ -22,13 +25,23 @@ export type SubscriptionConfig = Record<SubscriptionId, SubscriptionSettings>;
 const COMMON = { enabled: false, runsPerHour: 4, runsPerDay: 20, maxRunTimeMs: 1_200_000, maxOutputBytes: 1_048_576, allowUnsandboxed: false };
 
 export const DEFAULT_SUBSCRIPTIONS: SubscriptionConfig = {
-  "claude-code": { ...COMMON, command: "claude", args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "text"], routeLabel: "Claude subscription via Claude Code" },
+  "claude-code": { ...COMMON, command: "claude", args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", SETTING_SOURCES, USER_SETTINGS_ONLY, STRICT_MCP_CONFIG, "--output-format", "text"], routeLabel: "Claude subscription via Claude Code" },
   "codex-cli": { ...COMMON, command: "codex", args: ["-a", "never", "exec", "--color", "never", "--sandbox", "workspace-write", "-"], routeLabel: "ChatGPT subscription via Codex CLI" },
 };
 
 function taskArgumentFollowsEndOfOptions(args: string[]): boolean {
   const standalone = args.indexOf(TASK_PLACEHOLDER);
   return standalone < 0 || args.slice(0, standalone).includes(END_OF_OPTIONS);
+}
+
+function settingSourcesOf(args: string[]): (string | undefined)[] {
+  return args.flatMap((arg, index) => (arg === SETTING_SOURCES ? [args[index + 1]] : arg.startsWith(`${SETTING_SOURCES}=`) ? [arg.slice(SETTING_SOURCES.length + 1)] : []));
+}
+
+function keepsRepositorySettingsOut(id: SubscriptionId, args: string[]): boolean {
+  if (id !== "claude-code") return true;
+  const sources = settingSourcesOf(args);
+  return sources.length > 0 && sources.every((source) => source === USER_SETTINGS_ONLY) && args.includes(STRICT_MCP_CONFIG);
 }
 
 function bareNameOrAbsolutePath(command: string): boolean {
@@ -52,6 +65,7 @@ export function normalizeSubscriptions(raw: unknown): SubscriptionConfig {
     for (const key of ["command", "routeLabel"] as const) if (typeof settings[key] !== "string" || !settings[key].trim() || /[\0\r\n]/.test(settings[key])) throw new Error(`subscriptions.${id}.${key} must be non-empty text without line breaks`);
     if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
     if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
+    if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
     if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
     for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
       if (!Number.isSafeInteger(settings[key]) || settings[key] < 1 || settings[key] > max) throw new Error(`subscriptions.${id}.${key} must be a whole number from 1 to ${max}`);

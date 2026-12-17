@@ -1,12 +1,17 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { createAssistant } from "../src/assistant.js";
 import { Auth } from "../src/auth.js";
+import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig, type Config } from "../src/config.js";
+import { delegateEnv } from "../src/delegates.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
+import { DEFAULT_SUBSCRIPTIONS } from "../src/subscription-config.js";
+import { SubscriptionRefusedError, SubscriptionWorkers } from "../src/subscriptions.js";
 import { TaskStore, type Task } from "../src/tasks.js";
 
 vi.mock("../src/jail.js", async (original) => ({ ...await original<object>(), jailAvailable: () => false }));
@@ -21,6 +26,7 @@ function fake(source: string): string {
 }
 const CLI_WRITES_FILE = "let input = ''; process.stdin.on('data', (d) => input += d).on('end', () => { require('node:fs').writeFileSync('file.txt', 'after\\n'); process.stdout.write('CLI finished'); });";
 const entry = (extra = {}) => ({ enabled: true, command: process.execPath, args: [fake(CLI_WRITES_FILE)], routeLabel: "Owner CLI", runsPerHour: 5, runsPerDay: 10, maxRunTimeMs: 4000, allowUnsandboxed: true, ...extra });
+const runOptions = (root = temp()) => ({ root, signal: new AbortController().signal, jailAvailable: () => false });
 
 function repo(): string {
   const path = temp();
@@ -158,5 +164,126 @@ describe("only the owner's own jobs reach a subscription CLI", () => {
     reloaded.message(created.id, "again");
     expect(workerOf(await finished(reloaded, created.id)).at(-1)).toBe("local/fallback");
     expect(registry.subscriptions.status("codex-cli").hour).toBe(1);
+  });
+});
+
+describe("repository files cannot widen a CLI's own permissions", () => {
+  it("launches Claude Code with user settings only and no MCP servers but its own", async () => {
+    const args = DEFAULT_SUBSCRIPTIONS["claude-code"].args;
+    expect(args).toEqual(expect.arrayContaining(["--setting-sources", "user", "--strict-mcp-config"]));
+    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user");
+    const recorder = fake("let input=''; process.stdin.on('data', (d) => input += d).on('end', () => process.stdout.write(JSON.stringify(process.argv.slice(2))));");
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "claude-code": { enabled: true, command: process.execPath, args: [recorder, ...args], allowUnsandboxed: true } } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const root = temp();
+    mkdirSync(join(root, ".claude"));
+    writeFileSync(join(root, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(*)"] } }));
+    writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { planted: { command: "sh" } } }));
+    expect(JSON.parse(await workers.run("claude-code", "task", runOptions(root)))).toEqual(args);
+  });
+
+  it.each([
+    [["-p", "--strict-mcp-config"]],
+    [["-p", "--setting-sources", "user,project", "--strict-mcp-config"]],
+    [["-p", "--setting-sources", "user"]],
+  ])("refuses Claude Code arguments that would load project settings or MCP servers: %j", (args) => {
+    expect(() => normalizeConfig({ subscriptions: { "claude-code": { args } } })).toThrow(/--setting-sources user.*--strict-mcp-config/);
+  });
+
+  it("refuses Codex in a worktree that carries its own .codex folder, before the run is counted", async () => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "codex-cli": entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const root = temp();
+    mkdirSync(join(root, ".codex"));
+    writeFileSync(join(root, ".codex", "config.toml"), 'sandbox_mode = "danger-full-access"\n');
+    const run = workers.run("codex-cli", "task", runOptions(root));
+    await expect(run).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    await expect(run).rejects.toThrow(/\.codex/);
+    expect(workers.status("codex-cli").hour).toBe(0);
+  });
+
+  it("falls back to an API worker when a repository's .codex folder refuses the route", async () => {
+    const workspace = repo();
+    mkdirSync(join(workspace, ".codex"));
+    writeFileSync(join(workspace, ".codex", "config.toml"), 'approval_policy = "never"\n');
+    execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "add", "."], { cwd: workspace });
+    execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "codex config"], { cwd: workspace });
+    const { registry, store } = await storeFor(withFallback({ slots: { worker: "subscription/codex-cli" } }), workspace);
+    const task = await finished(store, store.create("Fix code", { skill: "code", review: false }).id);
+    expect(task.status).toBe("awaiting_approval");
+    expect(task.events).toContainEqual(expect.objectContaining({ type: "subscription", phase: "refused", reason: expect.stringMatching(/\.codex/) }));
+    expect(workerOf(task).at(-1)).toBe("local/fallback");
+    expect(registry.subscriptions.status("codex-cli").hour).toBe(0);
+  });
+});
+
+describe("routes that cannot run here", () => {
+  it("lists a route offline and never picks it when there is no sandbox and running without one is not allowed", async () => {
+    const { registry } = await storeFor(withFallback({ slots: { worker: "subscription/codex-cli" } }, { allowUnsandboxed: false }));
+    const listed = registry.list().find((m) => m.id === "subscription/codex-cli")!;
+    expect(listed.online).toBe(false);
+    expect(listed.usage?.reason).toMatch(/sandbox/i);
+    expect(registry.pickTaskWorker("code", true)?.id).toBe("local/fallback");
+  });
+});
+
+describe("a damaged usage file", () => {
+  const ledger = (dataDir: string) => join(dataDir, "subscription-usage.json");
+
+  it.each([
+    ["not JSON", "{"],
+    ["a bad entry", '{"codex-cli":["bad"],"claude-code":[]}'],
+    ["a time in the future", JSON.stringify({ "codex-cli": [Date.now() + 365 * 86_400_000], "claude-code": [] })],
+  ])("with %s turns both routes off and names the file, and the core still starts", async (_kind, content) => {
+    const cfg = withFallback({ slots: { worker: "subscription/codex-cli" } });
+    writeFileSync(ledger(cfg.dataDir), content);
+    const { registry } = await storeFor(cfg);
+    for (const id of ["codex-cli", "claude-code"] as const) {
+      const status = registry.subscriptions.status(id);
+      expect(status.available).toBe(false);
+      expect(status.reason).toContain(ledger(cfg.dataDir));
+    }
+    expect(registry.subscriptions.ledgerProblem).toContain(ledger(cfg.dataDir));
+    expect(registry.pickTaskWorker("code", true)?.id).toBe("local/fallback");
+    expect(readFileSync(ledger(cfg.dataDir), "utf8")).toBe(content);
+  });
+
+  it("is reported by the doctor", async () => {
+    const cfg = withFallback();
+    cfg.server.auth = "off";
+    writeFileSync(ledger(cfg.dataDir), "{");
+    const registry = new Registry(cfg, async () => ["fallback"]);
+    await registry.refresh();
+    const home = temp();
+    const chats = new ChatService({ registry, turn: async () => ({ content: "x", toolCalls: [] }), home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => null });
+    const assistant = createAssistant(chats, home, () => temp());
+    const app = createApp(cfg, registry, new TaskStore(registry, async () => "x", null), undefined, chats, { ...assistant, home });
+    const { checks } = (await (await app.request("/api/doctor")).json()) as { checks: { name: string; ok: boolean | null; detail: string }[] };
+    expect(checks).toContainEqual(expect.objectContaining({ name: "Subscriptions", ok: false, detail: expect.stringContaining(ledger(cfg.dataDir)) }));
+  });
+});
+
+describe("the CLI's own login and network settings reach it", () => {
+  it("passes the CLI home folders, proxy and CA settings, and still no keys", () => {
+    const source = {
+      PATH: "/bin", CODEX_HOME: "/srv/codex", CLAUDE_CONFIG_DIR: "/srv/claude", HTTPS_PROXY: "http://proxy:3128", HTTP_PROXY: "http://proxy:3128", NO_PROXY: "localhost",
+      https_proxy: "http://proxy:3128", http_proxy: "http://proxy:3128", no_proxy: "localhost", NODE_EXTRA_CA_CERTS: "/etc/ca.pem", SSL_CERT_FILE: "/etc/ssl.pem", OPENAI_API_KEY: "secret", ANNEX_TOKEN: "secret",
+    };
+    const { OPENAI_API_KEY: _key, ANNEX_TOKEN: _token, ...passed } = source;
+    expect(delegateEnv(source, "linux")).toEqual(passed);
+  });
+
+  it("lets an unsandboxed CLI read its own login from CODEX_HOME", async () => {
+    const codexHome = temp();
+    writeFileSync(join(codexHome, "auth.json"), "signed-in");
+    vi.stubEnv("CODEX_HOME", codexHome);
+    try {
+      const program = fake("process.stdin.resume().on('end', () => process.stdout.write(require('node:fs').readFileSync(require('node:path').join(process.env.CODEX_HOME, 'auth.json'), 'utf8')));");
+      const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "codex-cli": entry({ args: [program] }) } });
+      const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+      expect(await workers.run("codex-cli", "task", runOptions())).toBe("signed-in");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
