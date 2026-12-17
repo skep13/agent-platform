@@ -39,6 +39,7 @@ export interface ProviderConfig {
   include?: string[];
   data?: DataLevel;
   price?: Price;
+  vision?: boolean;
 }
 
 export interface ModelSettings {
@@ -49,6 +50,7 @@ export interface ModelSettings {
   scores?: Partial<Record<Skill, number>>;
   data?: DataLevel;
   price?: Price;
+  vision?: boolean;
 }
 
 export interface SplitSettings {
@@ -222,6 +224,10 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
   return auth;
 }
 
+function checkVision(value: unknown, name: string): void {
+  if (value !== undefined && typeof value !== "boolean") throw new Error(`${name} must be true or false`);
+}
+
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
@@ -235,6 +241,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
     throw new Error(`providers[${index}].baseUrl is "${trimmed}": for kind anthropic give the address without /v1 (such as ${ANTHROPIC_DEFAULT_URL}), since the SDK adds it`);
   }
+  checkVision(p.vision, `providers[${index}].vision`);
   const data = readDataLevel(p.data, `providers[${index}].data`);
   const price = readPrice(p.price, `providers[${index}].price`);
   return { ...p, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
@@ -243,6 +250,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
 function normalizeModels(raw: Config["models"] | undefined): Config["models"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw ?? {};
   return Object.fromEntries(Object.entries(raw as Record<string, ModelSettings>).map(([id, settings]) => {
+    checkVision(settings?.vision, `models["${id}"].vision`);
     const data = readDataLevel(settings?.data, `models["${id}"].data`);
     const price = readPrice(settings?.price, `models["${id}"].price`);
     return [id, data || price ? { ...settings, ...(data ? { data } : {}), ...(price ? { price } : {}) } : settings];

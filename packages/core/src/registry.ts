@@ -23,6 +23,7 @@ export interface Model {
   usage?: SubscriptionUsage;
   data: DataLevel;
   price?: Price;
+  vision?: boolean;
 }
 
 export type ScoreSource = "config" | "eval" | "default";
@@ -134,6 +135,7 @@ export class Registry {
       online,
       data: s.data ?? from?.data ?? DEFAULT_DATA_LEVEL,
       ...(price ? { price } : {}),
+      ...((s.vision ?? from?.vision) === true ? { vision: true } : {}),
     });
   }
 
