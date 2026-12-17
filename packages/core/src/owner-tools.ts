@@ -47,10 +47,14 @@ function describeJobForOwner(args: Record<string, unknown>, access: string, site
   return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
 }
 
-function describeTokenJob(creator: ScheduleCreator, repo: string | undefined): string {
+const COMMANDS_READ_ELSEWHERE = " Its commands can still read other folders on this machine, but not keys or Annex's own data.";
+
+function describeTokenJob(creator: ScheduleCreator, repo: string | undefined, access: string): string {
   const where = repo === undefined ? "on your shared folder, which that token cannot open itself but whose contents it will see in the job's answers" : `in a copy of the project's repository "${repo}"`;
-  return ` Asked by the token "${creator.by}": the job will run as that token, ${where}.`;
+  return ` Asked by the token "${creator.by}": the job will run as that token, ${where}.${runsCommands(access) ? COMMANDS_READ_ELSEWHERE : ""}`;
 }
+
+const runsCommands = (access: string): boolean => access !== "read";
 
 export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator, repoOfProject: (id: string | undefined) => string | undefined = () => undefined): Tool[] {
   const inThisProject = (s: Schedule) => s.project === project;
@@ -85,7 +89,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
       const access = isAccess(args.access) ? args.access : "read";
       const sites = Array.isArray(args.sites) ? args.sites : [];
       if (!ctx.approve) return fail("Setting up a job needs the owner's yes, and nobody can answer.");
-      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) + (creator ? describeTokenJob(creator, repoOfProject(project)) : ""), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
+      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) + (creator ? describeTokenJob(creator, repoOfProject(project), access) : ""), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
         return fail("The owner did not approve this job. Ask what they want it to do, how often, and what it may reach.");
       }
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;

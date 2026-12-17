@@ -85,7 +85,7 @@ describe("a chat's network or publish question", () => {
     const app = createApp(cfg, reg, new TaskStore(reg, async () => "", null), auth, chats);
     const answer = (token: string, chatId: string, approvalId: string, decision: string) =>
       app.fetch(new Request(`http://127.0.0.1:4400/api/chats/${chatId}/approvals/${approvalId}`, { method: "POST", headers: { host: "127.0.0.1:4400", authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ decision }) }));
-    const chat = await chats.create({ repo: folder, anyFolder: true });
+    const chat = await chats.create({ repo: folder, anyFolder: true, by: "laptop", byToken: auth.itemStampOfName("laptop") });
     const statuses: number[] = [];
     await chats.subscribe(chat.id, 0, (_seq, event: ChatEvent) => {
       if (event.type !== "approval") return;
