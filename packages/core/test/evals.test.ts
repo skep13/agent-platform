@@ -386,7 +386,7 @@ describe("model selection", () => {
     await registry.refresh();
     config.providers = config.providers.filter((provider) => provider.id !== "gone");
     const listed = registry.list();
-    const onlineSubscription: Model = { id: "subscription/claude-code", provider: "subscription", name: "claude-code", roles: ["worker"], skills: ["code"], score: 0.5, scores: {}, online: true };
+    const onlineSubscription: Model = { id: "subscription/claude-code", provider: "subscription", name: "claude-code", roles: ["worker"], skills: ["code"], score: 0.5, scores: {}, online: true, data: "allow" };
     vi.spyOn(registry, "list").mockReturnValue([...listed, onlineSubscription]);
     expect(registry.list().filter((m) => m.online).map((m) => m.id).sort()).toEqual(["fake/right", "gone/right", "subscription/claude-code"]);
     let calls = 0;
