@@ -784,12 +784,17 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         if (!task || !seesTask(principal, task)) return;
         void stream.writeSSE({ event: "task", data: JSON.stringify({ taskId, event }) });
       };
+      const closeStream = () => {
+        tasks.off("event", onEvent);
+        stopWatching();
+        void stream.close();
+      };
       const closeWhenRevoked = (name: string) => {
-        if (principal.kind === "named" && principal.name === name) void stream.close();
+        if (principal.kind === "named" && principal.name === name) closeStream();
       };
       const sessionId = c.req.header("authorization") === undefined ? getCookie(c, SESSION_COOKIE) : undefined;
       const detachers = tokenAuth
-        ? [tokenAuth.onRevoked(closeWhenRevoked), ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => void stream.close())] : [])]
+        ? [tokenAuth.onRevoked(closeWhenRevoked), ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, closeStream)] : [])]
         : [];
       const stopWatching = () => detachers.forEach((detach) => detach());
       tasks.on("event", onEvent);
@@ -797,7 +802,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         tasks.off("event", onEvent);
         stopWatching();
       });
-      while (!stream.aborted) {
+      while (!stream.aborted && !stream.closed) {
         await stream.writeSSE({ event: "ping", data: "" });
         await stream.sleep(15_000);
       }
@@ -905,7 +910,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
-      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c)), 202);
+      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal"))), 202);
     });
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);

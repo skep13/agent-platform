@@ -14,7 +14,7 @@ import type { AgentMessage, ChatFn, TurnFn, TurnRequest } from "../src/llm.js";
 import { forgetTool, scheduleTools } from "../src/owner-tools.js";
 import { DEFAULT_APPROVALS, PROJECTS_FILE, ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
-import type { Scheduler } from "../src/schedules.js";
+import { creatorCheck, type Scheduler } from "../src/schedules.js";
 import { createApp } from "../src/server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, uploadsOf, type Task } from "../src/tasks.js";
 
@@ -97,7 +97,7 @@ async function setup(extra: Record<string, unknown> = {}) {
     resolveRepo: () => folder,
     guard,
     projects,
-    ownerTools: (view, project) => (scheduler ? [forgetTool(project?.home ?? home, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id)] : []),
+    ownerTools: (view, project, creator) => (scheduler ? [forgetTool(project?.home ?? home, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator)] : []),
   });
   const assistant = createAssistant(chats, home, () => folder);
   scheduler = assistant.scheduler;
@@ -129,7 +129,7 @@ async function setup(extra: Record<string, unknown> = {}) {
   };
   const chatIn = async (projectId?: string, data?: "local-only" | "allow") => (await chats.create({ repo: folder, anyFolder: true, ...(projectId ? { project: projectId } : {}), ...(data ? { data } : {}) })).id;
   const cloudSaw = () => seen.filter((s) => s.provider === "cloud").map((s) => JSON.stringify(s.req.messages)).join("\n");
-  return { dir, home, folder, app, api, owner, named, project, projects, tasks, chats, assistant, asked, seen, scripts, startTask, settle, chatIn, cloudSaw, holdWorkers, setUsage: (n: number) => (usagePerCall = n) };
+  return { dir, home, folder, app, api, owner, named, project, projects, tasks, chats, assistant, auth, asked, seen, scripts, startTask, settle, chatIn, cloudSaw, holdWorkers, setUsage: (n: number) => (usagePerCall = n) };
 }
 
 describe("project store", () => {
@@ -871,5 +871,99 @@ describe("uploads on project tasks", () => {
     expect(made.status).toBe(201);
     await s.settle(made.json.id);
     expect(uploadsOf(s.tasks.get(made.json.id)!)[0]!.data).toBe("local-only");
+  });
+});
+
+describe("jobs a token sets up", () => {
+  type Pending = { live: Map<string, { pending: Map<string, unknown>; status: string }> };
+
+  async function tokenChat() {
+    const s = await setup();
+    await s.project({ id: "shared" });
+    const helper = await s.named("helper");
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "helper" });
+    const chat = (await s.api(helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    return { ...s, helper, chat };
+  }
+
+  const watchCreators = (s: Awaited<ReturnType<typeof setup>>) =>
+    s.assistant.scheduler.useCreatorCheck(creatorCheck({ stampOf: (name) => s.auth.itemStampOfName(name), granted: (name, project) => s.projects.granted({ kind: "named", name }, project) }));
+
+  async function askForJob(s: Awaited<ReturnType<typeof tokenChat>>): Promise<string> {
+    const script = thenAnswer(call("schedule_job", { name: "nightly", prompt: "check the shared work", every: "daily", time: "09:00" }), "made");
+    s.scripts.cloud = script;
+    s.scripts.home = script;
+    expect((await s.api(s.helper, "POST", `/api/chats/${s.chat}/messages`, { text: "check it every night" })).status).toBe(202);
+    const live = (s.chats as unknown as Pending).live.get(s.chat)!;
+    await new Promise<void>((resolve) => {
+      const check = () => (live.pending.size ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    return [...live.pending.keys()][0]!;
+  }
+
+  async function approvedJob(s: Awaited<ReturnType<typeof tokenChat>>) {
+    const approval = await askForJob(s);
+    expect((await s.api(s.owner, "POST", `/api/chats/${s.chat}/approvals/${approval}`, { decision: "once" })).status).toBe(200);
+    await new Promise<void>((resolve) => {
+      const check = () => (s.assistant.scheduler.list().length && s.chats.list().find((c) => c.id === s.chat)?.status === "idle" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    s.scripts.cloud = answer("ran");
+    s.scripts.home = answer("ran");
+    return s.assistant.scheduler.list()[0]!;
+  }
+
+  it("lets only the owner approve a job a token asks for, and records the token on it", async () => {
+    const s = await tokenChat();
+    const approval = await askForJob(s);
+    const refused = await s.api(s.helper, "POST", `/api/chats/${s.chat}/approvals/${approval}`, { decision: "once" });
+    expect(refused.status).toBe(403);
+    expect(s.assistant.scheduler.list()).toHaveLength(0);
+    expect((await s.api(s.owner, "POST", `/api/chats/${s.chat}/approvals/${approval}`, { decision: "once" })).status).toBe(200);
+    await new Promise<void>((resolve) => {
+      const check = () => (s.assistant.scheduler.list().length ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const job = s.assistant.scheduler.list()[0]!;
+    expect(job).toMatchObject({ by: "helper", project: "shared" });
+    expect(job.byToken).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("does not run a token's job once its grant goes, or once the token is deleted, even if the name comes back", async () => {
+    const s = await tokenChat();
+    watchCreators(s);
+    const job = await approvedJob(s);
+    const chatsBefore = s.chats.list().length;
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    await s.assistant.scheduler.fire(job.id);
+    expect(s.chats.list()).toHaveLength(chatsBefore);
+    expect(s.assistant.scheduler.list()[0]!.lastError).toMatch(/no longer has project "shared"/);
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "helper" });
+    await s.assistant.scheduler.fire(job.id);
+    expect(s.assistant.scheduler.list()[0]!.lastError).toBeUndefined();
+    expect(s.chats.list()).toHaveLength(chatsBefore + 1);
+    await s.api(s.owner, "DELETE", "/api/tokens/helper");
+    await s.named("HELPER");
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "HELPER" });
+    await s.assistant.scheduler.fire(job.id);
+    expect(s.chats.list()).toHaveLength(chatsBefore + 1);
+    expect(s.assistant.scheduler.list()[0]!.lastError).toMatch(/token "helper" that set up this job no longer exists/);
+  });
+
+  it("runs a token's job as that token, and an owner's job as the owner", async () => {
+    const s = await tokenChat();
+    watchCreators(s);
+    const job = await approvedJob(s);
+    await s.assistant.scheduler.fire(job.id);
+    const run = s.assistant.scheduler.list()[0]!.lastChat!;
+    expect(s.chats.list().find((c) => c.id === run)!.by).toBe("helper");
+    expect((await s.api(s.helper, "GET", `/api/chats/${run}`)).status).toBe(200);
+    const ownerJob = s.assistant.scheduler.add({ name: "owner nightly", prompt: "check", every: "daily", time: "09:00", project: "shared" });
+    expect(ownerJob.by).toBeUndefined();
+    await s.assistant.scheduler.fire(ownerJob.id);
+    const ownerRun = s.assistant.scheduler.list().find((j) => j.id === ownerJob.id)!;
+    expect(ownerRun.lastError).toBeUndefined();
+    expect(s.chats.list().find((c) => c.id === ownerRun.lastChat)!.by).toBe("owner");
   });
 });
