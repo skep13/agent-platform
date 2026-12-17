@@ -308,7 +308,8 @@ providers:
   with the default kind keeps working as before.
 - API keys only: no subscription sign-in and no Vertex AI.
 - Not yet: like the Anthropic adapter, it is not copied by
-  `annex install --system` or into the Docker image; data policies and
+  `annex install --system` or into the Docker image, so those installs offer
+  no Gemini models through `GEMINI_API_KEY` discovery; data policies and
   budgets are later work (docs/ROADMAP.md, M2).
 
 ## Layout

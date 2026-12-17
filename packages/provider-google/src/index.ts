@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ApiError, GoogleGenAI, type Content, type GenerateContentConfig, type GenerateContentResponse, type Part } from "@google/genai";
+import { ApiError, GoogleGenAI, type Content, type GenerateContentConfig, type GenerateContentResponse, type Model, type Part } from "@google/genai";
 
 export interface ProviderInfo {
   id: string;
@@ -61,6 +61,7 @@ export interface Turn {
   toolCalls: ToolCall[];
 }
 
+const GENERATE_ACTION = "generateContent";
 const CHAT_MAX_TOKENS = 2048;
 const TURN_MAX_TOKENS = 4096;
 const CHAT_TEMPERATURE = 0.3;
@@ -94,7 +95,7 @@ interface Call {
   signal: AbortSignal;
   timeoutMs: number;
   stoppedBy: () => StopReason | undefined;
-  finish: () => void;
+  finish: (failed?: boolean) => void;
 }
 
 function describe(provider: ProviderInfo, model?: string): string {
@@ -159,8 +160,9 @@ function startCall(where: string, provider: ProviderInfo, apiKey: string, reques
     signal: controller.signal,
     timeoutMs,
     stoppedBy: () => reason,
-    finish: () => {
+    finish: (failed = false) => {
       clearTimeout(timer);
+      if (failed) controller.abort();
       callerSignal?.removeEventListener("abort", onCallerStop);
     },
   };
@@ -228,17 +230,19 @@ function ignoreLateFailure(work: Promise<unknown>): void {
 }
 
 async function explainFailures<T>(call: Call, run: () => Promise<T>): Promise<T> {
+  let failed = false;
   try {
     const work = run();
     ignoreLateFailure(work);
     return await Promise.race([work, untilStopped(call.signal)]);
   } catch (e) {
+    failed = true;
     const reason = call.stoppedBy();
     if (reason === "timeout") throw new Error(`${call.where}: no reply within ${call.timeoutMs} ms`);
     if (reason === "stopped") throw new Error(`${call.where}: stopped`);
     throw new Error(failureText(call, e));
   } finally {
-    call.finish();
+    call.finish(failed);
   }
 }
 
@@ -336,14 +340,19 @@ interface Chunk {
   finishReason: string | undefined;
 }
 
-function readChunk(where: string, response: GenerateContentResponse): Chunk {
+function readChunk(where: string, response: GenerateContentResponse): Chunk | undefined {
   const blocked = response.promptFeedback?.blockReason;
   if (blocked && blocked !== "BLOCKED_REASON_UNSPECIFIED") throw new KnownFailure(`${where}: Gemini blocked the prompt (${plainReason(blocked)})`);
   const candidate = response.candidates?.[0];
-  if (!candidate) throw new KnownFailure(`${where}: Gemini sent a reply with no candidates`);
+  if (!candidate) return undefined;
+  if (candidate.continuationToken) throw new KnownFailure(`${where}: Gemini sent a reply that needs continuing, which is not supported`);
   const reason = candidate.finishReason === "FINISH_REASON_UNSPECIFIED" ? undefined : candidate.finishReason;
   if (reason && reason !== "STOP" && reason !== "MAX_TOKENS") throw new KnownFailure(`${where}: Gemini stopped the reply (${plainReason(reason)})`);
   return { parts: candidate.content?.parts ?? [], finishReason: reason };
+}
+
+function missingFinishReason(where: string): string {
+  return `${where}: the Gemini stream ended before a finish reason`;
 }
 
 function visibleText(part: Part): string {
@@ -390,6 +399,8 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
   const params = { model: req.model, contents: toContents(call.where, req.messages), config: generationConfig(req, call.signal, settings) };
   if (!onText) {
     const chunk = readChunk(call.where, await call.client.models.generateContent(params));
+    if (!chunk) throw new KnownFailure(`${call.where}: Gemini sent a reply with no candidates`);
+    if (!chunk.finishReason) throw new KnownFailure(missingFinishReason(call.where));
     return toTurn(call.where, chunk.parts, req.messages, chunk.finishReason === "MAX_TOKENS");
   }
   const stream = await call.client.models.generateContentStream(params);
@@ -399,6 +410,7 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
   for await (const response of stream) {
     call.signal.throwIfAborted();
     const chunk = readChunk(call.where, response);
+    if (!chunk) continue;
     hitTokenLimit ||= chunk.finishReason === "MAX_TOKENS";
     finished ||= !!chunk.finishReason;
     parts.push(...chunk.parts);
@@ -406,8 +418,12 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
       if (text && !call.signal.aborted) onText(text);
     }
   }
-  if (!finished) throw new KnownFailure(`${call.where}: the Gemini stream ended before a finish reason`);
+  if (!finished) throw new KnownFailure(missingFinishReason(call.where));
   return toTurn(call.where, parts, req.messages, hitTokenLimit);
+}
+
+function canGenerateContent(model: Model): boolean {
+  return !model.supportedActions || model.supportedActions.includes(GENERATE_ACTION);
 }
 
 async function listModelIds(call: Call): Promise<string[]> {
@@ -415,7 +431,7 @@ async function listModelIds(call: Call): Promise<string[]> {
   const pager = await call.client.models.list({ config: { abortSignal: call.signal } });
   for await (const model of pager) {
     call.signal.throwIfAborted();
-    if (model.name) ids.push(model.name.replace(/^models\//, ""));
+    if (model.name && canGenerateContent(model)) ids.push(model.name.replace(/^models\//, ""));
   }
   return ids;
 }

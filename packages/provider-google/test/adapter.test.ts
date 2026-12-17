@@ -254,6 +254,69 @@ it("treats FINISH_REASON_UNSPECIFIED as an unfinished streaming chunk", async ()
   expect(deltas).toEqual(["hello ", "world"]);
 });
 
+const USAGE_ONLY = { usageMetadata: { promptTokenCount: 3, candidatesTokenCount: 2 } };
+const WRITE_CALL = { functionCall: { name: "write_file", args: { path: "a" } } };
+
+it.each([
+  ["a missing finish reason", { candidates: [{ content: { role: "model", parts: [WRITE_CALL] } }] }],
+  ["FINISH_REASON_UNSPECIFIED", response([WRITE_CALL], "FINISH_REASON_UNSPECIFIED")],
+  ["a continuation token and no finish reason", { candidates: [{ content: { role: "model", parts: [WRITE_CALL] }, continuationToken: "tok" }] }],
+])("rejects a non-streamed reply with %s, so its tool calls are not passed on", async (_label, body) => {
+  replies.push(json(200, body));
+  await expect(adapter.turn({ provider, model: MODEL, messages }, credentials)).rejects.toThrow(/before a finish reason|needs continuing/);
+});
+
+it("rejects a non-streamed reply carrying a continuation token even with a finish reason", async () => {
+  replies.push(json(200, { candidates: [{ content: { role: "model", parts: [{ text: "hi" }] }, finishReason: "STOP", continuationToken: "tok" }] }));
+  await expect(adapter.chat({ provider, model: MODEL, messages }, credentials)).rejects.toThrow(/needs continuing/);
+});
+
+it("skips a usage-only chunk after the finished reply", async () => {
+  replies.push(stream([response([{ text: "done" }]), USAGE_ONLY]));
+  const deltas: string[] = [];
+  const turn = await adapter.turn({ provider, model: MODEL, messages, onText: (text) => deltas.push(text) }, credentials);
+  expect(turn.content).toBe("done");
+  expect(deltas).toEqual(["done"]);
+});
+
+it("skips a usage-only chunk before the reply", async () => {
+  replies.push(stream([USAGE_ONLY, response([{ text: "done" }])]));
+  expect((await adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).content).toBe("done");
+});
+
+it("still fails a streamed turn when the prompt was blocked", async () => {
+  replies.push(stream([{ promptFeedback: { blockReason: "SAFETY" } }]));
+  await expect(adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).rejects.toThrow(/blocked the prompt \(SAFETY\)/);
+});
+
+it("fails a stream that sent only usage chunks", async () => {
+  replies.push(stream([USAGE_ONLY, USAGE_ONLY]));
+  await expect(adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).rejects.toThrow(/before a finish reason/);
+});
+
+it("closes the connection after a mid-stream failure while the server keeps writing", async () => {
+  let closedBeforeEnd = false;
+  let writer: NodeJS.Timeout | undefined;
+  replies.push((res) => {
+    res.writeHead(200, { "content-type": "text/event-stream", connection: "close" });
+    res.on("close", () => {
+      closedBeforeEnd = !res.writableEnded;
+      clearInterval(writer);
+    });
+    res.write(`data: ${JSON.stringify(response([], "SAFETY"))}\n\n`);
+    writer = setInterval(() => res.write(`data: ${JSON.stringify(response([{ text: "more" }], "FINISH_REASON_UNSPECIFIED"))}\n\n`), 10);
+  });
+  await expect(adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).rejects.toThrow(/SAFETY/);
+  await settle(200);
+  clearInterval(writer);
+  expect(closedBeforeEnd).toBe(true);
+});
+
+it("lists only models that can generate content, keeping models that name no actions", async () => {
+  replies.push(json(200, { models: [{ name: "models/gemini-a", supportedGenerationMethods: ["generateContent", "countTokens"] }, { name: "models/embedding-001", supportedGenerationMethods: ["embedContent"] }, { name: "models/gemini-b" }] }));
+  expect(await adapter.listModels(provider, credentials, 5000)).toEqual(["gemini-a", "gemini-b"]);
+});
+
 describe("final rules shared with the Anthropic adapter", () => {
   it("passes on no upstream error prose, so a key sent back in pieces cannot leak", async () => {
     const pieces = [LONG_KEY.slice(0, 12), LONG_KEY.slice(12, 24), LONG_KEY.slice(24, 36)];
