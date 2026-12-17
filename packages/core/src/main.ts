@@ -15,7 +15,7 @@ import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
 import { forgetTool, scheduleTools } from "./owner-tools.js";
 import { Browser } from "./browser.js";
-import type { Scheduler } from "./schedules.js";
+import { creatorCheck, type ScheduleCreator, type Scheduler } from "./schedules.js";
 import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
@@ -116,7 +116,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
-      ownerTools: (view: DataView, project?: ProjectMemory): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id)] : []),
+      ownerTools: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator)] : []),
       container: config.tasks.container,
       instance,
       guard,
@@ -125,6 +125,7 @@ const chats = agent
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
+scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));
 const connectorController = new AbortController();
 const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
 const connectors: ConnectorRegistry = new ConnectorRegistry(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []);

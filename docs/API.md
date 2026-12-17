@@ -1372,6 +1372,21 @@ What a project's work sees:
 - `GET /api/tasks?project=<id>`, `GET /api/chats?project=<id>` and
   `GET /api/schedules?project=<id>` list one project's items.
 
+Jobs a named token sets up with `schedule_job` in its chat (with or without a
+project):
+
+- Only the owner may approve them (the question is asked at the `publish`
+  tier, so the token's own answer gets 403 and "always" is not offered).
+- The job records the token (`by`, and `byToken`, a stamp of the token that
+  sent the message) and runs as that token: its run chat belongs to the
+  token, follows the token's budget, and gets project notes and tools only
+  while the token holds the project.
+- A run is skipped, with `lastError` saying why, once that token is deleted
+  (a new token with the same name does not count) or no longer has the job's
+  project. Granting the project again lets the job run again.
+- Jobs without `by` (the owner's, and every job made before this) run as the
+  owner, as before.
+
 What a named token sees: items with no project, as before; items of projects
 it is granted; and items it made itself, even after its grant is taken away.
 "Made itself" means made by this token: when a request is authenticated, it

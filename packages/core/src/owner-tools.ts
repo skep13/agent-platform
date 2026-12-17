@@ -1,7 +1,10 @@
 import { dataView, type DataView } from "./data-policy.js";
 import { readMemory, visibleNotes, writeMemory } from "./knowledge.js";
-import { isAccess, ScheduleError, type Schedule, type Scheduler } from "./schedules.js";
+import { isAccess, ScheduleError, type Schedule, type ScheduleCreator, type Scheduler } from "./schedules.js";
+import type { Tier } from "./safety.js";
 import { fail, ok, type Tool } from "./tools.js";
+
+const OWNER_ONLY_TIER: Tier = "publish";
 
 /**
  * Tools only for chats the owner is in: never for scheduled jobs or Telegram, so text an
@@ -44,7 +47,7 @@ function describeJobForOwner(args: Record<string, unknown>, access: string, site
   return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
 }
 
-export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string): Tool[] {
+export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator): Tool[] {
   const inThisProject = (s: Schedule) => s.project === project;
   const add: Tool = {
     spec: {
@@ -76,13 +79,13 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
       const access = isAccess(args.access) ? args.access : "read";
       const sites = Array.isArray(args.sites) ? args.sites : [];
       if (!ctx.approve) return fail("Setting up a job needs the owner's yes, and nobody can answer.");
-      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) }))) {
+      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
         return fail("The owner did not approve this job. Ask what they want it to do, how often, and what it may reach.");
       }
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
       try {
-        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes, project });
+        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes, project, by: creator?.by, byToken: creator?.byToken });
         if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
         return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
       } catch (e) {

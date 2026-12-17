@@ -228,6 +228,11 @@ export class Auth {
     return found;
   }
 
+  itemStampOfName(name: string): string | undefined {
+    const stored = this.tokens.find((t) => t.name === name);
+    return stored ? itemStampOf(stored) : undefined;
+  }
+
   itemStamp(principal: Principal): string | undefined {
     return this.itemStamps.get(principal);
   }

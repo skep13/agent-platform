@@ -29,6 +29,32 @@ export interface Schedule {
   hook?: string;
   data?: DataLevel;
   project?: string;
+  by?: string;
+  byToken?: string;
+}
+
+export interface ScheduleCreator {
+  by: string;
+  byToken?: string;
+}
+
+export interface CreatorLookup {
+  stampOf: (name: string) => string | undefined;
+  granted: (name: string, project: string) => boolean;
+}
+
+export type CreatorCheck = (s: Schedule) => string | null;
+
+const CREATOR_TEXT_MAX = 64;
+const isCreatorText = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= CREATOR_TEXT_MAX;
+
+export function creatorCheck(lookup: CreatorLookup): CreatorCheck {
+  return (s) => {
+    if (s.by === undefined) return null;
+    if (lookup.stampOf(s.by) !== s.byToken) return `Not run: the token "${s.by}" that set up this job no longer exists.`;
+    if (s.project !== undefined && !lookup.granted(s.by, s.project)) return `Not run: the token "${s.by}" that set up this job no longer has project "${s.project}".`;
+    return null;
+  };
 }
 
 /** "read" changes nothing; "ask" edits and asks before unusual commands; "full" never asks. */
@@ -60,12 +86,17 @@ export type Run = (s: Schedule, input?: string) => Promise<{ chat: string }>;
 export class Scheduler {
   private busy = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
+  private creatorProblem: CreatorCheck = () => null;
 
   constructor(
     private home: string,
     private run: Run,
     private now: () => Date = () => new Date(),
   ) {}
+
+  useCreatorCheck(check: CreatorCheck): void {
+    this.creatorProblem = check;
+  }
 
   private file(): string {
     return join(this.home, "schedules.json");
@@ -97,13 +128,15 @@ export class Scheduler {
     if (every !== "daily" && every !== "weekly" && every !== "minutes" && every !== "hook") throw new ScheduleError('every must be "daily", "weekly", "minutes" or "hook".');
     if (given.data !== undefined && !isDataLevel(given.data)) throw new ScheduleError('data must be "local-only", "no-training" or "allow".');
     if (given.project !== undefined && (typeof given.project !== "string" || !PROJECT_ID.test(given.project))) throw new ScheduleError("project must be a project id.");
+    if (given.by !== undefined && !isCreatorText(given.by)) throw new ScheduleError("by must be a token name.");
+    if (given.byToken !== undefined && !isCreatorText(given.byToken)) throw new ScheduleError("byToken must be a token stamp.");
     let web: JobWeb | undefined;
     try {
       web = parseJobWeb(given.web);
     } catch (e) {
       throw new ScheduleError(e instanceof WebPolicyError ? e.message : String(e));
     }
-    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}) };
+    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}), ...(isCreatorText(given.by) ? { by: given.by } : {}), ...(isCreatorText(given.byToken) ? { byToken: given.byToken } : {}) };
     if (every === "hook") {
       s.hook = randomBytes(24).toString("hex");
     } else if (every === "minutes") {
@@ -151,6 +184,11 @@ export class Scheduler {
     const s = this.list().find((x) => x.id === id);
     if (!s) throw new ScheduleError("No such job.");
     if (this.busy.has(id)) throw new ScheduleError("That job is already running.");
+    const refusal = this.creatorProblem(s);
+    if (refusal) {
+      this.patch(id, { next: nextRun(s, this.now()).toISOString(), last: this.now().toISOString(), lastError: refusal });
+      return;
+    }
     this.busy.add(id);
     this.patch(id, { next: nextRun(s, this.now()).toISOString(), last: this.now().toISOString(), lastError: undefined });
     try {

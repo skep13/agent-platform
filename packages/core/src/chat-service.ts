@@ -29,6 +29,7 @@ import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js"
 import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
+import type { ScheduleCreator } from "./schedules.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
@@ -110,7 +111,7 @@ export interface ChatServiceDeps {
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
-  ownerTools?: (view: DataView, project?: ProjectMemory) => Tool[];
+  ownerTools?: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator) => Tool[];
   container?: ContainerSettings;
   detectRuntime?: RuntimeDetector;
   instance?: string;
@@ -391,7 +392,7 @@ export class ChatService {
 
   // ---- a turn
 
-  async send(id: string, rawText: string, by = OWNER_NAME): Promise<void> {
+  async send(id: string, rawText: string, by = OWNER_NAME, byToken?: string): Promise<void> {
     const l = await this.open(id);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
     const text = rawText.trim();
@@ -413,7 +414,7 @@ export class ChatService {
     l.turnSeq = l.seq;
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
-    void this.runTurn(l, provider, model, expanded, text, job);
+    void this.runTurn(l, provider, model, expanded, text, job, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) });
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -422,7 +423,7 @@ export class ChatService {
   }
 
   /** Sends a message and waits for the whole answer. */
-  async ask(id: string, text: string): Promise<string> {
+  async ask(id: string, text: string, by = OWNER_NAME, byToken?: string): Promise<string> {
     const l = await this.open(id);
     const from = l.seq;
     return new Promise((resolve, reject) => {
@@ -433,14 +434,14 @@ export class ChatService {
         settle();
       };
       l.listeners.add(listen);
-      this.send(id, text).catch((err) => {
+      this.send(id, text, by, byToken).catch((err) => {
         l.listeners.delete(listen);
         reject(err);
       });
     });
   }
 
-  private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job): Promise<void> {
+  private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job, creator?: ScheduleCreator): Promise<void> {
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
     const todoTool = createTodoTool((items) => {
@@ -454,7 +455,7 @@ export class ChatService {
     const locked = access === "locked";
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
     const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project).filter((t) => !locked || t.spec.name !== "search_chats");
-    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
+    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
