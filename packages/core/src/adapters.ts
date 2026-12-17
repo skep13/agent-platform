@@ -16,6 +16,7 @@ export type AdapterKind = Exclude<ProviderKind, "openai">;
 export type ModuleImporter = (specifier: string) => Promise<unknown>;
 
 export const ADAPTER_PACKAGES: Record<AdapterKind, string> = {
+  google: "@agent-platform/provider-google",
   anthropic: "@agent-platform/provider-anthropic",
 };
 

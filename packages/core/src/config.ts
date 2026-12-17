@@ -13,9 +13,11 @@ export type Skill = "answer" | "code" | "research" | "ops";
 export const ROLES: Role[] = ["router", "worker", "overseer"];
 export const SKILLS: Skill[] = ["answer", "code", "research", "ops"];
 
-export type ProviderKind = "openai" | "anthropic";
+export type ProviderKind = "openai" | "anthropic" | "google";
 
-export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic"];
+export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic", "google"];
+
+export const GOOGLE_DEFAULT_URL = "https://generativelanguage.googleapis.com";
 
 export const ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com";
 
@@ -207,7 +209,7 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
-  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : undefined);
+  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
   if (!p?.id || !baseUrl) {
     throw new Error(`providers[${index}] needs an id and a baseUrl`);
   }

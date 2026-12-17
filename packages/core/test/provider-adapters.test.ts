@@ -131,3 +131,25 @@ describe("discovery", () => {
     expect(found.map((f) => f.provider)).toEqual([{ id: "anthropic", kind: "anthropic", baseUrl: ANTHROPIC_DEFAULT_URL, apiKeyEnv: "ANTHROPIC_API_KEY" }]);
   });
 });
+
+it("configures and dispatches Google chat, turns and lists with the configured key", async () => {
+  const config = normalizeConfig({ providers: [{ id: "gemini", kind: "google", apiKeyEnv: KEY_ENV }] });
+  const provider = config.providers[0]!;
+  expect(provider.baseUrl).toBe("https://generativelanguage.googleapis.com");
+  vi.stubEnv(KEY_ENV, KEY_VALUE);
+  const { adapter, seen } = fakeAdapter();
+  unregister = registerAdapter("google", adapter);
+  expect(await chat({ provider, model: "gemini-test", messages: [] })).toBe("from the adapter");
+  expect((await chatTurn({ provider, model: "gemini-test", messages: [] })).content).toBe("turn from the adapter");
+  expect(await listModels(provider)).toEqual(["claude-test"]);
+  expect(seen.map((call) => call.apiKey)).toEqual([KEY_VALUE, KEY_VALUE, KEY_VALUE]);
+});
+
+it("discovers GEMINI_API_KEY through the Google SDK package", async () => {
+  const found = await discoverProviders({ GEMINI_API_KEY: "fake-gemini" }, async () => null);
+  expect(found[0]!.provider).toEqual({ id: "gemini", kind: "google", baseUrl: "https://generativelanguage.googleapis.com", apiKeyEnv: "GEMINI_API_KEY" });
+  const imported: string[] = [];
+  const { adapter } = fakeAdapter();
+  await loadAdapter("google", async (name) => { imported.push(name); return { adapter }; });
+  expect(imported).toEqual(["@agent-platform/provider-google"]);
+});
