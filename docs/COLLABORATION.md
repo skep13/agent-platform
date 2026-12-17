@@ -157,6 +157,20 @@ changes that touch the same files should be done one at a time, not in parallel.
     changes what `safety.test.ts` "lets it answer the rest" and the
     commands-rule test in `projects.test.ts` were written to allow, so it
     is your call.
+  - macOS CI (PR 41, run 49994782904): 9 jailed token tests failed with
+    `EPERM ... lstat` on a folder above the job folder. Cause, not only the
+    test layout: on macOS `deny file-read*` on a subpath also denies
+    looking up the hidden folder itself, and node resolves a script's path
+    by `lstat` on every folder above it. Real installs keep chat and task
+    working copies in `~/.annex/sandboxes`, inside the hidden `~/.annex`,
+    so jailed `node` (and similar) runs there failed the same way before
+    this branch (non-`interactive` tasks); this branch made it reach token
+    chats and the tests. `jail.ts` now adds `(allow file-read-metadata
+    (literal ...))` for each hidden folder between a hidden path and the
+    job folder (`hiddenFoldersAbove`), after the deny, so lookups pass while
+    listing and reading stay denied. Not run on a Mac here (VM 114 was
+    unreachable); the profile text was printed and checked, and the PR's
+    macOS CI is the proof.
   - Jacob's tests changed for the new rules: `projects.test.ts` expects
     `apply: owner` as the default (also for work with no project), the
     approve test sets `apply: granted` on its open project, and the

@@ -1040,6 +1040,10 @@ chats, and a token's job without a project repository) still sees and edits
 it. Inside the sandbox a command gets only `PATH`, `LANG`, `CI` and its own
 empty `HOME` and `TMPDIR`, has no network, and on Linux sees only its own
 processes. In a container, the network follows `tasks.container.network`.
+On macOS, when the job's folder lies inside a hidden one (the working copies
+under `~/.annex/sandboxes`), the hidden folders above it can be looked up
+(their own name, size and dates, not what is in them), so programs such as
+`node` can resolve the job's own paths.
 
 Tools that run in the owner's own processes are not offered where a named
 token made the chat, sent the message, or has worked in the chat before
