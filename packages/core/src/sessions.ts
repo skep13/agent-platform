@@ -24,6 +24,7 @@ export interface SavedSession {
   updated: string;
   data?: DataLevel;
   by?: string;
+  project?: string;
 }
 
 const KEEP_DAYS = 60;

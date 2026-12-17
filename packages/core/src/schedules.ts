@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDataLevel, type DataLevel } from "./data-policy.js";
 import { parseJobWeb, WebPolicyError, type JobWeb } from "./web-policy.js";
+import { PROJECT_ID } from "./projects.js";
 
 /** Jobs that run by themselves. They are unattended, so they only read: nothing is edited or run. */
 export interface Schedule {
@@ -27,6 +28,7 @@ export interface Schedule {
   /** Secret part of the webhook address that runs this job. */
   hook?: string;
   data?: DataLevel;
+  project?: string;
 }
 
 /** "read" changes nothing; "ask" edits and asks before unusual commands; "full" never asks. */
@@ -94,13 +96,14 @@ export class Scheduler {
     if (!name || !prompt || prompt.length > 4000) throw new ScheduleError("Give the job a name and say what to do.");
     if (every !== "daily" && every !== "weekly" && every !== "minutes" && every !== "hook") throw new ScheduleError('every must be "daily", "weekly", "minutes" or "hook".');
     if (given.data !== undefined && !isDataLevel(given.data)) throw new ScheduleError('data must be "local-only", "no-training" or "allow".');
+    if (given.project !== undefined && (typeof given.project !== "string" || !PROJECT_ID.test(given.project))) throw new ScheduleError("project must be a project id.");
     let web: JobWeb | undefined;
     try {
       web = parseJobWeb(given.web);
     } catch (e) {
       throw new ScheduleError(e instanceof WebPolicyError ? e.message : String(e));
     }
-    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}) };
+    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}) };
     if (every === "hook") {
       s.hook = randomBytes(24).toString("hex");
     } else if (every === "minutes") {

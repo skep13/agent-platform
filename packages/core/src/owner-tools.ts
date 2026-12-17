@@ -1,6 +1,6 @@
 import { dataView, type DataView } from "./data-policy.js";
 import { readMemory, visibleNotes, writeMemory } from "./knowledge.js";
-import { isAccess, ScheduleError, type Scheduler } from "./schedules.js";
+import { isAccess, ScheduleError, type Schedule, type Scheduler } from "./schedules.js";
 import { fail, ok, type Tool } from "./tools.js";
 
 /**
@@ -44,7 +44,8 @@ function describeJobForOwner(args: Record<string, unknown>, access: string, site
   return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
 }
 
-export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow")): Tool[] {
+export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string): Tool[] {
+  const inThisProject = (s: Schedule) => s.project === project;
   const add: Tool = {
     spec: {
       name: "schedule_job",
@@ -81,7 +82,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
       try {
-        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
+        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes, project });
         if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
         return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
       } catch (e) {
@@ -92,7 +93,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
   const list: Tool = {
     spec: { name: "list_jobs", description: "List the scheduled jobs, with their ids and next run.", parameters: { type: "object", properties: {} } },
     async run() {
-      const all = scheduler.list().filter((s) => view.sees(s.data));
+      const all = scheduler.list().filter((s) => view.sees(s.data) && inThisProject(s));
       if (!all.length) return ok("No scheduled jobs.");
       return ok(
         all
@@ -108,8 +109,10 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
   const cancel: Tool = {
     spec: { name: "cancel_job", description: "Delete a scheduled job by its id (from list_jobs), when the owner asks.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
     async run(args) {
+      const id = String(args.id ?? "");
+      if (!scheduler.list().some((s) => s.id === id && inThisProject(s))) return fail("No such job.");
       try {
-        scheduler.remove(String(args.id ?? ""));
+        scheduler.remove(id);
         return ok("Deleted.");
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));

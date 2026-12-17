@@ -31,6 +31,8 @@ import { StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
+import type { ProjectMemory } from "./knowledge.js";
+import { ProjectStore } from "./projects.js";
 
 adoptLegacy();
 
@@ -85,11 +87,22 @@ function openTasksOrExit(): TaskStore {
   }
 }
 const tasks = openTasksOrExit();
+const annexHome = join(homedir(), ".annex");
+function openProjectsOrExit(): ProjectStore {
+  try {
+    return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
+  } catch (e) {
+    console.error(`projects error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+    process.exit(1);
+  }
+}
+const projects = openProjectsOrExit();
+tasks.useProjects(projects);
+guard.useProjectBudgets((id) => projects.budgetOf(id));
 const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
 const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
 for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) console.warn(warning);
-const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
@@ -103,10 +116,11 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
-      ownerTools: (view: DataView): Tool[] => (scheduler ? [forgetTool(annexHome, view), ...scheduleTools(scheduler, view)] : []),
+      ownerTools: (view: DataView, project?: ProjectMemory): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id)] : []),
       container: config.tasks.container,
       instance,
       guard,
+      projects,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
@@ -146,7 +160,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({
