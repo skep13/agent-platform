@@ -10,6 +10,7 @@ import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Price } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
+import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -81,6 +82,7 @@ export interface Config {
     container: ContainerSettings;
     github: GitHubSettings;
     queue: QueueSettings;
+    uploads: UploadLimits;
   };
   dataDir: string;
   storage: { backend: StorageBackend };
@@ -98,7 +100,7 @@ export const DEFAULT_CONFIG: Config = {
   connectors: { slack: null },
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE, uploads: DEFAULT_UPLOAD_LIMITS },
   dataDir: "./data",
   storage: { backend: DEFAULT_STORAGE_BACKEND },
   providers: [],
@@ -109,7 +111,17 @@ export const DEFAULT_CONFIG: Config = {
   budgets: NO_BUDGETS,
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
+const UPLOAD_LIMIT_KEYS = Object.keys(DEFAULT_UPLOAD_LIMITS);
+
+function normalizeUploadLimits(raw: unknown): UploadLimits {
+  const limits = { ...DEFAULT_UPLOAD_LIMITS, ...readSection(raw, "tasks.uploads", UPLOAD_LIMIT_KEYS) };
+  for (const key of UPLOAD_LIMIT_KEYS as (keyof UploadLimits)[]) {
+    const value = limits[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) throw new Error(`tasks.uploads.${key} must be a whole number of megabytes, at least 1`);
+  }
+  return limits;
+}
 const GITHUB_KEYS = Object.keys(DEFAULT_GITHUB);
 const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
@@ -198,6 +210,7 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     container: normalizeContainer(section.container),
     github: normalizeGitHub(section.github),
     queue: normalizeQueue(section.queue),
+    uploads: normalizeUploadLimits(section.uploads),
   };
 }
 

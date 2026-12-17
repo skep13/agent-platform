@@ -1,4 +1,5 @@
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,12 +12,26 @@ import { chat as realChat, chatTurn, type ChatFn, type ChatRequest } from "../sr
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore, uploadsOf, type Task } from "../src/tasks.js";
-import { checkUpload, checkUploads, cleanUploadName, MAX_TASK_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOADS_PER_TASK, readUploadFiles, UploadError, UploadStore } from "../src/uploads.js";
+import { checkUpload, checkUploads, cleanUploadName, MAX_TASK_UPLOAD_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOADS_PER_TASK, readUploadFiles, UploadError, UploadStore, type UploadLimits } from "../src/uploads.js";
 
-const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
-const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]);
-const GIF = new TextEncoder().encode("GIF89a....");
-const WEBP = new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ");
+const ascii = (value: string) => [...value].map((c) => c.charCodeAt(0));
+const u32 = (n: number) => [n >>> 24, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const u16le = (n: number) => [n & 255, n >>> 8];
+const u24le = (n: number) => [n & 255, (n >>> 8) & 255, n >>> 16];
+const u32le = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const png = (width: number, height: number) => Uint8Array.from([...PNG_SIGNATURE, 0, 0, 0, 13, ...ascii("IHDR"), ...u32(width), ...u32(height), 8, 6, 0, 0, 0]);
+const gif = (width: number, height: number) => Uint8Array.from([...ascii("GIF89a"), ...u16le(width), ...u16le(height), 0, 0, 0]);
+const jpeg = (width: number, height: number) =>
+  Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii("JFIF"), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+const riff = (chunk: string, body: number[]) => Uint8Array.from([...ascii("RIFF"), 0, 0, 0, 0, ...ascii("WEBP"), ...ascii(chunk), ...u32le(body.length), ...body]);
+const webpLossy = (width: number, height: number) => riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, ...u16le(width), ...u16le(height)]);
+const webpLossless = (width: number, height: number) => riff("VP8L", [0x2f, ...u32le((width - 1) | ((height - 1) << 14))]);
+const webpExtended = (width: number, height: number) => riff("VP8X", [0, 0, 0, 0, ...u24le(width - 1), ...u24le(height - 1)]);
+const PNG = png(2, 2);
+const JPEG = jpeg(3, 2);
+const GIF = gif(4, 4);
+const WEBP = webpLossy(5, 5);
 const text = (value: string) => new TextEncoder().encode(value);
 const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const posix = process.platform !== "win32";
@@ -40,6 +55,21 @@ describe("checking an upload", () => {
     expect(checkUpload({ name: "a.jpeg", bytes: JPEG }).type).toBe("image/jpeg");
     expect(checkUpload({ name: "a.gif", bytes: GIF }).type).toBe("image/gif");
     expect(checkUpload({ name: "a.webp", bytes: WEBP }).type).toBe("image/webp");
+    expect(checkUpload({ name: "b.webp", bytes: webpLossless(300, 200) }).type).toBe("image/webp");
+    expect(checkUpload({ name: "c.webp", bytes: webpExtended(6000, 4000) }).type).toBe("image/webp");
+  });
+
+  it("reads each image's width and height and refuses one over 40 megapixels or of unknown size", () => {
+    for (const [name, bytes] of [["a.png", png(10_000, 10_000)], ["a.gif", gif(65_535, 65_535)], ["a.jpg", jpeg(65_535, 65_535)], ["a.webp", webpExtended(16_384, 16_384)], ["b.webp", webpLossless(16_384, 16_384)]] as const) {
+      const refused = refusal(() => checkUpload({ name, bytes }));
+      expect(refused.kind).toBe("too_large");
+      expect(refused.message).toMatch(/megapixels/);
+    }
+    expect(checkUpload({ name: "wide.png", bytes: png(8000, 5000) }).type).toBe("image/png");
+    expect(refusal(() => checkUpload({ name: "a.png", bytes: Uint8Array.from([...PNG_SIGNATURE, 0, 0, 0, 13]) })).message).toMatch(/width and height could not be read/);
+    expect(refusal(() => checkUpload({ name: "a.png", bytes: png(0, 5) })).message).toMatch(/width and height could not be read/);
+    expect(refusal(() => checkUpload({ name: "a.jpg", bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) })).message).toMatch(/width and height could not be read/);
+    expect(refusal(() => checkUpload({ name: "a.webp", bytes: new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ") })).message).toMatch(/width and height could not be read/);
   });
 
   it("takes logs and documents as plain text", () => {
@@ -73,6 +103,10 @@ describe("checking an upload", () => {
     expect(cleanUploadName("café notes (1).md")).toBe("café notes (1).md");
     expect(cleanUploadName(`${"x".repeat(300)}.txt`)).toHaveLength(120);
     expect(cleanUploadName(`${"x".repeat(300)}.txt`).endsWith(".txt")).toBe(true);
+    expect(cleanUploadName(`${"\u{1D400}".repeat(70)}a.txt`)).toBe(`${"\u{1D400}".repeat(70)}a.txt`);
+    const astral = cleanUploadName(`${"\u{1D400}".repeat(200)}.txt`);
+    expect(Array.from(astral)).toHaveLength(120);
+    expect(/\p{Cs}/u.test(astral)).toBe(false);
     expect(refusal(() => cleanUploadName("../..")).message).toMatch(/not an allowed file name/);
     expect(refusal(() => cleanUploadName("noextension")).message).toMatch(/not an allowed file name/);
   });
@@ -100,14 +134,30 @@ describe("the upload store", () => {
   it.runIf(posix)("keeps each file under the task by a random id, mode 0600 in a 0700 folder", () => {
     const dir = tmp();
     const store = new UploadStore(dir);
-    const [saved] = store.save("task-1", [checkUpload({ name: "../evil.txt", bytes: text("hi") })], "no-training");
+    const id = randomUUID();
+    const [saved] = store.save(id, [checkUpload({ name: "../evil.txt", bytes: text("hi") })], "no-training");
     expect(saved).toMatchObject({ name: "evil.txt", kind: "text", size: 2, data: "no-training" });
     expect(saved!.id).toMatch(/^[0-9a-f]{16}$/);
-    expect(readdirSync(join(dir, "uploads", "task-1"))).toEqual([saved!.id]);
-    expect(statSync(join(dir, "uploads", "task-1", saved!.id)).mode & 0o777).toBe(0o600);
-    expect(statSync(join(dir, "uploads", "task-1")).mode & 0o777).toBe(0o700);
-    expect(new Uint8Array(store.read("task-1", saved!))).toEqual(text("hi"));
-    expect(() => store.read("task-1", { ...saved!, id: "../../x" })).toThrow(/malformed id/);
+    expect(readdirSync(join(dir, "uploads", id))).toEqual([saved!.id]);
+    expect(statSync(join(dir, "uploads", id, saved!.id)).mode & 0o777).toBe(0o600);
+    expect(statSync(join(dir, "uploads", id)).mode & 0o777).toBe(0o700);
+    expect(new Uint8Array(store.read(id, saved!))).toEqual(text("hi"));
+    expect(() => store.read(id, { ...saved!, id: "../../x" })).toThrow(/malformed id/);
+  });
+
+  it("takes only task ids that are UUIDs as folder names", () => {
+    const store = new UploadStore(tmp());
+    for (const id of ["../outside", "task-1", "", `${randomUUID()}/..`]) {
+      expect(() => store.save(id, [checkUpload({ name: "a.txt", bytes: text("a") })], "allow")).toThrow(/not a task id/);
+    }
+  });
+
+  it.runIf(posix)("tightens an uploads folder that already exists to 0700", () => {
+    const dir = tmp();
+    mkdirSync(join(dir, "uploads"), { mode: 0o755 });
+    chmodSync(join(dir, "uploads"), 0o755);
+    new UploadStore(dir);
+    expect(statSync(join(dir, "uploads")).mode & 0o777).toBe(0o700);
   });
 });
 
@@ -137,7 +187,7 @@ interface Seen {
   req: ChatRequest;
 }
 
-async function setup(options: { models?: Record<string, unknown>; dataPolicy?: string; dataDir?: string | null; auth?: boolean } = {}) {
+async function setup(options: { models?: Record<string, unknown>; dataPolicy?: string; dataDir?: string | null; auth?: boolean; uploadLimits?: UploadLimits } = {}) {
   const config = normalizeConfig({ server: { auth: options.auth ? "token" : "off" }, providers: PROVIDERS, models: options.models ?? MODELS, ...(options.dataPolicy ? { dataPolicy: options.dataPolicy } : {}) });
   const registry = new Registry(config, async (p) => SERVED[p.id] ?? []);
   await registry.refresh();
@@ -151,7 +201,7 @@ async function setup(options: { models?: Record<string, unknown>; dataPolicy?: s
   };
   const dataDir = options.dataDir === undefined ? null : options.dataDir;
   const guard = new Guard(() => registry.list(), config, null);
-  const store = new TaskStore(registry, chat, dataDir, undefined, undefined, undefined, undefined, guard);
+  const store = new TaskStore(registry, chat, dataDir, undefined, undefined, undefined, undefined, guard, undefined, options.uploadLimits);
   const auth = options.auth ? new Auth(tmp()) : undefined;
   const app = createApp(config, registry, store, auth);
   return { config, registry, store, seen, app, auth };
@@ -245,6 +295,16 @@ describe("routing a task with uploads", () => {
     open.store.close();
   });
 
+  it("never counts a subscription worker as able to read images, even one marked vision", async () => {
+    const { store, registry } = await setup();
+    const listed = registry.list.bind(registry);
+    registry.list = () => listed().map((m) => (m.provider === "subscription" ? { ...m, vision: true } : m));
+    const task = store.create("What is this?", undefined, undefined, [checkUpload({ name: "a.png", bytes: PNG })]);
+    const barred = (store as unknown as { barredForUploads(t: Task): string[] }).barredForUploads(task);
+    expect(barred).toEqual(expect.arrayContaining(["subscription/claude-code", "subscription/codex-cli"]));
+    await settled(store, task.id);
+  });
+
   it("moves a revision to a vision model when a follow-up message brings an image", async () => {
     const { store, seen } = await setup();
     const id = store.create("Fix the layout").id;
@@ -294,6 +354,26 @@ describe("the uploads API", () => {
     const res = await app.request("/api/tasks", { method: "POST", headers: json, body: JSON.stringify({ prompt: "x", padding: "x".repeat(300_000) }) });
     expect(res.status).toBe(413);
     expect(((await res.json()) as { error: string }).error).toBe("request body is too large");
+  });
+
+  it("counts only the files' data toward the larger body limit, so other fields stay under 256 KB", async () => {
+    const { app, store } = await setup();
+    const before = store.list().length;
+    const res = await app.request("/api/tasks", { method: "POST", headers: json, body: JSON.stringify({ prompt: "x", padding: "x".repeat(300_000), files: [{ name: "a.txt", data: b64(text("hi")) }] }) });
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as { error: string }).error).toBe("request body is too large");
+    expect(store.list()).toHaveLength(before);
+  });
+
+  it("serves a file whose long name is made of letters outside the basic plane", async () => {
+    const { app, store } = await setup();
+    const made = (await (await app.request("/api/tasks", { method: "POST", headers: json, body: JSON.stringify({ prompt: "x", files: [{ name: `${"\u{1D400}".repeat(70)}a.txt`, data: b64(text("hi")) }] }) })).json()) as Task;
+    await settled(store, made.id);
+    const upload = uploadsOf(store.get(made.id)!)[0]!;
+    const res = await app.request(`/api/tasks/${made.id}/uploads/${upload.id}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain(`filename*=UTF-8''${encodeURIComponent(upload.name)}`);
+    expect(await res.text()).toBe("hi");
   });
 
   it("serves an upload as a download with safe headers", async () => {
@@ -404,5 +484,81 @@ describe("images on the OpenAI-compatible wire", () => {
     await chatTurn({ provider, model: "m", messages: [{ role: "user", content: "and now?", images: [{ mediaType: "image/gif", base64: "R0lG" }] }] });
     expect(bodies[1]!.messages).toEqual([{ role: "user", content: [{ type: "image_url", image_url: { url: "data:image/gif;base64,R0lG" } }, { type: "text", text: "and now?" }] }]);
     expect(JSON.stringify(bodies)).not.toContain('"images"');
+  });
+});
+
+const KB_700 = 700 * 1024;
+const bigFile = (name: string) => ({ name, data: b64(text("a".repeat(KB_700))) });
+const post = (body: unknown, headers: Record<string, string> = {}) => ({ method: "POST", headers: { ...json, ...headers }, body: JSON.stringify(body) });
+
+describe("keeping uploads from filling the disk", () => {
+  it("refuses uploads past the install-wide cap with 507 before anything is written", async () => {
+    const dataDir = tmp();
+    const { app, store } = await setup({ dataDir, uploadLimits: { maxStoredMB: 1, perTokenMB: 256 } });
+    const first = await app.request("/api/tasks", post({ prompt: "x", files: [bigFile("a.txt")] }));
+    expect(first.status).toBe(201);
+    const task = await settled(store, ((await first.json()) as Task).id);
+    const count = store.list().length;
+    const second = await app.request("/api/tasks", post({ prompt: "y", files: [bigFile("b.txt")] }));
+    expect(second.status).toBe(507);
+    expect(((await second.json()) as { error: string }).error).toMatch(/tasks\.uploads\.maxStoredMB/);
+    expect(store.list()).toHaveLength(count);
+    expect(readdirSync(join(dataDir, "uploads"))).toEqual([task.id]);
+    const message = await app.request(`/api/tasks/${task.id}/message`, post({ note: "more", files: [bigFile("c.txt")] }));
+    expect(message.status).toBe(507);
+    expect(readdirSync(join(dataDir, "uploads", task.id))).toHaveLength(1);
+    expect(store.get(task.id)!.status).toBe("awaiting_approval");
+    expect(uploadsOf(store.get(task.id)!)).toHaveLength(1);
+  });
+
+  it("counts the uploads already on disk when it starts", async () => {
+    const dataDir = tmp();
+    const one = await setup({ dataDir });
+    await settled(one.store, one.store.create("x", undefined, undefined, [checkUpload({ name: "a.txt", bytes: text("a".repeat(KB_700)) })]).id);
+    const two = await setup({ dataDir, uploadLimits: { maxStoredMB: 1, perTokenMB: 256 } });
+    expect(refusal(() => two.store.create("y", undefined, undefined, [checkUpload({ name: "b.txt", bytes: text("b".repeat(KB_700)) })])).kind).toBe("no_room");
+    expect(readdirSync(join(dataDir, "uploads"))).toHaveLength(1);
+  });
+
+  it("holds a named token to its own cap, while the owner is held only by the install cap", async () => {
+    const { app, store, auth } = await setup({ dataDir: tmp(), auth: true, uploadLimits: { maxStoredMB: 100, perTokenMB: 1 } });
+    const owner = { authorization: `Bearer ${readFileSync(auth!.ownerTokenPath, "utf8").trim()}` };
+    const named = { authorization: `Bearer ${((await (await app.request("/api/tokens", post({ name: "laptop" }, owner))).json()) as { token: string }).token}` };
+    const first = await app.request("/api/tasks", post({ prompt: "x", files: [bigFile("a.txt")] }, named));
+    expect(first.status).toBe(201);
+    const firstTask = await settled(store, ((await first.json()) as Task).id);
+    const over = await app.request("/api/tasks", post({ prompt: "y", files: [bigFile("b.txt")] }, named));
+    expect(over.status).toBe(507);
+    expect(((await over.json()) as { error: string }).error).toMatch(/tasks\.uploads\.perTokenMB/);
+    for (const name of ["c.txt", "d.txt"]) {
+      const made = await app.request("/api/tasks", post({ prompt: "z", files: [bigFile(name)] }, owner));
+      expect(made.status).toBe(201);
+      await settled(store, ((await made.json()) as Task).id);
+    }
+    expect((await app.request(`/api/tasks/${firstTask.id}/reject`, { method: "POST", headers: owner })).status).toBe(200);
+    expect((await app.request("/api/tasks", post({ prompt: "again", files: [bigFile("e.txt")] }, named))).status).toBe(201);
+  });
+
+  it("reads the caps from tasks.uploads in config.yaml, 1 GB in all and 256 MB a token unless set", () => {
+    expect(normalizeConfig({}).tasks.uploads).toEqual({ maxStoredMB: 1024, perTokenMB: 256 });
+    expect(normalizeConfig({ tasks: { uploads: { maxStoredMB: 50 } } }).tasks.uploads).toEqual({ maxStoredMB: 50, perTokenMB: 256 });
+    expect(() => normalizeConfig({ tasks: { uploads: { maxStoredMB: 0 } } })).toThrow(/tasks\.uploads\.maxStoredMB must be a whole number of megabytes/);
+    expect(() => normalizeConfig({ tasks: { uploads: { perTokenMB: "lots" } } })).toThrow(/tasks\.uploads\.perTokenMB/);
+    expect(() => normalizeConfig({ tasks: { uploads: { total: 5 } } })).toThrow(/tasks\.uploads\.total is not a known setting/);
+  });
+
+  it("deletes a task's uploads when it is rejected, and frees their room", async () => {
+    const dataDir = tmp();
+    const { app, store } = await setup({ dataDir, uploadLimits: { maxStoredMB: 1, perTokenMB: 256 } });
+    const task = await settled(store, store.create("x", undefined, undefined, [checkUpload({ name: "a.txt", bytes: text("a".repeat(KB_700)) })]).id);
+    const upload = uploadsOf(task)[0]!;
+    expect((await app.request(`/api/tasks/${task.id}/reject`, { method: "POST" })).status).toBe(200);
+    expect(existsSync(join(dataDir, "uploads", task.id))).toBe(false);
+    const gone = await app.request(`/api/tasks/${task.id}/uploads/${upload.id}`);
+    expect(gone.status).toBe(404);
+    expect(((await gone.json()) as { error: string }).error).toMatch(/deleted when it was rejected/);
+    const next = store.create("y", undefined, undefined, [checkUpload({ name: "b.txt", bytes: text("b".repeat(KB_700)) })]);
+    await settled(store, next.id);
+    expect(readdirSync(join(dataDir, "uploads"))).toEqual([next.id]);
   });
 });

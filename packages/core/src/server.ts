@@ -28,7 +28,7 @@ import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, uploadsOf, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
-import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploadFiles, UploadError, type CheckedUpload, type Upload } from "./uploads.js";
+import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploadFiles, UploadError, wellFormed, type CheckedUpload, type Upload } from "./uploads.js";
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
@@ -65,7 +65,7 @@ const DOWNLOAD_POLICY = "default-src 'none'; sandbox";
 const NOT_PRINTABLE_ASCII = /[^\x20-\x7e]|["\\]/g;
 
 function attachmentHeader(name: string): string {
-  return `attachment; filename="${name.replace(NOT_PRINTABLE_ASCII, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+  return `attachment; filename="${name.replace(NOT_PRINTABLE_ASCII, "_")}"; filename*=UTF-8''${encodeURIComponent(wellFormed(name))}`;
 }
 
 function downloadType(upload: Upload): string {
@@ -83,16 +83,25 @@ async function readBodyWithFiles(c: Context): Promise<JsonBody> {
     return { ok: true, body: {} };
   }
   const parsed = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
-  const hasFiles = Array.isArray(parsed.files) && parsed.files.length > 0;
-  if (!hasFiles && Buffer.byteLength(raw) > MAX_BODY_BYTES) return { ok: false, tooLarge: true };
+  if (Buffer.byteLength(raw) - fileDataLength(parsed.files) > MAX_BODY_BYTES) return { ok: false, tooLarge: true };
   return { ok: true, body: parsed };
+}
+
+function fileDataLength(files: unknown): number {
+  if (!Array.isArray(files)) return 0;
+  return files.reduce((sum: number, file: unknown) => {
+    const data = (file as { data?: unknown } | null)?.data;
+    return sum + (typeof data === "string" ? Buffer.byteLength(data) : 0);
+  }, 0);
 }
 
 function uploadsFrom(raw: unknown, already: Upload[] = []): CheckedUpload[] {
   return checkUploads(readUploadFiles(raw), already);
 }
 
-const uploadRefusal = (c: Context, e: UploadError) => c.json({ error: e.message }, e.kind === "too_large" ? 413 : 400);
+const STATUS_OF_UPLOAD_REFUSAL = { invalid: 400, too_large: 413, no_room: 507 } as const;
+
+const uploadRefusal = (c: Context, e: UploadError) => c.json({ error: e.message }, STATUS_OF_UPLOAD_REFUSAL[e.kind]);
 const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstream: 502 } as const;
 const PR_TITLE_MAX = 256;
 const PR_BODY_MAX = 60_000;
@@ -502,8 +511,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!isDataLevel(body.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
       options.data = body.data;
     }
-    const t = tasks.create(prompt, options, c.get("principal"), files);
-    return c.json(tasks.withQueue(t), 201);
+    try {
+      return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files)), 201);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
   });
 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
@@ -593,7 +606,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);
     }
-    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c), nameOf(c), files))(c);
+    try {
+      return transition((id, by) => tasks.message(id, note, by, heldByOwner(c), nameOf(c), files))(c);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
   });
 
   app.post("/api/stop", (c) => {

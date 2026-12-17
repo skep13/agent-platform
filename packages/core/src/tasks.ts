@@ -24,7 +24,7 @@ import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from
 import type { Principal } from "./auth.js";
 import { mayReceive, type DataLevel } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
-import { hasImages, isUploadId, UploadStore, type CheckedUpload, type Upload } from "./uploads.js";
+import { BYTES_PER_MB, DEFAULT_UPLOAD_LIMITS, hasImages, isUploadId, uploadBytes, UploadError, UploadStore, type CheckedUpload, type Upload, type UploadLimits } from "./uploads.js";
 
 export type TaskStatus =
   | "queued"
@@ -492,10 +492,11 @@ export class TaskStore extends EventEmitter {
     queue: QueueSettings = DEFAULT_QUEUE,
     guard?: Guard,
     backend: StorageBackend = storageBackendFromEnvironment(),
+    private uploadLimits: UploadLimits = DEFAULT_UPLOAD_LIMITS,
   ) {
     super();
     this.guard = guard ?? new Guard(() => registry.list());
-    this.uploads = new UploadStore(dataDir);
+    this.uploads = new UploadStore(dataDir, uploadLimits.maxStoredMB * BYTES_PER_MB);
     this.queue = new JobQueue(queue);
     this.sandboxDir = agent?.sandboxDir ?? (dataDir ? join(dataDir, "sandboxes") : null);
     this.gate = new ModelGate(split.maxConcurrency);
@@ -585,7 +586,7 @@ export class TaskStore extends EventEmitter {
   private barredForUploads(task: Task, pending: Pick<Upload, "kind">[] = []): string[] {
     const stored = uploadsOf(task);
     const needsVision = hasImages([...stored, ...pending]);
-    const unfit = (m: Model) => (needsVision && !m.vision) || stored.some((u) => !mayReceive(m.data, u.data));
+    const unfit = (m: Model) => (needsVision && (!m.vision || subscriptionId(m.id) !== undefined)) || stored.some((u) => !mayReceive(m.data, u.data));
     return [...new Set([...this.barred(task), ...this.registry.list().filter(unfit).map((m) => m.id)])];
   }
 
@@ -608,8 +609,27 @@ export class TaskStore extends EventEmitter {
     return { text: uploadsText(text, pictures.map((u) => u.name)), images };
   }
 
+  private tokenUploadBytes(token: string): number {
+    const kept = [...this.tasks.values()].filter((t) => t.status !== "rejected").flatMap(uploadsOf);
+    return uploadBytes(kept.filter((u) => u.token === token));
+  }
+
+  private checkTokenRoom(token: string | undefined, files: CheckedUpload[]): void {
+    if (!token || !files.length) return;
+    const held = this.tokenUploadBytes(token);
+    const cap = this.uploadLimits.perTokenMB * BYTES_PER_MB;
+    if (held + uploadBytes(files) <= cap) return;
+    throw new UploadError(`the token ${token} may keep at most ${this.uploadLimits.perTokenMB} MB of uploads (tasks.uploads.perTokenMB in config.yaml) and keeps ${(held / BYTES_PER_MB).toFixed(1)} MB now. Rejecting its tasks frees room`, "no_room");
+  }
+
+  private saveUploads(task: Task, files: CheckedUpload[], token: string | undefined): Upload[] {
+    this.checkTokenRoom(token, files);
+    return this.uploads.save(task.id, files, this.jobOf(task).data, token);
+  }
+
   upload(taskId: string, uploadId: string): { upload: Upload; bytes: Uint8Array } {
     const task = this.find(taskId);
+    if (task.status === "rejected") throw new TaskStateError(`The uploads of task ${taskId} were deleted when it was rejected`, "not_found");
     const upload = isUploadId(uploadId) ? uploadsOf(task).find((u) => u.id === uploadId) : undefined;
     if (!upload) throw new TaskStateError(`Task ${taskId} has no upload ${uploadId}`, "not_found");
     return { upload, bytes: this.uploads.read(task.id, upload) };
@@ -689,7 +709,7 @@ export class TaskStore extends EventEmitter {
       ...(options && Object.keys(options).length ? { options } : {}),
       createdBy: { ...createdBy },
     };
-    const uploads = this.uploads.save(task.id, files, this.jobOf(task).data);
+    const uploads = this.saveUploads(task, files, createdBy.kind === "named" ? createdBy.name : undefined);
     this.tasks.set(task.id, task);
     this.push(task, { type: "created", at, prompt, ...(uploads.length ? { uploads } : {}) });
     void this.run(task);
@@ -978,6 +998,7 @@ export class TaskStore extends EventEmitter {
   reject(id: string, by = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "reject");
+    this.uploads.removeTask(task.id);
     this.record(task, by, null, "reject", "", "rejected; the worktree is removed");
     task.status = "rejected";
     this.push(task, { type: "rejected", at: now() });
@@ -994,7 +1015,7 @@ export class TaskStore extends EventEmitter {
     let uploads: Upload[];
     try {
       if (!worker) throw new TaskStateError(this.noModelForUploads(task, "worker", files).message, "unavailable");
-      uploads = this.uploads.save(task.id, files, this.jobOf(task).data);
+      uploads = this.saveUploads(task, files, fromOwner ? undefined : spender);
     } catch (e) {
       this.revisedBy.delete(task.id);
       throw e;
