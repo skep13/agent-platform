@@ -38,6 +38,42 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · Token-made jobs, task stream close, Slack fake (branch `schedule-and-stream-fixes`, not pushed)
+
+- Jobs from `schedule_job` in a named token's chat (P2 from the projects
+  review, also on main before projects): the approval is asked at the
+  `publish` tier, so only the owner can answer it; the job stores `by` and
+  `byToken` (the stamp of the token that sent the message, from
+  `Auth.itemStamp`); `Scheduler.useCreatorCheck` (wired in `main.ts` with
+  `creatorCheck`, `Auth.itemStampOfName` and `ProjectStore.granted`) skips a
+  run with `lastError` once that token is gone (a re-created name does not
+  match) or lost the job's project; and the job runs as the token
+  (`chats.create` and `chats.ask` get `by`/`byToken`), so its run chat is the
+  token's, its budget is the token's and project notes and tools follow the
+  token's grant. Touched: `schedules.ts`, `owner-tools.ts` (`scheduleTools`
+  takes the creator), `chat-service.ts` (`ownerTools`, `send` and `ask` take
+  the sender's stamp), `assistant.ts`, `auth.ts`, `server.ts` (the messages
+  route passes the stamp), `main.ts`. API.md describes it.
+- Defaults chosen with no precedent, for Jacob to confirm or change: a token's
+  job runs as the token (not the owner), and the token can read its run
+  chats; jobs with no `by` (the owner's, and all older jobs) run as the owner
+  as before; a skipped run still moves `next` on, like a failed run; a manual
+  `POST /api/schedules/:id/run` of such a job is skipped too. Left:
+  `list_jobs` and `cancel_job` in a token's chat still see and cancel every
+  job in its scope, the owner's included (as on main).
+- `/api/events` (Jacob's handler, a real fault): the ping loop stopped only on
+  `aborted`, but token revoke and logout call `close()`, which sets `closed`,
+  so the loop kept pinging a closed stream and the task listener stayed. It
+  now stops on either, and the revoke and logout closes remove the listeners
+  at once, as the chat stream already does.
+- `test/slack.test.ts`: `FakeSlack.raw` wrote to the newest socket even after
+  it had ended, which gave the unhandled `ERR_STREAM_WRITE_AFTER_END` seen on
+  CI (macOS PR 36, Windows PR 37); it now skips a destroyed or ended socket.
+- Tests: 3 in `projects.test.ts`, 1 in `auth-hardening.test.ts`, 1 in
+  `slack.test.ts`; each was red before the fix, and the creator check and
+  run-as-token were each reverted to see their tests fail. The Slack file
+  passed 20 runs in a row.
+
 ### 2026-12-17 · drew-codes-things · M2 projects with memory and approval rules (branch `projects-scoped`, not pushed)
 
 - New `projects.ts`: `ProjectStore` keeps owner-made projects (id, name,
