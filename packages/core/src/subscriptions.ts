@@ -37,8 +37,14 @@ export interface SubscriptionRunOptions {
 export class SubscriptionRefusedError extends Error {}
 
 export function subscriptionId(model: string): SubscriptionId | undefined {
-  return SUBSCRIPTION_IDS.find((id) => model === `subscription/${id}`);
+  return SUBSCRIPTION_IDS.find((id) => model === `${SUBSCRIPTION_MODEL_PREFIX}${id}`);
 }
+
+export function namesSubscription(model: string): boolean {
+  return model.startsWith(SUBSCRIPTION_MODEL_PREFIX);
+}
+const SUBSCRIPTION_MODEL_PREFIX = "subscription/";
+
 
 function containerRuntimeEnv(source: NodeJS.ProcessEnv): Record<string, string> {
   const env = delegateEnv(source);

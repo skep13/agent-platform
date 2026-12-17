@@ -20,6 +20,7 @@ import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLev
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
+import type { Principal } from "./auth.js";
 
 export type TaskStatus =
   | "queued"
@@ -121,6 +122,8 @@ export interface RemoteApprover {
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const OWNER = "owner";
+const OWNER_PRINCIPAL: Principal = { kind: "owner" };
+const SUBSCRIPTION_OWNER_ONLY = "Subscription workers run only the owner's own jobs, and this task was not created with the owner token";
 
 const LEVEL_NOTE: Partial<Record<TierLevel, string>> = {
   "read-only": "\n\nThis job is read-only: you can list and read files, but not change them or run commands. Reply with what you found.",
@@ -178,6 +181,7 @@ export interface Task {
   events: TaskEvent[];
   options?: TaskOptions;
   started?: { at: string; model: string };
+  createdBy?: Principal;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -490,7 +494,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private slotFor(task: Task, skill: Skill): string {
-    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill) : this.registry.pick("worker", skill));
+    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task)) : this.registry.pick("worker", skill));
     return chosen?.id ?? ANY_MODEL;
   }
 
@@ -553,7 +557,7 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions): Task {
+  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL): Task {
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -565,6 +569,7 @@ export class TaskStore extends EventEmitter {
       result: null,
       events: [],
       ...(options && Object.keys(options).length ? { options } : {}),
+      createdBy: { ...createdBy },
     };
     this.tasks.set(task.id, task);
     this.push(task, { type: "created", at, prompt });
@@ -862,10 +867,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER): Task {
+  message(id: string, note: string, by = OWNER, fromOwner = true): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
-    const worker = this.reviser(task, task.skill ?? "answer");
+    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task));
     if (!worker) throw new TaskStateError(NO_WORKER_MESSAGE, "unavailable");
     this.record(task, by, null, "message", note, `revision by ${worker.id}`);
     task.status = "running";
@@ -874,10 +879,15 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  private reviser(task: Task, skill: Skill): Model | undefined {
+  private ownersOwn(task: Task): boolean {
+    return task.createdBy?.kind === "owner";
+  }
+
+  private reviser(task: Task, skill: Skill, withSubscriptions: boolean): Model | undefined {
     const authorId = task.events.findLast((e) => e.type === "assigned" && e.role === "worker");
-    const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && m.online) : undefined;
-    return author ?? (this.sandboxOf(task) ? this.registry.pickTaskWorker(skill) : this.registry.pick("worker", skill));
+    const usable = (m: Model) => m.online && (withSubscriptions || !subscriptionId(m.id));
+    const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && usable(m)) : undefined;
+    return author ?? (this.sandboxOf(task) ? this.registry.pickTaskWorker(skill, withSubscriptions) : this.registry.pick("worker", skill));
   }
 
   private async revise(task: Task, note: string, worker: Model): Promise<void> {
@@ -949,7 +959,7 @@ export class TaskStore extends EventEmitter {
       if (signal.aborted) return;
       task.skill = r.skill;
       if (earlier?.type !== "routed") this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
-      if (r.skill === "code") this.recordSubscriptionRefusals(task);
+      if (r.skill === "code" && this.ownersOwn(task)) this.recordSubscriptionRefusals(task);
       let slot = this.slotFor(task, r.skill);
       release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
       if (signal.aborted) return;
@@ -1030,7 +1040,7 @@ export class TaskStore extends EventEmitter {
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
-    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code");
+    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code", this.ownersOwn(task));
     if (!worker) throw new Error(NO_WORKER_MESSAGE);
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -1048,7 +1058,7 @@ export class TaskStore extends EventEmitter {
       } catch (error) {
         if (!(error instanceof SubscriptionRefusedError) || task.options?.model || signal.aborted) throw error;
         excluded.push(worker.id);
-        const fallback = this.registry.pickTaskWorker("code", excluded);
+        const fallback = this.registry.pickTaskWorker("code", this.ownersOwn(task), excluded);
         if (!fallback) throw error;
         worker = fallback;
         lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -1122,6 +1132,7 @@ export class TaskStore extends EventEmitter {
     };
     let summary: string;
     try {
+      if (!this.ownersOwn(task)) throw new SubscriptionRefusedError(SUBSCRIPTION_OWNER_ONLY);
       const level = levelOf(task.options?.tier, task.options?.interactive);
       if (level !== "commands") throw new SubscriptionRefusedError("Subscription CLIs cannot enforce per-command approvals or reduced task tiers; use a commands-tier task with the CLI's own permissions");
       const container = await this.containerFor(task);

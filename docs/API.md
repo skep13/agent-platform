@@ -178,8 +178,10 @@ every other route, except the ones that act with the owner's GitHub token or
 let something reach the network: opening a pull request and pushing
 (`POST /api/tasks/:id/pr`), sending review comments
 (`POST /api/tasks/:id/pr/comments`), answering a `publish` question on a task
-or a chat, and `POST /api/server/allowed-hosts`. Those answer 403 to a named
-token.
+or a chat, `POST /api/server/allowed-hosts`, and asking for a subscription
+worker as a task's `model`. Those answer 403 to a named token. A named
+token's tasks and notes never run on a subscription worker (see
+[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
 
 | Route | Reply |
 |---|---|
@@ -255,6 +257,7 @@ A task is one request and everything done for it.
 | `createdAt`, `updatedAt` | ISO 8601 times; `updatedAt` is the time of the latest event |
 | `result` | The answer the worker and overseer settled on; `null` until the task first finishes |
 | `events` | The timeline, oldest first (see [events](#events)) |
+| `createdBy` | Who created it: `{ "kind": "owner" }` or `{ "kind": "named", "name" }`. Missing on tasks saved by an older version |
 
 ### Status
 

@@ -130,8 +130,8 @@ export class Registry {
     return ranked[0];
   }
 
-  pickTaskWorker(skill: Skill, exclude: string[] = []): Model | undefined {
-    return this.pick("worker", skill, exclude, true);
+  pickTaskWorker(skill: Skill, withSubscriptions: boolean, exclude: string[] = []): Model | undefined {
+    return this.pick("worker", skill, exclude, withSubscriptions);
   }
 
   subscriptionPin(): string | undefined {

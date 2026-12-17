@@ -94,12 +94,12 @@ describe("subscription accounting and selection", () => {
     cfg.slots = { worker: "subscription/codex-cli", router: "subscription/codex-cli", overseer: "subscription/codex-cli" };
     const registry = new Registry(cfg, async () => ["fallback"]);
     await registry.refresh();
-    expect(registry.pickTaskWorker("code")?.id).toBe("subscription/codex-cli");
+    expect(registry.pickTaskWorker("code", true)?.id).toBe("subscription/codex-cli");
     expect(registry.pick("router")?.provider).toBe("local");
     expect(registry.pick("overseer")?.provider).toBe("local");
     expect(registry.pick("worker", "answer")?.provider).toBe("local");
     await registry.subscriptions.run("codex-cli", fake("process.stdout.write('ok')"), runOptions());
-    expect(registry.pickTaskWorker("code")?.provider).toBe("local");
+    expect(registry.pickTaskWorker("code", true)?.provider).toBe("local");
     registry.subscriptions.setEnabled("codex-cli", false);
     expect(registry.list().find((m) => m.id === "subscription/codex-cli")).toMatchObject({ online: false, routeLabel: "Owner CLI", usage: { hour: 1 } });
   });
@@ -110,7 +110,7 @@ describe("subscription accounting and selection", () => {
     cfg.models = { "local/fallback": { roles: ["worker"], score: 0.1 }, "subscription/codex-cli": { score: 1 } };
     const registry = new Registry(cfg, async () => ["fallback"]);
     await registry.refresh();
-    expect(registry.pickTaskWorker("code")?.id).toBe("subscription/codex-cli");
+    expect(registry.pickTaskWorker("code", true)?.id).toBe("subscription/codex-cli");
     expect(registry.slots().worker).toBe("local/fallback");
   });
 });
