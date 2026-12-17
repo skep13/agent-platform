@@ -1,7 +1,11 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
+import type { Principal } from "../src/auth.js";
+import { bottleneckRoutes } from "../src/ops-routes.js";
+import type { Env } from "../src/server.js";
 import { Alerts } from "../src/alerts.js";
 import { createAssistant } from "../src/assistant.js";
 import { findBottlenecks, type BottleneckInput } from "../src/bottlenecks.js";
@@ -59,10 +63,40 @@ describe("quiet hours", () => {
     expect(sent[1]).toBe("Run c: failed");
   });
 
+  it("counts held alerts it had to drop, in the digest", async () => {
+    let quiet = true;
+    const sent: string[] = [];
+    const alerts = new Alerts(() => [{ name: "test", send: async (t) => void sent.push(t) }], () => new Date(), () => quiet);
+    for (let i = 0; i < 203; i++) await alerts.raise("Run", `alert ${i}`);
+    quiet = false;
+    await alerts.sendHeld();
+    expect(sent[0]!.split("\n")[0]).toBe("During quiet hours (203):");
+    expect(sent[0]).toContain("3 older alerts were dropped to keep the last 200.");
+    expect(sent[0]).toContain("- Run: alert 3");
+    expect(sent[0]).not.toContain("- Run: alert 2\n");
+  });
+
+  it("keeps held alerts for the next try when every channel fails", async () => {
+    let quiet = true;
+    let up = false;
+    const sent: string[] = [];
+    const alerts = new Alerts(() => [{ name: "discord", send: async (t) => (up ? void sent.push(t) : Promise.reject(new Error("offline"))) }], () => new Date(), () => quiet);
+    await alerts.raise("Run a", "finished");
+    quiet = false;
+    await alerts.sendHeld();
+    expect(alerts.heldCount()).toBe(1);
+    expect(alerts.recent()[0]!.held).toBe(true);
+    up = true;
+    await alerts.sendHeld();
+    expect(sent).toEqual(["During quiet hours (1):\n- Run a: finished"]);
+    expect(alerts.heldCount()).toBe(0);
+    expect(alerts.recent()[0]).toMatchObject({ held: false, sent: ["discord"], failed: ["discord: offline"] });
+  });
+
   it("does not ask to stop a bad run during quiet hours", async () => {
     let asked = 0;
     const repo = tmp();
-    const runs = new RunStore({ dataDir: tmp(), resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []), approver: () => ({ reachable: () => true, channel: () => "discord", confirm: async () => (asked++, { yes: true, who: "drew" }) }), quiet: () => true });
+    const runs = new RunStore({ dataDir: tmp(), resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []), approver: () => ({ reachable: () => true, channel: () => "discord", confirm: async () => (asked++, { yes: true, who: "owner" }) }), quiet: () => true });
     const run = runs.start({ name: "nan", command: [process.execPath, "-e", "console.log('loss=nan'); setTimeout(() => {}, 20000)"], actions: ["stop"] });
     const end = Date.now() + 8_000;
     while (!runs.get(run.id).notes.some((n) => n.text.startsWith("Quiet hours")) && Date.now() < end) await new Promise((r) => setTimeout(r, 20));
@@ -110,6 +144,18 @@ describe("bottleneck warnings", () => {
     found = [];
     await watchers.check("queue");
     expect(sent).toEqual(["Watcher queue: gpu/big is the bottleneck.", "Watcher queue: back to normal. No bottlenecks."]);
+  });
+});
+
+describe("bottleneck route", () => {
+  it("is for the owner only", async () => {
+    const hono = new Hono<Env>();
+    let principal: Principal = { kind: "owner" };
+    hono.use("*", async (c, next) => (c.set("principal", principal), next()));
+    bottleneckRoutes(() => [{ kind: "backlog", model: "gpu/big", text: "gpu/big is the bottleneck." }])(hono);
+    expect(((await (await hono.request("/api/bottlenecks")).json()) as { bottlenecks: unknown[] }).bottlenecks).toHaveLength(1);
+    principal = { kind: "named", name: "laptop" };
+    expect((await hono.request("/api/bottlenecks")).status).toBe(403);
   });
 });
 

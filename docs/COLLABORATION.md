@@ -38,7 +38,7 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-17 · drew-codes-things · M3: hand-off, runs, watchers, quiet hours (branch `m3-17dec`, not pushed)
+### 2026-12-17 · drew-codes-things · M3: hand-off, runs, watchers, quiet hours (branch `m3-17dec`)
 
 - Chat hand-off: `POST /api/chats/:id/handoff`, the `start_job` tool (asks
   every time) and `/job` in `annex chat` and the web chat. Owner chats only;

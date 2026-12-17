@@ -20,7 +20,7 @@ const SLOTS = { router: "fake/a", worker: "fake/a", overseer: "fake/a" };
 
 function approverSaying(yes: boolean | null): RemoteApprover & { asked: string[] } {
   const asked: string[] = [];
-  return { asked, reachable: () => yes !== null, channel: () => "discord", confirm: async (q) => (asked.push(q), { yes: yes === true, who: "drew" }) };
+  return { asked, reachable: () => yes !== null, channel: () => "discord", confirm: async (q) => (asked.push(q), { yes: yes === true, who: "owner" }) };
 }
 
 function setup(settings: WatcherSettings[], extra: Partial<WatcherDeps> = {}) {
@@ -136,7 +136,7 @@ describe("watchers", () => {
     expect(jobs[0]!.options).toEqual({ skill: "code", repo: "/repos/app" });
     expect(jobs[0]!.prompt).toContain("\n| test (https://ci.example/1)");
     expect(sent.at(-1)).toBe("Watcher app-ci: Started coding job job-1 in app.");
-    expect(watchers.get("app-ci").notes.at(-1)!.text).toContain("Approved by drew");
+    expect(watchers.get("app-ci").notes.at(-1)!.text).toContain("Approved by owner");
   });
 
   it("does nothing beyond alerting when the owner says no or nobody can be asked", async () => {
@@ -195,12 +195,14 @@ describe("watchers", () => {
     expect(readFileSync(join(first.dataDir, "watchers.json"), "utf8")).toContain('"state": "bad"');
   });
 
-  it("starts afresh, and says so, when its state file is unreadable", () => {
-    const dataDir = tmp();
-    writeFileSync(join(dataDir, "watchers.json"), "{not json");
-    const { watchers } = setup([ci], { dataDir });
-    expect(watchers.loadProblem).toContain("moved to");
-    expect(watchers.get("app-ci").state).toBe("unknown");
+  it("starts afresh, and says so, when its state file is unreadable or not its shape", () => {
+    for (const bad of ["{not json", "[]", '{"app-ci": {"state": "bad"}}', '{"app-ci": null}']) {
+      const dataDir = tmp();
+      writeFileSync(join(dataDir, "watchers.json"), bad);
+      const { watchers } = setup([ci], { dataDir });
+      expect(watchers.loadProblem).toContain("moved to");
+      expect(watchers.get("app-ci").state).toBe("unknown");
+    }
   });
 
   it("checks each watcher when it is due", async () => {

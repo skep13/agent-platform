@@ -30,7 +30,7 @@ function script(lines: string[], thenWaitMs = 0): string[] {
 
 function approverSaying(yes: boolean | null): RemoteApprover & { asked: string[] } {
   const asked: string[] = [];
-  return { asked, reachable: () => yes !== null, channel: () => "discord", confirm: async (q) => (asked.push(q), { yes: yes === true, who: "drew" }) };
+  return { asked, reachable: () => yes !== null, channel: () => "discord", confirm: async (q) => (asked.push(q), { yes: yes === true, who: "owner" }) };
 }
 
 function store(opts: { approver?: RemoteApprover; trackers?: TrackerSet; startJob?: (p: string, o: TaskOptions) => { id: string } } = {}) {
@@ -186,7 +186,7 @@ describe("runs Annex starts", () => {
     const run = runs.start({ name: "nan", command: script(["loss=1", "loss=nan"], 20_000), actions: ["stop"] });
     await until(() => runs.get(run.id).status === "stopped");
     expect(approver.asked[0]).toContain('Stop the run "nan"? loss became NaN');
-    expect(runs.get(run.id).notes.map((n) => n.text).join("\n")).toContain("approved by drew");
+    expect(runs.get(run.id).notes.map((n) => n.text).join("\n")).toContain("approved by owner");
   });
 
   it("keeps a bad run going when the owner says no, or nobody can be asked", async () => {
@@ -358,6 +358,17 @@ describe("runs routes", () => {
     expect((await call("POST", "/api/runs", { name: "a", command: script(["loss=1"]) })).status).toBe(403);
     expect((await call("GET", "/api/runs")).status).toBe(403);
     expect((await call("GET", "/api/alerts")).status).toBe(403);
+    expect((await call("POST", "/api/runs/track", { name: "a", tracker: { kind: "mlflow", ref: "r" } })).status).toBe(403);
+    expect((await call("POST", "/api/runs/abc/stop")).status).toBe(403);
+    expect((await call("POST", "/api/runs/abc/restart")).status).toBe(403);
+    expect((await call("GET", "/api/runs/compare?ids=a,b")).status).toBe(403);
+    expect((await call("GET", "/api/runs/abc")).status).toBe(403);
+    expect(runs.list()).toEqual([]);
+  });
+
+  it("refuses a body over 256 KB", async () => {
+    const { call, runs } = app({ kind: "owner" });
+    expect((await call("POST", "/api/runs", { name: "a", command: ["node"], pad: "x".repeat(300 * 1024) })).status).toBe(413);
     expect(runs.list()).toEqual([]);
   });
 });
