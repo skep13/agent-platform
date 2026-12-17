@@ -8,6 +8,8 @@ import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
+import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Price } from "./budgets.js";
+import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -35,6 +37,8 @@ export interface ProviderConfig {
   apiKeyFile?: string;
   /** Only register these model names from the provider. */
   include?: string[];
+  data?: DataLevel;
+  price?: Price;
 }
 
 export interface ModelSettings {
@@ -43,6 +47,8 @@ export interface ModelSettings {
   score?: number;
   /** Per-skill scores; override score for that skill. */
   scores?: Partial<Record<Skill, number>>;
+  data?: DataLevel;
+  price?: Price;
 }
 
 export interface SplitSettings {
@@ -82,6 +88,8 @@ export interface Config {
   models: Record<string, ModelSettings>;
   /** Pins: slot role -> "provider/model". */
   slots: Partial<Record<Role, string>>;
+  dataPolicy: DataLevel;
+  budgets: BudgetSettings;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -95,6 +103,8 @@ export const DEFAULT_CONFIG: Config = {
   subscriptions: DEFAULT_SUBSCRIPTIONS,
   models: {},
   slots: {},
+  dataPolicy: DEFAULT_DATA_LEVEL,
+  budgets: NO_BUDGETS,
 };
 
 const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue"];
@@ -225,7 +235,18 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
     throw new Error(`providers[${index}].baseUrl is "${trimmed}": for kind anthropic give the address without /v1 (such as ${ANTHROPIC_DEFAULT_URL}), since the SDK adds it`);
   }
-  return { ...p, id: p.id, baseUrl: trimmed };
+  const data = readDataLevel(p.data, `providers[${index}].data`);
+  const price = readPrice(p.price, `providers[${index}].price`);
+  return { ...p, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
+}
+
+function normalizeModels(raw: Config["models"] | undefined): Config["models"] {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw ?? {};
+  return Object.fromEntries(Object.entries(raw as Record<string, ModelSettings>).map(([id, settings]) => {
+    const data = readDataLevel(settings?.data, `models["${id}"].data`);
+    const price = readPrice(settings?.price, `models["${id}"].price`);
+    return [id, data || price ? { ...settings, ...(data ? { data } : {}), ...(price ? { price } : {}) } : settings];
+  }));
 }
 
 function normalizeStorage(raw: unknown): { backend: StorageBackend } {
@@ -265,8 +286,10 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     storage: normalizeStorage(r.storage),
     providers,
     subscriptions: normalizeSubscriptions(r.subscriptions),
-    models: r.models ?? {},
+    models: normalizeModels(r.models),
     slots: r.slots ?? {},
+    dataPolicy: readDataLevel(r.dataPolicy, "dataPolicy") ?? DEFAULT_DATA_LEVEL,
+    budgets: normalizeBudgets(r.budgets, providers.map((p) => p.id)),
   };
 }
 

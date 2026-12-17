@@ -30,6 +30,8 @@ import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
+import type { DataLevel, DataView } from "./data-policy.js";
+import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
 /** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
@@ -50,7 +52,8 @@ export type ChatEvent =
   | { type: "done"; summary: string; stopReason: string }
   | { type: "error"; message: string }
   | { type: "mode"; mode: Mode }
-  | { type: "model"; model: string };
+  | { type: "model"; model: string }
+  | ({ type: "budget" } & BudgetNotice);
 
 export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
@@ -80,6 +83,7 @@ export interface ChatSummary {
   todos: TodoItem[];
   /** How full the model's context is, 0 to 100. */
   contextPct: number;
+  data: DataLevel;
 }
 
 export interface ChatMessageView {
@@ -103,10 +107,11 @@ export interface ChatServiceDeps {
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
-  ownerTools?: () => Tool[];
+  ownerTools?: (view: DataView) => Tool[];
   container?: ContainerSettings;
   detectRuntime?: RuntimeDetector;
   instance?: string;
+  guard?: Guard;
 }
 
 interface Pending {
@@ -141,6 +146,8 @@ interface Live {
   approver?: Approver;
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
+  data: DataLevel;
+  by: string;
 }
 
 const LOG_KEPT = 600;
@@ -176,9 +183,15 @@ const readOnlyFolder = (s: Sandbox): boolean => s.branch === "";
 export class ChatService {
   private live = new Map<string, Live>();
   private store: SessionStore;
+  private guard: Guard;
 
   constructor(private deps: ChatServiceDeps) {
     this.store = new SessionStore(deps.home);
+    this.guard = deps.guard ?? new Guard(() => deps.registry.list());
+  }
+
+  private jobOf(l: Live, by = l.by): Job {
+    return { data: l.data, by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }) };
   }
 
   // ---- lookup
@@ -213,11 +226,12 @@ export class ChatService {
       created: l.created,
       todos: l.todos,
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
+      data: l.data,
     };
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0 };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -234,29 +248,35 @@ export class ChatService {
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
+    l.data = saved.data ?? this.guard.jobLevel(undefined, true);
+    l.by = saved.by ?? OWNER_NAME;
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
     return l;
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set() };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
     return createSandbox(repo, `chat${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, this.deps.sandboxDir);
   }
 
-  private pickModel(given?: string): Model {
+  private pickModel(job: Job, given?: string): Model {
+    const barred = this.guard.barred(job);
     const online = this.deps.registry.list().filter((m) => m.online);
-    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code") ?? online[0];
-    if (!found) throw new ChatStateError(given ? `No online model called "${given}".` : "No model is online. Connect one first.", given ? "invalid" : "unavailable");
+    const allowed = online.filter((m) => !barred.includes(m.id));
+    const found = given ? (online.find((m) => m.id === given) ?? (online.filter((m) => m.name === given).length === 1 ? online.find((m) => m.name === given) : undefined)) : this.deps.registry.pick("worker", "code", barred) ?? allowed[0];
+    if (!found) throw new ChatStateError(given ? `No online model called "${given}".` : online.length ? this.guard.explain(job, "worker") : "No model is online. Connect one first.", given ? "invalid" : "unavailable");
+    const refused = this.guard.refusal(found, job);
+    if (refused) throw new ChatStateError(`${found.id} cannot be used in this chat: ${refused.reason}.`, given ? "invalid" : "unavailable");
     return found;
   }
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; by?: string }): Promise<ChatSummary> {
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
     if (!repo && opts.repo && opts.anyFolder && isAbsolute(opts.repo)) {
@@ -268,7 +288,9 @@ export class ChatService {
       plain = !top;
     }
     if (!repo) throw new ChatStateError(opts.repo ? `"${opts.repo}" is not on this server's list of repositories.` : "This server has no coding repository set (tasks.workspace).", "invalid");
-    const model = this.pickModel(opts.model);
+    const by = opts.by ?? OWNER_NAME;
+    const data = this.guard.jobLevel(opts.data, by === OWNER_NAME);
+    const model = this.pickModel({ data, by, ref: "" }, opts.model);
     const sandbox = plain
       ? { path: repo, repo, branch: "" }
       : await this.freshSandbox(repo).catch((e) => {
@@ -277,6 +299,8 @@ export class ChatService {
     const l = this.blank(newSessionId(), sandbox, opts.title ?? "New chat", new Date().toISOString());
     l.unattended = opts.unattended === true;
     l.model = model;
+    l.data = data;
+    l.by = by;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
     l.approver = opts.approver;
@@ -319,13 +343,16 @@ export class ChatService {
 
   // ---- a turn
 
-  async send(id: string, rawText: string): Promise<void> {
+  async send(id: string, rawText: string, by = OWNER_NAME): Promise<void> {
     const l = await this.open(id);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
     const text = rawText.trim();
     if (!text) throw new ChatStateError("Say something first.", "invalid");
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
-    const model = l.model ?? this.pickModel();
+    const job = this.jobOf(l, by);
+    const keep = l.model && !this.guard.refusal(l.model, job) ? l.model : null;
+    const model = keep ?? this.pickModel(job);
+    if (l.model && model !== l.model) this.emit(l, { type: "model", model: model.id });
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
     if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
@@ -338,7 +365,7 @@ export class ChatService {
     l.turnSeq = l.seq;
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
-    void this.runTurn(l, provider, model, expanded, text);
+    void this.runTurn(l, provider, model, expanded, text, job);
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -365,7 +392,7 @@ export class ChatService {
     });
   }
 
-  private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string): Promise<void> {
+  private async runTurn(l: Live, provider: ProviderConfig, model: Model, expanded: string, label: string, job: Job): Promise<void> {
     const signal = l.abort!.signal;
     const profile = profileFor(model.name);
     const todoTool = createTodoTool((items) => {
@@ -373,14 +400,15 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
-    const known = knowledgePrompt(this.deps.home);
+    const view = this.guard.viewFor(l.data);
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id, view), ...(l.unattended ? [] : (this.deps.ownerTools?.(view) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const known = knowledgePrompt(this.deps.home, view);
     try {
       const container = l.unattended ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
         model: model.name,
-        turn: this.deps.turn,
+        turn: this.guard.turnFn(this.deps.turn, job),
         task: expanded,
         root: this.rootOf(l),
         system: `${chatSystemPrompt(l.mode, this.rootOf(l))}${known ? `\n\n${known}` : ""}`,
@@ -545,7 +573,7 @@ export class ChatService {
   async setModel(id: string, given: string): Promise<void> {
     const l = await this.open(id);
     this.idle(l);
-    l.model = this.pickModel(given);
+    l.model = this.pickModel(this.jobOf(l), given);
     this.emit(l, { type: "model", model: l.model.id });
     this.persist(l);
   }
@@ -566,7 +594,7 @@ export class ChatService {
     const before = estimateTokens(l.history);
     const compacted = await compactMessages(
       [{ role: "system", content: "" }, ...l.history],
-      async (t) => (await this.deps.turn({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
+      async (t) => (await this.guard.turnFn(this.deps.turn, this.jobOf(l))({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
       4,
     ).catch(() => null);
     if (!compacted) return null;
@@ -597,6 +625,8 @@ export class ChatService {
         title: l.title,
         created: l.created,
         updated: new Date().toISOString(),
+        data: l.data,
+        by: l.by,
       });
     } catch {
       /* a chat that cannot be saved must not stop the work */

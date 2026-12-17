@@ -29,6 +29,8 @@ import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
 import { StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
+import { Guard, unmeteredSpendLimits } from "./guard.js";
+import type { DataView } from "./data-policy.js";
 
 adoptLegacy();
 
@@ -71,9 +73,11 @@ const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
+const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usage.jsonl"));
+if (guard.ledger.problem) console.error(guard.ledger.problem);
 function openTasksOrExit(): TaskStore {
   try {
-    return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, config.storage.backend);
+    return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard, config.storage.backend);
   } catch (e) {
     if (!(e instanceof StorageError)) throw e;
     console.error(`storage error: ${e.message.replace(/\s+/g, " ")}`);
@@ -83,7 +87,8 @@ function openTasksOrExit(): TaskStore {
 const tasks = openTasksOrExit();
 const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
-const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn);
+const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
+for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) console.warn(warning);
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
@@ -98,9 +103,10 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
-      ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
+      ownerTools: (view: DataView): Tool[] => (scheduler ? [forgetTool(annexHome, view), ...scheduleTools(scheduler, view)] : []),
       container: config.tasks.container,
       instance,
+      guard,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;

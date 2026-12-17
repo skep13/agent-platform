@@ -1,0 +1,285 @@
+import { dayStart, isFreePrice, isMonthlyLimit, isSpendLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type Totals, type UsageEntry } from "./budgets.js";
+import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, type DataLevel, type DataView } from "./data-policy.js";
+import type { ChatFn, TurnFn, Usage } from "./llm.js";
+import type { ProviderConfig, Role } from "./config.js";
+import type { Model } from "./registry.js";
+
+export const OWNER_NAME = "owner";
+
+export interface BudgetNotice {
+  scope: string;
+  limit: LimitKey;
+  phase: "warning" | "reached";
+  used: number;
+  of: number;
+}
+
+export interface Job {
+  data: DataLevel;
+  by: string;
+  ref: string;
+  onBudget?: (notice: BudgetNotice) => void;
+}
+
+export interface GuardSettings {
+  dataPolicy: DataLevel;
+  budgets: BudgetSettings;
+}
+
+export const OPEN_GUARD: GuardSettings = { dataPolicy: DEFAULT_DATA_LEVEL, budgets: NO_BUDGETS };
+
+export type BudgetState = "ok" | "warning" | "over";
+
+export interface ScopeStatus {
+  limits: Limits;
+  month: Totals;
+  day: Totals;
+  state: BudgetState;
+}
+
+export interface BudgetStatus {
+  dataPolicy: DataLevel;
+  warnAt: number;
+  onLimit: BudgetSettings["onLimit"];
+  overall: ScopeStatus;
+  providers: Record<string, ScopeStatus>;
+  tokens: Record<string, ScopeStatus>;
+  ledgerProblem: string | null;
+}
+
+export class GuardRefusal extends Error {
+  constructor(
+    message: string,
+    readonly kind: "data" | "budget",
+  ) {
+    super(message);
+    this.name = "GuardRefusal";
+  }
+}
+
+type Destination = Pick<Model, "id" | "provider" | "data" | "price">;
+
+interface Scope {
+  name: string;
+  limits: Limits;
+  match: (entry: UsageEntry) => boolean;
+}
+
+const SUBSCRIPTION_PROVIDER = "subscription";
+
+const LIMIT_WORDS: Record<LimitKey, string> = {
+  monthly: "monthly budget",
+  daily: "daily budget",
+  monthlyTokens: "monthly token limit",
+  dailyTokens: "daily token limit",
+};
+
+const hasLimits = (limits: Limits | undefined): limits is Limits => limits !== undefined && LIMIT_KEYS.some((key) => limits[key] !== undefined);
+
+const amount = (key: LimitKey, value: number) => (isSpendLimit(key) ? value.toFixed(2) : String(value));
+
+export function isFree(model: Destination): boolean {
+  if (model.price !== undefined) return isFreePrice(model.price);
+  return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only";
+}
+
+const ADAPTERS_WITHOUT_USAGE: ProviderConfig["kind"][] = ["anthropic", "google"];
+
+export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings): string[] {
+  const unmetered = providers.filter((p) => ADAPTERS_WITHOUT_USAGE.includes(p.kind));
+  const hasSpendLimit = (limits: Limits | undefined) => limits !== undefined && LIMIT_KEYS.some((key) => isSpendLimit(key) && limits[key] !== undefined);
+  const notice = (p: ProviderConfig, where: string) => `budgets: ${where} cannot count the spend of provider ${p.id}: its ${p.kind} adapter reports no usage, so its calls count as unknown cost and a spend limit does not stop them`;
+  return unmetered.flatMap((p) => [
+    ...(hasSpendLimit(budgets.providers[p.id]) ? [notice(p, `the spend limit on providers.${p.id}`)] : []),
+    ...(hasSpendLimit(budgets) ? [notice(p, "the overall spend limit")] : []),
+  ]);
+}
+
+const tokenKey = (name: string): string => name.toLowerCase();
+
+function costOf(model: Destination, usage: Usage | undefined, inputTokens: number | null, outputTokens: number | null): { cost: number | null; costFrom: CostSource | null } {
+  const reported = usage?.cost;
+  if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) return { cost: reported, costFrom: "provider" };
+  if (isFree(model)) return { cost: 0, costFrom: "free" };
+  const priced = pricedCost(model.price, inputTokens, outputTokens);
+  return priced === null ? { cost: null, costFrom: null } : { cost: priced, costFrom: "price" };
+}
+
+const tokenCount = (value: number | undefined): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
+
+export class Guard {
+  readonly ledger: UsageLedger;
+
+  constructor(
+    private models: () => Model[],
+    private settings: GuardSettings = OPEN_GUARD,
+    ledgerFile: string | null = null,
+    private now: () => number = Date.now,
+  ) {
+    this.ledger = new UsageLedger(ledgerFile, now);
+  }
+
+  viewFor(level: DataLevel): DataView {
+    return dataView(level, this.settings.dataPolicy);
+  }
+
+  jobLevel(requested: DataLevel | undefined, byOwner: boolean): DataLevel {
+    return jobDataLevel(this.settings.dataPolicy, requested, byOwner);
+  }
+
+  private destination(provider: string, name: string): Destination {
+    return this.models().find((m) => m.provider === provider && m.name === name) ?? { id: `${provider}/${name}`, provider, data: DEFAULT_DATA_LEVEL };
+  }
+
+  private scopes(provider: string, by: string): Scope[] {
+    const budgets = this.settings.budgets;
+    const scopes: Scope[] = [{ name: "overall", limits: budgets, match: () => true }];
+    const forProvider = this.limitsOf(budgets.providers, provider);
+    if (hasLimits(forProvider)) scopes.push({ name: `provider ${provider}`, limits: forProvider, match: (e) => e.provider === provider });
+    const forToken = by === OWNER_NAME ? undefined : this.limitsOf(budgets.tokens, tokenKey(by));
+    if (hasLimits(forToken)) scopes.push({ name: `token ${by}`, limits: forToken, match: (e) => tokenKey(e.by) === tokenKey(by) });
+    return scopes;
+  }
+
+  private used(scope: Scope, key: LimitKey): number {
+    const at = this.now();
+    const totals = totalsOf(this.ledger.since(isMonthlyLimit(key) ? monthStart(at) : dayStart(at), scope.match));
+    return isSpendLimit(key) ? totals.spend : totals.tokens;
+  }
+
+  private budgetRefusal(model: Destination, by: string): string | null {
+    const freeStillRuns = this.settings.budgets.onLimit === "fallback" && isFree(model);
+    for (const scope of this.scopes(model.provider, by)) {
+      for (const key of LIMIT_KEYS) {
+        const limit = scope.limits[key];
+        if (limit === undefined || (isSpendLimit(key) && freeStillRuns)) continue;
+        const used = this.used(scope, key);
+        if (used < limit) continue;
+        if (!this.shownTo(scope, by)) return `the ${LIMIT_WORDS[key]} for ${scope.name} is used up`;
+        return `the ${LIMIT_WORDS[key]} for ${scope.name} (${amount(key, limit)}) is used up (${amount(key, used)} used)`;
+      }
+    }
+    return null;
+  }
+
+  private shownTo(scope: Scope, by: string): boolean {
+    return by === OWNER_NAME || scope.name === `token ${by}`;
+  }
+
+  refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
+    if (!mayReceive(model.data, job.data)) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
+    const budget = this.budgetRefusal(model, job.by);
+    return budget ? { kind: "budget", reason: budget } : null;
+  }
+
+  barred(job: Job): string[] {
+    return this.models().filter((m) => this.refusal(m, job)).map((m) => m.id);
+  }
+
+  check(model: Destination, job: Job): void {
+    const refused = this.refusal(model, job);
+    if (refused) throw new GuardRefusal(`Not sent to ${model.id}: ${refused.reason}.`, refused.kind);
+  }
+
+  explain(job: Job, role: Role): string {
+    const reasons = [...new Set(this.models().filter((m) => m.online && m.roles.includes(role)).flatMap((m) => {
+      const refused = this.refusal(m, job);
+      return refused ? [refused.reason] : [];
+    }))];
+    if (!reasons.length) return `No ${role} model is online. Check the providers in config.yaml.`;
+    return `No ${role} model may take this job: ${reasons.join("; ")}.`;
+  }
+
+  record(model: Destination, job: Job, usage: Usage | undefined): void {
+    const inputTokens = tokenCount(usage?.inputTokens);
+    const outputTokens = tokenCount(usage?.outputTokens);
+    const entry: UsageEntry = { at: new Date(this.now()).toISOString(), provider: model.provider, model: model.id, by: job.by, job: job.ref, inputTokens, outputTokens, ...costOf(model, usage, inputTokens, outputTokens) };
+    const scopes = this.scopes(model.provider, job.by);
+    const before = scopes.map((scope) => LIMIT_KEYS.map((key) => this.used(scope, key)));
+    this.ledger.add(entry);
+    if (!job.onBudget) return;
+    scopes.forEach((scope, i) => {
+      if (!this.shownTo(scope, job.by)) return;
+      LIMIT_KEYS.forEach((key, k) => {
+        const limit = scope.limits[key];
+        if (limit === undefined) return;
+        const was = before[i]![k]!;
+        const now = this.used(scope, key);
+        const crossed = (line: number) => was < line && now >= line;
+        const phase = crossed(limit) ? "reached" : crossed(limit * this.settings.budgets.warnAt) ? "warning" : null;
+        if (phase) job.onBudget!({ scope: scope.name, limit: key, phase, used: now, of: limit });
+      });
+    });
+  }
+
+  chatFn(chat: ChatFn, job: Job): ChatFn {
+    return async (req) => {
+      const model = this.destination(req.provider.id, req.model);
+      this.check(model, job);
+      let usage: Usage | undefined;
+      const reply = await chat({
+        ...req,
+        onUsage: (reported) => {
+          usage = reported;
+          req.onUsage?.(reported);
+        },
+      });
+      this.record(model, job, usage);
+      return reply;
+    };
+  }
+
+  turnFn(turn: TurnFn, job: Job): TurnFn {
+    return async (req) => {
+      const model = this.destination(req.provider.id, req.model);
+      this.check(model, job);
+      const result = await turn(req);
+      this.record(model, job, result.usage);
+      return result;
+    };
+  }
+
+  private scopeStatus(limits: Limits, match: (entry: UsageEntry) => boolean): ScopeStatus {
+    const at = this.now();
+    const month = totalsOf(this.ledger.since(monthStart(at), match));
+    const day = totalsOf(this.ledger.since(dayStart(at), match));
+    const usedFor = (key: LimitKey) => {
+      const totals = isMonthlyLimit(key) ? month : day;
+      return isSpendLimit(key) ? totals.spend : totals.tokens;
+    };
+    let state: BudgetState = "ok";
+    for (const key of LIMIT_KEYS) {
+      const limit = limits[key];
+      if (limit === undefined) continue;
+      if (usedFor(key) >= limit) return { limits, month, day, state: "over" };
+      if (usedFor(key) >= limit * this.settings.budgets.warnAt) state = "warning";
+    }
+    return { limits, month, day, state };
+  }
+
+  private limitsOf(record: Record<string, Limits>, name: string): Limits {
+    return Object.hasOwn(record, name) ? record[name]! : {};
+  }
+
+  status(): BudgetStatus {
+    const budgets = this.settings.budgets;
+    const month = this.ledger.since(monthStart(this.now()));
+    const providerNames = new Set([...Object.keys(budgets.providers), ...month.map((e) => e.provider)]);
+    const tokenNames = new Set([...Object.keys(budgets.tokens), ...month.map((e) => tokenKey(e.by)).filter((by) => by !== OWNER_NAME)]);
+    const { providers: _providers, tokens: _tokens, warnAt, onLimit, ...overall } = budgets;
+    return {
+      dataPolicy: this.settings.dataPolicy,
+      warnAt,
+      onLimit,
+      overall: this.scopeStatus(overall, () => true),
+      providers: Object.fromEntries([...providerNames].sort().map((id) => [id, this.scopeStatus(this.limitsOf(budgets.providers, id), (e) => e.provider === id)])),
+      tokens: Object.fromEntries([...tokenNames].sort().map((name) => [name, this.scopeStatus(this.limitsOf(budgets.tokens, name), (e) => tokenKey(e.by) === name)])),
+      ledgerProblem: this.ledger.problem,
+    };
+  }
+
+  usageOf(by: string): ScopeStatus & { token: string } {
+    if (by === OWNER_NAME) return { token: by, ...this.scopeStatus({}, (e) => e.by === OWNER_NAME) };
+    return { token: by, ...this.scopeStatus(this.limitsOf(this.settings.budgets.tokens, tokenKey(by)), (e) => tokenKey(e.by) === tokenKey(by)) };
+  }
+}

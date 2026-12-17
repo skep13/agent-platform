@@ -54,6 +54,8 @@ function describeInner(e: InnerEvent): string {
       return `Finished\n${indent(preview(e.result), 2)}`;
     case "stopped":
       return "Stopped";
+    case "skipped":
+      return `${e.role === "worker" ? "Worker" : "Overseer"} ${e.model} skipped: ${oneLine(e.reason)}`;
     case "failed":
       return `Failed: ${e.error}`;
     default:
@@ -103,6 +105,8 @@ function describe(e: TaskEvent): string {
         : e.notice ?? "No container runtime was found; commands run in the worktree only";
     case "subscription":
       return describeSubscription(e);
+    case "budget":
+      return describeBudget(e);
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":
@@ -114,6 +118,15 @@ function describe(e: TaskEvent): string {
     default:
       return describeInner(e);
   }
+}
+
+const BUDGET_LIMITS = { monthly: "monthly budget", daily: "daily budget", monthlyTokens: "monthly token limit", dailyTokens: "daily token limit" } as const;
+
+function describeBudget(e: Extract<TaskEvent, { type: "budget" }>): string {
+  const isSpend = e.limit === "monthly" || e.limit === "daily";
+  const shown = (n: number) => (isSpend ? n.toFixed(2) : String(n));
+  const what = `the ${BUDGET_LIMITS[e.limit]} for ${e.scope}: ${shown(e.used)} of ${shown(e.of)} used`;
+  return e.phase === "reached" ? `Budget reached, ${what}; models it covers are stopped` : `Budget warning, ${what}`;
 }
 
 const ISOLATION_PLACE = { container: "a container", jail: "the jail", unsandboxed: "no sandbox" } as const;

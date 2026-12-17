@@ -32,7 +32,7 @@ async function open(dataDir: string, backend: StorageBackend, chat: ChatFn = ans
   });
   const registry = new Registry(cfg, async () => ["coder"]);
   await registry.refresh();
-  return new TaskStore(registry, chat, dataDir, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, undefined, backend);
+  return new TaskStore(registry, chat, dataDir, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, undefined, undefined, backend);
 }
 
 const tempDir = () => mkdtempSync(join(tmpdir(), "annex-storage-"));

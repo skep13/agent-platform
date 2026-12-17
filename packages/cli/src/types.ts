@@ -19,6 +19,7 @@ export type InnerEvent =
   | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
+  | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
   | { type: "failed"; at: string; error: string };
 
 export type TaskEvent =
@@ -41,7 +42,8 @@ export type TaskEvent =
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
   | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string }
-  | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string };
+  | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string }
+  | { type: "budget"; at: string; scope: string; limit: "monthly" | "daily" | "monthlyTokens" | "dailyTokens"; phase: "warning" | "reached"; used: number; of: number };
 
 export interface SubscriptionUsage {
   enabled: boolean;

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
-import type { SplitSettings, Skill } from "./config.js";
+import type { Role, SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { runAgent } from "./agent.js";
 import { approvalKey } from "./chat.js";
@@ -22,6 +22,8 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
+import type { DataLevel } from "./data-policy.js";
+import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
 
 export type TaskStatus =
   | "queued"
@@ -59,9 +61,10 @@ type BaseEvent =
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
   | { type: "message"; at: string; note: string }
+  | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
   | { type: "failed"; at: string; error: string };
 
-export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
+export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "skipped" | "done" | "stopped" | "failed" }>;
 
 export type TaskEvent =
   | BaseEvent
@@ -82,7 +85,8 @@ export type TaskEvent =
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: ApplyOptions["mode"]; target?: string | null }
-  | { type: "container"; at: string; runtime: RuntimeName | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
+  | { type: "container"; at: string; runtime: RuntimeName | null; image: string; network: boolean; cpus: number; memory: string; notice?: string }
+  | ({ type: "budget"; at: string } & BudgetNotice);
 
 export interface TaskDiff {
   branch: string;
@@ -109,6 +113,7 @@ export interface TaskOptions {
   container?: boolean;
   tier?: TierLevel;
   priority?: Priority;
+  data?: DataLevel;
 }
 
 export interface QueuedTask extends Task {
@@ -283,6 +288,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
 type Outcome = { ok: true; title: string; result: string; model: string } | { ok: false; title: string; error: string };
 
 interface Lane {
+  task: Task;
   emit: (event: SubtaskEvent) => void;
   call: (model: Model, messages: ChatMessage[], json?: boolean) => Promise<string>;
 }
@@ -376,14 +382,15 @@ const revisionRequest = (asker: string, notes: string) => `${asker} asked for ch
 
 const ownerRevisionRequest = (note: string) => `The owner asked for changes:\n${note}\n\n${LATEST_NOTE_WINS} Give the full revised answer.`;
 
-const NO_WORKER_MESSAGE = "No worker model is online. Check the providers in config.yaml.";
-
 const NO_COMBINER_NOTE = "No overseer is online to combine the sub-task results, so they are listed as they are.";
 
 function plainCombined(outcomes: Outcome[]): string {
   const sections = outcomes.flatMap((o) => (o.ok ? [`## ${o.title}\n\n${o.result}`] : []));
   return sections.join("\n\n") + incompleteNote(outcomes);
 }
+
+const REVIEW_SKIPPED = "The review is skipped, and the answer waits for your approval without it.";
+const REWORK_SKIPPED = "The changes the reviewer asked for were not finished, and the latest answer waits for your approval.";
 
 const draftKeptMessage = (stage: RefineStage, reason: string): string =>
   stage === "rework"
@@ -416,6 +423,7 @@ function stepTier(step: AgentStep): Tier {
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
   private running = new Map<string, AbortController>();
+  private revisedBy = new Map<string, { name: string }>();
   private persistence: TaskPersistence | null;
   private gate: ModelGate;
   private queue: JobQueue;
@@ -426,6 +434,7 @@ export class TaskStore extends EventEmitter {
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
   private remote?: RemoteApprover;
+  readonly guard: Guard;
 
   constructor(
     private registry: Registry,
@@ -435,9 +444,11 @@ export class TaskStore extends EventEmitter {
     private split: SplitSettings = NO_SPLIT,
     private agent?: AgentSettings,
     queue: QueueSettings = DEFAULT_QUEUE,
+    guard?: Guard,
     backend: StorageBackend = storageBackendFromEnvironment(),
   ) {
     super();
+    this.guard = guard ?? new Guard(() => registry.list());
     this.queue = new JobQueue(queue);
     this.sandboxDir = agent?.sandboxDir ?? (dataDir ? join(dataDir, "sandboxes") : null);
     this.gate = new ModelGate(split.maxConcurrency);
@@ -498,8 +509,30 @@ export class TaskStore extends EventEmitter {
   }
 
   private slotFor(task: Task, skill: Skill): string {
-    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task)) : this.registry.pick("worker", skill));
+    const barred = this.barred(task);
+    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred));
     return chosen?.id ?? ANY_MODEL;
+  }
+
+  private jobOf(task: Task): Job {
+    return {
+      data: this.guard.jobLevel(task.options?.data, this.ownersOwn(task)),
+      by: this.revisedBy.get(task.id)?.name ?? (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER),
+      ref: task.id,
+      onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
+    };
+  }
+
+  private barred(task: Task): string[] {
+    return this.guard.barred(this.jobOf(task));
+  }
+
+  private chatFor(task: Task): ChatFn {
+    return this.guard.chatFn(this.chat, this.jobOf(task));
+  }
+
+  private noModel(task: Task, role: Role): Error {
+    return new Error(this.guard.explain(this.jobOf(task), role));
   }
 
   private save(task: Task): void {
@@ -582,10 +615,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  private async ask(model: Model, messages: ChatMessage[], signal: AbortSignal, json = false): Promise<string> {
+  private async ask(task: Task, model: Model, messages: ChatMessage[], signal: AbortSignal, json = false): Promise<string> {
     const provider = this.registry.provider(model.provider);
     if (!provider) throw new Error(`No provider "${model.provider}"`);
-    return this.chat({ provider, model: model.name, messages, json, signal });
+    return this.chatFor(task)({ provider, model: model.name, messages, json, signal });
   }
 
   private find(id: string): Task {
@@ -872,11 +905,16 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER, fromOwner = true): Task {
+  message(id: string, note: string, by = OWNER, fromOwner = true, spender = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
+    this.revisedBy.set(task.id, { name: spender });
     const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task));
-    if (!worker) throw new TaskStateError(NO_WORKER_MESSAGE, "unavailable");
+    if (!worker) {
+      const refusal = this.noModel(task, "worker").message;
+      this.revisedBy.delete(task.id);
+      throw new TaskStateError(refusal, "unavailable");
+    }
     this.record(task, by, null, "message", note, `revision by ${worker.id}`);
     task.status = "running";
     this.push(task, { type: "message", at: now(), note });
@@ -890,12 +928,14 @@ export class TaskStore extends EventEmitter {
 
   private reviser(task: Task, skill: Skill, withSubscriptions: boolean): Model | undefined {
     const authorId = task.events.findLast((e) => e.type === "assigned" && e.role === "worker");
-    const usable = (m: Model) => m.online && (withSubscriptions || !subscriptionId(m.id));
+    const barred = this.barred(task);
+    const usable = (m: Model) => m.online && (withSubscriptions || !subscriptionId(m.id)) && !barred.includes(m.id);
     const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && usable(m)) : undefined;
-    return author ?? (this.sandboxOf(task) ? this.registry.pickTaskWorker(skill, withSubscriptions) : this.registry.pick("worker", skill));
+    return author ?? (this.sandboxOf(task) ? this.registry.pickTaskWorker(skill, withSubscriptions, barred) : this.registry.pick("worker", skill, barred));
   }
 
   private async revise(task: Task, note: string, worker: Model): Promise<void> {
+    const spender = this.revisedBy.get(task.id);
     const controller = new AbortController();
     const { signal } = controller;
     this.running.set(task.id, controller);
@@ -945,6 +985,7 @@ export class TaskStore extends EventEmitter {
     } finally {
       releaseSubscription?.();
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
+      if (this.revisedBy.get(task.id) === spender) this.revisedBy.delete(task.id);
     }
   }
 
@@ -960,7 +1001,7 @@ export class TaskStore extends EventEmitter {
           ? earlier
           : task.options?.skill === "code"
             ? { skill: "code" as const, reason: "Chosen by the client.", by: null }
-            : await route(task.prompt, this.registry, this.chat, signal);
+            : await route(task.prompt, this.registry, this.chatFor(task), signal, this.barred(task));
       if (signal.aborted) return;
       task.skill = r.skill;
       if (earlier?.type !== "routed") this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
@@ -1009,14 +1050,15 @@ export class TaskStore extends EventEmitter {
 
   private lane(task: Task, signal: AbortSignal, subtaskId?: string): Lane {
     return {
+      task,
       emit: (event) => {
         if (signal.aborted) return;
         this.push(task, subtaskId ? subtaskEvent(subtaskId, event) : event);
       },
       call: async (model, messages, json = false) => {
         const reply = subtaskId
-          ? await this.gate.run(model.id, signal, () => this.ask(model, messages, signal, json))
-          : await this.ask(model, messages, signal, json);
+          ? await this.gate.run(model.id, signal, () => this.ask(task, model, messages, signal, json))
+          : await this.ask(task, model, messages, signal, json);
         if (signal.aborted) throw new StoppedError();
         return reply;
       },
@@ -1024,8 +1066,8 @@ export class TaskStore extends EventEmitter {
   }
 
   private async runSingle(task: Task, skill: Skill, signal: AbortSignal): Promise<string> {
-    const worker = this.registry.pick("worker", skill);
-    if (!worker) throw new Error(NO_WORKER_MESSAGE);
+    const worker = this.registry.pick("worker", skill, this.barred(task));
+    if (!worker) throw this.noModel(task, "worker");
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
     const messages: ChatMessage[] = [
@@ -1045,8 +1087,9 @@ export class TaskStore extends EventEmitter {
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
-    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code", this.ownersOwn(task));
-    if (!worker) throw new Error(NO_WORKER_MESSAGE);
+    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code", this.ownersOwn(task), this.barred(task));
+    if (!worker) throw this.noModel(task, "worker");
+    this.guard.check(worker, this.jobOf(task));
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
     const repo = this.resolveRepo(task.options?.repo);
@@ -1063,7 +1106,7 @@ export class TaskStore extends EventEmitter {
       } catch (error) {
         if (!(error instanceof SubscriptionRefusedError) || task.options?.model || signal.aborted) throw error;
         excluded.push(worker.id);
-        const fallback = this.registry.pickTaskWorker("code", this.ownersOwn(task), excluded);
+        const fallback = this.registry.pickTaskWorker("code", this.ownersOwn(task), [...excluded, ...this.barred(task)]);
         if (!fallback) throw error;
         worker = fallback;
         lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -1083,6 +1126,8 @@ export class TaskStore extends EventEmitter {
 
   /** One run of the worker with tools. Puts every tool call and the resulting diff on the timeline. */
   private async agentPass(task: Task, worker: Model, sandbox: Sandbox, signal: AbortSignal, instruction: string): Promise<string> {
+    const job = this.jobOf(task);
+    this.guard.check(worker, job);
     if (subscriptionId(worker.id)) return this.subscriptionPass(task, worker, sandbox, signal, instruction);
     const provider = this.registry.provider(worker.provider);
     if (!provider) throw new Error(`No provider "${worker.provider}"`);
@@ -1092,7 +1137,7 @@ export class TaskStore extends EventEmitter {
     const result = await runAgent({
       provider,
       model: worker.name,
-      turn: this.agent!.turn,
+      turn: this.guard.turnFn(this.agent!.turn, job),
       task: instruction + (LEVEL_NOTE[level] ?? ""),
       root: sandbox.path,
       signal,
@@ -1142,6 +1187,7 @@ export class TaskStore extends EventEmitter {
       if (level !== "commands") throw new SubscriptionRefusedError("Subscription CLIs cannot enforce per-command approvals or reduced task tiers; use a commands-tier task with the CLI's own permissions");
       const container = await this.containerFor(task);
       summary = await workers.run(id, instruction, { root: sandbox.path, signal, container, onStarted: (_usage, isolation) => event("started", undefined, isolation) });
+      this.guard.record(worker, this.jobOf(task), undefined);
     } catch (error) {
       event(error instanceof SubscriptionRefusedError ? "refused" : "failed", errorText(error));
       throw error;
@@ -1171,25 +1217,36 @@ export class TaskStore extends EventEmitter {
     return runtime ? { runtime, settings, taskId: task.id, instance: this.agent?.instance } : undefined;
   }
 
-  private secondOpinionOverseer(author: Model): Model | undefined {
-    return this.registry.pick("overseer", undefined, [author.id]) ?? this.registry.pick("overseer");
+  private secondOpinionOverseer(task: Task, author: Model): Model | undefined {
+    const barred = this.barred(task);
+    return this.registry.pick("overseer", undefined, [author.id, ...barred]) ?? this.registry.pick("overseer", undefined, barred);
   }
 
   private async refine(
     lane: Lane,
     { request, author, messages, answer, onDraft, onStage, rework, attemptsBefore = 0, ownerNotes = [] }: RefineInput,
   ): Promise<string> {
-    const overseer = this.secondOpinionOverseer(author);
+    const overseer = this.secondOpinionOverseer(lane.task, author);
     if (!overseer) return answer;
     lane.emit({ type: "assigned", at: now(), role: "overseer", model: overseer.id });
+    const refused = (e: unknown, role: "worker" | "overseer", model: Model, outcome: string): boolean => {
+      if (!(e instanceof GuardRefusal)) return false;
+      lane.emit({ type: "skipped", at: now(), role, model: model.id, reason: `${e.message} ${outcome}` });
+      return true;
+    };
     for (let attempt = 1; ; attempt++) {
       onStage?.("review");
-      const review = parseReview(
-        await lane.call(overseer, [
+      let reply: string;
+      try {
+        reply = await lane.call(overseer, [
           { role: "system", content: OVERSEER_SYSTEM },
           { role: "user", content: `Request:\n${request}${ownerNotesBlock(ownerNotes)}\n\nAnswer from ${author.id}:\n${answer}` },
-        ], true),
-      );
+        ], true);
+      } catch (e) {
+        if (refused(e, "overseer", overseer, REVIEW_SKIPPED)) return answer;
+        throw e;
+      }
+      const review = parseReview(reply);
       lane.emit({ type: "review", at: now(), model: overseer.id, ...review });
       if (review.verdict === "approve" || attempt > this.maxRevisions) return answer;
       messages.push(
@@ -1197,7 +1254,12 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: revisionRequest("A reviewer", review.notes) },
       );
       onStage?.("rework");
-      answer = rework ? await rework(review.notes) : await lane.call(author, messages);
+      try {
+        answer = rework ? await rework(review.notes) : await lane.call(author, messages);
+      } catch (e) {
+        if (refused(e, "worker", author, REWORK_SKIPPED)) return answer;
+        throw e;
+      }
       onDraft?.(answer);
       lane.emit({ type: "output", at: now(), model: author.id, attempt: attemptsBefore + attempt + 1, text: answer });
     }
@@ -1205,7 +1267,7 @@ export class TaskStore extends EventEmitter {
 
   private async plan(task: Task, signal: AbortSignal): Promise<PlannedSubtask[] | null> {
     if (!this.split.enabled) return null;
-    const overseer = this.registry.pick("overseer");
+    const overseer = this.registry.pick("overseer", undefined, this.barred(task));
     const single = (by: string | null, reason: string): null => {
       this.push(task, { type: "plan", at: now(), by, split: false, reason, subtasks: [] });
       return null;
@@ -1215,7 +1277,7 @@ export class TaskStore extends EventEmitter {
     try {
       const provider = this.registry.provider(overseer.provider);
       if (!provider) throw new Error(`No provider "${overseer.provider}"`);
-      reply = await this.chat({
+      reply = await this.chatFor(task)({
         provider,
         model: overseer.name,
         messages: [
@@ -1270,7 +1332,7 @@ export class TaskStore extends EventEmitter {
     }
     const idsWhere = (ok: boolean) => subtasks.filter((_, i) => outcomes[i]!.ok === ok).map((s) => s.id);
     const combineEvent = { type: "combine", used: idsWhere(true), failed: idsWhere(false) } as const;
-    const combiner = this.registry.pick("overseer");
+    const combiner = this.registry.pick("overseer", undefined, this.barred(task));
     const fallBackTo = (answer: string, note: string): string => {
       this.push(task, { ...combineEvent, model: combiner?.id ?? null, at: now(), note });
       return answer;
@@ -1335,11 +1397,11 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: request },
       ];
       const { worker, draft } = await this.gate.runOnBest(
-        (full) => this.pickWorker(workerSkill, full),
+        (full) => this.pickWorker(task, workerSkill, full),
         signal,
         async (model) => {
           lane.emit({ type: "assigned", at: now(), role: "worker", model: model.id });
-          return { worker: model, draft: await this.ask(model, messages, signal) };
+          return { worker: model, draft: await this.ask(task, model, messages, signal) };
         },
       );
       if (signal.aborted) throw new StoppedError();
@@ -1353,12 +1415,13 @@ export class TaskStore extends EventEmitter {
     }
   }
 
-  private pickWorker(skill: Skill, full: string[]): Model | undefined {
+  private pickWorker(task: Task, skill: Skill, full: string[]): Model | undefined {
+    const barred = this.barred(task);
     const pinned = this.registry.pinned("worker");
-    if (pinned) return full.includes(pinned.id) ? undefined : pinned;
-    const model = this.registry.pick("worker", skill, full);
+    if (pinned && !barred.includes(pinned.id)) return full.includes(pinned.id) ? undefined : pinned;
+    const model = this.registry.pick("worker", skill, [...full, ...barred]);
     if (model) return model;
-    if (!this.registry.pick("worker", skill)) throw new Error(NO_WORKER_MESSAGE);
+    if (!this.registry.pick("worker", skill, barred)) throw this.noModel(task, "worker");
     return undefined;
   }
 }

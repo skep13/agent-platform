@@ -1,4 +1,6 @@
+import type { Price } from "./budgets.js";
 import { ROLES, SKILLS, type Config, type ModelSettings, type ProviderConfig, type Role, type Skill } from "./config.js";
+import { DEFAULT_DATA_LEVEL, type DataLevel } from "./data-policy.js";
 import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
 import { SUBSCRIPTION_IDS } from "./subscription-config.js";
@@ -19,6 +21,8 @@ export interface Model {
   scoreSources?: Record<Skill, ScoreSource>;
   routeLabel?: string;
   usage?: SubscriptionUsage;
+  data: DataLevel;
+  price?: Price;
 }
 
 export type ScoreSource = "config" | "eval" | "default";
@@ -103,6 +107,8 @@ export class Registry {
   private upsert(provider: string, name: string, online: boolean): void {
     const id = `${provider}/${name}`;
     const s = this.config.models[id] ?? {};
+    const from = this.provider(provider);
+    const price = s.price ?? from?.price;
     const evaluated = this.evalScores.get(id) ?? {};
     const overallScore = typeof s.score === "number" ? s.score : undefined;
     const hasOverallScore = overallScore !== undefined;
@@ -126,6 +132,8 @@ export class Registry {
       scoreSources,
       scoreSource: hasOverallScore ? "config" : "default",
       online,
+      data: s.data ?? from?.data ?? DEFAULT_DATA_LEVEL,
+      ...(price ? { price } : {}),
     });
   }
 
@@ -148,7 +156,7 @@ export class Registry {
       const id = `subscription/${name}`;
       const settings = this.config.models[id] ?? {};
       const usage = this.subscriptions.status(name);
-      return { id, provider: "subscription", name, roles: ["worker"], skills: ["code"], score: settings.score ?? 0.5, scores: settings.scores ?? {}, scoreSources: configScoreSources(settings), online: usage.available, routeLabel: this.config.subscriptions[name].routeLabel, usage };
+      return { id, provider: "subscription", name, roles: ["worker"], skills: ["code"], score: settings.score ?? 0.5, scores: settings.scores ?? {}, scoreSources: configScoreSources(settings), online: usage.available, routeLabel: this.config.subscriptions[name].routeLabel, usage, data: settings.data ?? DEFAULT_DATA_LEVEL };
     });
     return [...this.models.values(), ...subscriptions].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   }
