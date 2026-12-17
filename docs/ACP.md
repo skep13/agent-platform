@@ -85,8 +85,9 @@ stderr; stdout carries only newline-delimited JSON-RPC during ACP operation.
   stopped from the Annex app also completes with `cancelled`. Each prompt only
   reports events after the core echoes that prompt, so a late event from an
   earlier turn never shows up in the next one. EOF, SIGINT, SIGTERM and SIGHUP
-  stop active turns before the bridge exits; when stdout closes, the bridge does
-  the same with a 3 second cap before it exits. Changes stay in the server
+  stop active turns before the bridge exits (on Windows a killed process cannot
+  catch SIGTERM or SIGHUP, so there the editor closing stdin or stdout does it);
+  when stdout closes, the bridge does the same with a 3 second cap before it exits. Changes stay in the server
   worktree; apply them through the own app or chat workflow, not an automatic
   merge from this bridge.
 

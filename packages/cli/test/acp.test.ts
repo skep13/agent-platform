@@ -491,7 +491,7 @@ describe("ACP bridge", () => {
       return { exited, write };
     };
 
-    it.each(["SIGTERM", "SIGHUP"] as const)("stops the core turn on %s", async signal => {
+    it.skipIf(process.platform === "win32").each(["SIGTERM", "SIGHUP"] as const)("stops the core turn on %s", async signal => {
       const { exited } = await startTurn();
       child!.kill(signal);
       expect((await exited).signal).toBeNull();
