@@ -38,6 +38,27 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · Token follow-up lows (branch `token-lows`, not pushed)
+
+- Instruction files a token may have written are quoted on every visual line
+  now: `quoted` in `chat.ts` splits on CR, CRLF, LF, vertical tab, form feed,
+  U+0085, U+2028 and U+2029, not only LF, so a fake "Project instructions
+  from the owner:" line cannot appear unquoted.
+- `search_chats` in the owner's turns that run outside the sandbox leaves out
+  chats a named token made or posted in (`by` is a token, or `tokenTouched`).
+  Leaving them out was chosen over labelling them: a label only works if the
+  model heeds it, and the point of those turns is that nothing a token wrote
+  steers them; the owner still reads those chats in the app. Owner turns that
+  run in the sandbox, and token turns, search as before.
+- Docs: `pullRequest: granted` lets a token push a branch and open a pull
+  request with the owner's GitHub credentials; merged and pulled, the owner's
+  own work runs it. Said in API.md and in `annex project rule` help.
+- Left for Jacob: L4 of review 3 (a token answering an outside-tier question
+  in the owner's task or project chat runs that one command outside the
+  sandbox).
+- Tests: 5 in `chat.test.ts` (CR, U+2028, U+0085, U+2029, form feed) and 1
+  in `projects.test.ts`; all 6 failed before the change.
+
 ### 2026-12-17 · drew-codes-things · Commands a named token causes run in the sandbox (branch `token-chats-jailed`, not pushed)
 
 - HIGH (pre-existing): a named token's own chat ran commands on the host as

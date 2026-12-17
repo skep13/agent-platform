@@ -1299,4 +1299,26 @@ describe("what a token may do in chats it did not make", () => {
     vi.stubEnv("ANNEX_DROP_DIR", tmp("back"));
     expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(200);
   });
+
+  it("leaves chats a token made or wrote in out of the owner's own search_chats", async () => {
+    const s = await setup();
+    await s.project({ id: "alpha" });
+    const guest = await s.named("guest");
+    await s.api(s.owner, "POST", "/api/projects/alpha/tokens", { name: "guest" });
+    await s.chats.ask(await s.chatIn("alpha"), "the quartz plan is OWNERNOTE-5");
+    const made = (await s.api(guest, "POST", "/api/chats", { project: "alpha" })).json.id as string;
+    let before = s.seen.length;
+    await s.api(guest, "POST", `/api/chats/${made}/messages`, { text: "quartz says TOKENTEXT-77" });
+    await idle(s, made, before + 1);
+    const touched = await s.chatIn("alpha");
+    before = s.seen.length;
+    await s.api(guest, "POST", `/api/chats/${touched}/messages`, { text: "quartz says TOUCHED-33" });
+    await idle(s, touched, before + 1);
+    s.scripts.cloud = thenAnswer(call("search_chats", { query: "quartz" }), "done");
+    await s.chats.ask(await s.chatIn("alpha"), "what is the quartz plan?");
+    const found = toolResults(s.seen.at(-1)!.req.messages).join("\n");
+    expect(found).toContain("OWNERNOTE-5");
+    expect(found).not.toContain("TOKENTEXT-77");
+    expect(found).not.toContain("TOUCHED-33");
+  });
 });

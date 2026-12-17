@@ -181,7 +181,14 @@ const savedOnSharedFolder = (saved: SavedSession): boolean => chatOnSharedFolder
 const madeBy = (saved: SavedSession, creator: ScheduleCreator): boolean =>
   saved.by !== undefined && saved.by.toLowerCase() === creator.by.toLowerCase() && saved.byToken !== undefined && saved.byToken === creator.byToken;
 
-const chatsShownTo = (creator: ScheduleCreator | undefined): ChatFilter => (creator === undefined ? () => true : (saved) => madeBy(saved, creator) || !savedOnSharedFolder(saved));
+const writtenOnlyByOwner = (saved: SavedSession): boolean => !madeByToken(saved) && saved.tokenTouched !== true;
+
+const EVERY_CHAT: ChatFilter = () => true;
+
+function chatsShownTo(creator: ScheduleCreator | undefined, runsJailed: boolean): ChatFilter {
+  if (creator !== undefined) return (saved) => madeBy(saved, creator) || !savedOnSharedFolder(saved);
+  return runsJailed ? EVERY_CHAT : writtenOnlyByOwner;
+}
 
 function savedUnattended(saved: SavedSession): boolean {
   if (saved.unattended !== undefined) return saved.unattended;
@@ -507,7 +514,7 @@ export class ChatService {
     const access = this.projectAccess(l, job.by);
     const locked = access === "locked";
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken, l.id, view, project, chatsShownTo(creator)).filter((t) => !locked || t.spec.name !== "search_chats");
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);

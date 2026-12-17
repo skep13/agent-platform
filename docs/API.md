@@ -1433,8 +1433,10 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 
   A question about a command that reaches the network or publishes (the
   `publish` tier) is always for the owner only, whatever the rule says.
-  `pullRequest: granted` lets granted tokens push with the owner's GitHub
-  token; set it only for tokens you trust with that. `apply: granted` lets a
+  `pullRequest: granted` lets granted tokens push a branch and open a pull
+  request with the owner's GitHub credentials; if the owner merges it and
+  pulls, the owner's own work, which runs outside the sandbox, runs that code.
+  Set it only for tokens you trust with that. `apply: granted` lets a
   granted token merge its work into the owner's checkout, so its code runs as
   the owner the next time the owner's own work runs it (tests, scripts,
   `AGENTS.md`); set it only for tokens you trust with that. Projects made
@@ -1508,7 +1510,9 @@ the shared folder while its folder and the current shared folder contain one
 another. An older chat without that record counts as on the shared folder
 when either folder cannot be found, and that guess is never saved. Folders
 are compared after following links, and without regard to case on Windows and
-macOS.
+macOS. The other way round, `search_chats` in the owner's own turns (the ones
+that run outside the sandbox) leaves out chats a named token made or posted
+in, so text a token's model wrote does not reach them.
 A chat saved before the `unattended` mark existed counts as unattended when a
 token made it and its title starts as a job run's does.
 
