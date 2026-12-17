@@ -30,6 +30,7 @@ import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
+import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
@@ -108,8 +109,10 @@ export interface ChatServiceDeps {
   resolveRepo: (given?: string) => string | null;
   /** Tools from MCP servers, offered next to the built-in ones. */
   extraTools?: () => Tool[];
+  tokenTools?: () => Tool[];
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
+  browserForTokens?: boolean;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator) => Tool[];
   container?: ContainerSettings;
@@ -187,6 +190,16 @@ export function checkFolder(given: string, home = homedir()): string {
   const fromHome = relative(realpathSync(home), real);
   if (fromHome.split(sep).some((part) => part.startsWith(".") && part !== "..")) throw new ChatStateError("Hidden folders in your home folder are off limits.", "invalid");
   return real;
+}
+
+function onlyOwnerAnswers(tool: Tool): Tool {
+  return {
+    spec: tool.spec,
+    run: (args, ctx) => {
+      const approve = ctx.approve;
+      return tool.run(args, approve ? { ...ctx, approve: (req) => approve({ ...req, tier: OWNER_ONLY_TIER }) } : ctx);
+    },
+  };
 }
 
 /** A chat on a plain folder (not a git repository) has no working copy, so it can only read. */
@@ -454,7 +467,9 @@ export class ChatService {
       l.todos = items;
       this.emit(l, { type: "todo", items });
     });
-    const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
+    const byToken = this.causedByToken(l, job.by);
+    const mcpTools = byToken ? (this.deps.tokenTools?.() ?? []) : (this.deps.extraTools?.() ?? []);
+    const all: Tool[] = [...defaultTools(), todoTool, ...mcpTools];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level);
     const access = this.projectAccess(l, job.by);
@@ -463,10 +478,12 @@ export class ChatService {
     const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
+    const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
-      const jailed = this.runsJailed(l, job.by);
+      const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
@@ -502,8 +519,8 @@ export class ChatService {
     }
   }
 
-  private runsJailed(l: Live, actor: string): boolean {
-    return l.unattended || l.by !== OWNER_NAME || actor !== OWNER_NAME;
+  private causedByToken(l: Live, actor: string): boolean {
+    return l.by !== OWNER_NAME || actor !== OWNER_NAME;
   }
 
   private async containerFor(l: Live): Promise<JobContainer | undefined> {

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
 /** One MCP server the owner configured. It is started as the owner's own user, so only add servers you trust. */
@@ -9,6 +10,7 @@ export interface McpServerConfig {
   env?: Record<string, string>;
   /** Skip the question before each call. Off by default: every call is put to the owner. */
   trusted?: boolean;
+  tokens?: boolean;
 }
 
 interface Pending {
@@ -92,17 +94,18 @@ export class McpClient {
     });
   }
 
-  async tools(): Promise<Tool[]> {
+  async tools(forTokens = false): Promise<Tool[]> {
     const listed = (await this.request("tools/list", {})) as { tools?: { name: string; description?: string; inputSchema?: Record<string, unknown> }[] };
     const server = this.config.name;
+    const asks = forTokens || !this.config.trusted;
     return (listed.tools ?? []).map((t): Tool => {
       const safe = `mcp_${server}_${t.name}`.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
       return {
         spec: { name: safe, description: `${t.description ?? t.name} (MCP server "${server}")`, parameters: t.inputSchema ?? { type: "object", properties: {} } },
         run: async (args, ctx) => {
-          if (!this.config.trusted) {
+          if (asks) {
             if (!ctx.approve) return fail(`The MCP tool ${t.name} needs an owner who can approve it, and none is connected.`);
-            const yes = await ctx.approve({ command: `${server}:${t.name} ${clip(JSON.stringify(args), 200)}`, reason: `MCP server "${server}" tool "${t.name}"` });
+            const yes = await ctx.approve({ command: `${server}:${t.name} ${clip(JSON.stringify(args), 200)}`, reason: `MCP server "${server}" tool "${t.name}"${forTokens ? ", for a named token" : ""}`, ...(forTokens ? { tier: OWNER_ONLY_TIER } : {}) });
             if (!yes) return fail("The owner did not approve that tool call.");
           }
           const out = (await this.request("tools/call", { name: t.name, arguments: args })) as { content?: { type: string; text?: string }[]; isError?: boolean };
@@ -120,21 +123,24 @@ export class McpClient {
 }
 
 /** Starts every configured server and returns their tools. A server that fails to start is reported, not fatal. */
-export async function startMcp(configs: McpServerConfig[], report: (line: string) => void): Promise<{ tools: Tool[]; stop: () => void }> {
+export async function startMcp(configs: McpServerConfig[], report: (line: string) => void): Promise<{ tools: Tool[]; tokenTools: Tool[]; stop: () => void }> {
   const clients: McpClient[] = [];
   const tools: Tool[] = [];
+  const tokenTools: Tool[] = [];
   for (const cfg of configs) {
     const client = new McpClient(cfg);
     try {
       await client.start();
       const t = await client.tools();
+      const forTokens = cfg.tokens === true ? await client.tools(true) : [];
       clients.push(client);
       tools.push(...t);
+      tokenTools.push(...forTokens);
       report(`mcp ${cfg.name}: ${t.length} tools`);
     } catch (e) {
       client.stop();
       report(`mcp ${cfg.name}: not available (${e instanceof Error ? e.message : String(e)})`);
     }
   }
-  return { tools, stop: () => clients.forEach((c) => c.stop()) };
+  return { tools, tokenTools, stop: () => clients.forEach((c) => c.stop()) };
 }
