@@ -7,7 +7,8 @@ import { Alerts } from "../src/alerts.js";
 import type { Principal } from "../src/auth.js";
 import { runRoutes } from "../src/ops-routes.js";
 import { normalizeRuns } from "../src/ops-config.js";
-import { compareRuns, findProblem, fixPrompt, metricsInLine, RunError, RunStore, type Run } from "../src/runs.js";
+import { compareRuns, findProblem, fixPrompt, MAX_METRIC_LINE, metricsInLine, RunError, RunStore, type Run } from "../src/runs.js";
+import { wandbMetrics } from "../src/trackers.js";
 import type { Env } from "../src/server.js";
 import type { RemoteApprover, TaskOptions } from "../src/tasks.js";
 import type { Tracker, TrackerSet } from "../src/trackers.js";
@@ -59,6 +60,41 @@ describe("reading metrics from a log line", () => {
     expect(metricsInLine("step=4")).toBeNull();
     expect(metricsInLine("")).toBeNull();
     expect(metricsInLine("version 1.2.3")).toBeNull();
+  });
+});
+
+describe("reading metrics safely", () => {
+  it("skips a very long line quickly, and parses a long number without backtracking", () => {
+    const started = performance.now();
+    expect(metricsInLine(`loss=${"1".repeat(60_000)}`)).toBeNull();
+    expect(metricsInLine(`a=${"1".repeat(MAX_METRIC_LINE - 10)}x`)).toBeNull();
+    expect(metricsInLine(`${"1".repeat(MAX_METRIC_LINE - 10)} loss=0.5`)).toEqual({ values: { loss: 0.5 } });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  it("takes metric names like constructor and __proto__ as plain names", () => {
+    const seen = metricsInLine("constructor=1 toString=2 valueOf=3 hasOwnProperty=4 __proto__=5")!;
+    expect(Object.entries(seen.values)).toEqual([["constructor", 1], ["toString", 2], ["valueOf", 3], ["hasOwnProperty", 4], ["__proto__", 5]]);
+    expect(Object.entries(metricsInLine('{"constructor": 1, "__proto__": 2}')!.values)).toEqual([["constructor", 1], ["__proto__", 2]]);
+    expect(Object.keys(wandbMetrics(['{"_step": 1, "constructor": 1, "toString": 2}']))).toEqual(["constructor", "toString"]);
+  });
+
+  it("keeps a run going whose output uses those names", async () => {
+    const { runs } = store();
+    const run = runs.start({ name: "odd", command: script(["constructor=1 toString=2", "valueOf=3 hasOwnProperty=4", "__proto__=5", "constructor=6"]), rules: { metric: "toString", above: 100 } });
+    await until(() => runs.get(run.id).status !== "running");
+    const ended = runs.get(run.id);
+    expect(ended.status).toBe("finished");
+    expect(ended.metrics.constructor).toEqual([{ step: 0, value: 1 }, { step: 1, value: 6 }]);
+    expect(Object.keys(ended.metrics)).toEqual(["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]);
+    expect(compareRuns([ended, ended]).paramsDiffer).toEqual([]);
+  });
+
+  it("skips an overlong line from a run without losing the lines after it", async () => {
+    const { runs } = store();
+    const run = runs.start({ name: "long", command: [process.execPath, "-e", `process.stdout.write("loss=" + "9".repeat(200000) + "\\nloss=0.25\\n")`] });
+    await until(() => runs.get(run.id).status !== "running");
+    expect(runs.get(run.id).metrics.loss).toEqual([{ step: 0, value: 0.25 }]);
   });
 });
 
