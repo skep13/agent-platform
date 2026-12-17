@@ -32,9 +32,20 @@ Some later pieces were built first, to make it usable every day.
   tiers, approvals and an action log; GitHub pull requests, CI and review
   comments from a job; the durable queue; `annex setup` with a Cloudflare
   Tunnel.
-- **Still to build:** the phone app, subscriptions as workers,
-  Slack and other chat apps, a browser the agent drives, secrets the agent
-  never sees.
+- **M2 done (2026-12-17):** the owner's Claude Code and Codex CLI as coding
+  workers; Claude and Gemini through their own adapter packages; data levels
+  and budgets with a spend ledger; the eval suite; the phone app with an
+  approvals inbox and push notifications; `annex acp`; file and image uploads
+  on tasks; a connectors framework with Slack; SQLite task storage; projects
+  with their own memory, approval rules, data level and budget. The parts
+  left out of each are listed under M2 below.
+- **Token safety after M2 (2026-12-17):** jobs a named token sets up need the
+  owner's yes and stop with the token; tokens cannot drive unattended chats
+  and act only on their own chats and chats of projects they hold; everything
+  a named token causes runs in the sandbox and cannot reach the owner's
+  secrets; instruction files a token may have written are quoted line by line.
+- **Still to build:** other chat apps, a browser the agent drives, secrets the
+  agent never sees.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
@@ -116,31 +127,52 @@ Some later pieces were built first, to make it usable every day.
   named tunnel's ingress config and prints the account steps it never runs;
   `--service` runs it at login. See [REMOTE.md](REMOTE.md).
 
-### M2 – Your models, your subscriptions, your phone
+### M2 – Your models, your subscriptions, your phone (done)
 - Your subscriptions as workers: your own Claude Code and Codex CLI, and
-  "Sign in with ChatGPT", each within its usage limits.
+  "Sign in with ChatGPT", each within its usage limits. **Built:** both CLIs
+  run coding tasks the owner token created, with runs per hour and per day,
+  a time limit and an output cap; "Sign in with ChatGPT" is the owner's own
+  Codex CLI login. Partly: the sandbox and task containers keep a signed-in
+  CLI from reaching its provider, so real runs need `allowUnsandboxed: true`
+  on a host without a sandbox ([SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
 - API-key providers: Anthropic and Google adapters, data policies, budgets,
-  overflow when allowed.
+  overflow when allowed. **Built:** `kind: anthropic` and `kind: google`
+  adapter packages on the official SDKs; `local-only`, `no-training` and
+  `allow` data levels on providers, models, tasks, chats and projects; a spend
+  ledger with daily and monthly limits overall, per provider, per named token
+  and per project, which warn and then fall back to free models or refuse.
+  Not built: named-provider policies, asking before a local-only job uses a
+  cloud model, budgets per task, usage figures from the two adapters, the
+  adapters in `annex install --system` and the Docker image, and moving a job
+  that waited too long to another model ([PROVIDERS.md](PROVIDERS.md)).
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
+  **Built:** `annex eval` with six fixed tasks per skill, graded by rules with
+  no model judge; a score fills only a skill the owner left unscored. Cost and
+  time are recorded but do not change the ranking ([EVALS.md](EVALS.md)).
 - Phone app as an installable web app: inbox of approvals, ask, follow
-  tasks, push notifications.
+  tasks, push notifications. **Built** at `/#phone`, with Web Push
+  ([PHONE.md](PHONE.md)).
 - Optional phone and remote client: `annex acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
   [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
-  command before building it.
+  command before building it. **Built** ([ACP.md](ACP.md)).
 - File and image uploads on tasks (screenshots, logs, documents), sent only
   to models the task allows. **Built:** base64 `files` on new tasks and
   messages, type read from the bytes, images only to `vision: true` models,
   every file kept at the task's data level; `annex start --file` and an
   Attach button on the web page. PDF waits for a PDF reader (see
   [API.md](API.md#uploads)).
-- Projects with memory and approval rules (install-wide memory is built;
-  per-project is not).
+- Projects with memory and approval rules. **Built:** `annex project` makes
+  projects with their own memory, approval rules (apply, pull requests,
+  command questions), data level, budget and token grants
+  ([API.md](API.md#projects)).
 - Connectors framework, with Slack, Arty and the Annex Network first (simple
-  Telegram and Discord links are built).
+  Telegram and Discord links are built). **Built:** the framework and a Slack
+  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). Not built: the
+  Arty and Annex Network connectors.
 - SQLite storage. **First slice built:** `storage.backend: sqlite` keeps tasks
   and their timelines in `annex.db` with a one-way import of `tasks.json`; the
   other stores stay files (see [SERVICE.md](SERVICE.md)).
@@ -153,7 +185,8 @@ Some later pieces were built first, to make it usable every day.
   TensorBoard connectors.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
-- Quiet hours, bottleneck warnings, `annex doctor`.
+- Quiet hours, bottleneck warnings, and more `annex doctor` checks
+  (`annex doctor` itself is built).
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
