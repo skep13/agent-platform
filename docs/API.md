@@ -1628,7 +1628,17 @@ against the run's rules, and reports what it notices.
   line is the step; otherwise points are counted. `nan` and `inf` are kept.
   With `tracker`, a run Annex started also takes metrics and params from the
   tracker. The output is saved to `runs/<id>.log` in the data folder (up to
-  50 MB).
+  50 MB). Only lines up to 4 KB are read for metrics.
+- **Where runs are kept:** `runs/runs.json` lists them and
+  `runs/<id>.metrics.json` holds each run's metrics, both saved about a second
+  after a change. NaN and infinities are kept as the strings `"NaN"`,
+  `"Infinity"` and `"-Infinity"`, in those files and in the API. The 200 most
+  recent runs are kept; older ended runs are removed with their log and
+  metrics files. If `runs.json` cannot be read, or is not a list of runs, the
+  core does not start until it is moved aside, so no run is lost by
+  overwriting it; a metrics file that cannot be read leaves that run's
+  metrics empty, with a note. If saving fails (a full disk), runs carry on in
+  memory, one alert says so, and saving is tried again with the next change.
 - **Rules**: `{ "nan"?: true, "metric"?, "goal"?: "min" | "max", "stallPoints"?, "above"?, "below"? }`.
   A metric that becomes NaN or infinite is reported unless `nan` is `false`;
   `stallPoints`, `above` and `below` watch the one `metric`. Each rule
