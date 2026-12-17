@@ -132,7 +132,11 @@ Some later pieces were built first, to make it usable every day.
   approvals inbox and does not replace it. Prove it with a throwaway ACP
   command before building it.
 - File and image uploads on tasks (screenshots, logs, documents), sent only
-  to models the task allows.
+  to models the task allows. **Built:** base64 `files` on new tasks and
+  messages, type read from the bytes, images only to `vision: true` models,
+  every file kept at the task's data level; `annex start --file` and an
+  Attach button on the web page. PDF waits for a PDF reader (see
+  [API.md](API.md#uploads)).
 - Projects with memory and approval rules (install-wide memory is built;
   per-project is not).
 - Connectors framework, with Slack, Arty and the Annex Network first (simple

@@ -1,8 +1,10 @@
+import { readFileSync, statSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { chatSession } from "./chatsession.js";
 import { setupTunnel } from "./tunnel.js";
-import { Client, type FetchFn, type StartOptions } from "./client.js";
+import { Client, type FetchFn, type StartOptions, type UploadBody } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { installSystemService, uninstallSystemService } from "./system-service.js";
@@ -39,6 +41,33 @@ export interface Io {
 
 type Print = (text: string) => void;
 
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+const failureOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+
+function readUpload(path: string, cwd: string): UploadBody {
+  const full = resolve(cwd, path);
+  let info;
+  try {
+    info = statSync(full);
+  } catch (e) {
+    throw new UsageError(`Cannot read --file ${path}: ${failureOf(e)}`);
+  }
+  if (!info.isFile()) throw new UsageError(`--file ${path} is not a regular file`);
+  if (info.size > MAX_UPLOAD_BYTES) throw new UsageError(`--file ${path} is over ${MAX_UPLOAD_MB} MB, the most one upload can be`);
+  try {
+    return { name: basename(path), data: readFileSync(full).toString("base64") };
+  } catch (e) {
+    throw new UsageError(`Cannot read --file ${path}: ${failureOf(e)}`);
+  }
+}
+
+function readFiles(paths: string[] | undefined, cwd: string): { files?: UploadBody[] } {
+  if (!paths?.length) return {};
+  return { files: paths.map((path) => readUpload(path, cwd)) };
+}
+
 const wasOnlyRevision = (task: Task) => task.status === "awaiting_approval";
 
 const stoppedLabel = (task: Task) => (wasOnlyRevision(task) ? `${shortId(task.id)} (revision only, earlier answer kept)` : shortId(task.id));
@@ -64,8 +93,8 @@ function appliedText(task: Task): string {
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
-export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
-  const task = await client.start(request, { ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"]; files?: UploadBody[] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.files?.length ? { files: options.files } : {}), ...(options.repo ? { repo: options.repo } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
   print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused, and a command that reaches the network or publishes waits up to 10 minutes for an answer on the web page or by phone, then is refused."}`);
   io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
 
@@ -143,14 +172,15 @@ async function reviewSession(client: Client, id: string, json: boolean, print: P
   print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder"> = {}): Promise<void> {
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder" | "cwd"> = {}): Promise<void> {
+  const cwd = io.cwd ?? process.cwd();
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
     case "help":
       print(USAGE);
       return;
     case "start": {
-      const task = await client.start(command.request, { ...(command.tier ? { tier: command.tier } : {}), ...(command.priority ? { priority: command.priority } : {}) });
+      const task = await client.start(command.request, { ...(command.tier ? { tier: command.tier } : {}), ...(command.priority ? { priority: command.priority } : {}), ...readFiles(command.files, cwd) });
       if (command.watch) {
         print(json ? JSON.stringify({ taskId: task.id }) : `Started task ${task.id}`);
         await follow(client, task.id, json, print, { ...watchOptions, idleSeconds: command.idleSeconds });
@@ -163,7 +193,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await evalCommand(client, { models: command.models, all: command.all, max: command.max, skill: command.skill }, command.yes, print, json, io);
       return;
     case "code":
-      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);
+      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
@@ -244,7 +274,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "message": {
-      const task = await client.message(await client.resolveId(command.id), command.note);
+      const { files } = readFiles(command.files, cwd);
+      const task = await client.message(await client.resolveId(command.id), command.note, files);
       printTask(task, `Sent your note to task ${shortId(task.id)}. It is revising its answer. Follow it with "annex watch ${shortId(task.id)}".`);
       return;
     }
@@ -321,7 +352,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
       return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

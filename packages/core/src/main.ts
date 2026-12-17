@@ -77,7 +77,7 @@ const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usa
 if (guard.ledger.problem) console.error(guard.ledger.problem);
 function openTasksOrExit(): TaskStore {
   try {
-    return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard, config.storage.backend);
+    return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard, config.storage.backend, config.tasks.uploads);
   } catch (e) {
     if (!(e instanceof StorageError)) throw e;
     console.error(`storage error: ${e.message.replace(/\s+/g, " ")}`);

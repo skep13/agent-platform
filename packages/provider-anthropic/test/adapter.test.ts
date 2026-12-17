@@ -153,6 +153,20 @@ describe("chat", () => {
     expect(request!.body).not.toHaveProperty("temperature");
   });
 
+  it("sends a user message's images as base64 image blocks before its text", async () => {
+    replies.push(json(200, message([{ type: "text", text: "A cat." }])));
+    await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "What is this?", images: [{ mediaType: "image/png", base64: "iVBORw0KGgo=" }] }] }, { apiKey: FAKE_KEY });
+    expect(seen[0]!.body!.messages).toEqual([
+      { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo=" } }, { type: "text", text: "What is this?" }] },
+    ]);
+  });
+
+  it("refuses an image type Anthropic does not take, sending nothing", async () => {
+    const failed = adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x", images: [{ mediaType: "image/svg+xml", base64: "PHN2Zz4=" }] }] }, { apiKey: FAKE_KEY });
+    await expect(failed).rejects.toThrow();
+    expect(seen).toHaveLength(0);
+  });
+
   it("asks for one JSON object in the system text when json is set", async () => {
     replies.push(json(200, message([{ type: "text", text: '{"skill":"code"}' }])));
     await adapter.chat({ provider, model: MODEL, json: true, maxTokens: 200, messages: [{ role: "user", content: "route this" }] }, { apiKey: FAKE_KEY });

@@ -10,6 +10,7 @@ import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Price } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
+import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -39,6 +40,7 @@ export interface ProviderConfig {
   include?: string[];
   data?: DataLevel;
   price?: Price;
+  vision?: boolean;
 }
 
 export interface ModelSettings {
@@ -49,6 +51,7 @@ export interface ModelSettings {
   scores?: Partial<Record<Skill, number>>;
   data?: DataLevel;
   price?: Price;
+  vision?: boolean;
 }
 
 export interface SplitSettings {
@@ -79,6 +82,7 @@ export interface Config {
     container: ContainerSettings;
     github: GitHubSettings;
     queue: QueueSettings;
+    uploads: UploadLimits;
   };
   dataDir: string;
   storage: { backend: StorageBackend };
@@ -96,7 +100,7 @@ export const DEFAULT_CONFIG: Config = {
   connectors: { slack: null },
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
-  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
+  tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE, uploads: DEFAULT_UPLOAD_LIMITS },
   dataDir: "./data",
   storage: { backend: DEFAULT_STORAGE_BACKEND },
   providers: [],
@@ -107,7 +111,20 @@ export const DEFAULT_CONFIG: Config = {
   budgets: NO_BUDGETS,
 };
 
-const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue"];
+const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
+const UPLOAD_LIMIT_KEYS = Object.keys(DEFAULT_UPLOAD_LIMITS);
+const MAX_UPLOAD_LIMIT_MB = 1_048_576;
+
+function normalizeUploadLimits(raw: unknown): UploadLimits {
+  const limits = { ...DEFAULT_UPLOAD_LIMITS, ...readSection(raw, "tasks.uploads", UPLOAD_LIMIT_KEYS) };
+  for (const key of UPLOAD_LIMIT_KEYS as (keyof UploadLimits)[]) {
+    const value = limits[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_UPLOAD_LIMIT_MB) {
+      throw new Error(`tasks.uploads.${key} must be a whole number of megabytes from 1 to ${MAX_UPLOAD_LIMIT_MB}`);
+    }
+  }
+  return limits;
+}
 const GITHUB_KEYS = Object.keys(DEFAULT_GITHUB);
 const CONTAINER_KEYS = Object.keys(DEFAULT_CONTAINER);
 const SPLIT_KEYS = ["enabled", "maxSubtasks", "maxConcurrency"];
@@ -196,6 +213,7 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
     container: normalizeContainer(section.container),
     github: normalizeGitHub(section.github),
     queue: normalizeQueue(section.queue),
+    uploads: normalizeUploadLimits(section.uploads),
   };
 }
 
@@ -222,6 +240,10 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
   return auth;
 }
 
+function checkVision(value: unknown, name: string): void {
+  if (value !== undefined && typeof value !== "boolean") throw new Error(`${name} must be true or false`);
+}
+
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
@@ -235,6 +257,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
     throw new Error(`providers[${index}].baseUrl is "${trimmed}": for kind anthropic give the address without /v1 (such as ${ANTHROPIC_DEFAULT_URL}), since the SDK adds it`);
   }
+  checkVision(p.vision, `providers[${index}].vision`);
   const data = readDataLevel(p.data, `providers[${index}].data`);
   const price = readPrice(p.price, `providers[${index}].price`);
   return { ...p, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
@@ -243,6 +266,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
 function normalizeModels(raw: Config["models"] | undefined): Config["models"] {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw ?? {};
   return Object.fromEntries(Object.entries(raw as Record<string, ModelSettings>).map(([id, settings]) => {
+    checkVision(settings?.vision, `models["${id}"].vision`);
     const data = readDataLevel(settings?.data, `models["${id}"].data`);
     const price = readPrice(settings?.price, `models["${id}"].price`);
     return [id, data || price ? { ...settings, ...(data ? { data } : {}), ...(price ? { price } : {}) } : settings];

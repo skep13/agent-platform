@@ -10,8 +10,42 @@ export type TaskStatus =
   | "stopped"
   | "failed";
 
+export interface UploadInfo {
+  id: string;
+  name: string;
+  kind: "image" | "text";
+  type: string;
+  size: number;
+}
+
+export interface UploadBody {
+  name: string;
+  data: string;
+}
+
+export const UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.log,.json,.csv";
+
+const BASE64_CHUNK = 0x8000;
+
+export function base64Of(bytes: Uint8Array): string {
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += BASE64_CHUNK) binary += String.fromCharCode(...bytes.subarray(at, at + BASE64_CHUNK));
+  return btoa(binary);
+}
+
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+export async function uploadBodies(files: File[]): Promise<UploadBody[]> {
+  const tooBig = files.find((file) => file.size > MAX_UPLOAD_BYTES);
+  if (tooBig) throw new Error(`${tooBig.name} is over ${MAX_UPLOAD_MB} MB, the most one upload can be`);
+  return Promise.all(files.map(async (file) => ({ name: file.name, data: base64Of(new Uint8Array(await file.arrayBuffer())) })));
+}
+
+export const uploadUrl = (taskId: string, uploadId: string) => `/api/tasks/${encodeURIComponent(taskId)}/uploads/${encodeURIComponent(uploadId)}`;
+
 type BaseEvent =
-  | { type: "created"; at: string; prompt: string }
+  | { type: "created"; at: string; prompt: string; uploads?: UploadInfo[] }
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
@@ -20,7 +54,7 @@ type BaseEvent =
   | { type: "stopped"; at: string }
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
-  | { type: "message"; at: string; note: string }
+  | { type: "message"; at: string; note: string; uploads?: UploadInfo[] }
   | { type: "failed"; at: string; error: string };
 
 export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
@@ -169,11 +203,11 @@ export const api = {
     ),
   tasks: () => fetch("/api/tasks").then(json<{ tasks: TaskSummary[] }>),
   task: (id: string) => fetch(`/api/tasks/${id}`).then(json<Task>),
-  create: (prompt: string) =>
+  create: (prompt: string, files: UploadBody[] = []) =>
     fetch("/api/tasks", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
+      body: JSON.stringify(files.length ? { prompt, files } : { prompt }),
     }).then(json<Task>),
   stop: (id: string) => post<Task>(`/api/tasks/${id}/stop`),
   cancel: (id: string) => post<Task>(`/api/tasks/${id}/cancel`),

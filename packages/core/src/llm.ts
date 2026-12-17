@@ -2,9 +2,25 @@ import { readFileSync } from "node:fs";
 import { adapterFor, type AdapterCredentials } from "./adapters.js";
 import type { ProviderConfig } from "./config.js";
 
+export interface ImageInput {
+  mediaType: string;
+  base64: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: ImageInput[];
+}
+
+function chatContentWire(m: ChatMessage): string | Record<string, unknown>[] {
+  if (!m.images?.length) return m.content;
+  const images = m.images.map((image) => ({ type: "image_url", image_url: { url: `data:${image.mediaType};base64,${image.base64}` } }));
+  return [...images, { type: "text", text: m.content }];
+}
+
+function chatWire(m: ChatMessage): Record<string, unknown> {
+  return { role: m.role, content: chatContentWire(m) };
 }
 
 export interface Usage {
@@ -92,7 +108,7 @@ export const chat: ChatFn = async (req) => {
     headers: headers(req.provider),
     body: JSON.stringify({
       model: req.model,
-      messages: req.messages,
+      messages: req.messages.map(chatWire),
       temperature: req.temperature ?? 0.3,
       max_tokens: req.maxTokens ?? 2048,
       stream: false,
@@ -191,7 +207,7 @@ function toWire(m: AgentMessage): Record<string, unknown> {
       tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments } })),
     };
   }
-  return { role: m.role, content: m.content };
+  return chatWire(m);
 }
 
 /**
