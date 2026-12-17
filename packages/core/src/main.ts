@@ -20,6 +20,10 @@ import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
+import { ConnectorRegistry } from "./connectors.js";
+import { ConnectorService } from "./connector-service.js";
+import { SlackConnector } from "./slack.js";
+import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 
@@ -86,12 +90,25 @@ const chats = agent
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
 const scheduler: Scheduler | undefined = assistant?.scheduler;
-if (assistant) tasks.setRemoteApprover(assistant.remote);
+const connectorController = new AbortController();
+const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
+const connectors: ConnectorRegistry = new ConnectorRegistry(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []);
+connectors.start(connectorController.signal);
+tasks.setRemoteApprover({
+  reachable: () => connectors.reachable() || Boolean(assistant?.remote.reachable()),
+  channel: () => connectors.reachable() ? connectors.channel() : assistant?.remote.channel() ?? "connectors",
+  confirm: (question, signal, ownerOnly) => connectors.reachable()
+    ? connectors.confirm(question, signal, ownerOnly)
+    : assistant?.remote.confirm(question, signal, ownerOnly) ?? Promise.resolve({ yes: false, who: "" }),
+});
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 void assistant?.discord.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    connectorController.abort();
+    connectorService.stop();
+    connectors.stop();
     assistant?.scheduler.stop();
     chats?.browser?.stop();
     assistant?.telegram.stop();
@@ -101,7 +118,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.exit(0);
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

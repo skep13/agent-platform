@@ -5,6 +5,7 @@ import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
+import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 
 export type Role = "router" | "worker" | "overseer";
@@ -59,6 +60,7 @@ export type AuthMode = "token" | "off";
 export const AUTH_MODES: AuthMode[] = ["token", "off"];
 
 export interface Config {
+  connectors: { slack: SlackSettings | null };
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
   tasks: {
@@ -81,6 +83,7 @@ export interface Config {
 }
 
 export const DEFAULT_CONFIG: Config = {
+  connectors: { slack: null },
   brand: { name: "agent-platform" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
@@ -238,6 +241,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const server = { ...DEFAULT_CONFIG.server, ...r.server };
   const listedHosts = allowedHosts.map((h: string) => h.trim().toLowerCase());
   return {
+    connectors: normalizeConnectors(r.connectors),
     brand: { ...DEFAULT_CONFIG.brand, ...r.brand },
     server: {
       ...server,

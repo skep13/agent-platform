@@ -38,6 +38,43 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
+
+- Branch `connectors-slack`: new connector interface, registry, owner chat/job
+  bridge, Slack Socket Mode over fetch and Node WebSocket, and authenticated
+  connector health in `/api/info`. Config holds environment variable names,
+  workspace/member IDs and an optional channel, never token values.
+- Owner/workspace/channel filtering, immediate envelope acknowledgements,
+  once-only approval buttons (the message is edited to show the outcome),
+  abort/timeout denial, bounded queues, reconnect backoff, HTTP 429 Retry-After
+  handling, and `&`, `<`, `>` escaped in posted text so results cannot ping a
+  channel. While Slack is connected, unattended job approvals go to Slack
+  instead of Telegram/Discord, which stay the fallback. Normal chats read the shared drop
+  folder; `job: ...` starts existing ask-tier jobs and returns results/revisions
+  to the source conversation. All job work uses the existing task timeline.
+- Setup, scopes, owner permissions and limits: [CONNECTORS.md](CONNECTORS.md).
+  No dependencies added. Local HTTP/WebSocket tests cover filtering, ack,
+  approval replay/cancellation, reconnect, rate limits and token-safe errors;
+  real HTTP checks preserve info authentication, and a real TaskStore runs with
+  injected model answers. A real Slack account has not been used.
+- Review round 1: a Slack socket that goes silent for three minutes is marked
+  not reachable, closed and reconnected, so approvals fall back to
+  Telegram/Discord instead of waiting on a dead link. Token values must carry
+  the `xapp-`/`xoxb-` prefix, a missing variable is reported apart from a
+  connection failure, long text splits on code point boundaries, and an empty
+  `connectors:` key is accepted. Remaining review lows are listed in the PR.
+- Telegram and Discord are unchanged and could move onto the framework later.
+  Existing schedules keep their existing links. In-memory reply destinations,
+  deduplication and pending approvals do not survive restart; failed result
+  delivery has no durable retry. Configure a private owner channel or DMs:
+  other channel members can read posted results and approval questions.
+- Arty connector intentionally not built: Drew keeps that project out of Annex;
+  its server can already be added as an OpenAI-compatible provider. The Annex
+  Network connector waits for Global, which is not built. ROADMAP is unchanged;
+  its M2 line "Connectors framework, with Slack, Arty and the Annex Network
+  first" could say: Slack built (not yet tried on a real workspace), Arty
+  dropped, Network waiting on Global.
+
 ### 2026-12-16 · drew-codes-things · Google adapter (M2, API-key providers, second part)
 
 - `kind: google` joins `PROVIDER_KINDS` and `ADAPTER_PACKAGES`, with
