@@ -38,6 +38,64 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · What a token may do in chats it did not make (branch `token-chat-scope`, not pushed)
+
+- P1 (pre-existing): a named token could post into the owner's chats with no
+  project, including a chat on the shared folder, and read the shared folder
+  through it, though it may not open that folder itself. In `server.ts` a
+  named token now acts on a chat (every write under `/api/chats/:id` but
+  `stop`, answering questions included) only if it made it (`ownsItem`, name
+  and stamp) or the chat is in a project it holds; otherwise 403. Chats on
+  the shared folder are hidden from a token that did not make them: 404, out
+  of the list and out of the chat event stream.
+- X2 (pre-existing): `search_chats` in a token's chat walked every saved chat
+  with no project, the owner's shared-folder chats included.
+  `knowledgeTools` and `searchChats` take a chat filter; a token's turns skip
+  chats on the shared folder that the token did not make.
+- X3 (pre-existing): a token could answer any question that was not at the
+  publish tier on chats it did not make, including commands off the allowed
+  list with "always", `web_fetch`, `web_search` and `schedule_job`. Answering
+  is now an action like the rest, so it needs the token's own chat or a
+  project it holds. `test/chat-publish.test.ts` (Drew, PR 21) now makes its
+  chat the laptop token's own, so it still checks publish against the rest.
+- L1: whether a chat is on the shared folder is recorded when the chat is made
+  (`onSharedFolder`, in `shared-folder.ts`), saved and restored, and reported
+  by `ChatService.scope`. A chat is hidden when it is marked or its folder and
+  the current shared folder contain one another; an older chat without the
+  mark counts as on the shared folder when its folder or the shared folder
+  cannot be resolved, and that guess is not saved, so it is worked out again
+  next time. Folders are compared with `realpathSync.native` and, on Windows
+  and macOS, without regard to case: the first Windows CI run showed the JS
+  `realpathSync` leaves 8.3 short names (`RUNNER~1` in the temp folder) while
+  the chat's folder comes back from git in long form, so the two never
+  matched and nothing was hidden.
+- U2b: `persist` always writes `unattended` now, so a missing field means a
+  chat saved before PR 39. Such a chat counts as unattended when a token made
+  it and its title starts with the job run marks (`JOB_RUN_TITLE`,
+  `HOOK_RUN_TITLE`, now shared by `assistant.ts`); owner-made old run chats
+  need no guess, as tokens cannot act on owner chats any more.
+- L-a: a token job's approval question now also says, for `ask` or `full`
+  access, that its commands can still read other folders on this machine,
+  but not keys or Annex's own data. Telling the owner was chosen over
+  capping token jobs at `read`: the owner approves each token job, the
+  access is the owner's choice, and the jail does keep writes and the
+  network in.
+- Defaults chosen with no precedent, for Jacob to confirm or change: tokens
+  still read the owner's chats with no project (except on the shared folder),
+  as before; a token may still stop any chat it can see; the shared folder
+  rule also hides project chats on the shared folder from granted tokens that
+  did not make them; after the upgrade, older chats are hidden from tokens
+  while the shared folder does not exist (fail closed). Install notes still
+  reach every chat's prompt, tokens' included, as before.
+- Not here: token chats running commands outside the jail (X1) is fixed on
+  its own branch, `token-chats-jailed`.
+- Tests: 12 in `projects.test.ts` and 4 in `shared-folder.test.ts`. 9 of
+  the first 10 failed on the earlier code; the one that checks a token still
+  drives its own and granted project chats passes on both, as a guard. Two
+  more (a chat hidden once the shared folder moves onto it, no saved guess)
+  and the case test failed before the second fix; the link and fail-closed
+  unit tests pass on both, as guards.
+
 ### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
 
 - H1 (pre-existing): any named token could post into a live unattended

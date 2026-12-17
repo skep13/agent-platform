@@ -73,7 +73,7 @@ export interface ItemOwner {
   byToken?: string;
 }
 
-function ownsItem(principal: Principal, owner: ItemOwner, tokenStamp: string | undefined): boolean {
+export function ownsItem(principal: Principal, owner: ItemOwner, tokenStamp: string | undefined): boolean {
   if (principal.kind === "owner") return sameName(owner.by, OWNER_NAME);
   return sameName(owner.by, principal.name) && owner.byToken !== undefined && owner.byToken === tokenStamp;
 }
