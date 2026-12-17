@@ -570,8 +570,8 @@ export class ChatService {
   }
 
   private handoffRepo(l: Live): string | undefined {
-    if (readOnlyFolder(l.sandbox) || this.deps.resolveRepo(l.sandbox.repo) === null) return undefined;
-    return l.sandbox.repo;
+    if (readOnlyFolder(l.sandbox)) return undefined;
+    return this.deps.resolveRepo(l.sandbox.repo) ?? undefined;
   }
 
   private async startHandoff(l: Live, ask: HandoffAsk, current?: OwnerTurn): Promise<{ task: string }> {
