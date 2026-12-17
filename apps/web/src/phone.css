@@ -1,0 +1,21 @@
+.phone-app { max-width: 720px; margin: 0 auto; min-height: 100dvh; padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overflow-wrap: anywhere; font-size: 16px; }
+.phone-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.phone-brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
+.phone-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.phone-actions .ghost { margin-left: 0; }
+.phone-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; padding: 8px 0; background: var(--bg); }
+.phone-tabs a { flex: 1; text-align: center; padding: 10px 8px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); text-decoration: none; }
+.phone-tabs a[aria-current="page"] { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
+.phone-main h1 { font-size: 22px; margin: 16px 0 8px; }
+.phone-app button, .phone-app textarea, .phone-app input, .phone-tabs a { min-height: 44px; font-size: 16px; }
+.phone-app textarea { display: block; width: 100%; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; resize: vertical; }
+.phone-app label { display: block; color: var(--muted); }
+.phone-card { display: block; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); text-decoration: none; }
+.phone-card span { display: block; margin-top: 6px; color: var(--muted); }
+.phone-card pre, .phone-app pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
+.phone-error { color: var(--bad); }
+.phone-footer { margin-top: 32px; text-align: center; }
+.phone-app .task { padding: 12px 0; min-width: 0; }
+.phone-app .task h1 { font-size: 20px; }
+.phone-app .task-tags, .phone-app .approval, .phone-app .step-head { flex-wrap: wrap; }
+.phone-app .step-body { min-width: 0; }
