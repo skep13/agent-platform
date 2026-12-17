@@ -985,12 +985,31 @@ or in its container when one is set.
 Commands a named token causes run the same way, watched or not: in a chat a
 named token made, in a chat (the owner's included) for a message a named
 token sent, in a task a named token started (with `interactive` too), in a
-revision a named token asked for, and in jobs a named token set up. Where
-there is no sandbox and no container, such a command is refused with "This
-needs a sandbox, ... so nothing was run." and is never run outside it. The
-owner's own chats and `interactive` tasks run commands as before. Allowlisted
-programs such as `node` and `python` therefore cannot read the server's files
-from a token's chat.
+revision a named token asked for (with `POST /api/tasks/:id/message` or by
+sending review comments with `POST /api/tasks/:id/pr/comments`), and in jobs
+a named token set up. Where there is no sandbox and no container, such a
+command is refused with "This needs a sandbox, ... so nothing was run." and
+is never run outside it. Allowlisted programs such as `node` and `python`
+therefore cannot read the server's files from a token's chat.
+
+This is sticky, because what a token wrote stays in the working copy: once a
+named token has sent a message in a chat or answered one of its questions,
+every later turn in that chat, the owner's included, runs as above (saved as
+`tokenTouched` with the chat, so it survives a restart). In the same way a
+task records `touchedByToken: true` once a named token revised it or
+answered one of its questions, and every later revision runs in the sandbox.
+An "always" a named token gives answers only for later turns a token
+causes; in the owner's turns the question is asked again. In such chats
+`AGENTS.md`, `CLAUDE.md` and `.annex/instructions.md` from the working copy
+are shown to the model as information that may not be the owner's, not as
+"Project instructions from the owner", and a chat that only reads (plan
+mode before any change) reads its own working copy, not the owner's real
+checkout. The owner's own chats and `interactive` tasks that no token has
+touched run commands as before.
+
+A repository a turn creates inside a chat's working copy (a nested `.git`)
+makes `GET /api/chats/:id/diff` answer 409 with the reason instead of 500;
+Annex never runs git in such a folder.
 
 The sandbox hides keys and logins in the home folder, `~/.annex` (saved
 chats, memory, jobs and the chats' working copies), the core's
@@ -1000,22 +1019,26 @@ A job that runs on the shared folder itself (the owner's jobs and phone
 chats, and a token's job without a project repository) still sees and edits
 it. Inside the sandbox a command gets only `PATH`, `LANG`, `CI` and its own
 empty `HOME` and `TMPDIR`, has no network, and on Linux sees only its own
-processes.
+processes. In a container, the network follows `tasks.container.network`.
 
 Tools that run in the owner's own processes are not offered where a named
-token made the chat or sent the message (tasks never get them):
+token made the chat, sent the message, or has worked in the chat before
+(tasks never get them):
 
 - MCP servers from `~/.annex/mcp.json` (`{ "servers": [{ "name", "command",
   "args"?, "env"?, "trusted"?, "tokens"? }] }`) are offered there only when
   the server has `"tokens": true` (default false). In such a chat every call
   asks, even on a `trusted` server, and the question is at the `publish`
   tier, so only the owner token can answer it (403 for a named token, and
-  "always" is not offered).
+  "always" is not offered). Jobs a named token set up never get them, since
+  nobody is there to answer.
 - The agent's browser is offered there only with `browser.tokens: true` in
-  `config.yaml` (default false), and its questions (each new site) are also
-  at the `publish` tier.
+  `config.yaml` (default false), and its questions are also at the
+  `publish` tier: each new site, and a click or typing on a page whose site
+  was not approved in that turn (asked before anything is clicked or typed).
 
-Owner chats keep every MCP tool and the browser, with `trusted` as before.
+Owner chats no token has touched keep every MCP tool and the browser, with
+`trusted` as before.
 
 ## Model evaluations
 

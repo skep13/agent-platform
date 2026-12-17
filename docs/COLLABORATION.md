@@ -46,10 +46,10 @@ changes that touch the same files should be done one at a time, not in parallel.
   question asked) read the shared folder and `dataDir/owner-token`; with
   that token, `GET /api/files` and `GET /api/tokens` answered 200. Any named
   token could become the owner. Reproduced on a real core.
-- `chat-service.ts`: `runsJailed` puts a turn in the sandbox (or the
-  container when one applies) when the chat is unattended, was made by a
-  named token, or the message came from a named token (so a token posting
-  into an owner's chat is jailed too). `tasks.ts`: `runsJailed` does the same
+- `chat-service.ts`: a turn runs in the sandbox (or the container when one
+  applies) when the chat is unattended or `causedByToken`: made by a named
+  token, the message came from a named token (so a token posting into an
+  owner's chat is jailed too), or a token has touched it (below). `tasks.ts`: `runsJailed` does the same
   for a task a named token started, `interactive` or not, and for a
   revision a named token asked for. Owner chats and owner `interactive`
   tasks are unchanged.
@@ -76,8 +76,48 @@ changes that touch the same files should be done one at a time, not in parallel.
   `publish` tier (`OWNER_ONLY_TIER`, now exported from `owner-tools.ts`), so
   a token's answer gets 403. `config.ts`: `browser.tokens` (default false)
   offers the browser to those chats, with its questions at the same tier
-  (`onlyOwnerAnswers` in `chat-service.ts`). Unattended token jobs get only
-  the opted-in MCP tools too. Tasks never had either.
+  (`onlyOwnerAnswers` in `chat-service.ts`). Tasks never had either.
+- Review 1 of this branch (after merging PR 40):
+  - F1 HIGH (pre-existing): a token's jailed turn could write `AGENTS.md`
+    and a script into the working copy, and the owner's next turn there ran
+    unjailed, took that `AGENTS.md` as the owner's instructions and ran the
+    script with allowlisted `node`; a token's "always" also answered in the
+    owner's later turns. Now sticky: `Live.tokenTouched`, saved as
+    `SavedSession.tokenTouched`, is set when a named token sends a message
+    or answers a question (`answerApproval` takes who answered), and
+    `causedByToken` includes it, so every later turn is jailed and gets no
+    owner MCP tools or browser. "Always" answers from tokens go to
+    `alwaysFromTokens` and count only in turns a token causes. In such
+    chats the instruction files get a heading that says they may not be the
+    owner's (`chatSystemPrompt(..., instructionsFromOwner)`). Tasks:
+    `Task.touchedByToken` is set by a token's revision or answer;
+    `runsJailed` includes it; a token's "always" (`alwaysFromTokens`) counts
+    only in jailed passes (`approverFor` gets the pass's `jailed`).
+  - F2 MEDIUM (pre-existing): `POST /api/tasks/:id/pr/comments` by a token
+    started the revision as the owner (`sendReviewComments` left
+    `fromOwner` and `spender` at their defaults), unjailed. The route now
+    passes `heldByOwner(c)` and `nameOf(c)`. `message()` has no other caller
+    with defaults from a token route.
+  - F3 MEDIUM (pre-existing): a token's plan-mode chat (and `@` mentions)
+    read the owner's real checkout in the core process, untracked files
+    such as `.env` included. `rootOf` now uses the working copy when a token
+    caused or touched the chat.
+  - Lows: `browser_click` and `browser_type` in a token's turn ask (owner
+    only) before acting on a page whose site the turn has not approved
+    (`askBeforeActing`); jobs a token set up get no opted-in MCP tools
+    (nobody is there to answer, and a `full` job's approver says yes to
+    everything); the two tests that stopped early on 403 after PR 40 now
+    use a granted project chat; a nested `.git` a token made gives 409 on
+    `GET /api/chats/:id/diff` instead of 500 (chosen over refusing writes,
+    because a jailed `node` could make one anyway).
+  - Noted, not changed: inside bwrap `/proc/1/cmdline` is bwrap's command
+    line and lists the hidden paths and the job root (names only, no
+    content); a token's job with no project runs on the shared folder and
+    sees all of it (approved by the owner, PR 38; worth a line in the
+    approval text); with a container and `tasks.container.network: true`
+    a token's commands have the network (API.md says so now); owner jailed
+    runs no longer see the shared folder, and an owner chat a token has
+    touched loses the browser and owner MCP tools.
 - Defaults chosen with no precedent, for Jacob to confirm or change: a
   token's chat and `interactive` task lose the network inside commands and
   can no longer write outside their working copy (as unattended runs);
@@ -100,6 +140,10 @@ changes that touch the same files should be done one at a time, not in parallel.
   `browser.tokens` parsing, opted-in tools offered with a token's answer
   403 and the owner's 200): red on 3961ac5 except the owner
   and task checks; the 403 part also failed when the tier was taken out.
+  `token-sticky.test.ts` (T2, T2 after a restart, T2b, T3, J4, the task
+  case, R2, L1, L2, L5): red on the merge 10a0779 except T2b (PR 40
+  already answers 403); the instruction heading check also failed with the
+  heading forced back to the owner's.
 - Not covered here: a secret folder nested inside a job's own folder is
   shown again when the job folder is mounted (pre-existing, needs an odd
   layout); `search_chats` and approvals on others' chats are on PR 40.
