@@ -38,6 +38,38 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Optional ACP stdio bridge
+
+- Added `annex acp [--repo <name>]` using stable ACP v1, mapped to existing
+  allowlisted repository chats, replayable SSE, tool results, approvals and stop.
+  No runtime dependencies. One additive core change: the chat `approval` event
+  now carries `tier` and `everyTime`; existing clients ignore them. See
+  [ACP.md](ACP.md).
+- Proved official SDK 2.15.0 agent/client communication over child stdio with a
+  throwaway script before implementation; the SDK is not a dependency. Tests in
+  `packages/cli/test/acp.test.ts` drive a fake ACP client against a fake HTTP
+  core that follows the chat service (user echo first, 409 while a turn runs).
+  Native ACP full-file diffs are unavailable, so patches use tool text.
+- Cancel waits for the core to report the stopped turn (10 second cap) and each
+  prompt ignores events before its own user echo, so a late "Stopped." never
+  leaks into the next prompt.
+- Fix round 1 (2026-12-17): publish-tier questions wait for the owner in the
+  Annex app and are never sent to the ACP client; no "always" option where the
+  core asks every time; approvals no longer block the event stream (an answer
+  in the app closes the client's request with `$/cancel_request`, and 404/409
+  on a late answer counts as answered; a 403 leaves it to the owner); SIGTERM,
+  SIGHUP and a closed stdout stop the core turn; prompts re-read the chat's
+  resume point so a core restart does not hang a session. Also the plain-http
+  token warning, fixed status-based error texts, `cancelled` for a cancel after
+  the core finished, and `repo.path` when matching by cwd. Left for the PR: the
+  startup failure text drops the option error, the chat patch has no size cap
+  and a short fence, the 60 second client timeout pre-empts a later app answer,
+  and a note on tokens in client settings files.
+- T3 Code custom commands, its apps, real Zed UI, real models and cross-platform
+  execution remain unverified. Remote access follows the Tailscale decision.
+  ROADMAP was left untouched; the M2 ACP item can be marked built after review,
+  while client-specific verification stays open. No push or PR was made.
+
 ### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
 
 - Branch `connectors-slack`: new connector interface, registry, owner chat/job

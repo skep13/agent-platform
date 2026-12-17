@@ -6,7 +6,10 @@ export class UsageError extends Error {
 }
 
 export class RequestError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
     super(message);
     this.name = "RequestError";
   }
