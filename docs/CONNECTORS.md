@@ -111,6 +111,7 @@ private channel restricted to owners.
   fallback, closes the old socket and reconnects through the same backoff. Node's
   WebSocket does not expose protocol pings, so a workspace with no traffic
   reconnects at that interval and the fresh connection restores the link.
+- Rotating tokens (`xoxe.` prefixes) are not supported.
 - Tokens must start with `xapp-` (app token) or `xoxb-` (bot token). Any other
   value is never sent and status names only the variable. A missing variable
   is reported separately from a connection failure.

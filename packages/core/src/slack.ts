@@ -6,6 +6,7 @@ import type { SlackSettings } from "./slack-config.js";
 const API_URL = "https://slack.com/api";
 const MAX_TEXT = 16_000;
 const MESSAGE_CHUNK = 3000;
+const CLIP_MARGIN = 64;
 const MAX_PENDING = 100;
 const MAX_QUEUE = 100;
 const SEEN_LIMIT = 2000;
@@ -98,7 +99,7 @@ export class SlackConnector implements Connector {
   }
 
   private isLinkStale(): boolean {
-    return this.state === "connected" && Date.now() - this.lastFrameAt > this.livenessMs();
+    return this.state === "connected" && Date.now() - this.lastFrameAt > this.livenessMs() + REQUEST_TIMEOUT;
   }
 
   start(signal: AbortSignal): void {
@@ -197,17 +198,17 @@ export class SlackConnector implements Connector {
       const timer = setTimeout(() => { socket.close(); finish(true); }, REQUEST_TIMEOUT);
       const abort = () => { socket.close(); finish(false); };
       let finished = false;
-      this.lastFrameAt = Date.now();
-      const watchdog = setInterval(() => {
-        if (Date.now() - this.lastFrameAt <= this.livenessMs()) return;
-        socket.close();
-        finish(false);
-      }, Math.max(10, Math.floor(this.livenessMs() / 4)));
+      let watchdog: NodeJS.Timeout | undefined;
+      const noteFrame = () => {
+        this.lastFrameAt = Date.now();
+        clearTimeout(watchdog);
+        watchdog = setTimeout(() => { socket.close(); finish(false); }, this.livenessMs());
+      };
       const finish = (failed: boolean) => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
-        clearInterval(watchdog);
+        clearTimeout(watchdog);
         signal.removeEventListener("abort", abort);
         if (this.socket === socket) this.socket = undefined;
         if (!signal.aborted) this.state = "connecting";
@@ -217,7 +218,7 @@ export class SlackConnector implements Connector {
       socket.addEventListener("open", () => {
         clearTimeout(timer);
         if (signal.aborted) return abort();
-        this.lastFrameAt = Date.now();
+        noteFrame();
         this.state = "connected";
         this.error = undefined;
       });
@@ -225,7 +226,7 @@ export class SlackConnector implements Connector {
       socket.addEventListener("close", () => finish(false), { once: true });
       socket.addEventListener("message", (message) => {
         if (signal.aborted || finished) return;
-        this.lastFrameAt = Date.now();
+        noteFrame();
         if (typeof message.data !== "string") return;
         try {
           const envelope = object(JSON.parse(message.data));
@@ -294,7 +295,7 @@ export class SlackConnector implements Connector {
 
   async send(channel: string, text: string): Promise<void> {
     if (!/^[DCG][A-Z0-9]+$/.test(channel)) throw new Error("Invalid Slack channel");
-    const clipped = text.length > MAX_TEXT ? `${splitText(text, MAX_TEXT - TRUNCATED_RESULT.length)[0]}${TRUNCATED_RESULT}` : text;
+    const clipped = text.length > MAX_TEXT ? `${splitText(text.slice(0, MAX_TEXT + CLIP_MARGIN), MAX_TEXT - TRUNCATED_RESULT.length)[0]}${TRUNCATED_RESULT}` : text;
     for (const chunk of splitText(clipped, MESSAGE_CHUNK)) await this.post(channel, chunk);
   }
 

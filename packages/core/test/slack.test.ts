@@ -356,3 +356,36 @@ it("treats a silent link as unreachable, reconnects, and denies approvals withou
   await vi.waitFor(() => expect(fake.sockets.length).toBeGreaterThan(sockets));
   await vi.waitFor(() => expect(registry.reachable()).toBe(true));
 });
+
+it("is unreachable on an idle link only during the real reconnect gap", async () => {
+  slack.stop();
+  const { SlackConnector } = await import("../src/slack.js");
+  const window = 1000;
+  slack = new SlackConnector(settings, receive, { ...options(), reconnectMs: 10, livenessMs: window });
+  slack.start(controller.signal);
+  let greeted = 0;
+  let lastHello = 0;
+  let samples = 0;
+  let unreachable = 0;
+  let unreachableWhileHealthy = 0;
+  const sampler = setInterval(() => {
+    if (fake.sockets.length > greeted) {
+      greeted = fake.sockets.length;
+      fake.raw({ type: "hello" });
+      lastHello = Date.now();
+    }
+    if (!lastHello) return;
+    samples++;
+    if (slack.status().state === "connected") return;
+    unreachable++;
+    const age = Date.now() - lastHello;
+    if (age > 100 && age < window - 100) unreachableWhileHealthy++;
+  }, 5);
+  try {
+    await vi.waitFor(() => expect(fake.sockets.length).toBeGreaterThanOrEqual(4), { timeout: 8000, interval: 50 });
+  } finally {
+    clearInterval(sampler);
+  }
+  expect(unreachableWhileHealthy).toBe(0);
+  expect(unreachable / samples).toBeLessThan(0.1);
+}, 10_000);
