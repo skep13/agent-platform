@@ -38,6 +38,57 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · Commands a named token causes run in the sandbox (branch `token-chats-jailed`, not pushed)
+
+- HIGH (pre-existing): a named token's own chat ran commands on the host as
+  the service user. `node` and `python` are on the default allowed list with
+  any arguments, so `write_file x.js` then `run_command "node x.js"` (no
+  question asked) read the shared folder and `dataDir/owner-token`; with
+  that token, `GET /api/files` and `GET /api/tokens` answered 200. Any named
+  token could become the owner. Reproduced on a real core.
+- `chat-service.ts`: `runsJailed` puts a turn in the sandbox (or the
+  container when one applies) when the chat is unattended, was made by a
+  named token, or the message came from a named token (so a token posting
+  into an owner's chat is jailed too). `tasks.ts`: `runsJailed` does the same
+  for a task a named token started, `interactive` or not, and for a
+  revision a named token asked for. Owner chats and owner `interactive`
+  tasks are unchanged.
+- `jail.ts`: the sandbox now also hides the shared folder (`dropDir()`),
+  unless it is the job's own folder (the owner's jobs and phone chats, and a
+  token's job without a project repository, run on it). A hidden path that
+  is the job's own folder is no longer remounted read-only.
+- Checked, no change needed: no tool path besides `run_command` runs code
+  (subtasks have no tools, evals have no tools and are owner only, the
+  skill-store check is already jailed, subscription workers are owner only).
+  Jobs a token set up were already jailed (unattended). Inside the sandbox
+  on Linux: the owner token is gone by absolute path, `/proc/self/cwd`,
+  `../` and a symlink made in the job folder; only `PATH`, `LANG`, `CI`,
+  `HOME`, `TMPDIR` reach the command; only the jail's two processes are
+  visible; the open descriptors are the command's own stdio and Node's
+  internals. `read_file` on a symlink to the token refuses ("leads
+  outside"). With no sandbox, `runnerFor` already refuses when `jail` is
+  set, so token chats and tasks now fail closed with `NO_JAIL`.
+- Defaults chosen with no precedent, for Jacob to confirm or change: a
+  token's chat and `interactive` task lose the network inside commands and
+  can no longer write outside their working copy (as unattended runs);
+  tokens on a machine without bubblewrap or the macOS sandbox cannot run
+  commands at all; owner jailed runs (non-`interactive` tasks) no longer see
+  the shared folder.
+- Left, not changed here: MCP tools from the owner's config are offered in
+  token chats and run in the owner's MCP processes outside any sandbox; an
+  untrusted server's call asks, and in its own chat the token answers that
+  question itself (trusted servers never ask). The agent browser is offered
+  in token chats with its own profile, where the owner may be signed in to
+  sites, and the token approves the sites in its own chat. Both need a
+  decision on what tokens may use.
+- Tests: `token-jail.test.ts` (token own chat, token message in an owner
+  chat, token task `interactive` and not, a token's revision of an owner's
+  `interactive` task, token job, owner chat unchanged, shared folder hidden
+  in the jail) and `token-jail-missing.test.ts` (no
+  sandbox: token chat and token `interactive` task refused, owner chat
+  runs). Red on 885be17 except the token job and owner-unchanged checks,
+  which pass there by design; all green after.
+
 ### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
 
 - H1 (pre-existing): any named token could post into a live unattended

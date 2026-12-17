@@ -982,6 +982,26 @@ outside it; it runs in the sandbox, and is refused where there is none. A task s
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
+Commands a named token causes run the same way, watched or not: in a chat a
+named token made, in a chat (the owner's included) for a message a named
+token sent, in a task a named token started (with `interactive` too), in a
+revision a named token asked for, and in jobs a named token set up. Where
+there is no sandbox and no container, such a command is refused with "This
+needs a sandbox, ... so nothing was run." and is never run outside it. The
+owner's own chats and `interactive` tasks run commands as before. Allowlisted
+programs such as `node` and `python` therefore cannot read the server's files
+from a token's chat.
+
+The sandbox hides keys and logins in the home folder, `~/.annex` (saved
+chats, memory, jobs and the chats' working copies), the core's
+`dataDir` (the owner token, named tokens, the database and uploads), the
+config file, and the shared folder (`ANNEX_DROP_DIR`, or `~/annex-files`).
+A job that runs on the shared folder itself (the owner's jobs and phone
+chats, and a token's job without a project repository) still sees and edits
+it. Inside the sandbox a command gets only `PATH`, `LANG`, `CI` and its own
+empty `HOME` and `TMPDIR`, has no network, and on Linux sees only its own
+processes.
+
 ## Model evaluations
 
 All `/api/evals` routes require the owner token or its session. Named tokens
