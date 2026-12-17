@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Database, StorageError } from "./storage.js";
+import { DATABASE_FILE, Database, StorageError } from "./storage.js";
 import type { Task } from "./tasks.js";
 
 export type StorageBackend = "files" | "sqlite";
@@ -21,7 +21,10 @@ export interface TaskPersistence {
 export interface ImportHooks {
   afterTask?: (index: number) => void;
   beforeRename?: () => void;
+  log?: (line: string) => void;
 }
+
+export const TASKS_EXPORT_COMMAND = "npm -w @agent-platform/core run export-tasks";
 
 export function storageBackendFromEnvironment(env: NodeJS.ProcessEnv = process.env): StorageBackend {
   const named = env[STORAGE_ENV]?.trim().toLowerCase();
@@ -35,6 +38,13 @@ export class FileTasks implements TaskPersistence {
   private file: string;
 
   constructor(dataDir: string) {
+    const database = join(dataDir, DATABASE_FILE);
+    if (existsSync(database)) {
+      throw new StorageError(
+        `${database} holds tasks from a SQLite run, so the files backend would show an empty list. Set storage.backend to sqlite (and unset ANNEX_STORAGE), or write them back to ${TASKS_FILE} first with: ${TASKS_EXPORT_COMMAND} -- ${dataDir}`,
+        "switched",
+      );
+    }
     this.file = join(dataDir, TASKS_FILE);
   }
 
@@ -59,6 +69,7 @@ interface TaskRow {
 
 interface EventRow {
   task_id: string;
+  seq: number;
   body: string;
 }
 
@@ -71,7 +82,18 @@ function readTasksFile(file: string): Task[] {
   }
   const sound = Array.isArray(parsed) && parsed.every((t) => t && typeof t === "object" && typeof t.id === "string" && Array.isArray(t.events));
   if (!sound) throw new StorageError(`${file} is not a list of tasks. It has not been changed; fix or move it, or set storage.backend to files.`, "damaged");
-  return parsed as Task[];
+  const tasks = parsed as Task[];
+  for (const task of tasks) {
+    const problem = taskProblem(task);
+    if (problem) throw new StorageError(`${file}: task ${task.id} ${problem}. The file has not been changed; fix or move it, or set storage.backend to files.`, "damaged");
+  }
+  return tasks;
+}
+
+function taskProblem(task: Task): string | null {
+  if (typeof task.status !== "string") return "has no status";
+  const broken = task.events.findIndex((event) => !event || typeof event.type !== "string" || typeof event.at !== "string");
+  return broken < 0 ? null : `has an event (number ${broken + 1}) without a type or a time`;
 }
 
 function uniqueBackupName(file: string): string {
@@ -82,12 +104,13 @@ function uniqueBackupName(file: string): string {
 
 export class SqliteTasks implements TaskPersistence {
   private db: Database;
-  private storedEvents = new Map<string, number>();
+  private log: (line: string) => void;
 
   constructor(
     private dataDir: string,
     hooks: ImportHooks = {},
   ) {
+    this.log = hooks.log ?? ((line) => console.warn(line));
     this.db = Database.open(dataDir);
     try {
       this.importFile(hooks);
@@ -103,7 +126,7 @@ export class SqliteTasks implements TaskPersistence {
     const tasks = readTasksFile(file);
     this.db.transaction(() => {
       tasks.forEach((task, index) => {
-        this.insertMissing(task);
+        this.importTask(task);
         hooks.afterTask?.(index);
       });
       this.db.prepare("INSERT OR REPLACE INTO imports (name, at, detail) VALUES (?, ?, ?)").run(TASKS_IMPORT_NAME, new Date().toISOString(), `${tasks.length} tasks`);
@@ -112,42 +135,57 @@ export class SqliteTasks implements TaskPersistence {
     renameSync(file, uniqueBackupName(file));
   }
 
-  private insertMissing(task: Task): void {
-    const known = this.db.prepare("SELECT 1 AS found FROM tasks WHERE id = ?").get(task.id);
-    if (known) return;
-    this.writeTask(task, 0);
+  private importTask(task: Task): void {
+    const known = this.db.prepare("SELECT updated_at FROM tasks WHERE id = ?").get(task.id) as { updated_at: string } | undefined;
+    if (!known) return this.insertTask(task);
+    const fileIsNewer = (task.updatedAt ?? task.createdAt ?? "") > known.updated_at;
+    if (!fileIsNewer) return this.log(`storage: task ${task.id} is already in the database and the file copy is not newer, so the file copy was skipped (it stays in the backup)`);
+    this.log(`storage: task ${task.id} in ${TASKS_FILE} is newer than the database copy, so the database copy was replaced (the file stays in the backup)`);
+    this.db.prepare("DELETE FROM task_events WHERE task_id = ?").run(task.id);
+    this.insertTask(task);
   }
 
-  private writeTask(task: Task, firstNewEvent: number): void {
-    const { events, ...rest } = task;
+  private insertTask(task: Task): void {
+    this.upsertTask(task);
+    this.appendEvents(task, 0);
+  }
+
+  private upsertTask(task: Task): void {
+    const { events: _events, ...rest } = task;
     this.db
       .prepare(
         `INSERT INTO tasks (id, created_at, updated_at, status, body) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at, status = excluded.status, body = excluded.body`,
       )
       .run(task.id, task.createdAt ?? "", task.updatedAt ?? task.createdAt ?? "", task.status, JSON.stringify(rest));
-    const insert = this.db.prepare("INSERT OR REPLACE INTO task_events (task_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)");
-    for (let seq = firstNewEvent; seq < events.length; seq++) {
-      const event = events[seq]!;
-      insert.run(task.id, seq, event.at, event.type, JSON.stringify(event));
+  }
+
+  private appendEvents(task: Task, firstSeq: number): void {
+    const insert = this.db.prepare("INSERT INTO task_events (task_id, seq, at, type, body) VALUES (?, ?, ?, ?, ?)");
+    task.events.slice(firstSeq).forEach((event, offset) => insert.run(task.id, firstSeq + offset, event.at, event.type, JSON.stringify(event)));
+  }
+
+  private storedEventCount(taskId: string): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n, MAX(seq) AS last FROM task_events WHERE task_id = ?").get(taskId) as { n: number; last: number | null };
+    if (row.n > 0 && row.last !== row.n - 1) {
+      throw new StorageError(`${this.db.path} has gaps in the timeline of task ${taskId} (${row.n} events, last number ${row.last}). The database has not been changed; restore a backup.`, "damaged");
     }
-    this.db.prepare("DELETE FROM task_events WHERE task_id = ? AND seq >= ?").run(task.id, events.length);
+    return row.n;
   }
 
   load(): Task[] {
     const eventsByTask = new Map<string, Task["events"]>();
-    const eventRows = this.db.prepare("SELECT task_id, body FROM task_events ORDER BY task_id, seq").all() as unknown as EventRow[];
+    const eventRows = this.db.prepare("SELECT task_id, seq, body FROM task_events ORDER BY task_id, seq").all() as unknown as EventRow[];
     for (const row of eventRows) {
       const list = eventsByTask.get(row.task_id) ?? [];
+      if (row.seq !== list.length) {
+        throw new StorageError(`${this.db.path} has gaps in the timeline of task ${row.task_id} (event ${list.length} is missing). The database has not been changed; restore a backup.`, "damaged");
+      }
       list.push(this.parse(row.body, `an event of task ${row.task_id}`));
       eventsByTask.set(row.task_id, list);
     }
     const taskRows = this.db.prepare("SELECT id, body FROM tasks ORDER BY created_at, id").all() as unknown as TaskRow[];
-    return taskRows.map((row) => {
-      const events = eventsByTask.get(row.id) ?? [];
-      this.storedEvents.set(row.id, events.length);
-      return { ...this.parse<Omit<Task, "events">>(row.body, `task ${row.id}`), events };
-    });
+    return taskRows.map((row) => ({ ...this.parse<Omit<Task, "events">>(row.body, `task ${row.id}`), events: eventsByTask.get(row.id) ?? [] }));
   }
 
   private parse<T>(body: string, what: string): T {
@@ -160,14 +198,33 @@ export class SqliteTasks implements TaskPersistence {
 
   save(task: Task): void {
     this.db.transaction(() => {
-      this.writeTask(task, this.storedEvents.get(task.id) ?? 0);
-      this.storedEvents.set(task.id, task.events.length);
+      this.upsertTask(task);
+      this.appendEvents(task, this.storedEventCount(task.id));
     });
   }
 
   close(): void {
     this.db.close();
   }
+}
+
+export function exportTasksToFile(dataDir: string): { count: number; file: string; database: string } {
+  const file = join(dataDir, TASKS_FILE);
+  if (existsSync(file)) throw new StorageError(`${file} already exists. Move it away first so nothing is overwritten.`, "unsafe");
+  const store = new SqliteTasks(dataDir);
+  let tasks: Task[];
+  try {
+    tasks = store.load();
+    const tmp = `${file}.tmp`;
+    writeFileSync(tmp, JSON.stringify(tasks, null, 2), { mode: 0o600 });
+    renameSync(tmp, file);
+  } finally {
+    store.close();
+  }
+  const database = join(dataDir, DATABASE_FILE);
+  const moved = `${database}.exported-${Date.now()}`;
+  renameSync(database, moved);
+  return { count: tasks.length, file, database: moved };
 }
 
 export function openTaskPersistence(dataDir: string, backend: StorageBackend): TaskPersistence {

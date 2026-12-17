@@ -231,7 +231,8 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
 function normalizeStorage(raw: unknown): { backend: StorageBackend } {
   const section = readSection(raw, "storage", ["backend"]);
   if (section.backend === undefined) return { backend: storageBackendFromEnvironment() };
-  const backend = STORAGE_BACKENDS.find((known) => known === section.backend);
+  const named = typeof section.backend === "string" ? section.backend.trim().toLowerCase() : section.backend;
+  const backend = STORAGE_BACKENDS.find((known) => known === named);
   if (!backend) throw new Error(`storage.backend must be one of ${STORAGE_BACKENDS.join(", ")}`);
   return { backend };
 }

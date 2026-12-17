@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,7 +6,7 @@ import { normalizeConfig } from "../src/config.js";
 import type { ChatFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { DATABASE_FILE, Database, StorageError } from "../src/storage.js";
-import { FileTasks, SqliteTasks, storageBackendFromEnvironment, STORAGE_BACKENDS, type StorageBackend } from "../src/task-storage.js";
+import { exportTasksToFile, FileTasks, SqliteTasks, storageBackendFromEnvironment, STORAGE_BACKENDS, type StorageBackend } from "../src/task-storage.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
 
 const NO_SPLIT = { enabled: false, maxSubtasks: 2, maxConcurrency: 4 };
@@ -373,5 +373,189 @@ describe("choosing the backend", () => {
     const [task] = realisticTasks();
     files.save(task!, () => [task!]);
     expect(JSON.parse(readFileSync(join(dir, "tasks.json"), "utf8"))).toEqual(JSON.parse(JSON.stringify([task])));
+  });
+});
+
+const QUIET = { log: () => undefined };
+const eventTypes = (task: Task) => task.events.map((e) => e.type);
+
+describe("a commit that fails", () => {
+  function failOnDiffEvents(dir: string) {
+    const db = Database.open(dir);
+    db.prepare("CREATE TABLE guard_parent (id INTEGER PRIMARY KEY)").run();
+    db.prepare("CREATE TABLE guard (parent INTEGER REFERENCES guard_parent(id) DEFERRABLE INITIALLY DEFERRED)").run();
+    db.prepare("CREATE TRIGGER guard_diff AFTER INSERT ON task_events WHEN new.type = 'diff' BEGIN INSERT INTO guard VALUES (999); END").run();
+    return {
+      repair: () => {
+        db.prepare("DROP TRIGGER guard_diff").run();
+        db.close();
+      },
+    };
+  }
+
+  it("reports the real error and loses no event once the fault clears", () => {
+    const dir = tempDir();
+    const store = new SqliteTasks(dir);
+    const task = realisticTasks()[2]!;
+    store.save(task);
+    const fault = failOnDiffEvents(dir);
+    task.events.push({ type: "diff", at: "2026-12-01T10:01:00.000Z" } as never);
+    let caught: Error | undefined;
+    try {
+      store.save(task);
+    } catch (e) {
+      caught = e as Error;
+    }
+    expect(caught?.message).toMatch(/FOREIGN KEY/i);
+    expect(caught?.message).not.toMatch(/cannot rollback/);
+    task.events.push({ type: "failed", at: "2026-12-01T10:02:00.000Z", error: "later" });
+    fault.repair();
+    store.save(task);
+    store.close();
+    const again = track(new SqliteTasks(dir));
+    expect(eventTypes(again.load()[0]!)).toEqual(["created", "diff", "failed"]);
+  });
+
+  it("appends after the last stored event after a restart and never overwrites one", () => {
+    const dir = tempDir();
+    const store = new SqliteTasks(dir);
+    const task = realisticTasks()[2]!;
+    store.save(task);
+    task.events.push({ type: "diff", at: "2026-12-01T10:01:00.000Z" } as never);
+    store.save(task);
+    store.close();
+    const again = new SqliteTasks(dir);
+    const [loaded] = again.load();
+    loaded!.events.push({ type: "failed", at: "2026-12-01T10:02:00.000Z", error: "next" });
+    again.save(loaded!);
+    again.close();
+    const last = track(new SqliteTasks(dir));
+    expect(eventTypes(last.load()[0]!)).toEqual(["created", "diff", "failed"]);
+  });
+
+  it("refuses a timeline with a missing event instead of writing over it", () => {
+    const dir = tempDir();
+    const store = track(new SqliteTasks(dir));
+    const task = realisticTasks()[0]!;
+    store.save(task);
+    const db = Database.open(dir);
+    db.prepare("DELETE FROM task_events WHERE seq = 1").run();
+    db.close();
+    expect(() => store.load()).toThrow(/gaps in the timeline/);
+    task.events.push({ type: "message", at: "2026-12-01T10:03:00.000Z" } as never);
+    expect(() => store.save(task)).toThrow(/gaps in the timeline/);
+  });
+});
+
+describe("switching backends", () => {
+  it("makes the files backend refuse while annex.db is in the data dir, and says how to go back", () => {
+    const dir = tempDir();
+    seedFiles(dir);
+    new SqliteTasks(dir, QUIET).close();
+    let caught: unknown;
+    try {
+      new FileTasks(dir);
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeInstanceOf(StorageError);
+    expect((caught as StorageError).kind).toBe("switched");
+    expect((caught as StorageError).message).toContain(join(dir, DATABASE_FILE));
+    expect((caught as StorageError).message).toContain("export-tasks");
+  });
+
+  it("writes the tasks back to tasks.json and moves the database away, then files works", () => {
+    const dir = tempDir();
+    seedFiles(dir);
+    const store = new SqliteTasks(dir, QUIET);
+    const mine = store.load();
+    const approved = mine[2]!;
+    approved.status = "done";
+    approved.events.push({ type: "approved", at: "2026-12-02T00:00:00.000Z" } as never);
+    store.save(approved);
+    store.close();
+    const done = exportTasksToFile(dir);
+    expect(done.count).toBe(3);
+    expect(existsSync(join(dir, DATABASE_FILE))).toBe(false);
+    expect(existsSync(done.database)).toBe(true);
+    const files = new FileTasks(dir).load();
+    expect(files.find((t) => t.id === approved.id)).toMatchObject({ status: "done" });
+    expect(eventTypes(files.find((t) => t.id === approved.id)!)).toEqual(["created", "approved"]);
+  });
+
+  it("refuses to export over an existing tasks.json", () => {
+    const dir = tempDir();
+    new SqliteTasks(dir, QUIET).close();
+    writeFileSync(join(dir, "tasks.json"), "[]");
+    expect(() => exportTasksToFile(dir)).toThrow(/already exists/);
+    expect(existsSync(join(dir, DATABASE_FILE))).toBe(true);
+  });
+
+  it("takes the newer copy of a task from a returning tasks.json and logs every id it skips or replaces", () => {
+    const dir = tempDir();
+    seedFiles(dir);
+    new SqliteTasks(dir, QUIET).close();
+    const returning = realisticTasks();
+    returning[0]!.updatedAt = "2026-12-05T00:00:00.000Z";
+    returning[0]!.status = "failed";
+    returning[0]!.events.push({ type: "failed", at: "2026-12-05T00:00:00.000Z", error: "later" });
+    seedFiles(dir, returning);
+    const lines: string[] = [];
+    const store = track(new SqliteTasks(dir, { log: (line) => lines.push(line) }));
+    const loaded = store.load();
+    expect(loaded.find((t) => t.id === returning[0]!.id)).toMatchObject({ status: "failed" });
+    expect(eventTypes(loaded.find((t) => t.id === returning[0]!.id)!)).toEqual(["created", "routed", "done", "failed"]);
+    expect(lines.filter((l) => l.includes("replaced"))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes("skipped"))).toHaveLength(2);
+    expect(lines.join("\n")).toContain(returning[0]!.id);
+    expect(lines.join("\n")).toContain(returning[1]!.id);
+  });
+});
+
+describe("backups", () => {
+  it("closing the store folds the write-ahead log in, so annex.db alone holds every task", () => {
+    const dir = tempDir();
+    const live = new SqliteTasks(dir);
+    const base = realisticTasks()[2]!;
+    for (let i = 0; i < 20; i++) live.save({ ...base, id: `t${i}`, createdAt: `2026-12-01T10:00:${String(i).padStart(2, "0")}.000Z` });
+    expect(statSync(join(dir, `${DATABASE_FILE}-wal`)).size).toBeGreaterThan(0);
+    live.close();
+    const copyDir = tempDir();
+    copyFileSync(join(dir, DATABASE_FILE), join(copyDir, DATABASE_FILE));
+    const restored = track(new SqliteTasks(copyDir));
+    expect(restored.load()).toHaveLength(20);
+  });
+});
+
+describe("import checks", () => {
+  it("names the task when it has no status or an event has no time", () => {
+    const dir = tempDir();
+    const [first] = realisticTasks();
+    writeFileSync(join(dir, "tasks.json"), JSON.stringify([{ ...first, id: "no-status", status: undefined }]));
+    expect(() => new SqliteTasks(dir, QUIET)).toThrow(/task no-status has no status/);
+    writeFileSync(join(dir, "tasks.json"), JSON.stringify([{ ...first, id: "no-time", events: [{ type: "created", prompt: "p" }] }]));
+    expect(() => new SqliteTasks(dir, QUIET)).toThrow(/task no-time has an event/);
+    expect(existsSync(join(dir, "tasks.json"))).toBe(true);
+  });
+});
+
+describe("a migration that failed once", () => {
+  it("can be retried even though its backup name is taken", () => {
+    const dir = tempDir();
+    const v1 = { version: 1, sql: "CREATE TABLE a (x TEXT)" };
+    Database.open(dir, [v1]).close();
+    const broken = { version: 2, sql: "ALTER TABLE a ADD COLUMN y TEXT; INSERT INTO nowhere VALUES (1)" };
+    expect(() => Database.open(dir, [v1, broken])).toThrow();
+    const fixed = Database.open(dir, [v1, { version: 2, sql: "ALTER TABLE a ADD COLUMN y TEXT" }]);
+    expect(fixed.prepare("SELECT COUNT(*) AS n FROM schema_migrations").get()).toMatchObject({ n: 2 });
+    fixed.close();
+    expect(readdirSync(dir).filter((n) => n.startsWith(`${DATABASE_FILE}.before-v2`)).length).toBe(2);
+  });
+});
+
+describe("the backend name in config", () => {
+  it("ignores case and spaces like ANNEX_STORAGE", () => {
+    const base = { providers: [{ id: "h", baseUrl: "http://h.test/v1" }] };
+    expect(normalizeConfig({ ...base, storage: { backend: " SQLite " } }).storage.backend).toBe("sqlite");
   });
 });

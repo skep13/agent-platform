@@ -66,26 +66,40 @@ storage:
   backend: sqlite
 ```
 
-(or start with `ANNEX_STORAGE=sqlite` when `storage` is not in the config) to
-keep tasks and their timelines in `annex.db` instead. Chats, memory,
-schedules, tokens, connectors, subscription usage and push subscriptions stay
-in their own files for now.
+(the name is not case sensitive). Without a `storage` section the environment
+variable `ANNEX_STORAGE=sqlite` does the same; a service reads it from its env
+file (see "Provider API keys" above), not from your shell. The example config
+leaves `storage` out so the variable keeps working. Tasks and their timelines
+are kept in `annex.db` in the data directory. Chats, memory, schedules, tokens,
+connectors, subscription usage and push subscriptions stay in their own files
+for now.
 
 - The first start with `sqlite` imports `tasks.json` in one transaction, then
-  renames it to `tasks.json.pre-sqlite`. That file is your backup and is never
-  deleted. The import is one way and safe to repeat: if the core stops partway
-  nothing is half imported, and the next start finishes the job. A task that
-  is already in the database is never overwritten by a file. Going back to
-  `files` starts from an empty `tasks.json`; copy the backup back by hand if
-  you want the old list.
+  renames it to `tasks.json.pre-sqlite`. That file is a backup and is never
+  deleted. The import is safe to repeat: if the core stops partway nothing is
+  half imported, and the next start finishes the job. If a `tasks.json` turns
+  up again later, each task is compared with the database copy by its
+  `updatedAt`: the newer one is kept, and every task skipped or replaced is
+  printed at start.
+- Going back to files: stop the core, then run
+  `npm -w @agent-platform/core run export-tasks -- <dataDir>` (after
+  `npm run build`). It writes `tasks.json` from the database and renames
+  `annex.db` to `annex.db.exported-<time>`, then set `storage.backend: files`.
+  While `annex.db` is in the data directory the files backend refuses to start
+  and says so, so a task list never silently looks empty.
 - `annex.db` has mode 0600, runs in WAL mode with a 5 second busy timeout, and
   is held by one core at a time: a second core on the same `dataDir` stops with
   a message naming the file. Schema changes are numbered, forward only, and
   copy the database to `annex.db.before-vN` first.
-- A damaged `annex.db` or `tasks.json` stops the start with a message naming
-  the file. Neither is changed or deleted; restore a backup or move it away.
+- Backups: a core that is running keeps recent writes in `annex.db-wal`, so
+  copying `annex.db` alone can miss tasks. Stop the core (it folds the log in
+  when it shuts down on SIGTERM or SIGINT) and copy `annex.db`, or copy
+  `annex.db` and `annex.db-wal` together.
+- A damaged `annex.db` or `tasks.json`, a locked database or a Node without
+  `node:sqlite` stops the start with one line starting `storage error:` and
+  exit code 1. Neither file is changed or deleted; restore a backup or move it
+  away.
 - Needs Node 22.13 or newer (the built-in `node:sqlite`, no extra package).
-  Older Node 22 releases stop with a message saying so.
 
 ## Restarts
 

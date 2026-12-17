@@ -48,7 +48,7 @@ export const MIGRATIONS: Migration[] = [
 export class StorageError extends Error {
   constructor(
     message: string,
-    readonly kind: "locked" | "unsupported" | "newer" | "unsafe" | "damaged",
+    readonly kind: "locked" | "unsupported" | "newer" | "unsafe" | "damaged" | "switched",
   ) {
     super(message);
     this.name = "StorageError";
@@ -153,8 +153,17 @@ function migrate(shared: Shared, path: string, migrations: Migration[]): void {
 }
 
 function backupInto(db: DatabaseSync, target: string): void {
-  createPrivateFile(target);
-  db.prepare("VACUUM INTO ?").run(target);
+  const free = statOrNull(target) ? `${target}-${Date.now()}` : target;
+  createPrivateFile(free);
+  db.prepare("VACUUM INTO ?").run(free);
+}
+
+function abandon(db: DatabaseSync): void {
+  try {
+    db.exec("ROLLBACK");
+  } catch {
+    return;
+  }
 }
 
 function inTransaction<T>(shared: Shared, work: () => T): T {
@@ -166,7 +175,7 @@ function inTransaction<T>(shared: Shared, work: () => T): T {
     shared.db.exec("COMMIT");
     return result;
   } catch (e) {
-    shared.db.exec("ROLLBACK");
+    abandon(shared.db);
     throw e;
   } finally {
     shared.depth--;
@@ -210,6 +219,10 @@ export class Database {
     this.closed = true;
     if (--this.shared.users > 0) return;
     openFiles.delete(this.path);
-    this.shared.db.close();
+    try {
+      this.shared.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    } finally {
+      this.shared.db.close();
+    }
   }
 }

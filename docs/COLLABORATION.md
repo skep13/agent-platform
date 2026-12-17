@@ -61,6 +61,21 @@ changes that touch the same files should be done one at a time, not in parallel.
   migration rollback). The whole suite also passes with `ANNEX_STORAGE=sqlite`
   except one test that edits `tasks.json` by hand on purpose
   (`subscription-security.test.ts`, "no creator").
+- Review round 1 fixes: events are appended at the stored row count read
+  inside the transaction (never by array index, never replacing a row), a
+  failed COMMIT rolls back without hiding the real error, and a gap in a
+  timeline is refused on load and save. The files backend refuses to start
+  while `annex.db` exists; `export-tasks` is the way back. A returning
+  `tasks.json` is merged by newer `updatedAt` with every skipped or replaced id
+  logged. `tasks.close()` runs on SIGTERM/SIGINT and checkpoints the WAL.
+  Storage errors exit with one line. Import errors name the task. A retried
+  migration gets a timestamped backup name.
+- Known lows left: the database lock is taken after `removeLeftoverContainers`
+  (that ordering is on main already); restart repairs of running tasks are only
+  saved again when the task next changes; the file open is lstat-checked then
+  opened by path and an existing `dataDir` mode is not tightened (the main
+  file is refused if it is a link; `-wal` and `-shm` links were harmless in a
+  probe); a store of thousands of long tasks takes seconds to open.
 - Left: chat sessions (`~/.annex/sessions`, outside `dataDir`), memory,
   schedules, action logs, connectors, subscription usage, eval runs and push
   subscriptions are still files. `annex.db` is single-core by design (exclusive

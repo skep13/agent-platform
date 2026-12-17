@@ -25,6 +25,7 @@ import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
+import { StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 
 adoptLegacy();
@@ -68,7 +69,16 @@ const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
-const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, config.storage.backend);
+function openTasksOrExit(): TaskStore {
+  try {
+    return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, config.storage.backend);
+  } catch (e) {
+    if (!(e instanceof StorageError)) throw e;
+    console.error(`storage error: ${e.message.replace(/\s+/g, " ")}`);
+    process.exit(1);
+  }
+}
+const tasks = openTasksOrExit();
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
@@ -115,7 +125,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     assistant?.discord.stop();
     chats?.stopAll();
     mcp?.stop();
-    process.exit(0);
+    try {
+      tasks.close();
+    } finally {
+      process.exit(0);
+    }
   });
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors);
