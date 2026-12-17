@@ -214,4 +214,5 @@ export type ChatEvent =
   | { type: "done"; summary: string; stopReason: string }
   | { type: "error"; message: string }
   | { type: "mode"; mode: "plan" | "build" }
-  | { type: "model"; model: string };
+  | { type: "model"; model: string }
+  | { type: "handoff"; task: string; request: string };

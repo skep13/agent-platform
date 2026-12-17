@@ -37,6 +37,7 @@ import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
+import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, type HandoffAsk, type JobStarter } from "./handoff.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
 /** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
@@ -59,6 +60,7 @@ export type ChatEvent =
   | { type: "error"; message: string }
   | { type: "mode"; mode: Mode }
   | { type: "model"; model: string }
+  | { type: "handoff"; task: string; request: string }
   | ({ type: "budget" } & BudgetNotice);
 
 export type ChatStatus = "idle" | "running" | "waiting";
@@ -123,6 +125,7 @@ export interface ChatServiceDeps {
   instance?: string;
   guard?: Guard;
   projects?: ProjectStore;
+  startJob?: JobStarter;
 }
 
 interface Pending {
@@ -519,7 +522,8 @@ export class ChatService {
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing];
+    const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, label), this.handoffRepo(l) !== undefined)] : [];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
       const jailed = l.unattended || byToken;
@@ -555,6 +559,47 @@ export class ChatService {
       l.abort = null;
       this.persist(l);
       this.setStatus(l, "idle");
+    }
+  }
+
+  private mayHandOff(l: Live, actor: string): boolean {
+    return this.deps.startJob !== undefined && !l.unattended && !this.causedByToken(l, actor);
+  }
+
+  private handoffRepo(l: Live): string | undefined {
+    if (readOnlyFolder(l.sandbox) || this.deps.resolveRepo(l.sandbox.repo) === null) return undefined;
+    return l.sandbox.repo;
+  }
+
+  private async startHandoff(l: Live, ask: HandoffAsk, turnText?: string): Promise<{ task: string }> {
+    const history: AgentMessage[] = turnText === undefined ? l.history : [...l.history, { role: "user", content: turnText }];
+    const repo = this.handoffRepo(l);
+    if (ask.code && repo === undefined) throw new ChatStateError("This chat's folder is not on the server's list of repositories, so a coding job cannot work on it. Hand it off without code.", "invalid");
+    if (l.project !== undefined && this.projectAccess(l, OWNER_NAME) !== "full") throw new ChatStateError(`This chat's project "${l.project}" is gone, so its work cannot be handed off.`, "conflict");
+    const options = { ...(ask.code ? { skill: "code" as const, repo } : {}), data: this.levelOf(l), ...(l.project === undefined ? {} : { project: l.project }) };
+    const { id } = this.deps.startJob!(handoffPrompt(ask.request, history, l.title), options);
+    this.emit(l, { type: "handoff", task: id, request: ask.request });
+    return { task: id };
+  }
+
+  async handoff(id: string, given: { request?: unknown; code?: unknown }, by = OWNER_NAME): Promise<{ task: string }> {
+    const l = await this.open(id);
+    this.idle(l);
+    if (!this.deps.startJob) throw new ChatStateError("This server cannot start jobs from a chat.", "unavailable");
+    if (l.unattended || this.causedByToken(l, by)) throw new ChatStateError("Only the owner's own chats can be handed off to a job, and not one a named token has written in.", "conflict");
+    const request = this.handoffRequest(given.request === undefined ? lastOwnerMessage(l.history) : given.request);
+    const started = await this.startHandoff(l, { request, code: given.code === true });
+    l.history.push({ role: "user", content: handoffNote(started.task, request) });
+    this.persist(l);
+    return started;
+  }
+
+  private handoffRequest(raw: unknown): string {
+    try {
+      return checkHandoffRequest(raw);
+    } catch (e) {
+      if (e instanceof HandoffError) throw new ChatStateError(e.message, "invalid");
+      throw e;
     }
   }
 
