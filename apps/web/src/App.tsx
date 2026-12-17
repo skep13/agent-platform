@@ -201,7 +201,7 @@ function EventView({ e }: { e: TaskEvent }) {
         </Step>
       );
     case "approval_answer":
-      return <Step icon={e.decision === "deny" ? "✕" : "✓"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`} />;
+      return <Step icon={e.decision === "deny" ? "✕" : "✓"} tone={e.decision === "deny" ? "revise" : "approve"} title={e.decision === "deny" ? "Not allowed" : e.decision === "always" ? "Allowed for this job" : "Allowed once"} meta={`${time(e.at)}${e.by ? ` · ${e.by}` : ""}`}>{e.note && <p className="muted">{e.note}</p>}</Step>;
   }
 }
 
@@ -245,7 +245,7 @@ function SubtaskCard({ planned, events }: { planned: PlannedSubtask; events: Tas
   );
 }
 
-interface TaskActions {
+export interface TaskActions {
   stop: (id: string) => void;
   cancel: (id: string) => void;
   approve: (id: string) => void;
@@ -286,7 +286,7 @@ function queueText(place: NonNullable<Task["queue"]>): string {
   return `#${place.position} in line for ${place.model}, ${estimate}`;
 }
 
-function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
+export function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
   const ask = waitingApproval(task);
   return (
     <article className="task">
@@ -387,7 +387,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
   );
 }
 
-function Login({ onDone }: { onDone: () => void }) {
+export function Login({ onDone }: { onDone: () => void }) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

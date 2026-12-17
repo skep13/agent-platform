@@ -73,6 +73,39 @@ changes that touch the same files should be done one at a time, not in parallel.
   was used, so a live Gemini call, Windows and macOS are unverified. ROADMAP
   could mark the Google part of M2 done once this is merged.
 
+### 2026-12-16 · drew-codes-things · M2 phone app: installable web app and Web Push
+
+- New phone views in the web app at `/#phone` (`apps/web/src/Phone.tsx`,
+  `phone-lib.ts`, `pwa.ts`, `phone.css`): an approvals inbox across all
+  running and queued tasks (approve once or deny, with a note), Ask, and
+  Follow (task list and one task's timeline, reusing `TaskView` and `Login`
+  from `App.tsx`, now exported). Chat links to it as Phone.
+- Installable: `GET /manifest.webmanifest` from the core (name from
+  `brand.name`, no token because browsers fetch it without credentials),
+  icons `icon-192.png` and `icon-512.png` made from `icon.svg`, and a service
+  worker (`apps/web/public/sw.js`; a small Vite plugin writes the built shell
+  list and a versioned cache name into `dist/sw.js`). It caches only the
+  shell, never API responses.
+- Web Push in new `packages/core/src/push-crypto.ts` (RFC 8291 aes128gcm,
+  RFC 8292 VAPID ES256, `node:crypto` only, no new runtime dependency) and
+  `push.ts` (keys and subscriptions in `<dataDir>/push/`, mode 0600; endpoint
+  checks against non-public addresses at subscribe and at every send, pinned
+  connection, 5 s deadline, 4 KB answer limit, 404/410 removal). Owner-only
+  routes `GET /api/push/public-key`, `POST /api/push/subscribe` and
+  `/unsubscribe`. A push goes out on `approval`, `done` and `failed` task
+  events, with only a title and the task id.
+- `POST /api/tasks/:id/approvals/:aid` takes an optional `note`, kept on the
+  `approval_answer` event (`tasks.ts` passes it through). The job still only
+  hears yes or no.
+- `apps/web` now runs vitest in `npm run check` (vitest added to its
+  devDependencies; it was already in the lockfile through core).
+- Docs: [PHONE.md](PHONE.md), API.md (push routes, manifest, note).
+- Not done or not verified: installing on a real phone, and delivery through
+  real Apple, Google or Mozilla push services (tests use a local fake). The
+  VAPID subject is `https://<first allowedHosts entry>`; Apple may refuse
+  `https://localhost`, so set `server.allowedHosts` for push to iPhones.
+  ROADMAP's M2 line for the phone app could be ticked once tested on devices.
+
 ### 2026-12-16 · drew-codes-things · Anthropic adapter (M2, API-key providers, first part)
 
 - Providers get an optional `kind`: `openai` (the default, the existing
