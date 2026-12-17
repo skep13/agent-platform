@@ -1,6 +1,6 @@
 import type { ConnectorRegistry } from "./connectors.js";
 import { EvalStorageError, MAX_EVAL_TIMEOUT_MS, type EvalOptions, type EvalRunner } from "./evals.js";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,13 +34,14 @@ import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
 import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
-import { DEFAULT_APPROVALS, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
+import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
 const TASK_ACTIONS_WITHOUT_GRANT = ["stop", "cancel", "reject"];
 const CHAT_ACTIONS_WITHOUT_GRANT = ["stop"];
 const UNATTENDED_ACTIONS_FOR_TOKENS = ["stop"];
+const ACTIONS_ON_OTHERS_CHATS = ["stop", "approvals"];
 const ACTION_SEGMENT = 4;
 const RULE_WORDS: Record<ApprovalAction, string> = {
   apply: "apply or approve the work of a job in this project",
@@ -288,6 +289,19 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
   const taskProject = (c: Context<Env>): string | undefined => tasks.get(c.req.param("id")!)?.options?.project;
   const chatScope = (c: Context<Env>) => chats?.scope(c.req.param("id")!) ?? null;
+  const realOrGiven = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  const isInside = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}${sep}`);
+  const onSharedFolder = (repo: string): boolean => {
+    const shared = realOrGiven(dropDir());
+    const folder = realOrGiven(repo);
+    return isInside(folder, shared) || isInside(shared, folder);
+  };
   const usableProject = (c: Context<Env>, raw: unknown): { id: string } | { error: string } => {
     if (!projects) return { error: "projects are not available on this server" };
     if (typeof raw !== "string" || !raw) return { error: "project must be a project id" };
@@ -865,22 +879,35 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
     });
 
+    type ChatScope = NonNullable<ReturnType<typeof chats.scope>>;
+    const madeIt = (principal: Principal, scope: ChatScope): boolean => principal.kind === "owner" || ownsItem(principal, scope, tokenStampOf(principal));
+    const seesChat = (principal: Principal, scope: ChatScope): boolean =>
+      seesItem(principal, scope.project, scope) && (madeIt(principal, scope) || !onSharedFolder(scope.repo));
     const hiddenChat = (c: Context<Env>): boolean => {
       const scope = chatScope(c);
-      return scope !== null && !seesItem(c.get("principal"), scope.project, scope);
+      return scope !== null && !seesChat(c.get("principal"), scope);
+    };
+    const actsOnOthersChat = (c: Context<Env>, scope: ChatScope): boolean => {
+      if (SAFE_METHODS.includes(c.req.method) || scope.project !== undefined) return false;
+      if (ACTIONS_ON_OTHERS_CHATS.includes(c.req.path.split("/")[ACTION_SEGMENT] ?? "")) return false;
+      return !madeIt(c.get("principal"), scope);
     };
     app.use("/api/chats/:id", async (c, next) => (hiddenChat(c) ? c.json({ error: "No such chat." }, 404) : next()));
     app.use("/api/chats/:id/*", async (c, next) => {
       if (hiddenChat(c)) return c.json({ error: "No such chat." }, 404);
       const scope = chatScope(c);
       if (scope?.unattended && drivesUnattended(c)) return c.json({ error: "this chat is run by a scheduled job or a phone conversation: only the owner can act on it" }, 403);
+      if (scope && actsOnOthersChat(c, scope)) return c.json({ error: "a token may act only on chats it made, or on chats in a project it holds" }, 403);
       const project = scope?.project;
       return actsWithoutGrant(c, project, CHAT_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
     });
 
     app.get("/api/chats", (c) => {
       const project = c.req.query("project");
-      const shown = (chat: { id: string; by: string; project?: string }) => seesItem(c.get("principal"), chat.project, chats.scope(chat.id) ?? { by: chat.by });
+      const shown = (chat: { id: string }) => {
+        const scope = chats.scope(chat.id);
+        return scope !== null && seesChat(c.get("principal"), scope);
+      };
       return c.json({ chats: chats.list().filter((chat) => shown(chat) && (project === undefined || chat.project === project)) });
     });
     app.post("/api/chats", limitBody, async (c) => {
@@ -1019,7 +1046,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return streamSSE(c, async (stream) => {
         const stillSeen = () => {
           const scope = chats.scope(chatId);
-          return scope !== null && seesItem(principal, scope.project, scope);
+          return scope !== null && seesChat(principal, scope);
         };
         const send = (seq: number, event: ChatEvent) => {
           if (!stillSeen()) return closeStream();

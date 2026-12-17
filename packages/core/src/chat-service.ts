@@ -159,6 +159,17 @@ interface Live {
 
 type ProjectAccess = "none" | "full" | "locked";
 
+export const JOB_RUN_TITLE = "⏰ ";
+export const HOOK_RUN_TITLE = "🪝 ";
+
+const madeByToken = (saved: SavedSession): boolean => saved.by !== undefined && saved.by !== OWNER_NAME;
+const titledAsJobRun = (title: string): boolean => title.startsWith(JOB_RUN_TITLE) || title.startsWith(HOOK_RUN_TITLE);
+
+function savedUnattended(saved: SavedSession): boolean {
+  if (saved.unattended !== undefined) return saved.unattended;
+  return madeByToken(saved) && titledAsJobRun(saved.title);
+}
+
 const PROJECT_BOUND_TOOLS = new Set(["remember", "forget", "search_chats", "list_jobs", "cancel_job", "schedule_job"]);
 const GRANT_GONE = "This chat's project is no longer open to the person who sent the message, so this tool is off.";
 
@@ -219,11 +230,12 @@ export class ChatService {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  scope(id: string): { by: string; byToken?: string; project?: string; unattended: boolean } | null {
+  scope(id: string): { by: string; byToken?: string; project?: string; unattended: boolean; repo: string } | null {
     const l = this.live.get(id);
-    const found = l ?? this.store.load(id);
-    if (!found) return null;
-    return { by: found.by ?? OWNER_NAME, ...(found.byToken === undefined ? {} : { byToken: found.byToken }), ...(found.project === undefined ? {} : { project: found.project }), unattended: found.unattended === true };
+    if (l) return { by: l.by, ...(l.byToken === undefined ? {} : { byToken: l.byToken }), ...(l.project === undefined ? {} : { project: l.project }), unattended: l.unattended, repo: l.sandbox.repo };
+    const saved = this.store.load(id);
+    if (!saved) return null;
+    return { by: saved.by ?? OWNER_NAME, ...(saved.byToken === undefined ? {} : { byToken: saved.byToken }), ...(saved.project === undefined ? {} : { project: saved.project }), unattended: savedUnattended(saved), repo: saved.repo };
   }
 
   projectRepo(project: string | undefined): string | undefined {
@@ -297,7 +309,7 @@ export class ChatService {
     l.by = saved.by ?? OWNER_NAME;
     l.byToken = saved.byToken;
     l.project = saved.project;
-    l.unattended = saved.unattended === true;
+    l.unattended = savedUnattended(saved);
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
     return l;
@@ -691,7 +703,7 @@ export class ChatService {
         by: l.by,
         ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
         ...(l.project === undefined ? {} : { project: l.project }),
-        ...(l.unattended ? { unattended: true } : {}),
+        unattended: l.unattended,
       });
     } catch {
       /* a chat that cannot be saved must not stop the work */

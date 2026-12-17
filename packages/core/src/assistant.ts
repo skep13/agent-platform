@@ -1,5 +1,5 @@
 import { backupFolder } from "./backup.js";
-import type { Approver, ChatService } from "./chat-service.js";
+import { HOOK_RUN_TITLE, JOB_RUN_TITLE, type Approver, type ChatService } from "./chat-service.js";
 import { Discord } from "./discord.js";
 import type { DataLevel } from "./data-policy.js";
 import { dropDir } from "./dropbox.js";
@@ -54,7 +54,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     const access = s.access ?? "read";
     const creator = s.by === undefined ? undefined : { by: s.by, ...(s.byToken === undefined ? {} : { byToken: s.byToken }) };
     const repo = creator ? chats.projectRepo(s.project) : undefined;
-    const chat = await unattended(`${input === undefined ? "⏰" : "🪝"} ${s.name}`, access, s.web, s.data, s.project, creator, repo);
+    const chat = await unattended(`${input === undefined ? JOB_RUN_TITLE : HOOK_RUN_TITLE}${s.name}`, access, s.web, s.data, s.project, creator, repo);
     const refusal = scheduler.creatorRefusal(s);
     if (refusal) {
       await chats.remove(chat);
