@@ -137,7 +137,9 @@ Some later pieces were built first, to make it usable every day.
   per-project is not).
 - Connectors framework, with Slack, Arty and the Annex Network first (simple
   Telegram and Discord links are built).
-- SQLite storage.
+- SQLite storage. **First slice built:** `storage.backend: sqlite` keeps tasks
+  and their timelines in `annex.db` with a one-way import of `tasks.json`; the
+  other stores stay files (see [SERVICE.md](SERVICE.md)).
 
 ### M3 – Chat, runs and watchers
 - Already built: chat, schedules, memory (see above). Remaining:

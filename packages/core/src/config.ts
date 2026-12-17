@@ -5,6 +5,7 @@ import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
+import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 
@@ -74,6 +75,7 @@ export interface Config {
     queue: QueueSettings;
   };
   dataDir: string;
+  storage: { backend: StorageBackend };
   providers: ProviderConfig[];
   subscriptions: SubscriptionConfig;
   /** Keyed "provider/model". */
@@ -88,6 +90,7 @@ export const DEFAULT_CONFIG: Config = {
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
   dataDir: "./data",
+  storage: { backend: DEFAULT_STORAGE_BACKEND },
   providers: [],
   subscriptions: DEFAULT_SUBSCRIPTIONS,
   models: {},
@@ -225,6 +228,15 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   return { ...p, id: p.id, baseUrl: trimmed };
 }
 
+function normalizeStorage(raw: unknown): { backend: StorageBackend } {
+  const section = readSection(raw, "storage", ["backend"]);
+  if (section.backend === undefined) return { backend: storageBackendFromEnvironment() };
+  const named = typeof section.backend === "string" ? section.backend.trim().toLowerCase() : section.backend;
+  const backend = STORAGE_BACKENDS.find((known) => known === named);
+  if (!backend) throw new Error(`storage.backend must be one of ${STORAGE_BACKENDS.join(", ")}`);
+  return { backend };
+}
+
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const r = (raw ?? {}) as Partial<Config>;
@@ -250,6 +262,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     },
     tasks: normalizeTasks(readSection(r.tasks, "tasks", TASKS_KEYS), baseDir),
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
+    storage: normalizeStorage(r.storage),
     providers,
     subscriptions: normalizeSubscriptions(r.subscriptions),
     models: r.models ?? {},

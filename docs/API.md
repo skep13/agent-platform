@@ -552,7 +552,7 @@ approval counts neither in a finished job's length nor in how long a running
 job has run. It is `null` with no history yet. While the task is
 still being routed, `model`, `position` and `estimatedWaitSeconds` are `null`.
 
-Waiting tasks are kept in `tasks.json`: after a restart they get a `requeued`
+Waiting tasks are kept in `tasks.json` (or `annex.db` with `storage.backend: sqlite`): after a restart they get a `requeued`
 event and wait again in the same order of priority; a task that was already
 running still fails, as before.
 

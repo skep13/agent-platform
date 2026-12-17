@@ -57,6 +57,62 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+## Task storage: files or SQLite
+
+By default the task list is kept in `tasks.json` in the data directory. Set
+
+```yaml
+storage:
+  backend: sqlite
+```
+
+(the name is not case sensitive). Without a `storage` section the environment
+variable `ANNEX_STORAGE=sqlite` does the same; a service reads it from its env
+file (see "Provider API keys" above), not from your shell. The example config
+leaves `storage` out so the variable keeps working. Tasks and their timelines
+are kept in `annex.db` in the data directory. Chats, memory, schedules, tokens,
+connectors, subscription usage and push subscriptions stay in their own files
+for now.
+
+- The first start with `sqlite` imports `tasks.json` in one transaction, then
+  renames it to `tasks.json.pre-sqlite`. That file is a backup and is never
+  deleted. The import is safe to repeat: if the core stops partway nothing is
+  half imported, and the next start finishes the job. If a `tasks.json` turns
+  up again later, each task is compared with the database copy by its
+  `updatedAt`: the newer one is kept, and every task skipped or replaced is
+  printed at start.
+- Going back to files: stop the core, then run
+  `npm -w @agent-platform/core run export-tasks -- <dataDir>` (after
+  `npm run build`). It writes `tasks.json` from the database and renames
+  `annex.db` to `annex.db.exported-<time>`, then set `storage.backend: files`.
+  While `annex.db` is in the data directory the files backend refuses to start
+  and says so, so a task list never silently looks empty.
+- `annex.db` has mode 0600, runs in WAL mode with a 5 second busy timeout, and
+  is held by one core at a time: a second core on the same `dataDir` stops with
+  a message naming the file. Schema changes are numbered, forward only, and
+  copy the database to `annex.db.before-vN` first.
+- Backups: a core that is running keeps recent writes in `annex.db-wal`, so
+  copying `annex.db` alone can miss tasks. On Linux and macOS, stop the core
+  (it folds the log in when it shuts down on SIGTERM or SIGINT) and copy
+  `annex.db`. Windows services are stopped hard, so `annex.db-wal` stays behind
+  there: copy `annex.db` and `annex.db-wal` together after the stop, or run
+  `export-tasks` (below) for a copy as `tasks.json`.
+- With `annex install --system` the data directory belongs to the service
+  account, so run the export as that user, for example
+  `sudo -u annex node /opt/annex/packages/core/dist/export-tasks.js <dataDir>`
+  (use your install path and data directory). Run as root it would leave a
+  root-owned `tasks.json` the service cannot read.
+- `export-tasks` refuses a data directory with no `annex.db`; it never creates
+  folders or databases.
+- If `annex.db` is damaged or empty and the core will not start, move that file
+  away yourself (the core never deletes it) and start again; tasks come back
+  from a `tasks.json` or its `.pre-sqlite` backup, or from `annex.db.before-vN`.
+- A damaged `annex.db` or `tasks.json`, a locked database or a Node without
+  `node:sqlite` stops the start with one line starting `storage error:` and
+  exit code 1. Neither file is changed or deleted; restore a backup or move it
+  away.
+- Needs Node 22.13 or newer (the built-in `node:sqlite`, no extra package).
+
 ## Restarts
 
 systemd stops retrying after 5 starts in 60 seconds; install runs
