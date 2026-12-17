@@ -88,7 +88,7 @@ async function setup(extra: Record<string, unknown> = {}) {
     return req.provider.id === "home" ? scripts.home(req) : scripts.cloud(req);
   };
   let scheduler: Scheduler | undefined;
-  const chats = new ChatService({
+  const chats: ChatService = new ChatService({
     registry,
     turn,
     home,
@@ -97,7 +97,7 @@ async function setup(extra: Record<string, unknown> = {}) {
     resolveRepo: () => folder,
     guard,
     projects,
-    ownerTools: (view, project, creator) => (scheduler ? [forgetTool(project?.home ?? home, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator)] : []),
+    ownerTools: (view, project, creator) => (scheduler ? [forgetTool(project?.home ?? home, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator, (id) => chats.projectRepo(id))] : []),
   });
   const assistant = createAssistant(chats, home, () => folder);
   scheduler = assistant.scheduler;
@@ -965,5 +965,136 @@ describe("jobs a token sets up", () => {
     const ownerRun = s.assistant.scheduler.list().find((j) => j.id === ownerJob.id)!;
     expect(ownerRun.lastError).toBeUndefined();
     expect(s.chats.list().find((c) => c.id === ownerRun.lastChat)!.by).toBe("owner");
+  });
+
+  async function ownerRunChat(s: Awaited<ReturnType<typeof setup>>) {
+    s.scripts.cloud = answer("ran");
+    s.scripts.home = answer("ran");
+    const job = s.assistant.scheduler.add({ name: "owner tidy", prompt: "tidy up", every: "daily", time: "09:00", access: "full" });
+    await s.assistant.scheduler.fire(job.id);
+    return s.assistant.scheduler.list().find((j) => j.id === job.id)!.lastChat!;
+  }
+
+  const acting: [string, string, Record<string, unknown> | undefined][] = [
+    ["POST", "messages", { text: "cat owner-only.txt" }],
+    ["POST", "mode", { mode: "build" }],
+    ["POST", "model", { model: "home/small" }],
+    ["POST", "compact", undefined],
+    ["POST", "clear", undefined],
+    ["POST", "undo", undefined],
+    ["POST", "apply", undefined],
+    ["POST", "discard", undefined],
+    ["POST", "approvals/abc", { decision: "once" }],
+  ];
+
+  it("lets no token act on a job's run chat, only read and stop it", async () => {
+    const s = await setup();
+    const guest = await s.named("guest");
+    const run = await ownerRunChat(s);
+    const calls = s.seen.length;
+    for (const [method, path, body] of acting) expect((await s.api(guest, method, `/api/chats/${run}/${path}`, body)).status, path).toBe(403);
+    expect((await s.api(guest, "DELETE", `/api/chats/${run}`)).status).toBe(403);
+    expect(s.seen).toHaveLength(calls);
+    expect((await s.api(guest, "GET", `/api/chats/${run}`)).status).toBe(200);
+    expect((await s.api(guest, "POST", `/api/chats/${run}/stop`)).status).not.toBe(403);
+    expect((await s.api(s.owner, "POST", `/api/chats/${run}/messages`, { text: "and again" })).status).toBe(202);
+  });
+
+  it("refuses a token on its own job's run chat too", async () => {
+    const s = await tokenChat();
+    watchCreators(s);
+    const job = await approvedJob(s);
+    await s.assistant.scheduler.fire(job.id);
+    const run = s.assistant.scheduler.list()[0]!.lastChat!;
+    expect((await s.api(s.helper, "POST", `/api/chats/${run}/messages`, { text: "now read the rest" })).status).toBe(403);
+  });
+
+  it("keeps a run chat unattended after a restart", async () => {
+    const s = await setup();
+    const guest = await s.named("guest");
+    const run = await ownerRunChat(s);
+    (s.chats as unknown as { live: Map<string, unknown> }).live.delete(run);
+    expect(s.chats.scope(run)).toMatchObject({ unattended: true });
+    expect((await s.api(guest, "POST", `/api/chats/${run}/messages`, { text: "hello" })).status).toBe(403);
+    await s.chats.ask(run, "after the restart");
+    const tools = (s.seen.at(-1)!.req.tools ?? []).map((t) => t.name);
+    expect(tools).not.toContain("schedule_job");
+    expect(tools).not.toContain("remember");
+  });
+
+  it("shows and cancels only a token's own jobs in its chat", async () => {
+    const s = await setup();
+    const helper = await s.named("helper");
+    const ownerJob = s.assistant.scheduler.add({ name: "owner nightly", prompt: "check", every: "daily", time: "09:00" });
+    const ownJob = s.assistant.scheduler.add({ name: "helper nightly", prompt: "check", every: "daily", time: "09:00", by: "helper", byToken: s.auth.itemStampOfName("helper") });
+    const chat = (await s.api(helper, "POST", "/api/chats", {})).json.id as string;
+    const script: Script = async (req) =>
+      toolResults(req.messages).length ? { content: "done", toolCalls: [] } : { content: "", toolCalls: [{ id: "l", name: "list_jobs", arguments: "{}" }, { id: "c", name: "cancel_job", arguments: JSON.stringify({ id: ownerJob.id }) }] };
+    s.scripts.cloud = script;
+    s.scripts.home = script;
+    await s.api(helper, "POST", `/api/chats/${chat}/messages`, { text: "what jobs are there?" });
+    await new Promise<void>((resolve) => {
+      const check = () => (s.chats.list().find((c) => c.id === chat)?.status === "idle" && s.seen.length >= 2 ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const [listed, cancelled] = toolResults(s.seen.at(-1)!.req.messages);
+    expect(listed).toContain(ownJob.id);
+    expect(listed).not.toContain(ownerJob.id);
+    expect(cancelled).toContain("No such job");
+    expect(s.assistant.scheduler.list().map((j) => j.id)).toContain(ownerJob.id);
+  });
+
+  it("names the token in the owner's question and runs its project job in the project's repository", async () => {
+    const s = await tokenChat();
+    watchCreators(s);
+    await s.api(s.owner, "PATCH", "/api/projects/shared", { repo: "app" });
+    const approval = await askForJob(s);
+    const live = (s.chats as unknown as { live: Map<string, { pending: Map<string, { reason: string }> }> }).live.get(s.chat)!;
+    expect(live.pending.get(approval)!.reason).toContain('Asked by the token "helper": the job will run as that token, in a copy of the project\'s repository "app"');
+    await s.api(s.owner, "POST", `/api/chats/${s.chat}/approvals/${approval}`, { decision: "once" });
+    await new Promise<void>((resolve) => {
+      const check = () => (s.assistant.scheduler.list().length && s.chats.list().find((c) => c.id === s.chat)?.status === "idle" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    s.scripts.cloud = answer("ran");
+    s.scripts.home = answer("ran");
+    const made = vi.spyOn(s.chats, "create");
+    await s.assistant.scheduler.fire(s.assistant.scheduler.list()[0]!.id);
+    expect(made.mock.calls[0]![0]).toMatchObject({ repo: "app", anyFolder: false, by: "helper" });
+  });
+
+  it("tells the owner when a token's job will run on the shared folder", async () => {
+    const s = await tokenChat();
+    const approval = await askForJob(s);
+    const live = (s.chats as unknown as { live: Map<string, { pending: Map<string, { reason: string }> }> }).live.get(s.chat)!;
+    expect(live.pending.get(approval)!.reason).toContain('Asked by the token "helper": the job will run as that token, on your shared folder');
+  });
+
+  it("refuses a job that names a token but not its stamp, and takes no creator from the schedules API", async () => {
+    const s = await setup();
+    const check = creatorCheck({ stampOf: () => undefined, granted: () => true });
+    expect(check({ id: "x", name: "x", prompt: "x", every: "daily", telegram: false, next: "", by: "ghost" })).toMatch(/not which token/);
+    const made = await s.api(s.owner, "POST", "/api/schedules", { name: "ghost job", prompt: "p", every: "daily", time: "09:00", by: "ghost", byToken: "f".repeat(32) });
+    expect(made.status).toBe(200);
+    const job = s.assistant.scheduler.list().find((j) => j.name === "ghost job")!;
+    expect(job.by).toBeUndefined();
+    expect(job.byToken).toBeUndefined();
+  });
+
+  it("checks the token again once the run's chat is made", async () => {
+    const s = await tokenChat();
+    watchCreators(s);
+    const job = await approvedJob(s);
+    const create = s.chats.create.bind(s.chats);
+    vi.spyOn(s.chats, "create").mockImplementation(async (opts) => {
+      await s.api(s.owner, "DELETE", "/api/tokens/helper");
+      return create(opts);
+    });
+    const calls = s.seen.length;
+    const chats = s.chats.list().length;
+    await s.assistant.scheduler.fire(job.id);
+    expect(s.seen).toHaveLength(calls);
+    expect(s.chats.list()).toHaveLength(chats);
+    expect(s.assistant.scheduler.list()[0]!.lastError).toMatch(/no longer exists/);
   });
 });

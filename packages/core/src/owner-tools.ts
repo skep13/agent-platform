@@ -47,8 +47,14 @@ function describeJobForOwner(args: Record<string, unknown>, access: string, site
   return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
 }
 
-export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator): Tool[] {
+function describeTokenJob(creator: ScheduleCreator, repo: string | undefined): string {
+  const where = repo === undefined ? "on your shared folder, which that token cannot open itself but whose contents it will see in the job's answers" : `in a copy of the project's repository "${repo}"`;
+  return ` Asked by the token "${creator.by}": the job will run as that token, ${where}.`;
+}
+
+export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator, repoOfProject: (id: string | undefined) => string | undefined = () => undefined): Tool[] {
   const inThisProject = (s: Schedule) => s.project === project;
+  const mayManage = (s: Schedule) => creator === undefined || (s.by === creator.by && s.byToken !== undefined && s.byToken === creator.byToken);
   const add: Tool = {
     spec: {
       name: "schedule_job",
@@ -79,7 +85,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
       const access = isAccess(args.access) ? args.access : "read";
       const sites = Array.isArray(args.sites) ? args.sites : [];
       if (!ctx.approve) return fail("Setting up a job needs the owner's yes, and nobody can answer.");
-      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
+      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) + (creator ? describeTokenJob(creator, repoOfProject(project)) : ""), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
         return fail("The owner did not approve this job. Ask what they want it to do, how often, and what it may reach.");
       }
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
@@ -96,7 +102,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
   const list: Tool = {
     spec: { name: "list_jobs", description: "List the scheduled jobs, with their ids and next run.", parameters: { type: "object", properties: {} } },
     async run() {
-      const all = scheduler.list().filter((s) => view.sees(s.data) && inThisProject(s));
+      const all = scheduler.list().filter((s) => view.sees(s.data) && inThisProject(s) && mayManage(s));
       if (!all.length) return ok("No scheduled jobs.");
       return ok(
         all
@@ -113,7 +119,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
     spec: { name: "cancel_job", description: "Delete a scheduled job by its id (from list_jobs), when the owner asks.", parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
     async run(args) {
       const id = String(args.id ?? "");
-      if (!scheduler.list().some((s) => s.id === id && inThisProject(s))) return fail("No such job.");
+      if (!scheduler.list().some((s) => s.id === id && inThisProject(s) && mayManage(s))) return fail("No such job.");
       try {
         scheduler.remove(id);
         return ok("Deleted.");

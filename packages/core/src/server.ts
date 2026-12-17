@@ -40,6 +40,7 @@ const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
 const TASK_ACTIONS_WITHOUT_GRANT = ["stop", "cancel", "reject"];
 const CHAT_ACTIONS_WITHOUT_GRANT = ["stop"];
+const UNATTENDED_ACTIONS_FOR_TOKENS = ["stop"];
 const ACTION_SEGMENT = 4;
 const RULE_WORDS: Record<ApprovalAction, string> = {
   apply: "apply or approve the work of a job in this project",
@@ -274,6 +275,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (action === undefined || allowed.includes(action)) return false;
     const principal = c.get("principal");
     return projects ? !projects.mayAct(principal, project) : principal.kind !== "owner";
+  };
+  const drivesUnattended = (c: Context<Env>): boolean => {
+    if (SAFE_METHODS.includes(c.req.method) || c.get("principal").kind === "owner") return false;
+    return !UNATTENDED_ACTIONS_FOR_TOKENS.includes(c.req.path.split("/")[ACTION_SEGMENT] ?? "");
   };
   const noLongerGranted = (c: Context<Env>, project: string) => c.json({ error: `this token no longer has project "${project}": it can still read what it made there, but not act on it` }, 403);
   const mayDo = (c: Context<Env>, project: string | undefined, action: ApprovalAction): boolean => {
@@ -867,7 +872,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.use("/api/chats/:id", async (c, next) => (hiddenChat(c) ? c.json({ error: "No such chat." }, 404) : next()));
     app.use("/api/chats/:id/*", async (c, next) => {
       if (hiddenChat(c)) return c.json({ error: "No such chat." }, 404);
-      const project = chatScope(c)?.project;
+      const scope = chatScope(c);
+      if (scope?.unattended && drivesUnattended(c)) return c.json({ error: "this chat is run by a scheduled job or a phone conversation: only the owner can act on it" }, 403);
+      const project = scope?.project;
       return actsWithoutGrant(c, project, CHAT_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
     });
 
@@ -1102,7 +1109,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }));
     app.post("/api/schedules", limitBody, owned((_, b) => {
       if (b.project !== undefined && (typeof b.project !== "string" || !projects?.get(b.project))) throw new ScheduleError(`No project called "${String(b.project)}".`);
-      return scheduler.add(b);
+      const { by: _by, byToken: _byToken, ...given } = b;
+      return scheduler.add(given);
     }));
     app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
     app.post("/api/schedules/:id/hook", owned((c) => scheduler.rotateHook(param(c, "id"))));
