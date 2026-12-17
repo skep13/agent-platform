@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 
@@ -7,6 +8,12 @@ export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 export const USAGE = `Usage: annex [--server <url>] [--token <token>] [--json] <command>
 
 Commands:
+  eval <model>... [--skill s] [--yes]
+  eval --all [--max <n>] [--skill s] [--yes]
+                                Evaluate the named models, or every online model with
+                                --all (refused over 10 models unless --max allows it).
+                                Prints the models and request count, then asks before
+                                starting unless --yes; shows progress and scores
   code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>]
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
@@ -17,6 +24,7 @@ Commands:
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
+  acp [--repo <name>]            Serve Agent Client Protocol over stdio
   repos                         List the repositories the server lets you work on
   start "<request>" [--watch] [--tier <tier>]
                                 Start a task; --watch follows it until it settles
@@ -105,6 +113,7 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 
 export type Command =
   | { name: "help" }
+  | { name: "eval"; models?: string[]; all?: true; max?: number; skill?: EvalSkill; yes: boolean }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority }
   | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority }
   | { name: "log"; id: string }
@@ -112,6 +121,7 @@ export type Command =
   | { name: "checks"; id: string }
   | { name: "reviews"; id: string }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
+  | { name: "acp"; repo?: string }
   | { name: "repos" }
   | { name: "list" }
   | { name: "show"; id: string }
@@ -143,6 +153,9 @@ export interface Invocation {
 }
 
 const OPTIONS = {
+  skill: { type: "string" },
+  max: { type: "string" },
+  yes: { type: "boolean" },
   server: { type: "string" },
   token: { type: "string" },
   json: { type: "boolean" },
@@ -219,6 +232,9 @@ function parseIdleSeconds(value: string): number {
 }
 
 interface Flags {
+  skill?: string;
+  max?: string;
+  yes?: boolean;
   watch: boolean;
   all: boolean;
   print: boolean;
@@ -296,10 +312,33 @@ function buildTokenCommand(positionals: string[]): Command {
   }
 }
 
+const EVAL_SKILLS: EvalSkill[] = ["answer", "code", "research", "ops"];
+const WHOLE_NUMBER = /^\d+$/;
+
+function parseMaxModels(value: string): number {
+  const max = Number(value.trim());
+  if (!WHOLE_NUMBER.test(value.trim()) || max < 1) throw new UsageError(`--max needs a whole number of models of at least 1, got "${value}"`);
+  return max;
+}
+
+function buildEvalCommand(positionals: string[], flags: Flags): Command {
+  if (flags.skill !== undefined && !EVAL_SKILLS.includes(flags.skill as EvalSkill)) throw new UsageError("--skill must be answer, code, research or ops");
+  if (flags.all && positionals.length) throw new UsageError("Give model ids or --all, not both");
+  if (!flags.all && !positionals.length) throw new UsageError("Choose what to evaluate: give model ids or --all");
+  if (flags.max !== undefined && !flags.all) throw new UsageError("--max applies only with --all");
+  const selection = flags.all ? { all: true as const } : { models: positionals.map((id) => nonBlank(id, "model")) };
+  const max = flags.max === undefined ? {} : { max: parseMaxModels(flags.max) };
+  const skill = flags.skill === undefined ? {} : { skill: flags.skill as EvalSkill };
+  return { name: "eval", ...selection, ...max, ...skill, yes: flags.yes === true };
+}
+
 function buildCommand(name: string, positionals: string[], flags: Flags): Command {
+  onlyFor("--skill", flags.skill === undefined || name === "eval", name);
   onlyFor("--watch", !flags.watch || name === "start", name);
-  onlyFor("--all", !flags.all || name === "stop", name);
-  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat", name);
+  onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
+  onlyFor("--max", flags.max === undefined || name === "eval", name);
+  onlyFor("--yes", !flags.yes || name === "eval", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp", name);
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
@@ -323,6 +362,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
   switch (name) {
+    case "eval":
+      return buildEvalCommand(positionals, flags);
     case "help":
       exactly(positionals, [], name);
       return { name };
@@ -337,6 +378,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "chat":
       exactly(positionals, [], name);
       return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
+    case "acp":
+      exactly(positionals, [], name);
+      return { name, ...(flags.repo ? { repo: flags.repo } : {}) };
     case "repos":
     case "queue":
       exactly(positionals, [], name);
@@ -429,7 +473,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

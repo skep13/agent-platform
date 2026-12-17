@@ -1,3 +1,4 @@
+import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
 import { chatSession } from "./chatsession.js";
 import { setupTunnel } from "./tunnel.js";
@@ -7,7 +8,7 @@ import { defaultServiceHost, installService, uninstallService, type ServiceHost 
 import { installSystemService, uninstallSystemService } from "./system-service.js";
 import { printable } from "./printable.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
-import { readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
+import { clearTokenWarning, readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
 
@@ -158,6 +159,9 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       printTask(task, `Started task ${task.id}`);
       return;
     }
+    case "eval":
+      await evalCommand(client, { models: command.models, all: command.all, max: command.max, skill: command.skill }, command.yes, print, json, io);
+      return;
     case "code":
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);
       return;
@@ -309,7 +313,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
     }
     const token = resolveToken({ flag, env: io.env, server, cwd: io.cwd ?? process.cwd(), readTextFile: io.readTextFile ?? readTextFileIfPresent });
     if (token !== undefined && sendsTokenInClear(server)) {
-      io.err(printable(`annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`));
+      io.err(printable(clearTokenWarning(server)));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
     if (command.name === "setup") {

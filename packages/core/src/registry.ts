@@ -1,6 +1,7 @@
 import type { Price } from "./budgets.js";
-import { ROLES, SKILLS, type Config, type ProviderConfig, type Role, type Skill } from "./config.js";
+import { ROLES, SKILLS, type Config, type ModelSettings, type ProviderConfig, type Role, type Skill } from "./config.js";
 import { DEFAULT_DATA_LEVEL, type DataLevel } from "./data-policy.js";
+import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
 import { SUBSCRIPTION_IDS } from "./subscription-config.js";
 import { SubscriptionWorkers, type SubscriptionUsage } from "./subscriptions.js";
@@ -16,15 +17,34 @@ export interface Model {
   /** Per-skill scores that override score for that skill. */
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  scoreSource?: "config" | "default";
+  scoreSources?: Record<Skill, ScoreSource>;
   routeLabel?: string;
   usage?: SubscriptionUsage;
   data: DataLevel;
   price?: Price;
 }
 
+export type ScoreSource = "config" | "eval" | "default";
+
 /** A model's score for a skill: its per-skill score if set, else its overall score. */
 export function scoreFor(m: Model, skill?: Skill): number {
   return (skill && m.scores[skill]) ?? m.score;
+}
+
+const isEvalScored = (m: Model, skill?: Skill) => skill !== undefined && m.scoreSources?.[skill] === "eval";
+
+const ownerScore = (m: Model, skill?: Skill) => (isEvalScored(m, skill) ? m.score : scoreFor(m, skill));
+
+function configScoreSources(settings: ModelSettings): Record<Skill, ScoreSource> {
+  const configured = (skill: Skill) => settings.scores?.[skill] !== undefined || typeof settings.score === "number";
+  return Object.fromEntries(SKILLS.map((skill) => [skill, configured(skill) ? "config" : "default"])) as Record<Skill, ScoreSource>;
+}
+
+function evalTiebreak(m: Model, skill?: Skill): number {
+  if (skill === undefined) return 0;
+  if (m.scoreSources?.[skill] === "config") return Number.POSITIVE_INFINITY;
+  return scoreFor(m, skill);
 }
 
 export interface ProviderStatus {
@@ -42,6 +62,8 @@ const DEFAULT_ROLES: Role[] = ["worker", "overseer"];
 /** Keeps the list of models from every provider and fills slots by score. */
 export class Registry {
   private models = new Map<string, Model>();
+  private evals: EvalStore;
+  private evalScores = new Map<string, Partial<Record<Skill, number>>>();
   private status = new Map<string, ProviderStatus>();
   readonly subscriptions: SubscriptionWorkers;
 
@@ -49,6 +71,7 @@ export class Registry {
     private config: Config,
     private lister: Lister = (p) => listModels(p),
   ) {
+    this.evals = new EvalStore(config.dataDir);
     this.subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir);
   }
 
@@ -58,6 +81,7 @@ export class Registry {
 
   /** Asks every provider for its models. Providers that fail are marked offline. */
   async refresh(): Promise<void> {
+    this.loadEvalScores();
     await Promise.all(
       this.config.providers.map(async (p) => {
         try {
@@ -85,18 +109,46 @@ export class Registry {
     const s = this.config.models[id] ?? {};
     const from = this.provider(provider);
     const price = s.price ?? from?.price;
+    const evaluated = this.evalScores.get(id) ?? {};
+    const overallScore = typeof s.score === "number" ? s.score : undefined;
+    const hasOverallScore = overallScore !== undefined;
+    const scores: Partial<Record<Skill, number>> = {};
+    const scoreSources = {} as Record<Skill, ScoreSource>;
+    for (const skill of SKILLS) {
+      const configured = s.scores?.[skill];
+      const fromEval = hasOverallScore ? undefined : evaluated[skill];
+      const value = configured ?? fromEval;
+      if (value !== undefined) scores[skill] = value;
+      scoreSources[skill] = configured !== undefined || hasOverallScore ? "config" : fromEval !== undefined ? "eval" : "default";
+    }
     this.models.set(id, {
       id,
       provider,
       name,
       roles: (s.roles ?? DEFAULT_ROLES).filter((r) => ROLES.includes(r)),
       skills: (s.skills ?? SKILLS).filter((k) => SKILLS.includes(k)),
-      score: typeof s.score === "number" ? s.score : 0.5,
-      scores: s.scores ?? {},
+      score: overallScore ?? 0.5,
+      scores,
+      scoreSources,
+      scoreSource: hasOverallScore ? "config" : "default",
       online,
       data: s.data ?? from?.data ?? DEFAULT_DATA_LEVEL,
       ...(price ? { price } : {}),
     });
+  }
+
+  private loadEvalScores(): void {
+    try {
+      this.evalScores = this.evals.allScores();
+    } catch (e) {
+      console.warn(`Eval scores unavailable, using config and defaults: ${(e as Error).message}`);
+      this.evalScores = new Map();
+    }
+  }
+
+  reloadEvalScores(): void {
+    this.loadEvalScores();
+    for (const model of this.models.values()) this.upsert(model.provider, model.name, model.online);
   }
 
   list(): Model[] {
@@ -104,7 +156,7 @@ export class Registry {
       const id = `subscription/${name}`;
       const settings = this.config.models[id] ?? {};
       const usage = this.subscriptions.status(name);
-      return { id, provider: "subscription", name, roles: ["worker"], skills: ["code"], score: settings.score ?? 0.5, scores: settings.scores ?? {}, online: usage.available, routeLabel: this.config.subscriptions[name].routeLabel, usage, data: settings.data ?? DEFAULT_DATA_LEVEL };
+      return { id, provider: "subscription", name, roles: ["worker"], skills: ["code"], score: settings.score ?? 0.5, scores: settings.scores ?? {}, scoreSources: configScoreSources(settings), online: usage.available, routeLabel: this.config.subscriptions[name].routeLabel, usage, data: settings.data ?? DEFAULT_DATA_LEVEL };
     });
     return [...this.models.values(), ...subscriptions].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   }
@@ -133,7 +185,7 @@ export class Registry {
     );
     const pool = skill ? candidates.filter((m) => m.skills.includes(skill)) : [];
     const ranked = (pool.length ? pool : candidates).sort(
-      (a, b) => scoreFor(b, skill) - scoreFor(a, skill) || a.id.localeCompare(b.id),
+      (a, b) => ownerScore(b, skill) - ownerScore(a, skill) || evalTiebreak(b, skill) - evalTiebreak(a, skill) || a.id.localeCompare(b.id),
     );
     return ranked[0];
   }

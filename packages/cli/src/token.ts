@@ -38,6 +38,10 @@ export function sendsTokenInClear(server: string): boolean {
   return new URL(server).protocol === "http:" && !isLoopbackServer(server);
 }
 
+export function clearTokenWarning(server: string): string {
+  return `annex: warning: the token goes to ${new URL(server).host} over plain http, so anyone on the network can read it. Use https for a server that is not on this machine.`;
+}
+
 const SYSTEM_SERVICE_PORT = new URL(DEFAULT_SERVER).port;
 
 function windowsServiceTokenCopy(env: Record<string, string | undefined>): string[] {

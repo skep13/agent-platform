@@ -31,6 +31,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Apply a coding task](#apply-a-coding-task)
 - [Data policies](#data-policies)
 - [Budgets and spend](#budgets-and-spend)
+- [Model evaluations](#model-evaluations)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -957,6 +958,34 @@ outside it; it runs in the sandbox, and is refused where there is none. A task s
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
+## Model evaluations
+
+All `/api/evals` routes require the owner token or its session. Named tokens
+receive 403, missing/invalid credentials 401. With auth off, existing direct
+loopback protections apply. Builds embedding `createApp` without an eval
+runner return 503. See [EVALS.md](EVALS.md) for grading and limits.
+
+| Endpoint | Result |
+|---|---|
+| `POST /api/evals` | Body `{ "models"?: ["provider/model", ...], "all"?: true, "max"?: 10, "skill"?: "answer" or "code" or "research" or "ops", "timeoutMs"?: 30000, "dryRun"?: true }`. Give exactly one of `models` or `all: true`; a body with neither gets 400 naming that choice. `all` selects every online model, refused with 400 when that is more than 10 models unless `max` is raised for this request (`max` is allowed only with `all`). Models of the `subscription` provider and models whose provider is not in `config.providers` are never selected, also not by name. Omitted skill selects all skills. `dryRun: true` returns 200 with the plan `{ "models", "skills", "requests" }` and starts nothing. Otherwise 202 with the run, whose `models` and `total` are the planned models and request count; 400 invalid options or a model that is not an online model of a configured provider; 409 another eval is active; 500 the run could not be saved |
+| `GET /api/evals` | `{ "runs": [...] }`, newest finished/created first, including progress and timelines |
+| `GET /api/evals/results` | `{ "runs": [...] }` for runs no longer running, including stopped/failed and stale history |
+| `GET /api/evals/:id` | Run progress, results and `events` timeline; 404 unknown run |
+| `POST /api/evals/:id/stop` | Requests cancellation and returns the current run; poll until stopped. Completed runs are unchanged. 404 unknown run |
+
+Runs contain `id`, `version`, `status` (`running`, `completed`, `stopped`,
+`failed`), `createdAt`, `createdBy` (`owner`), optional `finishedAt`,
+`models`, `skills`, `completed`, `total`, `results` and `events`. Stored reads
+also expose `stale`. A result contains `model`, `skill`, `score`, `passed`,
+`total`, `errors` (tasks that got no answer: provider HTTP errors, timeouts,
+connection failures), `errored` (true when the model had any error in the run;
+such results never feed routing), `timeMs`, and optional `inputTokens`,
+`outputTokens`, `cost` when reported. Unknown usage is absent.
+`timeoutMs` is an integer from 1 to 300000. Unknown body fields are rejected.
+The owner stop-all route also cancels evals. A named token cannot cancel evals
+through stop-all. Score provenance is in `/api/models`: `scoreSources` per
+skill and `scoreSource` for the overall score.
+
 ## Push notifications
 
 The phone app (see [PHONE.md](PHONE.md)) can ask the core to send Web Push
@@ -1108,7 +1137,7 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
-| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance and whether it is online. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |

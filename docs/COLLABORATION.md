@@ -73,6 +73,90 @@ changes that touch the same files should be done one at a time, not in parallel.
   the web app does not show budgets or the `budget` event yet; there is no
   API to change budgets, only `config.yaml`.
 
+### 2026-12-16 · drew-codes-things · M2 eval suite
+
+- Branch `eval-suite`: 24 fixed `v1` tasks across answer, code, research and
+  ops, deterministic graders, no execution, no tools and no outside research.
+  Run through `annex eval <model>... [--skill s]`, `annex eval --all
+  [--max n]` or the owner-only `/api/evals` endpoints. Run timelines use
+  existing `TaskEvent` records.
+- Results and reported usage/time live under `dataDir/evals/<version>`, with
+  atomic snapshots. Current completed results fill per-skill scores; config
+  per-skill scores, then config overall score, always win, including zero.
+  `/api/models` exposes score provenance. Stale runs remain readable and
+  never route work. A service restart marks interrupted runs failed.
+- Evals share the task queue at low priority, one run at a time; a model runs
+  as many eval tasks at once as its queue limit allows. A timeout is an error
+  for that task only. If a provider ignores cancellation, its slot stays held
+  until settlement and remaining tasks for that model count as errors without
+  more calls. Partial observed usage survives stopping. No prices are invented and
+  cost does not affect ranking. Damaged run files are skipped with a warning.
+- Validation: red missing-module suite before implementation, then 5 red
+  review tests (timeout skipping, per-model concurrency, damaged run file,
+  symlinked data dir, fenced replies); 18 eval core tests and 4 CLI tests
+  pass, `npm run check` (core 585, CLI 401 passing) and `npm run build` pass,
+  plus a built-CLI smoke against a local fake provider. Linux only; no real
+  cloud/account calls were made.
+- After review (2026-12-17): a run must name its models or ask for all
+  (`POST /api/evals {}` is 400, bare `annex eval` is a usage error); `all`
+  is refused over 10 models unless `max` is raised for that request;
+  `dryRun` returns the planned models and request count, which the CLI
+  prints and confirms (`--yes` skips the question). `subscription` models
+  and models of providers missing from config are never selected. Runs
+  record `createdBy`. A failing save marks the run failed with a plain
+  reason instead of crashing the core; a symlinked evals folder at startup
+  only warns. Provider errors, timeouts and connection failures are counted
+  in `errors`; a model with any is stored `errored` and never feeds
+  routing. Eval queue waiters do not age (`JobQueue.take` gained an
+  `ages: false` option). Config scores always outrank eval scores in slot
+  choice; evals only order models at the same config or default score.
+  `research-06` now needs derived facts, so echoing the prompt fails (v1
+  edited in place because it was never released). Merged `origin/main`
+  up to #30; the subscription workers now carry `scoreSources` from config,
+  so config scores win ties against eval scores there too.
+  Each fix had a test red before and green after; 27 eval core tests and 6
+  CLI eval tests pass, `npm run check` (core 728, CLI 405 passing) and
+  `npm run build` pass, and the built CLI was run against a local fake
+  provider (bare `annex eval` exits 2, `--all` without a terminal exits 1,
+  `--all --yes` runs).
+- Docs: [EVALS.md](EVALS.md), [API.md](API.md). Left: real-provider and
+  Windows/macOS trials, broader benchmark coverage, provider budget/policy
+  work from the other M2 branches. Baseline install reported two moderate
+  and two critical dependency audit findings, left untouched. ROADMAP can
+  mark the eval item built after review; it was not edited here.
+
+### 2026-12-16 · drew-codes-things · Optional ACP stdio bridge
+
+- Added `annex acp [--repo <name>]` using stable ACP v1, mapped to existing
+  allowlisted repository chats, replayable SSE, tool results, approvals and stop.
+  No runtime dependencies. One additive core change: the chat `approval` event
+  now carries `tier` and `everyTime`; existing clients ignore them. See
+  [ACP.md](ACP.md).
+- Proved official SDK 2.15.0 agent/client communication over child stdio with a
+  throwaway script before implementation; the SDK is not a dependency. Tests in
+  `packages/cli/test/acp.test.ts` drive a fake ACP client against a fake HTTP
+  core that follows the chat service (user echo first, 409 while a turn runs).
+  Native ACP full-file diffs are unavailable, so patches use tool text.
+- Cancel waits for the core to report the stopped turn (10 second cap) and each
+  prompt ignores events before its own user echo, so a late "Stopped." never
+  leaks into the next prompt.
+- Fix round 1 (2026-12-17): publish-tier questions wait for the owner in the
+  Annex app and are never sent to the ACP client; no "always" option where the
+  core asks every time; approvals no longer block the event stream (an answer
+  in the app closes the client's request with `$/cancel_request`, and 404/409
+  on a late answer counts as answered; a 403 leaves it to the owner); SIGTERM,
+  SIGHUP and a closed stdout stop the core turn; prompts re-read the chat's
+  resume point so a core restart does not hang a session. Also the plain-http
+  token warning, fixed status-based error texts, `cancelled` for a cancel after
+  the core finished, and `repo.path` when matching by cwd. Left for the PR: the
+  startup failure text drops the option error, the chat patch has no size cap
+  and a short fence, the 60 second client timeout pre-empts a later app answer,
+  and a note on tokens in client settings files.
+- T3 Code custom commands, its apps, real Zed UI, real models and cross-platform
+  execution remain unverified. Remote access follows the Tailscale decision.
+  ROADMAP was left untouched; the M2 ACP item can be marked built after review,
+  while client-specific verification stays open. No push or PR was made.
+
 ### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
 
 - Branch `connectors-slack`: new connector interface, registry, owner chat/job

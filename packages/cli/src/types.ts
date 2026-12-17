@@ -170,7 +170,7 @@ export type ChatEvent =
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
   | { type: "step"; call: string; ok: boolean; output: string }
-  | { type: "approval"; id: string; command: string; reason: string }
+  | { type: "approval"; id: string; command: string; reason: string; tier?: string; everyTime?: boolean }
   | { type: "approval_answer"; id: string; decision: string }
   | { type: "todo"; items: { text: string; status: string }[] }
   | { type: "compact"; before: number; after: number }
