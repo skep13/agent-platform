@@ -138,6 +138,18 @@ changes that touch the same files should be done one at a time, not in parallel.
   saved chat's file for its stamp, which costs one file read per chat.
   Not on this branch: a job a token scheduled while granted keeps running as
   the owner after the grant goes (also on main); it is a separate fix.
+- Merged with task uploads (PR 36): upload routes are registered after the
+  `/api/tasks/:id/*` middleware, so a token that cannot see a project task
+  gets 404 on `GET /api/tasks/:id/uploads/:uploadId`, and a token whose
+  grant went gets 403 on `POST /api/tasks/:id/message` with files (creating
+  a task in a project it no longer has is still 400, as before). Uploads on
+  a project task take the project's level through `jobOf`. Three tests guard
+  this; they passed on the merge as is and each fails when its check is
+  removed. Left: per-token upload usage still counts by token name
+  (`upload.token`), so a re-created name takes over the old token's usage;
+  switching it to the token stamp means threading the stamp through
+  `TaskStore.message` and changing an upload test that counts by name, so it
+  was not done here.
 - Decision for Jacob (left as is): a chat's or task's data level is fixed
   when it is made; making a project stricter later does not change existing
   chats, the same as the install `dataPolicy` today.

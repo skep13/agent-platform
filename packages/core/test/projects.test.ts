@@ -16,7 +16,7 @@ import { DEFAULT_APPROVALS, PROJECTS_FILE, ProjectStore } from "../src/projects.
 import { Registry } from "../src/registry.js";
 import type { Scheduler } from "../src/schedules.js";
 import { createApp } from "../src/server.js";
-import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
+import { DEFAULT_MAX_REVISIONS, TaskStore, uploadsOf, type Task } from "../src/tasks.js";
 
 const PROVIDERS = [
   { id: "home", baseUrl: "http://home.test/v1", data: "local-only" },
@@ -823,5 +823,53 @@ describe("review round 2 edges", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("uploads on project tasks", () => {
+  const textFile = (name: string, text: string) => ({ name, data: Buffer.from(text).toString("base64") });
+  const fetchUpload = (s: Awaited<ReturnType<typeof setup>>, token: string, task: string, upload: string) => s.app.request(`/api/tasks/${task}/uploads/${upload}`, { headers: { authorization: `Bearer ${token}` } });
+
+  it("hides a project task's uploads from a token that cannot see the task", async () => {
+    const s = await setup();
+    await s.project({ id: "secret" });
+    const guest = await s.named("guest");
+    const made = await s.api(s.owner, "POST", "/api/tasks", { prompt: "Say hello", project: "secret", files: [textFile("plan.txt", "UPLOAD-SECRET-77")] });
+    expect(made.status).toBe(201);
+    await s.settle(made.json.id);
+    const upload = uploadsOf(s.tasks.get(made.json.id)!)[0]!;
+    expect((await fetchUpload(s, s.owner, made.json.id, upload.id)).status).toBe(200);
+    const hidden = await fetchUpload(s, guest, made.json.id, upload.id);
+    expect(hidden.status).toBe(404);
+    expect(await hidden.text()).not.toContain("UPLOAD-SECRET-77");
+  });
+
+  it("takes no new files from a token whose grant went, and still lets it read its own", async () => {
+    const s = await setup();
+    await s.project({ id: "shared" });
+    const helper = await s.named("helper");
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "helper" });
+    const made = await s.api(helper, "POST", "/api/tasks", { prompt: "Say hello", project: "shared", files: [textFile("a.txt", "first")] });
+    expect(made.status).toBe(201);
+    await s.settle(made.json.id);
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    const upload = uploadsOf(s.tasks.get(made.json.id)!)[0]!;
+    expect((await fetchUpload(s, helper, made.json.id, upload.id)).status).toBe(200);
+    const message = await s.api(helper, "POST", `/api/tasks/${made.json.id}/message`, { note: "and this", files: [textFile("b.txt", "second")] });
+    expect(message.status).toBe(403);
+    expect(uploadsOf(s.tasks.get(made.json.id)!)).toHaveLength(1);
+    const before = s.tasks.list().length;
+    const again = await s.api(helper, "POST", "/api/tasks", { prompt: "Say hello", project: "shared", files: [textFile("c.txt", "third")] });
+    expect(again.status).toBe(400);
+    expect(s.tasks.list()).toHaveLength(before);
+  });
+
+  it("keeps a project task's uploads at the project's data level", async () => {
+    const s = await setup();
+    await s.project({ id: "private", data: "local-only" });
+    const made = await s.api(s.owner, "POST", "/api/tasks", { prompt: "Say hello", project: "private", files: [textFile("a.txt", "x")] });
+    expect(made.status).toBe(201);
+    await s.settle(made.json.id);
+    expect(uploadsOf(s.tasks.get(made.json.id)!)[0]!.data).toBe("local-only");
   });
 });
