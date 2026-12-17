@@ -22,13 +22,22 @@ export type InnerEvent =
   | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
   | { type: "failed"; at: string; error: string };
 
+export interface UploadInfo {
+  id: string;
+  name: string;
+  kind: "image" | "text";
+  type: string;
+  size: number;
+  data: string;
+}
+
 export type TaskEvent =
   | InnerEvent
-  | { type: "created"; at: string; prompt: string }
+  | { type: "created"; at: string; prompt: string; uploads?: UploadInfo[] }
   | { type: "routed"; at: string; skill: string; reason: string; by: string | null }
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
-  | { type: "message"; at: string; note: string }
+  | { type: "message"; at: string; note: string; uploads?: UploadInfo[] }
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: InnerEvent }
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
