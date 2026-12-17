@@ -88,6 +88,12 @@ it("sends a user message's images as inline data parts before its text", async (
   expect(seen[0]!.body.contents).toEqual([{ role: "user", parts: [{ inlineData: { mimeType: "image/jpeg", data: "/9j/4AAQ" } }, { text: "What is this?" }] }]);
 });
 
+it("refuses an image type Google does not take, sending nothing", async () => {
+  const failed = adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "x", images: [{ mediaType: "image/svg+xml", base64: "PHN2Zz4=" }] }] }, credentials);
+  await expect(failed).rejects.toThrow(/image\/svg\+xml/);
+  expect(seen).toHaveLength(0);
+});
+
 it("pins the explicit key, endpoint and Gemini route over SDK environment defaults", async () => {
   for (const [name, value] of Object.entries({ GOOGLE_API_KEY: "fake-other-google-key", GEMINI_API_KEY: "fake-other-gemini-key", GOOGLE_GENAI_USE_ENTERPRISE: "true", GOOGLE_GENAI_API_VERSION: "invalid", GOOGLE_GENAI_USE_VERTEXAI: "true", GOOGLE_CLOUD_PROJECT: "fake-project", GOOGLE_CLOUD_LOCATION: "fake-region", GOOGLE_GEMINI_BASE_URL: "http://127.0.0.1:1", GOOGLE_VERTEX_BASE_URL: "http://127.0.0.1:1" })) vi.stubEnv(name, value);
   replies.push(json(200, response()));

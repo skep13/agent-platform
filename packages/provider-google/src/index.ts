@@ -95,6 +95,13 @@ class KnownFailure extends Error {
   }
 }
 
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+function imagePart(where: string, image: ImageInput): Part {
+  if (!IMAGE_TYPES.includes(image.mediaType)) throw new KnownFailure(`${where}: Google models are sent only ${IMAGE_TYPES.join(", ")} images, not ${image.mediaType}`);
+  return { inlineData: { mimeType: image.mediaType, data: image.base64 } };
+}
+
 interface Call {
   where: string;
   client: GoogleGenAI;
@@ -292,7 +299,7 @@ function toContents(where: string, messages: AgentMessage[]): Content[] {
       else contents.push({ role: "user", parts: [part] });
       continue;
     }
-    const images: Part[] = message.role === "user" && "images" in message ? (message.images ?? []).map((image) => ({ inlineData: { mimeType: image.mediaType, data: image.base64 } })) : [];
+    const images: Part[] = message.role === "user" && "images" in message ? (message.images ?? []).map((image) => imagePart(where, image)) : [];
     const parts: Part[] = [...images, ...(message.content ? [{ text: message.content }] : [])];
     if ("toolCalls" in message) {
       for (const call of message.toolCalls) {
