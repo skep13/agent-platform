@@ -48,14 +48,20 @@ changes that touch the same files should be done one at a time, not in parallel.
   no PDF reader in the dependencies and none was added.
 - Defaults with no precedent, for the owner to confirm: 5 files, 4 MB each,
   12 MB per task; images at most 40 megapixels (width and height read from
-  the PNG, GIF, WebP and JPEG headers, no dependency); text in the prompt cut
+  the PNG, GIF, WebP and JPEG headers and from every frame, the largest
+  wins, at most 4096 frames, one JPEG frame header; no dependency); text in
+  the prompt cut
   at 20,000 characters a file and 40,000 in all; the body minus the files'
   base64 stays under 256 KB.
-- Disk room (new config `tasks.uploads`): `maxStoredMB` 1024 for the whole
-  install, counted from the uploads folder at start and kept on every save
-  and delete; `perTokenMB` 256 for each named token, counted from the uploads
-  it sent (`token` on the upload) on tasks that are not rejected. The owner
-  is held only by the install-wide cap. Over either cap answers 507 before
+- Disk room (new config `tasks.uploads`, whole MB from 1 to 1048576):
+  `maxStoredMB` 1024 for the whole install, counted from the uploads folder
+  at start (regular files and folders only, links never followed, anything
+  else named in a warning) and kept on every save and delete; `perTokenMB`
+  256 for each named token, a running total of the uploads it sent (`token`
+  on the upload) on tasks that are not rejected, built at start. Both count
+  disk use: each file rounded up to 4 KiB plus 4 KiB per task folder. A save
+  that fails part way removes what it wrote, and the task folder if it made
+  it. The owner is held only by the install-wide cap. Over either cap answers 507 before
   anything is written. Rejecting a task deletes `uploads/<task>/`; approved,
   failed and stopped tasks keep their files (there is no task delete).
 - Routing in `tasks.ts`: each upload records the task's data level when it

@@ -1050,8 +1050,11 @@ A task can carry files: screenshots, logs and documents. Send them with
   trusted from the name or a header: an image must start like a PNG, JPEG,
   WebP or GIF (its type is then the one the bytes show), and a text file
   must be UTF-8 with no NUL bytes. An image's width and height are read from
-  its header and it may be at most 40 megapixels; one whose size cannot be
-  read is refused. PDF is refused (no PDF reader comes with
+  its header and from every frame (GIF image blocks, APNG `fcTL`, WebP
+  `VP8 `/`VP8L`/`ANMF` inside `VP8X`), taking the largest, and it may be at
+  most 40 megapixels. One whose size cannot be read is refused, and so is a
+  JPEG with more than one frame header or an image with more than 4096
+  frames. PDF is refused (no PDF reader comes with
   the core; send the text as `.txt`), and so are SVG, HTML and every other
   type.
 - Limits: 5 files per task, 4 MB per file, 12 MB per task in all, counting
@@ -1061,7 +1064,11 @@ A task can carry files: screenshots, logs and documents. Send them with
   all (default 1024), counted from the uploads folder when the core starts.
   Each named token may keep at most `tasks.uploads.perTokenMB` (default 256)
   in the files it sent, on tasks it started or messaged; the owner token is
-  held only by the install-wide cap. Rejecting a task deletes its files and
+  held only by the install-wide cap. Both are whole megabytes from 1 to
+  1048576. Room is counted as the disk uses it: each file rounded up to
+  4 KiB, plus 4 KiB for each task folder. At start only regular files and
+  folders are counted; links are never followed, and anything else is named
+  in one warning line. Rejecting a task deletes its files and
   frees their room for everyone.
 
 ```yaml
