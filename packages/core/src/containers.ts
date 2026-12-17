@@ -95,13 +95,14 @@ function gitMount(root: string): string[] {
   return existsSync(git) ? ["--mount", `type=bind,source=${git},target=${WORK_GIT},readonly`] : [];
 }
 
-export function runArgs(job: JobContainer, root: string, name: string, words: string[]): string[] {
+export function runArgs(job: JobContainer, root: string, name: string, words: string[], keepStdinOpen = false): string[] {
   if (root.includes(",")) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
   const { settings } = job;
   return [
     ...job.runtime.prefix,
     "run",
     "--rm",
+    ...(keepStdinOpen ? ["-i"] : []),
     "--name",
     name,
     "--label",

@@ -5,6 +5,7 @@ import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
+import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -72,6 +73,7 @@ export interface Config {
   };
   dataDir: string;
   providers: ProviderConfig[];
+  subscriptions: SubscriptionConfig;
   /** Keyed "provider/model". */
   models: Record<string, ModelSettings>;
   /** Pins: slot role -> "provider/model". */
@@ -84,6 +86,7 @@ export const DEFAULT_CONFIG: Config = {
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
   dataDir: "./data",
   providers: [],
+  subscriptions: DEFAULT_SUBSCRIPTIONS,
   models: {},
   slots: {},
 };
@@ -210,6 +213,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   if (!p?.id || !baseUrl) {
     throw new Error(`providers[${index}] needs an id and a baseUrl`);
   }
+  if (p.id === "subscription") throw new Error("provider id subscription is reserved for CLI workers");
   if (p.id.includes("/")) throw new Error(`provider id "${p.id}" can't contain "/"`);
   const trimmed = baseUrl.replace(/\/+$/, "");
   if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
@@ -243,6 +247,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     tasks: normalizeTasks(readSection(r.tasks, "tasks", TASKS_KEYS), baseDir),
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
+    subscriptions: normalizeSubscriptions(r.subscriptions),
     models: r.models ?? {},
     slots: r.slots ?? {},
   };
