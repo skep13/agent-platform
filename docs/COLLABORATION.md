@@ -38,6 +38,70 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M2 projects with memory and approval rules (branch `projects-scoped`, not pushed)
+
+- New `projects.ts`: `ProjectStore` keeps owner-made projects (id, name,
+  optional repo, data level, budget, approval rules, granted tokens) in
+  `dataDir/projects.json` (0600), like `tokens.json`; each project's notes are
+  `dataDir/projects/<id>/memory.md`, read and written with the existing
+  `knowledge.ts` functions. `project` is accepted on tasks, chats and
+  schedules; `/api/projects` routes and `annex project ...` manage them. Docs:
+  API.md (Projects section), PROVIDERS.md.
+- Touched: `knowledge.ts` (`notesPrompt`, project notes, `search_chats` and
+  `remember` take the project), `owner-tools.ts` and `schedules.ts` (jobs keep
+  their project), `assistant.ts` (a job runs in a chat of its project),
+  `chat-service.ts` (`project`, `by` on summaries, `scope()`), `tasks.ts`
+  (`useProjects`, project notes in worker prompts, project data base, phone
+  answers owner-only under `commands: owner`, `stopAll` filter), `guard.ts`
+  (`jobLevel` base, a `project <id>` budget scope, `usageOfProject`),
+  `budgets.ts` (`readLimits` exported, `project` on ledger lines), `server.ts`,
+  `main.ts`, and the CLI. The CLI test harness can start with projects.
+- Defaults chosen with no precedent, for Jacob to confirm or change: an
+  install with no projects behaves as before, including every named token
+  seeing every non-project task and chat; approval rules default to today
+  (`apply` granted, `pullRequest` owner, `commands` granted) and the owner may
+  set `pullRequest: granted`, which lets granted tokens push with the owner's
+  GitHub token (security-sensitive); `publish`-tier questions stay owner-only
+  whatever the rules say; `reject` has no rule (anyone who can see the task);
+  a named token sees non-project items, granted projects' items and its own
+  items (also after its grant is removed); a token not granted gets 404, not
+  403, so project ids do not leak; only the owner makes or changes projects
+  and reads project notes, and granted tokens see a short project view
+  without grants or budget; a project's data level defaults to `dataPolicy`,
+  the owner may set any level (looser included) and may still loosen single
+  jobs inside it, a named token only tightens from the project's level;
+  project tasks get install notes plus project notes in the worker prompt
+  (tasks with no project still get none, as before); `remember` and `forget`
+  in a project chat touch only project notes; install chats no longer find
+  project chats with `search_chats` or see project jobs; a project chat sees
+  only its project's jobs; a project with a repo pins tasks and chats to it;
+  projects with unfinished tasks, chats or jobs cannot be removed, removed
+  ids are never reused, notes stay on disk; a removed project's leftover
+  items count as owner-only and `local-only`; revoking a token drops its
+  grants; grants must name existing tokens.
+- Open question in ROADMAP ("may a project's code and uploads go to other
+  people's models"): answered per project by its data level, which defaults
+  to the install's (`allow` unless set). A stricter default for new projects
+  (PROVIDERS.md once planned "local only") is a one-line change in
+  `ProjectStore.create` if Jacob prefers it; the network is not built, so no
+  "other people's models" exist beyond configured providers yet. ROADMAP was
+  not edited.
+- Task uploads (branch `task-uploads`, built in parallel): no upload code was
+  touched. Uploads under `/api/tasks/:id/...` are already hidden from tokens
+  that cannot see the task (middleware in `server.ts`), and a task's models
+  are chosen through `jobOf`, which now includes the project's level, so
+  uploads that go only to models the task's guard allows follow the project
+  too. If uploads need their own folder per project,
+  `ProjectStore.memoryHome(id)` is the place to add a sibling.
+- Tests: `packages/core/test/projects.test.ts` (29) and
+  `packages/cli/test/projects.test.ts` (4); red on origin/main and the old CLI,
+  and each rule was reverted one at a time (28 reverts) to see its test fail.
+- Left: a web app project selector (the task and chat forms have no data
+  selector either); budgets only through the API, not the CLI; `/api/queue`
+  still lists every waiting task id to every token (ids only); subscription
+  CLI workers do not get project notes; Slack and other connector jobs never
+  run in a project; skills stay install-wide; no per-project event stream.
+
 ### 2026-12-17 · drew-codes-things · M2 data policies and budgets
 
 - Branch `data-policy-budgets`. New `data-policy.ts` (levels `local-only`,

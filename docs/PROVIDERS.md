@@ -89,9 +89,11 @@ Every project and task has a data policy:
 
 Built so far (M2): three levels, `local-only`, `no-training` and `allow`, set
 on providers, models, tasks and chats, with an install-wide default
-(`dataPolicy`) of `allow`, so existing setups route as before. Not built yet:
-named providers, asking before a local-only job uses a cloud model, and
-per-project levels. See [API.md](API.md#data-policies).
+(`dataPolicy`) of `allow`, so existing setups route as before. A project can
+set its own level, which its tasks, chats and jobs start from instead of
+`dataPolicy`; a new project uses `dataPolicy` unless the owner gives one. Not
+built yet: named providers and asking before a local-only job uses a cloud
+model. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
 
 ## Choosing between local and cloud
 
@@ -146,9 +148,9 @@ records cost and time, so slot choices can weigh quality against price.
 Built so far (M2): a usage ledger from the providers' own usage figures
 (unknown cost stays unknown), monthly and daily spend and token limits
 overall, per provider and per named token, warnings and hard stops that fall
-back to free models or refuse. No limits are set by default. Not built yet:
-budgets per task or project, and usage from the Anthropic and Google
-adapters. See [API.md](API.md#budgets-and-spend).
+back to free models or refuse, and a budget per project. No limits are set by
+default. Not built yet: budgets per task, and usage from the Anthropic and
+Google adapters. See [API.md](API.md#budgets-and-spend).
 
 ## In the app
 
