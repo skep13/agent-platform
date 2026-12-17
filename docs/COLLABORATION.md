@@ -38,6 +38,47 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-16 · drew-codes-things · Subscription workers (M2, local branch, no real run)
+
+- New `subscription-config.ts`, `subscriptions.ts`, `subscription-switch.ts`;
+  wiring in `config.ts`, `registry.ts`, `tasks.ts`, `main.ts`, and an
+  optional `-i` in `containers.ts` `runArgs`. Owner's own Claude Code and
+  Codex CLI as coding workers `subscription/claude-code` and
+  `subscription/codex-cli`, off unless `subscriptions.<cli>.enabled`. Design
+  and limits: [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md).
+- Runs per hour and per day persist in `dataDir/subscription-usage.json`;
+  over the limit or switched off, the route is refused with a `subscription`
+  timeline event and the task falls back to the next worker unless the task
+  named the model. `GET /api/models` shows `routeLabel` and `usage`.
+- Task text goes to the CLI on stdin by default; a bare `{task}` argument must
+  follow `--`. Commands must be a name on PATH or an absolute path.
+- Tested only with fake CLIs (node scripts). No real Claude Code or Codex run;
+  flags come from `--help` of codex-cli 0.174.0 and Claude Code 2.1.348.
+- Know this: the host jail and task containers have no network and no CLI
+  login, so a real run only works with `allowUnsandboxed: true` on a host with
+  no jail. Making a safe sandbox for a signed-in CLI is open. Only `commands`
+  tier tasks may use these workers. ROADMAP M2 may want a line saying so.
+- Security fixes after review (2026-12-17): tasks record `createdBy`; only
+  the owner token's tasks and notes reach a subscription worker (403 on
+  `POST /api/tasks` for a named token naming one; slot pins, scores,
+  fallbacks and revisions give named tokens API workers). Tasks saved before
+  this have no `createdBy` and count as not the owner's.
+- `jail.ts` now hides `~/.claude`, `~/.claude.json`, `~/.codex`,
+  `~/.config/claude`, `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` from jailed
+  commands. `delegates.ts` `delegateEnv` now passes `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR`, the proxy variables, `NODE_EXTRA_CA_CERTS` and
+  `SSL_CERT_FILE` (this reaches the existing delegates too).
+- Claude Code runs with `--setting-sources user --strict-mcp-config` (config
+  refused without them). Codex is refused before the run is counted when the
+  worktree has a `.codex` entry. Not verified against real CLIs: whether
+  Claude Code still loads project skills, agents or commands with those flags,
+  and where Codex reads project `.rules` files.
+- A route with no jail and `allowUnsandboxed: false` is listed offline. A
+  damaged or future-dated `subscription-usage.json` no longer stops the core:
+  both routes go offline with the file named, at start-up and in
+  `annex doctor`. Still open: a route on a host with a jail (or in a
+  container) is listed online and each run fails after it is counted.
+
 ### 2026-12-16 · drew-codes-things · M2 phone app: installable web app and Web Push
 
 - New phone views in the web app at `/#phone` (`apps/web/src/Phone.tsx`,

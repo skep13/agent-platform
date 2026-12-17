@@ -45,8 +45,12 @@ const SECRET_PATHS = [
   ".npmrc",
   ".pypirc",
   ".zhistory",
+  ".claude",
+  ".claude.json",
+  ".codex",
   ".local/share/fish/fish_history",
   ".config/annex",
+  ".config/claude",
   ".config/gh",
   ".config/gcloud",
   ".config/git/credentials",
@@ -61,12 +65,14 @@ const SECRET_PATHS = [
   "Library/Application Support/Firefox",
 ];
 const SHELL_HISTORY = /^\..*_history$/;
+const CLI_LOGIN_FOLDER_SETTINGS = ["CODEX_HOME", "CLAUDE_CONFIG_DIR"];
 const extraSecrets = new Set<string>();
 
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
   const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
-  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"));
+  const movedLogins = CLI_LOGIN_FOLDER_SETTINGS.map((name) => process.env[name]?.trim()).filter((path): path is string => Boolean(path)).map((path) => resolve(path));
+  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"), join(configHome, "claude"), ...movedLogins);
 }
 
 
