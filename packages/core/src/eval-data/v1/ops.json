@@ -1,0 +1,62 @@
+[
+  {
+    "prompt": "Read only: service logs show successful responses at 09:00 and 09:01, then HTTP 503 at 09:02. Return only the HTTP failure status number.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 503,
+      "tolerance": 0
+    },
+    "id": "ops-01",
+    "skill": "ops"
+  },
+  {
+    "prompt": "Runbook supplied: If disk usage exceeds 90%, alert the owner. Usage is 94%. Return only alert or wait. Do not run commands.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "alert"
+    },
+    "id": "ops-02",
+    "skill": "ops"
+  },
+  {
+    "prompt": "Supplied monitoring: api=healthy, cache=failed. Return JSON mapping api and cache to boolean health.",
+    "grader": {
+      "kind": "json",
+      "value": {
+        "api": true,
+        "cache": false
+      }
+    },
+    "id": "ops-03",
+    "skill": "ops"
+  },
+  {
+    "prompt": "Supplied capacity: volume has 200 GB total, 150 GB used. Return only free space in GB.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 50,
+      "tolerance": 0
+    },
+    "id": "ops-04",
+    "skill": "ops"
+  },
+  {
+    "prompt": "Supplied runbook: after a failed deployment, restore the previous release before retrying. Deployment failed. Reply restore or retry. Do not execute anything.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "restore"
+    },
+    "id": "ops-05",
+    "skill": "ops"
+  },
+  {
+    "prompt": "Read only: health endpoints are /health for liveness and /ready for readiness. Return only the readiness path.",
+    "grader": {
+      "kind": "regex",
+      "pattern": "^/ready$",
+      "example": "/ready"
+    },
+    "id": "ops-06",
+    "skill": "ops"
+  }
+]

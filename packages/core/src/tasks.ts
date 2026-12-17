@@ -483,6 +483,10 @@ export class TaskStore extends EventEmitter {
     return { ...task, queue: place ?? { model: null, priority: task.options?.priority ?? "normal", position: null, estimatedWaitSeconds: null } };
   }
 
+  evalQueue(): JobQueue {
+    return this.queue;
+  }
+
   queueSnapshot(): QueueSnapshot {
     return this.queue.snapshot();
   }
