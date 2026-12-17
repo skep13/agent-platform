@@ -118,6 +118,51 @@ changes that touch the same files should be done one at a time, not in parallel.
     a token's commands have the network (API.md says so now); owner jailed
     runs no longer see the shared folder, and an owner chat a token has
     touched loses the browser and owner MCP tools.
+- Review 2 of this branch:
+  - N1 MEDIUM (from review 1's fix): `tokenTouched` was saved only when the
+    turn ended, so a token could park its turn on a question, and after a
+    restart the owner's next turn ran its files unjailed. `markTokenTouched`
+    now saves the chat at once (in `send` before the turn and in
+    `answerApproval`) and refuses with 503 when it cannot. A task's answer
+    path saves `touchedByToken` at once too.
+  - N2 HIGH (pre-existing): any named token could apply its chat (and a task
+    by the same rule) into the owner's checkout, with no project, and the
+    owner's next fresh chat ran the token's script and read its `AGENTS.md`
+    as the owner's. `DEFAULT_APPROVALS.apply` is now `owner`, which covers
+    work with no project and new projects; a project can still set
+    `granted`, and API.md and `annex project rule` help say what that means.
+    Existing projects keep the `granted` they were saved with (they store
+    all three rules, so a default cannot be told from a choice): Jacob may
+    want a migration or a note in the release.
+  - N3 MEDIUM (pre-existing): `remember` (and `forget`) were offered in
+    token turns and wrote the owner's global notes (or the project's), which
+    every owner chat puts in its prompt. Neither is offered in a turn a
+    token causes or in a chat it touched. Checked the other things owner
+    prompts include: instruction files (handled by apply and the untrusted
+    heading), approved skills (`propose_skill` stays, since only the owner
+    can approve a proposal and sees its body), project notes (only by
+    `remember` and the owner-only memory routes) and the file overview.
+    Instruction files in the shared folder, which a token's job with no
+    project can write, are now shown to the owner's jobs and phone chats
+    under the untrusted heading.
+  - Lows: untrusted instruction lines are quoted with `| ` (K1); API.md has
+    the upgrade note (chats a token wrote in before this change have no
+    flag) and that with no sandbox the owner cannot run commands in a
+    touched chat.
+  - Left for Jacob (review 2 L4, pre-existing): with `commands: granted`, a
+    granted token answering "once" to a question from the owner's own
+    unjailed turn (or owner `interactive` task) lets that one command run
+    outside the sandbox. The token cannot choose the command. Closing it
+    would mean tokens answer only questions from sandboxed work, which
+    changes what `safety.test.ts` "lets it answer the rest" and the
+    commands-rule test in `projects.test.ts` were written to allow, so it
+    is your call.
+  - Jacob's tests changed for the new rules: `projects.test.ts` expects
+    `apply: owner` as the default (also for work with no project), the
+    approve test sets `apply: granted` on its open project, and the
+    grant-gone test no longer lists `remember` and `forget` for a token's
+    turn; in `safety.test.ts` the action-log test now shows a named token's
+    `/approve` refused (403) and the owner's recorded.
 - Defaults chosen with no precedent, for Jacob to confirm or change: a
   token's chat and `interactive` task lose the network inside commands and
   can no longer write outside their working copy (as unattended runs);
@@ -143,7 +188,10 @@ changes that touch the same files should be done one at a time, not in parallel.
   `token-sticky.test.ts` (T2, T2 after a restart, T2b, T3, J4, the task
   case, R2, L1, L2, L5): red on the merge 10a0779 except T2b (PR 40
   already answers 403); the instruction heading check also failed with the
-  heading forced back to the owner's.
+  heading forced back to the owner's. Its review 2 block (N1 restart while
+  a question waits, A1, A2 with explicit `granted`, task apply, M1, K1, the
+  shared folder heading, an owner control): red on f335ec2 except the
+  owner control, which passes there by design.
 - Not covered here: a secret folder nested inside a job's own folder is
   shown again when the job folder is mounted (pre-existing, needs an odd
   layout); `search_chats` and approvals on others' chats are on PR 40.

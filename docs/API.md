@@ -994,18 +994,38 @@ therefore cannot read the server's files from a token's chat.
 
 This is sticky, because what a token wrote stays in the working copy: once a
 named token has sent a message in a chat or answered one of its questions,
-every later turn in that chat, the owner's included, runs as above (saved as
-`tokenTouched` with the chat, so it survives a restart). In the same way a
-task records `touchedByToken: true` once a named token revised it or
-answered one of its questions, and every later revision runs in the sandbox.
+every later turn in that chat, the owner's included, runs as above. It is
+saved as `tokenTouched` with the chat at once, before the token's turn
+starts or its answer is taken, so a restart in the middle of that turn keeps
+it; if the chat cannot be saved, the message or answer is refused with 503.
+In the same way a task records `touchedByToken: true` (saved at once) once a
+named token revised it or answered one of its questions, and every later
+revision runs in the sandbox. Chats and tasks a token worked in before this
+change have no flag, since that cannot be known afterwards, and stay as they
+were. On a machine with no sandbox, the owner cannot run commands in such a
+chat or task either (unless a container applies).
+
 An "always" a named token gives answers only for later turns a token
-causes; in the owner's turns the question is asked again. In such chats
-`AGENTS.md`, `CLAUDE.md` and `.annex/instructions.md` from the working copy
-are shown to the model as information that may not be the owner's, not as
-"Project instructions from the owner", and a chat that only reads (plan
-mode before any change) reads its own working copy, not the owner's real
-checkout. The owner's own chats and `interactive` tasks that no token has
-touched run commands as before.
+causes; in the owner's turns the question is asked again. In chats a token
+caused or touched, `AGENTS.md`, `CLAUDE.md` and
+`.annex/instructions.md` from the working copy are shown to the model as
+information that may not be the owner's, not as "Project instructions from
+the owner", with every line quoted with `| ` so a line in the file cannot
+look like a new part of the prompt. Chats on the shared folder (the owner's
+jobs and phone chats) show its instruction files the same way, because a
+token's job with no project can write there. A chat that only reads (plan
+mode before any change) and is token-caused reads its own working copy, not
+the owner's real checkout. Turns a token causes or has touched get no
+`remember` and no `forget`, so a token cannot add to or remove the notes
+that every owner chat (or every chat of the project) puts in its prompt.
+The owner's own chats and `interactive` tasks that no token has touched run
+commands as before.
+
+Applying a chat or task (`POST /api/chats/:id/apply`, `POST
+/api/tasks/:id/apply` and `/approve`) is for the owner token only when there
+is no project, and in a project unless the project sets `approvals.apply` to
+`granted`: applied work lands in the owner's checkout, where the owner's own
+chats, tasks and tools later run it outside the sandbox.
 
 A repository a turn creates inside a chat's working copy (a nested `.git`)
 makes `GET /api/chats/:id/diff` answer 409 with the reason instead of 500;
@@ -1403,14 +1423,19 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 
 | Action | What it covers | Default |
 |---|---|---|
-| `apply` | `POST /api/tasks/:id/apply`, `/approve`, and `POST /api/chats/:id/apply` | `granted` |
+| `apply` | `POST /api/tasks/:id/apply`, `/approve`, and `POST /api/chats/:id/apply` | `owner` |
 | `pullRequest` | `POST /api/tasks/:id/pr` (push and open or update the pull request) and `/pr/comments` | `owner` |
 | `commands` | Answering a task's or chat's question about a command, and whether a phone answer must come from the owner | `granted` |
 
   A question about a command that reaches the network or publishes (the
   `publish` tier) is always for the owner only, whatever the rule says.
   `pullRequest: granted` lets granted tokens push with the owner's GitHub
-  token; set it only for tokens you trust with that.
+  token; set it only for tokens you trust with that. `apply: granted` lets a
+  granted token merge its work into the owner's checkout, so its code runs as
+  the owner the next time the owner's own work runs it (tests, scripts,
+  `AGENTS.md`); set it only for tokens you trust with that. Projects made
+  before `apply` defaulted to `owner` keep the `granted` they were saved
+  with.
 - `tokens`: named tokens granted the project (each must exist; 400
   otherwise). Revoking a token removes its grants.
 
@@ -1421,7 +1446,8 @@ What a project's work sees:
   before.
 - `remember` in a project chat writes to the project's notes, with a level tag
   as in `memory.md`; untagged project notes count as the project's level.
-  `forget` only touches the project's notes.
+  `forget` only touches the project's notes. Neither is offered in a turn a
+  named token causes or in a chat it has touched.
 - `search_chats` in a project chat finds chats with no project and chats of
   the same project. A chat with no project no longer finds project chats.
 - `schedule_job` in a project chat makes the job in that project; `list_jobs`
