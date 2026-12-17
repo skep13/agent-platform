@@ -99,7 +99,7 @@ const tasks = openTasksOrExit();
 const annexHome = join(homedir(), ".annex");
 function openProjectsOrExit(): ProjectStore {
   try {
-    return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
+    return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
   } catch (e) {
     console.error(`projects error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
     process.exit(1);

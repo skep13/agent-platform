@@ -63,6 +63,7 @@ export class ProjectError extends Error {
 
 export interface ProjectChecks {
   knownRepo?: (given: string) => boolean;
+  listedRepo?: (given: string) => string | null;
   knownToken?: (name: string) => boolean;
 }
 
@@ -297,7 +298,7 @@ export class ProjectStore {
     }
     if (typeof raw !== "string" || !raw.trim() || raw.length > REPO_MAX) throw new ProjectError("repo must be a repository name, or null for none", "invalid");
     if (this.checks.knownRepo && !this.checks.knownRepo(raw.trim())) throw new ProjectError(`"${raw.trim()}" is not on this server's list of repositories`, "invalid");
-    project.repo = raw.trim();
+    project.repo = this.checks.listedRepo?.(raw.trim()) ?? raw.trim();
   }
 
   private setData(project: Project, raw: unknown): void {

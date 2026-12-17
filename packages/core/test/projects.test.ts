@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SSEStreamingApi } from "hono/streaming";
@@ -531,6 +531,19 @@ describe("project lifecycle and repositories", () => {
     expect(existsSync(join(removed.json.memory, "memory.md"))).toBe(true);
     expect((await s.api(s.owner, "GET", "/api/projects/busy")).status).toBe(404);
     expect((await s.api(s.owner, "POST", "/api/tasks", { prompt: "x", project: "busy" })).status).toBe(400);
+  });
+
+  it("stores the listed path of a project's repository, not the path it was given as", async () => {
+    const real = repo();
+    const link = join(tmp("link"), "repo-link");
+    symlinkSync(real, link, "junction");
+    const config = normalizeConfig({ server: { auth: "off" }, providers: PROVIDERS, models: MODELS });
+    const registry = new Registry(config, async (p) => SERVED[p.id] ?? []);
+    await registry.refresh();
+    const tasks = new TaskStore(registry, async () => "answer", null, DEFAULT_MAX_REVISIONS, NO_SPLIT, { turn: async () => ({ content: "ok", toolCalls: [] }), workspace: link, repos: [], sandboxDir: tmp("sbx") });
+    const projects = new ProjectStore(tmp("data"), tmp("home"), { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given) });
+    const made = projects.create({ id: "linked", repo: realpathSync.native(real) }, "owner");
+    expect(made.repo).toBe(link);
   });
 
   it("holds a project's tasks to its repository", async () => {
