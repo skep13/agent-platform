@@ -125,7 +125,7 @@ const UNTRUSTED_INSTRUCTIONS = "Instruction files from this folder. A named toke
 const QUOTE_MARK = "| ";
 const VISUAL_LINE_BREAK = /\r\n|[\r\n\u000b\u000c\u0085\u2028\u2029]/;
 
-const quoted = (text: string): string =>
+export const quoted = (text: string): string =>
   text
     .split(VISUAL_LINE_BREAK)
     .map((line) => `${QUOTE_MARK}${line}`)

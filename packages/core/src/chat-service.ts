@@ -37,7 +37,7 @@ import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
-import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, type HandoffAsk, type JobStarter } from "./handoff.js";
+import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
 /** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
@@ -169,6 +169,7 @@ interface Live {
   byToken?: string;
   project?: string;
   onSharedFolder?: boolean;
+  ownerTurns: OwnerTurn[];
 }
 
 type ProjectAccess = "none" | "full" | "locked";
@@ -340,6 +341,7 @@ export class ChatService {
     const l = this.blank(id, sandbox, saved.title, saved.created);
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
+    l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
@@ -356,7 +358,7 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [] };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -475,6 +477,7 @@ export class ChatService {
     l.turnSeq = l.seq;
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
+    if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
     void this.runTurn(l, provider, model, expanded, text, job, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) });
   }
 
@@ -522,7 +525,7 @@ export class ChatService {
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
-    const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, label), this.handoffRepo(l) !== undefined)] : [];
+    const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
@@ -571,13 +574,13 @@ export class ChatService {
     return l.sandbox.repo;
   }
 
-  private async startHandoff(l: Live, ask: HandoffAsk, turnText?: string): Promise<{ task: string }> {
-    const history: AgentMessage[] = turnText === undefined ? l.history : [...l.history, { role: "user", content: turnText }];
+  private async startHandoff(l: Live, ask: HandoffAsk, current?: OwnerTurn): Promise<{ task: string }> {
+    const history: AgentMessage[] = current === undefined ? l.history : [...l.history, { role: "user", content: current.content }];
     const repo = this.handoffRepo(l);
     if (ask.code && repo === undefined) throw new ChatStateError("This chat's folder is not on the server's list of repositories, so a coding job cannot work on it. Hand it off without code.", "invalid");
     if (l.project !== undefined && this.projectAccess(l, OWNER_NAME) !== "full") throw new ChatStateError(`This chat's project "${l.project}" is gone, so its work cannot be handed off.`, "conflict");
     const options = { ...(ask.code ? { skill: "code" as const, repo } : {}), data: this.levelOf(l), ...(l.project === undefined ? {} : { project: l.project }) };
-    const { id } = this.deps.startJob!(handoffPrompt(ask.request, history, l.title), options);
+    const { id } = this.deps.startJob!(handoffPrompt(ask.request, history, l.ownerTurns, l.title), options);
     this.emit(l, { type: "handoff", task: id, request: ask.request });
     return { task: id };
   }
@@ -587,7 +590,7 @@ export class ChatService {
     this.idle(l);
     if (!this.deps.startJob) throw new ChatStateError("This server cannot start jobs from a chat.", "unavailable");
     if (l.unattended || this.causedByToken(l, by)) throw new ChatStateError("Only the owner's own chats can be handed off to a job, and not one a named token has written in.", "conflict");
-    const request = this.handoffRequest(given.request === undefined ? lastOwnerMessage(l.history) : given.request);
+    const request = this.handoffRequest(given.request === undefined ? lastOwnerMessage(l.ownerTurns) : given.request);
     const started = await this.startHandoff(l, { request, code: given.code === true });
     l.history.push({ role: "user", content: handoffNote(started.task, request) });
     this.persist(l);
@@ -759,6 +762,7 @@ export class ChatService {
     const l = await this.open(id);
     this.idle(l);
     l.history = [];
+    l.ownerTurns = [];
     this.store.remove(id);
   }
 
@@ -826,6 +830,7 @@ export class ChatService {
       unattended: l.unattended,
       ...(l.onSharedFolder === undefined ? {} : { onSharedFolder: l.onSharedFolder }),
       ...(l.tokenTouched ? { tokenTouched: true } : {}),
+      ...(l.ownerTurns.length ? { ownerTurns: l.ownerTurns } : {}),
     });
   }
 
