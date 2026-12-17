@@ -21,7 +21,11 @@ import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
-import { DEFAULT_MAX_REVISIONS, TaskStore } from "./tasks.js";
+import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
+import { Alerts } from "./alerts.js";
+import { trackersFrom } from "./trackers.js";
+import { RunStore } from "./runs.js";
+import { runRoutes } from "./ops-routes.js";
 import { ConnectorRegistry } from "./connectors.js";
 import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
@@ -133,19 +137,47 @@ const connectorController = new AbortController();
 const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
 const connectors: ConnectorRegistry = new ConnectorRegistry(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []);
 connectors.start(connectorController.signal);
-tasks.setRemoteApprover({
+const remoteApprover: RemoteApprover = {
   reachable: () => connectors.reachable() || Boolean(assistant?.remote.reachable()),
   channel: () => connectors.reachable() ? connectors.channel() : assistant?.remote.channel() ?? "connectors",
   confirm: (question, signal, ownerOnly) => connectors.reachable()
     ? connectors.confirm(question, signal, ownerOnly)
     : assistant?.remote.confirm(question, signal, ownerOnly) ?? Promise.resolve({ yes: false, who: "" }),
-});
+};
+tasks.setRemoteApprover(remoteApprover);
+const slackChannel = config.connectors.slack?.channelId ?? null;
+const alerts = new Alerts(() => [
+  ...(assistant?.discord.configured ? [{ name: "discord", send: (text: string) => assistant.discord.send(text) }] : []),
+  ...(assistant && !assistant.discord.configured && assistant.telegram.status().allowed.length ? [{ name: "telegram", send: (text: string) => assistant.telegram.broadcast(text) }] : []),
+  ...(slackChannel && connectors.reachable() ? [{ name: "slack", send: (text: string) => connectors.send("slack", slackChannel, text) }] : []),
+]);
+const trackerSetup = trackersFrom(config.trackers);
+for (const problem of trackerSetup.problems) console.warn(problem);
+function openRunsOrExit(): RunStore {
+  try {
+    return new RunStore({
+      dataDir: config.dataDir,
+      resolveRepo: (given) => tasks.resolveRepo(given),
+      trackers: () => trackerSetup.trackers,
+      alerts,
+      approver: () => remoteApprover,
+      ...(agent ? { startJob: (prompt: string, options: TaskOptions) => tasks.create(prompt, options) } : {}),
+      passEnv: config.runs.passEnv,
+    });
+  } catch (e) {
+    console.error(`runs error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+    process.exit(1);
+  }
+}
+const runs = openRunsOrExit();
+runs.startPolling();
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 void assistant?.discord.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
     evals.stopAll();
+    runs.stopAll();
     connectorController.abort();
     connectorService.stop();
     connectors.stop();
@@ -164,7 +196,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, [runRoutes(runs, alerts)]);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

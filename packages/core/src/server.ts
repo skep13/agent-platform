@@ -150,7 +150,9 @@ const PUBLIC_ROUTES = [
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const OWNER_ONLY_MESSAGE = "only the owner token can manage tokens";
 
-type Env = { Variables: { principal: Principal } };
+export type Env = { Variables: { principal: Principal } };
+
+export type RouteMount = (app: Hono<Env>) => void;
 
 function bearerToken(header: string | undefined): string | null {
   return header === undefined ? null : (BEARER.exec(header)?.[1] ?? null);
@@ -194,7 +196,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, mounts: RouteMount[] = []): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -1196,6 +1198,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/store/:name/install", limitBody, storeOwned((c, b) => installStoreEntry(store, storeHome, param(c, "name"), b.replace === true)));
     app.post("/api/store/:name/check", storeOwned(async (c) => ({ check: await runStoreCheck(store, storeHome, param(c, "name")) })));
   }
+
+  for (const mount of mounts) mount(app);
 
   const dist = webDist();
   if (dist) {

@@ -1594,6 +1594,84 @@ read-only chats too, since only the job it starts can change anything. In
 `annex chat`, `/job [request]` and `/job code [request]` call this route; in
 the web chat it is the `job` command.
 
+## Training runs and experiments
+
+Owner token only: a named token gets `403` on every route here. A run is
+either one Annex starts (a command in a repository on the server's list) or
+one it follows in an experiment tracker. Annex reads its metrics, checks them
+against the run's rules, and reports what it notices.
+
+| Endpoint | What |
+|---|---|
+| `GET /api/runs` | `{ "runs" }`, each with `latest` (the last value of each metric) instead of the full series |
+| `POST /api/runs` | Start a run: `{ "name", "command": ["python", "train.py", "--lr", "0.1"], "repo"?, "tracker"?, "rules"?, "actions"? }`. `201` with the run |
+| `POST /api/runs/track` | Follow a run in a tracker: `{ "name", "tracker": { "kind", "ref" }, "rules"?, "actions"? }`. `201` |
+| `GET /api/runs/:id` | The run with every metric (the last 500 points of up to 20 metrics), its params, notes and `log`, the end of its output |
+| `POST /api/runs/:id/stop` | Stop a run Annex started (the whole process tree). `409` if it is not running |
+| `POST /api/runs/:id/restart` | Start a finished run's command again as a new run, with `restartOf` set |
+| `GET /api/runs/compare?ids=a,b` | 2 to 10 runs side by side: per metric each run's last, min, max and points; run times; params that differ |
+| `GET /api/alerts` | `{ "alerts" }`: the last 200 things runs and watchers reported, with where each was sent and where sending failed |
+
+- **The command** is a list: the program, then its arguments. There is no
+  shell. The program is looked up on the `PATH` the run gets, or taken as a
+  path in the repository. It runs in the repository's own checkout (not a
+  worktree), as the service's account and **outside the sandbox**, since
+  training needs the GPU and often the network. That is the same reach the
+  owner already has by approving a command in their own chat, which is why
+  only the owner token may start runs. The environment is the basic one coding
+  CLIs get (`PATH`, `HOME`, locale, proxies); no API keys or tokens of the
+  core. Add the names a run needs under `runs.passEnv` in config.yaml (for
+  example `WANDB_API_KEY`, `CUDA_VISIBLE_DEVICES`).
+- **Metrics** come from the run's output: a line that is a JSON object, or
+  `name=value` and `name: value` pairs (Python dict lines from trainers
+  included). `step`, `_step`, `global_step`, `iteration` or `iter` on the same
+  line is the step; otherwise points are counted. `nan` and `inf` are kept.
+  With `tracker`, a run Annex started also takes metrics and params from the
+  tracker. The output is saved to `runs/<id>.log` in the data folder (up to
+  50 MB).
+- **Rules**: `{ "nan"?: true, "metric"?, "goal"?: "min" | "max", "stallPoints"?, "above"?, "below"? }`.
+  A metric that becomes NaN or infinite is reported unless `nan` is `false`;
+  `stallPoints`, `above` and `below` watch the one `metric`. Each rule
+  reports once per run.
+- **Actions** default to none: Annex only alerts. `"stop"` lets it offer to
+  stop a run it started; `"fix"` lets it offer a coding job, with the
+  metrics and the end of the log fenced as data, on the run's repository.
+  Each is asked on Discord, Telegram or Slack, whichever approves tasks, and
+  done only on a yes. With nobody to ask, it alerts and notes why. A run
+  in a tracker cannot be stopped by Annex.
+- **Alerts** go to Discord (or Telegram when Discord is not set up) and to
+  Slack's `channelId` when the Slack connector is on, and every alert is in
+  `GET /api/alerts`. A run that ends sends one with its last metrics.
+- A run that was going when the core stopped is marked `lost`; Annex cannot
+  pick its process up again.
+
+### Trackers
+
+```yaml
+trackers:
+  mlflow:
+    url: http://127.0.0.1:5000
+    tokenEnv: MLFLOW_TRACKING_TOKEN   # optional, sent as a bearer token
+  wandb:
+    url: https://api.wandb.ai          # the default
+    apiKeyEnv: WANDB_API_KEY           # the default
+  tensorboard:
+    url: http://127.0.0.1:6006
+```
+
+| Tracker | `ref` | Read through |
+|---|---|---|
+| MLflow | the run id | REST API 2.0: `runs/get`, then `metrics/get-history` per metric; status from the run |
+| Weights & Biases | `entity/project/run-id` | The GraphQL API (`/graphql`) the official client uses, with the API key as basic auth; status, config as params, and sampled history |
+| TensorBoard | the run name | The scalars plugin's HTTP routes (`/data/plugin/scalars/tags` and `/scalars`); TensorBoard has no run status |
+
+Followed runs are read every minute. The MLflow and TensorBoard readers were
+tested against local fake servers; the Weights & Biases reader against a fake
+GraphQL server shaped after the documented API, never the real service.
+
+`annex runs`, `annex run start|track|show|stop|restart|compare` and
+`annex alerts` use these routes.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
