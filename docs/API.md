@@ -1251,10 +1251,12 @@ What a project's work sees:
 
 What a named token sees: items with no project, as before; items of projects
 it is granted; and items it made itself, even after its grant is taken away.
-"Made itself" means made by this token: a task or chat records the token's
-creation time with its name, so a new token that reuses a deleted token's
-name (in any case) does not get the old token's project items. Project items
-made before this field existed stay with the owner and granted tokens.
+"Made itself" means made by this token: when a request is authenticated, it
+is stamped with an id derived from the token that authenticated it, and a
+task or chat records that stamp with its name. A new token that reuses a
+deleted token's name (in any case, even in the same millisecond) does not get
+the old token's project items. Project items made before the stamp existed
+stay with the owner and granted tokens.
 Everything else answers 404 on every task and chat route (`GET`, `diff`,
 `actions`, `approve`, `apply`, `message`, `events` and the rest), is left out of
 `GET /api/tasks`, `GET /api/chats`, `GET /api/queue` and the `/api/events`
@@ -1267,14 +1269,24 @@ away may still read its own items, stop, cancel or reject its tasks, stop its
 chats and delete them, but every other `POST`, `PUT`, `PATCH` or `DELETE` under
 `/api/tasks/:id/` and `/api/chats/:id/` answers 403 `this token no longer has
 project "<id>"` (404 stays for items it cannot see at all). Its open
-`/api/chats/:id/events` streams close at the next event. If such a token's
-chat or task runs anyway (a turn already under way, a revision), it gets no
-project notes, no `remember`, `forget` or `search_chats` and no job tools.
+`/api/chats/:id/events` streams close at the next event. A task revision it
+started gets no project notes. Its next chat turn gets no project notes and no
+`remember`, `forget`, `search_chats` or job tools. In a turn already under way
+when the grant goes, those tools check the grant again when they run and
+refuse, but project notes already in that turn's prompt stay in it until the
+turn ends, and the token can read what the turn wrote.
+
+A turn the owner or a granted token sends in a chat whose maker lost its
+grant runs with the project's notes and tools, as the sender's turn, and the
+chat's maker can read its answers, because it can still read its own chats.
+Stop or delete such a chat first if that matters.
 
 A chat whose project was removed (made by an older core, or left over) runs at
 `local-only`, with no project notes and no `remember`, `forget` or
-`search_chats`; it never falls back to the install's notes. A chat is refused
-if its project is removed while the chat is being made.
+`search_chats`. Its prompt still has the install's notes, as every chat's
+does, but it cannot write to the install's notes or search the install's
+chats in place of the project's. A chat is refused if its project is removed
+while the chat is being made.
 
 A chat's or task's data level is fixed when it is made. Making a project's
 level stricter later does not change chats and tasks already made, the same

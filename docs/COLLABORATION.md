@@ -103,10 +103,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   `/api/tasks/:id/` and `/api/chats/:id/`; its chats and task revisions get
   no project notes, `remember`, `forget`, `search_chats` or job tools
   (`ProjectStore.actorGranted`, checked in `ChatService.runTurn` and
-  `TaskStore.workerSystem`). A named token's creation time (looked up with
-  `listTokens`, `Principal` and `auth.ts` unchanged) is saved as
-  `createdByToken` on tasks and `byToken` on chats; "its own items" matches
-  name and creation time, so a
+  `TaskStore.workerSystem`). A stamp of the token that authenticated the
+  request (see round 2) is saved as `createdByToken` on tasks and `byToken`
+  on chats; "its own items" matches name and stamp, so a
   new token reusing a deleted name does not inherit them, and older project
   items without it stay with the owner and granted tokens. `/api/queue` is
   filtered per token; `/api/events` drops events for tasks it cannot find;
@@ -118,6 +117,27 @@ changes that touch the same files should be done one at a time, not in parallel.
   never falls back to install notes, and a chat is refused if its project
   is removed while it is being made. 11 new tests, red before and green
   after.
+- Review round 2 fixes (same branch): project tools (`remember`, `forget`,
+  `search_chats`, `list_jobs`, `schedule_job`, `cancel_job`) check the
+  sender's grant again when they run, so a turn under way when the grant
+  goes cannot use them; notes already in that turn's prompt stay until it
+  ends (documented). A locked chat's prompt no longer mentions
+  `search_chats`. `Auth.authenticate` now records, in a `WeakMap` beside the
+  principal it returns, a stamp derived from that token's hash
+  (`Auth.itemStamp`); the request is stamped with the token that really
+  authenticated it, and a same-millisecond re-create under the same name no
+  longer matches. `Principal` and Jacob's auth tests are unchanged. In the
+  `/api/chats/:id/events` handler (Jacob's), the ping loop now also stops on
+  `stream.closed`, and every close (grant, token revoke, session end)
+  removes the chat listener and the revoke listeners at once; before, a
+  closed stream kept its listener and pinged a closed writer every 15 s.
+  5 new tests, red before and green after.
+- Known and documented, not changed: an owner or granted turn in a chat
+  whose maker lost its grant runs with project access and the maker can
+  read the answers (it reads its own chats); `GET /api/chats` reads each
+  saved chat's file for its stamp, which costs one file read per chat.
+  Not on this branch: a job a token scheduled while granted keeps running as
+  the owner after the grant goes (also on main); it is a separate fix.
 - Decision for Jacob (left as is): a chat's or task's data level is fixed
   when it is made; making a project stricter later does not change existing
   chats, the same as the install `dataPolicy` today.
