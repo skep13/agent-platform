@@ -7,7 +7,7 @@ import { createAssistant } from "../src/assistant.js";
 import { Auth } from "../src/auth.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
-import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
+import { hiddenFoldersAbove, jail, jailAvailable, protectFromJail } from "../src/jail.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
 import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
@@ -258,5 +258,20 @@ describe.runIf(jailAvailable())("the jail", () => {
       if (previous === undefined) delete process.env.ANNEX_DROP_DIR;
       else process.env.ANNEX_DROP_DIR = previous;
     }
+  });
+});
+
+describe("folders a job must resolve its own path through", () => {
+  const hidden = join(tmpdir(), "owner-home", ".annex");
+  const root = join(hidden, "sandboxes", "chat1");
+
+  it("are the hidden folders above the job folder, so the macOS sandbox lets a path through them resolve", () => {
+    expect(hiddenFoldersAbove(root, [hidden]).sort()).toEqual([hidden, join(hidden, "sandboxes")].sort());
+  });
+
+  it("are none when the job folder is not inside a hidden one, is one itself, or only shares a name prefix", () => {
+    expect(hiddenFoldersAbove(join(tmpdir(), "repo"), [hidden])).toEqual([]);
+    expect(hiddenFoldersAbove(hidden, [hidden])).toEqual([]);
+    expect(hiddenFoldersAbove(`${hidden}-copy${join("/", "x")}`, [hidden])).toEqual([]);
   });
 });
