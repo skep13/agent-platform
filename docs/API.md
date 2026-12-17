@@ -234,8 +234,9 @@ Every error from these endpoints is a JSON object with one field:
 | 403 | Unknown `Host`, a cross-origin request (see above), a forwarded request with `server.auth: "off"`, or a named token used on a route only the owner token may call |
 | 404 | No task with that id (or no token with that name) |
 | 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
-| 413 | `prompt` or `note` is longer than 20,000 characters, the request body is over 256 KB (more is allowed only for a body with `files`, see [uploads](#uploads)), or uploads are over their limits |
+| 413 | `prompt` or `note` is longer than 20,000 characters, the request body is over 256 KB (the files' data does not count, see [uploads](#uploads)), or uploads are over their limits |
 | 503 | A message cannot be served because no worker model is online, or none that can read its images |
+| 507 | No room is left for uploads, for the install or for the token (see [uploads](#uploads)) |
 
 A token that cannot be saved (disk full, read-only directory) gets a 500 with
 a JSON `error` that starts "Could not save" and ends "nothing was changed": a
@@ -362,8 +363,8 @@ event; nothing happens off the timeline.
 Errors: 400 `prompt is required` (missing, blank, not a string, or the body
 is not valid JSON), 413 `prompt is too long`, or 413 `request body is too
 large` for a body over 256 KB (checked from `Content-Length`, or while the
-body is read, before it is parsed). A body with `files` may be larger, up to
-the upload limits; the errors for files are under [uploads](#uploads).
+body is read, before it is parsed). The files' `data` does not count toward
+the 256 KB; the errors for files are under [uploads](#uploads).
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks \
@@ -1039,24 +1040,43 @@ A task can carry files: screenshots, logs and documents. Send them with
 
 - `name` is cleaned: folders are dropped (`../../x.txt` becomes `x.txt`),
   anything but letters, digits, spaces and `.` `_` `-` `(` `)` `[` `]`
-  becomes `_`, leading dots go, and it is cut to its last 120 characters.
+  becomes `_`, leading dots go, and it is cut to its last 120 characters
+  (counted as Unicode characters, so a letter outside the basic plane is
+  never split).
   The file is stored under a random id, never under its name.
 - `data` is the file in standard base64.
 - Allowed: images `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and text `.txt`,
   `.md`, `.log`, `.json`, `.csv`. The type is read from the bytes, not
   trusted from the name or a header: an image must start like a PNG, JPEG,
   WebP or GIF (its type is then the one the bytes show), and a text file
-  must be UTF-8 with no NUL bytes. PDF is refused (no PDF reader comes with
+  must be UTF-8 with no NUL bytes. An image's width and height are read from
+  its header and it may be at most 40 megapixels; one whose size cannot be
+  read is refused. PDF is refused (no PDF reader comes with
   the core; send the text as `.txt`), and so are SVG, HTML and every other
   type.
 - Limits: 5 files per task, 4 MB per file, 12 MB per task in all, counting
-  files sent with messages. A body with `files` may be up to 256 KB plus the
-  base64 size of 12 MB.
+  files sent with messages. The rest of the body (everything but the files'
+  `data`) must still fit in 256 KB.
+- Room: the install keeps at most `tasks.uploads.maxStoredMB` of uploads in
+  all (default 1024), counted from the uploads folder when the core starts.
+  Each named token may keep at most `tasks.uploads.perTokenMB` (default 256)
+  in the files it sent, on tasks it started or messaged; the owner token is
+  held only by the install-wide cap. Rejecting a task deletes its files and
+  frees their room for everyone.
 
-Errors, before any task is made or message taken: 400 for a bad list, bad
-base64, a refused type or a file whose bytes do not match its name, 413 for
-a file, count or total over its limit, and 400 when `model` names a model
-that is not marked `vision: true` and the files hold an image.
+```yaml
+tasks:
+  uploads:
+    maxStoredMB: 1024
+    perTokenMB: 256
+```
+
+Errors, before any task is made or message taken and before anything is
+written: 400 for a bad list, bad base64, a refused type, an image whose size
+cannot be read or a file whose bytes do not match its name, 413 for a file,
+count, total or image size over its limit, 507 when the install or the token
+has no room left for the files, and 400 when `model` names a model that is
+not marked `vision: true` and the files hold an image.
 
 How files reach models:
 
@@ -1078,12 +1098,13 @@ How files reach models:
   40,000 characters for all of them together (the files left out are named).
 - A task with files is not split into sub-tasks, so every step sees them.
 - Coding jobs get the files the same way: text in the instruction, images on
-  its first message. A subscription worker cannot take images.
+  its first message. Subscription workers never take a task with images,
+  even when marked `vision: true`, since their command line takes only text.
 
 `GET /api/tasks/:id/uploads/:uploadId` downloads one file. It needs what
 [get one task](#get-one-task) needs, so any token that may read the task may
-read its files. 404 for an unknown task, or an id that is not one of that
-task's uploads. The reply is the file as stored, with
+read its files. 404 for an unknown task, an id that is not one of that
+task's uploads, or a task that was rejected (its files are deleted). The reply is the file as stored, with
 `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
 `Content-Security-Policy: default-src 'none'; sandbox` and
 `Cache-Control: private, no-store`. Its type is the image type for an image
@@ -1093,12 +1114,15 @@ a page.
 An upload on the timeline:
 
 ```json
-{ "id": "3f9a0c1d2e4b5a6c", "name": "shot.png", "kind": "image", "type": "image/png", "size": 48213, "data": "allow" }
+{ "id": "3f9a0c1d2e4b5a6c", "name": "shot.png", "kind": "image", "type": "image/png", "size": 48213, "data": "allow", "token": "laptop" }
 ```
 
+`token` is there only when a named token sent the file.
+
 Files are kept in `uploads/<task id>/` in the data directory, each mode
-0600 in a folder of mode 0700 on Linux and macOS. They are not removed when
-the task ends.
+0600 in a folder of mode 0700 on Linux and macOS (an existing `uploads`
+folder is set to 0700 when the core starts). A task's folder is deleted when
+the task is rejected; approved, failed and stopped tasks keep their files.
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks \

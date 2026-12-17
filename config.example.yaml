@@ -64,6 +64,9 @@ tasks:
     perModel: 2
     models: {}
     agingMinutes: 30
+  uploads:
+    maxStoredMB: 1024   # all task uploads together; rejecting a task frees its files
+    perTokenMB: 256     # each named token's own uploads; the owner has only the cap above
 
 # Any OpenAI-compatible server. Keys come from the environment variable named
 # in apiKeyEnv, never from this file.

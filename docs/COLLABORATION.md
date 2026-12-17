@@ -47,9 +47,17 @@ changes that touch the same files should be done one at a time, not in parallel.
   `uploads/<task>/`, 0600 files in a 0700 folder). PDF is refused: there is
   no PDF reader in the dependencies and none was added.
 - Defaults with no precedent, for the owner to confirm: 5 files, 4 MB each,
-  12 MB per task; text in the prompt cut at 20,000 characters a file and
-  40,000 in all; a body with files may be 256 KB plus base64 of 12 MB
-  (bodies without files keep the 256 KB limit).
+  12 MB per task; images at most 40 megapixels (width and height read from
+  the PNG, GIF, WebP and JPEG headers, no dependency); text in the prompt cut
+  at 20,000 characters a file and 40,000 in all; the body minus the files'
+  base64 stays under 256 KB.
+- Disk room (new config `tasks.uploads`): `maxStoredMB` 1024 for the whole
+  install, counted from the uploads folder at start and kept on every save
+  and delete; `perTokenMB` 256 for each named token, counted from the uploads
+  it sent (`token` on the upload) on tasks that are not rejected. The owner
+  is held only by the install-wide cap. Over either cap answers 507 before
+  anything is written. Rejecting a task deletes `uploads/<task>/`; approved,
+  failed and stopped tasks keep their files (there is no task delete).
 - Routing in `tasks.ts`: each upload records the task's data level when it
   is saved, and `barredForUploads` adds to the guard's `barred` every model
   without `vision: true` (when the task has images) and every model that may
@@ -71,9 +79,23 @@ changes that touch the same files should be done one at a time, not in parallel.
   `annex message`; the timeline shows the file names. Web: an Attach button on
   the request box and download links on the timeline. The phone page was left
   alone.
-- Left: PDF (needs a parser dependency), deleting uploads when a task is
-  rejected or old, a vision fallback that describes images for blind models,
-  multipart uploads for large files, uploads on chats.
+- Subscription CLI workers are never sent a task with images, even when marked
+  `vision: true`, since they take only text.
+- Decisions left to the owner, not changed in code: (1) any named token may
+  download every upload, as it may read every task today, including the
+  owner's `local-only` files; the projects work may scope this. (2) A request
+  with files is buffered and decoded whole (about 17 MB at most) with no
+  limit on how many run at once, and images are base64-encoded again for each
+  model call. (3) Agent compaction folds the first message, with its images
+  and attached text, into a text summary, and the token estimate ignores
+  images. (4) An unjailed agent (interactive task or unsandboxed subscription
+  CLI) of a looser task can read `uploads/` of a stricter one, as it already
+  can read `tasks.json`. (5) A named token may add files to the owner's task
+  with a message, like any message; an image then moves later revisions to
+  vision models and uses the task's 5-file quota.
+- Left: PDF (needs a parser dependency), deleting uploads of old approved
+  tasks, a vision fallback that describes images for blind models, multipart
+  uploads for large files, uploads on chats.
 
 ### 2026-12-17 · drew-codes-things · M2 data policies and budgets
 
