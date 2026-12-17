@@ -952,7 +952,10 @@ export class TaskStore extends EventEmitter {
     const task = this.find(taskId);
     const waiting = this.pending.get(`${taskId}:${approvalId}`);
     if (!waiting) throw new TaskStateError(`No approval ${approvalId} is waiting on this task`, "not_found");
-    if (answeredByToken(by)) task.touchedByToken = true;
+    if (answeredByToken(by) && !task.touchedByToken) {
+      task.touchedByToken = true;
+      this.save(task);
+    }
     waiting.resolve(decision, by, note);
     return task;
   }

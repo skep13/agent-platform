@@ -138,7 +138,7 @@ describe("project store", () => {
     const store = new ProjectStore(dir, tmp("home"));
     const made = store.create({ id: "site", name: "Web site", data: "no-training", budget: { daily: 2 } }, "owner");
     expect(made).toMatchObject({ id: "site", name: "Web site", data: "no-training", budget: { daily: 2 }, approvals: DEFAULT_APPROVALS, tokens: [], createdBy: "owner" });
-    expect(DEFAULT_APPROVALS).toEqual({ apply: "granted", pullRequest: "owner", commands: "granted" });
+    expect(DEFAULT_APPROVALS).toEqual({ apply: "owner", pullRequest: "owner", commands: "granted" });
     if (posix) expect(statSync(join(dir, PROJECTS_FILE)).mode & 0o777).toBe(0o600);
     expect(new ProjectStore(dir, tmp("home")).get("site")).toEqual(made);
   });
@@ -171,7 +171,8 @@ describe("project store", () => {
     const store = new ProjectStore(tmp("store"), tmp("home"));
     expect(store.ruleFor("gone", "apply")).toBe("owner");
     expect(store.dataBase("gone", "allow")).toBe("local-only");
-    expect(store.ruleFor(undefined, "apply")).toBe("granted");
+    expect(store.ruleFor(undefined, "apply")).toBe("owner");
+    expect(store.ruleFor(undefined, "commands")).toBe("granted");
     expect(store.dataBase(undefined, "allow")).toBe("allow");
   });
 });
@@ -458,9 +459,9 @@ describe("named tokens and projects", () => {
 });
 
 describe("project approval rules", () => {
-  it("lets a granted token approve by default and refuses it when the project says owner", async () => {
+  it("lets a granted token approve when the project says granted and refuses it when the project says owner", async () => {
     const s = await setup();
-    await s.project({ id: "open" });
+    await s.project({ id: "open", approvals: { apply: "granted" } });
     await s.project({ id: "strict", approvals: { apply: "owner" } });
     const helper = await s.named("helper");
     await s.api(s.owner, "POST", "/api/projects/open/tokens", { name: "helper" });
@@ -740,7 +741,7 @@ describe("review round 2 edges", () => {
     await s.chats.ask(await s.chatIn("shared"), "the owner's launch phrase is LP-5772");
     await s.api(s.owner, "PUT", "/api/projects/shared/memory", { text: "- keep ZETA-NOTE\n" });
     const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
-    const projectTools = ["search_chats", "remember", "forget", "list_jobs", "schedule_job", "cancel_job"];
+    const projectTools = ["search_chats", "list_jobs", "schedule_job", "cancel_job"];
     const args: Record<string, Record<string, unknown>> = { search_chats: { query: "launch phrase" }, remember: { note: "LATE-NOTE" }, forget: { text: "ZETA" }, list_jobs: {}, schedule_job: { name: "late", prompt: "p", every: "daily", time: "09:00" }, cancel_job: { id: "x" } };
     const script: Script = async (req) => {
       if (toolResults(req.messages).length) return { content: "done", toolCalls: [] };

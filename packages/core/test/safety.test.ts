@@ -347,13 +347,15 @@ describe("the action log", () => {
     const env = await setup([READ, EDIT]);
     const auth = new Auth(env.dataDir);
     const laptop = auth.createToken("laptop").token;
+    const owner = readFileSync(auth.ownerTokenPath, "utf8").trim();
     const app = createApp(env.cfg, env.reg, env.store, auth);
     const task = env.store.create("fix", CODE);
     await settled(env.store, task.id);
     const file = join(env.dataDir, "actions", `${task.id}.jsonl`);
     const before = readFileSync(file, "utf8");
-    const res = await app.fetch(new Request(`http://127.0.0.1:4400/api/tasks/${task.id}/approve`, { method: "POST", headers: { host: "127.0.0.1:4400", authorization: `Bearer ${laptop}` } }));
-    expect(res.status).toBe(200);
+    const approveAs = (token: string) => app.fetch(new Request(`http://127.0.0.1:4400/api/tasks/${task.id}/approve`, { method: "POST", headers: { host: "127.0.0.1:4400", authorization: `Bearer ${token}` } }));
+    expect((await approveAs(laptop)).status).toBe(403);
+    expect((await approveAs(owner)).status).toBe(200);
     expect(readFileSync(file, "utf8").startsWith(before)).toBe(true);
     if (process.platform !== "win32") expect(statSync(file).mode & 0o777).toBe(0o600);
     const listed = await app.fetch(new Request(`http://127.0.0.1:4400/api/tasks/${task.id}/actions`, { headers: { host: "127.0.0.1:4400", authorization: `Bearer ${laptop}` } }));
@@ -361,7 +363,7 @@ describe("the action log", () => {
     expect(actions.map((a) => [a.who, a.action, a.tier, a.result])).toEqual([
       ["worker home/coder", "read_file", "read-only", "ok"],
       ["worker home/coder", "edit_file", "workspace-write", "ok"],
-      ["token laptop", "approve", null, "approved"],
+      ["owner", "approve", null, "approved"],
     ]);
     expect(actions.every((a) => !Number.isNaN(Date.parse(a.at)))).toBe(true);
     const missing = await app.fetch(new Request("http://127.0.0.1:4400/api/tasks/nope/actions", { headers: { host: "127.0.0.1:4400", authorization: `Bearer ${laptop}` } }));
