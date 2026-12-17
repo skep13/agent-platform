@@ -67,6 +67,82 @@ changes that touch the same files should be done one at a time, not in parallel.
   and two critical dependency audit findings, left untouched. ROADMAP can
   mark the eval item built after review; it was not edited here.
 
+### 2026-12-16 · drew-codes-things · M2 phone app: installable web app and Web Push
+
+- New phone views in the web app at `/#phone` (`apps/web/src/Phone.tsx`,
+  `phone-lib.ts`, `pwa.ts`, `phone.css`): an approvals inbox across all
+  running and queued tasks (approve once or deny, with a note), Ask, and
+  Follow (task list and one task's timeline, reusing `TaskView` and `Login`
+  from `App.tsx`, now exported). Chat links to it as Phone.
+- Installable: `GET /manifest.webmanifest` from the core (name from
+  `brand.name`, no token because browsers fetch it without credentials),
+  icons `icon-192.png` and `icon-512.png` made from `icon.svg`, and a service
+  worker (`apps/web/public/sw.js`; a small Vite plugin writes the built shell
+  list and a versioned cache name into `dist/sw.js`). It caches only the
+  shell, never API responses.
+- Web Push in new `packages/core/src/push-crypto.ts` (RFC 8291 aes128gcm,
+  RFC 8292 VAPID ES256, `node:crypto` only, no new runtime dependency) and
+  `push.ts` (keys and subscriptions in `<dataDir>/push/`, mode 0600; endpoint
+  checks against non-public addresses at subscribe and at every send, pinned
+  connection, 5 s deadline, 4 KB answer limit, 404/410 removal). Owner-only
+  routes `GET /api/push/public-key`, `POST /api/push/subscribe` and
+  `/unsubscribe`. A push goes out on `approval`, `done` and `failed` task
+  events, with only a title and the task id.
+- `POST /api/tasks/:id/approvals/:aid` takes an optional `note`, kept on the
+  `approval_answer` event (`tasks.ts` passes it through). The job still only
+  hears yes or no.
+- `apps/web` now runs vitest in `npm run check` (vitest added to its
+  devDependencies; it was already in the lockfile through core).
+- Docs: [PHONE.md](PHONE.md), API.md (push routes, manifest, note).
+- Not done or not verified: installing on a real phone, and delivery through
+  real Apple, Google or Mozilla push services (tests use a local fake). The
+  VAPID subject is `https://<first allowedHosts entry>`; Apple may refuse
+  `https://localhost`, so set `server.allowedHosts` for push to iPhones.
+  ROADMAP's M2 line for the phone app could be ticked once tested on devices.
+
+### 2026-12-16 · drew-codes-things · Anthropic adapter (M2, API-key providers, first part)
+
+- Providers get an optional `kind`: `openai` (the default, the existing
+  client) or `anthropic`. `llm.ts` hands `chat`, `chatTurn` and `listModels`
+  for an adapter kind to `adapters.ts`, which loads the adapter package on
+  first use; nothing else in the core changed, and the core still has no
+  provider SDK. Core reads the key as before and passes it to the adapter; a
+  named key that is missing stops the call before the adapter runs.
+- New package `packages/provider-anthropic` on `@anthropic-ai/sdk` 1.22:
+  system text sent apart, tool calls and results translated both ways
+  (results of one turn go back in one user message), streaming through the
+  SDK's message stream, request-level prompt caching, `refusal` reported as
+  an error, HTTP errors as `provider/model: HTTP <status>` without the key,
+  paged model lists. No `temperature` (the SDK's request has none).
+- After an independent review: errors are rebuilt as plain text with every
+  known key replaced by `[redacted]` and no SDK error kept as the cause; the
+  configured key is pinned per request over `ANTHROPIC_CUSTOM_HEADERS`; a
+  tool call cut off at `max_tokens` is an error, not a call; `timeoutMs` is a
+  deadline for the whole call (retry waits, stalled streams, model pages).
+- After the recheck: error text also drops anything credential-shaped (so
+  tokens the SDK found by itself and keys echoed back in part are hidden),
+  SDK logging is switched off, and each call races one abort controller that
+  remembers whether the caller or the deadline stopped it first, so a slow
+  sign-in exchange is bounded and a caller's stop is never called a timeout.
+- After the third review: errors carry only the status and Anthropic's error
+  type, never the server's message text (a key sent back in short pieces got
+  past any redaction); every request, sign-in exchanges included, goes
+  through a fetch bound to the call, so a stopped call is cancelled; onText
+  is not called after a stop; a timeoutMs beyond a timer's range is clamped.
+  The cost: the server's explanation (for example which parameter was wrong)
+  is no longer shown; the status and error type are.
+- Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
+  Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
+  with the default kind keep working as before.
+- Tested with a local fake of the Messages and Models endpoints, through the
+  real SDK, and end to end through the built core. Not tried against the real
+  Anthropic API.
+- Left: copy adapters in `annex install --system` and the Docker image (they
+  say the adapter is not installed); pass thinking blocks back between tool
+  turns; the Google adapter; data policies, budgets and overflow.
+- For Jacob: ROADMAP.md still lists "a browser the agent drives" under "Still
+  to build", but #13 built it. Not edited, since ROADMAP is yours.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script

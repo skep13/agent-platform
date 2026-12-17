@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { api } from "./api";
 import { Chat } from "./Chat";
+import { Phone } from "./Phone";
+import { isPhoneRoute } from "./phone-lib";
+import { registerPwa } from "./pwa";
 import "./styles.css";
 
 /** Chat is the front page; the task board is at #tasks. */
@@ -13,6 +16,7 @@ function Root() {
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);
+  if (isPhoneRoute(hash)) return <Phone />;
   return hash === "#tasks" ? <App /> : <Chat />;
 }
 
@@ -31,3 +35,5 @@ void signInFromApp().then(() =>
     </StrictMode>,
   ),
 );
+
+registerPwa().catch((e: unknown) => console.error("The app could not register its service worker", e));

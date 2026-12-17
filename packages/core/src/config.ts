@@ -12,9 +12,17 @@ export type Skill = "answer" | "code" | "research" | "ops";
 export const ROLES: Role[] = ["router", "worker", "overseer"];
 export const SKILLS: Skill[] = ["answer", "code", "research", "ops"];
 
+export type ProviderKind = "openai" | "anthropic";
+
+export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic"];
+
+export const ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com";
+
+const ANTHROPIC_PATH_ADDED_BY_SDK = /\/v1$/;
+
 export interface ProviderConfig {
   id: string;
-  /** Base URL of an OpenAI-compatible API, ending in /v1. */
+  kind?: ProviderKind;
   baseUrl: string;
   /** Name of the environment variable holding the API key, if any. */
   apiKeyEnv?: string;
@@ -193,16 +201,25 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
   return auth;
 }
 
+function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
+  const kind = p?.kind ?? "openai";
+  if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
+  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : undefined);
+  if (!p?.id || !baseUrl) {
+    throw new Error(`providers[${index}] needs an id and a baseUrl`);
+  }
+  if (p.id.includes("/")) throw new Error(`provider id "${p.id}" can't contain "/"`);
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
+    throw new Error(`providers[${index}].baseUrl is "${trimmed}": for kind anthropic give the address without /v1 (such as ${ANTHROPIC_DEFAULT_URL}), since the SDK adds it`);
+  }
+  return { ...p, id: p.id, baseUrl: trimmed };
+}
+
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const r = (raw ?? {}) as Partial<Config>;
-  const providers = (r.providers ?? []).map((p, i) => {
-    if (!p?.id || !p?.baseUrl) {
-      throw new Error(`providers[${i}] needs an id and a baseUrl`);
-    }
-    if (p.id.includes("/")) throw new Error(`provider id "${p.id}" can't contain "/"`);
-    return { ...p, baseUrl: p.baseUrl.replace(/\/+$/, "") };
-  });
+  const providers = (r.providers ?? []).map((p, i) => normalizeProvider(p, i));
   const ids = new Set<string>();
   for (const p of providers) {
     if (ids.has(p.id)) throw new Error(`provider id "${p.id}" is used twice`);
