@@ -68,26 +68,41 @@ changes that touch the same files should be done one at a time, not in parallel.
   internals. `read_file` on a symlink to the token refuses ("leads
   outside"). With no sandbox, `runnerFor` already refuses when `jail` is
   set, so token chats and tasks now fail closed with `NO_JAIL`.
+- MCP tools and the agent browser run in the owner's own processes (the
+  browser with Annex's profile, where the owner may be signed in), so the
+  same chats no longer get them by default. `mcp.ts`: a server in
+  `~/.annex/mcp.json` with `"tokens": true` (default false) also gives
+  `startMcp`'s new `tokenTools`, which always ask, `trusted` or not, at the
+  `publish` tier (`OWNER_ONLY_TIER`, now exported from `owner-tools.ts`), so
+  a token's answer gets 403. `config.ts`: `browser.tokens` (default false)
+  offers the browser to those chats, with its questions at the same tier
+  (`onlyOwnerAnswers` in `chat-service.ts`). Unattended token jobs get only
+  the opted-in MCP tools too. Tasks never had either.
 - Defaults chosen with no precedent, for Jacob to confirm or change: a
   token's chat and `interactive` task lose the network inside commands and
   can no longer write outside their working copy (as unattended runs);
   tokens on a machine without bubblewrap or the macOS sandbox cannot run
-  commands at all; owner jailed runs (non-`interactive` tasks) no longer see
-  the shared folder.
-- Left, not changed here: MCP tools from the owner's config are offered in
-  token chats and run in the owner's MCP processes outside any sandbox; an
-  untrusted server's call asks, and in its own chat the token answers that
-  question itself (trusted servers never ask). The agent browser is offered
-  in token chats with its own profile, where the owner may be signed in to
-  sites, and the token approves the sites in its own chat. Both need a
-  decision on what tokens may use.
+  commands at all, which includes every Windows machine (`jailAvailable`
+  is false off macOS and Linux), unless a container runtime applies, where
+  commands other than `git` run in the container; owner jailed runs
+  (non-`interactive` tasks) no longer see the shared folder; MCP and the
+  browser are off for tokens until the owner opts in, and an opted-in
+  `trusted` server still asks the owner in token chats.
 - Tests: `token-jail.test.ts` (token own chat, token message in an owner
   chat, token task `interactive` and not, a token's revision of an owner's
   `interactive` task, token job, owner chat unchanged, shared folder hidden
   in the jail) and `token-jail-missing.test.ts` (no
   sandbox: token chat and token `interactive` task refused, owner chat
   runs). Red on 885be17 except the token job and owner-unchanged checks,
-  which pass there by design; all green after.
+  which pass there by design; all green after. `token-tools.test.ts`
+  (token chat and token message in an owner chat get no owner MCP tools
+  and no browser, the owner's chat keeps both, token tasks get neither,
+  `browser.tokens` parsing, opted-in tools offered with a token's answer
+  403 and the owner's 200): red on 3961ac5 except the owner
+  and task checks; the 403 part also failed when the tier was taken out.
+- Not covered here: a secret folder nested inside a job's own folder is
+  shown again when the job folder is mounted (pre-existing, needs an odd
+  layout); `search_chats` and approvals on others' chats are on PR 40.
 
 ### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
 

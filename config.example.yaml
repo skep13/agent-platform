@@ -107,6 +107,11 @@ budgets:
   providers: {}
   tokens: {}
 
+# The agent's browser uses Annex's own browser profile, where you may be signed
+# in to sites. Chats of named tokens get it only when this is true.
+browser:
+  tokens: false
+
 # Optional: pin a slot to a model.
 # slots:
 #   router: local/qwen3:1.7b

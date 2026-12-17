@@ -1002,6 +1002,21 @@ it. Inside the sandbox a command gets only `PATH`, `LANG`, `CI` and its own
 empty `HOME` and `TMPDIR`, has no network, and on Linux sees only its own
 processes.
 
+Tools that run in the owner's own processes are not offered where a named
+token made the chat or sent the message (tasks never get them):
+
+- MCP servers from `~/.annex/mcp.json` (`{ "servers": [{ "name", "command",
+  "args"?, "env"?, "trusted"?, "tokens"? }] }`) are offered there only when
+  the server has `"tokens": true` (default false). In such a chat every call
+  asks, even on a `trusted` server, and the question is at the `publish`
+  tier, so only the owner token can answer it (403 for a named token, and
+  "always" is not offered).
+- The agent's browser is offered there only with `browser.tokens: true` in
+  `config.yaml` (default false), and its questions (each new site) are also
+  at the `publish` tier.
+
+Owner chats keep every MCP tool and the browser, with `trusted` as before.
+
 ## Model evaluations
 
 All `/api/evals` routes require the owner token or its session. Named tokens
