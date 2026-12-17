@@ -116,3 +116,30 @@ describe("an always answer in a chat", () => {
     expect(await askedInTerminal("uname -s")).toHaveLength(1);
   });
 });
+
+describe("a chat approval event", () => {
+  it("carries the tier and whether the core asks every time, so a client can route it", async () => {
+    const reg = new Registry(normalizeConfig({ providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"], skills: ["code"] } } }), async () => ["m"]);
+    await reg.refresh();
+    const home = tmp("annex-pub-tier-");
+    const folder = repo();
+    const steps = ["uname -s", "git fetch"];
+    const turn: TurnFn = async (req) => {
+      const results = req.messages.filter((m) => m.role === "tool").length;
+      return results < steps.length ? call("run_command", { command: steps[results]! }) : { content: "Done.", toolCalls: [] };
+    };
+    const chats = new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => folder });
+    const chat = await chats.create({ repo: folder, anyFolder: true });
+    const asked: unknown[] = [];
+    await chats.subscribe(chat.id, 0, (_seq, event: ChatEvent) => {
+      if (event.type !== "approval") return;
+      asked.push({ command: event.command, tier: event.tier, everyTime: event.everyTime });
+      setTimeout(() => chats.answerApproval(chat.id, event.id, "deny"), 0);
+    });
+    await chats.ask(chat.id, "go");
+    expect(asked).toEqual([
+      { command: "uname -s", tier: "outside", everyTime: false },
+      { command: "git fetch", tier: "publish", everyTime: true },
+    ]);
+  });
+});
