@@ -38,6 +38,43 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
+
+- H1 (pre-existing): any named token could post into a live unattended
+  chat (an owner's job run, a token's own job run, the Telegram or Discord
+  conversation), and the chat's stored approver answered for it, so a
+  full-access job's approver said yes to anything, publish tier included.
+  `server.ts` now answers 403 to a named token on every write under
+  `/api/chats/:id` of an unattended chat except `stop`; `ChatService.scope`
+  reports `unattended`, and the flag is saved with the session
+  (`SavedSession.unattended`) and restored, so a restart keeps a run chat
+  unattended (without its approver).
+- M1 (pre-existing): `list_jobs` and `cancel_job` in a token's chat now only
+  see jobs with that token's `by` and `byToken`; owner chats are unchanged.
+- M2 (design): a token's job runs in a copy of its project's repository when
+  the project has one (`ChatService.projectRepo`), and does not back up the
+  shared folder then. Otherwise it still runs on the owner's shared folder,
+  and the owner's approval question now says so in words, with the token's
+  name. A fresh empty folder per run was not cheap: `ChatService.open`
+  checks a plain folder again when a chat is reopened (`checkFolder`), which
+  refuses folders under the hidden `~/.annex`, and a folder in the system
+  temp folder is gone after a reboot, so the run chat would stop opening.
+- PR 38 lows: `creatorCheck` refuses a job with `by` and no `byToken`;
+  `POST /api/schedules` drops `by` and `byToken`; the assistant checks the
+  creator again after the run's chat is made, and removes the chat and fails
+  the run if the token went in between; the owner's question names the token
+  and where the job runs.
+- Defaults chosen with no precedent, for Jacob to confirm or change: the
+  owner may still post into an unattended chat and the turn uses that chat's
+  approver (the access the owner gave the job or the phone), rather than
+  being refused or asking in the web page; a token may stop an unattended
+  chat it can see but not delete it; token jobs outside a project with a
+  repository keep the shared folder (the owner is told); a skipped run
+  removes the chat it had just made.
+- Tests: 8 in `projects.test.ts`, each red on the PR 38 code; the repository
+  choice and the `POST /api/schedules` stripping were each reverted to see
+  their tests fail.
+
 ### 2026-12-17 · drew-codes-things · Token-made jobs, task stream close, Slack fake (branch `schedule-and-stream-fixes`, not pushed)
 
 - Jobs from `schedule_job` in a named token's chat (P2 from the projects

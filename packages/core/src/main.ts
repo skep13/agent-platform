@@ -116,7 +116,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
-      ownerTools: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator)] : []),
+      ownerTools: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator): Tool[] => (scheduler ? [forgetTool(project?.home ?? annexHome, project?.view ?? view), ...scheduleTools(scheduler, view, project?.id, creator, (id) => chats?.projectRepo(id))] : []),
       container: config.tasks.container,
       instance,
       guard,

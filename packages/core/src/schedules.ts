@@ -51,6 +51,7 @@ const isCreatorText = (value: unknown): value is string => typeof value === "str
 export function creatorCheck(lookup: CreatorLookup): CreatorCheck {
   return (s) => {
     if (s.by === undefined) return null;
+    if (s.byToken === undefined) return `Not run: the job names the token "${s.by}" but not which token, so it cannot be checked.`;
     if (lookup.stampOf(s.by) !== s.byToken) return `Not run: the token "${s.by}" that set up this job no longer exists.`;
     if (s.project !== undefined && !lookup.granted(s.by, s.project)) return `Not run: the token "${s.by}" that set up this job no longer has project "${s.project}".`;
     return null;
@@ -96,6 +97,10 @@ export class Scheduler {
 
   useCreatorCheck(check: CreatorCheck): void {
     this.creatorProblem = check;
+  }
+
+  creatorRefusal(s: Schedule): string | null {
+    return this.creatorProblem(s);
   }
 
   private file(): string {

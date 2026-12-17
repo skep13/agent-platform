@@ -219,11 +219,16 @@ export class ChatService {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  scope(id: string): { by: string; byToken?: string; project?: string } | null {
+  scope(id: string): { by: string; byToken?: string; project?: string; unattended: boolean } | null {
     const l = this.live.get(id);
     const found = l ?? this.store.load(id);
     if (!found) return null;
-    return { by: found.by ?? OWNER_NAME, ...(found.byToken === undefined ? {} : { byToken: found.byToken }), ...(found.project === undefined ? {} : { project: found.project }) };
+    return { by: found.by ?? OWNER_NAME, ...(found.byToken === undefined ? {} : { byToken: found.byToken }), ...(found.project === undefined ? {} : { project: found.project }), unattended: found.unattended === true };
+  }
+
+  projectRepo(project: string | undefined): string | undefined {
+    const repo = project === undefined ? undefined : this.deps.projects?.get(project)?.repo;
+    return repo !== undefined && this.deps.resolveRepo(repo) !== null ? repo : undefined;
   }
 
   private projectGone(l: Live): boolean {
@@ -292,6 +297,7 @@ export class ChatService {
     l.by = saved.by ?? OWNER_NAME;
     l.byToken = saved.byToken;
     l.project = saved.project;
+    l.unattended = saved.unattended === true;
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
     return l;
@@ -685,6 +691,7 @@ export class ChatService {
         by: l.by,
         ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
         ...(l.project === undefined ? {} : { project: l.project }),
+        ...(l.unattended ? { unattended: true } : {}),
       });
     } catch {
       /* a chat that cannot be saved must not stop the work */

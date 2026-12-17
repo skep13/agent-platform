@@ -26,6 +26,7 @@ export interface SavedSession {
   by?: string;
   byToken?: string;
   project?: string;
+  unattended?: boolean;
 }
 
 const KEEP_DAYS = 60;
