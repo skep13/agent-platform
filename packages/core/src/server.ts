@@ -615,11 +615,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const options: TaskOptions = {};
     if (body.repo !== undefined) {
       if (typeof body.repo !== "string" || body.repo.length > 500) return c.json({ error: "repo must be a repository name" }, 400);
-      if (tasks.resolveRepo(body.repo) === null) {
+      const listed = tasks.resolveRepo(body.repo);
+      if (listed === null) {
         const names = tasks.repos().map((r) => r.name).join(", ");
         return c.json({ error: names ? `"${body.repo}" is not on this server's list of repositories (${names})` : "this server has no coding repository set (tasks.workspace)" }, 400);
       }
-      options.repo = body.repo;
+      options.repo = listed;
     }
     if (body.model !== undefined) {
       if (typeof body.model !== "string" || body.model.length > 200) return c.json({ error: "model must be a model name" }, 400);
