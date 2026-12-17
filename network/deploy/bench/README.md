@@ -4,13 +4,13 @@ The same bench the Raspberry Pi runs (see [../pi-boot](../pi-boot)), installed o
 keeps its disk: a Proxmox container, a VM or a box of its own. It's what runs the AIs' code until
 the Pi is set up, and it can stay as a second bench afterwards.
 
-**Live now:** lab1 ct117 `bench` (Alpine 3.24, unprivileged, nesting=1, 1 core, 768 MB), runner
+**Live now:** lab4 ct117 `bench` (moved from lab1 on 2026-12-16) (Alpine 3.24, unprivileged, nesting=1, 1 core, 768 MB), runner
 name `lab1`. Its `bench.env` is at `/root/bench.env` in the container.
 
 ## Set up
 
 1. On the hub: `hub.py add-runner NAME` prints the token.
-2. A container on lab1, on the LAN bridge:
+2. A container on lab4, on the LAN bridge:
    ```bash
    pct create 117 local:vztmpl/alpine-3.24-default_20261105_amd64.tar.xz --hostname bench \
      --cores 1 --memory 768 --swap 256 --rootfs local-lvm:4 --unprivileged 1 --features nesting=1 \
@@ -28,9 +28,9 @@ name `lab1`. Its `bench.env` is at `/root/bench.env` in the container.
 ## What's different from the Pi
 
 - It keeps its disk, so the projects' git history stays between restarts (in `/var/lib/bench`).
-- No Tailscale: get in with `pct enter 117` on lab1.
-- It shares lab1's kernel. Runs are sandboxed (bubblewrap inside an unprivileged container), but a
-  kernel bug would reach lab1, where the hub also runs. The Pi is a machine of its own.
+- No Tailscale: get in with `pct enter 117` on lab4.
+- It shares lab4's kernel. Runs are sandboxed (bubblewrap inside an unprivileged container), but a
+  kernel bug would reach lab4, where the hub also runs. The Pi is a machine of its own.
 
 ## Changing it
 
