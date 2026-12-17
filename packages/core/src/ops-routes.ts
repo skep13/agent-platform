@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import type { Alerts } from "./alerts.js";
 import type { Bottleneck } from "./bottlenecks.js";
 import { encodeValue, type StoredValue } from "./run-files.js";
@@ -8,6 +9,8 @@ import { WatcherError, type Watchers } from "./watchers.js";
 
 const RUN_STATUS = { invalid: 400, not_found: 404, conflict: 409, unavailable: 503 } as const;
 const MAX_COMPARED = 10;
+const MAX_BODY_BYTES = 256 * 1024;
+const limitBody = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "request body is too large" }, 413) });
 const OWNER_ONLY = "only the owner token can use runs, watchers and alerts";
 
 export function ownerOnly(handler: (c: Context<Env>) => Response | Promise<Response>) {
@@ -48,17 +51,17 @@ export function runRoutes(runs: RunStore, alerts: Alerts): RouteMount {
       if (ids.length < 2 || ids.length > MAX_COMPARED) return c.json({ error: `ids must name 2 to ${MAX_COMPARED} runs, separated by commas` }, 400);
       return runCall(c, () => runs.compare(ids));
     }));
-    app.post("/api/runs", ownerOnly(async (c) => {
+    app.post("/api/runs", limitBody, ownerOnly(async (c) => {
       const body = await bodyOf(c);
       return runCall(c, () => shown(runs.start(body)), 201);
     }));
-    app.post("/api/runs/track", ownerOnly(async (c) => {
+    app.post("/api/runs/track", limitBody, ownerOnly(async (c) => {
       const body = await bodyOf(c);
       return runCall(c, () => shown(runs.track(body)), 201);
     }));
     app.get("/api/runs/:id", ownerOnly((c) => runCall(c, () => ({ ...shown(runs.get(idOf(c))), log: runs.logTail(idOf(c)) }))));
-    app.post("/api/runs/:id/stop", ownerOnly((c) => runCall(c, () => shown(runs.stop(idOf(c), "by the owner")))));
-    app.post("/api/runs/:id/restart", ownerOnly((c) => runCall(c, () => shown(runs.restart(idOf(c))), 201)));
+    app.post("/api/runs/:id/stop", limitBody, ownerOnly((c) => runCall(c, () => shown(runs.stop(idOf(c), "by the owner")))));
+    app.post("/api/runs/:id/restart", limitBody, ownerOnly((c) => runCall(c, () => shown(runs.restart(idOf(c))), 201)));
   };
 }
 
@@ -67,7 +70,7 @@ const WATCHER_STATUS = { not_found: 404, conflict: 409 } as const;
 export function watcherRoutes(watchers: Watchers): RouteMount {
   return (app) => {
     app.get("/api/watchers", ownerOnly((c) => c.json({ watchers: watchers.list() })));
-    app.post("/api/watchers/:name/check", ownerOnly(async (c) => {
+    app.post("/api/watchers/:name/check", limitBody, ownerOnly(async (c) => {
       try {
         return c.json(await watchers.check(c.req.param("name") ?? ""));
       } catch (e) {

@@ -1651,7 +1651,10 @@ against the run's rules, and reports what it notices.
   in a tracker cannot be stopped by Annex.
 - **Alerts** go to Discord (or Telegram when Discord is not set up) and to
   Slack's `channelId` when the Slack connector is on, and every alert is in
-  `GET /api/alerts`. A run that ends sends one with its last metrics.
+  `GET /api/alerts`. A run that ends sends one with its last metrics. Alerts
+  in a Slack channel are seen by every member of that channel, so they name
+  runs, metrics and failing checks to all of them: pick a private channel
+  if that matters.
 - **When the core stops**, runs it started stop with it. On a clean shutdown
   (the service stopping, `annex uninstall`, Ctrl-C) it stops each run's
   process tree and marks the run `stopped` with a note saying why; the service
@@ -1721,8 +1724,11 @@ watchers:
   yet (a new failing commit, another server going down, a job failing again)
   and once when things are back to normal; a check that cannot run alerts
   once with the reason. What it reported is kept in `watchers.json` in the
-  data folder, so a restart does not repeat alerts. Alerts go where run
-  alerts go, and are in `GET /api/alerts`.
+  data folder, so a restart does not repeat alerts. If that file cannot be
+  read or is not in the shape Annex writes, it is moved aside to
+  `watchers.json.unreadable`, the core starts anyway, and `annex doctor`
+  says so (unlike `runs.json`, which stops the core from starting). Alerts go
+  where run alerts go, and are in `GET /api/alerts`.
 - **Actions** default to none. A `ci` watcher may list `fix`: on a failing
   commit it asks whether to start a coding job in `fixIn`, with the failing
   check names fenced as data. A `schedules` watcher may list `rerun`: it asks
@@ -1746,7 +1752,9 @@ quietHours:
 
 During quiet hours, alerts from runs and watchers are not sent: they wait,
 and go out as one message when quiet hours end (`held: true` in
-`GET /api/alerts` until then). Runs and watchers do not ask to stop, fix or
+`GET /api/alerts` until then). Up to 200 are held; the message says how many
+older ones were dropped. If no channel takes the message, they stay held and
+are tried again each minute. Runs and watchers do not ask to stop, fix or
 rerun anything during quiet hours. A watcher asks at its first check after
 they end if the problem is still there; a run notes that it did not ask, and
 `annex run stop` still works. Task approvals, Telegram and Discord chats are

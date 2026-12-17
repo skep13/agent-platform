@@ -87,6 +87,28 @@ const MAX_ERROR = 500;
 const MINUTE_MS = 60_000;
 const FIX_CHECKS_SHOWN = 20;
 
+const isNullableString = (v: unknown): boolean => v === null || typeof v === "string";
+
+function isSaved(raw: unknown): raw is Saved {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return false;
+  const s = raw as Record<string, unknown>;
+  return (
+    isNullableString(s.key) &&
+    ["ok", "bad", "unknown"].includes(s.state as string) &&
+    typeof s.detail === "string" &&
+    isNullableString(s.lastCheck) &&
+    isNullableString(s.error) &&
+    Array.isArray(s.offered) &&
+    s.offered.every((o) => typeof o === "string") &&
+    Array.isArray(s.notes) &&
+    s.notes.every((n) => typeof n === "object" && n !== null && typeof (n as { at?: unknown }).at === "string" && typeof (n as { text?: unknown }).text === "string")
+  );
+}
+
+function isSavedState(raw: unknown): raw is Record<string, Saved> {
+  return typeof raw === "object" && raw !== null && !Array.isArray(raw) && Object.values(raw).every(isSaved);
+}
+
 const fresh = (): Saved => ({ key: null, state: "unknown", detail: "Not checked yet.", lastCheck: null, error: null, offered: [], notes: [] });
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, MAX_ERROR);
 
@@ -345,8 +367,9 @@ export class Watchers {
   private load(): string | null {
     if (!existsSync(this.file())) return null;
     try {
-      const saved = JSON.parse(readFileSync(this.file(), "utf8")) as Record<string, Saved>;
-      for (const w of this.deps.settings) if (saved[w.name]) this.state.set(w.name, { ...fresh(), ...saved[w.name] });
+      const saved = JSON.parse(readFileSync(this.file(), "utf8")) as unknown;
+      if (!isSavedState(saved)) throw new Error("it is not the watcher state Annex writes");
+      for (const w of this.deps.settings) if (Object.hasOwn(saved, w.name)) this.state.set(w.name, { ...fresh(), ...saved[w.name] });
       return null;
     } catch (e) {
       const aside = `${this.file()}.unreadable`;

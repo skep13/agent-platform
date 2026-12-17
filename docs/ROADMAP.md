@@ -177,8 +177,8 @@ Some later pieces were built first, to make it usable every day.
   ([API.md](API.md#projects)).
 - Connectors framework, with Slack, Arty and the Annex Network first (simple
   Telegram and Discord links are built). **Built:** the framework and a Slack
-  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). Not built: the
-  Arty and Annex Network connectors.
+  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). The other
+  connectors listed are not built yet.
 - SQLite storage. **First slice built:** `storage.backend: sqlite` keeps tasks
   and their timelines in `annex.db` with a one-way import of `tasks.json`; the
   other stores stay files (see [SERVICE.md](SERVICE.md)).

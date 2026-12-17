@@ -37,9 +37,9 @@ models and subscriptions.
    memory to the jobs it takes.
 3. **ArtyCode as a worker** (M4), next to opencode, Claude Code and Codex:
    Annex hands it a job in a sandbox and reviews the result.
-4. **An Arty connector** (planned with the other connectors; not built in
-   M2): ask Arty from your phone to start a job here, and get Annex's
-   approvals and results back in Arty's apps and briefings.
+4. **An Arty connector** (M2, with the other connectors; not built yet): ask Arty from your
+   phone to start a job here, and get Annex's approvals and results
+   back in Arty's apps and briefings.
 
 ## Ideas to borrow
 

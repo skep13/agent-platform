@@ -13,10 +13,20 @@ const KEPT = 200;
 const MAX_TEXT = 2_000;
 const DIGEST_LINES = 20;
 const FLUSH_MS = 60_000;
+const MAX_FAILURES_KEPT = 5;
+
+function digestOf(held: AlertEntry[], dropped: number): string {
+  const lines = held.slice(0, DIGEST_LINES).map((e) => `- ${e.source}: ${e.text}`);
+  const more = held.length > DIGEST_LINES ? [`and ${held.length - DIGEST_LINES} more: annex alerts lists them`] : [];
+  const lost = dropped ? [`${dropped} older ${dropped === 1 ? "alert was" : "alerts were"} dropped to keep the last ${KEPT}.`] : [];
+  return [`During quiet hours (${held.length + dropped}):`, ...lines, ...more, ...lost].join("\n");
+}
 
 export class Alerts {
   private entries: AlertEntry[] = [];
   private held: AlertEntry[] = [];
+  private droppedHeld = 0;
+  private sendingHeld = false;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -44,7 +54,7 @@ export class Alerts {
     if (this.quiet()) {
       entry.held = true;
       this.held.push(entry);
-      if (this.held.length > KEPT) this.held.splice(0, this.held.length - KEPT);
+      this.dropOldestHeld();
       return entry;
     }
     await this.deliver([entry], `${entry.source}: ${entry.text}`);
@@ -52,13 +62,31 @@ export class Alerts {
   }
 
   async sendHeld(): Promise<void> {
-    if (this.quiet() || !this.held.length) return;
+    if (this.quiet() || this.sendingHeld || (!this.held.length && !this.droppedHeld)) return;
+    this.sendingHeld = true;
     const held = this.held;
+    const dropped = this.droppedHeld;
     this.held = [];
-    const lines = held.slice(0, DIGEST_LINES).map((e) => `- ${e.source}: ${e.text}`);
-    const more = held.length > DIGEST_LINES ? [`and ${held.length - DIGEST_LINES} more: annex alerts lists them`] : [];
-    for (const entry of held) entry.held = false;
-    await this.deliver(held, [`During quiet hours (${held.length}):`, ...lines, ...more].join("\n"));
+    this.droppedHeld = 0;
+    try {
+      const sent = await this.deliver(held, digestOf(held, dropped));
+      if (sent || !this.channels().length) {
+        for (const entry of held) entry.held = false;
+        return;
+      }
+      this.held = [...held, ...this.held];
+      this.droppedHeld += dropped;
+      this.dropOldestHeld();
+    } finally {
+      this.sendingHeld = false;
+    }
+  }
+
+  private dropOldestHeld(): void {
+    const over = this.held.length - KEPT;
+    if (over <= 0) return;
+    for (const entry of this.held.splice(0, over)) entry.held = false;
+    this.droppedHeld += over;
   }
 
   startSendingHeld(): void {
@@ -70,14 +98,20 @@ export class Alerts {
     clearInterval(this.timer);
   }
 
-  private async deliver(entries: AlertEntry[], text: string): Promise<void> {
+  private async deliver(entries: AlertEntry[], text: string): Promise<boolean> {
+    let anySent = false;
     for (const channel of this.channels()) {
       try {
         await channel.send(text);
+        anySent = true;
         for (const entry of entries) entry.sent.push(channel.name);
       } catch (e) {
-        for (const entry of entries) entry.failed.push(`${channel.name}: ${e instanceof Error ? e.message : String(e)}`);
+        for (const entry of entries) {
+          entry.failed.push(`${channel.name}: ${e instanceof Error ? e.message : String(e)}`);
+          if (entry.failed.length > MAX_FAILURES_KEPT) entry.failed.splice(0, entry.failed.length - MAX_FAILURES_KEPT);
+        }
       }
     }
+    return anySent;
   }
 }
