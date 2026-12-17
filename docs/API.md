@@ -29,6 +29,8 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [GitHub pull requests](#github-pull-requests)
 - [See a coding task's changes](#see-a-coding-tasks-changes)
 - [Apply a coding task](#apply-a-coding-task)
+- [Data policies](#data-policies)
+- [Budgets and spend](#budgets-and-spend)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -320,6 +322,7 @@ event; nothing happens off the timeline.
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
+| `budget` | `scope`, `limit`, `phase` (`warning` or `reached`), `used`, `of` | A call made for this task took a budget past its warning line or its limit (see [budgets](#budgets-and-spend)) |
 
 ## Start a task
 
@@ -342,6 +345,10 @@ event; nothing happens off the timeline.
   turn off a container that `tasks.container` asks for. The other coding
   options (`repo`, `model`, `skill`, `interactive`, `review`) are in
   [REMOTE-CODE.md](REMOTE-CODE.md).
+- `data` (optional): `local-only`, `no-training` or `allow`, the most the
+  task's data may be shared (see [data policies](#data-policies)). Default:
+  `dataPolicy` in `config.yaml`, which is `allow` unless set. A named token can
+  only make it stricter than `dataPolicy`. 400 for any other value.
 
 **201** with the new task. The task starts at once, so `status` is normally
 `running` and `events` holds only `created`. Follow it with
@@ -970,6 +977,127 @@ error. Each send looks the push service's name up again, refuses it if it now
 resolves to a non-public address, connects to the address it checked, follows
 no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
 subscription the push service answers 404 or 410 for is removed.
+
+## Data policies
+
+Each provider, and optionally each model, says how private it is, and each
+task and chat says how private its data must stay. A model takes part in a
+job (as router, worker, overseer, planner or combiner) only when its level is
+at least as strict as the job's.
+
+| Level | On a provider or model | On a task or chat |
+|---|---|---|
+| `local-only` | Runs on your own machines | Only `local-only` models |
+| `no-training` | A cloud service that does not train on or keep your data | `local-only` and `no-training` models |
+| `allow` | Anything else | Any model |
+
+```yaml
+dataPolicy: allow
+providers:
+  - id: local
+    baseUrl: http://127.0.0.1:11434/v1
+    data: local-only
+  - id: anthropic
+    kind: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+    data: no-training
+models:
+  anthropic/some-model:
+    data: allow
+```
+
+- A provider or model with no `data` counts as `allow`, so a stricter job
+  never reaches it. The subscription workers (`subscription/claude-code`,
+  `subscription/codex-cli`) are `allow` unless `models` says otherwise.
+- `dataPolicy` (default `allow`) is the level for tasks and chats that do not
+  name one. With the default, routing is as it was before data policies.
+- The owner may set any level on a task or chat. A named token may only make
+  it stricter than `dataPolicy`; a looser level is raised to `dataPolicy`.
+- A pinned slot that the policy rules out is skipped. A model chosen with
+  `model` that the policy rules out is refused before anything is sent:
+  the task fails with `Not sent to <model>: ...`.
+- When no online model qualifies, the task fails with `No worker model may
+  take this job: ...` and the reasons, and nothing is sent anywhere.
+- `GET /api/models` lists each model's `data` level (and `price`, below).
+
+Chats take `data` the same way on `POST /api/chats`; the chat's summary has
+`data`, and `POST /api/chats/:id/model` answers 400 for a model the chat's
+policy rules out.
+
+## Budgets and spend
+
+Every model call made for a task or chat is written to `usage.jsonl` in the
+data directory (mode 0600): when, which provider and model, which token
+(`owner` or the token's name), which task or chat, the input and output
+tokens and the cost. Tokens and cost are what the provider reported, never
+guessed:
+
+- a cost the provider sends in its `usage` is used as it is (`costFrom:
+  "provider"`);
+- otherwise, when the provider sends token counts and you set a `price`
+  (per million tokens) on the provider or model, the cost is worked out from
+  them (`costFrom: "price"`);
+- `local-only` models, models priced `{ input: 0, output: 0 }` and the
+  subscription workers are free (`cost: 0`, `costFrom: "free"`);
+- anything else is unknown (`cost: null`). Unknown costs are counted
+  separately (`unknownCost`), never added as zero.
+
+The OpenAI-compatible client reads `usage` from plain replies and from the
+last chunk of a streamed reply when the server sends it. The Anthropic and
+Google adapters do not report usage yet, so their calls count as unknown.
+
+```yaml
+providers:
+  - id: openrouter
+    baseUrl: https://openrouter.ai/api/v1
+    apiKeyEnv: OPENROUTER_API_KEY
+  - id: lab
+    baseUrl: http://my-model-server:8080/v1
+    price: { input: 0, output: 0 }
+budgets:
+  monthly: 50
+  daily: 5
+  warnAt: 0.8
+  onLimit: fallback
+  providers:
+    openrouter: { monthly: 20 }
+  tokens:
+    phone: { dailyTokens: 200000, monthly: 5 }
+```
+
+| Setting | Meaning |
+|---|---|
+| `monthly`, `daily` | Spend limits, in the providers' billing currency, for each calendar month and day (UTC) |
+| `monthlyTokens`, `dailyTokens` | Limits on input plus output tokens, free models included |
+| `warnAt` | The fraction of a limit that puts a `budget` warning on the task or chat (default `0.8`) |
+| `onLimit` | `fallback` (default): when a spend limit is reached, the models it covers are skipped and free models still run. `refuse`: free models stop too |
+| `providers.<id>` | The same four limits for one provider's calls |
+| `tokens.<name>` | The same four limits for one named token's calls |
+
+- No `budgets` section, or no limit in it, means no limit, as before.
+- Limits are checked before every call, so a task stops mid-way when a
+  limit is reached: the next model is picked from those still allowed, an
+  overseer that is no longer allowed is skipped, and when nothing is left the
+  task fails with the reason.
+- A token limit (`monthlyTokens`, `dailyTokens`) stops every model in its
+  scope, free ones included.
+- Spend of calls with unknown cost cannot be counted, so a spend limit does
+  not stop them; `unknownCost` shows how many there were.
+- Budgets are set in `config.yaml` only, and read at start-up.
+
+`GET /api/budgets`: owner only (a named token gets 403). `{ "settings",
+"status" }`, where `status` is `{ "dataPolicy", "warnAt", "onLimit",
+"overall", "providers": { id: ... }, "tokens": { name: ... }, "ledgerProblem"
+}` and each scope is `{ "limits", "month", "day", "state" }`. `month` and
+`day` are `{ "calls", "spend", "unknownCost", "tokens", "unknownTokens" }`;
+`state` is `ok`, `warning` or `over`. `ledgerProblem` says when lines of
+`usage.jsonl` could not be read (they are not counted) or a line could not be
+written.
+
+`GET /api/usage`: for a named token, only its own use, `{ "token", "limits",
+"month", "day", "state" }`. For the owner, the overall `month`, `day`,
+`limits` and `state`, plus `owner` (the owner's own use), `providers`,
+`tokens` and `ledgerProblem`. Both reply with `Cache-Control: no-store`.
 
 ## Other endpoints
 

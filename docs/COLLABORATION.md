@@ -38,6 +38,41 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M2 data policies and budgets
+
+- Branch `data-policy-budgets`. New `data-policy.ts` (levels `local-only`,
+  `no-training`, `allow`), `budgets.ts` (settings, prices, the usage ledger
+  `usage.jsonl`) and `guard.ts`, which every task and chat model call now goes
+  through: picks skip models the job may not use, and each call is checked
+  before it is sent and recorded after. `tasks.ts`, `chat-service.ts`,
+  `router.ts` (an `exclude` list), `registry.ts` (`data` and `price` on each
+  model), `config.ts`, `server.ts` (`data` on tasks and chats,
+  `GET /api/budgets`, `GET /api/usage`) and `main.ts` are touched; the CLI
+  renders the new `budget` event. Docs: API.md, PROVIDERS.md, the example config.
+- `llm.ts` carries eea5091 from `eval-suite` byte for byte (its own commit),
+  so the two branches merge cleanly, plus reading `usage` from the last chunk
+  of a streamed reply.
+- Defaults chosen with no precedent, for the owner to confirm or change:
+  install-wide `dataPolicy` is `allow` (PROVIDERS.md planned "local only" for
+  new projects; that would change routing for every existing install); a
+  provider or model with no `data` counts as `allow` (never guessed from its
+  address); the owner may loosen a task's level, a named token may only
+  tighten it; subscription workers are `allow` and free; `local-only` models
+  and models priced 0 are free; no budgets by default (unlimited, as before);
+  `warnAt` 0.8 and a stop at 100% (as PROVIDERS.md planned); `onLimit`
+  `fallback`; months and days are UTC calendar periods; token limits count
+  free models too; calls with unknown cost do not count toward spend limits
+  (shown as `unknownCost`); failed calls are not recorded; unreadable ledger
+  lines are skipped and reported.
+- Open questions: named-provider lists and "ask before using the cloud"
+  (planned in PROVIDERS.md) are not built; per-project levels and budgets
+  wait for projects on main; the Anthropic and Google adapters do not report
+  usage yet, so their cost is unknown; streamed OpenAI-compatible replies
+  only carry usage when the server sends it (no `stream_options` is sent);
+  the terminal `annex code` and terminal chat pick models without the guard;
+  the web app does not show budgets or the `budget` event yet; there is no
+  API to change budgets, only `config.yaml`.
+
 ### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
 
 - Branch `connectors-slack`: new connector interface, registry, owner chat/job

@@ -87,6 +87,12 @@ Every project and task has a data policy:
   `inference_geo`, for example).
 - The timeline records which provider saw each step.
 
+Built so far (M2): three levels, `local-only`, `no-training` and `allow`, set
+on providers, models, tasks and chats, with an install-wide default
+(`dataPolicy`) of `allow`, so existing setups route as before. Not built yet:
+named providers, asking before a local-only job uses a cloud model, and
+per-project levels. See [API.md](API.md#data-policies).
+
 ## Choosing between local and cloud
 
 Cloud models join the same registry as local ones, with three extra facts per
@@ -136,6 +142,13 @@ records cost and time, so slot choices can weigh quality against price.
 - **Spend tracking** from each response's usage figures, shown per task and
   per provider, plus how much of each subscription's limit is used.
 - **Cost per finished task** is the number that counts, not cost per request.
+
+Built so far (M2): a usage ledger from the providers' own usage figures
+(unknown cost stays unknown), monthly and daily spend and token limits
+overall, per provider and per named token, warnings and hard stops that fall
+back to free models or refuse. No limits are set by default. Not built yet:
+budgets per task or project, and usage from the Anthropic and Google
+adapters. See [API.md](API.md#budgets-and-spend).
 
 ## In the app
 
