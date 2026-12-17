@@ -49,11 +49,11 @@
     "skill": "research"
   },
   {
-    "prompt": "Material: Source A lists battery life as 8 hours and mass as 2 kg. Return the battery life and mass, including units, in one short sentence.",
+    "prompt": "Material: Source A lists battery life as 8 hours and mass as 2000 g. In one short sentence, give the battery life in minutes and the mass in kilograms, written as a number followed by minutes and a number followed by kg.",
     "grader": {
       "kind": "facts",
       "facts": [
-        "8 hours",
+        "480 minutes",
         "2 kg"
       ]
     },

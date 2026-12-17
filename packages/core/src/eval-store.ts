@@ -11,6 +11,8 @@ export interface EvalResult {
   score: number;
   passed: number;
   total: number;
+  errors: number;
+  errored: boolean;
   timeMs: number;
   inputTokens?: number;
   outputTokens?: number;
@@ -22,6 +24,7 @@ export interface EvalRun {
   version: string;
   status: "running" | "completed" | "stopped" | "failed";
   createdAt: string;
+  createdBy: string;
   finishedAt?: string;
   models: string[];
   skills: Skill[];
@@ -75,12 +78,16 @@ export class EvalStore {
   }
 
   recoverInterrupted(): void {
-    for (const run of this.runs()) {
-      if (run.status !== "running") continue;
-      run.status = "failed";
-      run.finishedAt = new Date().toISOString();
-      run.events.push({ type: "failed", at: run.finishedAt, error: "Eval interrupted by service restart; start a new run" });
-      this.save(run);
+    try {
+      for (const run of this.runs()) {
+        if (run.status !== "running") continue;
+        run.status = "failed";
+        run.finishedAt = new Date().toISOString();
+        run.events.push({ type: "failed", at: run.finishedAt, error: "Eval interrupted by service restart; start a new run" });
+        this.save(run);
+      }
+    } catch (e) {
+      console.warn(`Interrupted eval runs not recovered: ${(e as Error).message}`);
     }
   }
 
@@ -93,7 +100,7 @@ export class EvalStore {
     for (const run of this.runs()) {
       if (run.stale || run.status !== "completed") continue;
       for (const result of run.results) {
-        if (!isCurrentResult(result)) continue;
+        if (!isCurrentResult(result) || result.errored !== false) continue;
         const scores = byModel.get(result.model) ?? {};
         if (scores[result.skill] === undefined) scores[result.skill] = result.score;
         byModel.set(result.model, scores);

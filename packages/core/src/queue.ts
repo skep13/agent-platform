@@ -36,6 +36,7 @@ interface Waiter {
   priority: Priority;
   order: number;
   since: number;
+  ages: boolean;
   release?: () => void;
   wake: () => void;
 }
@@ -66,7 +67,7 @@ export class JobQueue {
     return this.settings.models[slot] ?? this.settings.perModel;
   }
 
-  async take(id: string, slot: string, priority: Priority, signal: AbortSignal): Promise<() => void> {
+  async take(id: string, slot: string, priority: Priority, signal: AbortSignal, { ages = true }: { ages?: boolean } = {}): Promise<() => void> {
     if (signal.aborted) throw new StoppedError();
     if (this.hasRoom(slot) && !this.waiting.some((w) => w.slot === slot)) return this.occupy(id, slot);
     const waiter = await new Promise<Waiter>((resolve, reject) => {
@@ -76,6 +77,7 @@ export class JobQueue {
         priority,
         order: this.order++,
         since: this.now(),
+        ages,
         wake: () => {
           signal.removeEventListener("abort", onAbort);
           resolve(entry);
@@ -140,7 +142,7 @@ export class JobQueue {
 
   private rankOf(waiter: Waiter, now: number): number {
     const agingMs = this.settings.agingMinutes * MS_PER_MINUTE;
-    const raised = agingMs > 0 ? Math.floor((now - waiter.since) / agingMs) : 0;
+    const raised = waiter.ages && agingMs > 0 ? Math.floor((now - waiter.since) / agingMs) : 0;
     return Math.max(RANK.high, RANK[waiter.priority] - raised);
   }
 

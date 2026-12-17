@@ -1,4 +1,4 @@
-import { MAX_EVAL_TIMEOUT_MS, type EvalRunner } from "./evals.js";
+import { EvalStorageError, MAX_EVAL_TIMEOUT_MS, type EvalOptions, type EvalRunner } from "./evals.js";
 import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -48,6 +48,7 @@ function webDist(): string | null {
 }
 
 const MAX_NOTE_CHARS = 20_000;
+const EVAL_OPTION_KEYS = ["models", "all", "max", "skill", "timeoutMs", "dryRun"];
 const MANIFEST_COLOUR = "#0e0f12";
 const MANIFEST_PNG_SIZES = [192, 512];
 const MAX_BODY_BYTES = 256 * 1024;
@@ -311,14 +312,21 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/evals", limitBody, async (c) => {
     const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
     if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "Expected an eval options object" }, 400);
-    if (Object.keys(body).some((key) => !["model", "skill", "timeoutMs"].includes(key))) return c.json({ error: "Unknown eval option" }, 400);
-    if (body.model !== undefined && (typeof body.model !== "string" || !body.model.trim())) return c.json({ error: "model must be an online model id" }, 400);
+    if (Object.keys(body).some((key) => !EVAL_OPTION_KEYS.includes(key))) return c.json({ error: "Unknown eval option" }, 400);
+    if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.length || body.models.some((id) => typeof id !== "string" || !id.trim()))) return c.json({ error: "models must be a non-empty list of online model ids" }, 400);
+    if (body.all !== undefined && typeof body.all !== "boolean") return c.json({ error: "all must be true or false" }, 400);
+    if (body.max !== undefined && (typeof body.max !== "number" || !Number.isInteger(body.max) || body.max < 1)) return c.json({ error: "max must be a whole number of at least 1" }, 400);
+    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return c.json({ error: "dryRun must be true or false" }, 400);
     if (body.skill !== undefined && !SKILLS.includes(body.skill as Skill)) return c.json({ error: "Unknown eval skill" }, 400);
     if (body.timeoutMs !== undefined && (typeof body.timeoutMs !== "number" || !Number.isInteger(body.timeoutMs) || body.timeoutMs < 1 || body.timeoutMs > MAX_EVAL_TIMEOUT_MS)) return c.json({ error: `timeoutMs must be 1 to ${MAX_EVAL_TIMEOUT_MS}` }, 400);
+    const { dryRun, ...selection } = body;
+    const options = { ...selection, createdBy: whoOf(c) } as EvalOptions;
     try {
-      return c.json(evals!.start(body as { model?: string; skill?: Skill; timeoutMs?: number }), 202);
+      if (dryRun === true) return c.json(evals!.plan(options));
+      return c.json(evals!.start(options), 202);
     } catch (e) {
       const message = (e as Error).message;
+      if (e instanceof EvalStorageError) return c.json({ error: message }, 500);
       return c.json({ error: message }, message.includes("already running") ? 409 : 400);
     }
   });

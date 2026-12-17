@@ -24,6 +24,16 @@ export function scoreFor(m: Model, skill?: Skill): number {
   return (skill && m.scores[skill]) ?? m.score;
 }
 
+const isEvalScored = (m: Model, skill?: Skill) => skill !== undefined && m.scoreSources?.[skill] === "eval";
+
+const ownerScore = (m: Model, skill?: Skill) => (isEvalScored(m, skill) ? m.score : scoreFor(m, skill));
+
+function evalTiebreak(m: Model, skill?: Skill): number {
+  if (skill === undefined) return 0;
+  if (m.scoreSources?.[skill] === "config") return Number.POSITIVE_INFINITY;
+  return scoreFor(m, skill);
+}
+
 export interface ProviderStatus {
   id: string;
   baseUrl: string;
@@ -149,7 +159,7 @@ export class Registry {
     );
     const pool = skill ? candidates.filter((m) => m.skills.includes(skill)) : [];
     const ranked = (pool.length ? pool : candidates).sort(
-      (a, b) => scoreFor(b, skill) - scoreFor(a, skill) || a.id.localeCompare(b.id),
+      (a, b) => ownerScore(b, skill) - ownerScore(a, skill) || evalTiebreak(b, skill) - evalTiebreak(a, skill) || a.id.localeCompare(b.id),
     );
     return ranked[0];
   }
