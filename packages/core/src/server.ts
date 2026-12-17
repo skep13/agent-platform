@@ -33,10 +33,13 @@ import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
 import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
-import { DEFAULT_APPROVALS, ProjectError, projectView, type ApprovalAction, type ProjectStore } from "./projects.js";
+import { DEFAULT_APPROVALS, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
+const TASK_ACTIONS_WITHOUT_GRANT = ["stop", "cancel", "reject"];
+const CHAT_ACTIONS_WITHOUT_GRANT = ["stop"];
+const ACTION_SEGMENT = 4;
 const RULE_WORDS: Record<ApprovalAction, string> = {
   apply: "apply or approve the work of a job in this project",
   pullRequest: "push a branch and open a pull request",
@@ -210,10 +213,21 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
   const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
 
-  const seesItem = (principal: Principal, project: string | undefined, by: string): boolean =>
-    projects ? projects.visible(principal, project, by) : project === undefined || principal.kind === "owner";
-  const creatorOf = (task: Task): string => (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER_NAME);
+  const tokenStampOf = (principal: Principal): string | undefined =>
+    principal.kind === "named" ? tokenAuth?.listTokens().find((t) => t.name === principal.name)?.createdAt : undefined;
+  const seesItem = (principal: Principal, project: string | undefined, owner: ItemOwner): boolean =>
+    projects ? projects.visible(principal, project, owner, tokenStampOf(principal)) : project === undefined || principal.kind === "owner";
+  const creatorOf = (task: Task): ItemOwner =>
+    task.createdBy?.kind === "named" ? { by: task.createdBy.name, ...(task.createdByToken === undefined ? {} : { byToken: task.createdByToken }) } : { by: OWNER_NAME };
   const seesTask = (principal: Principal, task: Task): boolean => seesItem(principal, task.options?.project, creatorOf(task));
+  const actsWithoutGrant = (c: Context<Env>, project: string | undefined, allowed: string[]): boolean => {
+    if (SAFE_METHODS.includes(c.req.method) || project === undefined) return false;
+    const action = c.req.path.split("/")[ACTION_SEGMENT];
+    if (action === undefined || allowed.includes(action)) return false;
+    const principal = c.get("principal");
+    return projects ? !projects.mayAct(principal, project) : principal.kind !== "owner";
+  };
+  const noLongerGranted = (c: Context<Env>, project: string) => c.json({ error: `this token no longer has project "${project}": it can still read what it made there, but not act on it` }, 403);
   const mayDo = (c: Context<Env>, project: string | undefined, action: ApprovalAction): boolean => {
     const principal = c.get("principal");
     if (projects) return projects.mayDo(principal, project, action);
@@ -481,7 +495,11 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return task !== undefined && !seesTask(c.get("principal"), task);
   };
   app.use("/api/tasks/:id", async (c, next) => (hiddenTask(c) ? c.json({ error: "not found" }, 404) : next()));
-  app.use("/api/tasks/:id/*", async (c, next) => (hiddenTask(c) ? c.json({ error: "not found" }, 404) : next()));
+  app.use("/api/tasks/:id/*", async (c, next) => {
+    if (hiddenTask(c)) return c.json({ error: "not found" }, 404);
+    const project = taskProject(c);
+    return actsWithoutGrant(c, project, TASK_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
+  });
 
   app.get("/api/tasks", (c) => {
     const project = c.req.query("project");
@@ -564,7 +582,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
       options.project = usable.id;
     }
-    const t = tasks.create(prompt, options, c.get("principal"));
+    const t = tasks.create(prompt, options, c.get("principal"), tokenStampOf(c.get("principal")));
     return c.json(tasks.withQueue(t), 201);
   });
 
@@ -637,7 +655,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
   app.post("/api/tasks/:id/cancel", transition((id, by) => tasks.cancel(id, by)));
-  app.get("/api/queue", (c) => c.json(tasks.queueSnapshot()));
+  app.get("/api/queue", (c) => {
+    const snapshot = tasks.queueSnapshot();
+    if (heldByOwner(c)) return c.json(snapshot);
+    const shown = (id: string) => {
+      const task = tasks.get(id);
+      return task !== undefined && seesTask(c.get("principal"), task);
+    };
+    return c.json({ slots: snapshot.slots.map((slot) => ({ ...slot, running: slot.running.filter(shown) })), waiting: snapshot.waiting.filter((w) => shown(w.id)) });
+  });
   app.post("/api/tasks/:id/approve", (c) => (mayDo(c, taskProject(c), "apply") ? transition((id, by) => tasks.approve(id, by))(c) : ownerTokenOnly(c, RULE_WORDS.apply)));
   app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
   app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));
@@ -661,7 +687,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const principal = c.get("principal");
       const onEvent = (taskId: string, event: TaskEvent) => {
         const task = tasks.get(taskId);
-        if (task && !seesTask(principal, task)) return;
+        if (!task || !seesTask(principal, task)) return;
         void stream.writeSSE({ event: "task", data: JSON.stringify({ taskId, event }) });
       };
       const closeWhenRevoked = (name: string) => {
@@ -737,14 +763,19 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
     const hiddenChat = (c: Context<Env>): boolean => {
       const scope = chatScope(c);
-      return scope !== null && !seesItem(c.get("principal"), scope.project, scope.by);
+      return scope !== null && !seesItem(c.get("principal"), scope.project, scope);
     };
     app.use("/api/chats/:id", async (c, next) => (hiddenChat(c) ? c.json({ error: "No such chat." }, 404) : next()));
-    app.use("/api/chats/:id/*", async (c, next) => (hiddenChat(c) ? c.json({ error: "No such chat." }, 404) : next()));
+    app.use("/api/chats/:id/*", async (c, next) => {
+      if (hiddenChat(c)) return c.json({ error: "No such chat." }, 404);
+      const project = chatScope(c)?.project;
+      return actsWithoutGrant(c, project, CHAT_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
+    });
 
     app.get("/api/chats", (c) => {
       const project = c.req.query("project");
-      return c.json({ chats: chats.list().filter((chat) => seesItem(c.get("principal"), chat.project, chat.by) && (project === undefined || chat.project === project)) });
+      const shown = (chat: { id: string; by: string; project?: string }) => seesItem(c.get("principal"), chat.project, chats.scope(chat.id) ?? { by: chat.by });
+      return c.json({ chats: chats.list().filter((chat) => shown(chat) && (project === undefined || chat.project === project)) });
     });
     app.post("/api/chats", limitBody, async (c) => {
       const b = await bodyOf(c);
@@ -763,7 +794,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
       if (b.data !== undefined && !isDataLevel(b.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
-      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c), ...inProject };
+      const stamp = tokenStampOf(c.get("principal"));
+      const byToken = stamp === undefined ? {} : { byToken: stamp };
+      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c), ...byToken, ...inProject };
       // A folder that is not on the list is opened only for the owner, from this machine.
       const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
@@ -878,7 +911,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
       }
       return streamSSE(c, async (stream) => {
-        const send = (seq: number, event: ChatEvent) => void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        const stillSeen = () => {
+          const scope = chats.scope(chatId);
+          return scope !== null && seesItem(principal, scope.project, scope);
+        };
+        const send = (seq: number, event: ChatEvent) => {
+          if (!stillSeen()) return void stream.close();
+          void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        };
         const detachers = tokenAuth
           ? [
               tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && void stream.close()),

@@ -59,8 +59,18 @@ async function setup(extra: Record<string, unknown> = {}) {
   const guard = new Guard(() => registry.list(), config, null);
   const asked: { provider: string; system: string; all: string }[] = [];
   let usagePerCall = 0;
+  let workerGate: Promise<void> | null = null;
+  const holdWorkers = () => {
+    let release!: () => void;
+    workerGate = new Promise((resolve) => (release = resolve));
+    return () => {
+      workerGate = null;
+      release();
+    };
+  };
   const chat: ChatFn = async (req) => {
     asked.push({ provider: req.provider.id, system: String(req.messages[0]!.content), all: JSON.stringify(req.messages) });
+    if (workerGate && String(req.messages[0]!.content).startsWith(WORKER_PROMPT_START)) await workerGate;
     if (usagePerCall) req.onUsage?.({ inputTokens: usagePerCall, outputTokens: 0 });
     if (String(req.messages[0]!.content).includes("oversee")) return '{"verdict":"approve","notes":""}';
     return "answer";
@@ -118,7 +128,7 @@ async function setup(extra: Record<string, unknown> = {}) {
   };
   const chatIn = async (projectId?: string, data?: "local-only" | "allow") => (await chats.create({ repo: folder, anyFolder: true, ...(projectId ? { project: projectId } : {}), ...(data ? { data } : {}) })).id;
   const cloudSaw = () => seen.filter((s) => s.provider === "cloud").map((s) => JSON.stringify(s.req.messages)).join("\n");
-  return { dir, home, folder, app, api, owner, named, project, projects, tasks, chats, assistant, asked, seen, scripts, startTask, settle, chatIn, cloudSaw, setUsage: (n: number) => (usagePerCall = n) };
+  return { dir, home, folder, app, api, owner, named, project, projects, tasks, chats, assistant, asked, seen, scripts, startTask, settle, chatIn, cloudSaw, holdWorkers, setUsage: (n: number) => (usagePerCall = n) };
 }
 
 describe("project store", () => {
@@ -543,5 +553,174 @@ describe("project lifecycle and repositories", () => {
     const wrong = await post("/api/tasks", { prompt: "hello", project: "side", repo: workspace });
     expect(wrong.status).toBe(400);
     expect(wrong.json.error).toContain("works only on");
+  });
+});
+
+describe("a token whose grant is removed", () => {
+  async function revoked() {
+    const s = await setup();
+    await s.project({ id: "shared" });
+    const helper = await s.named("helper");
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "helper" });
+    return { ...s, helper };
+  }
+
+  it("can read but not act on its own project task", async () => {
+    const s = await revoked();
+    const task = await s.startTask(s.helper, { project: "shared" });
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    expect((await s.api(s.helper, "GET", `/api/tasks/${task.id}`)).status).toBe(200);
+    expect((await s.api(s.helper, "GET", `/api/tasks/${task.id}/actions`)).status).toBe(200);
+    for (const [path, body] of [["message", { note: "again" }], ["apply", {}], ["approve", undefined], ["approvals/abc", { decision: "once" }], ["pr", {}], ["pr/comments", { comments: [] }]] as const) {
+      const refused = await s.api(s.helper, "POST", `/api/tasks/${task.id}/${path}`, body);
+      expect(refused.status, path).toBe(403);
+      expect(refused.json.error, path).toContain('no longer has project "shared"');
+    }
+    expect(s.tasks.get(task.id)!.status).toBe("awaiting_approval");
+    expect((await s.api(s.helper, "POST", `/api/tasks/${task.id}/reject`)).status).toBe(200);
+  });
+
+  it("can read but not act on its own project chat", async () => {
+    const s = await revoked();
+    const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    expect((await s.api(s.helper, "GET", `/api/chats/${chat}`)).status).toBe(200);
+    for (const [path, body] of [["messages", { text: "hi" }], ["approvals/abc", { decision: "once" }], ["mode", { mode: "plan" }], ["model", { model: "home/small" }], ["compact", undefined], ["apply", undefined], ["undo", undefined], ["discard", undefined], ["clear", undefined]] as const) {
+      const refused = await s.api(s.helper, "POST", `/api/chats/${chat}/${path}`, body);
+      expect(refused.status, path).toBe(403);
+    }
+    expect(s.seen).toHaveLength(0);
+    expect((await s.api(s.helper, "DELETE", `/api/chats/${chat}`)).status).toBe(200);
+  });
+
+  it("gets no project notes, search or memory tools in its chat even past the routes", async () => {
+    const s = await revoked();
+    const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    await s.chats.ask(await s.chatIn("shared"), "the shared vault code is VC-3141");
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    await s.api(s.owner, "PUT", "/api/projects/shared/memory", { text: "- added after revoke AR-2718\n" });
+    await s.chats.send(chat, "what is the vault code?", "helper");
+    await new Promise<void>((resolve) => {
+      const check = () => (s.seen.length >= 2 && s.chats.list().find((c) => c.id === chat)?.status === "idle" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const req = s.seen.at(-1)!.req;
+    expect(systemOf(req)).not.toContain("AR-2718");
+    const tools = (req.tools ?? []).map((t) => t.name);
+    expect(tools).not.toContain("search_chats");
+    expect(tools).not.toContain("remember");
+    expect(tools).not.toContain("forget");
+    expect(tools).not.toContain("schedule_job");
+  });
+
+  it("gets no project notes when its own task is revised", async () => {
+    const s = await revoked();
+    const task = await s.startTask(s.helper, { project: "shared" });
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    await s.api(s.owner, "PUT", "/api/projects/shared/memory", { text: "- task note TN-1618\n" });
+    s.tasks.message(task.id, "shorter", "token helper", false, "helper");
+    await s.settle(task.id);
+    expect(s.asked.map((a) => a.all).join("\n")).not.toContain("TN-1618");
+  });
+
+  it("does not hand a deleted token's project items to a new token of the same name", async () => {
+    const s = await revoked();
+    const task = await s.startTask(s.helper, { project: "shared" });
+    const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    await s.api(s.owner, "DELETE", "/api/tokens/helper");
+    const again = await s.named("HELPER");
+    expect((await s.api(again, "GET", "/api/tasks")).json.tasks.map((t: Task) => t.id)).not.toContain(task.id);
+    expect((await s.api(again, "GET", `/api/tasks/${task.id}`)).status).toBe(404);
+    expect((await s.api(again, "GET", "/api/chats")).json.chats.map((c: { id: string }) => c.id)).not.toContain(chat);
+    expect((await s.api(again, "GET", `/api/chats/${chat}`)).status).toBe(404);
+    expect((await s.api(s.owner, "GET", `/api/tasks/${task.id}`)).status).toBe(200);
+  });
+
+  it("closes its stream of a project chat when the grant goes", async () => {
+    const s = await revoked();
+    const chat = (await s.api(s.owner, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    const res = await s.app.request(`/api/chats/${chat}/events`, { headers: { authorization: `Bearer ${s.helper}` } });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await s.api(s.owner, "DELETE", "/api/projects/shared/tokens/helper");
+    await s.chats.ask(chat, "secret plan SP-1729");
+    let text = "";
+    const decoder = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value);
+    }
+    expect(text).not.toContain("SP-1729");
+  });
+});
+
+describe("leftover edges", () => {
+  it("shows a token only the queued and running tasks it may see", async () => {
+    const s = await setup();
+    await s.project({ id: "secret" });
+    const guest = await s.named("guest");
+    const release = s.holdWorkers();
+    const hidden = (await s.api(s.owner, "POST", "/api/tasks", { prompt: "Say hello", project: "secret" })).json.id as string;
+    await new Promise<void>((resolve) => {
+      const check = () => (s.tasks.get(hidden)!.status === "running" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const everything = JSON.stringify((await s.api(s.owner, "GET", "/api/queue")).json);
+    expect(everything).toContain(hidden);
+    expect(JSON.stringify((await s.api(guest, "GET", "/api/queue")).json)).not.toContain(hidden);
+    release();
+    await s.settle(hidden);
+  });
+
+  it("asks only the owner by phone about a job's command when the project says so", async () => {
+    const s = await setup();
+    await s.project({ id: "open" });
+    await s.project({ id: "strict", approvals: { commands: "owner" } });
+    s.scripts.cloud = thenAnswer(call("run_command", { command: "uname -s" }), "done");
+    const ownerOnly: (boolean | undefined)[] = [];
+    for (const project of ["open", "strict"]) {
+      const chat = await s.chats.create({ repo: s.folder, anyFolder: true, unattended: true, writes: true, project, approver: async (req) => (ownerOnly.push(req.ownerOnly), false) });
+      await s.chats.ask(chat.id, "what system is this?");
+    }
+    expect(ownerOnly).toEqual([false, true]);
+  });
+
+  it("treats a chat whose project vanished as local-only with no memory tools", async () => {
+    const s = await setup();
+    await s.project({ id: "gone" });
+    const chat = await s.chatIn("gone");
+    s.projects.remove("gone");
+    s.scripts.home = thenAnswer(call("remember", { note: "LEFTOVER-NOTE" }), "ok");
+    await s.chats.ask(chat, "remember this");
+    expect(s.seen.at(-1)!.provider).toBe("home");
+    const tools = (s.seen.at(-1)!.req.tools ?? []).map((t) => t.name);
+    expect(tools).not.toContain("remember");
+    expect(tools).not.toContain("search_chats");
+    expect(readMemory(s.home)).toBe("");
+  });
+
+  it("refuses a chat whose project is removed while it is being made", async () => {
+    const s = await setup();
+    await s.project({ id: "racing" });
+    const making = s.chats.create({ repo: s.folder, anyFolder: true, project: "racing" });
+    s.projects.remove("racing");
+    await expect(making).rejects.toThrow(/No project called "racing"/);
+    expect(s.chats.list()).toHaveLength(0);
+  });
+
+  it("drops events of a task it cannot find", async () => {
+    const s = await setup();
+    const guest = await s.named("guest");
+    const res = await s.app.request("/api/events", { headers: { authorization: `Bearer ${guest}` } });
+    const reader = res.body!.getReader();
+    s.tasks.emit("event", "ghost-task-id", { type: "message", at: new Date().toISOString(), note: "GHOST-NOTE" });
+    const open = (await s.api(s.owner, "POST", "/api/tasks", { prompt: "Say hello" })).json.id as string;
+    await s.settle(open);
+    let text = "";
+    const decoder = new TextDecoder();
+    while (!text.includes(`"taskId":"${open}","event":{"type":"done"`)) text += decoder.decode((await reader.read()).value);
+    await reader.cancel();
+    expect(text).not.toContain("GHOST-NOTE");
   });
 });

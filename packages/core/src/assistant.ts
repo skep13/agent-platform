@@ -10,13 +10,13 @@ import { Telegram } from "./telegram.js";
 /** The parts that work while nobody is at the screen: scheduled jobs and Telegram. */
 export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir, fetchFn: typeof fetch = fetch, discordPollMs?: number) {
   /** Discord when it is set up, otherwise a paired Telegram phone. With neither, the answer is no. */
-  const ask = (question: string) => (discord.configured ? discord.confirm(question) : telegram.confirm(question));
+  const ask = (question: string, ownerOnly = false) => (discord.configured ? discord.confirm(question, undefined, { ownerOnly }) : telegram.confirm(question, undefined, { ownerOnly }));
   const tell = async (text: string) => (discord.configured ? discord.send(text) : telegram.broadcast(text));
 
   /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
   const unattended = async (title: string, access: Access, web?: JobWeb, data?: DataLevel, project?: string) => {
     const base: Approver | undefined =
-      access === "full" ? async () => true : access === "ask" ? (req) => ask(`"${title}" wants to run:\n${req.command}\n(${req.reason})`) : undefined;
+      access === "full" ? async () => true : access === "ask" ? (req) => ask(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true) : undefined;
     // Web use the owner allowed when setting the job up needs no question; other requests go as before.
     const isWeb = (command: string) => /^(search|fetch)\s/.test(command);
     const approver: Approver | undefined = web

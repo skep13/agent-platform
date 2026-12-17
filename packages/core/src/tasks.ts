@@ -191,6 +191,7 @@ export interface Task {
   options?: TaskOptions;
   started?: { at: string; model: string };
   createdBy?: Principal;
+  createdByToken?: string;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -532,7 +533,9 @@ export class TaskStore extends EventEmitter {
   private workerSystem(task: Task, base: string): string {
     const project = task.options?.project;
     if (project === undefined || !this.projects) return base;
-    const notes = this.projects.notes(project, this.guard.viewFor(this.jobOf(task).data), this.guard.installLevel);
+    const job = this.jobOf(task);
+    if (!this.projects.actorGranted(job.by, project)) return base;
+    const notes = this.projects.notes(project, this.guard.viewFor(job.data), this.guard.installLevel);
     return notes ? `${base}\n\n${notes}` : base;
   }
 
@@ -612,7 +615,7 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL): Task {
+  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, createdByToken?: string): Task {
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -625,6 +628,7 @@ export class TaskStore extends EventEmitter {
       events: [],
       ...(options && Object.keys(options).length ? { options } : {}),
       createdBy: { ...createdBy },
+      ...(createdByToken === undefined ? {} : { createdByToken }),
     };
     this.tasks.set(task.id, task);
     this.push(task, { type: "created", at, prompt });

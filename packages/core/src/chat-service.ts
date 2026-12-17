@@ -25,7 +25,7 @@ import {
   type Sandbox,
 } from "./sandbox.js";
 import { knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
-import type { ProjectStore } from "./projects.js";
+import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
@@ -60,7 +60,7 @@ export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
-export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
+export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; ownerOnly?: boolean }) => Promise<boolean>;
 
 export class ChatStateError extends Error {
   constructor(
@@ -152,8 +152,11 @@ interface Live {
   listeners: Set<(seq: number, event: ChatEvent) => void>;
   data: DataLevel;
   by: string;
+  byToken?: string;
   project?: string;
 }
+
+type ProjectAccess = "none" | "full" | "locked";
 
 const LOG_KEPT = 600;
 const MAX_TEXT = 20_000;
@@ -196,7 +199,7 @@ export class ChatService {
   }
 
   private jobOf(l: Live, by = l.by): Job {
-    return { data: l.data, by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.project === undefined ? {} : { project: l.project }) };
+    return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.project === undefined ? {} : { project: l.project }) };
   }
 
   // ---- lookup
@@ -212,12 +215,25 @@ export class ChatService {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  scope(id: string): { by: string; project?: string } | null {
+  scope(id: string): { by: string; byToken?: string; project?: string } | null {
     const l = this.live.get(id);
-    if (l) return { by: l.by, ...(l.project === undefined ? {} : { project: l.project }) };
-    const saved = this.store.load(id);
-    if (!saved) return null;
-    return { by: saved.by ?? OWNER_NAME, ...(saved.project === undefined ? {} : { project: saved.project }) };
+    const found = l ?? this.store.load(id);
+    if (!found) return null;
+    return { by: found.by ?? OWNER_NAME, ...(found.byToken === undefined ? {} : { byToken: found.byToken }), ...(found.project === undefined ? {} : { project: found.project }) };
+  }
+
+  private projectGone(l: Live): boolean {
+    return l.project !== undefined && !this.deps.projects?.get(l.project);
+  }
+
+  private levelOf(l: Live): DataLevel {
+    return this.projectGone(l) ? DATA_LEVEL_OF_REMOVED_PROJECT : l.data;
+  }
+
+  private projectAccess(l: Live, actor: string): ProjectAccess {
+    if (l.project === undefined) return "none";
+    if (this.projectGone(l) || !this.deps.projects!.actorGranted(actor, l.project)) return "locked";
+    return "full";
   }
 
   /** `since` is where to start following: the messages cover everything before it. */
@@ -239,7 +255,7 @@ export class ChatService {
       created: l.created,
       todos: l.todos,
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
-      data: l.data,
+      data: this.levelOf(l),
       by: l.by,
       ...(l.project === undefined ? {} : { project: l.project }),
     };
@@ -265,6 +281,7 @@ export class ChatService {
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.by = saved.by ?? OWNER_NAME;
+    l.byToken = saved.byToken;
     l.project = saved.project;
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
@@ -292,7 +309,7 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; by?: string; project?: string }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; by?: string; byToken?: string; project?: string }): Promise<ChatSummary> {
     if (opts.project !== undefined && !this.deps.projects?.get(opts.project)) throw new ChatStateError(`No project called "${opts.project}".`, "invalid");
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
@@ -318,11 +335,16 @@ export class ChatService {
     l.model = model;
     l.data = data;
     l.by = by;
+    l.byToken = opts.byToken;
     l.project = opts.project;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
     l.approver = opts.approver;
     l.base = plain ? "" : await headSha(sandbox);
+    if (this.projectGone(l)) {
+      if (!plain) await removeSandbox(sandbox);
+      throw new ChatStateError(`No project called "${opts.project}".`, "invalid");
+    }
     this.live.set(l.id, l);
     return this.summary(l);
   }
@@ -418,9 +440,13 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const view = this.guard.viewFor(l.data);
-    const project = this.deps.projects?.memory(l.project, l.data, this.guard.installLevel);
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id, view, project), ...(l.unattended ? [] : (this.deps.ownerTools?.(view, project) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const level = this.levelOf(l);
+    const view = this.guard.viewFor(level);
+    const access = this.projectAccess(l, job.by);
+    const locked = access === "locked";
+    const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project).filter((t) => !locked || t.spec.name !== "search_chats");
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledge, ...(l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home, view, project);
     try {
       const container = l.unattended ? await this.containerFor(l) : undefined;
@@ -468,7 +494,7 @@ export class ChatService {
   }
 
   private async askOwner(l: Live, req: Parameters<Approver>[0] & { tier?: Tier }): Promise<boolean> {
-    if (l.unattended) return l.approver ? l.approver(req).catch(() => false) : false;
+    if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
     const key = approvalKey(req.command);
     const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
     if (!everyTime && l.always.has(key)) return true;
@@ -646,6 +672,7 @@ export class ChatService {
         updated: new Date().toISOString(),
         data: l.data,
         by: l.by,
+        ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
         ...(l.project === undefined ? {} : { project: l.project }),
       });
     } catch {

@@ -24,6 +24,7 @@ export interface SavedSession {
   updated: string;
   data?: DataLevel;
   by?: string;
+  byToken?: string;
   project?: string;
 }
 

@@ -19,7 +19,7 @@ export type ApprovalRules = Record<ApprovalAction, WhoApproves>;
 export const DEFAULT_APPROVALS: ApprovalRules = { apply: "granted", pullRequest: "owner", commands: "granted" };
 
 const OWNER_ONLY_APPROVALS: ApprovalRules = { apply: "owner", pullRequest: "owner", commands: "owner" };
-const DATA_LEVEL_OF_REMOVED_PROJECT: DataLevel = "local-only";
+export const DATA_LEVEL_OF_REMOVED_PROJECT: DataLevel = "local-only";
 const PROJECTS_FOLDER = "projects";
 const NAME_MAX = 80;
 const REPO_MAX = 500;
@@ -68,7 +68,15 @@ export interface ProjectChecks {
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-const nameOfPrincipal = (principal: Principal): string => (principal.kind === "named" ? principal.name : OWNER_NAME);
+export interface ItemOwner {
+  by: string;
+  byToken?: string;
+}
+
+function ownsItem(principal: Principal, owner: ItemOwner, tokenStamp: string | undefined): boolean {
+  if (principal.kind === "owner") return sameName(owner.by, OWNER_NAME);
+  return sameName(owner.by, principal.name) && owner.byToken !== undefined && owner.byToken === tokenStamp;
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -254,9 +262,17 @@ export class ProjectStore {
     return principal.kind === "owner" || project.tokens.some((t) => sameName(t, principal.name));
   }
 
-  visible(principal: Principal, id: string | undefined, by: string): boolean {
+  visible(principal: Principal, id: string | undefined, owner: ItemOwner, tokenStamp: string | undefined): boolean {
     if (id === undefined || principal.kind === "owner") return true;
-    return sameName(by, nameOfPrincipal(principal)) || this.granted(principal, id);
+    return ownsItem(principal, owner, tokenStamp) || this.granted(principal, id);
+  }
+
+  mayAct(principal: Principal, id: string | undefined): boolean {
+    return id === undefined || principal.kind === "owner" || this.granted(principal, id);
+  }
+
+  actorGranted(by: string, id: string): boolean {
+    return this.granted(sameName(by, OWNER_NAME) ? { kind: "owner" } : { kind: "named", name: by }, id);
   }
 
   visibleProjects(principal: Principal): Project[] {
