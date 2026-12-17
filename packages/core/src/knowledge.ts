@@ -178,13 +178,13 @@ export function notesPrompt(home: string, view: DataView = OPEN_VIEW, project?: 
     .join("\n\n");
 }
 
-export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, project?: ProjectMemory): string {
+export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, canSearch = true): string {
   const skills = listSkills(home);
   return [
     notesPrompt(home, view, project),
     skills.length ? `Skills you can load with use_skill when the task matches:\n${skills.map((s) => `- ${s.name}: ${s.description}`).join("\n")}` : "",
   ]
-    .concat("Use search_chats to recall earlier work. After a task with several steps that is likely to come up again, you may offer it as a skill with propose_skill; the owner decides.")
+    .concat(`${canSearch ? "Use search_chats to recall earlier work. " : ""}After a task with several steps that is likely to come up again, you may offer it as a skill with propose_skill; the owner decides.`)
     .filter(Boolean)
     .join("\n\n");
 }

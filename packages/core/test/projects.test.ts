@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { SSEStreamingApi } from "hono/streaming";
+import { describe, expect, it, vi } from "vitest";
 import { createAssistant } from "../src/assistant.js";
 import { Auth } from "../src/auth.js";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
@@ -722,5 +723,105 @@ describe("leftover edges", () => {
     while (!text.includes(`"taskId":"${open}","event":{"type":"done"`)) text += decoder.decode((await reader.read()).value);
     await reader.cancel();
     expect(text).not.toContain("GHOST-NOTE");
+  });
+});
+
+describe("review round 2 edges", () => {
+  async function granted() {
+    const s = await setup();
+    await s.project({ id: "shared" });
+    const helper = await s.named("helper");
+    await s.api(s.owner, "POST", "/api/projects/shared/tokens", { name: "helper" });
+    return { ...s, helper };
+  }
+
+  it("turns the project tools off in a turn already under way when the grant goes", async () => {
+    const s = await granted();
+    await s.chats.ask(await s.chatIn("shared"), "the owner's launch phrase is LP-5772");
+    await s.api(s.owner, "PUT", "/api/projects/shared/memory", { text: "- keep ZETA-NOTE\n" });
+    const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    const projectTools = ["search_chats", "remember", "forget", "list_jobs", "schedule_job", "cancel_job"];
+    const args: Record<string, Record<string, unknown>> = { search_chats: { query: "launch phrase" }, remember: { note: "LATE-NOTE" }, forget: { text: "ZETA" }, list_jobs: {}, schedule_job: { name: "late", prompt: "p", every: "daily", time: "09:00" }, cancel_job: { id: "x" } };
+    const script: Script = async (req) => {
+      if (toolResults(req.messages).length) return { content: "done", toolCalls: [] };
+      s.projects.revoke("shared", "helper");
+      return { content: "", toolCalls: projectTools.map((name) => ({ id: name, name, arguments: JSON.stringify(args[name]) })) };
+    };
+    s.scripts.cloud = script;
+    s.scripts.home = script;
+    await s.chats.send(chat, "go", "helper");
+    await new Promise<void>((resolve) => {
+      const check = () => (s.chats.list().find((c) => c.id === chat)?.status === "idle" && s.seen.length >= 3 ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const results = toolResults(s.seen.at(-1)!.req.messages);
+    expect(results).toHaveLength(projectTools.length);
+    for (const result of results) expect(result).toContain("no longer open");
+    expect(results.join("\n")).not.toContain("LP-5772");
+    expect(readMemory(s.projects.memoryHome("shared"))).toBe("- keep ZETA-NOTE\n");
+    expect(s.assistant.scheduler.list()).toHaveLength(0);
+  });
+
+  it("does not tell a locked chat to use search_chats", async () => {
+    const s = await granted();
+    const chat = (await s.api(s.helper, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    s.projects.revoke("shared", "helper");
+    await s.chats.send(chat, "hello", "helper");
+    await new Promise<void>((resolve) => {
+      const check = () => (s.seen.length >= 1 && s.chats.list().find((c) => c.id === chat)?.status === "idle" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+    const sys = systemOf(s.seen.at(-1)!.req);
+    expect(sys).not.toContain("search_chats");
+  });
+
+  it("leaves no listener and sends no pings once it closes a chat stream", async () => {
+    const s = await granted();
+    const chat = (await s.api(s.owner, "POST", "/api/chats", { project: "shared" })).json.id as string;
+    const fastSleep = vi.spyOn(SSEStreamingApi.prototype, "sleep").mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 1)));
+    const writes = vi.spyOn(SSEStreamingApi.prototype, "writeSSE");
+    try {
+      const res = await s.app.request(`/api/chats/${chat}/events`, { headers: { authorization: `Bearer ${s.helper}` } });
+      const reader = res.body!.getReader();
+      await reader.read();
+      s.projects.revoke("shared", "helper");
+      await s.chats.ask(chat, "after the grant went");
+      while (!(await reader.read()).done);
+      const writesAtClose = writes.mock.calls.length;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(writes.mock.calls.length).toBe(writesAtClose);
+      const live = (s.chats as unknown as { live: Map<string, { listeners: Set<unknown> }> }).live.get(chat)!;
+      expect(live.listeners.size).toBe(0);
+    } finally {
+      fastSleep.mockRestore();
+      writes.mockRestore();
+    }
+  });
+
+  it("stamps a request with the token that authenticated it, not the token now holding its name", () => {
+    const auth = new Auth(tmp("auth"));
+    const old = auth.createToken("racer");
+    const asOld = auth.authenticate(old.token)!;
+    auth.revokeToken("racer");
+    const fresh = auth.createToken("RACER");
+    const asFresh = auth.authenticate(fresh.token)!;
+    expect(auth.itemStamp(asOld)).toBeDefined();
+    expect(auth.itemStamp(asOld)).not.toBe(auth.itemStamp(asFresh));
+    expect(auth.itemStamp({ kind: "named", name: "RACER" })).toBeUndefined();
+  });
+
+  it("keeps project items from a token re-created under the same name in the same millisecond", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-17T10:00:00.000Z"));
+    try {
+      const s = await granted();
+      const task = await s.startTask(s.helper, { project: "shared" });
+      await s.api(s.owner, "DELETE", "/api/tokens/helper");
+      const again = await s.named("HELPER");
+      expect((await s.api(again, "GET", `/api/tasks/${task.id}`)).status).toBe(404);
+      expect((await s.api(s.owner, "GET", `/api/tasks/${task.id}`)).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -193,6 +193,9 @@ function parseStoredTokens(path: string): StoredToken[] {
 }
 
 const sessionKey = (id: string): string => sha256(id).toString("hex");
+const ITEM_STAMP_LABEL = "item-owner:";
+const ITEM_STAMP_HEX = 32;
+const itemStampOf = (stored: StoredToken): string => sha256(`${ITEM_STAMP_LABEL}${stored.hash}`).toString("hex").slice(0, ITEM_STAMP_HEX);
 
 export class Auth {
   readonly ownerTokenPath: string;
@@ -201,6 +204,7 @@ export class Auth {
   private tokens: StoredToken[];
   private sessions = new Map<string, Session>();
   private revocations = new EventEmitter().setMaxListeners(0);
+  private itemStamps = new WeakMap<Principal, string>();
 
   constructor(dataDir: string) {
     mkdirSync(dataDir, { recursive: true, mode: PRIVATE_DIR_MODE });
@@ -216,9 +220,16 @@ export class Auth {
     let found: Principal | null = sameDigest(digest, this.ownerDigest) ? { kind: "owner" } : null;
     for (const stored of this.tokens) {
       const matches = sameDigest(digest, Buffer.from(stored.hash, "hex"));
-      if (matches && found === null) found = { kind: "named", name: stored.name };
+      if (matches && found === null) {
+        found = { kind: "named", name: stored.name };
+        this.itemStamps.set(found, itemStampOf(stored));
+      }
     }
     return found;
+  }
+
+  itemStamp(principal: Principal): string | undefined {
+    return this.itemStamps.get(principal);
   }
 
   listTokens(): TokenInfo[] {

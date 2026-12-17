@@ -213,8 +213,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
   const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
 
-  const tokenStampOf = (principal: Principal): string | undefined =>
-    principal.kind === "named" ? tokenAuth?.listTokens().find((t) => t.name === principal.name)?.createdAt : undefined;
+  const tokenStampOf = (principal: Principal): string | undefined => tokenAuth?.itemStamp(principal);
   const seesItem = (principal: Principal, project: string | undefined, owner: ItemOwner): boolean =>
     projects ? projects.visible(principal, project, owner, tokenStampOf(principal)) : project === undefined || principal.kind === "owner";
   const creatorOf = (task: Task): ItemOwner =>
@@ -916,13 +915,18 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
           return scope !== null && seesItem(principal, scope.project, scope);
         };
         const send = (seq: number, event: ChatEvent) => {
-          if (!stillSeen()) return void stream.close();
+          if (!stillSeen()) return closeStream();
           void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        };
+        const closeStream = () => {
+          unsubscribe?.();
+          detachers.forEach((d) => d());
+          void stream.close();
         };
         const detachers = tokenAuth
           ? [
-              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && void stream.close()),
-              ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => void stream.close())] : []),
+              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && closeStream()),
+              ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => closeStream())] : []),
             ]
           : [];
         unsubscribe = await chats.subscribe(chatId, since, send);
@@ -930,7 +934,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
           unsubscribe?.();
           detachers.forEach((d) => d());
         });
-        while (!stream.aborted) {
+        while (!stream.aborted && !stream.closed) {
           await stream.writeSSE({ event: "ping", data: "" });
           await stream.sleep(15_000);
         }

@@ -29,7 +29,7 @@ import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js"
 import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
-import { clip, type Tool } from "./tools.js";
+import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
@@ -158,6 +158,9 @@ interface Live {
 
 type ProjectAccess = "none" | "full" | "locked";
 
+const PROJECT_BOUND_TOOLS = new Set(["remember", "forget", "search_chats", "list_jobs", "cancel_job", "schedule_job"]);
+const GRANT_GONE = "This chat's project is no longer open to the person who sent the message, so this tool is off.";
+
 const LOG_KEPT = 600;
 const MAX_TEXT = 20_000;
 const TOOL_VIEW_CHARS = 1_500;
@@ -228,6 +231,11 @@ export class ChatService {
 
   private levelOf(l: Live): DataLevel {
     return this.projectGone(l) ? DATA_LEVEL_OF_REMOVED_PROJECT : l.data;
+  }
+
+  private whileGranted(l: Live, actor: string, tool: Tool): Tool {
+    if (l.project === undefined || !PROJECT_BOUND_TOOLS.has(tool.spec.name)) return tool;
+    return { spec: tool.spec, run: async (args, ctx) => (this.projectAccess(l, actor) === "full" ? tool.run(args, ctx) : fail(GRANT_GONE)) };
   }
 
   private projectAccess(l: Live, actor: string): ProjectAccess {
@@ -446,8 +454,10 @@ export class ChatService {
     const locked = access === "locked";
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
     const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project).filter((t) => !locked || t.spec.name !== "search_chats");
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledge, ...(l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
-    const known = knowledgePrompt(this.deps.home, view, project);
+    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
+    const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
       const container = l.unattended ? await this.containerFor(l) : undefined;
       const result = await runAgent({
