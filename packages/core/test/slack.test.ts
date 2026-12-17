@@ -64,7 +64,9 @@ class FakeSlack {
   raw(value: unknown) {
     const data = Buffer.from(JSON.stringify(value));
     const header = data.length < 126 ? Buffer.from([0x81, data.length]) : Buffer.from([0x81, 126, data.length >> 8, data.length & 255]);
-    this.sockets.at(-1)!.write(Buffer.concat([header, data]));
+    const socket = this.sockets.at(-1)!;
+    if (socket.destroyed || socket.writableEnded) return;
+    socket.write(Buffer.concat([header, data]));
   }
 
   message(overrides: Record<string, unknown> = {}, team = "TOWNER", eventId: string = randomUUID()) {
@@ -105,6 +107,16 @@ afterEach(async () => {
   controller?.abort();
   slack?.stop();
   await fake?.close();
+});
+
+it("skips a socket that already ended when the fake sends", async () => {
+  const socket = fake.sockets.at(-1)!;
+  const errors: Error[] = [];
+  socket.on("error", (e) => errors.push(e));
+  socket.end();
+  fake.raw({ type: "hello" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(errors).toEqual([]);
 });
 
 it("acks every envelope and filters nonowners, bots, workspaces and channels", async () => {
