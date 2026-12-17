@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { SplitSettings, Skill } from "./config.js";
@@ -10,6 +10,7 @@ import type { ChatFn, ChatMessage, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type ChosenComment, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { peekDiff } from "./peek-diff.js";
+import { openTaskPersistence, storageBackendFromEnvironment, type StorageBackend, type TaskPersistence } from "./task-storage.js";
 import { oneLine, parsePlan, planSystemPrompt, type PlannedSubtask } from "./plan.js";
 import type { Model, Registry } from "./registry.js";
 import { route } from "./router.js";
@@ -415,7 +416,7 @@ function stepTier(step: AgentStep): Tier {
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
   private running = new Map<string, AbortController>();
-  private file: string | null;
+  private persistence: TaskPersistence | null;
   private gate: ModelGate;
   private queue: JobQueue;
   private resumable: Task[] = [];
@@ -434,22 +435,21 @@ export class TaskStore extends EventEmitter {
     private split: SplitSettings = NO_SPLIT,
     private agent?: AgentSettings,
     queue: QueueSettings = DEFAULT_QUEUE,
+    backend: StorageBackend = storageBackendFromEnvironment(),
   ) {
     super();
     this.queue = new JobQueue(queue);
     this.sandboxDir = agent?.sandboxDir ?? (dataDir ? join(dataDir, "sandboxes") : null);
     this.gate = new ModelGate(split.maxConcurrency);
-    this.file = dataDir ? join(dataDir, "tasks.json") : null;
     if (dataDir) mkdirSync(dataDir, { recursive: true });
+    this.persistence = dataDir ? openTaskPersistence(dataDir, backend) : null;
     this.actions = new ActionLog(dataDir ? join(dataDir, "actions") : null);
     this.load();
     for (const task of this.resumable.splice(0)) void this.run(task);
   }
 
   private load(): void {
-    if (!this.file || !existsSync(this.file)) return;
-    const list = JSON.parse(readFileSync(this.file, "utf8")) as Task[];
-    for (const t of list) {
+    for (const t of this.persistence?.load() ?? []) {
       // A task that was running when the service stopped can't resume.
       if (t.status === "running" && isRevising(t)) {
         t.status = "awaiting_approval";
@@ -498,11 +498,12 @@ export class TaskStore extends EventEmitter {
     return chosen?.id ?? ANY_MODEL;
   }
 
-  private save(): void {
-    if (!this.file) return;
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.list(), null, 2));
-    renameSync(tmp, this.file);
+  private save(task: Task): void {
+    this.persistence?.save(task, () => this.list());
+  }
+
+  close(): void {
+    this.persistence?.close();
   }
 
   setRemoteApprover(remote: RemoteApprover): void {
@@ -528,7 +529,7 @@ export class TaskStore extends EventEmitter {
   private push(task: Task, event: TaskEvent): void {
     task.events.push(event);
     task.updatedAt = event.at;
-    this.save();
+    this.save(task);
     this.emit("event", task.id, event);
   }
 
@@ -965,7 +966,7 @@ export class TaskStore extends EventEmitter {
       if (signal.aborted) return;
       task.status = "running";
       task.started = { at: now(), model: slot };
-      this.save();
+      this.save(task);
       const finish = release;
       release = () => {
         this.queue.recordDuration(slot, this.queue.activeMs(task.id) ?? 0);
@@ -982,7 +983,7 @@ export class TaskStore extends EventEmitter {
             slot = model;
             release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
             task.started = { at: now(), model: slot };
-            this.save();
+            this.save(task);
           })
         : subtasks
           ? await this.runSplit(task, r.skill, subtasks, signal)
