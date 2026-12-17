@@ -1652,8 +1652,14 @@ against the run's rules, and reports what it notices.
 - **Alerts** go to Discord (or Telegram when Discord is not set up) and to
   Slack's `channelId` when the Slack connector is on, and every alert is in
   `GET /api/alerts`. A run that ends sends one with its last metrics.
-- A run that was going when the core stopped is marked `lost`; Annex cannot
-  pick its process up again.
+- **When the core stops**, runs it started stop with it. On a clean shutdown
+  (the service stopping, `annex uninstall`, Ctrl-C) it stops each run's
+  process tree and marks the run `stopped` with a note saying why; the service
+  manager would stop them anyway, since systemd stops every process of a
+  service. Start one again with `annex run restart`. If the core dies without
+  shutting down, a run it was going is marked `lost` on the next start, with
+  its process id in the note; Annex cannot pick the process up again and does
+  not stop it. Runs followed in a tracker carry on being read.
 
 ### Trackers
 
