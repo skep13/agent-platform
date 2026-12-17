@@ -66,7 +66,7 @@ describe("run commands against a core", () => {
     const alerts = new Alerts(() => []);
     const watchers = new Watchers({ dataDir: mkdtempSync(join(tmpdir(), "annex-cli-watchers-")), settings: [{ name: "models", kind: "models", every: 5, actions: [] }], alerts, resolveRepo: () => null, models: { providers: () => [{ id: "gpu", baseUrl: "http://127.0.0.1:1", online: false, models: 0 }], slots: () => ({ router: "a", worker: "a", overseer: "a" }) } });
     runs = new RunStore({ dataDir: mkdtempSync(join(tmpdir(), "annex-cli-runs-data-")), resolveRepo: () => repo, trackers: () => ({}), alerts });
-    const app = createApp(config, registry, store, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, [runRoutes(runs, alerts), watcherRoutes(watchers)]);
+    const app = createApp(config, registry, store, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, { mounts: [runRoutes(runs, alerts), watcherRoutes(watchers)] });
     server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
     await new Promise<void>((resolve) => server.once("listening", resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;

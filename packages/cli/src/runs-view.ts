@@ -35,6 +35,7 @@ export interface AlertEntry {
   text: string;
   sent: string[];
   failed: string[];
+  held?: boolean;
 }
 
 export interface WatcherView {
@@ -87,7 +88,7 @@ export function renderComparison(c: RunComparison): string {
 
 export function renderAlerts(alerts: AlertEntry[]): string {
   if (!alerts.length) return "No alerts.";
-  return alerts.map((a) => `${when(a.at)}  ${printable(a.source)}: ${printable(a.text)}${a.failed.length ? `  (not delivered: ${a.failed.map(printable).join("; ")})` : ""}`).join("\n");
+  return alerts.map((a) => `${when(a.at)}  ${printable(a.source)}: ${printable(a.text)}${a.held ? "  (held for quiet hours)" : ""}${a.failed.length ? `  (not delivered: ${a.failed.map(printable).join("; ")})` : ""}`).join("\n");
 }
 
 export function renderWatcher(w: WatcherView): string {

@@ -148,7 +148,10 @@ describe("watchers", () => {
     const { watchers } = setup([{ ...ci, actions: ["fix"], fixIn: "app" }], { branchChecks: async () => ({ sha: "2".repeat(40), checks: [check("t", "failing")] }), approver: () => approver, startJob: () => ({ id: "x" }), quiet: () => quiet });
     await watchers.check("app-ci");
     await watchers.settled();
+    await watchers.check("app-ci");
+    await watchers.settled();
     expect(approver.asked).toEqual([]);
+    expect(watchers.get("app-ci").notes.filter((n) => n.text.startsWith("Quiet hours"))).toHaveLength(1);
     quiet = false;
     await watchers.check("app-ci");
     await watchers.settled();

@@ -38,6 +38,32 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M3: hand-off, runs, watchers, quiet hours (branch `m3-17dec`, not pushed)
+
+- Chat hand-off: `POST /api/chats/:id/handoff`, the `start_job` tool (asks
+  every time) and `/job` in `annex chat` and the web chat. Owner chats only;
+  a chat a named token made or wrote in, or an unattended one, is refused.
+- Runs: `runs.ts`, `trackers.ts` (MLflow, Weights & Biases, TensorBoard),
+  `alerts.ts`, routes in `ops-routes.ts`, `annex run ...`. A run Annex
+  starts runs outside the sandbox as the service's account, so starting one
+  is owner token only; its environment is the coding CLIs' basic one plus
+  `runs.passEnv`. Stop and fix are opt-in per run and need a yes through the
+  remote approver.
+- Watchers: `watchers.ts`, defined in config.yaml only (`ci`, `models`,
+  `schedules`, `queue`); alert-only unless `fix` (ci) or `rerun` (schedules)
+  is listed, and then asked once per problem.
+- Quiet hours (`quietHours`), bottleneck warnings (`bottlenecks.ts`,
+  `GET /api/bottlenecks`) and more `annex doctor` checks (`ops-doctor.ts`).
+- Changes to existing code: `createApp` takes a last `extras` argument
+  (`mounts` for route groups in other files, `doctorChecks` appended to
+  `GET /api/doctor`, which is now async); `main.ts` names the remote approver
+  so runs and watchers share it; `checkRunState` and `commitStatusState` in
+  `github.ts` are exported; `ChatService` takes an optional `startJob`.
+- Left: runs and watchers screens in the web and phone apps, Web Push for
+  alerts, a chat tool to start runs. The trackers were tested against local
+  fake servers only; Weights & Biases is built against its documented GraphQL
+  API, never tried with a real account.
+
 ### 2026-12-17 · drew-codes-things · Token follow-up lows (branch `token-lows`, not pushed)
 
 - Instruction files a token may have written are quoted on every visual line

@@ -12,7 +12,7 @@ import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Pric
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
-import { DEFAULT_RUNS, normalizeRuns, normalizeWatchers, type RunSettings, type WatcherSettings } from "./ops-config.js";
+import { DEFAULT_RUNS, normalizeQuietHours, normalizeRuns, normalizeWatchers, type QuietHours, type RunSettings, type WatcherSettings } from "./ops-config.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -100,6 +100,7 @@ export interface Config {
   trackers: TrackerSettings;
   runs: RunSettings;
   watchers: WatcherSettings[];
+  quietHours: QuietHours | null;
 }
 
 export interface BrowserSettings {
@@ -123,6 +124,7 @@ export const DEFAULT_CONFIG: Config = {
   trackers: NO_TRACKERS,
   runs: DEFAULT_RUNS,
   watchers: [],
+  quietHours: null,
 };
 
 const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
@@ -338,6 +340,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     trackers: normalizeTrackers((r as { trackers?: unknown }).trackers),
     runs: normalizeRuns((r as { runs?: unknown }).runs),
     watchers: normalizeWatchers((r as { watchers?: unknown }).watchers),
+    quietHours: normalizeQuietHours((r as { quietHours?: unknown }).quietHours),
   };
 }
 

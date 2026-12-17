@@ -24,7 +24,32 @@ export function normalizeRuns(raw: unknown): RunSettings {
   return { passEnv: [...new Set(section.passEnv as string[])] };
 }
 
-export type WatcherKind = "ci" | "models" | "schedules";
+export interface QuietHours {
+  from: string;
+  to: string;
+}
+
+const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const minutesOf = (clock: string): number => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+
+export function normalizeQuietHours(raw: unknown): QuietHours | null {
+  if (raw === undefined || raw === null) return null;
+  const section = mapping(raw, "quietHours", ["from", "to"]);
+  const { from, to } = section;
+  if (typeof from !== "string" || !CLOCK.test(from) || typeof to !== "string" || !CLOCK.test(to)) throw new Error('quietHours.from and quietHours.to must be times as "HH:MM", for example "22:00" and "07:00"');
+  if (from === to) throw new Error("quietHours.from and quietHours.to must differ");
+  return { from, to };
+}
+
+export function isQuietAt(hours: QuietHours | null, at: Date): boolean {
+  if (!hours) return false;
+  const now = at.getHours() * 60 + at.getMinutes();
+  const from = minutesOf(hours.from);
+  const to = minutesOf(hours.to);
+  return from < to ? now >= from && now < to : now >= from || now < to;
+}
+
+export type WatcherKind = "ci" | "models" | "schedules" | "queue";
 export type WatcherAction = "fix" | "rerun";
 
 export interface WatcherSettings {
@@ -37,9 +62,9 @@ export interface WatcherSettings {
   fixIn?: string;
 }
 
-export const WATCHER_KINDS: WatcherKind[] = ["ci", "models", "schedules"];
-const ACTIONS_BY_KIND: Record<WatcherKind, WatcherAction[]> = { ci: ["fix"], models: [], schedules: ["rerun"] };
-const KEYS_BY_KIND: Record<WatcherKind, string[]> = { ci: ["repo", "branch", "fixIn"], models: [], schedules: [] };
+export const WATCHER_KINDS: WatcherKind[] = ["ci", "models", "schedules", "queue"];
+const ACTIONS_BY_KIND: Record<WatcherKind, WatcherAction[]> = { ci: ["fix"], models: [], schedules: ["rerun"], queue: [] };
+const KEYS_BY_KIND: Record<WatcherKind, string[]> = { ci: ["repo", "branch", "fixIn"], models: [], schedules: [], queue: [] };
 const WATCHER_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const GITHUB_SLUG = /^[\w.-]+\/[\w.-]+$/;
 const BRANCH_NAME = /^(?!.*\.\.)[\w./-]{1,200}$/;
