@@ -10,9 +10,15 @@ export interface Credentials {
   apiKey?: string;
 }
 
+export interface ImageInput {
+  mediaType: string;
+  base64: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: ImageInput[];
 }
 
 export interface ChatRequest {
@@ -286,7 +292,8 @@ function toContents(where: string, messages: AgentMessage[]): Content[] {
       else contents.push({ role: "user", parts: [part] });
       continue;
     }
-    const parts: Part[] = message.content ? [{ text: message.content }] : [];
+    const images: Part[] = message.role === "user" && "images" in message ? (message.images ?? []).map((image) => ({ inlineData: { mimeType: image.mediaType, data: image.base64 } })) : [];
+    const parts: Part[] = [...images, ...(message.content ? [{ text: message.content }] : [])];
     if ("toolCalls" in message) {
       for (const call of message.toolCalls) {
         if (!call.id || !call.name || pending.has(call.id)) throw new KnownFailure(`${where}: tool calls need unique ids and names`);

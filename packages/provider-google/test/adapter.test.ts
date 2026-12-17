@@ -82,6 +82,12 @@ it("sends system text, model, generation settings and JSON mode through the SDK"
   expect(seen[0]!.body).toMatchObject({ systemInstruction: { parts: [{ text: "Be brief\n\nBe accurate\n\nReply with one JSON object and nothing else." }] }, contents: [{ role: "user", parts: [{ text: "hello" }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 50, responseMimeType: "application/json" } });
 });
 
+it("sends a user message's images as inline data parts before its text", async () => {
+  replies.push(json(200, response()));
+  await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "What is this?", images: [{ mediaType: "image/jpeg", base64: "/9j/4AAQ" }] }] }, credentials);
+  expect(seen[0]!.body.contents).toEqual([{ role: "user", parts: [{ inlineData: { mimeType: "image/jpeg", data: "/9j/4AAQ" } }, { text: "What is this?" }] }]);
+});
+
 it("pins the explicit key, endpoint and Gemini route over SDK environment defaults", async () => {
   for (const [name, value] of Object.entries({ GOOGLE_API_KEY: "fake-other-google-key", GEMINI_API_KEY: "fake-other-gemini-key", GOOGLE_GENAI_USE_ENTERPRISE: "true", GOOGLE_GENAI_API_VERSION: "invalid", GOOGLE_GENAI_USE_VERTEXAI: "true", GOOGLE_CLOUD_PROJECT: "fake-project", GOOGLE_CLOUD_LOCATION: "fake-region", GOOGLE_GEMINI_BASE_URL: "http://127.0.0.1:1", GOOGLE_VERTEX_BASE_URL: "http://127.0.0.1:1" })) vi.stubEnv(name, value);
   replies.push(json(200, response()));
