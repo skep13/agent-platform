@@ -30,6 +30,10 @@ import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
+import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
+import { OWNER_NAME } from "./guard.js";
+
+const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -191,6 +195,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
 
   const heldByOwner = (c: Context<Env>) => c.get("principal").kind === "owner";
+  const nameOf = (c: Context<Env>) => {
+    const principal = c.get("principal");
+    return principal.kind === "named" ? principal.name : OWNER_NAME;
+  };
   const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
 
   const push = new PushService(join(config.dataDir, "push"));
@@ -303,6 +311,19 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
 
+  app.get("/api/budgets", (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "see budgets and everyone's spend");
+    c.header("cache-control", "no-store");
+    return c.json({ settings: config.budgets, status: tasks.guard.status() });
+  });
+
+  app.get("/api/usage", (c) => {
+    c.header("cache-control", "no-store");
+    if (!heldByOwner(c)) return c.json(tasks.guard.usageOf(nameOf(c)));
+    const { overall, providers, tokens, ledgerProblem } = tasks.guard.status();
+    return c.json({ ...overall, owner: tasks.guard.usageOf(OWNER_NAME), providers, tokens, ledgerProblem });
+  });
+
   app.post("/api/models/refresh", async (c) => {
     await registry.refresh();
     return c.json({ models: registry.list(), slots: registry.slots(), providers: registry.providers() });
@@ -323,7 +344,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown };
+    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -369,6 +390,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (body.priority !== undefined) {
       if (!PRIORITIES.includes(body.priority as Priority)) return c.json({ error: `priority must be ${PRIORITIES.map((p) => `"${p}"`).join(", ")}` }, 400);
       options.priority = body.priority as Priority;
+    }
+    if (body.data !== undefined) {
+      if (!isDataLevel(body.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
+      options.data = body.data;
     }
     const t = tasks.create(prompt, options, c.get("principal"));
     return c.json(tasks.withQueue(t), 201);
@@ -540,21 +565,23 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.repo !== undefined && (typeof b.repo !== "string" || b.repo.length > 500)) return c.json({ error: "repo must be a repository name" }, 400);
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
+      if (b.data !== undefined && !isDataLevel(b.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
+      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c) };
       // A folder that is not on the list is opened only for the owner, from this machine.
       const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
       if (b.repo === "shared" && c.get("principal").kind === "owner") {
         mkdirSync(dropDir(), { recursive: true });
-        return chatCall(c, () => chats.create({ repo: dropDir(), model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder: true }), 201);
+        return chatCall(c, () => chats.create({ repo: dropDir(), model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder: true, ...policy }), 201);
       }
-      return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder }), 201);
+      return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder, ...policy }), 201);
     });
     app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));
     app.delete("/api/chats/:id", (c) => chatCall(c, () => chats.remove(id(c))));
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
-      return chatCall(c, () => chats.send(id(c), b.text as string), 202);
+      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c)), 202);
     });
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);

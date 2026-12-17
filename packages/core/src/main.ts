@@ -26,6 +26,7 @@ import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
+import { Guard } from "./guard.js";
 
 adoptLegacy();
 
@@ -68,7 +69,9 @@ const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
-const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue);
+const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usage.jsonl"));
+if (guard.ledger.problem) console.error(guard.ledger.problem);
+const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard);
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
@@ -86,6 +89,7 @@ const chats = agent
       ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
       container: config.tasks.container,
       instance,
+      guard,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;

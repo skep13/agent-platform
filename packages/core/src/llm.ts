@@ -244,6 +244,7 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
 }
 
 interface StreamDelta {
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
   choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
 }
 
@@ -253,6 +254,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
   let sawData = false;
   let finished = false;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
+  let usage: Usage | undefined;
   for await (const data of sseData(res.body!)) {
     if (data === "[DONE]") {
       finished = true;
@@ -265,6 +267,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
     } catch {
       continue;
     }
+    usage = reportedUsage(parsed.usage) ?? usage;
     const delta = parsed.choices?.[0]?.delta;
     if (!delta) continue;
     if (delta.content) {
@@ -284,7 +287,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
   const tail = filter.flush();
   if (tail) onText(tail);
   const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ id: c.id || `call_${i}`, name: c.name, arguments: c.arguments || "{}" }));
-  return { content: stripThinking(content), toolCalls };
+  return { content: stripThinking(content), toolCalls, ...(usage ? { usage } : {}) };
 }
 
 /** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */

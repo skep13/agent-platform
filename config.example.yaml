@@ -70,6 +70,7 @@ tasks:
 providers:
   - id: local
     baseUrl: http://127.0.0.1:11434/v1      # Ollama
+    data: local-only
   - id: lab
     baseUrl: http://my-model-server:8080/v1  # llama-swap, vLLM, LM Studio...
     apiKeyEnv: LAB_API_KEY
@@ -92,6 +93,14 @@ models:
     skills: [code]
     score: 0.8
     scores: { code: 0.95 }   # per-skill score beats the generalist on code
+
+dataPolicy: allow
+
+budgets:
+  warnAt: 0.8
+  onLimit: fallback
+  providers: {}
+  tokens: {}
 
 # Optional: pin a slot to a model.
 # slots:

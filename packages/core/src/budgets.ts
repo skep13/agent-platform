@@ -1,0 +1,206 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+export interface Price {
+  input: number;
+  output: number;
+}
+
+export const LIMIT_KEYS = ["monthly", "daily", "monthlyTokens", "dailyTokens"] as const;
+
+export type LimitKey = (typeof LIMIT_KEYS)[number];
+
+export type Limits = Partial<Record<LimitKey, number>>;
+
+export type OnLimit = "fallback" | "refuse";
+
+export const ON_LIMIT: OnLimit[] = ["fallback", "refuse"];
+
+export interface BudgetSettings extends Limits {
+  warnAt: number;
+  onLimit: OnLimit;
+  providers: Record<string, Limits>;
+  tokens: Record<string, Limits>;
+}
+
+export const DEFAULT_WARN_AT = 0.8;
+
+export const NO_BUDGETS: BudgetSettings = { warnAt: DEFAULT_WARN_AT, onLimit: "fallback", providers: {}, tokens: {} };
+
+const SPEND_KEYS: LimitKey[] = ["monthly", "daily"];
+const BUDGET_KEYS = [...LIMIT_KEYS, "warnAt", "onLimit", "providers", "tokens"];
+const TOKENS_PER_PRICE_UNIT = 1_000_000;
+const TOKEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export const isSpendLimit = (key: LimitKey): boolean => SPEND_KEYS.includes(key);
+
+export const isMonthlyLimit = (key: LimitKey): boolean => key === "monthly" || key === "monthlyTokens";
+
+function settingsMap(raw: unknown, name: string): Record<string, unknown> {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${name} must be a settings map`);
+  return raw as Record<string, unknown>;
+}
+
+function readLimits(raw: unknown, name: string, extraKeys: string[] = []): Limits {
+  const given = settingsMap(raw, name);
+  const allowed = [...LIMIT_KEYS, ...extraKeys];
+  const unknown = Object.keys(given).find((key) => !allowed.includes(key));
+  if (unknown !== undefined) throw new Error(`${name}.${unknown} is not a known setting (expected ${allowed.join(", ")})`);
+  const limits: Limits = {};
+  for (const key of LIMIT_KEYS) {
+    const value = given[key];
+    if (value === undefined || value === null) continue;
+    const valid = isSpendLimit(key) ? typeof value === "number" && Number.isFinite(value) && value >= 0 : Number.isSafeInteger(value) && (value as number) >= 0;
+    if (!valid) throw new Error(`${name}.${key} must be ${isSpendLimit(key) ? "an amount of 0 or more" : "a whole number of tokens, 0 or more"}`);
+    limits[key] = value as number;
+  }
+  return limits;
+}
+
+function readNamedLimits(raw: unknown, name: string, isKnown: (key: string) => string | null): Record<string, Limits> {
+  const given = settingsMap(raw, name);
+  return Object.fromEntries(Object.entries(given).map(([key, value]) => {
+    const problem = isKnown(key);
+    if (problem) throw new Error(`${name}.${key} ${problem}`);
+    return [key, readLimits(value, `${name}.${key}`)];
+  }));
+}
+
+export function normalizeBudgets(raw: unknown, providerIds: string[]): BudgetSettings {
+  const given = settingsMap(raw, "budgets");
+  const limits = readLimits(given, "budgets", BUDGET_KEYS.filter((key) => !LIMIT_KEYS.includes(key as LimitKey)));
+  const warnAt = given.warnAt ?? DEFAULT_WARN_AT;
+  if (typeof warnAt !== "number" || !(warnAt > 0 && warnAt <= 1)) throw new Error("budgets.warnAt must be a fraction above 0 and up to 1, such as 0.8");
+  const onLimit = given.onLimit ?? NO_BUDGETS.onLimit;
+  if (!ON_LIMIT.includes(onLimit as OnLimit)) throw new Error(`budgets.onLimit must be ${ON_LIMIT.map((o) => `"${o}"`).join(" or ")}`);
+  return {
+    ...limits,
+    warnAt,
+    onLimit: onLimit as OnLimit,
+    providers: readNamedLimits(given.providers, "budgets.providers", (id) => (providerIds.includes(id) ? null : `names no provider in providers (known: ${providerIds.join(", ") || "none"})`)),
+    tokens: readNamedLimits(given.tokens, "budgets.tokens", (token) => (TOKEN_NAME.test(token) && token !== "owner" ? null : "is not a token name (letters, digits, . _ and -, not owner)")),
+  };
+}
+
+export function readPrice(raw: unknown, name: string): Price | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const given = settingsMap(raw, name);
+  const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+  if (Object.keys(given).some((key) => key !== "input" && key !== "output") || !isAmount(given.input) || !isAmount(given.output)) {
+    throw new Error(`${name} must be { input, output }: the price per million input and output tokens, 0 or more`);
+  }
+  return { input: given.input as number, output: given.output as number };
+}
+
+export const isFreePrice = (price: Price | undefined): boolean => price !== undefined && price.input === 0 && price.output === 0;
+
+export function pricedCost(price: Price | undefined, inputTokens: number | null, outputTokens: number | null): number | null {
+  if (!price || inputTokens === null || outputTokens === null) return null;
+  return (inputTokens * price.input + outputTokens * price.output) / TOKENS_PER_PRICE_UNIT;
+}
+
+export type CostSource = "provider" | "price" | "free";
+
+export interface UsageEntry {
+  at: string;
+  provider: string;
+  model: string;
+  by: string;
+  job: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cost: number | null;
+  costFrom: CostSource | null;
+}
+
+export interface Totals {
+  calls: number;
+  spend: number;
+  unknownCost: number;
+  tokens: number;
+  unknownTokens: number;
+}
+
+export function monthStart(at: number): number {
+  const d = new Date(at);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+}
+
+export function dayStart(at: number): number {
+  const d = new Date(at);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+const isCount = (value: unknown) => value === null || (Number.isSafeInteger(value) && (value as number) >= 0);
+const isCost = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
+
+function isEntry(value: unknown): value is UsageEntry {
+  if (!value || typeof value !== "object") return false;
+  const e = value as Record<string, unknown>;
+  return (
+    typeof e.at === "string" && Number.isFinite(Date.parse(e.at)) &&
+    typeof e.provider === "string" && typeof e.model === "string" && typeof e.by === "string" && typeof e.job === "string" &&
+    isCount(e.inputTokens) && isCount(e.outputTokens) && isCost(e.cost) &&
+    (e.costFrom === null || e.costFrom === "provider" || e.costFrom === "price" || e.costFrom === "free")
+  );
+}
+
+export function totalsOf(entries: UsageEntry[]): Totals {
+  const totals: Totals = { calls: 0, spend: 0, unknownCost: 0, tokens: 0, unknownTokens: 0 };
+  for (const e of entries) {
+    totals.calls++;
+    if (e.cost === null) totals.unknownCost++;
+    else totals.spend += e.cost;
+    if (e.inputTokens === null && e.outputTokens === null) totals.unknownTokens++;
+    else totals.tokens += (e.inputTokens ?? 0) + (e.outputTokens ?? 0);
+  }
+  return totals;
+}
+
+export class UsageLedger {
+  private entries: UsageEntry[] = [];
+  problem: string | null = null;
+
+  constructor(private file: string | null, private now: () => number = Date.now) {
+    if (file && existsSync(file)) this.load(file);
+  }
+
+  private load(file: string): void {
+    const from = monthStart(this.now());
+    let unreadable = 0;
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        parsed = null;
+      }
+      if (!isEntry(parsed)) {
+        unreadable++;
+        continue;
+      }
+      if (Date.parse(parsed.at) >= from) this.entries.push(parsed);
+    }
+    if (unreadable) this.problem = `${unreadable} line${unreadable === 1 ? "" : "s"} of ${file} could not be read, so ${unreadable === 1 ? "it is" : "they are"} not counted in spend and usage`;
+  }
+
+  add(entry: UsageEntry): void {
+    const from = monthStart(this.now());
+    if (this.entries.length && Date.parse(this.entries[0]!.at) < from) this.entries = this.entries.filter((e) => Date.parse(e.at) >= from);
+    this.entries.push(entry);
+    if (!this.file) return;
+    try {
+      mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
+      appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+    } catch (e) {
+      this.problem = `Usage could not be saved to ${this.file} (${e instanceof Error ? e.message : String(e)}); it is counted until the core restarts`;
+      console.warn(this.problem);
+    }
+  }
+
+  since(at: number, match: (entry: UsageEntry) => boolean = () => true): UsageEntry[] {
+    return this.entries.filter((e) => Date.parse(e.at) >= at && match(e));
+  }
+}

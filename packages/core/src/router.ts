@@ -47,8 +47,8 @@ export function parseRoute(text: string): Omit<Route, "by"> | null {
 }
 
 /** Routes a prompt with the router model, falling back to keywords. */
-export async function route(prompt: string, registry: Registry, chat: ChatFn, signal?: AbortSignal): Promise<Route> {
-  const model: Model | undefined = registry.pick("router");
+export async function route(prompt: string, registry: Registry, chat: ChatFn, signal?: AbortSignal, exclude: string[] = []): Promise<Route> {
+  const model: Model | undefined = registry.pick("router", undefined, exclude);
   const provider = model && registry.provider(model.provider);
   if (!model || !provider) return keywordRoute(prompt);
   try {
