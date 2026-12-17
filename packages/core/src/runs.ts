@@ -49,6 +49,7 @@ export interface Run {
   fired: string[];
   notes: RunNote[];
   restartOf?: string;
+  pid?: number;
 }
 
 export class RunError extends Error {
@@ -81,6 +82,7 @@ export interface Problem {
 const MAX_RUNS_KEPT = 200;
 const RUNS_FILE = "runs.json";
 const SAVE_DELAY_MS = 1_000;
+const SHUTDOWN_NOTE = "The service shut down, so Annex stopped this run with it. Its service manager stops every process of the service anyway; start it again with annex run restart.";
 const metricsFile = (id: string): string => `${id}.metrics.json`;
 const RUN_ID_CHARS = 12;
 const MAX_NAME = 80;
@@ -408,7 +410,7 @@ export class RunStore {
     for (const run of lost) {
       run.status = "lost";
       run.endedAt = this.now();
-      run.notes.push({ at: this.now(), text: "The service restarted while this run was going, so Annex lost track of its process." });
+      run.notes.push({ at: this.now(), text: `The service stopped without shutting down while this run was going${run.pid ? ` (process ${run.pid})` : ""}, so Annex lost track of it. If that process is still going, Annex does not stop it.` });
     }
     this.changed();
     this.flush();
@@ -484,7 +486,7 @@ export class RunStore {
       return;
     }
     this.children.set(run.id, child);
-    this.guarded(run.id, "recording the start", () => this.update(run.id, (r) => (r.startedAt = this.now())));
+    this.guarded(run.id, "recording the start", () => this.update(run.id, (r) => Object.assign(r, { startedAt: this.now() }, child.pid ? { pid: child.pid } : {})));
     const log = this.openLog(run.id);
     const decoder = new StringDecoder("utf8");
     let written = 0;
@@ -589,8 +591,8 @@ export class RunStore {
   }
 
   private end(id: string, status: RunStatus, exitCode: number | null, why?: string): void {
+    if (ENDED.includes(this.get(id).status)) return;
     const run = this.update(id, (r) => {
-      if (ENDED.includes(r.status)) return;
       r.status = status;
       r.exitCode = exitCode;
       r.endedAt = this.now();
@@ -718,11 +720,18 @@ export class RunStore {
 
   stopAll(): void {
     clearInterval(this.timer);
-    this.flush();
     for (const [id, child] of this.children) {
       this.stopping.add(id);
+      this.guarded(id, "recording the shutdown", () =>
+        this.update(id, (r) => {
+          r.status = "stopped";
+          r.endedAt = this.now();
+          r.notes.push({ at: this.now(), text: SHUTDOWN_NOTE });
+        }),
+      );
       stopProcessTree(child);
     }
+    this.flush();
   }
 }
 

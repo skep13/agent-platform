@@ -221,13 +221,44 @@ describe("runs Annex starts", () => {
     expect(() => runs.restart("nope")).toThrow(RunError);
   });
 
-  it("marks runs that were going when the service stopped as lost", async () => {
+  it("marks runs that were going when the service died as lost, naming the process", async () => {
     const { runs, dataDir, repo } = store();
     const run = runs.start({ name: "long", command: script([], 20_000) });
+    await until(() => runs.get(run.id).pid !== undefined);
     runs.flush();
     const reopened = new RunStore({ dataDir, resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []) });
     expect(reopened.get(run.id).status).toBe("lost");
+    expect(reopened.get(run.id).notes.at(-1)!.text).toContain(`(process ${runs.get(run.id).pid})`);
     runs.stopAll();
+  });
+
+  it("stops its runs when the service shuts down, and says so", async () => {
+    const { runs, dataDir, repo } = store();
+    const run = runs.start({ name: "long", command: script([], 20_000) });
+    await until(() => runs.get(run.id).pid !== undefined);
+    const pid = runs.get(run.id).pid!;
+    runs.stopAll();
+    const reopened = new RunStore({ dataDir, resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []) });
+    expect(reopened.get(run.id).status).toBe("stopped");
+    expect(reopened.get(run.id).notes.at(-1)!.text).toContain("The service shut down, so Annex stopped this run");
+    const gone = () => {
+      try {
+        process.kill(pid, 0);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    await until(gone);
+  });
+
+  it("ends a run once, with one alert, when it cannot start", async () => {
+    const { runs, sent } = store();
+    const run = runs.start({ name: "missing", command: ["./no-such-program"] });
+    await until(() => runs.get(run.id).status !== "running");
+    await new Promise((r) => setTimeout(r, 300));
+    expect(runs.get(run.id).status).toBe("failed");
+    expect(sent.filter((s) => s.startsWith("Run missing:"))).toHaveLength(1);
   });
 
   it("passes only the allowed environment to the run", async () => {
