@@ -19,7 +19,7 @@ const num = (v: unknown) => (typeof v === "number" ? v : Number(v));
  * The browser tools for one chat the owner is in. Opening a site asks the owner once per site.
  * Signing in, passwords and codes are left to the owner, who takes over in the live view.
  */
-export function browserTools(browser: Browser, chat: string, emit: (e: BrowserEvent) => void, opts: { readOnly?: boolean } = {}): Tool[] {
+export function browserTools(browser: Browser, chat: string, emit: (e: BrowserEvent) => void, opts: { readOnly?: boolean; askBeforeActing?: boolean } = {}): Tool[] {
   // Sites the owner said yes to in this chat. A click, a form or a redirect that lands anywhere
   // else is put to the owner too; if they say no, the page is cleared.
   const allowed = new Set<string>();
@@ -42,6 +42,17 @@ export function browserTools(browser: Browser, chat: string, emit: (e: BrowserEv
     } catch (e) {
       return fail(e instanceof BrowserError ? e.message : `The browser failed: ${e instanceof Error ? e.message : String(e)}`);
     }
+  };
+  const actOnApprovedSite = async (work: () => Promise<PageView>, ctx: ToolContext): Promise<ToolResult> => {
+    if (!opts.askBeforeActing) return after(work, ctx);
+    const here = originOf((await browser.where(chat))?.url ?? "");
+    if (here && !allowed.has(here)) {
+      const host = new URL(here).host;
+      const yes = ctx.approve ? await ctx.approve({ command: `use ${here}`, reason: `The agent wants to click or type on ${host}, a site not approved in this turn.` }) : false;
+      if (!yes) return fail(`The owner did not approve using ${host}, so nothing was clicked or typed.`);
+      allowed.add(here);
+    }
+    return after(work, ctx);
   };
   const tools: Tool[] = [
     {
@@ -74,7 +85,7 @@ export function browserTools(browser: Browser, chat: string, emit: (e: BrowserEv
         description: "Click a numbered thing from the last page you read (a link, button, box or tab).",
         parameters: { type: "object", properties: { n: { type: "integer" } }, required: ["n"] },
       },
-      run: (args, ctx) => after(() => browser.click(chat, num(args.n)), ctx),
+      run: (args, ctx) => actOnApprovedSite(() => browser.click(chat, num(args.n)), ctx),
     },
     {
       spec: {
@@ -82,7 +93,7 @@ export function browserTools(browser: Browser, chat: string, emit: (e: BrowserEv
         description: "Type into a numbered field. submit: press Enter afterwards. Never for passwords, codes or card numbers: ask the owner with browser_ask_owner.",
         parameters: { type: "object", properties: { n: { type: "integer" }, text: { type: "string" }, submit: { type: "boolean" } }, required: ["n", "text"] },
       },
-      run: (args, ctx) => after(() => browser.type(chat, num(args.n), String(args.text ?? ""), args.submit === true), ctx),
+      run: (args, ctx) => actOnApprovedSite(() => browser.type(chat, num(args.n), String(args.text ?? ""), args.submit === true), ctx),
     },
     {
       spec: {

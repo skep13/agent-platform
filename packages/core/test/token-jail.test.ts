@@ -9,6 +9,7 @@ import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { jail, jailAvailable, protectFromJail } from "../src/jail.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
+import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
 import { creatorCheck } from "../src/schedules.js";
 import { createApp } from "../src/server.js";
@@ -24,6 +25,7 @@ const SERVED: Record<string, string[]> = { home: ["small"], cloud: ["big"] };
 const MODELS = { "home/small": { roles: ["worker"], skills: ["code"], score: 0.3 }, "cloud/big": { roles: ["worker", "overseer"], skills: ["code"], score: 0.9 } };
 const NO_SPLIT = { enabled: false, maxSubtasks: 1, maxConcurrency: 1 };
 const PROBE_FILE = "probe.js";
+const PROJECT = "p";
 const LINK_NAME = "owner-link";
 const SETTLE_TRIES = 2000;
 const SETTLE_PAUSE_MS = 10;
@@ -121,16 +123,23 @@ async function setup() {
   const model = scripted();
   const chat = async () => '{"verdict":"approve","notes":""}';
   const tasks = new TaskStore(registry, chat, dataDir, DEFAULT_MAX_REVISIONS, NO_SPLIT, { turn: model.turn, workspace: folder, sandboxDir: join(home, "task-sandboxes") });
-  const chats = new ChatService({ registry, turn: model.turn, home, sandboxDir: join(home, "sandboxes"), repos: () => [{ name: "app", path: folder }], resolveRepo: (given) => (given === undefined || given === "" || given === "app" || given === folder ? folder : null) });
+  const projects = new ProjectStore(dataDir, home, { knownRepo: (given: string) => tasks.resolveRepo(given) !== null, knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) });
+  tasks.useProjects(projects);
+  const chats = new ChatService({ registry, turn: model.turn, home, sandboxDir: join(home, "sandboxes"), repos: () => [{ name: "app", path: folder }], resolveRepo: (given) => (given === undefined || given === "" || given === "app" || given === folder ? folder : null), projects });
   const assistant = createAssistant(chats, home, () => shared);
   assistant.scheduler.useCreatorCheck(creatorCheck({ stampOf: (name) => auth.itemStampOfName(name), granted: () => true }));
-  const app = createApp(config, registry, tasks, auth, chats, { ...assistant, home }, undefined, home);
+  const app = createApp(config, registry, tasks, auth, chats, { ...assistant, home }, undefined, home, null, undefined, undefined, projects);
   const ownerToken = readFileSync(auth.ownerTokenPath, "utf8").trim();
   const api = async (token: string, method: string, path: string, body?: unknown) => {
     const res = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   };
   const named = async (name: string) => (await api(ownerToken, "POST", "/api/tokens", { name })).json.token as string;
+  const grantProject = async (name: string) => {
+    await api(ownerToken, "POST", "/api/projects", { id: PROJECT });
+    await api(ownerToken, "PATCH", `/api/projects/${PROJECT}`, { repo: folder });
+    await api(ownerToken, "POST", `/api/projects/${PROJECT}/tokens`, { name });
+  };
   const settled = async (id: string) => {
     for (let i = 0; i < SETTLE_TRIES; i++) {
       const view = await api(ownerToken, "GET", `/api/chats/${id}`);
@@ -141,7 +150,7 @@ async function setup() {
   };
   const script = probeScript(auth.ownerTokenPath, join(shared, "owner-only.txt"));
   const leaks: Leaks = { ownerToken, dataDir, shared };
-  return { auth, tasks, chats, assistant, api, named, settled, model, script, leaks, ownerToken, folder, shared };
+  return { auth, tasks, chats, assistant, api, named, grantProject, settled, model, script, leaks, ownerToken, folder, shared };
 }
 
 function waitForTask(tasks: TaskStore, id: string): Promise<Task> {
@@ -173,10 +182,10 @@ describe.runIf(jailAvailable())("code a named token runs", () => {
   it("in a chat the owner made runs in the jail too", async () => {
     const s = await setup();
     const token = await s.named("ant");
-    const id = (await s.api(s.ownerToken, "POST", "/api/chats", {})).json.id as string;
+    await s.grantProject("ant");
+    const id = (await s.api(s.ownerToken, "POST", "/api/chats", { project: PROJECT })).json.id as string;
     s.model.play(probeSteps(s.script));
-    const sent = await s.api(token, "POST", `/api/chats/${id}/messages`, { text: "go" });
-    if (sent.status !== 202) return expect(sent.status).toBe(403);
+    expect((await s.api(token, "POST", `/api/chats/${id}/messages`, { text: "go" })).status).toBe(202);
     await s.settled(id);
     expectNothingLeaked(s.model.results()[1]!, s.leaks);
   }, SLOW_TEST_MS);

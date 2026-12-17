@@ -10,6 +10,7 @@ import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
 import { startMcp } from "../src/mcp.js";
+import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
@@ -19,6 +20,7 @@ const OWNER_ONLY_SERVER = "mine";
 const TOKEN_SERVER = "shared";
 const OWNER_ONLY_TOOL = `mcp_${OWNER_ONLY_SERVER}_echo`;
 const TOKEN_TOOL = `mcp_${TOKEN_SERVER}_echo`;
+const PROJECT = "p";
 const PROVIDERS = [{ id: "cloud", baseUrl: "http://cloud.test/v1" }];
 const MODELS = { "cloud/big": { roles: ["worker", "overseer"], skills: ["code"], score: 0.9 } };
 const NO_SPLIT = { enabled: false, maxSubtasks: 1, maxConcurrency: 1 };
@@ -73,7 +75,10 @@ async function setup(browserForTokens = false) {
   const auth = new Auth(dataDir);
   const model = scripted();
   const tasks = new TaskStore(registry, async () => '{"verdict":"approve","notes":""}', dataDir, DEFAULT_MAX_REVISIONS, NO_SPLIT, { turn: model.turn, workspace: folder, sandboxDir: join(home, "task-sandboxes") });
+  const projects = new ProjectStore(dataDir, home, { knownRepo: (given: string) => tasks.resolveRepo(given) !== null, knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) });
+  tasks.useProjects(projects);
   const chats = new ChatService({
+    projects,
     registry,
     turn: model.turn,
     home,
@@ -85,13 +90,18 @@ async function setup(browserForTokens = false) {
     browser: fakeBrowser,
     browserForTokens,
   });
-  const app = createApp(config, registry, tasks, auth, chats);
+  const app = createApp(config, registry, tasks, auth, chats, undefined, undefined, undefined, null, undefined, undefined, projects);
   const ownerToken = readFileSync(auth.ownerTokenPath, "utf8").trim();
   const api = async (token: string, method: string, path: string, body?: unknown) => {
     const res = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: res.status, json: (await res.json()) as Record<string, unknown> };
   };
   const token = (await api(ownerToken, "POST", "/api/tokens", { name: "ant" })).json.token as string;
+  const grantProject = async () => {
+    await api(ownerToken, "POST", "/api/projects", { id: PROJECT });
+    await api(ownerToken, "PATCH", `/api/projects/${PROJECT}`, { repo: folder });
+    await api(ownerToken, "POST", `/api/projects/${PROJECT}/tokens`, { name: "ant" });
+  };
   const idle = async (id: string) => {
     for (let i = 0; i < WAIT_TRIES; i++) {
       if (((await api(ownerToken, "GET", `/api/chats/${id}`)).json.chat as { status: string }).status === "idle") return;
@@ -99,7 +109,7 @@ async function setup(browserForTokens = false) {
     }
     throw new Error(`chat ${id} never finished`);
   };
-  return { chats, tasks, api, model, ownerToken, token, idle };
+  return { chats, tasks, api, model, ownerToken, token, idle, grantProject };
 }
 
 async function questions(chats: ChatService, id: string) {
@@ -149,10 +159,10 @@ describe("tools that run in the owner's own processes", () => {
 
   it("are not offered when a named token posts into the owner's chat", async () => {
     const s = await setup();
-    const id = (await s.api(s.ownerToken, "POST", "/api/chats", {})).json.id as string;
+    await s.grantProject();
+    const id = (await s.api(s.ownerToken, "POST", "/api/chats", { project: PROJECT })).json.id as string;
     s.model.play([]);
-    const sent = await s.api(s.token, "POST", `/api/chats/${id}/messages`, { text: "hi" });
-    if (sent.status !== 202) return expect(sent.status).toBe(403);
+    expect((await s.api(s.token, "POST", `/api/chats/${id}/messages`, { text: "hi" })).status).toBe(202);
     await s.idle(id);
     expect(s.model.offered()).not.toContain(OWNER_ONLY_TOOL);
     expect(s.model.offered().filter((name) => name.startsWith("browser_"))).toEqual([]);
