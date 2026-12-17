@@ -8,7 +8,7 @@ export interface SlackSettings {
 }
 
 export function normalizeConnectors(raw: unknown): { slack: SlackSettings | null } {
-  if (raw === undefined) return { slack: null };
+  if (raw === undefined || raw === null) return { slack: null };
   const section = map(raw, ["slack"], "connectors");
   if (section.slack === undefined || section.slack === null) return { slack: null };
   const given = map(section.slack, ["enabled", "teamId", "ownerIds", "channelId", "appTokenEnv", "botTokenEnv"], "connectors.slack");

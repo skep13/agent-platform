@@ -106,6 +106,17 @@ private channel restricted to owners.
 - Event deduplication keeps the latest 2000 IDs. Chats, source-to-job delivery
   mappings and approvals are in memory. A restart loses those mappings and does
   not replay missed results; the job and its timeline remain in the core.
+- A link that receives no frame for three minutes is treated as dead: the
+  connector reports itself as connecting, so approvals use the Telegram/Discord
+  fallback, closes the old socket and reconnects through the same backoff. Node's
+  WebSocket does not expose protocol pings, so a workspace with no traffic
+  reconnects at that interval and the fresh connection restores the link.
+- Tokens must start with `xapp-` (app token) or `xoxb-` (bot token). Any other
+  value is never sent and status names only the variable. A missing variable
+  is reported separately from a connection failure.
+- Text is split into 3000-character pieces on grapheme boundaries, and on code
+  point boundaries for a single oversized grapheme, so pairs are never cut.
+- An empty `connectors:` key counts as no connectors.
 - Connections refresh on disconnect messages or closure. Failed reconnects use
   exponential backoff from one second to one minute, resetting after a connection
   lasts one minute. HTTP calls time out after 20 seconds. HTTP 429 honors

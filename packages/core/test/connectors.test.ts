@@ -10,6 +10,7 @@ it("validates Slack configuration without accepting literal tokens", () => {
   expect(() => normalizeConfig({ connectors: { slack: { ...settings, appTokenEnv: "bad name" } } })).toThrow();
   expect(() => normalizeConfig({ connectors: { slack: { ...settings, teamId: "" } } })).toThrow();
   expect(normalizeConfig({}).connectors.slack).toBeNull();
+  expect(normalizeConfig({ connectors: null }).connectors.slack).toBeNull();
 });
 
 it("starts and stops registered connectors and routes confirmations", async () => {

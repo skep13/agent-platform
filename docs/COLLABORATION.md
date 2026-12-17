@@ -57,6 +57,12 @@ changes that touch the same files should be done one at a time, not in parallel.
   approval replay/cancellation, reconnect, rate limits and token-safe errors;
   real HTTP checks preserve info authentication, and a real TaskStore runs with
   injected model answers. A real Slack account has not been used.
+- Review round 1: a Slack socket that goes silent for three minutes is marked
+  not reachable, closed and reconnected, so approvals fall back to
+  Telegram/Discord instead of waiting on a dead link. Token values must carry
+  the `xapp-`/`xoxb-` prefix, a missing variable is reported apart from a
+  connection failure, long text splits on code point boundaries, and an empty
+  `connectors:` key is accepted. Remaining review lows are listed in the PR.
 - Telegram and Discord are unchanged and could move onto the framework later.
   Existing schedules keep their existing links. In-memory reply destinations,
   deduplication and pending approvals do not survive restart; failed result

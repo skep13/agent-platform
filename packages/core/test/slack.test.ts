@@ -81,12 +81,14 @@ class FakeSlack {
   }
 }
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
 let fake: FakeSlack;
 let slack: SlackConnector;
 let controller: AbortController;
 const receive = vi.fn(async () => "answer");
 const settings = { enabled: true, teamId: "TOWNER", ownerIds: ["UOWNER"], channelId: null, appTokenEnv: "TEST_SLACK_APP", botTokenEnv: "TEST_SLACK_BOT" };
-const options = () => ({ apiUrl: fake.url, reconnectMs: 20, env: { TEST_SLACK_APP: "fake-app-secret", TEST_SLACK_BOT: "fake-bot-secret" } });
+const options = () => ({ apiUrl: fake.url, reconnectMs: 20, env: { TEST_SLACK_APP: "xapp-fake-app-secret", TEST_SLACK_BOT: "xoxb-fake-bot-secret" } });
 
 beforeEach(async () => {
   receive.mockClear();
@@ -129,8 +131,8 @@ it("accepts a configured channel and deduplicates event retries", async () => {
 it("uses separate app and bot tokens", async () => {
   fake.message();
   await vi.waitFor(() => expect(fake.calls.some((c) => c.method === "chat.postMessage")).toBe(true));
-  expect(fake.calls.find((c) => c.method === "apps.connections.open")!.authorization).toBe("Bearer fake-app-secret");
-  expect(fake.calls.find((c) => c.method === "chat.postMessage")!.authorization).toBe("Bearer fake-bot-secret");
+  expect(fake.calls.find((c) => c.method === "apps.connections.open")!.authorization).toBe("Bearer xapp-fake-app-secret");
+  expect(fake.calls.find((c) => c.method === "chat.postMessage")!.authorization).toBe("Bearer xoxb-fake-bot-secret");
 });
 
 it("accepts an approval only once from an owner in its channel and workspace", async () => {
@@ -177,11 +179,11 @@ it("honors Retry-After on rate limits", async () => {
 
 it("keeps API error bodies and tokens out of errors, status and logs", async () => {
   const log = vi.spyOn(console, "error");
-  fake.failure = "fake-app-secret fake-bot-secret";
+  fake.failure = "xapp-fake-app-secret xoxb-fake-bot-secret";
   await expect(slack.send("DOWNER", "hello")).rejects.toThrow(/^Slack API request failed$/);
   const visible = JSON.stringify([slack.status(), log.mock.calls]);
-  expect(visible).not.toContain("fake-app-secret");
-  expect(visible).not.toContain("fake-bot-secret");
+  expect(visible).not.toContain("xapp-fake-app-secret");
+  expect(visible).not.toContain("xoxb-fake-bot-secret");
   log.mockRestore();
 });
 
@@ -236,7 +238,7 @@ it("reports missing token variables without making API calls", async () => {
   slack.start(controller.signal);
   await vi.waitFor(() => expect(slack.status().state).toBe("error"));
   expect(fake.calls).toHaveLength(previousCalls);
-  expect(slack.status().error).toBe("Slack connection failed");
+  expect(slack.status().error).toBe("Slack token environment variable is missing");
 });
 
 it("escapes Slack control characters so posted text cannot mention people or channels", async () => {
@@ -253,7 +255,7 @@ it("replaces approval buttons with the outcome once the request settles", async 
   await vi.waitFor(() => expect(fake.calls.some((c) => c.method === "chat.update")).toBe(true));
   const allowed = fake.calls.find((c) => c.method === "chat.update")!;
   expect(allowed.body).toMatchObject({ channel: "DOWNER", ts: "1.0" });
-  expect(allowed.authorization).toBe("Bearer fake-bot-secret");
+  expect(allowed.authorization).toBe("Bearer xoxb-fake-bot-secret");
   expect(allowed.body.blocks.some((b: any) => b.type === "actions")).toBe(false);
   expect(JSON.stringify(allowed.body.blocks)).toContain("Run it?");
   expect(JSON.stringify(allowed.body.blocks)).toContain("Allowed once by UOWNER");
@@ -275,4 +277,82 @@ it("acks and accepts button answers while an owner chat is still running", async
   expect(await answer).toEqual({ yes: true, who: "UOWNER" });
   finish("finished chat");
   await vi.waitFor(() => expect(fake.calls.some((c) => c.body.text === "finished chat")).toBe(true));
+});
+
+it("refuses token values without the expected prefix and never reveals them", async () => {
+  slack.stop();
+  const { SlackConnector } = await import("../src/slack.js");
+  const previousCalls = fake.calls.length;
+  slack = new SlackConnector(settings, receive, { apiUrl: fake.url, reconnectMs: 1000, env: { TEST_SLACK_APP: "ghp_wrongkind", TEST_SLACK_BOT: "xoxb-fake-bot-secret" } });
+  slack.start(controller.signal);
+  await vi.waitFor(() => expect(slack.status().state).toBe("error"));
+  expect(fake.calls).toHaveLength(previousCalls);
+  expect(slack.status().error).toBe("Environment variable TEST_SLACK_APP does not hold the expected kind of Slack token");
+  expect(JSON.stringify(slack.status())).not.toContain("ghp_wrongkind");
+  slack.stop();
+  slack = new SlackConnector(settings, receive, { ...options(), env: { TEST_SLACK_APP: "xapp-fake-app-secret", TEST_SLACK_BOT: "ghp_wrongkind" } });
+  slack.start(controller.signal);
+  await vi.waitFor(() => expect(slack.status().state).toBe("connected"));
+  await expect(slack.send("DOWNER", "hello")).rejects.toThrow(/^Environment variable TEST_SLACK_BOT does not hold the expected kind of Slack token$/);
+  expect(fake.calls.some((c) => c.method === "chat.postMessage")).toBe(false);
+});
+
+it("splits long text on code point and grapheme boundaries", async () => {
+  const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+  const text = `${"a".repeat(2998)}${family}${"\u{1F600}".repeat(2000)}`;
+  await slack.send("DOWNER", text);
+  const posts = fake.calls.filter((c) => c.method === "chat.postMessage").map((c) => c.body.text as string);
+  expect(posts.join("")).toBe(text);
+  for (const post of posts) {
+    expect(post.length).toBeLessThanOrEqual(3000);
+    expect(post).not.toMatch(LONE_SURROGATE);
+  }
+  expect(posts[0]).toBe("a".repeat(2998));
+  expect(posts[1]!.startsWith(family)).toBe(true);
+});
+
+it("clips an oversized result without cutting a surrogate pair", async () => {
+  await slack.send("DOWNER", "\u{1F600}".repeat(9000));
+  const posts = fake.calls.filter((c) => c.method === "chat.postMessage").map((c) => c.body.text as string);
+  expect(posts.some((post) => LONE_SURROGATE.test(post))).toBe(false);
+  expect(posts.join("")).toContain("[Truncated, see task timeline]");
+});
+
+it("keeps a link with arriving frames connected", async () => {
+  slack.stop();
+  const { SlackConnector } = await import("../src/slack.js");
+  slack = new SlackConnector(settings, receive, { ...options(), livenessMs: 200 });
+  slack.start(controller.signal);
+  await vi.waitFor(() => expect(slack.status().state).toBe("connected"));
+  const sockets = fake.sockets.length;
+  const heartbeat = setInterval(() => fake.raw({ type: "hello" }), 40);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(slack.status().state).toBe("connected");
+    expect(fake.sockets).toHaveLength(sockets);
+  } finally {
+    clearInterval(heartbeat);
+  }
+});
+
+it("treats a silent link as unreachable, reconnects, and denies approvals without posting", async () => {
+  slack.stop();
+  const { SlackConnector } = await import("../src/slack.js");
+  const { ConnectorRegistry } = await import("../src/connectors.js");
+  slack = new SlackConnector(settings, receive, { ...options(), livenessMs: 150 });
+  const registry = new ConnectorRegistry([slack]);
+  slack.start(controller.signal);
+  await vi.waitFor(() => expect(slack.status().state).toBe("connected"));
+  expect(registry.reachable()).toBe(true);
+  const sockets = fake.sockets.length;
+  fake.rejectUpgrade = true;
+  await vi.waitFor(() => expect(slack.status().state).not.toBe("connected"));
+  expect(registry.reachable()).toBe(false);
+  const posts = fake.calls.filter((c) => c.method === "chat.postMessage").length;
+  expect(await slack.confirm("During staleness?", controller.signal)).toEqual({ yes: false, who: "" });
+  expect(fake.calls.filter((c) => c.method === "chat.postMessage")).toHaveLength(posts);
+  expect(fake.sockets).toHaveLength(sockets);
+  fake.rejectUpgrade = false;
+  await vi.waitFor(() => expect(fake.sockets.length).toBeGreaterThan(sockets));
+  await vi.waitFor(() => expect(registry.reachable()).toBe(true));
 });
