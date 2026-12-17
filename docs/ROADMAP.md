@@ -186,6 +186,13 @@ Some later pieces were built first, to make it usable every day.
 - Training runs and experiments: start, watch logs and metrics, fix or stop
   within allowed actions, compare runs; Weights & Biases, MLflow and
   TensorBoard connectors.
+  **Built:** `annex run start` (a command in a listed repository, owner
+  token only), `annex run track` for MLflow, Weights & Biases and TensorBoard
+  runs, metrics from the output or the tracker, rules for NaN, a stalled or
+  out-of-range metric, stop and fix (a coding job) only when allowed and
+  approved, `annex run compare` and `annex alerts`
+  ([API.md](API.md#training-runs-and-experiments)). Not tried against a real
+  Weights & Biases account; no runs screen in the web app yet.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
 - Quiet hours, bottleneck warnings, and more `annex doctor` checks

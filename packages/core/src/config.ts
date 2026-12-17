@@ -11,6 +11,8 @@ import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig 
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Price } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
+import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
+import { DEFAULT_RUNS, normalizeRuns, type RunSettings } from "./ops-config.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -95,6 +97,8 @@ export interface Config {
   dataPolicy: DataLevel;
   budgets: BudgetSettings;
   browser: BrowserSettings;
+  trackers: TrackerSettings;
+  runs: RunSettings;
 }
 
 export interface BrowserSettings {
@@ -115,6 +119,8 @@ export const DEFAULT_CONFIG: Config = {
   dataPolicy: DEFAULT_DATA_LEVEL,
   budgets: NO_BUDGETS,
   browser: { tokens: false },
+  trackers: NO_TRACKERS,
+  runs: DEFAULT_RUNS,
 };
 
 const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
@@ -327,6 +333,8 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     dataPolicy: readDataLevel(r.dataPolicy, "dataPolicy") ?? DEFAULT_DATA_LEVEL,
     budgets: normalizeBudgets(r.budgets, providers.map((p) => p.id)),
     browser: normalizeBrowser(r.browser),
+    trackers: normalizeTrackers((r as { trackers?: unknown }).trackers),
+    runs: normalizeRuns((r as { runs?: unknown }).runs),
   };
 }
 

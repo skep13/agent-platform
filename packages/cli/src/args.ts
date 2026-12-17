@@ -2,6 +2,7 @@ import { parseArgs } from "node:util";
 import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
+import { buildRunCommand, RUN_USAGE, runFlagsGiven, type RunCommand } from "./run-args.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
@@ -104,6 +105,7 @@ Commands:
   import hermes [<folder>]      Bring over Hermes Agent's memories and skills (from
                                 ~/.hermes of the account the core runs as, or <folder>);
                                 skills wait under Skills for your approval
+${RUN_USAGE}
 
 Options:
   --server <url>   Address of the Annex server (else ANNEX_SERVER, else ${DEFAULT_SERVER})
@@ -174,7 +176,8 @@ export type Command =
   | SetupCommand
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
   | { name: "importHermes"; from?: string }
-  | { name: "doctor" };
+  | { name: "doctor" }
+  | RunCommand;
 
 export interface Invocation {
   command: Command;
@@ -219,6 +222,12 @@ const OPTIONS = {
   name: { type: "string" },
   data: { type: "string" },
   file: { type: "string", multiple: true },
+  allow: { type: "string" },
+  metric: { type: "string" },
+  stall: { type: "string" },
+  above: { type: "string" },
+  below: { type: "string" },
+  goal: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -298,6 +307,12 @@ interface Flags {
   projectName?: string;
   data?: string;
   files?: string[];
+  allow?: string;
+  metric?: string;
+  stall?: string;
+  above?: string;
+  below?: string;
+  goal?: string;
 }
 
 export type ApprovalAction = "apply" | "pullRequest" | "commands";
@@ -448,7 +463,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
   onlyFor("--yes", !flags.yes || name === "eval", name);
-  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project" || name === "run", name);
+  const runOptions = runFlagsGiven(flags);
+  onlyFor(runOptions[0] ?? "", !runOptions.length || name === "run", name);
   onlyFor("--project", flags.project === undefined || name === "start" || name === "code" || name === "chat" || name === "list", name);
   onlyFor("--name", flags.projectName === undefined || name === "project", name);
   onlyFor("--data", flags.data === undefined || name === "project", name);
@@ -568,6 +585,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "doctor":
       exactly(positionals, [], name);
       return { name };
+    case "run":
+      return buildRunCommand(positionals, flags);
+    case "runs":
+      exactly(positionals, [], name);
+      return { name: "runList" };
+    case "alerts":
+      exactly(positionals, [], name);
+      return { name: "alerts" };
     case "import": {
       const [what, from, ...extra] = positionals;
       if (what !== "hermes" || extra.length) throw new UsageError("Usage: annex import hermes [<folder>]");
@@ -591,7 +616,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

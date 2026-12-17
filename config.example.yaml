@@ -112,6 +112,18 @@ budgets:
 browser:
   tokens: false
 
+# Optional: experiment trackers that training runs are read from
+# (annex run track, or tracker on annex run start). Keys come from the
+# environment variables named here, never from this file.
+# trackers:
+#   mlflow: { url: http://127.0.0.1:5000 }
+#   wandb: { apiKeyEnv: WANDB_API_KEY }
+#   tensorboard: { url: http://127.0.0.1:6006 }
+
+# Training runs get only a basic environment. List any variables they need.
+# runs:
+#   passEnv: [WANDB_API_KEY, CUDA_VISIBLE_DEVICES]
+
 # Optional: pin a slot to a model.
 # slots:
 #   router: local/qwen3:1.7b

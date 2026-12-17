@@ -9,6 +9,7 @@ import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { installSystemService, uninstallSystemService } from "./system-service.js";
 import { printable } from "./printable.js";
+import { runCommand } from "./runs-view.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderProject, renderProjects, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { clearTokenWarning, readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
@@ -198,6 +199,15 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
+    case "runList":
+    case "runStart":
+    case "runTrack":
+    case "runShow":
+    case "runStop":
+    case "runRestart":
+    case "runCompare":
+    case "alerts":
+      return runCommand(client, command, print, json);
     case "doctor": {
       const { checks } = await client.doctor();
       if (json) return print(JSON.stringify({ checks }, null, 2));

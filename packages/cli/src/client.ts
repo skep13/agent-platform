@@ -2,6 +2,7 @@ import type { EvalPlan, EvalSelection, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
+import type { AlertEntry, RunComparison, RunDetail, RunSummary } from "./runs-view.js";
 import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -302,6 +303,34 @@ export class Client {
 
   doctor(): Promise<{ checks: { name: string; ok: boolean | null; detail: string }[] }> {
     return this.call("GET", "/api/doctor");
+  }
+
+  runs(): Promise<{ runs: RunSummary[] }> {
+    return this.call("GET", "/api/runs");
+  }
+
+  run(id: string): Promise<RunDetail> {
+    return this.call("GET", `/api/runs/${encodeURIComponent(id)}`);
+  }
+
+  startRun(body: Record<string, unknown>): Promise<RunDetail> {
+    return this.call("POST", "/api/runs", body);
+  }
+
+  trackRun(body: Record<string, unknown>): Promise<RunDetail> {
+    return this.call("POST", "/api/runs/track", body);
+  }
+
+  runAction(id: string, action: "stop" | "restart"): Promise<RunDetail> {
+    return this.call("POST", `/api/runs/${encodeURIComponent(id)}/${action}`);
+  }
+
+  compareRuns(ids: string[]): Promise<RunComparison> {
+    return this.call("GET", `/api/runs/compare?ids=${ids.map(encodeURIComponent).join(",")}`);
+  }
+
+  alerts(): Promise<{ alerts: AlertEntry[] }> {
+    return this.call("GET", "/api/alerts");
   }
 
   importHermes(from?: string): Promise<HermesImport> {
