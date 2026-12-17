@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -446,8 +446,8 @@ describe("saving runs", () => {
   it("keeps the core up and alerts when runs cannot be saved", async () => {
     const { runs, dataDir, sent } = store();
     const run = runs.start({ name: "nospace", command: script(["loss=1"], 300) });
-    renameSync(join(dataDir, "runs"), join(dataDir, "runs-moved"));
-    writeFileSync(join(dataDir, "runs"), "a file where the folder was");
+    rmSync(join(dataDir, "runs", "runs.json"), { force: true });
+    mkdirSync(join(dataDir, "runs", "runs.json"));
     await until(() => runs.get(run.id).status !== "running");
     expect(runs.get(run.id)).toMatchObject({ status: "finished" });
     expect(runs.get(run.id).metrics.loss).toEqual([{ step: 0, value: 1 }]);
