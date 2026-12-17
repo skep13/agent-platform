@@ -101,6 +101,8 @@ function describe(e: TaskEvent): string {
       return e.runtime
         ? `Commands run in a ${e.runtime} container of ${e.image} (network ${e.network ? "on" : "off"}, ${e.cpus} CPUs, ${e.memory} memory)`
         : e.notice ?? "No container runtime was found; commands run in the worktree only";
+    case "subscription":
+      return describeSubscription(e);
     case "message":
       return `You asked for changes: ${oneLine(e.note)}`;
     case "approved":
@@ -112,6 +114,16 @@ function describe(e: TaskEvent): string {
     default:
       return describeInner(e);
   }
+}
+
+const ISOLATION_PLACE = { container: "a container", jail: "the jail", unsandboxed: "no sandbox" } as const;
+
+function describeSubscription(e: Extract<TaskEvent, { type: "subscription" }>): string {
+  const route = `${e.model} (${oneLine(e.routeLabel)})`;
+  const usage = `${e.usage.hour} of ${e.usage.runsPerHour} runs this hour, ${e.usage.day} of ${e.usage.runsPerDay} today`;
+  if (e.phase === "refused" || e.phase === "failed") return `${route} ${e.phase}: ${oneLine(e.reason ?? "no reason given")}`;
+  const place = e.phase === "started" && e.isolation ? ` in ${ISOLATION_PLACE[e.isolation]}` : "";
+  return `${route} ${e.phase}${place}: ${usage}`;
 }
 
 function describeApplied(e: Extract<TaskEvent, { type: "applied" }>): string {

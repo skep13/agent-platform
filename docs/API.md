@@ -32,6 +32,14 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
+## Connector health
+
+Authenticated `GET /api/info` includes `connectors` when the connector registry
+is wired by the core. Each entry has `id`, `state` (`stopped`, `connecting`,
+`connected`, or `error`), `pendingApprovals`, and an optional sanitized `error`.
+No token values or Slack API response bodies are returned. Setup and limits:
+[CONNECTORS.md](CONNECTORS.md).
+
 ## Who may call it
 
 One owner per install is the model: there are no user accounts, only the
@@ -178,8 +186,10 @@ every other route, except the ones that act with the owner's GitHub token or
 let something reach the network: opening a pull request and pushing
 (`POST /api/tasks/:id/pr`), sending review comments
 (`POST /api/tasks/:id/pr/comments`), answering a `publish` question on a task
-or a chat, and `POST /api/server/allowed-hosts`. Those answer 403 to a named
-token.
+or a chat, `POST /api/server/allowed-hosts`, and asking for a subscription
+worker as a task's `model`. Those answer 403 to a named token. A named
+token's tasks and notes never run on a subscription worker (see
+[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
 
 | Route | Reply |
 |---|---|
@@ -255,6 +265,7 @@ A task is one request and everything done for it.
 | `createdAt`, `updatedAt` | ISO 8601 times; `updatedAt` is the time of the latest event |
 | `result` | The answer the worker and overseer settled on; `null` until the task first finishes |
 | `events` | The timeline, oldest first (see [events](#events)) |
+| `createdBy` | Who created it: `{ "kind": "owner" }` or `{ "kind": "named", "name" }`. Missing on tasks saved by an older version |
 
 ### Status
 
@@ -304,6 +315,7 @@ event; nothing happens off the timeline.
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
 | `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
 | `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `subscription` | `model`, `routeLabel`, `phase` (`started`, `finished`, `refused` or `failed`), `usage`, `isolation?` (`container`, `jail` or `unsandboxed`), `reason?` | A subscription worker ran, or was refused (switched off, over its limit, not installed, no sandbox). `usage` is as in `GET /api/models`. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
@@ -618,10 +630,12 @@ before it runs (never by the prompt):
   stopping the task. Answer it with:
 
   `POST /api/tasks/:id/approvals/:approvalId` with
-  `{ "decision": "once" | "always" | "deny" }`
+  `{ "decision": "once" | "always" | "deny", "note"?: string }`
 
-  **200** with the task. 400 for another decision, 404 when no such approval
-  is waiting. `annex code` asks in the terminal, and the web app shows the
+  **200** with the task. 400 for another decision or a `note` that is not text
+  of up to 20,000 characters, 404 when no such approval is waiting. The note
+  (trimmed; left out when empty) goes on the `approval_answer` event for the
+  owner's record; the job itself is told only yes or no. `annex code` asks in the terminal, and the web app shows the
   question on the task with Allow once, Always for this job and Deny.
 - For a task started without `interactive` (nobody is at a terminal for it),
   the same question also goes to Discord, or to the paired Telegram phones
@@ -635,7 +649,7 @@ before it runs (never by the prompt):
   phone, the earliest paired chat still paired (`owner` in the Telegram
   status); another paired phone that answers is told "Only the owner's phone
   can answer this one." and its answer does not count.
-- The `approval_answer` event has `decision` and `by`: `owner`,
+- The `approval_answer` event has `decision`, `note` when one was given, and `by`: `owner`,
   `token <name>` for a named token, `discord <user id>`, `telegram <name>`
   (the paired person who answered), `stopped`, or
   `nobody (no answer in time)`.
@@ -936,6 +950,27 @@ outside it; it runs in the sandbox, and is refused where there is none. A task s
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
+## Push notifications
+
+The phone app (see [PHONE.md](PHONE.md)) can ask the core to send Web Push
+notifications. All three routes take the owner token or the owner's session;
+a named token gets 403. Replies carry `Cache-Control: no-store`.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/push/public-key` | `{ "publicKey" }`: the core's VAPID public key, base64url, for `pushManager.subscribe`. Made on first use |
+| `POST /api/push/subscribe` | Body: the browser's `PushSubscription.toJSON()`, `{ "endpoint", "keys": { "p256dh", "auth" } }`. `{ "ok": true }`, or 400 when the keys are not a P-256 key and a 16-byte secret, or the endpoint is not `https` on the default port, carries a user name, password or fragment, or has a name that does not resolve only to public addresses (loopback, private, link-local, Tailscale and documentation ranges are refused). The same endpoint again replaces the old entry; at most 32 are kept |
+| `POST /api/push/unsubscribe` | Body `{ "endpoint" }`. `{ "ok": true }`, also when the endpoint was not subscribed |
+
+A notification is sent when a task asks for an approval (`Approval
+requested`), finishes (`Task finished`) or fails (`Task failed`). The
+encrypted payload (RFC 8291 `aes128gcm`, signed with RFC 8292 VAPID) is only
+`{ "title", "taskId" }`: never the command, the prompt, the result or an
+error. Each send looks the push service's name up again, refuses it if it now
+resolves to a non-public address, connects to the address it checked, follows
+no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
+subscription the push service answers 404 or 410 for is removed.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
@@ -943,8 +978,9 @@ These exist for the web UI and are not covered by the terminal client.
 | Endpoint | Reply |
 |---|---|
 | `GET /api/health` | `{ "ok": true }`; needs no token |
+| `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
-| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores and whether it is online. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |

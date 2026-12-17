@@ -1,3 +1,4 @@
+import type { ConnectorRegistry } from "./connectors.js";
 import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -26,6 +27,9 @@ import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
+import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
+import { PushService, pushNotice } from "./push.js";
+import { namesSubscription, subscriptionId } from "./subscriptions.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -45,6 +49,8 @@ function webDist(): string | null {
 }
 
 const MAX_NOTE_CHARS = 20_000;
+const MANIFEST_COLOUR = "#0e0f12";
+const MANIFEST_PNG_SIZES = [192, 512];
 const MAX_BODY_BYTES = 256 * 1024;
 const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstream: 502 } as const;
 const PR_TITLE_MAX = 256;
@@ -126,7 +132,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -186,6 +192,28 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   const heldByOwner = (c: Context<Env>) => c.get("principal").kind === "owner";
   const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
+
+  const push = new PushService(join(config.dataDir, "push"));
+  const pushSubject = `https://${config.server.allowedHosts[0] ?? "localhost"}`;
+  tasks.on("event", (taskId: string, event: TaskEvent) => {
+    if (!pushNotice(event)) return;
+    push.notify(taskId, event, pushSubject).then(
+      ({ sent, failed }) => {
+        if (failed) console.warn(`Web Push: ${failed} of ${sent + failed} notifications were not delivered`);
+      },
+      (e) => console.warn(`Web Push unavailable: ${e instanceof Error ? e.message : String(e)}`),
+    );
+  });
+  const pushRoute = (handler: (c: Context<Env>) => object | Promise<object>) => async (c: Context<Env>) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "manage push notifications");
+    c.header("cache-control", "no-store");
+    try {
+      return c.json(await handler(c));
+    } catch (e) {
+      if (!(e instanceof PushInputError)) throw e;
+      return c.json({ error: e.message }, 400);
+    }
+  };
 
   const transition = (action: (id: string, by: string) => unknown) => (c: Context<Env>) => {
     try {
@@ -270,7 +298,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   }));
 
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots() }),
+    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
@@ -310,7 +338,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
     if (body.model !== undefined) {
       if (typeof body.model !== "string" || body.model.length > 200) return c.json({ error: "model must be a model name" }, 400);
-      if (!tasks.findModel(body.model)) {
+      const wanted = tasks.findModel(body.model);
+      if (!heldByOwner(c) && (namesSubscription(body.model) || (wanted && subscriptionId(wanted.id)))) return ownerTokenOnly(c, "run a job on the owner's subscription CLI");
+      if (!wanted) {
         const names = registry.list().filter((m) => m.online).map((m) => m.id).join(", ");
         return c.json({ error: `no online model called "${body.model}" (online: ${names || "none"})` }, 400);
       }
@@ -340,7 +370,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!PRIORITIES.includes(body.priority as Priority)) return c.json({ error: `priority must be ${PRIORITIES.map((p) => `"${p}"`).join(", ")}` }, 400);
       options.priority = body.priority as Priority;
     }
-    const t = tasks.create(prompt, options);
+    const t = tasks.create(prompt, options, c.get("principal"));
     return c.json(tasks.withQueue(t), 201);
   });
 
@@ -400,11 +430,13 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks/:id/approvals/:approvalId", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { decision?: unknown } | null;
+    const body = (await c.req.json().catch(() => null)) as { decision?: unknown; note?: unknown } | null;
     const decision = body?.decision;
     if (decision !== "once" && decision !== "always" && decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
+    const note = body?.note;
+    if (note !== undefined && (typeof note !== "string" || note.length > MAX_NOTE_CHARS)) return c.json({ error: `note must be text of up to ${MAX_NOTE_CHARS} characters` }, 400);
     if (!heldByOwner(c) && tasks.approvalTier(c.req.param("id")!, c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
-    return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by))(c);
+    return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by, typeof note === "string" ? note.trim() : ""))(c);
   });
 
   app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
@@ -419,7 +451,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id, by) => tasks.message(id, note, by))(c);
+    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c)))(c);
   });
 
   app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll(whoOf(c)) }));
@@ -452,6 +484,27 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       stopWatching();
     }),
   );
+
+  app.get("/api/push/public-key", pushRoute(() => ({ publicKey: push.publicKey() })));
+  app.post("/api/push/subscribe", limitBody, pushRoute(async (c) => {
+    await push.subscribe(await c.req.json().catch(() => null));
+    return { ok: true };
+  }));
+  app.post("/api/push/unsubscribe", limitBody, pushRoute(async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { endpoint?: unknown } | null;
+    if (typeof body?.endpoint !== "string" || body.endpoint.length > MAX_ENDPOINT_CHARS) throw new PushInputError(`endpoint must be text of up to ${MAX_ENDPOINT_CHARS} characters`);
+    push.unsubscribe(body.endpoint);
+    return { ok: true };
+  }));
+
+  app.get("/manifest.webmanifest", (c) => {
+    const icons = [
+      { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+      ...MANIFEST_PNG_SIZES.map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png" })),
+    ];
+    const manifest = { id: "/", name: config.brand.name, short_name: config.brand.name, start_url: "/#phone", scope: "/", display: "standalone", background_color: MANIFEST_COLOUR, theme_color: MANIFEST_COLOUR, icons };
+    return c.body(JSON.stringify(manifest), 200, { "content-type": "application/manifest+json", "cache-control": "no-cache" });
+  });
 
   // ---- chats: the same conversations for the terminal and the desktop app
   if (chats) {
@@ -655,6 +708,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
       add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
       add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      const ledgerProblem = registry.subscriptions.ledgerProblem;
+      if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);
@@ -750,6 +805,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const target = file.startsWith(dist + sep) && existsSync(file) && extname(file) ? file : index;
       return c.body(readFileSync(target), 200, {
         "content-type": TYPES[extname(target)] ?? "application/octet-stream",
+        ...(target === join(dist, "sw.js") ? { "cache-control": "no-cache" } : {}),
       });
     });
   }

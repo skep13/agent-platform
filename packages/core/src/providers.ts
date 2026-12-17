@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ProviderConfig } from "./config.js";
+import { ANTHROPIC_DEFAULT_URL, GOOGLE_DEFAULT_URL, type ProviderConfig, type ProviderKind } from "./config.js";
 
 /** Servers people commonly run themselves. */
 const LOCAL_SERVERS: { id: string; baseUrl: string; label: string }[] = [
@@ -11,12 +11,11 @@ const LOCAL_SERVERS: { id: string; baseUrl: string; label: string }[] = [
   { id: "vllm", baseUrl: "http://127.0.0.1:8000/v1", label: "vLLM" },
 ];
 
-/** Hosted services that speak the OpenAI chat API, and the environment variable that holds the key. */
-const HOSTED: { id: string; baseUrl: string; env: string; label: string }[] = [
+const HOSTED: { id: string; kind?: ProviderKind; baseUrl: string; env: string; label: string }[] = [
   { id: "openai", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", label: "OpenAI" },
-  { id: "anthropic", baseUrl: "https://api.anthropic.com/v1", env: "ANTHROPIC_API_KEY", label: "Anthropic" },
+  { id: "anthropic", kind: "anthropic", baseUrl: ANTHROPIC_DEFAULT_URL, env: "ANTHROPIC_API_KEY", label: "Anthropic" },
   { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", label: "OpenRouter" },
-  { id: "gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", env: "GEMINI_API_KEY", label: "Google Gemini" },
+  { id: "gemini", kind: "google", baseUrl: GOOGLE_DEFAULT_URL, env: "GEMINI_API_KEY", label: "Google Gemini" },
 ];
 
 export interface Discovered {
@@ -50,7 +49,11 @@ export async function discoverProviders(env: Record<string, string | undefined>,
       if (models) found.push({ provider: { id: s.id, baseUrl: s.baseUrl }, label: s.label, how: "running", models });
     }),
   );
-  for (const h of HOSTED) if (env[h.env]) found.push({ provider: { id: h.id, baseUrl: h.baseUrl, apiKeyEnv: h.env }, label: h.label, how: "key", models: [] });
+  for (const h of HOSTED) {
+    if (!env[h.env]) continue;
+    const provider: ProviderConfig = { id: h.id, ...(h.kind ? { kind: h.kind } : {}), baseUrl: h.baseUrl, apiKeyEnv: h.env };
+    found.push({ provider, label: h.label, how: "key", models: [] });
+  }
   return found.sort((a, b) => a.provider.id.localeCompare(b.provider.id));
 }
 

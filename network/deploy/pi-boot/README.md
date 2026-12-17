@@ -30,9 +30,9 @@ from RAM, with the runner as a service. Every reboot starts clean.
 
 ## Set up
 
-1. **On the hub** (lab1 ct115), once the hub has the bench code:
+1. **On the hub** (lab4 ct115), once the hub has the bench code:
    `hub.py add-runner pi` prints the token.
-2. **A container for the boot server** on lab1 (Debian 12, 1 core, 512 MB, 4 GB disk), on the LAN
+2. **A container for the boot server** on lab4 (Debian 12, 1 core, 512 MB, 4 GB disk), on the LAN
    bridge with a fixed address:
    ```bash
    pct create 117 local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst --hostname pi-boot \

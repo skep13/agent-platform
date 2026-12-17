@@ -70,6 +70,195 @@ changes that touch the same files should be done one at a time, not in parallel.
   ROADMAP was left untouched; the M2 ACP item can be marked built after review,
   while client-specific verification stays open. No push or PR was made.
 
+### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
+
+- Branch `connectors-slack`: new connector interface, registry, owner chat/job
+  bridge, Slack Socket Mode over fetch and Node WebSocket, and authenticated
+  connector health in `/api/info`. Config holds environment variable names,
+  workspace/member IDs and an optional channel, never token values.
+- Owner/workspace/channel filtering, immediate envelope acknowledgements,
+  once-only approval buttons (the message is edited to show the outcome),
+  abort/timeout denial, bounded queues, reconnect backoff, HTTP 429 Retry-After
+  handling, and `&`, `<`, `>` escaped in posted text so results cannot ping a
+  channel. While Slack is connected, unattended job approvals go to Slack
+  instead of Telegram/Discord, which stay the fallback. Normal chats read the shared drop
+  folder; `job: ...` starts existing ask-tier jobs and returns results/revisions
+  to the source conversation. All job work uses the existing task timeline.
+- Setup, scopes, owner permissions and limits: [CONNECTORS.md](CONNECTORS.md).
+  No dependencies added. Local HTTP/WebSocket tests cover filtering, ack,
+  approval replay/cancellation, reconnect, rate limits and token-safe errors;
+  real HTTP checks preserve info authentication, and a real TaskStore runs with
+  injected model answers. A real Slack account has not been used.
+- Review round 1: a Slack socket that goes silent for three minutes is marked
+  not reachable, closed and reconnected, so approvals fall back to
+  Telegram/Discord instead of waiting on a dead link. Token values must carry
+  the `xapp-`/`xoxb-` prefix, a missing variable is reported apart from a
+  connection failure, long text splits on code point boundaries, and an empty
+  `connectors:` key is accepted. Remaining review lows are listed in the PR.
+- Telegram and Discord are unchanged and could move onto the framework later.
+  Existing schedules keep their existing links. In-memory reply destinations,
+  deduplication and pending approvals do not survive restart; failed result
+  delivery has no durable retry. Configure a private owner channel or DMs:
+  other channel members can read posted results and approval questions.
+- Arty connector intentionally not built: Drew keeps that project out of Annex;
+  its server can already be added as an OpenAI-compatible provider. The Annex
+  Network connector waits for Global, which is not built. ROADMAP is unchanged;
+  its M2 line "Connectors framework, with Slack, Arty and the Annex Network
+  first" could say: Slack built (not yet tried on a real workspace), Arty
+  dropped, Network waiting on Global.
+
+### 2026-12-16 · drew-codes-things · Google adapter (M2, API-key providers, second part)
+
+- `kind: google` joins `PROVIDER_KINDS` and `ADAPTER_PACKAGES`, with
+  `https://generativelanguage.googleapis.com` as its default `baseUrl`.
+  Discovery now offers `GEMINI_API_KEY` as `kind: google` instead of the
+  OpenAI-compatible endpoint; configs that name that endpoint keep working.
+- `packages/provider-google` is built on Google's official `@google/genai`
+  (3.11.0, Apache-2.0, a new dependency of that package only). API keys
+  only: no subscription sign-in, no Vertex. The key must come from the core;
+  key, address, API version and backend are passed explicitly, so the SDK's
+  environment variables cannot change them.
+- It follows the Anthropic adapter's final rules: errors carry only the HTTP
+  status and a strictly checked status word (fixed words for connection,
+  timeout and missing-key failures, no SDK error kept as the cause); one
+  abort controller per call remembers whether the caller or the deadline
+  stopped it first, the call races it and every request goes through a fetch
+  bound to it; onText is not called after a stop; `timeoutMs` is clamped to
+  a timer's range; safety, recitation, other stop reasons, empty replies and
+  a tool call cut off at `MAX_TOKENS` are errors.
+- Worth knowing: the SDK prints a warning from its constructor when both
+  `GOOGLE_API_KEY` and `GEMINI_API_KEY` are set, with no switch to turn it
+  off, so the adapter silences console output while the client is built (a
+  synchronous constructor). `automaticContinuation` is off, so a
+  `CONTINUATION` finish is reported as an error. A tool call's Gemini thought
+  signature rides on the tool call as `googleThoughtSignature`; the core's
+  `ToolCall` type does not declare it, so it survives the agent loop but not
+  anything that rebuilds tool calls. With a custom fetch, Node's own fetch
+  timeouts (300 s for headers and between body chunks) still apply.
+- Root `build` and `check` scripts and the Dockerfile's package.json COPY
+  lines include the package. Like the Anthropic adapter, it is not copied
+  into the Docker image or by `annex install --system` yet.
+- Tests run the real SDK against a local fake HTTP server; no cloud account
+  was used, so a live Gemini call, Windows and macOS are unverified. ROADMAP
+  could mark the Google part of M2 done once this is merged.
+
+### 2026-12-16 · drew-codes-things · Subscription workers (M2, local branch, no real run)
+
+- New `subscription-config.ts`, `subscriptions.ts`, `subscription-switch.ts`;
+  wiring in `config.ts`, `registry.ts`, `tasks.ts`, `main.ts`, and an
+  optional `-i` in `containers.ts` `runArgs`. Owner's own Claude Code and
+  Codex CLI as coding workers `subscription/claude-code` and
+  `subscription/codex-cli`, off unless `subscriptions.<cli>.enabled`. Design
+  and limits: [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md).
+- Runs per hour and per day persist in `dataDir/subscription-usage.json`;
+  over the limit or switched off, the route is refused with a `subscription`
+  timeline event and the task falls back to the next worker unless the task
+  named the model. `GET /api/models` shows `routeLabel` and `usage`.
+- Task text goes to the CLI on stdin by default; a bare `{task}` argument must
+  follow `--`. Commands must be a name on PATH or an absolute path.
+- Tested only with fake CLIs (node scripts). No real Claude Code or Codex run;
+  flags come from `--help` of codex-cli 0.174.0 and Claude Code 2.1.348.
+- Know this: the host jail and task containers have no network and no CLI
+  login, so a real run only works with `allowUnsandboxed: true` on a host with
+  no jail. Making a safe sandbox for a signed-in CLI is open. Only `commands`
+  tier tasks may use these workers. ROADMAP M2 may want a line saying so.
+- Security fixes after review (2026-12-17): tasks record `createdBy`; only
+  the owner token's tasks and notes reach a subscription worker (403 on
+  `POST /api/tasks` for a named token naming one; slot pins, scores,
+  fallbacks and revisions give named tokens API workers). Tasks saved before
+  this have no `createdBy` and count as not the owner's.
+- `jail.ts` now hides `~/.claude`, `~/.claude.json`, `~/.codex`,
+  `~/.config/claude`, `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` from jailed
+  commands. `delegates.ts` `delegateEnv` now passes `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR`, the proxy variables, `NODE_EXTRA_CA_CERTS` and
+  `SSL_CERT_FILE` (this reaches the existing delegates too).
+- Claude Code runs with `--setting-sources user --strict-mcp-config` (config
+  refused without them). Codex is refused before the run is counted when the
+  worktree has a `.codex` entry. Not verified against real CLIs: whether
+  Claude Code still loads project skills, agents or commands with those flags,
+  and where Codex reads project `.rules` files.
+- A route with no jail and `allowUnsandboxed: false` is listed offline. A
+  damaged or future-dated `subscription-usage.json` no longer stops the core:
+  both routes go offline with the file named, at start-up and in
+  `annex doctor`. Still open: a route on a host with a jail (or in a
+  container) is listed online and each run fails after it is counted.
+
+### 2026-12-16 · drew-codes-things · M2 phone app: installable web app and Web Push
+
+- New phone views in the web app at `/#phone` (`apps/web/src/Phone.tsx`,
+  `phone-lib.ts`, `pwa.ts`, `phone.css`): an approvals inbox across all
+  running and queued tasks (approve once or deny, with a note), Ask, and
+  Follow (task list and one task's timeline, reusing `TaskView` and `Login`
+  from `App.tsx`, now exported). Chat links to it as Phone.
+- Installable: `GET /manifest.webmanifest` from the core (name from
+  `brand.name`, no token because browsers fetch it without credentials),
+  icons `icon-192.png` and `icon-512.png` made from `icon.svg`, and a service
+  worker (`apps/web/public/sw.js`; a small Vite plugin writes the built shell
+  list and a versioned cache name into `dist/sw.js`). It caches only the
+  shell, never API responses.
+- Web Push in new `packages/core/src/push-crypto.ts` (RFC 8291 aes128gcm,
+  RFC 8292 VAPID ES256, `node:crypto` only, no new runtime dependency) and
+  `push.ts` (keys and subscriptions in `<dataDir>/push/`, mode 0600; endpoint
+  checks against non-public addresses at subscribe and at every send, pinned
+  connection, 5 s deadline, 4 KB answer limit, 404/410 removal). Owner-only
+  routes `GET /api/push/public-key`, `POST /api/push/subscribe` and
+  `/unsubscribe`. A push goes out on `approval`, `done` and `failed` task
+  events, with only a title and the task id.
+- `POST /api/tasks/:id/approvals/:aid` takes an optional `note`, kept on the
+  `approval_answer` event (`tasks.ts` passes it through). The job still only
+  hears yes or no.
+- `apps/web` now runs vitest in `npm run check` (vitest added to its
+  devDependencies; it was already in the lockfile through core).
+- Docs: [PHONE.md](PHONE.md), API.md (push routes, manifest, note).
+- Not done or not verified: installing on a real phone, and delivery through
+  real Apple, Google or Mozilla push services (tests use a local fake). The
+  VAPID subject is `https://<first allowedHosts entry>`; Apple may refuse
+  `https://localhost`, so set `server.allowedHosts` for push to iPhones.
+  ROADMAP's M2 line for the phone app could be ticked once tested on devices.
+
+### 2026-12-16 · drew-codes-things · Anthropic adapter (M2, API-key providers, first part)
+
+- Providers get an optional `kind`: `openai` (the default, the existing
+  client) or `anthropic`. `llm.ts` hands `chat`, `chatTurn` and `listModels`
+  for an adapter kind to `adapters.ts`, which loads the adapter package on
+  first use; nothing else in the core changed, and the core still has no
+  provider SDK. Core reads the key as before and passes it to the adapter; a
+  named key that is missing stops the call before the adapter runs.
+- New package `packages/provider-anthropic` on `@anthropic-ai/sdk` 1.22:
+  system text sent apart, tool calls and results translated both ways
+  (results of one turn go back in one user message), streaming through the
+  SDK's message stream, request-level prompt caching, `refusal` reported as
+  an error, HTTP errors as `provider/model: HTTP <status>` without the key,
+  paged model lists. No `temperature` (the SDK's request has none).
+- After an independent review: errors are rebuilt as plain text with every
+  known key replaced by `[redacted]` and no SDK error kept as the cause; the
+  configured key is pinned per request over `ANTHROPIC_CUSTOM_HEADERS`; a
+  tool call cut off at `max_tokens` is an error, not a call; `timeoutMs` is a
+  deadline for the whole call (retry waits, stalled streams, model pages).
+- After the recheck: error text also drops anything credential-shaped (so
+  tokens the SDK found by itself and keys echoed back in part are hidden),
+  SDK logging is switched off, and each call races one abort controller that
+  remembers whether the caller or the deadline stopped it first, so a slow
+  sign-in exchange is bounded and a caller's stop is never called a timeout.
+- After the third review: errors carry only the status and Anthropic's error
+  type, never the server's message text (a key sent back in short pieces got
+  past any redaction); every request, sign-in exchanges included, goes
+  through a fetch bound to the call, so a stopped call is cancelled; onText
+  is not called after a stop; a timeoutMs beyond a timer's range is clamped.
+  The cost: the server's explanation (for example which parameter was wrong)
+  is no longer shown; the status and error type are.
+- Discovery offers `ANTHROPIC_API_KEY` as `kind: anthropic` instead of
+  Anthropic's OpenAI-compatible endpoint. Configs that name that endpoint
+  with the default kind keep working as before.
+- Tested with a local fake of the Messages and Models endpoints, through the
+  real SDK, and end to end through the built core. Not tried against the real
+  Anthropic API.
+- Left: copy adapters in `annex install --system` and the Docker image (they
+  say the adapter is not installed); pass thinking blocks back between tool
+  turns; the Google adapter; data policies, budgets and overflow.
+- For Jacob: ROADMAP.md still lists "a browser the agent drives" under "Still
+  to build", but #13 built it. Not edited, since ROADMAP is yours.
+
 ### 2026-12-12 · drew-codes-things · `annex install --system` for Windows (built, tried on a Windows 10 VM 2026-12-13)
 
 - New `packages/cli/src/system-service-windows.ts`: builds a PowerShell script

@@ -5,6 +5,8 @@ WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/cli/package.json packages/cli/
+COPY packages/provider-anthropic/package.json packages/provider-anthropic/
+COPY packages/provider-google/package.json packages/provider-google/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --ignore-scripts
@@ -17,6 +19,8 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/cli/package.json packages/cli/
+COPY packages/provider-anthropic/package.json packages/provider-anthropic/
+COPY packages/provider-google/package.json packages/provider-google/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core

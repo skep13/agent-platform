@@ -87,6 +87,24 @@ describe("a coding task started from a client", () => {
     expect(first.output).toMatch(/did not approve/);
   });
 
+  it("keeps the owner's note from the phone on the answer in the timeline", async () => {
+    const { store } = await setup();
+    const task = store.create("fix sum", OPTS);
+    const ask = await until(() => approvalOf(store.get(task.id)!));
+    store.answerApproval(task.id, ask.id, "deny", "owner", "Run the tests first");
+    const done = await settled(store, task.id);
+    expect(done.events.find((e) => e.type === "approval_answer")).toMatchObject({ decision: "deny", by: "owner", note: "Run the tests first" });
+  });
+
+  it("leaves the note off an answer given without one", async () => {
+    const { store } = await setup();
+    const task = store.create("fix sum", OPTS);
+    const ask = await until(() => approvalOf(store.get(task.id)!));
+    store.answerApproval(task.id, ask.id, "once");
+    const done = await settled(store, task.id);
+    expect(done.events.find((e) => e.type === "approval_answer")).not.toHaveProperty("note");
+  });
+
   it("refuses off-list commands outright when the client is not interactive", async () => {
     const { store } = await setup();
     const task = store.create("fix sum", { skill: "code", review: false });

@@ -40,7 +40,20 @@ export type TaskEvent =
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
-  | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string };
+  | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string }
+  | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string };
+
+export interface SubscriptionUsage {
+  enabled: boolean;
+  available: boolean;
+  hour: number;
+  day: number;
+  runsPerHour: number;
+  runsPerDay: number;
+  maxRunTimeMs: number;
+  resetsAt: string | null;
+  reason: string | null;
+}
 
 export interface PullRequestStatus {
   number: number;

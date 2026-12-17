@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { adapterFor, type AdapterCredentials } from "./adapters.js";
 import type { ProviderConfig } from "./config.js";
 
 export interface ChatMessage {
@@ -21,8 +22,7 @@ export interface ChatRequest {
 /** Anything that can answer a chat request. Swapped for a fake in tests. */
 export type ChatFn = (req: ChatRequest) => Promise<string>;
 
-function headers(provider: ProviderConfig): Record<string, string> {
-  const h: Record<string, string> = { "content-type": "application/json" };
+function readApiKey(provider: ProviderConfig): string | undefined {
   let key = provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined;
   if (!key && provider.apiKeyFile) {
     try {
@@ -31,8 +31,22 @@ function headers(provider: ProviderConfig): Record<string, string> {
       key = undefined;
     }
   }
-  if (key) h.authorization = `Bearer ${key.trim()}`;
+  return key?.trim() || undefined;
+}
+
+function headers(provider: ProviderConfig): Record<string, string> {
+  const h: Record<string, string> = { "content-type": "application/json" };
+  const key = readApiKey(provider);
+  if (key) h.authorization = `Bearer ${key}`;
   return h;
+}
+
+function adapterCredentials(provider: ProviderConfig): AdapterCredentials {
+  const apiKey = readApiKey(provider);
+  if (apiKey) return { apiKey };
+  if (provider.apiKeyEnv) throw new Error(`${provider.id}: no API key in $${provider.apiKeyEnv}`);
+  if (provider.apiKeyFile) throw new Error(`${provider.id}: no API key in ${provider.apiKeyFile}`);
+  return {};
 }
 
 /** Removes <think>…</think> blocks that reasoning models put before the answer. */
@@ -47,6 +61,11 @@ function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortS
 
 /** One non-streaming chat completion over the OpenAI-compatible API. */
 export const chat: ChatFn = async (req) => {
+  const adapter = adapterFor(req.provider);
+  if (adapter) {
+    const credentials = adapterCredentials(req.provider);
+    return (await adapter).chat(req, credentials);
+  }
   const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
     method: "POST",
     headers: headers(req.provider),
@@ -73,6 +92,11 @@ export const chat: ChatFn = async (req) => {
 
 /** Lists the model ids a provider serves. */
 export async function listModels(provider: ProviderConfig, timeoutMs = 5000): Promise<string[]> {
+  const adapter = adapterFor(provider);
+  if (adapter) {
+    const credentials = adapterCredentials(provider);
+    return (await adapter).listModels(provider, credentials, timeoutMs);
+  }
   const res = await fetch(`${provider.baseUrl}/models`, {
     headers: headers(provider),
     signal: AbortSignal.timeout(timeoutMs),
@@ -249,6 +273,11 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
 
 /** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */
 export const chatTurn: TurnFn = async (req) => {
+  const adapter = adapterFor(req.provider);
+  if (adapter) {
+    const credentials = adapterCredentials(req.provider);
+    return (await adapter).turn(req, credentials);
+  }
   const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
     method: "POST",
     headers: headers(req.provider),
