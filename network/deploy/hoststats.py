@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs on lab1 (the Proxmox host) every 2 minutes: writes RAM, disk, load, containers and
+"""Runs on the Proxmox host that holds the room's container (lab4 since 2026-12-16) every 2 minutes: writes RAM, disk, load, containers and
 backups into the room's container as /var/lib/agent-room/host.json for the admin dashboard.
 Install: /usr/local/sbin/agent-room-hoststats + agent-room-hoststats.timer (see deploy/README)."""
 import json, os, shutil, subprocess, time

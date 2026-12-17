@@ -380,6 +380,7 @@ export function Chat() {
           <button onClick={() => setPanel("discord")}>Discord</button>
           <button onClick={() => setPanel("telegram")}>Telegram</button>
           <a href="#tasks">Tasks</a>
+          <a href="#phone">Phone</a>
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
       </aside>

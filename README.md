@@ -76,6 +76,8 @@ stage; its service and shared resources are not part of a personal install.
 
 - **Model registry** over any OpenAI-compatible server (llama-swap, Ollama,
   vLLM, LM Studio, cloud APIs). Models are discovered from `/v1/models`.
+  Anthropic's Claude models go through their own adapter on Anthropic's
+  official SDK (`kind: anthropic`, see below).
 - **Slots by score:** router, worker and overseer slots go to the best-scoring
   online model allowed in that role. Pin a model to a slot in config.
 - **Routing:** a router model classifies each request (answer, code,
@@ -217,8 +219,8 @@ npm -w @agent-platform/desktop run dev       # run it
 npm -w @agent-platform/desktop run build     # build the app bundle
 ```
 
-To run the checks CI runs (type checks and tests for core, cli and web, then
-a build): `npm run check && npm run build`.
+To run the checks CI runs (type checks and tests for core, the Anthropic
+adapter, cli and web, then a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
@@ -229,12 +231,50 @@ A tunnel or reverse proxy needs token mode: auth off is not safe behind one.
 API keys go in environment variables named in `config.yaml`
 (`apiKeyEnv`), never in the file itself.
 
+### Claude models with an API key
+
+Claude models use `kind: anthropic`, which the core hands to the adapter in
+`packages/provider-anthropic` (Anthropic's official TypeScript SDK) instead
+of a compatibility endpoint, so tool calls, refusals and prompt caching work
+as Anthropic defines them:
+
+```yaml
+providers:
+  - id: claude
+    kind: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+```
+
+- `baseUrl` may be left out; it defaults to `https://api.anthropic.com`. If
+  you give one, leave off `/v1`, since the SDK adds it.
+- With `apiKeyEnv` or `apiKeyFile` set, the core reads the key and refuses
+  to call the model when it is missing. With neither, the SDK signs in on its
+  own (`ANTHROPIC_API_KEY`, or a profile from `ant auth login`).
+- Each request asks Anthropic to cache the prompt. `temperature` is not sent:
+  the SDK's Messages request has no such setting. A reply that stops with
+  `refusal`, or that reaches `max_tokens` part way through a tool call, is
+  reported as an error rather than passed on.
+- The configured key is pinned on every request, so `ANTHROPIC_CUSTOM_HEADERS`
+  cannot swap in another credential. Errors never repeat the server's own
+  wording, which could echo a key back: they read like
+  `claude/<model>: HTTP 404 not_found_error`, and the SDK's own logging is
+  off. A request's time limit covers the whole call: sign-in exchanges,
+  retries and a streamed reply included, and a stopped call is cancelled,
+  not left running.
+- `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
+  through this adapter.
+- Not yet: the adapter is not copied by `annex install --system` or into the
+  Docker image, so those installs report that it is not installed; thinking
+  blocks are not passed back between tool turns; Google's adapter, data
+  policies and budgets are later work (docs/ROADMAP.md, M2).
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `annex-chat` and `annex-code` commands |
 | `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
+| `packages/provider-anthropic` | The adapter for Claude models (`kind: anthropic`), on Anthropic's official SDK |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
 | `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |

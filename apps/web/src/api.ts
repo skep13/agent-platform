@@ -45,7 +45,7 @@ export type TaskEvent =
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
-  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
+  | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string; note?: string }
   | { type: "applied"; at: string; branch: string; merged: boolean };
 
 export type SubtaskStatus = "waiting" | "running" | "done" | "failed" | "stopped";
@@ -180,12 +180,25 @@ export const api = {
   stopAll: () => post<{ stopped: Task[] }>("/api/stop"),
   approve: (id: string) => post<Task>(`/api/tasks/${id}/approve`),
   reject: (id: string) => post<Task>(`/api/tasks/${id}/reject`),
-  answerApproval: (id: string, approvalId: string, decision: "once" | "always" | "deny") =>
+  answerApproval: (id: string, approvalId: string, decision: "once" | "always" | "deny", note?: string) =>
     fetch(`/api/tasks/${id}/approvals/${encodeURIComponent(approvalId)}`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ decision }),
+      body: JSON.stringify(note ? { decision, note } : { decision }),
     }).then(json<Task>),
+  pushPublicKey: () => fetch("/api/push/public-key").then(json<{ publicKey: string }>),
+  pushSubscribe: (subscription: PushSubscriptionJSON) =>
+    fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(subscription),
+    }).then(json<{ ok: true }>),
+  pushUnsubscribe: (endpoint: string) =>
+    fetch("/api/push/unsubscribe", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ endpoint }),
+    }).then(json<{ ok: true }>),
 };
 
 /** Subscribes to every task event. Returns an unsubscribe function. */
