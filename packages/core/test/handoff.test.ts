@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -27,8 +27,8 @@ function repo(): string {
 
 const talker: TurnFn = async (req) => (req.messages.some((m) => m.role === "tool") ? say("Done.") : say("The build breaks because app.js exports a number."));
 
-async function setup(turn: TurnFn = talker) {
-  const workspace = repo();
+async function setup(turn: TurnFn = talker, reach: (dir: string) => string = (dir) => dir) {
+  const workspace = reach(repo());
   const home = mkdtempSync(join(tmpdir(), "annex-handoff-home-"));
   const cfg = normalizeConfig({ server: { auth: "off" }, providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9 } } });
   const reg = new Registry(cfg, async () => ["coder"]);
@@ -133,6 +133,22 @@ describe("chat hand-off to a job", () => {
     expect(started[0]!.prompt).toContain("Owner:\n| why does the build fail?");
     const view = await api("GET", `/api/chats/${made.json.id}`);
     expect(view.json.messages.at(-1).text).toContain("Handed off to job job-1");
+  });
+
+  it("hands off a repository the server lists by a path that is a link to it", async () => {
+    const linked = (dir: string) => {
+      const link = join(mkdtempSync(join(tmpdir(), "annex-handoff-link-")), "repo-link");
+      symlinkSync(dir, link, "junction");
+      return link;
+    };
+    const { chats, api, started, workspace } = await setup(talker, linked);
+    const made = await api("POST", "/api/chats", {});
+    const done = finished(chats, made.json.id);
+    await chats.send(made.json.id, "why does the build fail?");
+    await done;
+    const r = await api("POST", `/api/chats/${made.json.id}/handoff`, { request: "make app.js export a function", code: true });
+    expect(r.status).toBe(201);
+    expect(started[0]!.options).toMatchObject({ skill: "code", repo: workspace });
   });
 
   it("uses the last message when the request is left out, and refuses an empty chat", async () => {

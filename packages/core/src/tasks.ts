@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Role, SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
@@ -132,6 +132,18 @@ export interface RemoteApprover {
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const OWNER = "owner";
+
+function canonicalPath(path: string): string {
+  const full = resolve(path);
+  const real = (() => {
+    try {
+      return realpathSync.native(full);
+    } catch {
+      return full;
+    }
+  })();
+  return process.platform === "win32" ? real.toLowerCase() : real;
+}
 const OWNER_PRINCIPAL: Principal = { kind: "owner" };
 const TOKEN_ANSWER_PREFIX = "token ";
 const answeredByToken = (by: string): boolean => by.startsWith(TOKEN_ANSWER_PREFIX);
@@ -722,7 +734,8 @@ export class TaskStore extends EventEmitter {
     if (!this.agent) return null;
     if (given === undefined || given === "") return this.agent.workspace;
     const all = this.repos();
-    const byPath = all.find((r) => r.path === given);
+    const wanted = canonicalPath(given);
+    const byPath = all.find((r) => r.path === given || canonicalPath(r.path) === wanted);
     if (byPath) return byPath.path;
     const byName = all.filter((r) => r.name === given);
     return byName.length === 1 ? byName[0]!.path : null;
