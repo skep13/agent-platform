@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
@@ -41,17 +41,31 @@ export interface Io {
 
 type Print = (text: string) => void;
 
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+const failureOf = (e: unknown) => (e as NodeJS.ErrnoException).code ?? (e as Error).message;
+
+function readUpload(path: string, cwd: string): UploadBody {
+  const full = resolve(cwd, path);
+  let info;
+  try {
+    info = statSync(full);
+  } catch (e) {
+    throw new UsageError(`Cannot read --file ${path}: ${failureOf(e)}`);
+  }
+  if (!info.isFile()) throw new UsageError(`--file ${path} is not a regular file`);
+  if (info.size > MAX_UPLOAD_BYTES) throw new UsageError(`--file ${path} is over ${MAX_UPLOAD_MB} MB, the most one upload can be`);
+  try {
+    return { name: basename(path), data: readFileSync(full).toString("base64") };
+  } catch (e) {
+    throw new UsageError(`Cannot read --file ${path}: ${failureOf(e)}`);
+  }
+}
+
 function readFiles(paths: string[] | undefined, cwd: string): { files?: UploadBody[] } {
   if (!paths?.length) return {};
-  return {
-    files: paths.map((path) => {
-      try {
-        return { name: basename(path), data: readFileSync(resolve(cwd, path)).toString("base64") };
-      } catch (e) {
-        throw new UsageError(`Cannot read --file ${path}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`);
-      }
-    }),
-  };
+  return { files: paths.map((path) => readUpload(path, cwd)) };
 }
 
 const wasOnlyRevision = (task: Task) => task.status === "awaiting_approval";

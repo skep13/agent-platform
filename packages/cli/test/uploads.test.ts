@@ -58,6 +58,18 @@ describe("--file", () => {
     expect(core.store.list()).toHaveLength(before);
   });
 
+  it("refuses a folder or a file over the size limit before reading it, and sends nothing", async () => {
+    const before = core.store.list().length;
+    const folderRun = await cli(["start", "x", "--file", "."], core.url, { cwd: folder });
+    expect(folderRun.code).toBe(2);
+    expect(folderRun.err).toMatch(/--file \. is not a regular file/);
+    writeFileSync(join(folder, "huge.log"), Buffer.alloc(4 * 1024 * 1024 + 1, 97));
+    const huge = await cli(["start", "x", "--file", "huge.log"], core.url, { cwd: folder });
+    expect(huge.code).toBe(2);
+    expect(huge.err).toMatch(/--file huge\.log is over 4 MB/);
+    expect(core.store.list()).toHaveLength(before);
+  });
+
   it("passes on the server's refusal of a file type", async () => {
     writeFileSync(join(folder, "page.html"), "<html></html>");
     const r = await cli(["start", "x", "--file", "page.html"], core.url, { cwd: folder });
