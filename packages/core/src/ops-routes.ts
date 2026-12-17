@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import type { Alerts } from "./alerts.js";
 import type { Bottleneck } from "./bottlenecks.js";
+import { encodeValue, type StoredValue } from "./run-files.js";
 import { RunError, type Run, type RunStore } from "./runs.js";
 import type { Env, RouteMount } from "./server.js";
 import { WatcherError, type Watchers } from "./watchers.js";
@@ -29,9 +30,13 @@ function runCall(c: Context, action: () => unknown, status = 200): Response {
   }
 }
 
-function listed(run: Run): Omit<Run, "metrics"> & { latest: Record<string, number> } {
+function listed(run: Run): Omit<Run, "metrics"> & { latest: Record<string, StoredValue | null> } {
   const { metrics, ...rest } = run;
-  return { ...rest, latest: Object.fromEntries(Object.entries(metrics).map(([name, points]) => [name, points.at(-1)?.value ?? Number.NaN])) };
+  return { ...rest, latest: Object.fromEntries(Object.entries(metrics).map(([name, points]) => { const last = points.at(-1); return [name, last ? encodeValue(last.value) : null]; })) };
+}
+
+function shown(run: Run): Omit<Run, "metrics"> & { metrics: Record<string, { step: number; value: StoredValue }[]> } {
+  return { ...run, metrics: Object.fromEntries(Object.entries(run.metrics).map(([name, points]) => [name, points.map((p) => ({ step: p.step, value: encodeValue(p.value) }))])) };
 }
 
 export function runRoutes(runs: RunStore, alerts: Alerts): RouteMount {
@@ -45,15 +50,15 @@ export function runRoutes(runs: RunStore, alerts: Alerts): RouteMount {
     }));
     app.post("/api/runs", ownerOnly(async (c) => {
       const body = await bodyOf(c);
-      return runCall(c, () => runs.start(body), 201);
+      return runCall(c, () => shown(runs.start(body)), 201);
     }));
     app.post("/api/runs/track", ownerOnly(async (c) => {
       const body = await bodyOf(c);
-      return runCall(c, () => runs.track(body), 201);
+      return runCall(c, () => shown(runs.track(body)), 201);
     }));
-    app.get("/api/runs/:id", ownerOnly((c) => runCall(c, () => ({ ...runs.get(idOf(c)), log: runs.logTail(idOf(c)) }))));
-    app.post("/api/runs/:id/stop", ownerOnly((c) => runCall(c, () => runs.stop(idOf(c), "by the owner"))));
-    app.post("/api/runs/:id/restart", ownerOnly((c) => runCall(c, () => runs.restart(idOf(c)), 201)));
+    app.get("/api/runs/:id", ownerOnly((c) => runCall(c, () => ({ ...shown(runs.get(idOf(c))), log: runs.logTail(idOf(c)) }))));
+    app.post("/api/runs/:id/stop", ownerOnly((c) => runCall(c, () => shown(runs.stop(idOf(c), "by the owner")))));
+    app.post("/api/runs/:id/restart", ownerOnly((c) => runCall(c, () => shown(runs.restart(idOf(c))), 201)));
   };
 }
 

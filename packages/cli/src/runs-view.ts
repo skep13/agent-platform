@@ -3,6 +3,8 @@ import { RequestError } from "./errors.js";
 import { printable } from "./printable.js";
 import type { RunCommand } from "./run-args.js";
 
+export type MetricValue = number | "NaN" | "Infinity" | "-Infinity";
+
 export interface RunSummary {
   id: string;
   name: string;
@@ -12,11 +14,11 @@ export interface RunSummary {
   repo?: string;
   tracker?: { kind: string; ref: string };
   actions: string[];
-  latest: Record<string, number | null>;
+  latest: Record<string, MetricValue | null>;
 }
 
 export interface RunDetail extends Omit<RunSummary, "latest"> {
-  metrics: Record<string, { step: number; value: number | null }[]>;
+  metrics: Record<string, { step: number; value: MetricValue | null }[]>;
   params: Record<string, string>;
   notes: { at: string; text: string }[];
   exitCode?: number | null;
@@ -52,7 +54,7 @@ export interface WatcherView {
 
 const LATEST_SHOWN = 4;
 const LOG_LINES_SHOWN = 20;
-const shown = (value: number | null | undefined): string => (value === null || value === undefined ? "-" : String(Number(value.toPrecision(6))));
+const shown = (value: MetricValue | null | undefined): string => (value === null || value === undefined ? "-" : typeof value === "string" ? value : String(Number(value.toPrecision(6))));
 const when = (iso: string): string => iso.slice(0, 16).replace("T", " ");
 
 export function renderRuns(runs: RunSummary[]): string {

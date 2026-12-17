@@ -1,9 +1,10 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync, writeSync } from "node:fs";
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import type { Alerts } from "./alerts.js";
 import { quoted } from "./chat.js";
+import { decodeMetrics, encodeMetrics, isStoredRun, readJson, removeFiles, writeAtomic } from "./run-files.js";
 import { delegateEnv, findOnPath, resolveLaunch } from "./delegates.js";
 import type { JobStarter } from "./handoff.js";
 import type { RemoteApprover } from "./tasks.js";
@@ -78,6 +79,9 @@ export interface Problem {
 }
 
 const MAX_RUNS_KEPT = 200;
+const RUNS_FILE = "runs.json";
+const SAVE_DELAY_MS = 1_000;
+const metricsFile = (id: string): string => `${id}.metrics.json`;
 const RUN_ID_CHARS = 12;
 const MAX_NAME = 80;
 const MAX_ARGS = 64;
@@ -148,15 +152,15 @@ export function findProblem(run: Pick<Run, "metrics" | "rules" | "fired">): Prob
   }
   const series = rules.metric === undefined || !Object.hasOwn(run.metrics, rules.metric) ? undefined : run.metrics[rules.metric];
   const last = series?.at(-1);
-  if (!series || !last) return null;
+  if (!series || !last || !Number.isFinite(last.value)) return null;
   if (rules.above !== undefined && !run.fired.includes("above") && last.value > rules.above) return { rule: "above", text: `${rules.metric} is ${last.value} at step ${last.step}, above ${rules.above}` };
   if (rules.below !== undefined && !run.fired.includes("below") && last.value < rules.below) return { rule: "below", text: `${rules.metric} is ${last.value} at step ${last.step}, below ${rules.below}` };
   if (rules.stallPoints !== undefined && !run.fired.includes("stall") && series.length > rules.stallPoints) {
     const better = ordered(rules.goal);
     const before = series.slice(0, -rules.stallPoints).filter((p) => Number.isFinite(p.value));
     const best = before.reduce<MetricPoint | undefined>((b, p) => (b === undefined || better(p.value, b.value) ? p : b), undefined);
-    const recent = series.slice(-rules.stallPoints);
-    if (best && !recent.some((p) => better(p.value, best.value))) return { rule: "stall", text: `${rules.metric} has not improved for ${rules.stallPoints} points (best ${best.value} at step ${best.step})` };
+    const recent = series.slice(-rules.stallPoints).filter((p) => Number.isFinite(p.value));
+    if (best && recent.length && !recent.some((p) => better(p.value, best.value))) return { rule: "stall", text: `${rules.metric} has not improved for ${rules.stallPoints} points (best ${best.value} at step ${best.step})` };
   }
   return null;
 }
@@ -227,8 +231,6 @@ function stopProcessTree(child: ChildProcess): void {
   }
 }
 
-const revived = (run: Run): Run => ({ ...run, metrics: Object.assign(emptyMap<MetricPoint[]>(), run.metrics), params: Object.assign(emptyMap<string>(), run.params) });
-
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max && NAME_SHAPE.test(value);
@@ -274,10 +276,16 @@ export class RunStore {
   private stopping = new Set<string>();
   private handling = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
+  private saving: NodeJS.Timeout | undefined;
   private dir: string;
+  private runs: Run[];
+  private indexDirty = false;
+  private metricsDirty = new Set<string>();
+  private saveProblem: string | null = null;
 
   constructor(private readonly deps: RunDeps) {
     this.dir = join(deps.dataDir, "runs");
+    this.runs = this.load();
     this.markLost();
   }
 
@@ -286,42 +294,104 @@ export class RunStore {
   }
 
   private file(): string {
-    return join(this.dir, "runs.json");
+    return join(this.dir, RUNS_FILE);
   }
 
   logPath(id: string): string {
     return join(this.dir, `${id}.log`);
   }
 
-  list(): Run[] {
-    if (!existsSync(this.file())) return [];
+  private load(): Run[] {
+    let raw: unknown;
     try {
-      return (JSON.parse(readFileSync(this.file(), "utf8")) as Run[]).map(revived);
+      raw = readJson(this.file());
     } catch (e) {
-      throw new RunError(`The runs file ${this.file()} could not be read: ${e instanceof Error ? e.message : String(e)}`, "unavailable");
+      throw new RunError(`The runs file ${this.file()} could not be read: ${message(e)}`, "unavailable");
     }
+    if (raw === undefined) return [];
+    if (!Array.isArray(raw) || !raw.every(isStoredRun)) throw new RunError(`The runs file ${this.file()} is not a list of runs Annex wrote. Move it aside to start with no runs.`, "unavailable");
+    return (raw as Run[]).map((stored) => this.withMetrics(stored));
+  }
+
+  private withMetrics(stored: Run): Run {
+    const run: Run = { ...stored, metrics: emptyMap<MetricPoint[]>(), params: Object.assign(emptyMap<string>(), stored.params) };
+    let metrics: Record<string, MetricPoint[]> | null = emptyMap<MetricPoint[]>();
+    try {
+      const raw = readJson(join(this.dir, metricsFile(run.id)));
+      metrics = raw === undefined ? metrics : decodeMetrics(raw);
+    } catch {
+      metrics = null;
+    }
+    if (metrics) run.metrics = metrics;
+    else run.notes.push({ at: this.now(), text: `Its metrics file ${metricsFile(run.id)} could not be read, so its metrics start empty.` });
+    return run;
+  }
+
+  list(): Run[] {
+    return [...this.runs];
   }
 
   get(id: string): Run {
-    const run = this.list().find((r) => r.id === id);
+    const run = this.runs.find((r) => r.id === id);
     if (!run) throw new RunError("No such run.", "not_found");
     return run;
   }
 
-  private save(all: Run[]): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const kept = all.length > MAX_RUNS_KEPT ? all.filter((r, i) => !ENDED.includes(r.status) || i >= all.length - MAX_RUNS_KEPT) : all;
-    const temp = `${this.file()}.${process.pid}.tmp`;
-    writeFileSync(temp, JSON.stringify(kept, null, 2), { mode: 0o600 });
-    renameSync(temp, this.file());
+  private add(run: Run): void {
+    this.runs.push(run);
+    this.metricsDirty.add(run.id);
+    this.changed();
   }
 
-  private update(id: string, change: (run: Run) => void): Run {
-    const all = this.list();
-    const run = all.find((r) => r.id === id);
-    if (!run) throw new RunError("No such run.", "not_found");
+  private changed(): void {
+    this.indexDirty = true;
+    this.saving ??= setTimeout(() => this.flush(), SAVE_DELAY_MS);
+    this.saving.unref();
+  }
+
+  flush(): void {
+    clearTimeout(this.saving);
+    this.saving = undefined;
+    if (!this.indexDirty && !this.metricsDirty.size) return;
+    const trimmed = this.trim();
+    try {
+      for (const id of this.metricsDirty) {
+        const run = this.runs.find((r) => r.id === id);
+        if (run) writeAtomic(this.dir, metricsFile(id), JSON.stringify(encodeMetrics(run.metrics)));
+      }
+      writeAtomic(this.dir, RUNS_FILE, JSON.stringify(this.runs.map(({ metrics: _metrics, ...stored }) => stored)));
+      removeFiles(this.dir, trimmed.flatMap((id) => [metricsFile(id), `${id}.log`]));
+      this.metricsDirty.clear();
+      this.indexDirty = false;
+      this.saveProblem = null;
+    } catch (e) {
+      this.reportSaveProblem(e);
+    }
+  }
+
+  private trim(): string[] {
+    const ended = this.runs.filter((r) => ENDED.includes(r.status));
+    const over = this.runs.length - MAX_RUNS_KEPT;
+    if (over <= 0) return [];
+    const dropped = new Set(ended.slice(0, over).map((r) => r.id));
+    this.runs = this.runs.filter((r) => !dropped.has(r.id));
+    for (const id of dropped) this.metricsDirty.delete(id);
+    return [...dropped];
+  }
+
+  private reportSaveProblem(e: unknown): void {
+    const problem = `Runs could not be saved to ${this.dir}: ${message(e)}. They are kept in memory and saving is tried again with the next change.`;
+    console.error(`runs: ${problem}`);
+    if (problem === this.saveProblem) return;
+    this.saveProblem = problem;
+    void this.deps.alerts.raise("Runs", problem);
+  }
+
+  private update(id: string, change: (run: Run) => void, touchesMetrics = false): Run {
+    const run = this.get(id);
     change(run);
-    this.save(all);
+    if (touchesMetrics) this.metricsDirty.add(id);
+    this.changed();
     return run;
   }
 
@@ -333,15 +403,15 @@ export class RunStore {
   }
 
   private markLost(): void {
-    const all = this.list();
-    const lost = all.filter((r) => r.status === "running" && r.command !== undefined);
+    const lost = this.runs.filter((r) => r.status === "running" && r.command !== undefined);
     if (!lost.length) return;
     for (const run of lost) {
       run.status = "lost";
       run.endedAt = this.now();
       run.notes.push({ at: this.now(), text: "The service restarted while this run was going, so Annex lost track of its process." });
     }
-    this.save(all);
+    this.changed();
+    this.flush();
   }
 
   private checkTracker(raw: unknown): { kind: TrackerKind; ref: string } | undefined {
@@ -371,7 +441,7 @@ export class RunStore {
     this.programOf(run.command[0]!, repo, this.launchEnv());
     const tracker = this.checkTracker(given.tracker);
     if (tracker) run.tracker = tracker;
-    this.save([...this.list(), run]);
+    this.add(run);
     this.launch(run);
     return this.get(run.id);
   }
@@ -382,7 +452,7 @@ export class RunStore {
     if (!tracker) throw new RunError("tracker is required: which tracker and which run in it", "invalid");
     if (run.actions.includes("stop")) throw new RunError("A run Annex did not start cannot be stopped by Annex; only fix is allowed", "invalid");
     run.tracker = tracker;
-    this.save([...this.list(), run]);
+    this.add(run);
     void this.poll(run.id);
     return this.get(run.id);
   }
@@ -514,7 +584,7 @@ export class RunStore {
       for (const { step, values } of found) {
         for (const [name, value] of Object.entries(values)) addPoint(r.metrics, name, { step: step ?? ((Object.hasOwn(r.metrics, name) ? r.metrics[name]!.at(-1)?.step : undefined) ?? -1) + 1, value });
       }
-    });
+    }, true);
     void this.checkRules(run).catch((e) => this.trouble(id, "checking its rules", e));
   }
 
@@ -556,8 +626,7 @@ export class RunStore {
   }
 
   compare(ids: string[]): RunComparison {
-    const all = this.list();
-    const runs = ids.map((id) => all.find((r) => r.id === id));
+    const runs = ids.map((id) => this.runs.find((r) => r.id === id));
     const missing = ids.filter((_, i) => !runs[i]);
     if (missing.length) throw new RunError(`No such run: ${missing.join(", ")}`, "not_found");
     return compareRuns(runs as Run[]);
@@ -583,7 +652,7 @@ export class RunStore {
         r.endedAt = this.now();
       }
       if (!local && snapshot.state === "unknown") r.status = "unknown";
-    });
+    }, true);
     await this.checkRules(updated).catch((e) => this.trouble(id, "checking its rules", e));
   }
 
@@ -649,6 +718,7 @@ export class RunStore {
 
   stopAll(): void {
     clearInterval(this.timer);
+    this.flush();
     for (const [id, child] of this.children) {
       this.stopping.add(id);
       stopProcessTree(child);

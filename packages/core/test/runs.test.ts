@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -7,7 +7,7 @@ import { Alerts } from "../src/alerts.js";
 import type { Principal } from "../src/auth.js";
 import { runRoutes } from "../src/ops-routes.js";
 import { normalizeRuns } from "../src/ops-config.js";
-import { compareRuns, findProblem, fixPrompt, MAX_METRIC_LINE, metricsInLine, RunError, RunStore, type Run } from "../src/runs.js";
+import { compareRuns, findProblem, fixPrompt, MAX_METRIC_LINE, metricsInLine, RunError, RunStore, type Run, type RunDeps } from "../src/runs.js";
 import { wandbMetrics } from "../src/trackers.js";
 import type { Env } from "../src/server.js";
 import type { RemoteApprover, TaskOptions } from "../src/tasks.js";
@@ -224,6 +224,7 @@ describe("runs Annex starts", () => {
   it("marks runs that were going when the service stopped as lost", async () => {
     const { runs, dataDir, repo } = store();
     const run = runs.start({ name: "long", command: script([], 20_000) });
+    runs.flush();
     const reopened = new RunStore({ dataDir, resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []) });
     expect(reopened.get(run.id).status).toBe("lost");
     runs.stopAll();
@@ -338,10 +339,87 @@ describe("run settings", () => {
     expect(() => normalizeRuns({ other: 1 })).toThrow(/unknown keys/);
   });
 
+  it("refuses to start over a runs file that is not a list of runs", () => {
+    for (const bad of ["{}", '[{"id": "x"}]', '[{"id": "../etc/passwd"}]', "[null]"]) {
+      const dir = tmp("shape");
+      mkdirSync(join(dir, "runs"));
+      writeFileSync(join(dir, "runs", "runs.json"), bad);
+      expect(() => new RunStore({ dataDir: dir, resolveRepo: () => null, trackers: () => ({}), alerts: new Alerts(() => []) })).toThrow(/not a list of runs/);
+    }
+  });
+
   it("refuses to start over a runs file it cannot read, rather than losing it", () => {
     const dir = tmp("other");
     mkdirSync(join(dir, "runs"));
     writeFileSync(join(dir, "runs", "runs.json"), "not json");
     expect(() => new RunStore({ dataDir: dir, resolveRepo: () => null, trackers: () => ({}), alerts: new Alerts(() => []) })).toThrow(/could not be read/);
+  });
+});
+
+describe("saving runs", () => {
+  const reopen = (dataDir: string, repo: string, extra: Partial<RunDeps> = {}) => new RunStore({ dataDir, resolveRepo: () => repo, trackers: () => ({}), alerts: new Alerts(() => []), ...extra });
+
+  it("saves a moment after a change, the index without metrics and each run's metrics in its own file", async () => {
+    const { runs, dataDir, repo } = store();
+    const run = runs.start({ name: "saved", command: script(["loss=1", "loss=nan", "loss=-inf"]) });
+    expect(existsSync(join(dataDir, "runs", "runs.json"))).toBe(false);
+    await until(() => runs.get(run.id).status !== "running");
+    await until(() => existsSync(join(dataDir, "runs", "runs.json")) && readFileSync(join(dataDir, "runs", "runs.json"), "utf8").includes('"finished"'));
+    const index = readFileSync(join(dataDir, "runs", "runs.json"), "utf8");
+    expect(index).not.toContain("\n");
+    expect(index).not.toContain('"metrics"');
+    expect(JSON.parse(readFileSync(join(dataDir, "runs", `${run.id}.metrics.json`), "utf8"))).toEqual({ loss: [[0, 1], [1, "NaN"], [2, "-Infinity"]] });
+    const again = reopen(dataDir, repo).get(run.id);
+    expect(again.metrics.loss!.map((p) => p.value)).toEqual([1, Number.NaN, Number.NEGATIVE_INFINITY]);
+  });
+
+  it("does not fire a range rule on NaN, before or after a save", async () => {
+    const { runs, dataDir, repo } = store();
+    const run = runs.start({ name: "repro", command: [process.execPath, "-e", "console.log('loss=0.5'); console.log('loss=nan'); setTimeout(() => console.log('acc=1'), 1500)"], rules: { metric: "loss", below: 0.1 } });
+    await until(() => runs.get(run.id).status !== "running");
+    await until(() => runs.get(run.id).metrics.acc !== undefined);
+    expect(runs.get(run.id).fired).toEqual(["nan"]);
+    runs.flush();
+    const again = reopen(dataDir, repo);
+    expect(findProblem({ ...again.get(run.id), fired: ["nan"] })).toBeNull();
+  });
+
+  it("removes the files of runs it no longer keeps", async () => {
+    const finished: Tracker = { kind: "mlflow", ping: async () => "ok", read: async () => ({ state: "finished", metrics: { loss: [{ step: 1, value: 1 }] }, params: {} }) };
+    const { runs, dataDir } = store({ trackers: { mlflow: finished } });
+    const first = runs.track({ name: "first", tracker: { kind: "mlflow", ref: "r0" } });
+    await until(() => runs.get(first.id).status === "finished");
+    runs.flush();
+    writeFileSync(join(dataDir, "runs", `${first.id}.log`), "old log");
+    expect(existsSync(join(dataDir, "runs", `${first.id}.metrics.json`))).toBe(true);
+    for (let i = 1; i <= 200; i++) runs.track({ name: `run ${i}`, tracker: { kind: "mlflow", ref: `r${i}` } });
+    await until(() => runs.list().every((r) => r.status === "finished"));
+    runs.flush();
+    expect(runs.list()).toHaveLength(200);
+    expect(() => runs.get(first.id)).toThrow(RunError);
+    expect(existsSync(join(dataDir, "runs", `${first.id}.metrics.json`))).toBe(false);
+    expect(existsSync(join(dataDir, "runs", `${first.id}.log`))).toBe(false);
+  });
+
+  it("keeps the core up and alerts when runs cannot be saved", async () => {
+    const { runs, dataDir, sent } = store();
+    const run = runs.start({ name: "nospace", command: script(["loss=1"], 300) });
+    renameSync(join(dataDir, "runs"), join(dataDir, "runs-moved"));
+    writeFileSync(join(dataDir, "runs"), "a file where the folder was");
+    await until(() => runs.get(run.id).status !== "running");
+    expect(runs.get(run.id)).toMatchObject({ status: "finished" });
+    expect(runs.get(run.id).metrics.loss).toEqual([{ step: 0, value: 1 }]);
+    runs.flush();
+    await until(() => sent.some((s) => s.startsWith("Runs: Runs could not be saved")));
+    expect(sent.filter((s) => s.startsWith("Runs: Runs could not be saved"))).toHaveLength(1);
+  });
+
+  it("keeps reading metrics when the log cannot be opened", async () => {
+    const { runs, dataDir } = store();
+    writeFileSync(join(dataDir, "runs"), "a file where the folder was");
+    const run = runs.start({ name: "nolog", command: script(["loss=2"]) });
+    await until(() => runs.get(run.id).status !== "running");
+    expect(runs.get(run.id).metrics.loss).toEqual([{ step: 0, value: 2 }]);
+    expect(runs.get(run.id).notes.map((n) => n.text).join("\n")).toContain("A problem opening the log");
   });
 });
