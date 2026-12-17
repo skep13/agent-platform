@@ -60,8 +60,15 @@ changes that touch the same files should be done one at a time, not in parallel.
   chat the laptop token's own, so it still checks publish against the rest.
 - L1: whether a chat is on the shared folder is recorded when the chat is made
   (`onSharedFolder`, in `shared-folder.ts`), saved and restored, and reported
-  by `ChatService.scope`; an older chat without it counts as on the shared
-  folder when its folder or the shared folder cannot be resolved.
+  by `ChatService.scope`. A chat is hidden when it is marked or its folder and
+  the current shared folder contain one another; an older chat without the
+  mark counts as on the shared folder when its folder or the shared folder
+  cannot be resolved, and that guess is not saved, so it is worked out again
+  next time. Folders are compared with `realpathSync.native` and, on Windows
+  and macOS, without regard to case: the first Windows CI run showed the JS
+  `realpathSync` leaves 8.3 short names (`RUNNER~1` in the temp folder) while
+  the chat's folder comes back from git in long form, so the two never
+  matched and nothing was hidden.
 - U2b: `persist` always writes `unattended` now, so a missing field means a
   chat saved before PR 39. Such a chat counts as unattended when a token made
   it and its title starts with the job run marks (`JOB_RUN_TITLE`,
@@ -82,9 +89,12 @@ changes that touch the same files should be done one at a time, not in parallel.
   reach every chat's prompt, tokens' included, as before.
 - Not here: token chats running commands outside the jail (X1) is fixed on
   its own branch, `token-chats-jailed`.
-- Tests: 10 in `projects.test.ts`; 9 red on the earlier code, and the one
-  that checks a token still drives its own and granted project chats passes
-  on both, as a guard.
+- Tests: 12 in `projects.test.ts` and 4 in `shared-folder.test.ts`. 9 of
+  the first 10 failed on the earlier code; the one that checks a token still
+  drives its own and granted project chats passes on both, as a guard. Two
+  more (a chat hidden once the shared folder moves onto it, no saved guess)
+  and the case test failed before the second fix; the link and fail-closed
+  unit tests pass on both, as guards.
 
 ### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
 

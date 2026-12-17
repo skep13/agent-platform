@@ -1415,8 +1415,12 @@ chat on the shared folder (the owner's `repo: "shared"` chats and job runs
 there) is hidden from a token that did not make it: 404 on every route, left
 out of `GET /api/chats`, and never found by `search_chats` in the token's
 chats. Whether a chat is on the shared folder is recorded when it is made, so
-moving the shared folder later does not uncover it; an older chat without
-that record counts as on the shared folder when either folder cannot be found.
+moving the shared folder later does not uncover it; a chat also counts as on
+the shared folder while its folder and the current shared folder contain one
+another. An older chat without that record counts as on the shared folder
+when either folder cannot be found, and that guess is never saved. Folders
+are compared after following links, and without regard to case on Windows and
+macOS.
 A chat saved before the `unattended` mark existed counts as unattended when a
 token made it and its title starts as a job run's does.
 
