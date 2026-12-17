@@ -98,6 +98,49 @@ changes that touch the same files should be done one at a time, not in parallel.
   `budget` events on the owner's own tasks show overall figures to named
   tokens; the web app shows neither `budget` nor `skipped` events.
 
+### 2026-12-17 · drew-codes-things · M2 SQLite storage for tasks (branch `sqlite-storage`, not pushed)
+
+- New `storage.ts` (database layer on the built-in `node:sqlite`, so no new
+  dependency): mode 0600 file, WAL, 5 s busy timeout, `PRAGMA quick_check` on
+  open, numbered forward-only migrations in `schema_migrations` with a
+  `before-vN` copy first, one shared connection per file, nested transactions,
+  parameterised queries only. A second core on the same `dataDir`, a damaged
+  file and a newer schema each stop with a message naming the file and change
+  nothing. Needs Node 22.13+ (unflagged there); older 22.x gets a clear error.
+- New `task-storage.ts`: `TaskPersistence` with a file backend (exactly the old
+  `tasks.json` write) and a SQLite backend (task row plus appended event rows).
+  `TaskStore` takes the backend as its last constructor argument and gained
+  `close()`; its save now receives the task. Choose with `storage.backend`
+  (`files` default, `sqlite`), or `ANNEX_STORAGE` when config is silent.
+- Migration: with `sqlite`, `tasks.json` is imported in one transaction
+  (existing ids win), then renamed to `tasks.json.pre-sqlite`. A stop before
+  the commit rolls back; a stop after it finishes the rename on the next start.
+- Tests: `test/task-storage.test.ts` (restart behaviour on both backends,
+  realistic data dir, backup, idempotence, both crash points, damaged file and
+  database, permissions, WAL, concurrency, locked file, newer schema,
+  migration rollback). The whole suite also passes with `ANNEX_STORAGE=sqlite`
+  except one test that edits `tasks.json` by hand on purpose
+  (`subscription-security.test.ts`, "no creator").
+- Review round 1 fixes: events are appended at the stored row count read
+  inside the transaction (never by array index, never replacing a row), a
+  failed COMMIT rolls back without hiding the real error, and a gap in a
+  timeline is refused on load and save. The files backend refuses to start
+  while `annex.db` exists; `export-tasks` is the way back. A returning
+  `tasks.json` is merged by newer `updatedAt` with every skipped or replaced id
+  logged. `tasks.close()` runs on SIGTERM/SIGINT and checkpoints the WAL.
+  Storage errors exit with one line. Import errors name the task. A retried
+  migration gets a timestamped backup name.
+- Known lows left: the database lock is taken after `removeLeftoverContainers`
+  (that ordering is on main already); restart repairs of running tasks are only
+  saved again when the task next changes; the file open is lstat-checked then
+  opened by path and an existing `dataDir` mode is not tightened (the main
+  file is refused if it is a link; `-wal` and `-shm` links were harmless in a
+  probe); a store of thousands of long tasks takes seconds to open.
+- Left: chat sessions (`~/.annex/sessions`, outside `dataDir`), memory,
+  schedules, action logs, connectors, subscription usage, eval runs and push
+  subscriptions are still files. `annex.db` is single-core by design (exclusive
+  lock), so a read-only second tool cannot open it while the core runs.
+
 ### 2026-12-16 · drew-codes-things · M2 eval suite
 
 - Branch `eval-suite`: 24 fixed `v1` tasks across answer, code, research and

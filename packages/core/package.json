@@ -8,6 +8,7 @@
     "dev": "tsx watch src/main.ts",
     "build": "tsc -p tsconfig.build.json && node scripts/copy-eval-data.mjs",
     "start": "node dist/main.js",
+    "export-tasks": "node dist/export-tasks.js",
     "test": "vitest run",
     "check": "tsc -p tsconfig.json --noEmit && vitest run"
   },
