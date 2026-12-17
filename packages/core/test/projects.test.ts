@@ -1266,4 +1266,36 @@ describe("what a token may do in chats it did not make", () => {
     vi.stubEnv("ANNEX_DROP_DIR", join(tmp("gone"), "unmounted"));
     expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(404);
   });
+
+  it("hides a chat made elsewhere once the shared folder setting points at its folder", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("elsewhere"));
+    const guest = await s.named("guest");
+    const chat = (await s.api(s.owner, "POST", "/api/chats", {})).json.id as string;
+    await s.chats.ask(chat, "hello");
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(200);
+    vi.stubEnv("ANNEX_DROP_DIR", s.folder);
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(404);
+    evict(s, chat);
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(404);
+  });
+
+  it("does not save a guessed shared-folder mark for an older chat", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("elsewhere"));
+    const guest = await s.named("guest");
+    const chat = (await s.api(s.owner, "POST", "/api/chats", {})).json.id as string;
+    await s.chats.ask(chat, "hello");
+    evict(s, chat);
+    const file = join(s.home, "sessions", `${chat}.json`);
+    const { onSharedFolder: _mark, ...older } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify(older));
+    vi.stubEnv("ANNEX_DROP_DIR", join(tmp("gone"), "unmounted"));
+    await s.chats.ask(chat, "again");
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(404);
+    evict(s, chat);
+    expect(JSON.parse(readFileSync(file, "utf8"))).not.toHaveProperty("onSharedFolder");
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("back"));
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(200);
+  });
 });
