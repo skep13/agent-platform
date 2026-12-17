@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_CONTAINER } from "../src/containers.js";
+import { Guard } from "../src/guard.js";
 import { createApp } from "../src/server.js";
 import { normalizeConfig } from "../src/config.js";
 import { Registry } from "../src/registry.js";
@@ -230,6 +231,18 @@ describe("task integration", () => {
     expect(task.events).toContainEqual(expect.objectContaining({ type: "subscription", routeLabel: "Owner CLI", phase: "started", usage: expect.objectContaining({ hour: 1 }) }));
     expect(task.events).toContainEqual(expect.objectContaining({ type: "diff", files: ["M file.txt"] }));
     expect(readFileSync(join(workspace, "file.txt"), "utf8")).toBe("before\n");
+  });
+
+  it("writes each finished CLI run to the usage ledger as free", async () => {
+    const cfg = config();
+    const registry = new Registry(cfg);
+    await registry.refresh();
+    const guard = new Guard(() => registry.list(), cfg, null);
+    const program = fake("process.stdout.write('Finished');");
+    const store = new TaskStore(registry, async () => { throw new Error("No API call allowed"); }, cfg.dataDir, 0, undefined, { workspace: repo(), turn: async () => { throw new Error("No model turn allowed"); } }, undefined, guard);
+    const task = await finished(store, store.create(program, { skill: "code", review: false }).id);
+    expect(task.status).toBe("awaiting_approval");
+    expect(guard.ledger.since(0)).toEqual([expect.objectContaining({ provider: "subscription", model: "subscription/codex-cli", by: "owner", job: task.id, cost: 0, costFrom: "free" })]);
   });
 
   it("records an exhausted pinned route and falls back without running it", async () => {

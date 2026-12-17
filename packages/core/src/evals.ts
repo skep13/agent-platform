@@ -4,6 +4,7 @@ import { SKILLS, type Skill } from "./config.js";
 import { EVAL_VERSION, evalTasks, grade, type EvalTask } from "./eval-tasks.js";
 import { EvalStore, type EvalResult, type EvalRun } from "./eval-store.js";
 import { StoppedError } from "./gate.js";
+import { GuardRefusal, OWNER_NAME, type Guard, type Job } from "./guard.js";
 import type { ChatFn, Turn, TurnFn, Usage } from "./llm.js";
 import type { Model, Registry } from "./registry.js";
 import type { JobQueue } from "./queue.js";
@@ -79,6 +80,7 @@ export class EvalRunner {
     private queue: JobQueue,
     private chat?: ChatFn,
     private turn?: TurnFn,
+    private guard?: Guard,
   ) {}
 
   plan(options: EvalOptions): EvalPlan {
@@ -232,7 +234,8 @@ export class EvalRunner {
       run.events.push({ type: "tool", at: now(), model, call: `eval:${task.id}`, ok: passed, output: passed ? "passed" : "failed" });
     } catch (e) {
       if (e instanceof EvalInterrupted && e.pending) unavailable.abort();
-      run.events.push({ type: "failed", at: now(), error: stop.aborted ? "Eval stopped" : `Eval task ${model}/${task.id} got no answer: provider error or timeout` });
+      const reason = e instanceof GuardRefusal ? `was not sent: ${e.message}` : "got no answer: provider error or timeout";
+      run.events.push({ type: "failed", at: now(), error: stop.aborted ? "Eval stopped" : `Eval task ${model}/${task.id} ${reason}` });
       if (stop.aborted) return;
       result.errors++;
     } finally {
@@ -276,7 +279,10 @@ export class EvalRunner {
       signal.throwIfAborted();
       let usage: Usage | undefined;
       const req = { onUsage: (reported: Usage) => { usage = reported; }, provider, model: model.name, messages: [{ role: "system" as const, content: SYSTEM }, { role: "user" as const, content: task.prompt }], temperature: 0, maxTokens: 512, timeoutMs: context.timeoutMs, signal };
-      response = Promise.resolve().then(() => this.turn ? this.turn(req) : this.chat!(req).then((content) => ({ content, toolCalls: [], usage }))).finally(() => {
+      const job: Job = { data: "allow", by: OWNER_NAME, ref: context.run.id };
+      const turn = this.turn && this.guard ? this.guard.turnFn(this.turn, job) : this.turn;
+      const chat = this.chat && this.guard ? this.guard.chatFn(this.chat, job) : this.chat;
+      response = Promise.resolve().then(() => turn ? turn(req) : chat!(req).then((content) => ({ content, toolCalls: [], usage }))).finally(() => {
         settled = true;
         release();
       });

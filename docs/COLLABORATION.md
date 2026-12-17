@@ -58,7 +58,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   provider or model with no `data` counts as `allow` (never guessed from its
   address); the owner may loosen a task's level, a named token may only
   tighten it; subscription workers are `allow` and free; `local-only` models
-  and models priced 0 are free; no budgets by default (unlimited, as before);
+  without a price and models priced 0 are free; no budgets by default (unlimited, as before);
   `warnAt` 0.8 and a stop at 100% (as PROVIDERS.md planned); `onLimit`
   `fallback`; months and days are UTC calendar periods; token limits count
   free models too; calls with unknown cost do not count toward spend limits
@@ -72,6 +72,31 @@ changes that touch the same files should be done one at a time, not in parallel.
   the terminal `annex code` and terminal chat pick models without the guard;
   the web app does not show budgets or the `budget` event yet; there is no
   API to change budgets, only `config.yaml`.
+- After review (2026-12-17): what one chat learns stays at its level.
+  `search_chats` skips stricter chats; `remember` in a stricter chat writes
+  `- [level] note` to `memory.md` and only chats at that level or stricter
+  get it (untagged notes, as in every existing file, count as `dataPolicy`);
+  `forget`, `schedule_job` and `list_jobs` follow the same rule, and a job
+  made in a stricter chat keeps and runs at its level (`knowledge.ts`,
+  `owner-tools.ts`, `schedules.ts`, `assistant.ts`). A task message is
+  charged to the token that sent it. A review or rework stopped by the guard
+  is skipped with a new `skipped` event and the latest answer kept, instead
+  of failing the task. Evals go through the guard as the owner's, with the
+  run id as job. The ledger repairs a torn last line and makes an existing
+  file 0600; streamed usage is merged field by field; subscription CLI runs
+  are written as free calls; an explicit `price` on a `local-only` model is
+  used; `budgets.tokens` names ignore case; a start-up warning names spend
+  limits over Anthropic or Google providers; named tokens see only their own
+  scope in `budget` events and refusals. Each fix has a test red before and
+  green after.
+- Still open, low: a named token's message into a chat or task the owner
+  loosened goes at that looser level (consistent with "a token cannot change
+  the level"; a rule "the stricter of the item's level and the sender's
+  ceiling" would close it); the terminal `annex code` and chat pick models
+  without the guard; Slack and other connector jobs run as the owner, so
+  there is no per-connector budget; every token can read every task, so
+  `budget` events on the owner's own tasks show overall figures to named
+  tokens; the web app shows neither `budget` nor `skipped` events.
 
 ### 2026-12-16 · drew-codes-things · M2 eval suite
 

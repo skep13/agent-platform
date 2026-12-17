@@ -18,6 +18,15 @@ function reportedUsage(raw: { prompt_tokens?: number; completion_tokens?: number
   return { inputTokens: raw.prompt_tokens, outputTokens: raw.completion_tokens, cost: raw.cost };
 }
 
+function mergedUsage(earlier: Usage | undefined, later: Usage | undefined): Usage | undefined {
+  if (!later) return earlier;
+  const merged: Usage = { ...earlier };
+  for (const key of ["inputTokens", "outputTokens", "cost"] as const) {
+    if (typeof later[key] === "number") merged[key] = later[key];
+  }
+  return Object.values(merged).some((value) => value !== undefined) ? merged : earlier;
+}
+
 export interface ChatRequest {
   onUsage?: (usage: Usage) => void;
   provider: ProviderConfig;
@@ -267,7 +276,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
     } catch {
       continue;
     }
-    usage = reportedUsage(parsed.usage) ?? usage;
+    usage = mergedUsage(usage, reportedUsage(parsed.usage));
     const delta = parsed.choices?.[0]?.delta;
     if (!delta) continue;
     if (delta.content) {

@@ -22,7 +22,7 @@ import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
 import type { DataLevel } from "./data-policy.js";
-import { Guard, type BudgetNotice, type Job } from "./guard.js";
+import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
 
 export type TaskStatus =
   | "queued"
@@ -60,9 +60,10 @@ type BaseEvent =
   | { type: "approved"; at: string }
   | { type: "rejected"; at: string }
   | { type: "message"; at: string; note: string }
+  | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
   | { type: "failed"; at: string; error: string };
 
-export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "done" | "stopped" | "failed" }>;
+export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "review" | "skipped" | "done" | "stopped" | "failed" }>;
 
 export type TaskEvent =
   | BaseEvent
@@ -387,6 +388,9 @@ function plainCombined(outcomes: Outcome[]): string {
   return sections.join("\n\n") + incompleteNote(outcomes);
 }
 
+const REVIEW_SKIPPED = "The review is skipped, and the answer waits for your approval without it.";
+const REWORK_SKIPPED = "The changes the reviewer asked for were not finished, and the latest answer waits for your approval.";
+
 const draftKeptMessage = (stage: RefineStage, reason: string): string =>
   stage === "rework"
     ? `The worker could not make the changes the reviewer asked for (${reason.slice(0, 120)}), so the revised draft, which the reviewer had asked to change, is kept and waits for your approval.`
@@ -418,6 +422,7 @@ function stepTier(step: AgentStep): Tier {
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
   private running = new Map<string, AbortController>();
+  private revisedBy = new Map<string, { name: string }>();
   private file: string | null;
   private gate: ModelGate;
   private queue: JobQueue;
@@ -512,7 +517,7 @@ export class TaskStore extends EventEmitter {
   private jobOf(task: Task): Job {
     return {
       data: this.guard.jobLevel(task.options?.data, this.ownersOwn(task)),
-      by: task.createdBy?.kind === "named" ? task.createdBy.name : OWNER,
+      by: this.revisedBy.get(task.id)?.name ?? (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER),
       ref: task.id,
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
     };
@@ -899,11 +904,16 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER, fromOwner = true): Task {
+  message(id: string, note: string, by = OWNER, fromOwner = true, spender = OWNER): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
+    this.revisedBy.set(task.id, { name: spender });
     const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task));
-    if (!worker) throw new TaskStateError(this.noModel(task, "worker").message, "unavailable");
+    if (!worker) {
+      const refusal = this.noModel(task, "worker").message;
+      this.revisedBy.delete(task.id);
+      throw new TaskStateError(refusal, "unavailable");
+    }
     this.record(task, by, null, "message", note, `revision by ${worker.id}`);
     task.status = "running";
     this.push(task, { type: "message", at: now(), note });
@@ -924,6 +934,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private async revise(task: Task, note: string, worker: Model): Promise<void> {
+    const spender = this.revisedBy.get(task.id);
     const controller = new AbortController();
     const { signal } = controller;
     this.running.set(task.id, controller);
@@ -973,6 +984,7 @@ export class TaskStore extends EventEmitter {
     } finally {
       releaseSubscription?.();
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
+      if (this.revisedBy.get(task.id) === spender) this.revisedBy.delete(task.id);
     }
   }
 
@@ -1174,6 +1186,7 @@ export class TaskStore extends EventEmitter {
       if (level !== "commands") throw new SubscriptionRefusedError("Subscription CLIs cannot enforce per-command approvals or reduced task tiers; use a commands-tier task with the CLI's own permissions");
       const container = await this.containerFor(task);
       summary = await workers.run(id, instruction, { root: sandbox.path, signal, container, onStarted: (_usage, isolation) => event("started", undefined, isolation) });
+      this.guard.record(worker, this.jobOf(task), undefined);
     } catch (error) {
       event(error instanceof SubscriptionRefusedError ? "refused" : "failed", errorText(error));
       throw error;
@@ -1215,14 +1228,24 @@ export class TaskStore extends EventEmitter {
     const overseer = this.secondOpinionOverseer(lane.task, author);
     if (!overseer) return answer;
     lane.emit({ type: "assigned", at: now(), role: "overseer", model: overseer.id });
+    const refused = (e: unknown, role: "worker" | "overseer", model: Model, outcome: string): boolean => {
+      if (!(e instanceof GuardRefusal)) return false;
+      lane.emit({ type: "skipped", at: now(), role, model: model.id, reason: `${e.message} ${outcome}` });
+      return true;
+    };
     for (let attempt = 1; ; attempt++) {
       onStage?.("review");
-      const review = parseReview(
-        await lane.call(overseer, [
+      let reply: string;
+      try {
+        reply = await lane.call(overseer, [
           { role: "system", content: OVERSEER_SYSTEM },
           { role: "user", content: `Request:\n${request}${ownerNotesBlock(ownerNotes)}\n\nAnswer from ${author.id}:\n${answer}` },
-        ], true),
-      );
+        ], true);
+      } catch (e) {
+        if (refused(e, "overseer", overseer, REVIEW_SKIPPED)) return answer;
+        throw e;
+      }
+      const review = parseReview(reply);
       lane.emit({ type: "review", at: now(), model: overseer.id, ...review });
       if (review.verdict === "approve" || attempt > this.maxRevisions) return answer;
       messages.push(
@@ -1230,7 +1253,12 @@ export class TaskStore extends EventEmitter {
         { role: "user", content: revisionRequest("A reviewer", review.notes) },
       );
       onStage?.("rework");
-      answer = rework ? await rework(review.notes) : await lane.call(author, messages);
+      try {
+        answer = rework ? await rework(review.notes) : await lane.call(author, messages);
+      } catch (e) {
+        if (refused(e, "worker", author, REWORK_SKIPPED)) return answer;
+        throw e;
+      }
       onDraft?.(answer);
       lane.emit({ type: "output", at: now(), model: author.id, attempt: attemptsBefore + attempt + 1, text: answer });
     }

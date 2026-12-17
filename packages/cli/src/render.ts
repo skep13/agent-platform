@@ -54,6 +54,8 @@ function describeInner(e: InnerEvent): string {
       return `Finished\n${indent(preview(e.result), 2)}`;
     case "stopped":
       return "Stopped";
+    case "skipped":
+      return `${e.role === "worker" ? "Worker" : "Overseer"} ${e.model} skipped: ${oneLine(e.reason)}`;
     case "failed":
       return `Failed: ${e.error}`;
     default:

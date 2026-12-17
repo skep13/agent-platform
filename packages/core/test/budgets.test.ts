@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Auth } from "../src/auth.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig, type Config } from "../src/config.js";
-import { Guard } from "../src/guard.js";
+import { Guard, unmeteredSpendLimits } from "../src/guard.js";
+import { EvalStore } from "../src/eval-store.js";
+import { EvalRunner } from "../src/evals.js";
+import { JobQueue } from "../src/queue.js";
 import { chatTurn, type ChatFn, type TurnFn, type Usage } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
@@ -124,6 +127,31 @@ describe("spend tracking", () => {
     expect(guard.ledger.since(0)[0]).toMatchObject({ model: "home/small", cost: 0, costFrom: "free" });
   });
 
+  it("charges a local-only model the price the owner set on it", async () => {
+    const { guard, run } = await setup({ providers: [{ ...PROVIDERS[0], price: { input: 5, output: 5 } }, PROVIDERS[1], PROVIDERS[2]] }, { "home/small": { inputTokens: 1_000_000, outputTokens: 0 } });
+    await run({ data: "local-only" });
+    expect(guard.ledger.since(0)[0]).toMatchObject({ model: "home/small", cost: 5, costFrom: "price" });
+  });
+
+  it("starts the next entry on a new line when the last line was torn, so nothing is lost after a restart", async () => {
+    const { config, registry, guard, run, ledger, clock } = await setup({}, { "cloud/big": { cost: 3 } });
+    await run();
+    appendFileSync(ledger, JSON.stringify(guard.ledger.since(0)[0]).slice(0, 30));
+    const restarted = new Guard(() => registry.list(), config, ledger, () => clock.now);
+    restarted.record({ id: "cloud/big", provider: "cloud", data: "allow" }, { data: "allow", by: "owner", ref: "next" }, { cost: 5 });
+    const again = new Guard(() => registry.list(), config, ledger, () => clock.now);
+    expect(again.status().overall.month).toMatchObject({ calls: 2, spend: 8 });
+    expect(again.status().ledgerProblem).toMatch(/1 line of .*usage\.jsonl could not be read/);
+  });
+
+  it.skipIf(process.platform === "win32")("makes an existing usage file private", () => {
+    const ledger = join(mkdtempSync(join(tmpdir(), "annex-budget-mode-")), "usage.jsonl");
+    writeFileSync(ledger, "");
+    chmodSync(ledger, 0o644);
+    new Guard(() => [], normalizeConfig({}), ledger);
+    expect(statSync(ledger).mode & 0o777).toBe(0o600);
+  });
+
   it("keeps this month's usage across a restart and reports lines it cannot read", async () => {
     const { config, registry, guard, run, ledger, clock } = await setup({}, { "cloud/big": { cost: 1 } });
     await run();
@@ -202,6 +230,53 @@ describe("budgets", () => {
     expect(workerOf(await run())).toMatchObject({ model: "cloud/big" });
     expect(workerOf(await run(undefined, { kind: "named", name: "laptop" }))).toMatchObject({ model: "cloud/big" });
   });
+
+  it("matches token budgets to token names whatever their case", async () => {
+    const { run } = await setup({ budgets: { tokens: { Phone: { dailyTokens: 100 } } } }, { "cloud/big": { inputTokens: 80, outputTokens: 40 } });
+    await run(undefined, { kind: "named", name: "phone" });
+    const refused = await run(undefined, { kind: "named", name: "phone" });
+    expect(failure(refused)).toMatch(/the daily token limit for token phone \(100\) is used up/);
+  });
+
+  it("keeps the worker's answer when the budget stops the rework the reviewer asked for", async () => {
+    const config = normalizeConfig({ providers: PROVIDERS, models: { "cloud/big": { roles: ["worker", "overseer"], score: 0.9 } }, budgets: { monthly: 1 } });
+    const registry = new Registry(config, async (p) => (p.id === "cloud" ? ["big"] : []));
+    await registry.refresh();
+    const guard = new Guard(() => registry.list(), config, null);
+    const sent: string[] = [];
+    const chat: ChatFn = async (req) => {
+      sent.push(`${req.provider.id}/${req.model}`);
+      req.onUsage?.({ cost: 0.6 });
+      return req.messages[0]!.content.includes("oversee") ? '{"verdict":"revise","notes":"more"}' : "the worker answer";
+    };
+    const store = new TaskStore(registry, chat, null, undefined, undefined, undefined, undefined, guard);
+    const task = await waitFor(store, store.create("Say hello").id);
+    expect(sent).toEqual(["cloud/big", "cloud/big"]);
+    expect(task.status).toBe("awaiting_approval");
+    expect(task.result).toBe("the worker answer");
+    expect(task.events).toContainEqual(expect.objectContaining({ type: "skipped", role: "worker", model: "cloud/big", reason: expect.stringMatching(/^Not sent to cloud\/big: the monthly budget for overall \(1\.00\) is used up \(1\.20 used\)\. The changes the reviewer asked for were not finished/) }));
+  });
+
+  it("keeps the latest answer when the budget stops a second review", async () => {
+    const config = normalizeConfig({ providers: PROVIDERS, models: { "home/small": { roles: ["worker"], score: 0.3 }, "cloud/big": { roles: ["overseer"], score: 0.9 } }, budgets: { monthly: 1 } });
+    const registry = new Registry(config, async (p) => (p.id === "spare" ? [] : SERVED[p.id] ?? []));
+    await registry.refresh();
+    const guard = new Guard(() => registry.list(), config, null);
+    let drafts = 0;
+    const chat: ChatFn = async (req) => {
+      if (req.provider.id === "cloud") {
+        req.onUsage?.({ cost: 1 });
+        return '{"verdict":"revise","notes":"more"}';
+      }
+      drafts++;
+      return `draft ${drafts}`;
+    };
+    const store = new TaskStore(registry, chat, null, undefined, undefined, undefined, undefined, guard);
+    const task = await waitFor(store, store.create("Say hello").id);
+    expect(task.status).toBe("awaiting_approval");
+    expect(task.result).toBe("draft 2");
+    expect(task.events).toContainEqual(expect.objectContaining({ type: "skipped", role: "overseer", model: "cloud/big", reason: expect.stringContaining("The review is skipped") }));
+  });
 });
 
 describe("budget settings", () => {
@@ -217,6 +292,8 @@ describe("budget settings", () => {
     expect(() => normalizeConfig({ budgets: { providers: { nope: { monthly: 1 } } } })).toThrow(/budgets\.providers\.nope names no provider/);
     expect(() => normalizeConfig({ budgets: { tokens: { owner: { monthly: 1 } } } })).toThrow(/budgets\.tokens\.owner is not a token name/);
     expect(() => normalizeConfig({ budgets: { tokens: { __proto__x: { monthly: 1 } } } })).toThrow(/is not a token name/);
+    expect(() => normalizeConfig({ budgets: { tokens: { Owner: { monthly: 1 } } } })).toThrow(/budgets\.tokens\.Owner is not a token name/);
+    expect(() => normalizeConfig({ budgets: { tokens: { phone: { monthly: 1 }, PHONE: { daily: 1 } } } })).toThrow(/budgets\.tokens\.PHONE is given twice/);
     expect(() => normalizeConfig({ providers: [{ id: "a", baseUrl: "http://a.test", price: { input: 1 } }] })).toThrow(/providers\[0\]\.price must be \{ input, output \}/);
   });
 });
@@ -244,6 +321,47 @@ describe("budgets over the API", () => {
     const body = (await res.json()) as { settings: { monthly: number }; status: { overall: { month: { spend: number } } } };
     expect(body.settings.monthly).toBe(5);
     expect(body.status.overall.month.spend).toBe(0.5);
+  });
+
+  it("charges a message on someone else's task to the token that sent it", async () => {
+    const { call, owner, named, store, sent, guard } = await api();
+    const phone = await named("phone");
+    const first = (await (await call("/api/tasks", phone, "POST", { prompt: "hi" })).json()) as Task;
+    await waitFor(store, first.id);
+    const ownerTask = (await (await call("/api/tasks", owner, "POST", { prompt: "owner job" })).json()) as Task;
+    await waitFor(store, ownerTask.id);
+    const phoneTask = (await (await call("/api/tasks", phone, "POST", { prompt: "phone job" })).json()) as Task;
+    await waitFor(store, phoneTask.id);
+    expect(guard.ledger.since(0).map((e) => e.by)).toEqual(["phone", "owner", "phone"]);
+    const res = await call(`/api/tasks/${phoneTask.id}/message`, owner, "POST", { note: "longer please" });
+    expect(res.status).toBe(200);
+    expect((await waitFor(store, phoneTask.id)).status).toBe("awaiting_approval");
+    expect(guard.ledger.since(0).at(-1)).toMatchObject({ by: "owner", job: phoneTask.id });
+    const tight = await api();
+    const phone2 = await tight.named("phone");
+    const ownerJob = (await (await tight.call("/api/tasks", tight.owner, "POST", { prompt: "owner job" })).json()) as Task;
+    await waitFor(tight.store, ownerJob.id);
+    for (let i = 0; i < 50; i++) tight.guard.record({ id: "cloud/big", provider: "cloud", data: "allow" }, { data: "allow", by: "phone", ref: "filler" }, { inputTokens: 10, outputTokens: 10 });
+    const before = tight.sent.length;
+    const refused = await tight.call(`/api/tasks/${ownerJob.id}/message`, phone2, "POST", { note: "write much more" });
+    expect(refused.status).toBe(503);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/the daily token limit for token phone \(1000\) is used up/);
+    expect(tight.sent.length).toBe(before);
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it("shows a named token budget events and refusals for its own scope only", async () => {
+    const s = await setup({ budgets: { monthly: 1, onLimit: "refuse", tokens: { phone: { dailyTokens: 25 } } } }, { "cloud/big": { inputTokens: 10, outputTokens: 10, cost: 0.9 } });
+    const phoneTask = await s.run(undefined, { kind: "named", name: "phone" });
+    expect(budgetEvents(phoneTask).map((e) => e.scope)).toEqual(["token phone"]);
+    const laptopTask = await s.run(undefined, { kind: "named", name: "laptop" });
+    expect(workerOf(laptopTask)).toMatchObject({ model: "cloud/big" });
+    expect(budgetEvents(laptopTask)).toEqual([]);
+    const refused = await s.run(undefined, { kind: "named", name: "laptop" });
+    expect(failure(refused)).toMatch(/No worker model may take this job: the monthly budget for overall is used up\./);
+    expect(failure(refused)).not.toMatch(/1\.00|1\.80/);
+    const ownerRefused = await s.run();
+    expect(failure(ownerRefused)).toMatch(/the monthly budget for overall \(1\.00\) is used up \(1\.80 used\)/);
   });
 
   it("shows a named token only its own usage", async () => {
@@ -329,5 +447,78 @@ describe("usage in streamed replies", () => {
     const turn = await chatTurn({ provider: { id: "loop", baseUrl: `http://127.0.0.1:${port}/v1` }, model: "m", messages: [{ role: "user", content: "hi" }], onText: (t) => streamed.push(t) });
     expect(turn.content).toBe("hello");
     expect(turn.usage).toEqual({ inputTokens: 7, outputTokens: 2, cost: 0.01 });
+  });
+});
+
+describe("usage in streamed replies, chunk by chunk", () => {
+  let server: Server | undefined;
+  afterEach(() => server?.close());
+
+  const streamed = async (chunks: string[]) => {
+    server = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      for (const chunk of chunks) res.write(`data: ${chunk}\n\n`);
+      res.end("data: [DONE]\n\n");
+    });
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    return (await chatTurn({ provider: { id: "loop", baseUrl: `http://127.0.0.1:${port}/v1` }, model: "m", messages: [{ role: "user", content: "hi" }], onText: () => undefined })).usage;
+  };
+  const text = (content: string) => JSON.stringify({ choices: [{ delta: { content } }] });
+
+  it("keeps usage from an earlier chunk when a later one is empty", async () => {
+    expect(await streamed([JSON.stringify({ choices: [{ delta: { content: "a" } }], usage: { prompt_tokens: 7, completion_tokens: 2, cost: 0.01 } }), JSON.stringify({ choices: [], usage: {} })])).toEqual({ inputTokens: 7, outputTokens: 2, cost: 0.01 });
+  });
+
+  it("keeps the fields a later partial chunk leaves out", async () => {
+    expect(await streamed([JSON.stringify({ choices: [{ delta: { content: "a" } }], usage: { prompt_tokens: 3, completion_tokens: 1, cost: 0.2 } }), JSON.stringify({ choices: [{ delta: { content: "b" } }], usage: { completion_tokens: 2 } })])).toEqual({ inputTokens: 3, outputTokens: 2, cost: 0.2 });
+  });
+
+  it("ignores null usage and a malformed last chunk", async () => {
+    expect(await streamed([JSON.stringify({ choices: [{ delta: { content: "a" } }], usage: null }), JSON.stringify({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 4 } }), "{not json"])).toEqual({ inputTokens: 3, outputTokens: 4 });
+    expect(await streamed([text("a")])).toBeUndefined();
+  });
+});
+
+describe("evals and budgets", () => {
+  async function evalSetup(budgets: Record<string, unknown>) {
+    const dataDir = mkdtempSync(join(tmpdir(), "annex-budget-eval-"));
+    const config = normalizeConfig({ dataDir, providers: [{ id: "cloud", baseUrl: "http://cloud.test/v1" }], budgets });
+    const registry = new Registry(config, async () => ["big"]);
+    await registry.refresh();
+    const guard = new Guard(() => registry.list(), config, null);
+    const calls: string[] = [];
+    const turn: TurnFn = async (req) => (calls.push(req.model), { content: "WRONG", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1, cost: 0.5 } });
+    const runner = new EvalRunner(registry, new EvalStore(dataDir), new JobQueue({ perModel: 1, models: {}, agingMinutes: 0 }), undefined, turn, guard);
+    return { guard, runner, calls };
+  }
+
+  it("records eval calls in the ledger as the owner's, under the run's id", async () => {
+    const { guard, runner } = await evalSetup({});
+    const run = runner.start({ models: ["cloud/big"], skill: "answer" });
+    await runner.wait(run.id);
+    const entries = guard.ledger.since(0);
+    expect(entries.length).toBe(run.total);
+    expect(entries.every((e) => e.by === "owner" && e.job === run.id && e.cost === 0.5)).toBe(true);
+  });
+
+  it("stops sending eval tasks once a spend limit is reached", async () => {
+    const { runner, calls } = await evalSetup({ monthly: 1, onLimit: "refuse" });
+    const run = runner.start({ models: ["cloud/big"], skill: "answer" });
+    await runner.wait(run.id);
+    expect(calls.length).toBe(2);
+    expect(run.results[0]!.errors).toBe(run.total - 2);
+    expect(run.events).toContainEqual(expect.objectContaining({ type: "failed", error: expect.stringMatching(/was not sent: Not sent to cloud\/big: the monthly budget for overall \(1\.00\) is used up/) }));
+  });
+});
+
+describe("start-up warnings", () => {
+  it("names spend limits that cannot count a provider whose adapter reports no usage", () => {
+    const providers = [{ id: "claude", kind: "anthropic", apiKeyEnv: "K" }, { id: "gem", kind: "google", apiKeyEnv: "K" }, { id: "open", baseUrl: "http://open.test/v1" }];
+    const config = normalizeConfig({ providers, budgets: { providers: { claude: { daily: 1 }, open: { daily: 1 }, gem: { dailyTokens: 5 } } } });
+    expect(unmeteredSpendLimits(config.providers, config.budgets)).toEqual([expect.stringMatching(/^budgets: the spend limit on providers\.claude cannot count the spend of provider claude: its anthropic adapter reports no usage/)]);
+    const overall = normalizeConfig({ providers, budgets: { monthly: 5 } });
+    expect(unmeteredSpendLimits(overall.providers, overall.budgets)).toHaveLength(2);
+    expect(unmeteredSpendLimits(normalizeConfig({ providers }).providers, normalizeConfig({ providers }).budgets)).toEqual([]);
   });
 });

@@ -30,7 +30,7 @@ import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
-import type { DataLevel } from "./data-policy.js";
+import type { DataLevel, DataView } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
@@ -107,7 +107,7 @@ export interface ChatServiceDeps {
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
-  ownerTools?: () => Tool[];
+  ownerTools?: (view: DataView) => Tool[];
   container?: ContainerSettings;
   detectRuntime?: RuntimeDetector;
   instance?: string;
@@ -400,8 +400,9 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id), ...(l.unattended ? [] : (this.deps.ownerTools?.() ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
-    const known = knowledgePrompt(this.deps.home);
+    const view = this.guard.viewFor(l.data);
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...knowledgeTools(this.deps.home, !l.unattended, l.id, view), ...(l.unattended ? [] : (this.deps.ownerTools?.(view) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name))), ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const known = knowledgePrompt(this.deps.home, view);
     try {
       const container = l.unattended ? await this.containerFor(l) : undefined;
       const result = await runAgent({

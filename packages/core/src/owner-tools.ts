@@ -1,4 +1,5 @@
-import { readMemory, writeMemory } from "./knowledge.js";
+import { dataView, type DataView } from "./data-policy.js";
+import { readMemory, visibleNotes, writeMemory } from "./knowledge.js";
 import { isAccess, ScheduleError, type Scheduler } from "./schedules.js";
 import { fail, ok, type Tool } from "./tools.js";
 
@@ -9,7 +10,7 @@ import { fail, ok, type Tool } from "./tools.js";
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
-export function forgetTool(home: string): Tool {
+export function forgetTool(home: string, view: DataView = dataView("allow")): Tool {
   return {
     spec: {
       name: "forget",
@@ -20,7 +21,9 @@ export function forgetTool(home: string): Tool {
       const needle = String(args.text ?? "").trim().toLowerCase();
       if (needle.length < 3) return fail("Give at least three letters of the note to forget.");
       const lines = readMemory(home).split("\n");
-      const gone = lines.filter((l) => l.trim() && l.toLowerCase().includes(needle));
+      const gone = visibleNotes(home, view)
+        .filter((note) => note.text.toLowerCase().includes(needle))
+        .map((note) => note.line);
       if (!gone.length) return ok("No remembered note contains that.");
       writeMemory(home, lines.filter((l) => !gone.includes(l)).join("\n"));
       return ok(`Forgot ${gone.length === 1 ? "this note" : `${gone.length} notes`}:\n${gone.join("\n")}`);
@@ -41,7 +44,7 @@ function describeJobForOwner(args: Record<string, unknown>, access: string, site
   return `The agent wants a job that runs ${when} with ${reach}: ${String(args.prompt ?? "").slice(0, 300)}`;
 }
 
-export function scheduleTools(scheduler: Scheduler): Tool[] {
+export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow")): Tool[] {
   const add: Tool = {
     spec: {
       name: "schedule_job",
@@ -78,7 +81,7 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
       try {
-        const s = scheduler.add({ ...args, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
+        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes });
         if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
         return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
       } catch (e) {
@@ -89,7 +92,7 @@ export function scheduleTools(scheduler: Scheduler): Tool[] {
   const list: Tool = {
     spec: { name: "list_jobs", description: "List the scheduled jobs, with their ids and next run.", parameters: { type: "object", properties: {} } },
     async run() {
-      const all = scheduler.list();
+      const all = scheduler.list().filter((s) => view.sees(s.data));
       if (!all.length) return ok("No scheduled jobs.");
       return ok(
         all

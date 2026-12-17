@@ -19,6 +19,7 @@ export type InnerEvent =
   | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
+  | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
   | { type: "failed"; at: string; error: string };
 
 export type TaskEvent =

@@ -28,7 +28,8 @@ import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
-import { Guard } from "./guard.js";
+import { Guard, unmeteredSpendLimits } from "./guard.js";
+import type { DataView } from "./data-policy.js";
 
 adoptLegacy();
 
@@ -76,7 +77,8 @@ if (guard.ledger.problem) console.error(guard.ledger.problem);
 const tasks = new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard);
 const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
-const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn);
+const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
+for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) console.warn(warning);
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
@@ -91,7 +93,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       extraTools: () => mcp?.tools ?? [],
       browser: new Browser(join(annexHome, "browser")),
-      ownerTools: (): Tool[] => (scheduler ? [forgetTool(annexHome), ...scheduleTools(scheduler)] : []),
+      ownerTools: (view: DataView): Tool[] => (scheduler ? [forgetTool(annexHome, view), ...scheduleTools(scheduler, view)] : []),
       container: config.tasks.container,
       instance,
       guard,

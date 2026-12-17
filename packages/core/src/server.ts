@@ -516,7 +516,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c)))(c);
+    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c), nameOf(c)))(c);
   });
 
   app.post("/api/stop", (c) => {

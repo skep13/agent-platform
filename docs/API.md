@@ -309,7 +309,7 @@ event; nothing happens off the timeline.
 | `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
 | `output` | `model`, `attempt`, `text` | A draft. `attempt` counts drafts, starting at 1 |
 | `review` | `model`, `verdict` (`approve` or `revise`), `notes` | The overseer judged a draft |
-| `subtask` | `subtaskId`, `event` | An event of a sub-task. `event` is one of `assigned`, `output`, `review`, `done`, `stopped`, `failed`, in the shapes of this table. Sub-tasks nest under their parent this way; there is no separate sub-task endpoint |
+| `subtask` | `subtaskId`, `event` | An event of a sub-task. `event` is one of `assigned`, `output`, `review`, `skipped`, `done`, `stopped`, `failed`, in the shapes of this table. Sub-tasks nest under their parent this way; there is no separate sub-task endpoint |
 | `combine` | `model`, `used`, `failed`, `note?` | The sub-task results were combined. `model` is `null` when no overseer was online. `note` says why a fallback answer was used |
 | `message` | `note` | The owner sent a message (see [below](#send-a-message-to-a-task)) |
 | `done` | `result` | The task finished and waits for approval. Also recorded when a revision finishes |
@@ -324,6 +324,7 @@ event; nothing happens off the timeline.
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 | `budget` | `scope`, `limit`, `phase` (`warning` or `reached`), `used`, `of` | A call made for this task took a budget past its warning line or its limit (see [budgets](#budgets-and-spend)) |
+| `skipped` | `role` (`worker` or `overseer`), `model`, `reason` | The budget or data policy stopped a review or the rework a reviewer asked for. The latest answer is kept and the task carries on to `awaiting_approval`; `reason` says which limit and what was kept |
 
 ## Start a task
 
@@ -477,6 +478,11 @@ characters, 12,000 characters in all, with a line saying how many earlier
 notes were left out), fenced like a sub-task result, and told that they are
 the owner's instruction and that the revised answer should follow them. Where
 notes disagree, the most recent note wins, and the worker is told the same.
+
+The revision is charged to whoever sent the message: a named token's message
+counts against that token's budget (and is refused with 503 when the token's
+own limit leaves no worker), even on a task the owner or another token
+started. The data policy stays the task's own.
 
 **200** with the task, now `running`. The `message` event is on the timeline.
 When the revision finishes:
@@ -981,6 +987,11 @@ also expose `stale`. A result contains `model`, `skill`, `score`, `passed`,
 connection failures), `errored` (true when the model had any error in the run;
 such results never feed routing), `timeMs`, and optional `inputTokens`,
 `outputTokens`, `cost` when reported. Unknown usage is absent.
+Eval calls go through the same [budgets](#budgets-and-spend) as tasks: each
+is written to `usage.jsonl` as the owner's, with the run's `id` as its job,
+and a limit that is reached stops the eval's calls like any other. A task
+that a limit stopped counts in `errors`, and the run's `failed` event says
+`was not sent:` and which limit.
 `timeoutMs` is an integer from 1 to 300000. Unknown body fields are rejected.
 The owner stop-all route also cancels evals. A named token cannot cancel evals
 through stop-all. Score provenance is in `/api/models`: `scoreSources` per
@@ -1053,6 +1064,22 @@ Chats take `data` the same way on `POST /api/chats`; the chat's summary has
 `data`, and `POST /api/chats/:id/model` answers 400 for a model the chat's
 policy rules out.
 
+What one chat learns stays at its level. A chat only sees what came from a
+chat at its own level or a looser one:
+
+- `search_chats` skips saved chats stricter than the asking chat. A saved
+  chat with no level (made before data policies) counts as `dataPolicy`.
+- A note saved with `remember` in a chat stricter than `allow` is written to
+  `memory.md` with its level, as `- [local-only] the note`, and only chats at
+  that level or stricter get it in their prompt (without the tag). Notes
+  without a tag, as in every memory file from before, count as `dataPolicy`.
+  `forget` only sees and removes notes its chat could see.
+- A job made with `schedule_job` in a chat stricter than `allow` keeps that
+  level (`data` on the job, also accepted on `POST /api/schedules`), runs at
+  it, and is not listed by `list_jobs` in a looser chat.
+- Skills a chat proposes wait for the owner, who decides what goes into
+  every chat.
+
 ## Budgets and spend
 
 Every model call made for a task or chat is written to `usage.jsonl` in the
@@ -1066,14 +1093,18 @@ guessed:
 - otherwise, when the provider sends token counts and you set a `price`
   (per million tokens) on the provider or model, the cost is worked out from
   them (`costFrom: "price"`);
-- `local-only` models, models priced `{ input: 0, output: 0 }` and the
-  subscription workers are free (`cost: 0`, `costFrom: "free"`);
+- models priced `{ input: 0, output: 0 }`, and `local-only` models and the
+  subscription workers with no `price`, are free (`cost: 0`, `costFrom:
+  "free"`). A `price` set on a `local-only` model (a rented GPU) is used;
 - anything else is unknown (`cost: null`). Unknown costs are counted
   separately (`unknownCost`), never added as zero.
 
 The OpenAI-compatible client reads `usage` from plain replies and from the
-last chunk of a streamed reply when the server sends it. The Anthropic and
-Google adapters do not report usage yet, so their calls count as unknown.
+chunks of a streamed reply when the server sends it; a later chunk only
+replaces the fields it gives. The Anthropic and Google adapters do not report
+usage yet, so their calls count as unknown, and the core logs a warning at
+start-up for every spend limit that covers such a provider. Each finished
+subscription CLI run is written as one free call with unknown tokens.
 
 ```yaml
 providers:
@@ -1104,15 +1135,28 @@ budgets:
 | `tokens.<name>` | The same four limits for one named token's calls |
 
 - No `budgets` section, or no limit in it, means no limit, as before.
-- Limits are checked before every call, so a task stops mid-way when a
-  limit is reached: the next model is picked from those still allowed, an
-  overseer that is no longer allowed is skipped, and when nothing is left the
-  task fails with the reason.
+- Limits are checked before every call. Once a limit is reached, later
+  picks only choose models still allowed. A review or a rework the reviewer
+  asked for that is no longer allowed is skipped with a `skipped` event, and
+  the latest answer waits for approval. When no worker is left for the work
+  itself the task fails with the reason. A coding worker is checked before
+  each of its turns, so a limit reached during its run stops it at its next
+  turn and the task fails with the reason; it does not move to a free model
+  part way. A chat turn stops the same way with an error, and the chat's next
+  message picks a model that is still allowed.
+- The check happens before a call and the cost is known only after it, so
+  calls that start together can all pass: spend can go past a limit by at
+  most the cost of the calls that were already running when it was reached
+  (with `tasks.queue.perModel` and parallel sub-tasks, a few calls).
 - A token limit (`monthlyTokens`, `dailyTokens`) stops every model in its
   scope, free ones included.
 - Spend of calls with unknown cost cannot be counted, so a spend limit does
   not stop them; `unknownCost` shows how many there were.
+- `tokens` names are matched without regard to case, as token names are.
 - Budgets are set in `config.yaml` only, and read at start-up.
+- A named token sees only its own figures. On tasks that a named token
+  started or sent a message to, `budget` events are only for that token's
+  own scope, and a refusal names any other limit without its amounts.
 
 `GET /api/budgets`: owner only (a named token gets 403). `{ "settings",
 "status" }`, where `status` is `{ "dataPolicy", "warnAt", "onLimit",

@@ -1,7 +1,7 @@
 import { dayStart, isFreePrice, isMonthlyLimit, isSpendLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type Totals, type UsageEntry } from "./budgets.js";
-import { DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, type DataLevel } from "./data-policy.js";
+import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, type DataLevel, type DataView } from "./data-policy.js";
 import type { ChatFn, TurnFn, Usage } from "./llm.js";
-import type { Role } from "./config.js";
+import type { ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
 
 export const OWNER_NAME = "owner";
@@ -79,8 +79,23 @@ const hasLimits = (limits: Limits | undefined): limits is Limits => limits !== u
 const amount = (key: LimitKey, value: number) => (isSpendLimit(key) ? value.toFixed(2) : String(value));
 
 export function isFree(model: Destination): boolean {
-  return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only" || isFreePrice(model.price);
+  if (model.price !== undefined) return isFreePrice(model.price);
+  return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only";
 }
+
+const ADAPTERS_WITHOUT_USAGE: ProviderConfig["kind"][] = ["anthropic", "google"];
+
+export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings): string[] {
+  const unmetered = providers.filter((p) => ADAPTERS_WITHOUT_USAGE.includes(p.kind));
+  const hasSpendLimit = (limits: Limits | undefined) => limits !== undefined && LIMIT_KEYS.some((key) => isSpendLimit(key) && limits[key] !== undefined);
+  const notice = (p: ProviderConfig, where: string) => `budgets: ${where} cannot count the spend of provider ${p.id}: its ${p.kind} adapter reports no usage, so its calls count as unknown cost and a spend limit does not stop them`;
+  return unmetered.flatMap((p) => [
+    ...(hasSpendLimit(budgets.providers[p.id]) ? [notice(p, `the spend limit on providers.${p.id}`)] : []),
+    ...(hasSpendLimit(budgets) ? [notice(p, "the overall spend limit")] : []),
+  ]);
+}
+
+const tokenKey = (name: string): string => name.toLowerCase();
 
 function costOf(model: Destination, usage: Usage | undefined, inputTokens: number | null, outputTokens: number | null): { cost: number | null; costFrom: CostSource | null } {
   const reported = usage?.cost;
@@ -104,6 +119,10 @@ export class Guard {
     this.ledger = new UsageLedger(ledgerFile, now);
   }
 
+  viewFor(level: DataLevel): DataView {
+    return dataView(level, this.settings.dataPolicy);
+  }
+
   jobLevel(requested: DataLevel | undefined, byOwner: boolean): DataLevel {
     return jobDataLevel(this.settings.dataPolicy, requested, byOwner);
   }
@@ -117,8 +136,8 @@ export class Guard {
     const scopes: Scope[] = [{ name: "overall", limits: budgets, match: () => true }];
     const forProvider = this.limitsOf(budgets.providers, provider);
     if (hasLimits(forProvider)) scopes.push({ name: `provider ${provider}`, limits: forProvider, match: (e) => e.provider === provider });
-    const forToken = by === OWNER_NAME ? undefined : this.limitsOf(budgets.tokens, by);
-    if (hasLimits(forToken)) scopes.push({ name: `token ${by}`, limits: forToken, match: (e) => e.by === by });
+    const forToken = by === OWNER_NAME ? undefined : this.limitsOf(budgets.tokens, tokenKey(by));
+    if (hasLimits(forToken)) scopes.push({ name: `token ${by}`, limits: forToken, match: (e) => tokenKey(e.by) === tokenKey(by) });
     return scopes;
   }
 
@@ -135,10 +154,16 @@ export class Guard {
         const limit = scope.limits[key];
         if (limit === undefined || (isSpendLimit(key) && freeStillRuns)) continue;
         const used = this.used(scope, key);
-        if (used >= limit) return `the ${LIMIT_WORDS[key]} for ${scope.name} (${amount(key, limit)}) is used up (${amount(key, used)} used)`;
+        if (used < limit) continue;
+        if (!this.shownTo(scope, by)) return `the ${LIMIT_WORDS[key]} for ${scope.name} is used up`;
+        return `the ${LIMIT_WORDS[key]} for ${scope.name} (${amount(key, limit)}) is used up (${amount(key, used)} used)`;
       }
     }
     return null;
+  }
+
+  private shownTo(scope: Scope, by: string): boolean {
+    return by === OWNER_NAME || scope.name === `token ${by}`;
   }
 
   refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
@@ -174,6 +199,7 @@ export class Guard {
     this.ledger.add(entry);
     if (!job.onBudget) return;
     scopes.forEach((scope, i) => {
+      if (!this.shownTo(scope, job.by)) return;
       LIMIT_KEYS.forEach((key, k) => {
         const limit = scope.limits[key];
         if (limit === undefined) return;
@@ -239,7 +265,7 @@ export class Guard {
     const budgets = this.settings.budgets;
     const month = this.ledger.since(monthStart(this.now()));
     const providerNames = new Set([...Object.keys(budgets.providers), ...month.map((e) => e.provider)]);
-    const tokenNames = new Set([...Object.keys(budgets.tokens), ...month.map((e) => e.by).filter((by) => by !== OWNER_NAME)]);
+    const tokenNames = new Set([...Object.keys(budgets.tokens), ...month.map((e) => tokenKey(e.by)).filter((by) => by !== OWNER_NAME)]);
     const { providers: _providers, tokens: _tokens, warnAt, onLimit, ...overall } = budgets;
     return {
       dataPolicy: this.settings.dataPolicy,
@@ -247,12 +273,13 @@ export class Guard {
       onLimit,
       overall: this.scopeStatus(overall, () => true),
       providers: Object.fromEntries([...providerNames].sort().map((id) => [id, this.scopeStatus(this.limitsOf(budgets.providers, id), (e) => e.provider === id)])),
-      tokens: Object.fromEntries([...tokenNames].sort().map((name) => [name, this.scopeStatus(this.limitsOf(budgets.tokens, name), (e) => e.by === name)])),
+      tokens: Object.fromEntries([...tokenNames].sort().map((name) => [name, this.scopeStatus(this.limitsOf(budgets.tokens, name), (e) => tokenKey(e.by) === name)])),
       ledgerProblem: this.ledger.problem,
     };
   }
 
   usageOf(by: string): ScopeStatus & { token: string } {
-    return { token: by, ...this.scopeStatus(by === OWNER_NAME ? {} : this.limitsOf(this.settings.budgets.tokens, by), (e) => e.by === by) };
+    if (by === OWNER_NAME) return { token: by, ...this.scopeStatus({}, (e) => e.by === OWNER_NAME) };
+    return { token: by, ...this.scopeStatus(this.limitsOf(this.settings.budgets.tokens, tokenKey(by)), (e) => tokenKey(e.by) === tokenKey(by)) };
   }
 }

@@ -28,3 +28,12 @@ export function readDataLevel(raw: unknown, name: string): DataLevel | undefined
   if (!isDataLevel(raw)) throw new Error(`${name} must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`);
   return raw;
 }
+
+export interface DataView {
+  level: DataLevel;
+  sees: (stored: DataLevel | undefined) => boolean;
+}
+
+export function dataView(level: DataLevel, installDefault: DataLevel = DEFAULT_DATA_LEVEL): DataView {
+  return { level, sees: (stored) => mayReceive(level, stored ?? installDefault) };
+}

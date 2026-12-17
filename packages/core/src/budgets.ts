@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 export interface Price {
@@ -58,13 +58,16 @@ function readLimits(raw: unknown, name: string, extraKeys: string[] = []): Limit
   return limits;
 }
 
-function readNamedLimits(raw: unknown, name: string, isKnown: (key: string) => string | null): Record<string, Limits> {
+function readNamedLimits(raw: unknown, name: string, isKnown: (key: string) => string | null, keyOf: (key: string) => string = (key) => key): Record<string, Limits> {
   const given = settingsMap(raw, name);
-  return Object.fromEntries(Object.entries(given).map(([key, value]) => {
+  const read: Record<string, Limits> = {};
+  for (const [key, value] of Object.entries(given)) {
     const problem = isKnown(key);
     if (problem) throw new Error(`${name}.${key} ${problem}`);
-    return [key, readLimits(value, `${name}.${key}`)];
-  }));
+    if (Object.hasOwn(read, keyOf(key))) throw new Error(`${name}.${key} is given twice (names are not case-sensitive)`);
+    read[keyOf(key)] = readLimits(value, `${name}.${key}`);
+  }
+  return read;
 }
 
 export function normalizeBudgets(raw: unknown, providerIds: string[]): BudgetSettings {
@@ -79,7 +82,7 @@ export function normalizeBudgets(raw: unknown, providerIds: string[]): BudgetSet
     warnAt,
     onLimit: onLimit as OnLimit,
     providers: readNamedLimits(given.providers, "budgets.providers", (id) => (providerIds.includes(id) ? null : `names no provider in providers (known: ${providerIds.join(", ") || "none"})`)),
-    tokens: readNamedLimits(given.tokens, "budgets.tokens", (token) => (TOKEN_NAME.test(token) && token !== "owner" ? null : "is not a token name (letters, digits, . _ and -, not owner)")),
+    tokens: readNamedLimits(given.tokens, "budgets.tokens", (token) => (TOKEN_NAME.test(token) && token.toLowerCase() !== "owner" ? null : "is not a token name (letters, digits, . _ and -, not owner)"), (token) => token.toLowerCase()),
   };
 }
 
@@ -158,18 +161,34 @@ export function totalsOf(entries: UsageEntry[]): Totals {
   return totals;
 }
 
+const LEDGER_MODE = 0o600;
+
 export class UsageLedger {
   private entries: UsageEntry[] = [];
+  private endsMidLine = false;
   problem: string | null = null;
 
   constructor(private file: string | null, private now: () => number = Date.now) {
-    if (file && existsSync(file)) this.load(file);
+    if (!file || !existsSync(file)) return;
+    this.makePrivate(file);
+    this.load(file);
+  }
+
+  private makePrivate(file: string): void {
+    try {
+      chmodSync(file, LEDGER_MODE);
+    } catch (e) {
+      this.problem = `${file} could not be made private (${e instanceof Error ? e.message : String(e)})`;
+      console.warn(this.problem);
+    }
   }
 
   private load(file: string): void {
     const from = monthStart(this.now());
     let unreadable = 0;
-    for (const line of readFileSync(file, "utf8").split("\n")) {
+    const text = readFileSync(file, "utf8");
+    this.endsMidLine = text.length > 0 && !text.endsWith("\n");
+    for (const line of text.split("\n")) {
       if (!line.trim()) continue;
       let parsed: unknown;
       try {
@@ -193,7 +212,8 @@ export class UsageLedger {
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
-      appendFileSync(this.file, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+      appendFileSync(this.file, `${this.endsMidLine ? "\n" : ""}${JSON.stringify(entry)}\n`, { mode: LEDGER_MODE });
+      this.endsMidLine = false;
     } catch (e) {
       this.problem = `Usage could not be saved to ${this.file} (${e instanceof Error ? e.message : String(e)}); it is counted until the core restarts`;
       console.warn(this.problem);
