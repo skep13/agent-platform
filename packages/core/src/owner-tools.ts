@@ -4,7 +4,7 @@ import { isAccess, ScheduleError, type Schedule, type ScheduleCreator, type Sche
 import type { Tier } from "./safety.js";
 import { fail, ok, type Tool } from "./tools.js";
 
-const OWNER_ONLY_TIER: Tier = "publish";
+export const OWNER_ONLY_TIER: Tier = "publish";
 
 /**
  * Tools only for chats the owner is in: never for scheduled jobs or Telegram, so text an

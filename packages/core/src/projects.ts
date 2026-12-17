@@ -16,7 +16,7 @@ export type WhoApproves = (typeof APPROVERS)[number];
 
 export type ApprovalRules = Record<ApprovalAction, WhoApproves>;
 
-export const DEFAULT_APPROVALS: ApprovalRules = { apply: "granted", pullRequest: "owner", commands: "granted" };
+export const DEFAULT_APPROVALS: ApprovalRules = { apply: "owner", pullRequest: "owner", commands: "granted" };
 
 const OWNER_ONLY_APPROVALS: ApprovalRules = { apply: "owner", pullRequest: "owner", commands: "owner" };
 export const DATA_LEVEL_OF_REMOVED_PROJECT: DataLevel = "local-only";

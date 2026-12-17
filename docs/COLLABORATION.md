@@ -38,6 +38,178 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · Commands a named token causes run in the sandbox (branch `token-chats-jailed`, not pushed)
+
+- HIGH (pre-existing): a named token's own chat ran commands on the host as
+  the service user. `node` and `python` are on the default allowed list with
+  any arguments, so `write_file x.js` then `run_command "node x.js"` (no
+  question asked) read the shared folder and `dataDir/owner-token`; with
+  that token, `GET /api/files` and `GET /api/tokens` answered 200. Any named
+  token could become the owner. Reproduced on a real core.
+- `chat-service.ts`: a turn runs in the sandbox (or the container when one
+  applies) when the chat is unattended or `causedByToken`: made by a named
+  token, the message came from a named token (so a token posting into an
+  owner's chat is jailed too), or a token has touched it (below). `tasks.ts`: `runsJailed` does the same
+  for a task a named token started, `interactive` or not, and for a
+  revision a named token asked for. Owner chats and owner `interactive`
+  tasks are unchanged.
+- `jail.ts`: the sandbox now also hides the shared folder (`dropDir()`),
+  unless it is the job's own folder (the owner's jobs and phone chats, and a
+  token's job without a project repository, run on it). A hidden path that
+  is the job's own folder is no longer remounted read-only.
+- Checked, no change needed: no tool path besides `run_command` runs code
+  (subtasks have no tools, evals have no tools and are owner only, the
+  skill-store check is already jailed, subscription workers are owner only).
+  Jobs a token set up were already jailed (unattended). Inside the sandbox
+  on Linux: the owner token is gone by absolute path, `/proc/self/cwd`,
+  `../` and a symlink made in the job folder; only `PATH`, `LANG`, `CI`,
+  `HOME`, `TMPDIR` reach the command; only the jail's two processes are
+  visible; the open descriptors are the command's own stdio and Node's
+  internals. `read_file` on a symlink to the token refuses ("leads
+  outside"). With no sandbox, `runnerFor` already refuses when `jail` is
+  set, so token chats and tasks now fail closed with `NO_JAIL`.
+- MCP tools and the agent browser run in the owner's own processes (the
+  browser with Annex's profile, where the owner may be signed in), so the
+  same chats no longer get them by default. `mcp.ts`: a server in
+  `~/.annex/mcp.json` with `"tokens": true` (default false) also gives
+  `startMcp`'s new `tokenTools`, which always ask, `trusted` or not, at the
+  `publish` tier (`OWNER_ONLY_TIER`, now exported from `owner-tools.ts`), so
+  a token's answer gets 403. `config.ts`: `browser.tokens` (default false)
+  offers the browser to those chats, with its questions at the same tier
+  (`onlyOwnerAnswers` in `chat-service.ts`). Tasks never had either.
+- Review 1 of this branch (after merging PR 40):
+  - F1 HIGH (pre-existing): a token's jailed turn could write `AGENTS.md`
+    and a script into the working copy, and the owner's next turn there ran
+    unjailed, took that `AGENTS.md` as the owner's instructions and ran the
+    script with allowlisted `node`; a token's "always" also answered in the
+    owner's later turns. Now sticky: `Live.tokenTouched`, saved as
+    `SavedSession.tokenTouched`, is set when a named token sends a message
+    or answers a question (`answerApproval` takes who answered), and
+    `causedByToken` includes it, so every later turn is jailed and gets no
+    owner MCP tools or browser. "Always" answers from tokens go to
+    `alwaysFromTokens` and count only in turns a token causes. In such
+    chats the instruction files get a heading that says they may not be the
+    owner's (`chatSystemPrompt(..., instructionsFromOwner)`). Tasks:
+    `Task.touchedByToken` is set by a token's revision or answer;
+    `runsJailed` includes it; a token's "always" (`alwaysFromTokens`) counts
+    only in jailed passes (`approverFor` gets the pass's `jailed`).
+  - F2 MEDIUM (pre-existing): `POST /api/tasks/:id/pr/comments` by a token
+    started the revision as the owner (`sendReviewComments` left
+    `fromOwner` and `spender` at their defaults), unjailed. The route now
+    passes `heldByOwner(c)` and `nameOf(c)`. `message()` has no other caller
+    with defaults from a token route.
+  - F3 MEDIUM (pre-existing): a token's plan-mode chat (and `@` mentions)
+    read the owner's real checkout in the core process, untracked files
+    such as `.env` included. `rootOf` now uses the working copy when a token
+    caused or touched the chat.
+  - Lows: `browser_click` and `browser_type` in a token's turn ask (owner
+    only) before acting on a page whose site the turn has not approved
+    (`askBeforeActing`); jobs a token set up get no opted-in MCP tools
+    (nobody is there to answer, and a `full` job's approver says yes to
+    everything); the two tests that stopped early on 403 after PR 40 now
+    use a granted project chat; a nested `.git` a token made gives 409 on
+    `GET /api/chats/:id/diff` instead of 500 (chosen over refusing writes,
+    because a jailed `node` could make one anyway).
+  - Noted, not changed: inside bwrap `/proc/1/cmdline` is bwrap's command
+    line and lists the hidden paths and the job root (names only, no
+    content); a token's job with no project runs on the shared folder and
+    sees all of it (approved by the owner, PR 38; worth a line in the
+    approval text); with a container and `tasks.container.network: true`
+    a token's commands have the network (API.md says so now); owner jailed
+    runs no longer see the shared folder, and an owner chat a token has
+    touched loses the browser and owner MCP tools.
+- Review 2 of this branch:
+  - N1 MEDIUM (from review 1's fix): `tokenTouched` was saved only when the
+    turn ended, so a token could park its turn on a question, and after a
+    restart the owner's next turn ran its files unjailed. `markTokenTouched`
+    now saves the chat at once (in `send` before the turn and in
+    `answerApproval`) and refuses with 503 when it cannot. A task's answer
+    path saves `touchedByToken` at once too.
+  - N2 HIGH (pre-existing): any named token could apply its chat (and a task
+    by the same rule) into the owner's checkout, with no project, and the
+    owner's next fresh chat ran the token's script and read its `AGENTS.md`
+    as the owner's. `DEFAULT_APPROVALS.apply` is now `owner`, which covers
+    work with no project and new projects; a project can still set
+    `granted`, and API.md and `annex project rule` help say what that means.
+    Existing projects keep the `granted` they were saved with (they store
+    all three rules, so a default cannot be told from a choice): Jacob may
+    want a migration or a note in the release.
+  - N3 MEDIUM (pre-existing): `remember` (and `forget`) were offered in
+    token turns and wrote the owner's global notes (or the project's), which
+    every owner chat puts in its prompt. Neither is offered in a turn a
+    token causes or in a chat it touched. Checked the other things owner
+    prompts include: instruction files (handled by apply and the untrusted
+    heading), approved skills (`propose_skill` stays, since only the owner
+    can approve a proposal and sees its body), project notes (only by
+    `remember` and the owner-only memory routes) and the file overview.
+    Instruction files in the shared folder, which a token's job with no
+    project can write, are now shown to the owner's jobs and phone chats
+    under the untrusted heading.
+  - Lows: untrusted instruction lines are quoted with `| ` (K1); API.md has
+    the upgrade note (chats a token wrote in before this change have no
+    flag) and that with no sandbox the owner cannot run commands in a
+    touched chat.
+  - Left for Jacob (review 2 L4, pre-existing): with `commands: granted`, a
+    granted token answering "once" to a question from the owner's own
+    unjailed turn (or owner `interactive` task) lets that one command run
+    outside the sandbox. The token cannot choose the command. Closing it
+    would mean tokens answer only questions from sandboxed work, which
+    changes what `safety.test.ts` "lets it answer the rest" and the
+    commands-rule test in `projects.test.ts` were written to allow, so it
+    is your call.
+  - macOS CI (PR 41, run 49994782904): 9 jailed token tests failed with
+    `EPERM ... lstat` on a folder above the job folder. Cause, not only the
+    test layout: on macOS `deny file-read*` on a subpath also denies
+    looking up the hidden folder itself, and node resolves a script's path
+    by `lstat` on every folder above it. Real installs keep chat and task
+    working copies in `~/.annex/sandboxes`, inside the hidden `~/.annex`,
+    so jailed `node` (and similar) runs there failed the same way before
+    this branch (non-`interactive` tasks); this branch made it reach token
+    chats and the tests. `jail.ts` now adds `(allow file-read-metadata
+    (literal ...))` for each hidden folder between a hidden path and the
+    job folder (`hiddenFoldersAbove`), after the deny, so lookups pass while
+    listing and reading stay denied. Not run on a Mac here (VM 114 was
+    unreachable); the profile text was printed and checked, and the PR's
+    macOS CI is the proof.
+  - Jacob's tests changed for the new rules: `projects.test.ts` expects
+    `apply: owner` as the default (also for work with no project), the
+    approve test sets `apply: granted` on its open project, and the
+    grant-gone test no longer lists `remember` and `forget` for a token's
+    turn; in `safety.test.ts` the action-log test now shows a named token's
+    `/approve` refused (403) and the owner's recorded.
+- Defaults chosen with no precedent, for Jacob to confirm or change: a
+  token's chat and `interactive` task lose the network inside commands and
+  can no longer write outside their working copy (as unattended runs);
+  tokens on a machine without bubblewrap or the macOS sandbox cannot run
+  commands at all, which includes every Windows machine (`jailAvailable`
+  is false off macOS and Linux), unless a container runtime applies, where
+  commands other than `git` run in the container; owner jailed runs
+  (non-`interactive` tasks) no longer see the shared folder; MCP and the
+  browser are off for tokens until the owner opts in, and an opted-in
+  `trusted` server still asks the owner in token chats.
+- Tests: `token-jail.test.ts` (token own chat, token message in an owner
+  chat, token task `interactive` and not, a token's revision of an owner's
+  `interactive` task, token job, owner chat unchanged, shared folder hidden
+  in the jail) and `token-jail-missing.test.ts` (no
+  sandbox: token chat and token `interactive` task refused, owner chat
+  runs). Red on 885be17 except the token job and owner-unchanged checks,
+  which pass there by design; all green after. `token-tools.test.ts`
+  (token chat and token message in an owner chat get no owner MCP tools
+  and no browser, the owner's chat keeps both, token tasks get neither,
+  `browser.tokens` parsing, opted-in tools offered with a token's answer
+  403 and the owner's 200): red on 3961ac5 except the owner
+  and task checks; the 403 part also failed when the tier was taken out.
+  `token-sticky.test.ts` (T2, T2 after a restart, T2b, T3, J4, the task
+  case, R2, L1, L2, L5): red on the merge 10a0779 except T2b (PR 40
+  already answers 403); the instruction heading check also failed with the
+  heading forced back to the owner's. Its review 2 block (N1 restart while
+  a question waits, A1, A2 with explicit `granted`, task apply, M1, K1, the
+  shared folder heading, an owner control): red on f335ec2 except the
+  owner control, which passes there by design.
+- Not covered here: a secret folder nested inside a job's own folder is
+  shown again when the job folder is mounted (pre-existing, needs an odd
+  layout); `search_chats` and approvals on others' chats are on PR 40.
+
 ### 2026-12-17 · drew-codes-things · What a token may do in chats it did not make (branch `token-chat-scope`, not pushed)
 
 - P1 (pre-existing): a named token could post into the owner's chats with no

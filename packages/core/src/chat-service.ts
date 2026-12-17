@@ -31,6 +31,8 @@ import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
+import { OWNER_ONLY_TIER } from "./owner-tools.js";
+import { UntrustedGitError } from "./git-hardening.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import type { DataLevel, DataView } from "./data-policy.js";
@@ -39,6 +41,7 @@ import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
 /** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
 const READ_ONLY_OWNER = new Set(["list_jobs"]);
+const NOTE_WRITERS = new Set(["remember", "forget"]);
 
 export type ChatEvent =
   | { type: "status"; status: ChatStatus }
@@ -109,8 +112,10 @@ export interface ChatServiceDeps {
   resolveRepo: (given?: string) => string | null;
   /** Tools from MCP servers, offered next to the built-in ones. */
   extraTools?: () => Tool[];
+  tokenTools?: () => Tool[];
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
+  browserForTokens?: boolean;
   /** Tools only for chats the owner is in (memory and schedules), never for unattended runs. */
   ownerTools?: (view: DataView, project?: ProjectMemory, creator?: ScheduleCreator) => Tool[];
   container?: ContainerSettings;
@@ -126,6 +131,7 @@ interface Pending {
   reason: string;
   tier?: Tier;
   resolve: (d: Decision) => void;
+  answeredBy?: string;
 }
 
 interface Live {
@@ -143,6 +149,9 @@ interface Live {
   abort: AbortController | null;
   pending: Map<string, Pending>;
   always: Set<string>;
+  alwaysFromTokens: Set<string>;
+  tokenTouched: boolean;
+  turnBy: string;
   seq: number;
   /** The number of the last event before the running turn. */
   turnSeq: number;
@@ -207,6 +216,16 @@ export function checkFolder(given: string, home = homedir()): string {
   const fromHome = relative(realpathSync(home), real);
   if (fromHome.split(sep).some((part) => part.startsWith(".") && part !== "..")) throw new ChatStateError("Hidden folders in your home folder are off limits.", "invalid");
   return real;
+}
+
+function onlyOwnerAnswers(tool: Tool): Tool {
+  return {
+    spec: tool.spec,
+    run: (args, ctx) => {
+      const approve = ctx.approve;
+      return tool.run(args, approve ? { ...ctx, approve: (req) => approve({ ...req, tier: OWNER_ONLY_TIER }) } : ctx);
+    },
+  };
 }
 
 /** A chat on a plain folder (not a git repository) has no working copy, so it can only read. */
@@ -320,13 +339,14 @@ export class ChatService {
     l.project = saved.project;
     l.unattended = savedUnattended(saved);
     l.onSharedFolder = saved.onSharedFolder;
+    l.tokenTouched = saved.tokenTouched === true;
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
     return l;
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -434,6 +454,8 @@ export class ChatService {
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
     if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
+    if (by !== OWNER_NAME) this.markTokenTouched(l);
+    l.turnBy = by;
     const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
@@ -448,7 +470,7 @@ export class ChatService {
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
   private rootOf(l: Live): string {
-    return l.mode === "plan" && !l.checkpoints.length ? l.sandbox.repo : l.sandbox.path;
+    return l.mode === "plan" && !l.checkpoints.length && !this.causedByToken(l, l.turnBy) ? l.sandbox.repo : l.sandbox.path;
   }
 
   /** Sends a message and waits for the whole answer. */
@@ -477,26 +499,31 @@ export class ChatService {
       l.todos = items;
       this.emit(l, { type: "todo", items });
     });
-    const all: Tool[] = [...defaultTools(), todoTool, ...(this.deps.extraTools?.() ?? [])];
+    const byToken = this.causedByToken(l, job.by);
+    const mcpTools = !byToken ? (this.deps.extraTools?.() ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
+    const all: Tool[] = [...defaultTools(), todoTool, ...mcpTools];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level);
     const access = this.projectAccess(l, job.by);
     const locked = access === "locked";
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project, chatsShownTo(creator)).filter((t) => !locked || t.spec.name !== "search_chats");
-    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken, l.id, view, project, chatsShownTo(creator)).filter((t) => !locked || t.spec.name !== "search_chats");
+    const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
+    const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
+    const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
-      const container = l.unattended ? await this.containerFor(l) : undefined;
+      const jailed = l.unattended || byToken;
+      const container = jailed ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
         model: model.name,
         turn: this.guard.turnFn(this.deps.turn, job),
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l))}${known ? `\n\n${known}` : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo))}${known ? `\n\n${known}` : ""}`,
         history: l.history,
         tools,
         signal,
@@ -504,7 +531,7 @@ export class ChatService {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
-        jail: l.unattended,
+        jail: jailed,
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
@@ -524,6 +551,10 @@ export class ChatService {
     }
   }
 
+  private causedByToken(l: Live, actor: string): boolean {
+    return l.tokenTouched || l.by !== OWNER_NAME || actor !== OWNER_NAME;
+  }
+
   private async containerFor(l: Live): Promise<JobContainer | undefined> {
     const settings = this.deps.container;
     if (!settings) return undefined;
@@ -537,10 +568,13 @@ export class ChatService {
     if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
     const key = approvalKey(req.command);
     const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
-    if (!everyTime && l.always.has(key)) return true;
+    const tokenTurn = l.turnBy !== OWNER_NAME;
+    if (!everyTime && (l.always.has(key) || (tokenTurn && l.alwaysFromTokens.has(key)))) return true;
     const id = randomUUID();
+    let asked: Pending | undefined;
     const decision = await new Promise<Decision>((resolve) => {
-      l.pending.set(id, { id, command: req.command, reason: req.reason, tier: req.tier, resolve });
+      asked = { id, command: req.command, reason: req.reason, tier: req.tier, resolve };
+      l.pending.set(id, asked);
       this.setStatus(l, "waiting");
       this.emit(l, { type: "approval", id, command: req.command, reason: req.reason, ...(req.tier ? { tier: req.tier } : {}), everyTime });
       l.abort?.signal.addEventListener("abort", () => resolve("deny"), { once: true });
@@ -548,7 +582,8 @@ export class ChatService {
     l.pending.delete(id);
     this.emit(l, { type: "approval_answer", id, decision });
     if (l.abort && !l.abort.signal.aborted) this.setStatus(l, "running");
-    if (decision === "always" && !everyTime) l.always.add(key);
+    const grantedByToken = (asked?.answeredBy ?? OWNER_NAME) !== OWNER_NAME;
+    if (decision === "always" && !everyTime) (grantedByToken ? l.alwaysFromTokens : l.always).add(key);
     return decision !== "deny";
   }
 
@@ -560,10 +595,12 @@ export class ChatService {
     return this.live.get(id)?.pending.get(approvalId)?.tier ?? null;
   }
 
-  answerApproval(id: string, approvalId: string, decision: Decision): void {
+  answerApproval(id: string, approvalId: string, decision: Decision, by = OWNER_NAME): void {
     const l = this.live.get(id);
     const p = l?.pending.get(approvalId);
     if (!l || !p) throw new ChatStateError("That question was already answered.", "not_found");
+    if (by !== OWNER_NAME) this.markTokenTouched(l);
+    p.answeredBy = by;
     p.resolve(decision);
   }
 
@@ -598,7 +635,10 @@ export class ChatService {
   async diff(id: string): Promise<DiffResult> {
     const l = await this.open(id);
     if (readOnlyFolder(l.sandbox)) return { files: [], patch: "" };
-    return diffSandbox(l.sandbox, undefined, l.base);
+    return diffSandbox(l.sandbox, undefined, l.base).catch((e: unknown) => {
+      if (e instanceof UntrustedGitError) throw new ChatStateError(e.message, "conflict");
+      throw e;
+    });
   }
 
   async undo(id: string): Promise<void> {
@@ -692,34 +732,49 @@ export class ChatService {
 
   // ---- saving
 
+  private markTokenTouched(l: Live): void {
+    if (l.tokenTouched) return;
+    l.tokenTouched = true;
+    try {
+      this.saveSession(l);
+    } catch (e) {
+      throw new ChatStateError(`This chat could not be saved, so nothing from a named token was taken: ${e instanceof Error ? e.message : String(e)}`, "unavailable");
+    }
+  }
+
   private persist(l: Live): void {
     try {
-      if (!l.history.length) return;
-      this.store.save({
-        id: l.id,
-        repo: l.sandbox.repo,
-        sandboxPath: l.sandbox.path,
-        branch: l.sandbox.branch,
-        base: l.base,
-        checkpoints: l.checkpoints,
-        provider: l.model?.provider,
-        model: l.model?.name,
-        mode: l.mode,
-        history: l.history,
-        todos: l.todos,
-        title: l.title,
-        created: l.created,
-        updated: new Date().toISOString(),
-        data: l.data,
-        by: l.by,
-        ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
-        ...(l.project === undefined ? {} : { project: l.project }),
-        unattended: l.unattended,
-        ...(l.onSharedFolder === undefined ? {} : { onSharedFolder: l.onSharedFolder }),
-      });
+      this.saveSession(l);
     } catch {
       /* a chat that cannot be saved must not stop the work */
     }
+  }
+
+  private saveSession(l: Live): void {
+    if (!l.history.length) return;
+    this.store.save({
+      id: l.id,
+      repo: l.sandbox.repo,
+      sandboxPath: l.sandbox.path,
+      branch: l.sandbox.branch,
+      base: l.base,
+      checkpoints: l.checkpoints,
+      provider: l.model?.provider,
+      model: l.model?.name,
+      mode: l.mode,
+      history: l.history,
+      todos: l.todos,
+      title: l.title,
+      created: l.created,
+      updated: new Date().toISOString(),
+      data: l.data,
+      by: l.by,
+      ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
+      ...(l.project === undefined ? {} : { project: l.project }),
+      unattended: l.unattended,
+      ...(l.onSharedFolder === undefined ? {} : { onSharedFolder: l.onSharedFolder }),
+      ...(l.tokenTouched ? { tokenTouched: true } : {}),
+    });
   }
 
   /** Stops every running turn. Called when the core shuts down. */

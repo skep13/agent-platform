@@ -715,7 +715,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     };
     const valid = Array.isArray(picked) && picked.length > 0 && picked.length <= REVIEW_COMMENTS_MAX && picked.every(isChosen);
     if (!valid) return c.json({ error: `comments must list 1 to ${REVIEW_COMMENTS_MAX} { id, hash } pairs as GET .../pr/comments showed them` }, 400);
-    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), picked as ChosenComment[], whoOf(c)));
+    return taskCall(c, () => tasks.sendReviewComments(c.req.param("id"), picked as ChosenComment[], whoOf(c), heldByOwner(c), nameOf(c)));
   });
 
   app.get("/api/tasks/:id/diff", async (c) => {
@@ -938,7 +938,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.decision !== "once" && b.decision !== "always" && b.decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
       if (!heldByOwner(c) && chats.approvalTier(id(c), c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
       if (!mayDo(c, chatScope(c)?.project, "commands")) return ownerTokenOnly(c, RULE_WORDS.commands);
-      return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny"));
+      return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny", nameOf(c)));
     });
     app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));
     app.post("/api/chats/:id/mode", limitBody, async (c) => {

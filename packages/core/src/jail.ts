@@ -1,8 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { dropDir } from "./dropbox.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 
 /**
  * A real boundary for commands that run with nobody watching: the macOS sandbox, or bubblewrap
@@ -108,7 +109,25 @@ function keepGitFolderFromBeingMade(git: string): () => void {
 }
 
 const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
+
+const isInside = (folder: string, path: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+
+export function hiddenFoldersAbove(root: string, hidden: string[]): string[] {
+  const above = new Set<string>();
+  for (const top of hidden) {
+    if (top === root || !isInside(top, root)) continue;
+    for (let at = dirname(root); isInside(top, at); at = dirname(at)) {
+      above.add(at);
+      if (at === top) break;
+    }
+  }
+  return [...above];
+}
 const quote = (p: string): string => `"${p.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+
+function pathResolutionThrough(folders: string[]): string[] {
+  return folders.length ? [`(allow file-read-metadata ${folders.map((p) => `(literal ${quote(p)})`).join(" ")})`] : [];
+}
 
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
 export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
@@ -117,7 +136,7 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
   const watch = watchGitFilesDuring(root);
   const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
-  const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
+  const secrets = [...secretsInHome(homedir()), ...extraSecrets, dropDir()].map(real).filter((p) => p !== root);
   const done = () => {
     rmSync(scratch, { recursive: true, force: true });
     watch.finish();
@@ -181,6 +200,7 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
     `(deny file-read* ${secrets.map((p) => `(subpath ${quote(p)})`).join(" ")})`,
     // The job's own folder stays readable even if it sits under a protected one.
     `(allow file-read* (subpath ${quote(root)}))`,
+    ...pathResolutionThrough(hiddenFoldersAbove(root, secrets)),
     "(deny lsopen)",
     "(deny appleevent-send)",
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))',

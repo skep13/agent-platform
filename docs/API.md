@@ -982,6 +982,88 @@ outside it; it runs in the sandbox, and is refused where there is none. A task s
 `interactive` (`annex code` at a terminal) runs its commands in its worktree,
 or in its container when one is set.
 
+Commands a named token causes run the same way, watched or not: in a chat a
+named token made, in a chat (the owner's included) for a message a named
+token sent, in a task a named token started (with `interactive` too), in a
+revision a named token asked for (with `POST /api/tasks/:id/message` or by
+sending review comments with `POST /api/tasks/:id/pr/comments`), and in jobs
+a named token set up. Where there is no sandbox and no container, such a
+command is refused with "This needs a sandbox, ... so nothing was run." and
+is never run outside it. Allowlisted programs such as `node` and `python`
+therefore cannot read the server's files from a token's chat.
+
+This is sticky, because what a token wrote stays in the working copy: once a
+named token has sent a message in a chat or answered one of its questions,
+every later turn in that chat, the owner's included, runs as above. It is
+saved as `tokenTouched` with the chat at once, before the token's turn
+starts or its answer is taken, so a restart in the middle of that turn keeps
+it; if the chat cannot be saved, the message or answer is refused with 503.
+In the same way a task records `touchedByToken: true` (saved at once) once a
+named token revised it or answered one of its questions, and every later
+revision runs in the sandbox. Chats and tasks a token worked in before this
+change have no flag, since that cannot be known afterwards, and stay as they
+were. On a machine with no sandbox, the owner cannot run commands in such a
+chat or task either (unless a container applies).
+
+An "always" a named token gives answers only for later turns a token
+causes; in the owner's turns the question is asked again. In chats a token
+caused or touched, `AGENTS.md`, `CLAUDE.md` and
+`.annex/instructions.md` from the working copy are shown to the model as
+information that may not be the owner's, not as "Project instructions from
+the owner", with every line quoted with `| ` so a line in the file cannot
+look like a new part of the prompt. Chats on the shared folder (the owner's
+jobs and phone chats) show its instruction files the same way, because a
+token's job with no project can write there. A chat that only reads (plan
+mode before any change) and is token-caused reads its own working copy, not
+the owner's real checkout. Turns a token causes or has touched get no
+`remember` and no `forget`, so a token cannot add to or remove the notes
+that every owner chat (or every chat of the project) puts in its prompt.
+The owner's own chats and `interactive` tasks that no token has touched run
+commands as before.
+
+Applying a chat or task (`POST /api/chats/:id/apply`, `POST
+/api/tasks/:id/apply` and `/approve`) is for the owner token only when there
+is no project, and in a project unless the project sets `approvals.apply` to
+`granted`: applied work lands in the owner's checkout, where the owner's own
+chats, tasks and tools later run it outside the sandbox.
+
+A repository a turn creates inside a chat's working copy (a nested `.git`)
+makes `GET /api/chats/:id/diff` answer 409 with the reason instead of 500;
+Annex never runs git in such a folder.
+
+The sandbox hides keys and logins in the home folder, `~/.annex` (saved
+chats, memory, jobs and the chats' working copies), the core's
+`dataDir` (the owner token, named tokens, the database and uploads), the
+config file, and the shared folder (`ANNEX_DROP_DIR`, or `~/annex-files`).
+A job that runs on the shared folder itself (the owner's jobs and phone
+chats, and a token's job without a project repository) still sees and edits
+it. Inside the sandbox a command gets only `PATH`, `LANG`, `CI` and its own
+empty `HOME` and `TMPDIR`, has no network, and on Linux sees only its own
+processes. In a container, the network follows `tasks.container.network`.
+On macOS, when the job's folder lies inside a hidden one (the working copies
+under `~/.annex/sandboxes`), the hidden folders above it can be looked up
+(their own name, size and dates, not what is in them), so programs such as
+`node` can resolve the job's own paths.
+
+Tools that run in the owner's own processes are not offered where a named
+token made the chat, sent the message, or has worked in the chat before
+(tasks never get them):
+
+- MCP servers from `~/.annex/mcp.json` (`{ "servers": [{ "name", "command",
+  "args"?, "env"?, "trusted"?, "tokens"? }] }`) are offered there only when
+  the server has `"tokens": true` (default false). In such a chat every call
+  asks, even on a `trusted` server, and the question is at the `publish`
+  tier, so only the owner token can answer it (403 for a named token, and
+  "always" is not offered). Jobs a named token set up never get them, since
+  nobody is there to answer.
+- The agent's browser is offered there only with `browser.tokens: true` in
+  `config.yaml` (default false), and its questions are also at the
+  `publish` tier: each new site, and a click or typing on a page whose site
+  was not approved in that turn (asked before anything is clicked or typed).
+
+Owner chats no token has touched keep every MCP tool and the browser, with
+`trusted` as before.
+
 ## Model evaluations
 
 All `/api/evals` routes require the owner token or its session. Named tokens
@@ -1345,14 +1427,19 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 
 | Action | What it covers | Default |
 |---|---|---|
-| `apply` | `POST /api/tasks/:id/apply`, `/approve`, and `POST /api/chats/:id/apply` | `granted` |
+| `apply` | `POST /api/tasks/:id/apply`, `/approve`, and `POST /api/chats/:id/apply` | `owner` |
 | `pullRequest` | `POST /api/tasks/:id/pr` (push and open or update the pull request) and `/pr/comments` | `owner` |
 | `commands` | Answering a task's or chat's question about a command, and whether a phone answer must come from the owner | `granted` |
 
   A question about a command that reaches the network or publishes (the
   `publish` tier) is always for the owner only, whatever the rule says.
   `pullRequest: granted` lets granted tokens push with the owner's GitHub
-  token; set it only for tokens you trust with that.
+  token; set it only for tokens you trust with that. `apply: granted` lets a
+  granted token merge its work into the owner's checkout, so its code runs as
+  the owner the next time the owner's own work runs it (tests, scripts,
+  `AGENTS.md`); set it only for tokens you trust with that. Projects made
+  before `apply` defaulted to `owner` keep the `granted` they were saved
+  with.
 - `tokens`: named tokens granted the project (each must exist; 400
   otherwise). Revoking a token removes its grants.
 
@@ -1363,7 +1450,8 @@ What a project's work sees:
   before.
 - `remember` in a project chat writes to the project's notes, with a level tag
   as in `memory.md`; untagged project notes count as the project's level.
-  `forget` only touches the project's notes.
+  `forget` only touches the project's notes. Neither is offered in a turn a
+  named token causes or in a chat it has touched.
 - `search_chats` in a project chat finds chats with no project and chats of
   the same project. A chat with no project no longer finds project chats.
 - `schedule_job` in a project chat makes the job in that project; `list_jobs`

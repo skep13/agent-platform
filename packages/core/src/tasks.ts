@@ -133,6 +133,8 @@ export interface RemoteApprover {
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const OWNER = "owner";
 const OWNER_PRINCIPAL: Principal = { kind: "owner" };
+const TOKEN_ANSWER_PREFIX = "token ";
+const answeredByToken = (by: string): boolean => by.startsWith(TOKEN_ANSWER_PREFIX);
 const SUBSCRIPTION_OWNER_ONLY = "Subscription workers run only the owner's own jobs, and this task was not created with the owner token";
 
 const LEVEL_NOTE: Partial<Record<TierLevel, string>> = {
@@ -193,6 +195,7 @@ export interface Task {
   started?: { at: string; model: string };
   createdBy?: Principal;
   createdByToken?: string;
+  touchedByToken?: boolean;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -487,6 +490,7 @@ export class TaskStore extends EventEmitter {
   private sandboxDir: string | null;
   private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string, note?: string) => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
+  private alwaysFromTokens = new Map<string, Set<string>>();
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
   private remote?: RemoteApprover;
@@ -892,7 +896,7 @@ export class TaskStore extends EventEmitter {
     return { comments, ignored: fresh.length - comments.length };
   }
 
-  async sendReviewComments(id: string, picked: ChosenComment[], by = OWNER): Promise<{ task: Task; sent: number }> {
+  async sendReviewComments(id: string, picked: ChosenComment[], by = OWNER, fromOwner = true, spender = OWNER): Promise<{ task: Task; sent: number }> {
     const { task, ref, api } = await this.openedPullRequest(id);
     this.requireStatus(task, ["awaiting_approval"], "send review comments to");
     const offered = new Map((await this.freshComments(task, ref, api)).filter(fromWriter).map((c) => [c.id, c]));
@@ -904,7 +908,7 @@ export class TaskStore extends EventEmitter {
     if (!chosen.length) return { task, sent: 0 };
     this.requireStatus(task, ["awaiting_approval"], "send review comments to");
     this.push(task, { type: "review_comments", at: now(), ids: chosen.map((c) => c.id) });
-    return { task: this.message(id, reviewNote(ref.number, chosen), by), sent: chosen.length };
+    return { task: this.message(id, reviewNote(ref.number, chosen), by, fromOwner, spender), sent: chosen.length };
   }
 
   private async freshComments(task: Task, ref: PullRequestRef, api: GitHubApi): Promise<ReviewComment[]> {
@@ -948,6 +952,10 @@ export class TaskStore extends EventEmitter {
     const task = this.find(taskId);
     const waiting = this.pending.get(`${taskId}:${approvalId}`);
     if (!waiting) throw new TaskStateError(`No approval ${approvalId} is waiting on this task`, "not_found");
+    if (answeredByToken(by) && !task.touchedByToken) {
+      task.touchedByToken = true;
+      this.save(task);
+    }
     waiting.resolve(decision, by, note);
     return task;
   }
@@ -960,12 +968,12 @@ export class TaskStore extends EventEmitter {
     for (const p of this.pending.values()) if (p.taskId === taskId) p.resolve("deny", "stopped");
   }
 
-  private approverFor(task: Task, signal: AbortSignal, worker: Model): ApproveFn | undefined {
+  private approverFor(task: Task, signal: AbortSignal, worker: Model, jailed: boolean): ApproveFn | undefined {
     const level = levelOf(task.options?.tier, task.options?.interactive);
     if (level === "read-only" || level === "workspace-write") return undefined;
     return async (req) => {
       if (req.tier === "outside" && level !== "ask") throw new Error(req.reason);
-      return this.askOwner(task, signal, req, `worker ${worker.id}`);
+      return this.askOwner(task, signal, req, `worker ${worker.id}`, jailed);
     };
   }
 
@@ -986,13 +994,15 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
-  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string): Promise<boolean> {
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean): Promise<boolean> {
     const tier = req.tier ?? "outside";
     const everyTime = asksEveryTime(tier);
     const program = approvalKey(req.command);
     const always = this.alwaysAllowed.get(task.id) ?? new Set<string>();
     this.alwaysAllowed.set(task.id, always);
-    if (!everyTime && always.has(program)) {
+    const fromTokens = this.alwaysFromTokens.get(task.id) ?? new Set<string>();
+    this.alwaysFromTokens.set(task.id, fromTokens);
+    if (!everyTime && (always.has(program) || (jailed && fromTokens.has(program)))) {
       this.record(task, OWNER, tier, "allowed", req.command, `allowed without asking: "${program}" was allowed for the rest of the job`);
       return true;
     }
@@ -1023,7 +1033,7 @@ export class TaskStore extends EventEmitter {
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
     if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by, ...(answer.note ? { note: answer.note } : {}) });
     this.record(task, answer.by, tier, "answer", req.command, decision === "deny" ? "denied" : decision === "always" ? `allowed "${program}" for the rest of the job` : "allowed once");
-    if (decision === "always") always.add(program);
+    if (decision === "always") (answeredByToken(answer.by) ? fromTokens : always).add(program);
     return decision !== "deny";
   }
 
@@ -1054,6 +1064,7 @@ export class TaskStore extends EventEmitter {
       throw e;
     }
     this.record(task, by, null, "message", note, `revision by ${worker.id}`);
+    if (!fromOwner || spender !== OWNER) task.touchedByToken = true;
     task.status = "running";
     this.push(task, { type: "message", at: now(), note, ...(uploads.length ? { uploads } : {}) });
     void this.revise(task, note, worker);
@@ -1062,6 +1073,10 @@ export class TaskStore extends EventEmitter {
 
   private ownersOwn(task: Task): boolean {
     return task.createdBy?.kind === "owner";
+  }
+
+  private runsJailed(task: Task): boolean {
+    return !task.options?.interactive || task.createdBy?.kind === "named" || task.touchedByToken === true || this.jobOf(task).by !== OWNER;
   }
 
   private reviser(task: Task, skill: Skill, withSubscriptions: boolean, pending: Pick<Upload, "kind">[] = []): Model | undefined {
@@ -1273,6 +1288,7 @@ export class TaskStore extends EventEmitter {
     const container = await this.containerFor(task);
     if (signal.aborted) throw new StoppedError();
     const level = levelOf(task.options?.tier, task.options?.interactive);
+    const jailed = this.runsJailed(task);
     const result = await runAgent({
       provider,
       model: worker.name,
@@ -1282,10 +1298,10 @@ export class TaskStore extends EventEmitter {
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
-      jail: !task.options?.interactive,
+      jail: jailed,
       container,
       tools: TOOLS.filter((t) => toolsAllowed(level)(t.spec.name)),
-      approve: this.approverFor(task, signal, worker),
+      approve: this.approverFor(task, signal, worker, jailed),
       onStep: (step) => {
         this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
         if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });

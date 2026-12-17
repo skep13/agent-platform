@@ -94,6 +94,11 @@ export interface Config {
   slots: Partial<Record<Role, string>>;
   dataPolicy: DataLevel;
   budgets: BudgetSettings;
+  browser: BrowserSettings;
+}
+
+export interface BrowserSettings {
+  tokens: boolean;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -109,6 +114,7 @@ export const DEFAULT_CONFIG: Config = {
   slots: {},
   dataPolicy: DEFAULT_DATA_LEVEL,
   budgets: NO_BUDGETS,
+  browser: { tokens: false },
 };
 
 const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
@@ -282,6 +288,12 @@ function normalizeStorage(raw: unknown): { backend: StorageBackend } {
   return { backend };
 }
 
+function normalizeBrowser(raw: unknown): BrowserSettings {
+  const browser = { ...DEFAULT_CONFIG.browser, ...readSection(raw, "browser", Object.keys(DEFAULT_CONFIG.browser)) };
+  if (typeof browser.tokens !== "boolean") throw new Error("browser.tokens must be true or false");
+  return browser;
+}
+
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
 export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
   const r = (raw ?? {}) as Partial<Config>;
@@ -314,6 +326,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     slots: r.slots ?? {},
     dataPolicy: readDataLevel(r.dataPolicy, "dataPolicy") ?? DEFAULT_DATA_LEVEL,
     budgets: normalizeBudgets(r.budgets, providers.map((p) => p.id)),
+    browser: normalizeBrowser(r.browser),
   };
 }
 
