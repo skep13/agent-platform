@@ -160,7 +160,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return;
     }
     case "eval":
-      await evalCommand(client, { model: command.model, skill: command.skill }, print, json, io.signal);
+      await evalCommand(client, { models: command.models, all: command.all, max: command.max, skill: command.skill }, command.yes, print, json, io);
       return;
     case "code":
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority }, print, io, watchOptions);

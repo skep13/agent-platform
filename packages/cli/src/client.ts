@@ -1,4 +1,4 @@
-import type { EvalSkill, EvalView } from "./eval-command.js";
+import type { EvalPlan, EvalSelection, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
@@ -172,8 +172,12 @@ export class Client {
     }
   }
 
-  startEval(options: { model?: string; skill?: EvalSkill }): Promise<EvalView> {
-    return this.call("POST", "/api/evals", options);
+  planEval(selection: EvalSelection): Promise<EvalPlan> {
+    return this.call("POST", "/api/evals", { ...selection, dryRun: true });
+  }
+
+  startEval(selection: EvalSelection): Promise<EvalView> {
+    return this.call("POST", "/api/evals", selection);
   }
 
   eval(id: string): Promise<EvalView> {
