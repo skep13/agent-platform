@@ -10,9 +10,15 @@ export interface Credentials {
   apiKey?: string;
 }
 
+export interface ImageInput {
+  mediaType: string;
+  base64: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: ImageInput[];
 }
 
 export interface ChatRequest {
@@ -87,6 +93,13 @@ class KnownFailure extends Error {
     super(text);
     this.name = "KnownFailure";
   }
+}
+
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+function imagePart(where: string, image: ImageInput): Part {
+  if (!IMAGE_TYPES.includes(image.mediaType)) throw new KnownFailure(`${where}: Google models are sent only ${IMAGE_TYPES.join(", ")} images, not ${image.mediaType}`);
+  return { inlineData: { mimeType: image.mediaType, data: image.base64 } };
 }
 
 interface Call {
@@ -286,7 +299,8 @@ function toContents(where: string, messages: AgentMessage[]): Content[] {
       else contents.push({ role: "user", parts: [part] });
       continue;
     }
-    const parts: Part[] = message.content ? [{ text: message.content }] : [];
+    const images: Part[] = message.role === "user" && "images" in message ? (message.images ?? []).map((image) => imagePart(where, image)) : [];
+    const parts: Part[] = [...images, ...(message.content ? [{ text: message.content }] : [])];
     if ("toolCalls" in message) {
       for (const call of message.toolCalls) {
         if (!call.id || !call.name || pending.has(call.id)) throw new KnownFailure(`${where}: tool calls need unique ids and names`);

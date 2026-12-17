@@ -1,6 +1,6 @@
 import type { ProviderConfig } from "./config.js";
 import type { JobContainer } from "./containers.js";
-import { ToolsUnsupportedError, type AgentMessage, type TurnFn } from "./llm.js";
+import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
 
@@ -37,6 +37,7 @@ export interface AgentOptions {
   turn: TurnFn;
   /** What to do, in the owner's words. */
   task: string;
+  images?: ImageInput[];
   /** The job's worktree. */
   root: string;
   system?: string;
@@ -143,7 +144,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   const messages: AgentMessage[] = [
     { role: "system", content: base },
     ...(opts.history ?? []),
-    { role: "user", content: opts.task },
+    { role: "user", content: opts.task, ...(opts.images?.length ? { images: opts.images } : {}) },
   ];
   let turns = 0;
   let steps = 0;

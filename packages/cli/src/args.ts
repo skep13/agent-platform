@@ -14,7 +14,7 @@ Commands:
                                 --all (refused over 10 models unless --max allows it).
                                 Prints the models and request count, then asks before
                                 starting unless --yes; shows progress and scores
-  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>]
+  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>] [--file <path>]...
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject.
@@ -26,10 +26,13 @@ Commands:
                                 chats show up in the desktop app. /help lists its commands
   acp [--repo <name>]            Serve Agent Client Protocol over stdio
   repos                         List the repositories the server lets you work on
-  start "<request>" [--watch] [--tier <tier>] [--project <id>]
+  start "<request>" [--watch] [--tier <tier>] [--project <id>] [--file <path>]...
                                 Start a task; --watch follows it until it settles
                                 (--timeout <s> applies to --watch too). --tier limits
-                                what a coding task may do (default commands)
+                                what a coding task may do (default commands).
+                                --file uploads a screenshot or document with it
+                                (png, jpg, webp, gif, txt, md, log, json, csv); repeat
+                                it for more files
   list [--project <id>]         List tasks, newest first
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
@@ -49,7 +52,8 @@ Commands:
                                 printed here that leaves the repository alone. --target
                                 names the branch (default: the one checked out)
   reject <id>                   Discard a task that is waiting for approval
-  message <id> "<note>"         Ask for a revision of a task waiting for approval
+  message <id> "<note>" [--file <path>]...
+                                Ask for a revision of a task waiting for approval
   stop <id>                     Stop a queued or running task
   cancel <id>                   Take a task that is still waiting out of the queue
   queue                         Show each model's slots and the tasks waiting for them
@@ -128,8 +132,8 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 export type Command =
   | { name: "help" }
   | { name: "eval"; models?: string[]; all?: true; max?: number; skill?: EvalSkill; yes: boolean }
-  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; project?: string }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
   | { name: "log"; id: string }
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
@@ -144,7 +148,7 @@ export type Command =
   | { name: "diff"; id: string }
   | { name: "apply"; id: string; mode?: ApplyMode; target?: string }
   | { name: "reject"; id: string }
-  | { name: "message"; id: string; note: string }
+  | { name: "message"; id: string; note: string; files?: string[] }
   | { name: "stop"; id: string }
   | { name: "stopAll" }
   | { name: "cancel"; id: string }
@@ -209,6 +213,7 @@ const OPTIONS = {
   project: { type: "string" },
   name: { type: "string" },
   data: { type: "string" },
+  file: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -287,6 +292,7 @@ interface Flags {
   project?: string;
   projectName?: string;
   data?: string;
+  files?: string[];
 }
 
 export type ApprovalAction = "apply" | "pullRequest" | "commands";
@@ -461,6 +467,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--title", flags.title === undefined || name === "pr", name);
   onlyFor("--draft", !flags.draft || name === "pr", name);
   onlyFor("--priority", flags.priority === undefined || name === "code" || name === "start", name);
+  onlyFor("--file", !flags.files?.length || name === "start" || name === "code" || name === "message", name);
+  const files = flags.files?.length ? { files: flags.files.map((path) => nonBlank(path, "--file path")) } : {};
   const following = name === "watch" || (name === "start" && flags.watch);
   onlyFor("--timeout", flags.idleSeconds === undefined || following, name);
   const idle = flags.idleSeconds === undefined ? {} : { idleSeconds: flags.idleSeconds };
@@ -472,11 +480,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "chat":
       exactly(positionals, [], name);
@@ -526,7 +534,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     }
     case "message": {
       const [id, note] = exactly(positionals, ["id", "note"], name);
-      return { name, id: id!, note: nonBlank(note!, "note") };
+      return { name, id: id!, note: nonBlank(note!, "note"), ...files };
     }
     case "stop": {
       if (flags.all) {
@@ -578,7 +586,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim() });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

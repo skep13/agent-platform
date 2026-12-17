@@ -9,9 +9,15 @@ export interface Credentials {
   apiKey?: string;
 }
 
+export interface ImageInput {
+  mediaType: string;
+  base64: string;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
+  images?: ImageInput[];
 }
 
 export interface ChatRequest {
@@ -214,6 +220,22 @@ function isToolResultMessage(message: Anthropic.MessageParam | undefined): messa
   return message?.role === "user" && Array.isArray(message.content) && message.content.every((block) => block.type === "tool_result");
 }
 
+const IMAGE_TYPES: Anthropic.Base64ImageSource["media_type"][] = ["image/jpeg", "image/png", "image/gif", "image/webp"];
+
+function isImageType(value: string): value is Anthropic.Base64ImageSource["media_type"] {
+  return IMAGE_TYPES.includes(value as Anthropic.Base64ImageSource["media_type"]);
+}
+
+function imageBlock(image: ImageInput): Anthropic.ImageBlockParam {
+  if (!isImageType(image.mediaType)) throw new Error(`Anthropic models take only ${IMAGE_TYPES.join(", ")} images, not ${image.mediaType}`);
+  return { type: "image", source: { type: "base64", media_type: image.mediaType, data: image.base64 } };
+}
+
+function withImages(m: ChatMessage): Anthropic.MessageParam {
+  const text: Anthropic.ContentBlockParam[] = m.content ? [{ type: "text", text: m.content }] : [];
+  return { role: "user", content: [...m.images!.map(imageBlock), ...text] };
+}
+
 function toAnthropicMessages(messages: AgentMessage[]): Anthropic.MessageParam[] {
   const out: Anthropic.MessageParam[] = [];
   for (const m of messages) {
@@ -231,7 +253,8 @@ function toAnthropicMessages(messages: AgentMessage[]): Anthropic.MessageParam[]
       out.push({ role: "assistant", content: [...text, ...calls] });
       continue;
     }
-    if (m.content) out.push({ role: m.role, content: m.content });
+    if (m.role === "user" && m.images?.length) out.push(withImages(m));
+    else if (m.content) out.push({ role: m.role, content: m.content });
   }
   return out;
 }

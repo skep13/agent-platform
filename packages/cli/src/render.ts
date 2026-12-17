@@ -1,4 +1,6 @@
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo, Project } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo, UploadInfo, Project } from "./types.js";
+
+const uploadNote = (uploads: UploadInfo[] | undefined) => (uploads?.length ? ` (with ${uploads.map((u) => u.name).join(", ")})` : "");
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -66,7 +68,7 @@ function describeInner(e: InnerEvent): string {
 function describe(e: TaskEvent): string {
   switch (e.type) {
     case "created":
-      return `Request received: ${oneLine(e.prompt)}`;
+      return `Request received: ${oneLine(e.prompt)}${uploadNote(e.uploads)}`;
     case "routed":
       return `Routed to ${e.skill}: ${e.reason} (${e.by ?? "keyword fallback"})`;
     case "plan":
@@ -108,7 +110,7 @@ function describe(e: TaskEvent): string {
     case "budget":
       return describeBudget(e);
     case "message":
-      return `You asked for changes: ${oneLine(e.note)}`;
+      return `You asked for changes: ${oneLine(e.note)}${uploadNote(e.uploads)}`;
     case "approved":
       return "Approved by you";
     case "rejected":

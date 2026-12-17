@@ -10,7 +10,13 @@ const ID_PREFIX = /^[0-9a-f-]+$/;
 
 export type FetchFn = typeof fetch;
 
+export interface UploadBody {
+  name: string;
+  data: string;
+}
+
 export interface StartOptions {
+  files?: UploadBody[];
   repo?: string;
   model?: string;
   skill?: "code";
@@ -274,8 +280,8 @@ export class Client {
     return this.call("POST", `/api/tasks/${id}/approve`);
   }
 
-  message(id: string, note: string): Promise<Task> {
-    return this.call("POST", `/api/tasks/${id}/message`, { note });
+  message(id: string, note: string, files: UploadBody[] = []): Promise<Task> {
+    return this.call("POST", `/api/tasks/${id}/message`, { note, ...(files.length ? { files } : {}) });
   }
 
   cancel(id: string): Promise<Task> {

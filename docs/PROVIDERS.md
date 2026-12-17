@@ -128,6 +128,7 @@ records cost and time, so slot choices can weigh quality against price.
 | JSON output | Structured outputs where the provider supports them; JSON mode or a parser otherwise |
 | Context sizes and features | Read from each provider's models endpoint, not hard-coded |
 | Streaming | Supported everywhere; long outputs always stream so requests don't time out |
+| Images | A message's images go as `image_url` data URLs on OpenAI-compatible servers, base64 `image` blocks (PNG, JPEG, GIF, WebP) to Anthropic, and `inlineData` parts to Google. Only models marked `vision: true` (on the model or its provider) are sent images; see [API.md](API.md#uploads) |
 
 ## Cost control
 

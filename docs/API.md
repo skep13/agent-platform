@@ -29,6 +29,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [GitHub pull requests](#github-pull-requests)
 - [See a coding task's changes](#see-a-coding-tasks-changes)
 - [Apply a coding task](#apply-a-coding-task)
+- [Uploads](#uploads)
 - [Data policies](#data-policies)
 - [Budgets and spend](#budgets-and-spend)
 - [Model evaluations](#model-evaluations)
@@ -236,8 +237,9 @@ Every error from these endpoints is a JSON object with one field:
 | 403 | Unknown `Host`, a cross-origin request (see above), a forwarded request with `server.auth: "off"`, or a named token used on a route only the owner token may call |
 | 404 | No task with that id (or no token with that name) |
 | 409 | The task is not in a state that allows the action; a token name is taken; or a token route used with `server.auth: "off"` |
-| 413 | `prompt` or `note` is longer than 20,000 characters, or the request body is over 256 KB |
-| 503 | A message cannot be served because no worker model is online |
+| 413 | `prompt` or `note` is longer than 20,000 characters, the request body is over 256 KB (the files' data does not count, see [uploads](#uploads)), or uploads are over their limits |
+| 503 | A message cannot be served because no worker model is online, or none that can read its images |
+| 507 | No room is left for uploads, for the install or for the token (see [uploads](#uploads)) |
 
 A token that cannot be saved (disk full, read-only directory) gets a 500 with
 a JSON `error` that starts "Could not save" and ends "nothing was changed": a
@@ -305,7 +307,7 @@ event; nothing happens off the timeline.
 
 | `type` | Extra fields | Recorded when |
 |---|---|---|
-| `created` | `prompt` | The task is created |
+| `created` | `prompt`, `uploads?` | The task is created. `uploads` lists the files sent with it (see [uploads](#uploads)) |
 | `requeued` | | The service restarted while the task waited for a slot; it is back in the queue and will run |
 | `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
 | `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
@@ -314,7 +316,7 @@ event; nothing happens off the timeline.
 | `review` | `model`, `verdict` (`approve` or `revise`), `notes` | The overseer judged a draft |
 | `subtask` | `subtaskId`, `event` | An event of a sub-task. `event` is one of `assigned`, `output`, `review`, `skipped`, `done`, `stopped`, `failed`, in the shapes of this table. Sub-tasks nest under their parent this way; there is no separate sub-task endpoint |
 | `combine` | `model`, `used`, `failed`, `note?` | The sub-task results were combined. `model` is `null` when no overseer was online. `note` says why a fallback answer was used |
-| `message` | `note` | The owner sent a message (see [below](#send-a-message-to-a-task)) |
+| `message` | `note`, `uploads?` | The owner sent a message (see [below](#send-a-message-to-a-task)), with any files sent along |
 | `done` | `result` | The task finished and waits for approval. Also recorded when a revision finishes |
 | `approved`, `rejected` | none | The owner decided |
 | `stopped` | none | The task was stopped. When it cancels a revision, the status goes back to `awaiting_approval` |
@@ -358,6 +360,8 @@ event; nothing happens off the timeline.
   The task then follows the project's data level, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
   project or one a named token is not granted.
+- `files` (optional): screenshots, logs and documents for the task, as
+  `[{ "name": "shot.png", "data": "<base64>" }]`. See [uploads](#uploads).
 
 **201** with the new task. The task starts at once, so `status` is normally
 `running` and `events` holds only `created`. Follow it with
@@ -366,7 +370,8 @@ event; nothing happens off the timeline.
 Errors: 400 `prompt is required` (missing, blank, not a string, or the body
 is not valid JSON), 413 `prompt is too long`, or 413 `request body is too
 large` for a body over 256 KB (checked from `Content-Length`, or while the
-body is read, before it is parsed).
+body is read, before it is parsed). The files' `data` does not count toward
+the 256 KB; the errors for files are under [uploads](#uploads).
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks \
@@ -471,6 +476,10 @@ unless the task is `awaiting_approval`.
 
 - `note` (string, required): what the owner wants changed. Trimmed. At most
   20,000 characters.
+- `files` (optional): more files for the task, as on
+  [start a task](#start-a-task). They count against the task's limits
+  together with the files it already has, and the revision sees all of them.
+  An image moves the revision to a model that can read images.
 
 Asks for a revision of a task that is waiting for approval. The same path
 runs as when an overseer asks for changes: the model that wrote the answer
@@ -521,10 +530,11 @@ not valid JSON), 404 for an unknown id, 409
 `awaiting_approval`, 413 `note is too long` (over 20,000 characters) or
 `request body is too large` (over 256 KB), 503
 `No worker model is online. Check the providers in config.yaml.` when no
-worker could write the revision; the task is left as it was. Messages to
-tasks that are still running are refused rather than queued. Checks run in
-this order: body size, note, then the task, so a missing note on an unknown id
-answers 400, not 404.
+worker could write the revision (or `No worker model that can read images may
+take this job...` when only the images stand in the way); the task is left as
+it was and no file is kept. Messages to tasks that are still running are
+refused rather than queued. Checks run in this order: body size, note, files,
+then the task, so a missing note on an unknown id answers 400, not 404.
 
 ```bash
 curl -s -X POST http://127.0.0.1:4400/api/tasks/$ID/message \
@@ -1026,6 +1036,119 @@ resolves to a non-public address, connects to the address it checked, follows
 no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
 subscription the push service answers 404 or 410 for is removed.
 
+## Uploads
+
+A task can carry files: screenshots, logs and documents. Send them with
+`files` on [start a task](#start-a-task) or
+[send a message](#send-a-message-to-a-task):
+
+```json
+{ "prompt": "Why does the page look like this?", "files": [{ "name": "shot.png", "data": "iVBORw0KGgo..." }] }
+```
+
+- `name` is cleaned: folders are dropped (`../../x.txt` becomes `x.txt`),
+  anything but letters, digits, spaces and `.` `_` `-` `(` `)` `[` `]`
+  becomes `_`, leading dots go, and it is cut to its last 120 characters
+  (counted as Unicode characters, so a letter outside the basic plane is
+  never split).
+  The file is stored under a random id, never under its name.
+- `data` is the file in standard base64.
+- Allowed: images `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, and text `.txt`,
+  `.md`, `.log`, `.json`, `.csv`. The type is read from the bytes, not
+  trusted from the name or a header: an image must start like a PNG, JPEG,
+  WebP or GIF (its type is then the one the bytes show), and a text file
+  must be UTF-8 with no NUL bytes. An image's width and height are read from
+  its header and from every frame (GIF image blocks, APNG `fcTL`, WebP
+  `VP8 `/`VP8L`/`ANMF` inside `VP8X`), taking the largest, and it may be at
+  most 40 megapixels. One whose size cannot be read is refused, and so is a
+  JPEG with more than one frame header or an image with more than 4096
+  frames. PDF is refused (no PDF reader comes with
+  the core; send the text as `.txt`), and so are SVG, HTML and every other
+  type.
+- Limits: 5 files per task, 4 MB per file, 12 MB per task in all, counting
+  files sent with messages. The rest of the body (everything but the files'
+  `data`) must still fit in 256 KB.
+- Room: the install keeps at most `tasks.uploads.maxStoredMB` of uploads in
+  all (default 1024), counted from the uploads folder when the core starts.
+  Each named token may keep at most `tasks.uploads.perTokenMB` (default 256)
+  in the files it sent, on tasks it started or messaged; the owner token is
+  held only by the install-wide cap. Both are whole megabytes from 1 to
+  1048576. Room is counted as the disk uses it: each file rounded up to
+  4 KiB, plus 4 KiB for each task folder. At start only regular files and
+  folders are counted; links are never followed, and anything else is named
+  in one warning line. Rejecting a task deletes its files and
+  frees their room for everyone.
+
+```yaml
+tasks:
+  uploads:
+    maxStoredMB: 1024
+    perTokenMB: 256
+```
+
+Errors, before any task is made or message taken and before anything is
+written: 400 for a bad list, bad base64, a refused type, an image whose size
+cannot be read or a file whose bytes do not match its name, 413 for a file,
+count, total or image size over its limit, 507 when the install or the token
+has no room left for the files, and 400 when `model` names a model that is
+not marked `vision: true` and the files hold an image.
+
+How files reach models:
+
+- Each file is kept with the task's [data level](#data-policies) (`data` on
+  the upload) and goes only to models that may receive that level. The level
+  stays with the file, so a looser `dataPolicy` set later does not open it to
+  more models.
+- Images go only to models marked `vision: true` (on the model under
+  `models`, or on its provider). A task with an image runs its worker, and
+  any overseer that reviews it, only on such models; when none may take it,
+  the task fails with `No worker model that can read images may take this
+  job...`. With no vision overseer, the answer is not reviewed, as when no
+  overseer is online. The router sees only the prompt.
+- Images are sent as the provider's image parts: `image_url` data URLs on
+  OpenAI-compatible servers, base64 `image` blocks to Anthropic and
+  `inlineData` parts to Google.
+- Text files go into the prompt after the request, each between fence lines
+  that mark it as data, not instructions, cut at 20,000 characters, and
+  40,000 characters for all of them together (the files left out are named).
+- A task with files is not split into sub-tasks, so every step sees them.
+- Coding jobs get the files the same way: text in the instruction, images on
+  its first message. Subscription workers never take a task with images,
+  even when marked `vision: true`, since their command line takes only text.
+
+`GET /api/tasks/:id/uploads/:uploadId` downloads one file. It needs what
+[get one task](#get-one-task) needs, so any token that may read the task may
+read its files. 404 for an unknown task, an id that is not one of that
+task's uploads, or a task that was rejected (its files are deleted). The reply is the file as stored, with
+`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'none'; sandbox` and
+`Cache-Control: private, no-store`. Its type is the image type for an image
+and `text/plain; charset=utf-8` for every text file, so nothing is shown as
+a page.
+
+An upload on the timeline:
+
+```json
+{ "id": "3f9a0c1d2e4b5a6c", "name": "shot.png", "kind": "image", "type": "image/png", "size": 48213, "data": "allow", "token": "laptop" }
+```
+
+`token` is there only when a named token sent the file.
+
+Files are kept in `uploads/<task id>/` in the data directory, each mode
+0600 in a folder of mode 0700 on Linux and macOS (an existing `uploads`
+folder is set to 0700 when the core starts). A task's folder is deleted when
+the task is rejected; approved, failed and stopped tasks keep their files.
+
+```bash
+curl -s -X POST http://127.0.0.1:4400/api/tasks \
+  -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' \
+  -d "{\"prompt\":\"What is wrong here?\",\"files\":[{\"name\":\"shot.png\",\"data\":\"$(base64 -w0 shot.png)\"}]}"
+```
+
+The terminal client sends files with `--file <path>` (repeat it) on
+`annex start`, `annex code` and `annex message`, and the web page has an
+Attach button next to the request box.
+
 ## Data policies
 
 Each provider, and optionally each model, says how private it is, and each
@@ -1306,7 +1429,7 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
-| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance and whether it is online. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
+| `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
 | `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |

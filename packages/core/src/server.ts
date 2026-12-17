@@ -27,7 +27,8 @@ import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
-import { TaskStateError, UNSETTLED, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
+import { TaskStateError, UNSETTLED, uploadsOf, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
+import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploadFiles, UploadError, wellFormed, type CheckedUpload, type Upload } from "./uploads.js";
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
@@ -68,6 +69,49 @@ const EVAL_OPTION_KEYS = ["models", "all", "max", "skill", "timeoutMs", "dryRun"
 const MANIFEST_COLOUR = "#0e0f12";
 const MANIFEST_PNG_SIZES = [192, 512];
 const MAX_BODY_BYTES = 256 * 1024;
+const MAX_BODY_WITH_FILES_BYTES = MAX_BODY_BYTES + base64Length(MAX_TASK_UPLOAD_BYTES);
+const BODY_TOO_LARGE = "request body is too large";
+const DOWNLOAD_POLICY = "default-src 'none'; sandbox";
+const NOT_PRINTABLE_ASCII = /[^\x20-\x7e]|["\\]/g;
+
+function attachmentHeader(name: string): string {
+  return `attachment; filename="${name.replace(NOT_PRINTABLE_ASCII, "_")}"; filename*=UTF-8''${encodeURIComponent(wellFormed(name))}`;
+}
+
+function downloadType(upload: Upload): string {
+  return upload.kind === "image" ? upload.type : "text/plain; charset=utf-8";
+}
+
+type JsonBody = { ok: true; body: Record<string, unknown> } | { ok: false; tooLarge: boolean };
+
+async function readBodyWithFiles(c: Context): Promise<JsonBody> {
+  const raw = await c.req.text();
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return { ok: true, body: {} };
+  }
+  const parsed = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
+  if (Buffer.byteLength(raw) - fileDataLength(parsed.files) > MAX_BODY_BYTES) return { ok: false, tooLarge: true };
+  return { ok: true, body: parsed };
+}
+
+function fileDataLength(files: unknown): number {
+  if (!Array.isArray(files)) return 0;
+  return files.reduce((sum: number, file: unknown) => {
+    const data = (file as { data?: unknown } | null)?.data;
+    return sum + (typeof data === "string" ? Buffer.byteLength(data) : 0);
+  }, 0);
+}
+
+function uploadsFrom(raw: unknown, already: Upload[] = []): CheckedUpload[] {
+  return checkUploads(readUploadFiles(raw), already);
+}
+
+const STATUS_OF_UPLOAD_REFUSAL = { invalid: 400, too_large: 413, no_room: 507 } as const;
+
+const uploadRefusal = (c: Context, e: UploadError) => c.json({ error: e.message }, STATUS_OF_UPLOAD_REFUSAL[e.kind]);
 const STATUS_OF_KIND = { not_found: 404, conflict: 409, unavailable: 503, upstream: 502 } as const;
 const PR_TITLE_MAX = 256;
 const PR_BODY_MAX = 60_000;
@@ -198,7 +242,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   const limitBody = bodyLimit({
     maxSize: MAX_BODY_BYTES,
-    onError: (c) => c.json({ error: "request body is too large" }, 413),
+    onError: (c) => c.json({ error: BODY_TOO_LARGE }, 413),
+  });
+
+  const limitBodyWithFiles = bodyLimit({
+    maxSize: MAX_BODY_WITH_FILES_BYTES,
+    onError: (c) => c.json({ error: BODY_TOO_LARGE }, 413),
   });
 
   const whoOf = (c: Context<Env>) => {
@@ -518,11 +567,37 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return t ? c.json(tasks.withQueue(t)) : c.json({ error: "not found" }, 404);
   });
 
-  app.post("/api/tasks", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; project?: unknown };
+  app.get("/api/tasks/:id/uploads/:uploadId", (c) => {
+    let found;
+    try {
+      found = tasks.upload(c.req.param("id"), c.req.param("uploadId"));
+    } catch (e) {
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
+    }
+    return c.body(new Uint8Array(found.bytes), 200, {
+      "content-type": downloadType(found.upload),
+      "content-disposition": attachmentHeader(found.upload.name),
+      "x-content-type-options": "nosniff",
+      "content-security-policy": DOWNLOAD_POLICY,
+      "cache-control": "private, no-store",
+    });
+  });
+
+  app.post("/api/tasks", limitBodyWithFiles, async (c) => {
+    const read = await readBodyWithFiles(c);
+    if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; project?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
+    let files: CheckedUpload[];
+    try {
+      files = uploadsFrom(body.files);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
     const options: TaskOptions = {};
     if (body.repo !== undefined) {
       if (typeof body.repo !== "string" || body.repo.length > 500) return c.json({ error: "repo must be a repository name" }, 400);
@@ -540,6 +615,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         const names = registry.list().filter((m) => m.online).map((m) => m.id).join(", ");
         return c.json({ error: `no online model called "${body.model}" (online: ${names || "none"})` }, 400);
       }
+      if (hasImages(files) && !wanted.vision) return c.json({ error: `${wanted.id} cannot be sent images: it is not marked vision: true in config.yaml` }, 400);
       options.model = body.model;
     }
     if (body.skill !== undefined) {
@@ -581,8 +657,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
       options.project = usable.id;
     }
-    const t = tasks.create(prompt, options, c.get("principal"), tokenStampOf(c.get("principal")));
-    return c.json(tasks.withQueue(t), 201);
+    try {
+      return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files, tokenStampOf(c.get("principal")))), 201);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
   });
 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
@@ -667,12 +747,27 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
   app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));
 
-  app.post("/api/tasks/:id/message", limitBody, async (c) => {
-    const body = (await c.req.json().catch(() => null)) as { note?: unknown } | null;
-    const note = typeof body?.note === "string" ? body.note.trim() : "";
+  app.post("/api/tasks/:id/message", limitBodyWithFiles, async (c) => {
+    const read = await readBodyWithFiles(c);
+    if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
+    const body = read.body as { note?: unknown; files?: unknown };
+    const note = typeof body.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c), nameOf(c)))(c);
+    const task = tasks.get(c.req.param("id"));
+    let files: CheckedUpload[];
+    try {
+      files = uploadsFrom(body.files, task ? uploadsOf(task) : []);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
+    try {
+      return transition((id, by) => tasks.message(id, note, by, heldByOwner(c), nameOf(c), files))(c);
+    } catch (e) {
+      if (!(e instanceof UploadError)) throw e;
+      return uploadRefusal(c, e);
+    }
   });
 
   app.post("/api/stop", (c) => {
