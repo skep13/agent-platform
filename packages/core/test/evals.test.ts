@@ -11,7 +11,7 @@ import { normalizeConfig, SKILLS } from "../src/config.js";
 import { EVAL_VERSION, evalTasks, grade } from "../src/eval-tasks.js";
 import { EvalStore } from "../src/eval-store.js";
 import { EvalRunner } from "../src/evals.js";
-import { Registry, scoreFor } from "../src/registry.js";
+import { Registry, scoreFor, type Model } from "../src/registry.js";
 import { JobQueue } from "../src/queue.js";
 import { createApp } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
@@ -380,17 +380,27 @@ describe("model selection", () => {
   it("never selects subscription models or models whose provider left the config", async () => {
     const config = normalizeConfig({ dataDir: temp(), providers: [
       { id: "fake", baseUrl: "http://127.0.0.1:12345/v1" },
-      { id: "subscription", baseUrl: "http://127.0.0.1:12346/v1" },
       { id: "gone", baseUrl: "http://127.0.0.1:12347/v1" },
     ] });
     const registry = new Registry(config, async () => ["right"]);
     await registry.refresh();
     config.providers = config.providers.filter((provider) => provider.id !== "gone");
-    expect(registry.list().filter((m) => m.online).map((m) => m.id).sort()).toEqual(["fake/right", "gone/right", "subscription/right"]);
-    const runner = new EvalRunner(registry, new EvalStore(config.dataDir), new JobQueue({ perModel: 1, models: {}, agingMinutes: 0 }), async () => "WRONG");
+    const listed = registry.list();
+    const onlineSubscription: Model = { id: "subscription/claude-code", provider: "subscription", name: "claude-code", roles: ["worker"], skills: ["code"], score: 0.5, scores: {}, online: true };
+    vi.spyOn(registry, "list").mockReturnValue([...listed, onlineSubscription]);
+    expect(registry.list().filter((m) => m.online).map((m) => m.id).sort()).toEqual(["fake/right", "gone/right", "subscription/claude-code"]);
+    let calls = 0;
+    const runner = new EvalRunner(registry, new EvalStore(config.dataDir), new JobQueue({ perModel: 1, models: {}, agingMinutes: 0 }), async () => {
+      calls++;
+      return "WRONG";
+    });
     expect(runner.plan({ all: true }).models).toEqual(["fake/right"]);
-    expect(() => runner.start({ models: ["subscription/right"] })).toThrow(/subscription\/right/);
+    expect(() => runner.start({ models: ["subscription/claude-code"] })).toThrow(/subscription\/claude-code/);
     expect(() => runner.start({ models: ["gone/right"] })).toThrow(/gone\/right/);
+    const run = runner.start({ all: true, skill: "code" });
+    await runner.wait(run.id);
+    expect(run.models).toEqual(["fake/right"]);
+    expect(calls).toBe(6);
   });
   it("answers POST /api/evals {} with 400 naming the choice, plans with dryRun and records who started a run", async () => {
     const { config, registry, store, queue } = await setup();
@@ -516,10 +526,13 @@ describe("second review fixes", () => {
     expect(order).toEqual(["normal", "eval", "eval", "eval", "eval", "eval", "eval"]);
   });
   it("keeps owner config scores ahead of eval pass rates when picking", async () => {
-    const config = normalizeConfig({ dataDir: temp(), providers: [{ id: "fake", baseUrl: "http://127.0.0.1:12345/v1" }], models: { "fake/big": { score: 0.9 } } });
+    const config = normalizeConfig({ dataDir: temp(), providers: [{ id: "fake", baseUrl: "http://127.0.0.1:12345/v1" }], models: { "fake/big": { score: 0.9 }, "subscription/codex-cli": { scores: { code: 0.7 } } } });
     const registry = new Registry(config, async () => ["big", "tiny", "small", "fresh"]);
     await registry.refresh();
     expect(registry.pick("worker", "code")?.id).toBe("fake/big");
+    const subscriptionSources = (id: string) => registry.list().find((m) => m.id === id)!.scoreSources;
+    expect(subscriptionSources("subscription/codex-cli")).toMatchObject({ code: "config", answer: "default" });
+    expect(subscriptionSources("subscription/claude-code")).toMatchObject({ code: "default" });
     const runner = new EvalRunner(registry, new EvalStore(config.dataDir), new JobQueue({ perModel: 2, models: {}, agingMinutes: 0 }), async (req) => req.model === "small" ? "WRONG" : correct(req.messages[1]!.content));
     const run = runner.start({ models: ["fake/big", "fake/tiny", "fake/small"] });
     await runner.wait(run.id);

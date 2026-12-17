@@ -19,6 +19,8 @@ import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, typ
 import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
 import type { AgentStep } from "./agent.js";
+import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
+import type { Principal } from "./auth.js";
 
 export type TaskStatus =
   | "queued"
@@ -62,6 +64,7 @@ export type SubtaskEvent = Extract<BaseEvent, { type: "assigned" | "output" | "r
 
 export type TaskEvent =
   | BaseEvent
+  | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string }
   | { type: "plan"; at: string; by: string | null; split: boolean; reason: string; subtasks: PlannedSubtask[] }
   | { type: "subtask"; at: string; subtaskId: string; event: SubtaskEvent }
   | { type: "combine"; at: string; model: string | null; used: string[]; failed: string[]; note?: string }
@@ -119,6 +122,8 @@ export interface RemoteApprover {
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const OWNER = "owner";
+const OWNER_PRINCIPAL: Principal = { kind: "owner" };
+const SUBSCRIPTION_OWNER_ONLY = "Subscription workers run only the owner's own jobs, and this task was not created with the owner token";
 
 const LEVEL_NOTE: Partial<Record<TierLevel, string>> = {
   "read-only": "\n\nThis job is read-only: you can list and read files, but not change them or run commands. Reply with what you found.",
@@ -176,6 +181,7 @@ export interface Task {
   events: TaskEvent[];
   options?: TaskOptions;
   started?: { at: string; model: string };
+  createdBy?: Principal;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -492,7 +498,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private slotFor(task: Task, skill: Skill): string {
-    const chosen = task.options?.model ? this.findModel(task.options.model) : this.registry.pick("worker", skill);
+    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task)) : this.registry.pick("worker", skill));
     return chosen?.id ?? ANY_MODEL;
   }
 
@@ -555,7 +561,7 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions): Task {
+  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL): Task {
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -567,6 +573,7 @@ export class TaskStore extends EventEmitter {
       result: null,
       events: [],
       ...(options && Object.keys(options).length ? { options } : {}),
+      createdBy: { ...createdBy },
     };
     this.tasks.set(task.id, task);
     this.push(task, { type: "created", at, prompt });
@@ -864,10 +871,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER): Task {
+  message(id: string, note: string, by = OWNER, fromOwner = true): Task {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
-    const worker = this.reviser(task, task.skill ?? "answer");
+    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task));
     if (!worker) throw new TaskStateError(NO_WORKER_MESSAGE, "unavailable");
     this.record(task, by, null, "message", note, `revision by ${worker.id}`);
     task.status = "running";
@@ -876,10 +883,15 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  private reviser(task: Task, skill: Skill): Model | undefined {
+  private ownersOwn(task: Task): boolean {
+    return task.createdBy?.kind === "owner";
+  }
+
+  private reviser(task: Task, skill: Skill, withSubscriptions: boolean): Model | undefined {
     const authorId = task.events.findLast((e) => e.type === "assigned" && e.role === "worker");
-    const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && m.online) : undefined;
-    return author ?? this.registry.pick("worker", skill);
+    const usable = (m: Model) => m.online && (withSubscriptions || !subscriptionId(m.id));
+    const author = authorId?.type === "assigned" ? this.registry.list().find((m) => m.id === authorId.model && usable(m)) : undefined;
+    return author ?? (this.sandboxOf(task) ? this.registry.pickTaskWorker(skill, withSubscriptions) : this.registry.pick("worker", skill));
   }
 
   private async revise(task: Task, note: string, worker: Model): Promise<void> {
@@ -888,7 +900,9 @@ export class TaskStore extends EventEmitter {
     this.running.set(task.id, controller);
     let draft: string | null = null;
     let stage: RefineStage = "review";
+    let releaseSubscription: (() => void) | undefined;
     try {
+      if (subscriptionId(worker.id)) releaseSubscription = await this.queue.take(task.id, worker.id, task.options?.priority ?? "normal", signal);
       const skill = task.skill ?? "answer";
       const lane = this.lane(task, signal);
       lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -928,6 +942,7 @@ export class TaskStore extends EventEmitter {
       task.result = draft;
       this.push(task, { type: "done", at: now(), result: draft });
     } finally {
+      releaseSubscription?.();
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
     }
   }
@@ -948,7 +963,8 @@ export class TaskStore extends EventEmitter {
       if (signal.aborted) return;
       task.skill = r.skill;
       if (earlier?.type !== "routed") this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
-      const slot = this.slotFor(task, r.skill);
+      if (r.skill === "code" && this.ownersOwn(task)) this.recordSubscriptionRefusals(task);
+      let slot = this.slotFor(task, r.skill);
       release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
       if (signal.aborted) return;
       task.status = "running";
@@ -963,11 +979,20 @@ export class TaskStore extends EventEmitter {
       const agentic = r.skill === "code" && this.agent !== undefined && this.sandboxDir !== null;
       const subtasks = agentic ? null : await this.plan(task, signal);
       const answer = agentic
-        ? await this.runAgentic(task, signal)
+        ? await this.runAgentic(task, signal, async (model) => {
+            if (slot === model) return;
+            release?.();
+            release = undefined;
+            slot = model;
+            release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
+            task.started = { at: now(), model: slot };
+            this.save();
+          })
         : subtasks
           ? await this.runSplit(task, r.skill, subtasks, signal)
           : await this.runSingle(task, r.skill, signal);
 
+      if (signal.aborted) return;
       task.status = "awaiting_approval";
       task.result = answer;
       this.push(task, { type: "done", at: now(), result: answer });
@@ -1018,8 +1043,8 @@ export class TaskStore extends EventEmitter {
   }
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
-  private async runAgentic(task: Task, signal: AbortSignal): Promise<string> {
-    const worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pick("worker", "code");
+  private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
+    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code", this.ownersOwn(task));
     if (!worker) throw new Error(NO_WORKER_MESSAGE);
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -1027,7 +1052,22 @@ export class TaskStore extends EventEmitter {
     if (!repo) throw new Error(`The repository "${task.options?.repo}" is not on this server's list.`);
     const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
     this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}), ...(sandbox.gitDir ? { gitDir: sandbox.gitDir } : {}) });
-    const answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
+    let answer: string;
+    const excluded: string[] = [];
+    for (;;) {
+      await moveSlot(worker.id);
+      try {
+        answer = await this.agentPass(task, worker, sandbox, signal, task.prompt);
+        break;
+      } catch (error) {
+        if (!(error instanceof SubscriptionRefusedError) || task.options?.model || signal.aborted) throw error;
+        excluded.push(worker.id);
+        const fallback = this.registry.pickTaskWorker("code", this.ownersOwn(task), excluded);
+        if (!fallback) throw error;
+        worker = fallback;
+        lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
+      }
+    }
     lane.emit({ type: "output", at: now(), model: worker.id, attempt: 1, text: answer });
     if (task.options?.review === false) return answer;
     const messages: ChatMessage[] = [{ role: "user", content: task.prompt }];
@@ -1036,12 +1076,13 @@ export class TaskStore extends EventEmitter {
       author: worker,
       messages,
       answer,
-      rework: (notes) => this.agentPass(task, worker, sandbox, signal, agentReworkRequest(notes)),
+      rework: (notes) => this.agentPass(task, worker!, sandbox, signal, agentReworkRequest(notes)),
     });
   }
 
   /** One run of the worker with tools. Puts every tool call and the resulting diff on the timeline. */
   private async agentPass(task: Task, worker: Model, sandbox: Sandbox, signal: AbortSignal, instruction: string): Promise<string> {
+    if (subscriptionId(worker.id)) return this.subscriptionPass(task, worker, sandbox, signal, instruction);
     const provider = this.registry.provider(worker.provider);
     if (!provider) throw new Error(`No provider "${worker.provider}"`);
     const container = await this.containerFor(task);
@@ -1074,6 +1115,44 @@ export class TaskStore extends EventEmitter {
       ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : "No files were changed.";
     return `${limit}${result.summary}\n\n${changes}`;
+  }
+
+  private recordSubscriptionRefusals(task: Task): void {
+    for (const model of this.registry.list()) {
+      const id = subscriptionId(model.id);
+      if (!id || !model.usage || model.usage.available) continue;
+      if (!model.usage.enabled && model.id !== task.options?.model && model.id !== this.registry.subscriptionPin()) continue;
+      this.push(task, { type: "subscription", at: now(), model: model.id, routeLabel: model.routeLabel!, phase: "refused", usage: model.usage, reason: model.usage.reason! });
+    }
+  }
+
+  private async subscriptionPass(task: Task, worker: Model, sandbox: Sandbox, signal: AbortSignal, instruction: string): Promise<string> {
+    const id = subscriptionId(worker.id)!;
+    const workers = this.registry.subscriptions;
+    const label = workers.settings[id].routeLabel;
+    const event = (phase: "started" | "finished" | "refused" | "failed", reason?: string, isolation?: "container" | "jail" | "unsandboxed") => {
+      this.push(task, { type: "subscription", at: now(), model: worker.id, routeLabel: label, phase, usage: workers.status(id), ...(reason ? { reason } : {}), ...(isolation ? { isolation } : {}) });
+      this.record(task, `worker ${worker.id}`, null, `subscription ${phase}`, label, reason ?? phase);
+    };
+    let summary: string;
+    try {
+      if (!this.ownersOwn(task)) throw new SubscriptionRefusedError(SUBSCRIPTION_OWNER_ONLY);
+      const level = levelOf(task.options?.tier, task.options?.interactive);
+      if (level !== "commands") throw new SubscriptionRefusedError("Subscription CLIs cannot enforce per-command approvals or reduced task tiers; use a commands-tier task with the CLI's own permissions");
+      const container = await this.containerFor(task);
+      summary = await workers.run(id, instruction, { root: sandbox.path, signal, container, onStarted: (_usage, isolation) => event("started", undefined, isolation) });
+    } catch (error) {
+      event(error instanceof SubscriptionRefusedError ? "refused" : "failed", errorText(error));
+      throw error;
+    }
+    if (signal.aborted) throw new StoppedError();
+    const diff = await diffSandbox(sandbox, signal, sandbox.base ?? "HEAD");
+    this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
+    event("finished");
+    const changes = diff.files.length
+      ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((file) => `- ${file}`).join("\n")}\n\n${clip(diff.patch, DIFF_ANSWER_CHARS)}`
+      : "No files were changed.";
+    return `${summary}\n\n${changes}`;
   }
 
   private async containerFor(task: Task): Promise<JobContainer | undefined> {

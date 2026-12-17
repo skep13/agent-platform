@@ -1,6 +1,8 @@
-import { ROLES, SKILLS, type Config, type ProviderConfig, type Role, type Skill } from "./config.js";
+import { ROLES, SKILLS, type Config, type ModelSettings, type ProviderConfig, type Role, type Skill } from "./config.js";
 import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
+import { SUBSCRIPTION_IDS } from "./subscription-config.js";
+import { SubscriptionWorkers, type SubscriptionUsage } from "./subscriptions.js";
 
 export interface Model {
   /** "provider/name" */
@@ -15,6 +17,8 @@ export interface Model {
   online: boolean;
   scoreSource?: "config" | "default";
   scoreSources?: Record<Skill, ScoreSource>;
+  routeLabel?: string;
+  usage?: SubscriptionUsage;
 }
 
 export type ScoreSource = "config" | "eval" | "default";
@@ -27,6 +31,11 @@ export function scoreFor(m: Model, skill?: Skill): number {
 const isEvalScored = (m: Model, skill?: Skill) => skill !== undefined && m.scoreSources?.[skill] === "eval";
 
 const ownerScore = (m: Model, skill?: Skill) => (isEvalScored(m, skill) ? m.score : scoreFor(m, skill));
+
+function configScoreSources(settings: ModelSettings): Record<Skill, ScoreSource> {
+  const configured = (skill: Skill) => settings.scores?.[skill] !== undefined || typeof settings.score === "number";
+  return Object.fromEntries(SKILLS.map((skill) => [skill, configured(skill) ? "config" : "default"])) as Record<Skill, ScoreSource>;
+}
 
 function evalTiebreak(m: Model, skill?: Skill): number {
   if (skill === undefined) return 0;
@@ -52,12 +61,14 @@ export class Registry {
   private evals: EvalStore;
   private evalScores = new Map<string, Partial<Record<Skill, number>>>();
   private status = new Map<string, ProviderStatus>();
+  readonly subscriptions: SubscriptionWorkers;
 
   constructor(
     private config: Config,
     private lister: Lister = (p) => listModels(p),
   ) {
     this.evals = new EvalStore(config.dataDir);
+    this.subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir);
   }
 
   provider(id: string): ProviderConfig | undefined {
@@ -133,7 +144,13 @@ export class Registry {
   }
 
   list(): Model[] {
-    return [...this.models.values()].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+    const subscriptions: Model[] = SUBSCRIPTION_IDS.map((name) => {
+      const id = `subscription/${name}`;
+      const settings = this.config.models[id] ?? {};
+      const usage = this.subscriptions.status(name);
+      return { id, provider: "subscription", name, roles: ["worker"], skills: ["code"], score: settings.score ?? 0.5, scores: settings.scores ?? {}, scoreSources: configScoreSources(settings), online: usage.available, routeLabel: this.config.subscriptions[name].routeLabel, usage };
+    });
+    return [...this.models.values(), ...subscriptions].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
   }
 
   providers(): ProviderStatus[] {
@@ -148,20 +165,30 @@ export class Registry {
    * (per-skill score if set). Models that can do the skill win over ones that
    * can't.
    */
-  pick(role: Role, skill?: Skill, exclude: string[] = []): Model | undefined {
+  pick(role: Role, skill?: Skill, exclude: string[] = [], taskWorker = false): Model | undefined {
+    const eligible = (m: Model) => m.provider !== "subscription" || (taskWorker && role === "worker" && (skill === undefined || skill === "code"));
     const pinned = this.config.slots[role];
     if (pinned) {
-      const m = this.models.get(pinned);
-      if (m?.online && !exclude.includes(m.id)) return m;
+      const m = this.list().find((m) => m.id === pinned);
+      if (m?.online && eligible(m) && !exclude.includes(m.id)) return m;
     }
     const candidates = this.list().filter(
-      (m) => m.online && m.roles.includes(role) && !exclude.includes(m.id),
+      (m) => m.online && eligible(m) && m.roles.includes(role) && !exclude.includes(m.id),
     );
     const pool = skill ? candidates.filter((m) => m.skills.includes(skill)) : [];
     const ranked = (pool.length ? pool : candidates).sort(
       (a, b) => ownerScore(b, skill) - ownerScore(a, skill) || evalTiebreak(b, skill) - evalTiebreak(a, skill) || a.id.localeCompare(b.id),
     );
     return ranked[0];
+  }
+
+  pickTaskWorker(skill: Skill, withSubscriptions: boolean, exclude: string[] = []): Model | undefined {
+    return this.pick("worker", skill, exclude, withSubscriptions);
+  }
+
+  subscriptionPin(): string | undefined {
+    const pin = this.config.slots.worker;
+    return pin?.startsWith("subscription/") ? pin : undefined;
   }
 
   pinned(role: Role): Model | undefined {
