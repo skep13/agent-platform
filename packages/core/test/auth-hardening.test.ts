@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { SSEStreamingApi } from "hono/streaming";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Auth, MAX_SESSIONS_PER_TOKEN, OWNER_TOKEN_FILE, SESSION_SECONDS, TOKENS_FILE } from "../src/auth.js";
 import { normalizeConfig } from "../src/config.js";
@@ -308,4 +309,33 @@ describe("start-up errors from the token files (L9)", () => {
     expect(stderr.trim()).toMatch(/^auth error: .*symbolic link/);
     expect(oneLine(stderr.trim())).toBe(true);
   }, 40_000);
+});
+
+describe("a closed task event stream lets go (L13)", () => {
+  it("drops its listener and stops pinging once its token is revoked or its session ends", async () => {
+    const auth = new Auth(tempDir());
+    const config = normalizeConfig({});
+    const registry = new Registry(config, async () => []);
+    const tasks = new TaskStore(registry, async () => "x", null);
+    const app = createApp(config, registry, tasks, auth);
+    const owner = ownerToken(auth);
+    const listening = tasks.listenerCount("event");
+    vi.spyOn(SSEStreamingApi.prototype, "sleep").mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 1)));
+    const writes = vi.spyOn(SSEStreamingApi.prototype, "writeSSE");
+    const laptop = auth.createToken("laptop").token;
+    const cookie = await loginCookie(app, owner);
+    const tokenStream = (await app.request("/api/events", { headers: bearer(laptop) })).body!.getReader();
+    const sessionStream = (await app.request("/api/events", { headers: { cookie } })).body!.getReader();
+    await tokenStream.read();
+    await sessionStream.read();
+    expect(tasks.listenerCount("event")).toBe(listening + 2);
+    expect((await app.request("/api/tokens/laptop", { method: "DELETE", headers: bearer(owner) })).status).toBe(200);
+    expect((await app.request("/api/logout", { method: "POST", headers: { cookie } })).status).toBe(200);
+    while (!(await tokenStream.read()).done);
+    while (!(await sessionStream.read()).done);
+    const writesAtClose = writes.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes.mock.calls.length).toBe(writesAtClose);
+    expect(tasks.listenerCount("event")).toBe(listening);
+  });
 });
