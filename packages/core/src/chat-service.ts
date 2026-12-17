@@ -466,7 +466,8 @@ export class ChatService {
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
-      const container = l.unattended ? await this.containerFor(l) : undefined;
+      const jailed = this.runsJailed(l, job.by);
+      const container = jailed ? await this.containerFor(l) : undefined;
       const result = await runAgent({
         provider,
         model: model.name,
@@ -481,7 +482,7 @@ export class ChatService {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
-        jail: l.unattended,
+        jail: jailed,
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
@@ -499,6 +500,10 @@ export class ChatService {
       this.persist(l);
       this.setStatus(l, "idle");
     }
+  }
+
+  private runsJailed(l: Live, actor: string): boolean {
+    return l.unattended || l.by !== OWNER_NAME || actor !== OWNER_NAME;
   }
 
   private async containerFor(l: Live): Promise<JobContainer | undefined> {

@@ -1064,6 +1064,10 @@ export class TaskStore extends EventEmitter {
     return task.createdBy?.kind === "owner";
   }
 
+  private runsJailed(task: Task): boolean {
+    return !task.options?.interactive || task.createdBy?.kind === "named" || this.jobOf(task).by !== OWNER;
+  }
+
   private reviser(task: Task, skill: Skill, withSubscriptions: boolean, pending: Pick<Upload, "kind">[] = []): Model | undefined {
     const authorId = task.events.findLast((e) => e.type === "assigned" && e.role === "worker");
     const barred = this.barredForUploads(task, pending);
@@ -1282,7 +1286,7 @@ export class TaskStore extends EventEmitter {
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
-      jail: !task.options?.interactive,
+      jail: this.runsJailed(task),
       container,
       tools: TOOLS.filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker),

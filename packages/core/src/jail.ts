@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
+import { dropDir } from "./dropbox.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { join, resolve } from "node:path";
 
@@ -117,7 +118,7 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
   const watch = watchGitFilesDuring(root);
   const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
-  const secrets = [...secretsInHome(homedir()), ...extraSecrets].map(real);
+  const secrets = [...secretsInHome(homedir()), ...extraSecrets, dropDir()].map(real).filter((p) => p !== root);
   const done = () => {
     rmSync(scratch, { recursive: true, force: true });
     watch.finish();
