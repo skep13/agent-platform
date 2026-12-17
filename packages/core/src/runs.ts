@@ -7,7 +7,8 @@ import { quoted } from "./chat.js";
 import { delegateEnv, findOnPath, resolveLaunch } from "./delegates.js";
 import type { JobStarter } from "./handoff.js";
 import type { RemoteApprover } from "./tasks.js";
-import { MAX_METRICS, MAX_POINTS, TRACKER_KINDS, type MetricPoint, type TrackerKind, type TrackerSet } from "./trackers.js";
+import { StringDecoder } from "node:string_decoder";
+import { emptyMap, MAX_METRICS, MAX_POINTS, TRACKER_KINDS, type MetricPoint, type TrackerKind, type TrackerSet } from "./trackers.js";
 
 export type RunAction = "stop" | "fix";
 export const RUN_ACTIONS: RunAction[] = ["stop", "fix"];
@@ -90,9 +91,12 @@ const POLL_MS = 60_000;
 const METRIC_FLUSH_MS = 1_000;
 const MAX_STALL_POINTS = 100_000;
 const STEP_KEYS = ["step", "_step", "global_step", "iteration", "iter"];
-const NUMBER = String.raw`[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?|[-+]?(?:nan|inf(?:inity)?)`;
+const NUMBER = String.raw`[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?|[-+]?(?:nan|inf(?:inity)?)`;
 const PAIR = new RegExp(String.raw`['"]?([A-Za-z_][\w./-]{0,63})['"]?\s*[=:]\s*(${NUMBER})(?![\w.])`, "gi");
 const NAME_SHAPE = /^[^\x00-\x1f]+$/;
+export const MAX_METRIC_LINE = 4_096;
+const MAX_WAITING_LINES = 10_000;
+const LINE_BREAK = /\r?\n|\r/;
 
 const toNumber = (text: string): number => {
   const lower = text.toLowerCase().replace(/^\+/, "");
@@ -103,9 +107,10 @@ const toNumber = (text: string): number => {
 };
 
 export function metricsInLine(line: string): { step?: number; values: Record<string, number> } | null {
+  if (line.length > MAX_METRIC_LINE) return null;
   const text = line.trim();
   if (!text) return null;
-  const values: Record<string, number> = {};
+  const values = emptyMap<number>();
   if (text.startsWith("{") && text.endsWith("}")) {
     try {
       const parsed = JSON.parse(text) as Record<string, unknown>;
@@ -118,7 +123,7 @@ export function metricsInLine(line: string): { step?: number; values: Record<str
 }
 
 function pairsIn(text: string): { step?: number; values: Record<string, number> } | null {
-  const values: Record<string, number> = {};
+  const values = emptyMap<number>();
   for (const match of text.matchAll(PAIR)) values[match[1]!] = toNumber(match[2]!);
   return withStep(values);
 }
@@ -141,7 +146,7 @@ export function findProblem(run: Pick<Run, "metrics" | "rules" | "fired">): Prob
       if (last && !Number.isFinite(last.value)) return { rule: "nan", text: `${name} became ${last.value} at step ${last.step}` };
     }
   }
-  const series = rules.metric === undefined ? undefined : run.metrics[rules.metric];
+  const series = rules.metric === undefined || !Object.hasOwn(run.metrics, rules.metric) ? undefined : run.metrics[rules.metric];
   const last = series?.at(-1);
   if (!series || !last) return null;
   if (rules.above !== undefined && !run.fired.includes("above") && last.value > rules.above) return { rule: "above", text: `${rules.metric} is ${last.value} at step ${last.step}, above ${rules.above}` };
@@ -171,18 +176,21 @@ export function compareRuns(runs: Run[]): RunComparison {
     metrics: names.map((name) => ({
       name,
       runs: runs.map((r) => {
-        const points = r.metrics[name] ?? [];
+        const points = Object.hasOwn(r.metrics, name) ? r.metrics[name]! : [];
         const values = points.map((p) => p.value).filter(Number.isFinite);
         return { id: r.id, last: points.at(-1)?.value ?? null, min: values.length ? Math.min(...values) : null, max: values.length ? Math.max(...values) : null, points: points.length, lastStep: points.at(-1)?.step ?? null };
       }),
     })),
-    paramsDiffer: paramKeys.filter((key) => new Set(runs.map((r) => r.params[key] ?? "")).size > 1),
+    paramsDiffer: paramKeys.filter((key) => new Set(runs.map((r) => (Object.hasOwn(r.params, key) ? r.params[key] : ""))).size > 1),
   };
 }
 
 function addPoint(metrics: Record<string, MetricPoint[]>, name: string, point: MetricPoint): boolean {
-  if (!metrics[name] && Object.keys(metrics).length >= MAX_METRICS) return false;
-  const series = (metrics[name] ??= []);
+  if (!Object.hasOwn(metrics, name)) {
+    if (Object.keys(metrics).length >= MAX_METRICS) return false;
+    metrics[name] = [];
+  }
+  const series = metrics[name]!;
   series.push(point);
   if (series.length > MAX_POINTS) series.splice(0, series.length - MAX_POINTS);
   return true;
@@ -218,6 +226,10 @@ function stopProcessTree(child: ChildProcess): void {
     if ((e as NodeJS.ErrnoException).code !== "ESRCH") child.kill("SIGKILL");
   }
 }
+
+const revived = (run: Run): Run => ({ ...run, metrics: Object.assign(emptyMap<MetricPoint[]>(), run.metrics), params: Object.assign(emptyMap<string>(), run.params) });
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max && NAME_SHAPE.test(value);
 
@@ -284,7 +296,7 @@ export class RunStore {
   list(): Run[] {
     if (!existsSync(this.file())) return [];
     try {
-      return JSON.parse(readFileSync(this.file(), "utf8")) as Run[];
+      return (JSON.parse(readFileSync(this.file(), "utf8")) as Run[]).map(revived);
     } catch (e) {
       throw new RunError(`The runs file ${this.file()} could not be read: ${e instanceof Error ? e.message : String(e)}`, "unavailable");
     }
@@ -343,7 +355,7 @@ export class RunStore {
 
   private blank(name: unknown, rules: unknown, actions: unknown): Run {
     if (!isText(name, MAX_NAME)) throw new RunError(`name must be text of up to ${MAX_NAME} characters`, "invalid");
-    return { id: randomUUID().replace(/-/g, "").slice(0, RUN_ID_CHARS), name: name.trim(), status: "running", createdAt: this.now(), metrics: {}, params: {}, rules: readRules(rules), actions: readActions(actions), fired: [], notes: [] };
+    return { id: randomUUID().replace(/-/g, "").slice(0, RUN_ID_CHARS), name: name.trim(), status: "running", createdAt: this.now(), metrics: emptyMap<MetricPoint[]>(), params: emptyMap<string>(), rules: readRules(rules), actions: readActions(actions), fired: [], notes: [] };
   }
 
   start(given: { name?: unknown; command?: unknown; repo?: unknown; tracker?: unknown; rules?: unknown; actions?: unknown }): Run {
@@ -402,44 +414,97 @@ export class RunStore {
       return;
     }
     this.children.set(run.id, child);
-    this.update(run.id, (r) => (r.startedAt = this.now()));
-    const log = openSync(this.logPath(run.id), "a", 0o600);
+    this.guarded(run.id, "recording the start", () => this.update(run.id, (r) => (r.startedAt = this.now())));
+    const log = this.openLog(run.id);
+    const decoder = new StringDecoder("utf8");
     let written = 0;
     let partial = "";
+    let skipping = false;
     let capped = false;
-    const onData = (chunk: Buffer) => {
-      if (written + chunk.length <= MAX_LOG_BYTES) {
-        writeSync(log, chunk);
-        written += chunk.length;
-      } else if (!capped) {
-        capped = true;
-        this.note(run.id, `The log reached ${MAX_LOG_BYTES / 1024 / 1024} MB; later output is not saved, but metrics are still read.`);
-      }
-      const lines = (partial + chunk.toString("utf8")).split(/\r?\n|\r/);
-      partial = lines.pop() ?? "";
-      waiting.push(...lines);
-      flushing ??= setTimeout(flush, METRIC_FLUSH_MS);
-    };
     let waiting: string[] = [];
     let flushing: NodeJS.Timeout | undefined;
+    const writeLog = (chunk: Buffer) => {
+      if (log === null || capped) return;
+      if (written + chunk.length > MAX_LOG_BYTES) {
+        capped = true;
+        this.note(run.id, `The log reached ${MAX_LOG_BYTES / 1024 / 1024} MB; later output is not saved, but metrics are still read.`);
+        return;
+      }
+      writeSync(log, chunk);
+      written += chunk.length;
+    };
+    const collect = (text: string) => {
+      const pieces = (partial + text).split(LINE_BREAK);
+      partial = pieces.pop() ?? "";
+      if (skipping && pieces.length) {
+        pieces.shift();
+        skipping = false;
+      }
+      if (skipping) partial = "";
+      if (partial.length > MAX_METRIC_LINE) {
+        partial = "";
+        skipping = true;
+      }
+      waiting.push(...pieces.filter((line) => line.length <= MAX_METRIC_LINE));
+      if (waiting.length > MAX_WAITING_LINES) waiting.splice(0, waiting.length - MAX_WAITING_LINES);
+    };
     const flush = () => {
       clearTimeout(flushing);
       flushing = undefined;
       const lines = waiting;
       waiting = [];
-      this.readLines(run.id, lines);
+      this.guarded(run.id, "reading metrics", () => this.readLines(run.id, lines));
+    };
+    const onData = (chunk: Buffer) => {
+      try {
+        writeLog(chunk);
+      } catch (e) {
+        capped = true;
+        this.trouble(run.id, `writing the log (later output is not saved, metrics are still read)`, e);
+      }
+      collect(decoder.write(chunk));
+      flushing ??= setTimeout(flush, METRIC_FLUSH_MS);
     };
     child.stdout?.on("data", onData);
     child.stderr?.on("data", onData);
-    child.on("error", (e) => this.end(run.id, "failed", null, `Could not start: ${e.message}`));
+    child.on("error", (e) => this.guarded(run.id, "ending the run", () => this.end(run.id, "failed", null, `Could not start: ${e.message}`)));
     child.on("close", (code) => {
-      closeSync(log);
-      if (partial) waiting.push(partial);
+      if (log !== null) this.guarded(run.id, "closing the log", () => closeSync(log));
+      collect(decoder.end());
+      if (partial && !skipping) waiting.push(partial);
       flush();
       this.children.delete(run.id);
       const stopped = this.stopping.delete(run.id);
-      this.end(run.id, stopped ? "stopped" : code === 0 ? "finished" : "failed", code);
+      this.guarded(run.id, "ending the run", () => this.end(run.id, stopped ? "stopped" : code === 0 ? "finished" : "failed", code));
     });
+  }
+
+  private openLog(id: string): number | null {
+    try {
+      mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+      return openSync(this.logPath(id), "a", 0o600);
+    } catch (e) {
+      this.trouble(id, "opening the log (output is not saved, metrics are still read)", e);
+      return null;
+    }
+  }
+
+  private guarded(id: string, doing: string, work: () => void): void {
+    try {
+      work();
+    } catch (e) {
+      this.trouble(id, doing, e);
+    }
+  }
+
+  private trouble(id: string, doing: string, e: unknown): void {
+    const text = `Run ${id}: a problem ${doing}: ${message(e)}`;
+    console.error(`runs: ${text}`);
+    try {
+      this.note(id, `A problem ${doing}: ${message(e)}`);
+    } catch {
+      void this.deps.alerts.raise("Runs", text);
+    }
   }
 
   private readLines(id: string, lines: string[]): void {
@@ -447,10 +512,10 @@ export class RunStore {
     if (!found.length) return;
     const run = this.update(id, (r) => {
       for (const { step, values } of found) {
-        for (const [name, value] of Object.entries(values)) addPoint(r.metrics, name, { step: step ?? (r.metrics[name]?.at(-1)?.step ?? -1) + 1, value });
+        for (const [name, value] of Object.entries(values)) addPoint(r.metrics, name, { step: step ?? ((Object.hasOwn(r.metrics, name) ? r.metrics[name]!.at(-1)?.step : undefined) ?? -1) + 1, value });
       }
     });
-    void this.checkRules(run);
+    void this.checkRules(run).catch((e) => this.trouble(id, "checking its rules", e));
   }
 
   private end(id: string, status: RunStatus, exitCode: number | null, why?: string): void {
@@ -511,15 +576,15 @@ export class RunStore {
     }
     const local = run.command !== undefined;
     const updated = this.update(id, (r) => {
-      r.metrics = { ...(local ? r.metrics : {}), ...snapshot.metrics };
-      r.params = { ...r.params, ...snapshot.params };
+      r.metrics = Object.assign(emptyMap<MetricPoint[]>(), local ? r.metrics : {}, snapshot.metrics);
+      r.params = Object.assign(emptyMap<string>(), r.params, snapshot.params);
       if (!local && snapshot.state !== "unknown" && snapshot.state !== "running") {
         r.status = snapshot.state;
         r.endedAt = this.now();
       }
       if (!local && snapshot.state === "unknown") r.status = "unknown";
     });
-    await this.checkRules(updated);
+    await this.checkRules(updated).catch((e) => this.trouble(id, "checking its rules", e));
   }
 
   async pollAll(): Promise<void> {

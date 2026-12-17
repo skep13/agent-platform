@@ -31,6 +31,8 @@ export interface Tracker {
 
 export class TrackerError extends Error {}
 
+export const emptyMap = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
+
 export const MAX_METRICS = 20;
 export const MAX_POINTS = 500;
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -102,12 +104,13 @@ export class MlflowTracker implements Tracker {
     const found = await this.get<MlflowRun>(`/api/2.0/mlflow/runs/get?run_id=${encodeURIComponent(runId)}`);
     if (!found.run) throw new TrackerError(`MLflow has no run ${runId}`);
     const keys = [...new Set((found.run.data?.metrics ?? []).map((m) => m.key))].slice(0, MAX_METRICS);
-    const metrics: Record<string, MetricPoint[]> = {};
+    const metrics = emptyMap<MetricPoint[]>();
     for (const key of keys) {
       const history = await this.get<{ metrics?: { value: unknown; step?: unknown }[] }>(`/api/2.0/mlflow/metrics/get-history?run_id=${encodeURIComponent(runId)}&metric_key=${encodeURIComponent(key)}`);
       metrics[key] = tail((history.metrics ?? []).map((m) => ({ step: Number(m.step ?? 0), value: Number(m.value) })));
     }
-    const params = Object.fromEntries((found.run.data?.params ?? []).map((p) => [p.key, paramText(p.value)]));
+    const params = emptyMap<string>();
+    for (const p of found.run.data?.params ?? []) params[p.key] = paramText(p.value);
     return { state: MLFLOW_STATES[found.run.info?.status ?? ""] ?? "unknown", metrics, params };
   }
 }
@@ -169,13 +172,13 @@ function historyRow(raw: string): Record<string, unknown> {
 }
 
 export function wandbMetrics(rows: string[]): Record<string, MetricPoint[]> {
-  const metrics: Record<string, MetricPoint[]> = {};
+  const metrics = emptyMap<MetricPoint[]>();
   for (const [index, raw] of rows.entries()) {
     const row = historyRow(raw);
     const step = finite(row._step) ? row._step : index;
     for (const [key, value] of Object.entries(row)) {
       if (key.startsWith("_") || typeof value !== "number") continue;
-      if (!metrics[key] && Object.keys(metrics).length >= MAX_METRICS) continue;
+      if (!Object.hasOwn(metrics, key) && Object.keys(metrics).length >= MAX_METRICS) continue;
       (metrics[key] ??= []).push({ step, value });
     }
   }
@@ -184,7 +187,7 @@ export function wandbMetrics(rows: string[]): Record<string, MetricPoint[]> {
 }
 
 function wandbParams(config: string | undefined): Record<string, string> {
-  const params: Record<string, string> = {};
+  const params = emptyMap<string>();
   for (const [key, entry] of Object.entries(parsedObject(config))) {
     if (key.startsWith("_")) continue;
     const value = entry && typeof entry === "object" && "value" in entry ? (entry as { value: unknown }).value : entry;
@@ -212,14 +215,14 @@ export class TensorboardTracker implements Tracker {
 
   async read(run: string): Promise<RunSnapshot> {
     const tags = await this.get<Record<string, Record<string, unknown>>>("/data/plugin/scalars/tags");
-    const ofRun = tags[run];
+    const ofRun = Object.hasOwn(tags, run) ? tags[run] : undefined;
     if (!ofRun) throw new TrackerError(`TensorBoard has no run "${run}"`);
-    const metrics: Record<string, MetricPoint[]> = {};
+    const metrics = emptyMap<MetricPoint[]>();
     for (const tag of Object.keys(ofRun).slice(0, MAX_METRICS)) {
       const rows = await this.get<unknown[]>(`/data/plugin/scalars/scalars?run=${encodeURIComponent(run)}&tag=${encodeURIComponent(tag)}`);
       metrics[tag] = tail(rows.filter((r): r is [number, number, number] => Array.isArray(r) && r.length >= 3).map(([, step, value]) => ({ step: Number(step), value: Number(value) })));
     }
-    return { state: "unknown", metrics, params: {} };
+    return { state: "unknown", metrics, params: emptyMap<string>() };
   }
 }
 
