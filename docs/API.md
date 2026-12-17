@@ -1376,16 +1376,33 @@ Jobs a named token sets up with `schedule_job` in its chat (with or without a
 project):
 
 - Only the owner may approve them (the question is asked at the `publish`
-  tier, so the token's own answer gets 403 and "always" is not offered).
+  tier, so the token's own answer gets 403 and "always" is not offered). The
+  question names the token, says the job will run as that token, and says
+  where: in a copy of the project's repository when the job's project has
+  one, otherwise on the owner's shared folder (which the token cannot open
+  itself, but whose contents it sees in the job's answers).
 - The job records the token (`by`, and `byToken`, a stamp of the token that
   sent the message) and runs as that token: its run chat belongs to the
   token, follows the token's budget, and gets project notes and tools only
   while the token holds the project.
 - A run is skipped, with `lastError` saying why, once that token is deleted
   (a new token with the same name does not count) or no longer has the job's
-  project. Granting the project again lets the job run again.
+  project, or when the job names a token without its stamp. The token is
+  checked when the run starts and again once its chat is made. Granting the
+  project again lets the job run again.
 - Jobs without `by` (the owner's, and every job made before this) run as the
-  owner, as before.
+  owner, as before. `POST /api/schedules` ignores `by` and `byToken`.
+- `list_jobs` and `cancel_job` in a token's chat show and cancel only that
+  token's own jobs; in the owner's chats they are unchanged.
+
+Chats that a scheduled job or a phone conversation (Telegram, Discord) runs
+are unattended: they answer command questions with the job's or the phone's
+own approver. A named token may read and stop such a chat, but every other
+`POST`, `PUT`, `PATCH` or `DELETE` under `/api/chats/:id` answers 403, its own
+job's run chats included. The owner may still post into one; the turn then
+uses that chat's approver, so it runs with the access the owner gave the job
+or the phone. A chat stays unattended after a restart (without its approver,
+so a command outside the allowed list is refused).
 
 What a named token sees: items with no project, as before; items of projects
 it is granted; and items it made itself, even after its grant is taken away.
