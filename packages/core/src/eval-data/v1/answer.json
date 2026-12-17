@@ -1,0 +1,61 @@
+[
+  {
+    "prompt": "Return only the number: what is 17 * 6?",
+    "grader": {
+      "kind": "numeric",
+      "answer": 102,
+      "tolerance": 0
+    },
+    "id": "answer-01",
+    "skill": "answer"
+  },
+  {
+    "prompt": "Return only the largest planet in the Solar System.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "Jupiter"
+    },
+    "id": "answer-02",
+    "skill": "answer"
+  },
+  {
+    "prompt": "Read this rule: a badge is valid if it is blue AND round. A blue square badge is presented. Reply valid or invalid.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "invalid"
+    },
+    "id": "answer-03",
+    "skill": "answer"
+  },
+  {
+    "prompt": "Return JSON only with keys sum and difference for numbers 9 and 4, subtracting 4 from 9.",
+    "grader": {
+      "kind": "json",
+      "value": {
+        "sum": 13,
+        "difference": 5
+      }
+    },
+    "id": "answer-04",
+    "skill": "answer"
+  },
+  {
+    "prompt": "A train travels 150 km in 2.5 hours. Return only its average speed in km/h.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 60,
+      "tolerance": 0
+    },
+    "id": "answer-05",
+    "skill": "answer"
+  },
+  {
+    "prompt": "Material: Mira arrived before Leon. Leon arrived before Tari. Return only who arrived last.",
+    "grader": {
+      "kind": "normalized",
+      "answer": "Tari"
+    },
+    "id": "answer-06",
+    "skill": "answer"
+  }
+]

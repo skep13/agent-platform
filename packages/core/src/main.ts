@@ -9,6 +9,8 @@ import { banner } from "./banner.js";
 import { loadConfig } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
+import { EvalRunner } from "./evals.js";
+import { EvalStore } from "./eval-store.js";
 import { Registry } from "./registry.js";
 import { createAssistant } from "./assistant.js";
 import { forgetTool, scheduleTools } from "./owner-tools.js";
@@ -79,6 +81,9 @@ function openTasksOrExit(): TaskStore {
   }
 }
 const tasks = openTasksOrExit();
+const evalStore = new EvalStore(config.dataDir);
+evalStore.recoverInterrupted();
+const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn);
 const annexHome = join(homedir(), ".annex");
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
@@ -116,6 +121,7 @@ void assistant?.telegram.start();
 void assistant?.discord.start();
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    evals.stopAll();
     connectorController.abort();
     connectorService.stop();
     connectors.stop();
@@ -132,7 +138,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals);
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

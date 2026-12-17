@@ -1,3 +1,4 @@
+import type { EvalPlan, EvalSelection, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
@@ -110,7 +111,7 @@ export class Client {
     }
     const detail = typeof message === "string" && message ? message : `HTTP ${res.status}`;
     const hint = res.status === 401 ? `. Give a token with --token or ANNEX_TOKEN, or run "annex token" on the machine that holds the owner token file` : "";
-    return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}${hint}`);
+    return new RequestError(`The server at ${this.server} answered ${res.status}: ${detail}${hint}`, res.status);
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -133,7 +134,7 @@ export class Client {
     return this.call("POST", "/api/chats", options);
   }
 
-  chat(id: string): Promise<{ chat: ChatSummary; messages: ChatMessage[] }> {
+  chat(id: string): Promise<{ chat: ChatSummary; messages: ChatMessage[]; since?: number }> {
     return this.call("GET", `/api/chats/${id}`);
   }
 
@@ -169,6 +170,22 @@ export class Client {
       if (signal.aborted) return;
       throw new StreamLostError(`Lost the connection to the server at ${this.server} (${causeText(e)})`);
     }
+  }
+
+  planEval(selection: EvalSelection): Promise<EvalPlan> {
+    return this.call("POST", "/api/evals", { ...selection, dryRun: true });
+  }
+
+  startEval(selection: EvalSelection): Promise<EvalView> {
+    return this.call("POST", "/api/evals", selection);
+  }
+
+  eval(id: string): Promise<EvalView> {
+    return this.call("GET", `/api/evals/${encodeURIComponent(id)}`);
+  }
+
+  stopEval(id: string): Promise<EvalView> {
+    return this.call("POST", `/api/evals/${encodeURIComponent(id)}/stop`);
   }
 
   async tasks(): Promise<TaskSummary[]> {

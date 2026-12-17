@@ -1,4 +1,5 @@
 import type { ConnectorRegistry } from "./connectors.js";
+import { EvalStorageError, MAX_EVAL_TIMEOUT_MS, type EvalOptions, type EvalRunner } from "./evals.js";
 import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
@@ -8,7 +9,7 @@ import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
-import { addAllowedHost, AllowedHostError, HOST_NAME, type Config } from "./config.js";
+import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
@@ -49,6 +50,7 @@ function webDist(): string | null {
 }
 
 const MAX_NOTE_CHARS = 20_000;
+const EVAL_OPTION_KEYS = ["models", "all", "max", "skill", "timeoutMs", "dryRun"];
 const MANIFEST_COLOUR = "#0e0f12";
 const MANIFEST_PNG_SIZES = [192, 512];
 const MAX_BODY_BYTES = 256 * 1024;
@@ -132,7 +134,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -301,6 +303,44 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
+  app.use("/api/evals/*", async (c, next) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "manage evals");
+    if (!evals) return c.json({ error: "Evals are unavailable" }, 503);
+    return next();
+  });
+
+  app.get("/api/evals", (c) => c.json({ runs: evals!.store.runs() }));
+  app.get("/api/evals/results", (c) => c.json({ runs: evals!.store.runs().filter((run) => run.status !== "running") }));
+  app.post("/api/evals", limitBody, async (c) => {
+    const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+    if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "Expected an eval options object" }, 400);
+    if (Object.keys(body).some((key) => !EVAL_OPTION_KEYS.includes(key))) return c.json({ error: "Unknown eval option" }, 400);
+    if (body.models !== undefined && (!Array.isArray(body.models) || !body.models.length || body.models.some((id) => typeof id !== "string" || !id.trim()))) return c.json({ error: "models must be a non-empty list of online model ids" }, 400);
+    if (body.all !== undefined && typeof body.all !== "boolean") return c.json({ error: "all must be true or false" }, 400);
+    if (body.max !== undefined && (typeof body.max !== "number" || !Number.isInteger(body.max) || body.max < 1)) return c.json({ error: "max must be a whole number of at least 1" }, 400);
+    if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") return c.json({ error: "dryRun must be true or false" }, 400);
+    if (body.skill !== undefined && !SKILLS.includes(body.skill as Skill)) return c.json({ error: "Unknown eval skill" }, 400);
+    if (body.timeoutMs !== undefined && (typeof body.timeoutMs !== "number" || !Number.isInteger(body.timeoutMs) || body.timeoutMs < 1 || body.timeoutMs > MAX_EVAL_TIMEOUT_MS)) return c.json({ error: `timeoutMs must be 1 to ${MAX_EVAL_TIMEOUT_MS}` }, 400);
+    const { dryRun, ...selection } = body;
+    const options = { ...selection, createdBy: whoOf(c) } as EvalOptions;
+    try {
+      if (dryRun === true) return c.json(evals!.plan(options));
+      return c.json(evals!.start(options), 202);
+    } catch (e) {
+      const message = (e as Error).message;
+      if (e instanceof EvalStorageError) return c.json({ error: message }, 500);
+      return c.json({ error: message }, message.includes("already running") ? 409 : 400);
+    }
+  });
+  app.get("/api/evals/:id", (c) => {
+    const run = evals!.get(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "Eval run not found" }, 404);
+  });
+  app.post("/api/evals/:id/stop", (c) => {
+    const run = evals!.stop(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "Eval run not found" }, 404);
+  });
+
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
 
   app.post("/api/models/refresh", async (c) => {
@@ -454,7 +494,10 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return transition((id, by) => tasks.message(id, note, by, heldByOwner(c)))(c);
   });
 
-  app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll(whoOf(c)) }));
+  app.post("/api/stop", (c) => {
+    if (heldByOwner(c)) evals?.stopAll();
+    return c.json({ stopped: tasks.stopAll(whoOf(c)) });
+  });
 
   /** Live stream of every task event, for the timeline and the host screen. */
   app.get("/api/events", (c) =>

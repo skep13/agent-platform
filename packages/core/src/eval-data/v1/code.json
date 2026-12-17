@@ -1,0 +1,65 @@
+[
+  {
+    "prompt": "JavaScript: const xs = [1,2,3]; xs.push(4); What does xs.length return? Reply with only the number.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 4,
+      "tolerance": 0
+    },
+    "id": "code-01",
+    "skill": "code"
+  },
+  {
+    "prompt": "JavaScript: [2,4,6].map(x => x / 2).join(\",\"). Return only the resulting string, without quotes.",
+    "grader": {
+      "kind": "exact",
+      "answer": "1,2,3"
+    },
+    "id": "code-02",
+    "skill": "code"
+  },
+  {
+    "prompt": "JavaScript: JSON.stringify({a: 1, b: [true, null]}). Return only the JSON text produced.",
+    "grader": {
+      "kind": "json",
+      "value": {
+        "a": 1,
+        "b": [
+          true,
+          null
+        ]
+      }
+    },
+    "id": "code-03",
+    "skill": "code"
+  },
+  {
+    "prompt": "Python: sum(x*x for x in range(4)). Return only the resulting number.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 14,
+      "tolerance": 0
+    },
+    "id": "code-04",
+    "skill": "code"
+  },
+  {
+    "prompt": "Fix this JavaScript comparison to require strict equality: if (x == 3) return true; Return only the corrected line.",
+    "grader": {
+      "kind": "exact",
+      "answer": "if (x === 3) return true;"
+    },
+    "id": "code-05",
+    "skill": "code"
+  },
+  {
+    "prompt": "JavaScript: function f(n) { if (n <= 1) return 1; return n * f(n - 1); } What is f(5)? Return only the number.",
+    "grader": {
+      "kind": "numeric",
+      "answer": 120,
+      "tolerance": 0
+    },
+    "id": "code-06",
+    "skill": "code"
+  }
+]
