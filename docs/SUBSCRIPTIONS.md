@@ -11,7 +11,7 @@ subscriptions:
   claude-code:
     enabled: false
     command: claude
-    args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--output-format", "text"]
+    args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--setting-sources", "user", "--strict-mcp-config", "--output-format", "text"]
     routeLabel: Claude subscription via Claude Code
     runsPerHour: 4
     runsPerDay: 20
@@ -77,6 +77,17 @@ rotation. Exhausted or disabled slot routes fall back to another available
 worker. An explicitly requested route is not silently replaced. A CLI failure
 after launch fails the task; changes remain available through the diff flow.
 
+A route that can never start on this machine is listed offline and never
+picked: with no host jail and `allowUnsandboxed: false`, its `usage.reason`
+says so. That holds even with a task container set up, since a container has
+no CLI login either.
+
+If `subscription-usage.json` cannot be read, is not valid, or holds a time
+more than five minutes in the future, the core still starts, both routes stay
+offline with a reason naming the file, the core prints the problem at start,
+and `annex doctor` shows a failing Subscriptions check. The file is left as
+it is: check it, or delete it to reset the counts, then restart.
+
 `GET /api/models` includes each route's `routeLabel` and `usage`: enabled,
 available, hour/day counts, configured caps, max run time, next capacity time
 and refusal reason. It retains the endpoint's existing authentication rules.
@@ -89,6 +100,52 @@ The general worker slot in `GET /api/info`, `GET /api/models` `slots` and
 subscription worker. Chats and `annex-code` cannot use one: a chat that picks
 it fails with `No provider "subscription"`, and `annex-code --model` says no
 online model has that name.
+
+## Only the owner's own jobs
+
+PROVIDERS.md never lets a subscription run anyone else's jobs, so each task
+records who created it in `createdBy`: `{ "kind": "owner" }` or
+`{ "kind": "named", "name": "<token name>" }`. Only tasks the owner token
+created can use a subscription worker:
+
+- `POST /api/tasks` from a named token answers 403 when `model` names a
+  subscription worker (`subscription/...`, or a bare name such as
+  `codex-cli` that resolves to one), whether the route is on or off.
+- A named token's task never gets a subscription worker from the worker slot
+  pin, from score ranking or as a fallback; it gets an API worker instead.
+  If the task still reaches one (for example a saved task resumed after a
+  restart), the run is refused before it is counted.
+- `POST /api/tasks/:id/message` from a named token never starts a
+  subscription run, even on the owner's own task that a subscription worker
+  wrote: the revision goes to an API worker, or the note is refused with 503
+  when no API worker is online. Notes from the owner keep the same worker.
+- Tasks saved by an earlier version have no `createdBy`. The store had no
+  record of who made them, so they count as not the owner's: they can still
+  be revised, but only by API workers.
+
+## Settings inside the repository
+
+The CLI starts in the task's worktree, which holds the repository's files and
+whatever earlier passes wrote. Repository files must not widen the CLI's own
+permissions, and with `-p` Claude Code shows no workspace trust prompt.
+
+- Claude Code: `--setting-sources user` loads settings from the owner's user
+  settings only, so `.claude/settings.json` and `.claude/settings.local.json`
+  in the worktree (permission rules, hooks) are not read.
+  `--strict-mcp-config` uses only MCP servers given with `--mcp-config`
+  (none by default), so `.mcp.json` is ignored. Both flags are in Claude Code
+  2.1.348's `claude --help`. The config is refused if
+  `subscriptions.claude-code.args` drops either of them or lets `project` or
+  `local` sources in. Not run against a real Claude Code: whether project
+  skills, agents or commands under `.claude/` still load with these flags is
+  not verified.
+- Codex CLI: its help (codex-cli 0.174.0) says a project `.codex/config.toml`
+  can set the sandbox, MCP servers, hooks and model for a trusted project,
+  and that project execpolicy `.rules` files exist. No flag skips project
+  config alone, so a run is refused before it is counted when the worktree
+  has a `.codex` entry at its top; the task falls back to another worker
+  unless it named the model. Where Codex looks for project `.rules` files
+  was not verified.
 
 ## What Annex controls, and what it does not
 
@@ -118,7 +175,11 @@ not built yet.
 ## Boundaries and login
 
 The core passes only `delegateEnv`'s allowlist, excluding API keys and the
-owner token. It never reads, copies, mounts or stores CLI credential files,
+owner token. Besides the basic system variables the allowlist has the CLIs'
+own folders (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`), proxy settings
+(`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lowercase forms) and CA
+settings (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`), so a CLI that relies on
+them can still sign in and reach its provider. It never reads, copies, mounts or stores CLI credential files,
 performs OAuth, or initiates sign-in. "Sign in with ChatGPT" here means only
 the owner's own Codex CLI login, completed separately by the owner.
 
@@ -136,7 +197,10 @@ not available inside it. Do not bake subscription credentials into an image.
 
 Without a container, the existing macOS or bubblewrap jail is used. It has a
 private HOME, blocks outbound provider traffic, hides protected paths and
-makes git metadata read-only. Consequently the host login and normal cloud
+makes git metadata read-only. The protected paths include the CLIs' saved
+logins and settings (`~/.claude`, `~/.claude.json`, `~/.codex`,
+`~/.config/claude`, and `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
+no jailed command in any coding task can read them. Consequently the host login and normal cloud
 CLI operation are not available there. This implementation does not weaken
 those rules or manufacture an authenticated sandbox. A usable authenticated
 sandbox remains an owner provisioning concern and needs separate verification.
@@ -168,8 +232,9 @@ Claude subscriptions go through the owner's own Claude Code, ChatGPT through
 the owner's own Codex CLI. No Google consumer subscription integration. Never
 log in to Claude.ai from this application, copy subscription tokens from
 another app, use circumvention plugins, or run someone else's jobs against
-the owner's subscription. Named client tokens must belong to the same owner;
-this is not a multi-user subscription service.
+the owner's subscription. Only tasks the owner token created reach a
+subscription worker (see "Only the owner's own jobs"); this is not a
+multi-user subscription service.
 
 Checked on 2026-12-16: Anthropic's
 [legal and compliance documentation](https://code.claude.com/docs/en/legal-and-compliance)
