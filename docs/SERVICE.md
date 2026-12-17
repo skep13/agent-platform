@@ -57,6 +57,36 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+## Task storage: files or SQLite
+
+By default the task list is kept in `tasks.json` in the data directory. Set
+
+```yaml
+storage:
+  backend: sqlite
+```
+
+(or start with `ANNEX_STORAGE=sqlite` when `storage` is not in the config) to
+keep tasks and their timelines in `annex.db` instead. Chats, memory,
+schedules, tokens, connectors, subscription usage and push subscriptions stay
+in their own files for now.
+
+- The first start with `sqlite` imports `tasks.json` in one transaction, then
+  renames it to `tasks.json.pre-sqlite`. That file is your backup and is never
+  deleted. The import is one way and safe to repeat: if the core stops partway
+  nothing is half imported, and the next start finishes the job. A task that
+  is already in the database is never overwritten by a file. Going back to
+  `files` starts from an empty `tasks.json`; copy the backup back by hand if
+  you want the old list.
+- `annex.db` has mode 0600, runs in WAL mode with a 5 second busy timeout, and
+  is held by one core at a time: a second core on the same `dataDir` stops with
+  a message naming the file. Schema changes are numbered, forward only, and
+  copy the database to `annex.db.before-vN` first.
+- A damaged `annex.db` or `tasks.json` stops the start with a message naming
+  the file. Neither is changed or deleted; restore a backup or move it away.
+- Needs Node 22.13 or newer (the built-in `node:sqlite`, no extra package).
+  Older Node 22 releases stop with a message saying so.
+
 ## Restarts
 
 systemd stops retrying after 5 starts in 60 seconds; install runs

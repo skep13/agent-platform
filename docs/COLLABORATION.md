@@ -38,6 +38,34 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M2 SQLite storage for tasks (branch `sqlite-storage`, not pushed)
+
+- New `storage.ts` (database layer on the built-in `node:sqlite`, so no new
+  dependency): mode 0600 file, WAL, 5 s busy timeout, `PRAGMA quick_check` on
+  open, numbered forward-only migrations in `schema_migrations` with a
+  `before-vN` copy first, one shared connection per file, nested transactions,
+  parameterised queries only. A second core on the same `dataDir`, a damaged
+  file and a newer schema each stop with a message naming the file and change
+  nothing. Needs Node 22.13+ (unflagged there); older 22.x gets a clear error.
+- New `task-storage.ts`: `TaskPersistence` with a file backend (exactly the old
+  `tasks.json` write) and a SQLite backend (task row plus appended event rows).
+  `TaskStore` takes the backend as its last constructor argument and gained
+  `close()`; its save now receives the task. Choose with `storage.backend`
+  (`files` default, `sqlite`), or `ANNEX_STORAGE` when config is silent.
+- Migration: with `sqlite`, `tasks.json` is imported in one transaction
+  (existing ids win), then renamed to `tasks.json.pre-sqlite`. A stop before
+  the commit rolls back; a stop after it finishes the rename on the next start.
+- Tests: `test/task-storage.test.ts` (restart behaviour on both backends,
+  realistic data dir, backup, idempotence, both crash points, damaged file and
+  database, permissions, WAL, concurrency, locked file, newer schema,
+  migration rollback). The whole suite also passes with `ANNEX_STORAGE=sqlite`
+  except one test that edits `tasks.json` by hand on purpose
+  (`subscription-security.test.ts`, "no creator").
+- Left: chat sessions (`~/.annex/sessions`, outside `dataDir`), memory,
+  schedules, action logs, connectors, subscription usage, eval runs and push
+  subscriptions are still files. `annex.db` is single-core by design (exclusive
+  lock), so a read-only second tool cannot open it while the core runs.
+
 ### 2026-12-16 · drew-codes-things · M2 connectors framework and Slack
 
 - Branch `connectors-slack`: new connector interface, registry, owner chat/job
