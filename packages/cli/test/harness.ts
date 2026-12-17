@@ -10,6 +10,7 @@ import type { ChatFn, ChatRequest } from "../../core/src/llm.js";
 import { Registry } from "../../core/src/registry.js";
 import { createApp } from "../../core/src/server.js";
 import { TaskStore } from "../../core/src/tasks.js";
+import { ProjectStore } from "../../core/src/projects.js";
 import { run, type Io } from "../src/cli.js";
 
 export const PLAN = {
@@ -75,7 +76,7 @@ export interface Core {
   close: () => Promise<void>;
 }
 
-export async function startCore(options: { auth?: boolean } = {}): Promise<Core> {
+export async function startCore(options: { auth?: boolean; projects?: boolean } = {}): Promise<Core> {
   const dataDir = options.auth ? mkdtempSync(join(tmpdir(), "annex-cli-")) : null;
   const auth = dataDir ? new Auth(dataDir) : undefined;
   const config = normalizeConfig({
@@ -91,7 +92,9 @@ export async function startCore(options: { auth?: boolean } = {}): Promise<Core>
   await registry.refresh();
   const models = fakeModels();
   const store = new TaskStore(registry, models.chat, null, 1, config.tasks.split);
-  const app = createApp(config, registry, store, auth);
+  const projects = options.projects ? new ProjectStore(dataDir, mkdtempSync(join(tmpdir(), "annex-cli-home-")), auth ? { knownToken: (name) => auth.listTokens().some((t) => t.name === name) } : {}) : undefined;
+  if (projects) store.useProjects(projects);
+  const app = createApp(config, registry, store, auth, undefined, undefined, undefined, undefined, null, undefined, undefined, projects);
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;

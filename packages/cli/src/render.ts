@@ -1,4 +1,4 @@
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo, Project } from "./types.js";
 
 const DRAFT_PREVIEW_LINES = 6;
 const LIST_PROMPT_CHARS = 60;
@@ -210,6 +210,29 @@ export function renderList(tasks: TaskSummary[]): string {
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
   return [line(header), ...rows.map(line)].join("\n");
+}
+
+export function renderProjects(projects: Project[]): string {
+  if (!projects.length) return 'No projects. Make one with "annex project new <id>".';
+  const rows = projects.map((p) => [p.id, p.data ?? "install", p.repo ?? "-", p.name]);
+  const header = ["ID", "DATA", "REPO", "NAME"];
+  const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
+  const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");
+  return [line(header), ...rows.map(line)].join("\n");
+}
+
+export function renderProject(project: Project): string {
+  const rules = Object.entries(project.approvals).map(([action, who]) => `${action} ${who === "owner" ? "owner only" : "owner and granted tokens"}`);
+  const budget = project.budget ? Object.entries(project.budget).map(([key, value]) => `${key} ${value}`).join(", ") : "";
+  return [
+    `Project ${project.id}: ${project.name}`,
+    `Repository: ${project.repo ?? "any on the server's list"}`,
+    `Data level: ${project.data ?? "the install's"}`,
+    `Approvals: ${rules.join("; ")}`,
+    ...(budget ? [`Budget: ${budget}`] : []),
+    ...(project.tokens ? [`Granted tokens: ${project.tokens.length ? project.tokens.join(", ") : "none"}`] : []),
+    ...(project.memory ? [`Notes folder: ${project.memory}`] : []),
+  ].join("\n");
 }
 
 export function renderTokens(tokens: TokenInfo[]): string {
