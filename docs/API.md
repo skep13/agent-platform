@@ -1380,7 +1380,9 @@ project):
   question names the token, says the job will run as that token, and says
   where: in a copy of the project's repository when the job's project has
   one, otherwise on the owner's shared folder (which the token cannot open
-  itself, but whose contents it sees in the job's answers).
+  itself, but whose contents it sees in the job's answers). When the job may
+  run commands (`ask` or `full` access), it also says the commands can still
+  read other folders on this machine, but not keys or Annex's own data.
 - The job records the token (`by`, and `byToken`, a stamp of the token that
   sent the message) and runs as that token: its run chat belongs to the
   token, follows the token's budget, and gets project notes and tools only
@@ -1403,6 +1405,17 @@ job's run chats included. The owner may still post into one; the turn then
 uses that chat's approver, so it runs with the access the owner gave the job
 or the phone. A chat stays unattended after a restart (without its approver,
 so a command outside the allowed list is refused).
+
+A named token may act on a chat (every `POST`, `PUT`, `PATCH` or `DELETE`
+under `/api/chats/:id` except `stop` and answering a command question) only
+if it made the chat itself (its
+name and stamp match), or the chat is in a project it holds now. On the
+owner's chats with no project, and on other tokens' chats, it gets 403; it may
+still read them, as before. A chat on the shared folder (the owner's
+`repo: "shared"` chats and job runs there) is hidden from a token that did
+not make it: 404 on every route, and it is left out of `GET /api/chats`. A
+chat saved before the `unattended` mark existed counts as unattended when a
+token made it and its title starts as a job run's does.
 
 What a named token sees: items with no project, as before; items of projects
 it is granted; and items it made itself, even after its grant is taken away.
