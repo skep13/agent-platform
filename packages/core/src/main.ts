@@ -25,6 +25,7 @@ import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
+import { watchSubscriptionSwitch } from "./subscription-switch.js";
 
 adoptLegacy();
 
@@ -41,6 +42,8 @@ const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
 const registry = new Registry(config);
+if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
+if (path) watchSubscriptionSwitch(path, registry.subscriptions, () => console.error("Subscription workers disabled because the config could not be reloaded"));
 await registry.refresh();
 const slots = registry.slots();
 const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;

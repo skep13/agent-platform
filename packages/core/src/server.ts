@@ -29,6 +29,7 @@ import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
+import { namesSubscription, subscriptionId } from "./subscriptions.js";
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -337,7 +338,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
     if (body.model !== undefined) {
       if (typeof body.model !== "string" || body.model.length > 200) return c.json({ error: "model must be a model name" }, 400);
-      if (!tasks.findModel(body.model)) {
+      const wanted = tasks.findModel(body.model);
+      if (!heldByOwner(c) && (namesSubscription(body.model) || (wanted && subscriptionId(wanted.id)))) return ownerTokenOnly(c, "run a job on the owner's subscription CLI");
+      if (!wanted) {
         const names = registry.list().filter((m) => m.online).map((m) => m.id).join(", ");
         return c.json({ error: `no online model called "${body.model}" (online: ${names || "none"})` }, 400);
       }
@@ -367,7 +370,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!PRIORITIES.includes(body.priority as Priority)) return c.json({ error: `priority must be ${PRIORITIES.map((p) => `"${p}"`).join(", ")}` }, 400);
       options.priority = body.priority as Priority;
     }
-    const t = tasks.create(prompt, options);
+    const t = tasks.create(prompt, options, c.get("principal"));
     return c.json(tasks.withQueue(t), 201);
   });
 
@@ -448,7 +451,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const note = typeof body?.note === "string" ? body.note.trim() : "";
     if (!note) return c.json({ error: "note is required" }, 400);
     if (note.length > MAX_NOTE_CHARS) return c.json({ error: "note is too long" }, 413);
-    return transition((id, by) => tasks.message(id, note, by))(c);
+    return transition((id, by) => tasks.message(id, note, by, heldByOwner(c)))(c);
   });
 
   app.post("/api/stop", (c) => c.json({ stopped: tasks.stopAll(whoOf(c)) }));
@@ -705,6 +708,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
       add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
       add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+      const ledgerProblem = registry.subscriptions.ledgerProblem;
+      if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);

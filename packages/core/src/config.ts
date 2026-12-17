@@ -6,6 +6,7 @@ import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_C
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
 import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
+import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 
 export type Role = "router" | "worker" | "overseer";
 export type Skill = "answer" | "code" | "research" | "ops";
@@ -13,9 +14,11 @@ export type Skill = "answer" | "code" | "research" | "ops";
 export const ROLES: Role[] = ["router", "worker", "overseer"];
 export const SKILLS: Skill[] = ["answer", "code", "research", "ops"];
 
-export type ProviderKind = "openai" | "anthropic";
+export type ProviderKind = "openai" | "anthropic" | "google";
 
-export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic"];
+export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic", "google"];
+
+export const GOOGLE_DEFAULT_URL = "https://generativelanguage.googleapis.com";
 
 export const ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com";
 
@@ -72,6 +75,7 @@ export interface Config {
   };
   dataDir: string;
   providers: ProviderConfig[];
+  subscriptions: SubscriptionConfig;
   /** Keyed "provider/model". */
   models: Record<string, ModelSettings>;
   /** Pins: slot role -> "provider/model". */
@@ -85,6 +89,7 @@ export const DEFAULT_CONFIG: Config = {
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE },
   dataDir: "./data",
   providers: [],
+  subscriptions: DEFAULT_SUBSCRIPTIONS,
   models: {},
   slots: {},
 };
@@ -207,10 +212,11 @@ function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): Auth
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
-  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : undefined);
+  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
   if (!p?.id || !baseUrl) {
     throw new Error(`providers[${index}] needs an id and a baseUrl`);
   }
+  if (p.id === "subscription") throw new Error("provider id subscription is reserved for CLI workers");
   if (p.id.includes("/")) throw new Error(`provider id "${p.id}" can't contain "/"`);
   const trimmed = baseUrl.replace(/\/+$/, "");
   if (kind === "anthropic" && ANTHROPIC_PATH_ADDED_BY_SDK.test(trimmed)) {
@@ -245,6 +251,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     tasks: normalizeTasks(readSection(r.tasks, "tasks", TASKS_KEYS), baseDir),
     dataDir: resolve(baseDir, r.dataDir ?? DEFAULT_CONFIG.dataDir),
     providers,
+    subscriptions: normalizeSubscriptions(r.subscriptions),
     models: r.models ?? {},
     slots: r.slots ?? {},
   };

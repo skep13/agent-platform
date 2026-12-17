@@ -75,6 +75,82 @@ changes that touch the same files should be done one at a time, not in parallel.
   first" could say: Slack built (not yet tried on a real workspace), Arty
   dropped, Network waiting on Global.
 
+### 2026-12-16 · drew-codes-things · Google adapter (M2, API-key providers, second part)
+
+- `kind: google` joins `PROVIDER_KINDS` and `ADAPTER_PACKAGES`, with
+  `https://generativelanguage.googleapis.com` as its default `baseUrl`.
+  Discovery now offers `GEMINI_API_KEY` as `kind: google` instead of the
+  OpenAI-compatible endpoint; configs that name that endpoint keep working.
+- `packages/provider-google` is built on Google's official `@google/genai`
+  (3.11.0, Apache-2.0, a new dependency of that package only). API keys
+  only: no subscription sign-in, no Vertex. The key must come from the core;
+  key, address, API version and backend are passed explicitly, so the SDK's
+  environment variables cannot change them.
+- It follows the Anthropic adapter's final rules: errors carry only the HTTP
+  status and a strictly checked status word (fixed words for connection,
+  timeout and missing-key failures, no SDK error kept as the cause); one
+  abort controller per call remembers whether the caller or the deadline
+  stopped it first, the call races it and every request goes through a fetch
+  bound to it; onText is not called after a stop; `timeoutMs` is clamped to
+  a timer's range; safety, recitation, other stop reasons, empty replies and
+  a tool call cut off at `MAX_TOKENS` are errors.
+- Worth knowing: the SDK prints a warning from its constructor when both
+  `GOOGLE_API_KEY` and `GEMINI_API_KEY` are set, with no switch to turn it
+  off, so the adapter silences console output while the client is built (a
+  synchronous constructor). `automaticContinuation` is off, so a
+  `CONTINUATION` finish is reported as an error. A tool call's Gemini thought
+  signature rides on the tool call as `googleThoughtSignature`; the core's
+  `ToolCall` type does not declare it, so it survives the agent loop but not
+  anything that rebuilds tool calls. With a custom fetch, Node's own fetch
+  timeouts (300 s for headers and between body chunks) still apply.
+- Root `build` and `check` scripts and the Dockerfile's package.json COPY
+  lines include the package. Like the Anthropic adapter, it is not copied
+  into the Docker image or by `annex install --system` yet.
+- Tests run the real SDK against a local fake HTTP server; no cloud account
+  was used, so a live Gemini call, Windows and macOS are unverified. ROADMAP
+  could mark the Google part of M2 done once this is merged.
+
+### 2026-12-16 · drew-codes-things · Subscription workers (M2, local branch, no real run)
+
+- New `subscription-config.ts`, `subscriptions.ts`, `subscription-switch.ts`;
+  wiring in `config.ts`, `registry.ts`, `tasks.ts`, `main.ts`, and an
+  optional `-i` in `containers.ts` `runArgs`. Owner's own Claude Code and
+  Codex CLI as coding workers `subscription/claude-code` and
+  `subscription/codex-cli`, off unless `subscriptions.<cli>.enabled`. Design
+  and limits: [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md).
+- Runs per hour and per day persist in `dataDir/subscription-usage.json`;
+  over the limit or switched off, the route is refused with a `subscription`
+  timeline event and the task falls back to the next worker unless the task
+  named the model. `GET /api/models` shows `routeLabel` and `usage`.
+- Task text goes to the CLI on stdin by default; a bare `{task}` argument must
+  follow `--`. Commands must be a name on PATH or an absolute path.
+- Tested only with fake CLIs (node scripts). No real Claude Code or Codex run;
+  flags come from `--help` of codex-cli 0.174.0 and Claude Code 2.1.348.
+- Know this: the host jail and task containers have no network and no CLI
+  login, so a real run only works with `allowUnsandboxed: true` on a host with
+  no jail. Making a safe sandbox for a signed-in CLI is open. Only `commands`
+  tier tasks may use these workers. ROADMAP M2 may want a line saying so.
+- Security fixes after review (2026-12-17): tasks record `createdBy`; only
+  the owner token's tasks and notes reach a subscription worker (403 on
+  `POST /api/tasks` for a named token naming one; slot pins, scores,
+  fallbacks and revisions give named tokens API workers). Tasks saved before
+  this have no `createdBy` and count as not the owner's.
+- `jail.ts` now hides `~/.claude`, `~/.claude.json`, `~/.codex`,
+  `~/.config/claude`, `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` from jailed
+  commands. `delegates.ts` `delegateEnv` now passes `CODEX_HOME`,
+  `CLAUDE_CONFIG_DIR`, the proxy variables, `NODE_EXTRA_CA_CERTS` and
+  `SSL_CERT_FILE` (this reaches the existing delegates too).
+- Claude Code runs with `--setting-sources user --strict-mcp-config` (config
+  refused without them). Codex is refused before the run is counted when the
+  worktree has a `.codex` entry. Not verified against real CLIs: whether
+  Claude Code still loads project skills, agents or commands with those flags,
+  and where Codex reads project `.rules` files.
+- A route with no jail and `allowUnsandboxed: false` is listed offline. A
+  damaged or future-dated `subscription-usage.json` no longer stops the core:
+  both routes go offline with the file named, at start-up and in
+  `annex doctor`. Still open: a route on a host with a jail (or in a
+  container) is listed online and each run fails after it is counted.
+
 ### 2026-12-16 · drew-codes-things · M2 phone app: installable web app and Web Push
 
 - New phone views in the web app at `/#phone` (`apps/web/src/Phone.tsx`,
