@@ -133,17 +133,19 @@ export interface RemoteApprover {
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const OWNER = "owner";
 
-function canonicalPath(path: string): string {
-  const full = resolve(path);
-  const real = (() => {
-    try {
-      return realpathSync.native(full);
-    } catch {
-      return full;
-    }
-  })();
-  return process.platform === "win32" ? real.toLowerCase() : real;
+const FOLD_CASE = process.platform === "win32";
+const NETWORK_OR_DEVICE_PATH = /^[\\/]{2}/;
+const foldCase = (path: string): string => (FOLD_CASE ? path.toLowerCase() : path);
+const normalisedPath = (path: string): string => foldCase(resolve(path));
+
+function realListedPath(path: string): string {
+  try {
+    return foldCase(realpathSync.native(resolve(path)));
+  } catch {
+    return normalisedPath(path);
+  }
 }
+
 const OWNER_PRINCIPAL: Principal = { kind: "owner" };
 const TOKEN_ANSWER_PREFIX = "token ";
 const answeredByToken = (by: string): boolean => by.startsWith(TOKEN_ANSWER_PREFIX);
@@ -734,8 +736,9 @@ export class TaskStore extends EventEmitter {
     if (!this.agent) return null;
     if (given === undefined || given === "") return this.agent.workspace;
     const all = this.repos();
-    const wanted = canonicalPath(given);
-    const byPath = all.find((r) => r.path === given || canonicalPath(r.path) === wanted);
+    if (FOLD_CASE && NETWORK_OR_DEVICE_PATH.test(given)) return null;
+    const wanted = normalisedPath(given);
+    const byPath = all.find((r) => r.path === given || normalisedPath(r.path) === wanted || realListedPath(r.path) === wanted);
     if (byPath) return byPath.path;
     const byName = all.filter((r) => r.name === given);
     return byName.length === 1 ? byName[0]!.path : null;
