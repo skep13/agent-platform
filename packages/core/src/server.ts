@@ -35,6 +35,7 @@ import { namesSubscription, subscriptionId } from "./subscriptions.js";
 import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
+import type { DoctorCheck } from "./ops-doctor.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
@@ -154,6 +155,11 @@ export type Env = { Variables: { principal: Principal } };
 
 export type RouteMount = (app: Hono<Env>) => void;
 
+export interface AppExtras {
+  mounts?: RouteMount[];
+  doctorChecks?: () => Promise<DoctorCheck[]>;
+}
+
 function bearerToken(header: string | undefined): string | null {
   return header === undefined ? null : (BEARER.exec(header)?.[1] ?? null);
 }
@@ -196,7 +202,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, mounts: RouteMount[] = []): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, extras: AppExtras = {}): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -1097,7 +1103,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
 
-    app.get("/api/doctor", owned(() => {
+    app.get("/api/doctor", owned(async () => {
       const checks: { name: string; ok: boolean | null; detail: string }[] = [];
       const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
       const models = registry.list();
@@ -1121,6 +1127,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
       const hermes = join(homedir(), ".hermes");
       if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
+      checks.push(...((await extras.doctorChecks?.()) ?? []));
       return { checks };
     }));
     app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
@@ -1199,7 +1206,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/store/:name/check", storeOwned(async (c) => ({ check: await runStoreCheck(store, storeHome, param(c, "name")) })));
   }
 
-  for (const mount of mounts) mount(app);
+  for (const mount of extras.mounts ?? []) mount(app);
 
   const dist = webDist();
   if (dist) {

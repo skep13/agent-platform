@@ -125,7 +125,12 @@ browser:
 # watchers:
 #   - { name: app-ci, kind: ci, repo: owner/name, branch: main }
 #   - { name: models, kind: models }
+#   - { name: queue, kind: queue }
 #   - { name: jobs, kind: schedules, actions: [rerun] }
+
+# Optional: hold alerts and questions from runs and watchers overnight
+# (server time); they are sent as one message when quiet hours end.
+# quietHours: { from: "22:00", to: "07:00" }
 
 # Training runs get only a basic environment. List any variables they need.
 # runs:

@@ -25,7 +25,10 @@ import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions
 import { Alerts } from "./alerts.js";
 import { trackersFrom } from "./trackers.js";
 import { RunStore } from "./runs.js";
-import { runRoutes, watcherRoutes } from "./ops-routes.js";
+import { bottleneckRoutes, runRoutes, watcherRoutes } from "./ops-routes.js";
+import { opsDoctorChecks } from "./ops-doctor.js";
+import { isQuietAt } from "./ops-config.js";
+import { findBottlenecks, type Bottleneck } from "./bottlenecks.js";
 import { readBranchChecks, Watchers } from "./watchers.js";
 import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
 import { ConnectorRegistry } from "./connectors.js";
@@ -148,11 +151,13 @@ const remoteApprover: RemoteApprover = {
 };
 tasks.setRemoteApprover(remoteApprover);
 const slackChannel = config.connectors.slack?.channelId ?? null;
+const quietNow = () => isQuietAt(config.quietHours, new Date());
 const alerts = new Alerts(() => [
   ...(assistant?.discord.configured ? [{ name: "discord", send: (text: string) => assistant.discord.send(text) }] : []),
   ...(assistant && !assistant.discord.configured && assistant.telegram.status().allowed.length ? [{ name: "telegram", send: (text: string) => assistant.telegram.broadcast(text) }] : []),
   ...(slackChannel && connectors.reachable() ? [{ name: "slack", send: (text: string) => connectors.send("slack", slackChannel, text) }] : []),
-]);
+], () => new Date(), quietNow);
+alerts.startSendingHeld();
 const trackerSetup = trackersFrom(config.trackers);
 for (const problem of trackerSetup.problems) console.warn(problem);
 function openRunsOrExit(): RunStore {
@@ -165,6 +170,7 @@ function openRunsOrExit(): RunStore {
       approver: () => remoteApprover,
       ...(agent ? { startJob: (prompt: string, options: TaskOptions) => tasks.create(prompt, options) } : {}),
       passEnv: config.runs.passEnv,
+      quiet: quietNow,
     });
   } catch (e) {
     console.error(`runs error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
@@ -173,6 +179,9 @@ function openRunsOrExit(): RunStore {
 }
 const runs = openRunsOrExit();
 runs.startPolling();
+function currentBottlenecks(): Bottleneck[] {
+  return findBottlenecks({ queue: tasks.queueSnapshot(), models: registry.list(), awaiting: tasks.list().filter((t) => t.status === "awaiting_approval"), now: new Date() });
+}
 const watchers = new Watchers({
   dataDir: config.dataDir,
   settings: config.watchers,
@@ -187,6 +196,8 @@ const watchers = new Watchers({
   ...(scheduler ? { scheduler } : {}),
   approver: () => remoteApprover,
   ...(agent ? { startJob: (prompt: string, options: TaskOptions) => tasks.create(prompt, options) } : {}),
+  bottlenecks: () => currentBottlenecks(),
+  quiet: quietNow,
 });
 if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
@@ -198,6 +209,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     evals.stopAll();
     runs.stopAll();
     watchers.stop();
+    alerts.stop();
     connectorController.abort();
     connectorService.stop();
     connectors.stop();
@@ -216,7 +228,10 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     }
   });
 }
-const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, [runRoutes(runs, alerts), watcherRoutes(watchers)]);
+const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
+  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks)],
+  doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
+});
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
   console.log(
     banner({

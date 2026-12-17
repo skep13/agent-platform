@@ -139,6 +139,20 @@ stage; its service and shared resources are not part of a personal install.
   asks before commands outside an allowed list, then lets you apply, revise
   or reject the diff. `annex repos` lists what the server allows. Needs
   `tasks.workspace` in `config.yaml`; see [docs/REMOTE-CODE.md](docs/REMOTE-CODE.md).
+- **Chats that become jobs:** `/job` in a chat (or the agent, after asking
+  you) hands the conversation to a queued job, a coding job with `/job code`.
+- **Training runs:** `annex run start <name> -- python train.py` runs a
+  training command in a listed repository and reads its metrics from the
+  output; `annex run track` follows a run in MLflow, Weights & Biases or
+  TensorBoard. Annex alerts on NaN, a stalled or out-of-range metric, and
+  stops a run or starts a coding job to fix it only if the run allows it and
+  you say yes. `annex run compare` puts runs side by side. See
+  [docs/API.md](docs/API.md#training-runs-and-experiments).
+- **Watchers and quiet hours:** watchers in `config.yaml` check CI, model
+  servers, scheduled jobs and the queue on a timer and alert on Discord,
+  Telegram or Slack when something changes; they act only when allowed and
+  you say yes. `quietHours` holds alerts overnight and sends one digest after.
+  `annex doctor` lists bottlenecks too.
 - **Terminal harness:** `annex-chat` and `annex-code` (from `packages/core`)
   run the same agent directly in a terminal, without the server. They also
   take MCP servers you configure and can hand a task to a command-line agent

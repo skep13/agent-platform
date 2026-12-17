@@ -66,6 +66,7 @@ export interface RunDeps {
   startJob?: JobStarter;
   env?: Record<string, string | undefined>;
   passEnv?: string[];
+  quiet?: () => boolean;
   now?: () => Date;
 }
 
@@ -546,7 +547,14 @@ export class RunStore {
     return approver.confirm(question, AbortSignal.timeout(APPROVAL_WAIT_MS), true).catch(() => ({ yes: false, who: "" }));
   }
 
+  private heldByQuietHours(run: Run, action: string): boolean {
+    if (!this.deps.quiet?.()) return false;
+    this.note(run.id, `Quiet hours: did not ask to ${action} it, and will not ask later for this problem. annex run stop ${run.id} stops it.`);
+    return true;
+  }
+
   private async offerStop(run: Run, problem: Problem): Promise<void> {
+    if (this.heldByQuietHours(run, "stop")) return;
     const answer = await this.ask(`Stop the run "${run.name}"? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Stopping is allowed, but nobody could be asked (no Discord, Telegram or Slack), so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to stop it.");
@@ -559,6 +567,7 @@ export class RunStore {
 
   private async offerFix(run: Run, problem: Problem): Promise<void> {
     if (!this.deps.startJob) return this.note(run.id, "Fixing is allowed, but this server has no coding agent (tasks.workspace), so it only alerted.");
+    if (this.heldByQuietHours(run, "fix")) return;
     const answer = await this.ask(`Start a coding job to fix the run "${run.name}"? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Fixing is allowed, but nobody could be asked, so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to start a fix.");

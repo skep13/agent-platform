@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Alerts } from "./alerts.js";
+import type { Bottleneck } from "./bottlenecks.js";
 import type { Role } from "./config.js";
 import { checkRunState, commitStatusState, summarize, type CheckState, type GitHubApi } from "./github.js";
 import type { JobStarter } from "./handoff.js";
@@ -52,6 +53,7 @@ export interface WatcherDeps {
   scheduler?: { list(): Schedule[]; fire(id: string): Promise<void> };
   approver?: () => RemoteApprover | undefined;
   startJob?: JobStarter;
+  bottlenecks?: () => Bottleneck[];
   quiet?: () => boolean;
   now?: () => Date;
 }
@@ -145,6 +147,11 @@ export function observeSchedules(jobs: Schedule[], now: Date, rerun?: (job: Sche
   const key = [...failing.map((j) => `failed:${j.id}:${j.last ?? ""}`), ...overdue.map((j) => `overdue:${j.id}:${j.next}`)].join(";");
   const offers: Offer[] = rerun ? failing.map((j) => ({ key: `rerun:${j.id}:${j.last ?? ""}`, action: "rerun" as const, question: `The job "${j.name}" failed: ${j.lastError}. Run it again now?`, act: () => rerun(j) })) : [];
   return { state: "bad", key, detail: parts.join("; "), offers };
+}
+
+export function observeQueue(found: Bottleneck[]): Observation {
+  if (!found.length) return { state: "ok", key: "ok", detail: "No bottlenecks." };
+  return { state: "bad", key: found.map((b) => `${b.kind}:${b.model ?? ""}`).sort().join(";"), detail: found.map((b) => b.text).join(" ") };
 }
 
 export class Watchers {
@@ -273,6 +280,9 @@ export class Watchers {
         if (!scheduler) throw new Error("scheduled jobs are off on this server (they need chats)");
         return observeSchedules(scheduler.list(), this.now(), (job) => this.rerun(scheduler, job));
       }
+      case "queue":
+        if (!this.deps.bottlenecks) throw new Error("this server has no queue to watch");
+        return observeQueue(this.deps.bottlenecks());
     }
   }
 
@@ -300,7 +310,8 @@ export class Watchers {
     for (const offer of offers) {
       if (!w.actions.includes(offer.action) || s.offered.includes(offer.key)) continue;
       if (this.deps.quiet?.()) {
-        this.note(s, `Quiet hours: not asking "${offer.question}" until they end.`);
+        const held = `Quiet hours: not asking "${offer.question}" until they end.`;
+        if (s.notes.at(-1)?.text !== held) this.note(s, held);
         continue;
       }
       s.offered = [...s.offered, offer.key].slice(-MAX_OFFERED);

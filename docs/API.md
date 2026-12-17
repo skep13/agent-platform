@@ -1692,6 +1692,8 @@ watchers:
   - name: jobs
     kind: schedules        # scheduled jobs that fail, or have not started on time
     actions: [rerun]       # optional
+  - name: queue
+    kind: queue            # bottlenecks: see below
 ```
 
 | Endpoint | What |
@@ -1708,15 +1710,43 @@ watchers:
 - **Actions** default to none. A `ci` watcher may list `fix`: on a failing
   commit it asks whether to start a coding job in `fixIn`, with the failing
   check names fenced as data. A `schedules` watcher may list `rerun`: it asks
-  whether to run a failed job again. `models` watchers only alert. Each
-  question goes to Discord, Telegram or Slack, whichever approves tasks, is
-  asked once per problem, and nothing happens without a yes.
+  whether to run a failed job again. `models` and `queue` watchers only
+  alert. Each question goes to Discord, Telegram or Slack, whichever approves
+  tasks, is asked once per problem, and nothing happens without a yes.
 - **CI** is read through the GitHub API with the token coding jobs use
   (`tasks.github.tokenEnv`, `GITHUB_TOKEN`, or `gh`): the branch's head
   commit, its check runs and its commit statuses. Checks still running do not
   change what the watcher reported.
 
 `annex watchers` lists them and `annex watcher check <name>` checks one now.
+
+## Quiet hours and bottlenecks
+
+```yaml
+quietHours:
+  from: "22:00"   # server time, HH:MM
+  to: "07:00"
+```
+
+During quiet hours, alerts from runs and watchers are not sent: they wait,
+and go out as one message when quiet hours end (`held: true` in
+`GET /api/alerts` until then). Runs and watchers do not ask to stop, fix or
+rerun anything during quiet hours. A watcher asks at its first check after
+they end if the problem is still there; a run notes that it did not ask, and
+`annex run stop` still works. Task approvals, Telegram and Discord chats are
+not affected.
+
+`GET /api/bottlenecks` (owner only) replies `{ "bottlenecks": [{ "kind", "model", "text" }] }`:
+
+| `kind` | When |
+|---|---|
+| `backlog` | 3 or more tasks wait for one model, or the last is expected to wait 15 minutes or more |
+| `offline` | tasks wait for a model that is not answering |
+| `limit` | a subscription worker that is switched on cannot take work (its hourly or daily limit, or its sign-in) |
+| `approvals` | tasks have waited over 2 hours for your approval |
+
+`annex doctor` shows them, and a watcher with `kind: queue` alerts when they
+change.
 
 ## Other endpoints
 
@@ -1729,7 +1759,7 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, and a Hermes folder to import. `ok` is `null` for optional parts. `annex doctor` prints it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, a Hermes folder to import, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |

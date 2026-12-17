@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { Alerts } from "./alerts.js";
+import type { Bottleneck } from "./bottlenecks.js";
 import { RunError, type Run, type RunStore } from "./runs.js";
 import type { Env, RouteMount } from "./server.js";
 import { WatcherError, type Watchers } from "./watchers.js";
@@ -69,5 +70,11 @@ export function watcherRoutes(watchers: Watchers): RouteMount {
         return c.json({ error: e.message }, WATCHER_STATUS[e.kind]);
       }
     }));
+  };
+}
+
+export function bottleneckRoutes(bottlenecks: () => Bottleneck[]): RouteMount {
+  return (app) => {
+    app.get("/api/bottlenecks", ownerOnly((c) => c.json({ bottlenecks: bottlenecks() })));
   };
 }

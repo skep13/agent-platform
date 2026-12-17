@@ -44,6 +44,12 @@ Some later pieces were built first, to make it usable every day.
   and act only on their own chats and chats of projects they hold; everything
   a named token causes runs in the sandbox and cannot reach the owner's
   secrets; instruction files a token may have written are quoted line by line.
+- **M3 done (2026-12-17):** chats hand off to queued jobs; training runs
+  started or followed in MLflow, Weights & Biases and TensorBoard, with
+  rules, alerts, stop and fix only when allowed and approved, and
+  comparison; watchers for CI, model servers, scheduled jobs and the queue;
+  quiet hours, bottleneck warnings and more `annex doctor` checks. What is
+  left out is listed under M3 below.
 - **Still to build:** other chat apps, a browser the agent drives, secrets the
   agent never sees.
 
@@ -177,8 +183,8 @@ Some later pieces were built first, to make it usable every day.
   and their timelines in `annex.db` with a one-way import of `tasks.json`; the
   other stores stay files (see [SERVICE.md](SERVICE.md)).
 
-### M3 – Chat, runs and watchers
-- Already built: chat, schedules, memory (see above). Remaining:
+### M3 – Chat, runs and watchers (done)
+- Already built: chat, schedules, memory (see above). Built in M3:
 - Chat mode: conversations that hand off to jobs when they become work.
   **Built:** `POST /api/chats/:id/handoff`, the agent's `start_job` tool
   (asks the owner each time), `/job` in `annex chat` and the web chat
@@ -201,6 +207,16 @@ Some later pieces were built first, to make it usable every day.
   ([API.md](API.md#watchers)).
 - Quiet hours, bottleneck warnings, and more `annex doctor` checks
   (`annex doctor` itself is built).
+  **Built:** `quietHours` holds alerts and questions and sends one digest
+  after; bottleneck warnings (a backed-up or silent model, a subscription at
+  its limit, approvals left waiting) in `GET /api/bottlenecks`, a `queue`
+  watcher and `annex doctor`, which also checks alerts, quiet hours,
+  watchers, runs and trackers ([API.md](API.md#quiet-hours-and-bottlenecks)).
+- **Not built in M3:** runs and watchers screens in the web app and phone
+  app (the API and `annex` cover them); alerts as Web Push (push is tied to
+  tasks today); a chat tool to start runs; adding watchers from chat or the
+  API (config.yaml only, on purpose). The trackers were tested against local
+  fakes only, never a real MLflow, Weights & Biases or TensorBoard.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
