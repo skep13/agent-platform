@@ -48,6 +48,7 @@ function failingFetch(code: string): () => Promise<never> {
 const LONG_KEY = `AIza${"a1B2c3D4e5".repeat(4)}`;
 const SHORT_TIMEOUT_MS = 200;
 const WELL_INSIDE_TEST_LIMIT_MS = 2000;
+const POOLED_SOCKET_CLOSE_MS = 20;
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 beforeAll(async () => {
@@ -65,7 +66,7 @@ beforeAll(async () => {
   provider = { id: "google", kind: "google", baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 });
 afterAll(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
-afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); server.closeAllConnections(); });
+afterEach(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); server.closeAllConnections(); await settle(POOLED_SOCKET_CLOSE_MS); });
 beforeEach(() => { seen.length = 0; replies.length = 0; });
 
 it("satisfies the core contract", () => {
