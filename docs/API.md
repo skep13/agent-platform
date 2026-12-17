@@ -1251,12 +1251,34 @@ What a project's work sees:
 
 What a named token sees: items with no project, as before; items of projects
 it is granted; and items it made itself, even after its grant is taken away.
+"Made itself" means made by this token: a task or chat records the token's
+creation time with its name, so a new token that reuses a deleted token's
+name (in any case) does not get the old token's project items. Project items
+made before this field existed stay with the owner and granted tokens.
 Everything else answers 404 on every task and chat route (`GET`, `diff`,
 `actions`, `approve`, `apply`, `message`, `events` and the rest), is left out of
-`GET /api/tasks`, `GET /api/chats` and the `/api/events` stream, and is not
-stopped by its `POST /api/stop`. A named token may make a task or chat only in
-a project it is granted (400 `no project called "<id>" that this token may
-use` otherwise).
+`GET /api/tasks`, `GET /api/chats`, `GET /api/queue` and the `/api/events`
+stream, and is not stopped by its `POST /api/stop`. A named token may make a
+task or chat only in a project it is granted (400 `no project called "<id>"
+that this token may use` otherwise).
+
+Acting on a project item needs a current grant. A token whose grant was taken
+away may still read its own items, stop, cancel or reject its tasks, stop its
+chats and delete them, but every other `POST`, `PUT`, `PATCH` or `DELETE` under
+`/api/tasks/:id/` and `/api/chats/:id/` answers 403 `this token no longer has
+project "<id>"` (404 stays for items it cannot see at all). Its open
+`/api/chats/:id/events` streams close at the next event. If such a token's
+chat or task runs anyway (a turn already under way, a revision), it gets no
+project notes, no `remember`, `forget` or `search_chats` and no job tools.
+
+A chat whose project was removed (made by an older core, or left over) runs at
+`local-only`, with no project notes and no `remember`, `forget` or
+`search_chats`; it never falls back to the install's notes. A chat is refused
+if its project is removed while the chat is being made.
+
+A chat's or task's data level is fixed when it is made. Making a project's
+level stricter later does not change chats and tasks already made, the same
+as changing the install's `dataPolicy`.
 
 The terminal client wraps these as `annex project`, `project new <id>
 [--name] [--repo] [--data]`, `project show`, `project set`, `project rule <id>

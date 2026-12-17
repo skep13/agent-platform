@@ -96,9 +96,33 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Tests: `packages/core/test/projects.test.ts` (29) and
   `packages/cli/test/projects.test.ts` (4); red on origin/main and the old CLI,
   and each rule was reverted one at a time (28 reverts) to see its test fail.
+- Review round 1 fixes (same branch): acting on a project item now needs a
+  current grant, so a token whose grant is taken away keeps read access to
+  its own items, `stop`, `cancel`, `reject` and chat delete, and gets 403
+  (not 404, it can already see the item) on every other write under
+  `/api/tasks/:id/` and `/api/chats/:id/`; its chats and task revisions get
+  no project notes, `remember`, `forget`, `search_chats` or job tools
+  (`ProjectStore.actorGranted`, checked in `ChatService.runTurn` and
+  `TaskStore.workerSystem`). A named token's creation time (looked up with
+  `listTokens`, `Principal` and `auth.ts` unchanged) is saved as
+  `createdByToken` on tasks and `byToken` on chats; "its own items" matches
+  name and creation time, so a
+  new token reusing a deleted name does not inherit them, and older project
+  items without it stay with the owner and granted tokens. `/api/queue` is
+  filtered per token; `/api/events` drops events for tasks it cannot find;
+  a token's chat event stream closes at the next event once it can no
+  longer see the chat. Scheduled jobs' phone questions go to the owner only
+  for `publish`-tier commands (already broken on main) and under
+  `commands: owner` (`Approver` requests carry `tier` and `ownerOnly`). A
+  chat whose project was removed runs `local-only` with no memory tools and
+  never falls back to install notes, and a chat is refused if its project
+  is removed while it is being made. 11 new tests, red before and green
+  after.
+- Decision for Jacob (left as is): a chat's or task's data level is fixed
+  when it is made; making a project stricter later does not change existing
+  chats, the same as the install `dataPolicy` today.
 - Left: a web app project selector (the task and chat forms have no data
-  selector either); budgets only through the API, not the CLI; `/api/queue`
-  still lists every waiting task id to every token (ids only); subscription
+  selector either); budgets only through the API, not the CLI; subscription
   CLI workers do not get project notes; Slack and other connector jobs never
   run in a project; skills stay install-wide; no per-project event stream.
 
