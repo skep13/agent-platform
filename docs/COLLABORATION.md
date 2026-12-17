@@ -42,18 +42,19 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 - Branch `eval-suite`: 24 fixed `v1` tasks across answer, code, research and
   ops, deterministic graders, no execution, no tools and no outside research.
-  Run through `annex eval [provider/model] [--skill s]` or the owner-only
-  `/api/evals` endpoints. Run timelines use existing `TaskEvent` records.
+  Run through `annex eval <model>... [--skill s]`, `annex eval --all
+  [--max n]` or the owner-only `/api/evals` endpoints. Run timelines use
+  existing `TaskEvent` records.
 - Results and reported usage/time live under `dataDir/evals/<version>`, with
   atomic snapshots. Current completed results fill per-skill scores; config
   per-skill scores, then config overall score, always win, including zero.
   `/api/models` exposes score provenance. Stale runs remain readable and
   never route work. A service restart marks interrupted runs failed.
 - Evals share the task queue at low priority, one run at a time; a model runs
-  as many eval tasks at once as its queue limit allows. A timeout fails that
-  task only. If a provider ignores cancellation, its slot stays held until
-  settlement and remaining tasks for that model are failed without more
-  calls. Partial observed usage survives stopping. No prices are invented and
+  as many eval tasks at once as its queue limit allows. A timeout is an error
+  for that task only. If a provider ignores cancellation, its slot stays held
+  until settlement and remaining tasks for that model count as errors without
+  more calls. Partial observed usage survives stopping. No prices are invented and
   cost does not affect ranking. Damaged run files are skipped with a warning.
 - Validation: red missing-module suite before implementation, then 5 red
   review tests (timeout skipping, per-model concurrency, damaged run file,
@@ -61,6 +62,26 @@ changes that touch the same files should be done one at a time, not in parallel.
   pass, `npm run check` (core 585, CLI 401 passing) and `npm run build` pass,
   plus a built-CLI smoke against a local fake provider. Linux only; no real
   cloud/account calls were made.
+- After review (2026-12-17): a run must name its models or ask for all
+  (`POST /api/evals {}` is 400, bare `annex eval` is a usage error); `all`
+  is refused over 10 models unless `max` is raised for that request;
+  `dryRun` returns the planned models and request count, which the CLI
+  prints and confirms (`--yes` skips the question). `subscription` models
+  and models of providers missing from config are never selected. Runs
+  record `createdBy`. A failing save marks the run failed with a plain
+  reason instead of crashing the core; a symlinked evals folder at startup
+  only warns. Provider errors, timeouts and connection failures are counted
+  in `errors`; a model with any is stored `errored` and never feeds
+  routing. Eval queue waiters do not age (`JobQueue.take` gained an
+  `ages: false` option). Config scores always outrank eval scores in slot
+  choice; evals only order models at the same config or default score.
+  `research-06` now needs derived facts, so echoing the prompt fails (v1
+  edited in place because it was never released). Merged `origin/main`.
+  Each fix had a test red before and green after; 27 eval core tests and 6
+  CLI eval tests pass, `npm run check` (core 660, CLI 403 passing) and
+  `npm run build` pass, and the built CLI was run against a local fake
+  provider (bare `annex eval` exits 2, `--all` without a terminal exits 1,
+  `--all --yes` runs).
 - Docs: [EVALS.md](EVALS.md), [API.md](API.md). Left: real-provider and
   Windows/macOS trials, broader benchmark coverage, provider budget/policy
   work from the other M2 branches. Baseline install reported two moderate

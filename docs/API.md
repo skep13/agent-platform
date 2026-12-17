@@ -948,17 +948,20 @@ runner return 503. See [EVALS.md](EVALS.md) for grading and limits.
 
 | Endpoint | Result |
 |---|---|
-| `POST /api/evals` | Body `{ "model"?: "provider/model", "skill"?: "answer" or "code" or "research" or "ops", "timeoutMs"?: 30000 }`. Omitted model selects all online models, omitted skill selects all skills. 202 with a run; 400 invalid options or no matching online model; 409 another eval is active |
+| `POST /api/evals` | Body `{ "models"?: ["provider/model", ...], "all"?: true, "max"?: 10, "skill"?: "answer" or "code" or "research" or "ops", "timeoutMs"?: 30000, "dryRun"?: true }`. Give exactly one of `models` or `all: true`; a body with neither gets 400 naming that choice. `all` selects every online model, refused with 400 when that is more than 10 models unless `max` is raised for this request (`max` is allowed only with `all`). Models of the `subscription` provider and models whose provider is not in `config.providers` are never selected, also not by name. Omitted skill selects all skills. `dryRun: true` returns 200 with the plan `{ "models", "skills", "requests" }` and starts nothing. Otherwise 202 with the run, whose `models` and `total` are the planned models and request count; 400 invalid options or a model that is not an online model of a configured provider; 409 another eval is active; 500 the run could not be saved |
 | `GET /api/evals` | `{ "runs": [...] }`, newest finished/created first, including progress and timelines |
 | `GET /api/evals/results` | `{ "runs": [...] }` for runs no longer running, including stopped/failed and stale history |
 | `GET /api/evals/:id` | Run progress, results and `events` timeline; 404 unknown run |
 | `POST /api/evals/:id/stop` | Requests cancellation and returns the current run; poll until stopped. Completed runs are unchanged. 404 unknown run |
 
 Runs contain `id`, `version`, `status` (`running`, `completed`, `stopped`,
-`failed`), `createdAt`, optional `finishedAt`, `models`, `skills`, `completed`,
-`total`, `results` and `events`. Stored reads also expose `stale`. A result
-contains `model`, `skill`, `score`, `passed`, `total`, `timeMs`, and optional
-`inputTokens`, `outputTokens`, `cost` when reported. Unknown usage is absent.
+`failed`), `createdAt`, `createdBy` (`owner`), optional `finishedAt`,
+`models`, `skills`, `completed`, `total`, `results` and `events`. Stored reads
+also expose `stale`. A result contains `model`, `skill`, `score`, `passed`,
+`total`, `errors` (tasks that got no answer: provider HTTP errors, timeouts,
+connection failures), `errored` (true when the model had any error in the run;
+such results never feed routing), `timeMs`, and optional `inputTokens`,
+`outputTokens`, `cost` when reported. Unknown usage is absent.
 `timeoutMs` is an integer from 1 to 300000. Unknown body fields are rejected.
 The owner stop-all route also cancels evals. A named token cannot cancel evals
 through stop-all. Score provenance is in `/api/models`: `scoreSources` per
