@@ -14,26 +14,26 @@ Commands:
                                 --all (refused over 10 models unless --max allows it).
                                 Prints the models and request count, then asks before
                                 starting unless --yes; shows progress and scores
-  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--file <path>]...
+  code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>] [--file <path>]...
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject.
                                 --container runs its commands in a container.
                                 --tier is read-only, workspace-write, commands or
                                 ask (default ask here); see annex log
-  chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
+  chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>] [--project <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
   acp [--repo <name>]            Serve Agent Client Protocol over stdio
   repos                         List the repositories the server lets you work on
-  start "<request>" [--watch] [--tier <tier>] [--file <path>]...
+  start "<request>" [--watch] [--tier <tier>] [--project <id>] [--file <path>]...
                                 Start a task; --watch follows it until it settles
                                 (--timeout <s> applies to --watch too). --tier limits
                                 what a coding task may do (default commands).
                                 --file uploads a screenshot or document with it
                                 (png, jpg, webp, gif, txt, md, log, json, csv); repeat
                                 it for more files
-  list                          List tasks, newest first
+  list [--project <id>]         List tasks, newest first
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
@@ -62,6 +62,20 @@ Commands:
   token new <name>              Make a named token for another device or script
   token list                    List named tokens (names and dates only)
   token revoke <name>           Revoke a named token
+  project                       List projects (a named token sees only those it is granted)
+  project new <id> [--name <text>] [--repo <name>] [--data <level>]
+                                Make a project: its own notes, approval rules, data level
+                                (local-only, no-training or allow; default the install's)
+  project show <id>             Show a project's settings, grants and spend
+  project set <id> [--name <text>] [--repo <name>] [--data <level>]
+                                Change a project; --repo "" or --data install clears it
+  project rule <id> <action> <who>
+                                Who may apply (apply), push and open pull requests
+                                (pullRequest) or answer command questions (commands):
+                                owner, or granted (the owner and granted tokens)
+  project grant <id> <token>    Let a named token see and use the project
+  project revoke <id> <token>   Take a named token's grant away
+  project remove <id>           Remove a project with no unfinished tasks, chats or jobs
   install [--config <file>]     Start the core on login (systemd user unit on Linux,
                                 LaunchAgent on macOS); safe to run again
   install --force               Replace a service file annex install did not make; with
@@ -118,16 +132,16 @@ Exit codes: 0 success, 1 the request failed, 2 wrong usage.`;
 export type Command =
   | { name: "help" }
   | { name: "eval"; models?: string[]; all?: true; max?: number; skill?: EvalSkill; yes: boolean }
-  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; files?: string[] }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; files?: string[] }
+  | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
   | { name: "log"; id: string }
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
   | { name: "reviews"; id: string }
-  | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
+  | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean; project?: string }
   | { name: "acp"; repo?: string }
   | { name: "repos" }
-  | { name: "list" }
+  | { name: "list"; project?: string }
   | { name: "show"; id: string }
   | { name: "watch"; id: string; idleSeconds?: number }
   | { name: "approve"; id: string }
@@ -143,6 +157,14 @@ export type Command =
   | { name: "tokenNew"; tokenName: string }
   | { name: "tokenList" }
   | { name: "tokenRevoke"; tokenName: string }
+  | { name: "projectList" }
+  | { name: "projectNew"; id: string; settings: ProjectFlags }
+  | { name: "projectShow"; id: string }
+  | { name: "projectSet"; id: string; settings: ProjectFlags }
+  | { name: "projectRule"; id: string; action: ApprovalAction; who: WhoApproves }
+  | { name: "projectGrant"; id: string; tokenName: string }
+  | { name: "projectRevoke"; id: string; tokenName: string }
+  | { name: "projectRemove"; id: string }
   | { name: "install"; print: boolean; force: boolean; system: boolean; config?: string }
   | SetupCommand
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
@@ -188,6 +210,9 @@ const OPTIONS = {
   credentials: { type: "string" },
   service: { type: "boolean" },
   timeout: { type: "string" },
+  project: { type: "string" },
+  name: { type: "string" },
+  data: { type: "string" },
   file: { type: "string", multiple: true },
   help: { type: "boolean", short: "h" },
 } as const;
@@ -264,7 +289,81 @@ interface Flags {
   hostname?: string;
   credentials?: string;
   service?: boolean;
+  project?: string;
+  projectName?: string;
+  data?: string;
   files?: string[];
+}
+
+export type ApprovalAction = "apply" | "pullRequest" | "commands";
+
+export type WhoApproves = "owner" | "granted";
+
+export interface ProjectFlags {
+  name?: string;
+  repo?: string | null;
+  data?: DataLevel | null;
+}
+
+type DataLevel = "local-only" | "no-training" | "allow";
+
+const DATA_LEVELS: DataLevel[] = ["local-only", "no-training", "allow"];
+const APPROVAL_ACTIONS: ApprovalAction[] = ["apply", "pullRequest", "commands"];
+const APPROVERS: WhoApproves[] = ["owner", "granted"];
+const INSTALL_LEVEL = "install";
+
+function projectFlags(flags: Flags, clearing: boolean): ProjectFlags {
+  const settings: ProjectFlags = {};
+  if (flags.projectName !== undefined) settings.name = nonBlank(flags.projectName, "project name");
+  if (flags.repo !== undefined) settings.repo = flags.repo === "" && clearing ? null : nonBlank(flags.repo, "repository");
+  if (flags.data !== undefined) {
+    if (clearing && flags.data === INSTALL_LEVEL) settings.data = null;
+    else if (DATA_LEVELS.includes(flags.data as DataLevel)) settings.data = flags.data as DataLevel;
+    else throw new UsageError(`--data must be ${DATA_LEVELS.join(", ")}${clearing ? `, or ${INSTALL_LEVEL}` : ""}, got "${flags.data}"`);
+  }
+  return settings;
+}
+
+function buildProjectCommand(positionals: string[], flags: Flags): Command {
+  const [sub, ...rest] = positionals;
+  const settingFlags = sub === "new" || sub === "set";
+  onlyFor("--name", flags.projectName === undefined || settingFlags, `project ${sub ?? ""}`.trim());
+  onlyFor("--data", flags.data === undefined || settingFlags, `project ${sub ?? ""}`.trim());
+  onlyFor("--repo", flags.repo === undefined || settingFlags, `project ${sub ?? ""}`.trim());
+  switch (sub) {
+    case undefined:
+    case "list":
+      exactly(rest, [], "project list");
+      return { name: "projectList" };
+    case "new": {
+      const [id] = exactly(rest, ["id"], "project new");
+      return { name: "projectNew", id: nonBlank(id!, "project id"), settings: projectFlags(flags, false) };
+    }
+    case "set": {
+      const [id] = exactly(rest, ["id"], "project set");
+      const settings = projectFlags(flags, true);
+      if (!Object.keys(settings).length) throw new UsageError("annex project set needs --name, --repo or --data");
+      return { name: "projectSet", id: nonBlank(id!, "project id"), settings };
+    }
+    case "rule": {
+      const [id, action, who] = exactly(rest, ["id", "action", "who"], "project rule");
+      if (!APPROVAL_ACTIONS.includes(action as ApprovalAction)) throw new UsageError(`The action must be ${APPROVAL_ACTIONS.join(", ")}, got "${action}"`);
+      if (!APPROVERS.includes(who as WhoApproves)) throw new UsageError(`Who must be ${APPROVERS.join(" or ")}, got "${who}"`);
+      return { name: "projectRule", id: nonBlank(id!, "project id"), action: action as ApprovalAction, who: who as WhoApproves };
+    }
+    case "grant":
+    case "revoke": {
+      const [id, tokenName] = exactly(rest, ["id", "token"], `project ${sub}`);
+      return { name: sub === "grant" ? "projectGrant" : "projectRevoke", id: nonBlank(id!, "project id"), tokenName: nonBlank(tokenName!, "token name") };
+    }
+    case "show":
+    case "remove": {
+      const [id] = exactly(rest, ["id"], `project ${sub}`);
+      return { name: sub === "show" ? "projectShow" : "projectRemove", id: nonBlank(id!, "project id") };
+    }
+    default:
+      throw new UsageError(`Unknown project command "${sub}". Use annex project, project new, show, set, rule, grant, revoke or remove`);
+  }
 }
 
 export type Priority = "low" | "normal" | "high";
@@ -344,7 +443,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
   onlyFor("--yes", !flags.yes || name === "eval", name);
-  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project", name);
+  onlyFor("--project", flags.project === undefined || name === "start" || name === "code" || name === "chat" || name === "list", name);
+  onlyFor("--name", flags.projectName === undefined || name === "project", name);
+  onlyFor("--data", flags.data === undefined || name === "project", name);
+  const inProject = flags.project === undefined ? {} : { project: nonBlank(flags.project, "project id") };
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
@@ -377,15 +480,15 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "start": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...files };
+      return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "code": {
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...files };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "chat":
       exactly(positionals, [], name);
-      return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
+      return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true, ...inProject };
     case "acp":
       exactly(positionals, [], name);
       return { name, ...(flags.repo ? { repo: flags.repo } : {}) };
@@ -395,7 +498,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name };
     case "list":
       exactly(positionals, [], name);
-      return { name };
+      return { name, ...inProject };
+    case "project":
+      return buildProjectCommand(positionals, flags);
     case "watch": {
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: id!, ...idle };
@@ -481,7 +586,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, files: values.file });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

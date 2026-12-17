@@ -155,6 +155,32 @@ export interface TokenList {
   tokens: TokenInfo[];
 }
 
+export type DataLevel = "local-only" | "no-training" | "allow";
+
+export type ApprovalAction = "apply" | "pullRequest" | "commands";
+
+export type WhoApproves = "owner" | "granted";
+
+export interface Project {
+  id: string;
+  name: string;
+  repo?: string;
+  data?: DataLevel;
+  approvals: Record<ApprovalAction, WhoApproves>;
+  budget?: Record<string, number>;
+  tokens?: string[];
+  createdAt?: string;
+  memory?: string;
+}
+
+export interface ProjectSettings {
+  id?: string;
+  name?: string;
+  repo?: string | null;
+  data?: DataLevel | null;
+  approvals?: Partial<Record<ApprovalAction, WhoApproves>>;
+}
+
 export type ChatStatus = "idle" | "running" | "waiting";
 
 export interface ChatSummary {

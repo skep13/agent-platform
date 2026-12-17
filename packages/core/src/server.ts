@@ -27,15 +27,25 @@ import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
-import { TaskStateError, uploadsOf, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
+import { TaskStateError, UNSETTLED, uploadsOf, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploadFiles, UploadError, wellFormed, type CheckedUpload, type Upload } from "./uploads.js";
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
 import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
+import { DEFAULT_APPROVALS, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
+const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
+const TASK_ACTIONS_WITHOUT_GRANT = ["stop", "cancel", "reject"];
+const CHAT_ACTIONS_WITHOUT_GRANT = ["stop"];
+const ACTION_SEGMENT = 4;
+const RULE_WORDS: Record<ApprovalAction, string> = {
+  apply: "apply or approve the work of a job in this project",
+  pullRequest: "push a branch and open a pull request",
+  commands: "answer a question about a command in this project",
+};
 
 const TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -182,7 +192,7 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
-export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner): Hono<Env> {
+export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
   const tokenAuth = config.server.auth === "token" ? auth : undefined;
@@ -251,6 +261,43 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return principal.kind === "named" ? principal.name : OWNER_NAME;
   };
   const ownerTokenOnly = (c: Context<Env>, what: string) => c.json({ error: `only the owner token can ${what}; a named token cannot` }, 403);
+
+  const tokenStampOf = (principal: Principal): string | undefined => tokenAuth?.itemStamp(principal);
+  const seesItem = (principal: Principal, project: string | undefined, owner: ItemOwner): boolean =>
+    projects ? projects.visible(principal, project, owner, tokenStampOf(principal)) : project === undefined || principal.kind === "owner";
+  const creatorOf = (task: Task): ItemOwner =>
+    task.createdBy?.kind === "named" ? { by: task.createdBy.name, ...(task.createdByToken === undefined ? {} : { byToken: task.createdByToken }) } : { by: OWNER_NAME };
+  const seesTask = (principal: Principal, task: Task): boolean => seesItem(principal, task.options?.project, creatorOf(task));
+  const actsWithoutGrant = (c: Context<Env>, project: string | undefined, allowed: string[]): boolean => {
+    if (SAFE_METHODS.includes(c.req.method) || project === undefined) return false;
+    const action = c.req.path.split("/")[ACTION_SEGMENT];
+    if (action === undefined || allowed.includes(action)) return false;
+    const principal = c.get("principal");
+    return projects ? !projects.mayAct(principal, project) : principal.kind !== "owner";
+  };
+  const noLongerGranted = (c: Context<Env>, project: string) => c.json({ error: `this token no longer has project "${project}": it can still read what it made there, but not act on it` }, 403);
+  const mayDo = (c: Context<Env>, project: string | undefined, action: ApprovalAction): boolean => {
+    const principal = c.get("principal");
+    if (projects) return projects.mayDo(principal, project, action);
+    return principal.kind === "owner" || (project === undefined && DEFAULT_APPROVALS[action] === "granted");
+  };
+  const taskProject = (c: Context<Env>): string | undefined => tasks.get(c.req.param("id")!)?.options?.project;
+  const chatScope = (c: Context<Env>) => chats?.scope(c.req.param("id")!) ?? null;
+  const usableProject = (c: Context<Env>, raw: unknown): { id: string } | { error: string } => {
+    if (!projects) return { error: "projects are not available on this server" };
+    if (typeof raw !== "string" || !raw) return { error: "project must be a project id" };
+    if (!projects.granted(c.get("principal"), raw)) return { error: `no project called "${raw}" that this token may use` };
+    return { id: raw };
+  };
+  const projectCall = async (c: Context<Env>, action: () => unknown | Promise<unknown>, status = 200) => {
+    try {
+      return c.json((await action()) as object, status as 200);
+    } catch (e) {
+      if (e instanceof ProjectError) return c.json({ error: e.message }, PROJECT_STATUS[e.kind]);
+      if (e instanceof KnowledgeError) return c.json({ error: e.message }, 400);
+      throw e;
+    }
+  };
 
   const push = new PushService(join(config.dataDir, "push"));
   const pushSubject = `https://${config.server.allowedHosts[0] ?? "localhost"}`;
@@ -349,7 +396,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.delete("/api/tokens/:name", ownerRoutes((c, manager) => {
     const name = c.req.param("name")!;
     try {
-      return manager.revokeToken(name) ? c.json({ revoked: name }) : c.json({ error: "not found" }, 404);
+      if (!manager.revokeToken(name)) return c.json({ error: "not found" }, 404);
+      projects?.dropToken(name);
+      return c.json({ revoked: name });
     } catch (e) {
       if (!(e instanceof TokenSaveError)) throw e;
       return c.json({ error: e.message }, 500);
@@ -398,6 +447,77 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return run ? c.json(run) : c.json({ error: "Eval run not found" }, 404);
   });
 
+  app.use("/api/projects", async (c, next) => (projects ? next() : c.json({ error: "projects are not available on this server" }, 503)));
+  app.use("/api/projects/*", async (c, next) => (projects ? next() : c.json({ error: "projects are not available on this server" }, 503)));
+
+  app.get("/api/projects", (c) => {
+    if (heldByOwner(c)) return c.json({ projects: projects!.list() });
+    return c.json({ projects: projects!.visibleProjects(c.get("principal")).map(projectView) });
+  });
+
+  app.post("/api/projects", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "make projects");
+    const body = await c.req.json().catch(() => null);
+    return projectCall(c, () => projects!.create(body, OWNER_NAME), 201);
+  });
+
+  app.get("/api/projects/:id", (c) => {
+    const id = c.req.param("id");
+    if (!projects!.granted(c.get("principal"), id)) return c.json({ error: "not found" }, 404);
+    const project = projects!.require(id);
+    if (!heldByOwner(c)) return c.json(projectView(project));
+    c.header("cache-control", "no-store");
+    return c.json({ ...project, memory: projects!.memoryHome(id), usage: tasks.guard.usageOfProject(id) });
+  });
+
+  app.patch("/api/projects/:id", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "change projects");
+    const body = await c.req.json().catch(() => null);
+    return projectCall(c, () => projects!.update(c.req.param("id"), body));
+  });
+
+  app.delete("/api/projects/:id", async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "remove projects");
+    const id = c.req.param("id");
+    return projectCall(c, () => {
+      projects!.require(id);
+      const unsettled = tasks.list().filter((t) => t.options?.project === id && UNSETTLED.includes(t.status)).length;
+      const inChats = chats ? chats.list().filter((chat) => chat.project === id).length : 0;
+      const inJobs = assistant ? assistant.scheduler.list().filter((s) => s.project === id).length : 0;
+      const holds = [unsettled ? `${unsettled} unfinished task(s)` : "", inChats ? `${inChats} chat(s)` : "", inJobs ? `${inJobs} scheduled job(s)` : ""].filter(Boolean);
+      if (holds.length) throw new ProjectError(`Project "${id}" still has ${holds.join(", ")}; finish or delete them first`, "conflict");
+      projects!.remove(id);
+      return { removed: id, memory: projects!.memoryHome(id) };
+    });
+  });
+
+  app.post("/api/projects/:id/tokens", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "grant projects to tokens");
+    const body = (await c.req.json().catch(() => null)) as { name?: unknown } | null;
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    if (!name) return c.json({ error: "name is required" }, 400);
+    return projectCall(c, () => projects!.grant(c.req.param("id"), name));
+  });
+
+  app.delete("/api/projects/:id/tokens/:name", (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "change project grants");
+    return projectCall(c, () => projects!.revoke(c.req.param("id"), c.req.param("name")));
+  });
+
+  app.get("/api/projects/:id/memory", (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "read project memory");
+    return projectCall(c, () => ({ text: readMemory(projects!.memoryHome(projects!.require(c.req.param("id")).id)) }));
+  });
+
+  app.put("/api/projects/:id/memory", limitBody, async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "change project memory");
+    const body = (await c.req.json().catch(() => null)) as { text?: unknown } | null;
+    return projectCall(c, () => {
+      writeMemory(projects!.memoryHome(projects!.require(c.req.param("id")).id), typeof body?.text === "string" ? body.text : "");
+      return { ok: true };
+    });
+  });
+
   app.get("/api/models", (c) => c.json({ models: registry.list(), slots: registry.slots() }));
 
   app.get("/api/budgets", (c) => {
@@ -418,14 +538,29 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return c.json({ models: registry.list(), slots: registry.slots(), providers: registry.providers() });
   });
 
-  app.get("/api/tasks", (c) =>
-    c.json({
-      tasks: tasks.list().map((task) => {
-        const { events: _events, ...t } = tasks.withQueue(task);
-        return t;
-      }),
-    }),
-  );
+  const hiddenTask = (c: Context<Env>): boolean => {
+    const task = tasks.get(c.req.param("id")!);
+    return task !== undefined && !seesTask(c.get("principal"), task);
+  };
+  app.use("/api/tasks/:id", async (c, next) => (hiddenTask(c) ? c.json({ error: "not found" }, 404) : next()));
+  app.use("/api/tasks/:id/*", async (c, next) => {
+    if (hiddenTask(c)) return c.json({ error: "not found" }, 404);
+    const project = taskProject(c);
+    return actsWithoutGrant(c, project, TASK_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
+  });
+
+  app.get("/api/tasks", (c) => {
+    const project = c.req.query("project");
+    return c.json({
+      tasks: tasks
+        .list()
+        .filter((task) => seesTask(c.get("principal"), task) && (project === undefined || task.options?.project === project))
+        .map((task) => {
+          const { events: _events, ...t } = tasks.withQueue(task);
+          return t;
+        }),
+    });
+  });
 
   app.get("/api/tasks/:id", (c) => {
     const t = tasks.get(c.req.param("id"));
@@ -452,7 +587,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/tasks", limitBodyWithFiles, async (c) => {
     const read = await readBodyWithFiles(c);
     if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
-    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; files?: unknown };
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; project?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -511,8 +646,19 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!isDataLevel(body.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
       options.data = body.data;
     }
+    if (body.project !== undefined) {
+      const usable = usableProject(c, body.project);
+      if ("error" in usable) return c.json({ error: usable.error }, 400);
+      const repo = projects!.require(usable.id).repo;
+      if (repo !== undefined) {
+        if (tasks.resolveRepo(repo) === null) return c.json({ error: `project "${usable.id}" works on "${repo}", which is no longer on this server's list of repositories` }, 400);
+        if (options.repo !== undefined && tasks.resolveRepo(options.repo) !== tasks.resolveRepo(repo)) return c.json({ error: `project "${usable.id}" works only on "${repo}"` }, 400);
+        options.repo = repo;
+      }
+      options.project = usable.id;
+    }
     try {
-      return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files)), 201);
+      return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files, tokenStampOf(c.get("principal")))), 201);
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);
@@ -522,6 +668,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.get("/api/repos", (c) => c.json({ repos: tasks.repos() }));
 
   app.post("/api/tasks/:id/apply", limitBody, async (c) => {
+    if (!mayDo(c, taskProject(c), "apply")) return ownerTokenOnly(c, RULE_WORDS.apply);
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { mode?: unknown; target?: unknown };
     if (body.mode !== undefined && !APPLY_MODES.includes(body.mode as ApplyMode)) return c.json({ error: `mode must be ${APPLY_MODES.map((m) => `"${m}"`).join(", ")}` }, 400);
     if (body.target !== undefined && (typeof body.target !== "string" || !body.target.trim() || body.target.length > 200)) return c.json({ error: "target must be a branch name" }, 400);
@@ -535,7 +682,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   });
 
   app.post("/api/tasks/:id/pr", limitBody, async (c) => {
-    if (!heldByOwner(c)) return ownerTokenOnly(c, "push a branch and open a pull request");
+    if (!mayDo(c, taskProject(c), "pullRequest")) return ownerTokenOnly(c, RULE_WORDS.pullRequest);
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
     const problem = pullRequestProblem(body);
     if (problem) return c.json({ error: problem }, 400);
@@ -553,7 +700,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.get("/api/tasks/:id/pr/comments", (c) => taskCall(c, () => tasks.reviewComments(c.req.param("id"))));
 
   app.post("/api/tasks/:id/pr/comments", limitBody, async (c) => {
-    if (!heldByOwner(c)) return ownerTokenOnly(c, "send review comments to a job");
+    if (!mayDo(c, taskProject(c), "pullRequest")) return ownerTokenOnly(c, "send review comments to a job");
     const body = ((await c.req.json().catch(() => ({}))) ?? {}) as { comments?: unknown };
     const picked = body.comments;
     const isChosen = (v: unknown): v is ChosenComment => {
@@ -581,13 +728,22 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const note = body?.note;
     if (note !== undefined && (typeof note !== "string" || note.length > MAX_NOTE_CHARS)) return c.json({ error: `note must be text of up to ${MAX_NOTE_CHARS} characters` }, 400);
     if (!heldByOwner(c) && tasks.approvalTier(c.req.param("id")!, c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
+    if (!mayDo(c, taskProject(c), "commands")) return ownerTokenOnly(c, RULE_WORDS.commands);
     return transition((id, by) => tasks.answerApproval(id, c.req.param("approvalId")!, decision, by, typeof note === "string" ? note.trim() : ""))(c);
   });
 
   app.post("/api/tasks/:id/stop", transition((id, by) => tasks.stop(id, by)));
   app.post("/api/tasks/:id/cancel", transition((id, by) => tasks.cancel(id, by)));
-  app.get("/api/queue", (c) => c.json(tasks.queueSnapshot()));
-  app.post("/api/tasks/:id/approve", transition((id, by) => tasks.approve(id, by)));
+  app.get("/api/queue", (c) => {
+    const snapshot = tasks.queueSnapshot();
+    if (heldByOwner(c)) return c.json(snapshot);
+    const shown = (id: string) => {
+      const task = tasks.get(id);
+      return task !== undefined && seesTask(c.get("principal"), task);
+    };
+    return c.json({ slots: snapshot.slots.map((slot) => ({ ...slot, running: slot.running.filter(shown) })), waiting: snapshot.waiting.filter((w) => shown(w.id)) });
+  });
+  app.post("/api/tasks/:id/approve", (c) => (mayDo(c, taskProject(c), "apply") ? transition((id, by) => tasks.approve(id, by))(c) : ownerTokenOnly(c, RULE_WORDS.apply)));
   app.post("/api/tasks/:id/reject", transition((id, by) => tasks.reject(id, by)));
   app.get("/api/tasks/:id/actions", transition((id) => ({ actions: tasks.actionsOf(id) })));
 
@@ -616,16 +772,18 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
 
   app.post("/api/stop", (c) => {
     if (heldByOwner(c)) evals?.stopAll();
-    return c.json({ stopped: tasks.stopAll(whoOf(c)) });
+    return c.json({ stopped: tasks.stopAll(whoOf(c), (task) => seesTask(c.get("principal"), task)) });
   });
 
   /** Live stream of every task event, for the timeline and the host screen. */
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
+      const principal = c.get("principal");
       const onEvent = (taskId: string, event: TaskEvent) => {
+        const task = tasks.get(taskId);
+        if (!task || !seesTask(principal, task)) return;
         void stream.writeSSE({ event: "task", data: JSON.stringify({ taskId, event }) });
       };
-      const principal = c.get("principal");
       const closeWhenRevoked = (name: string) => {
         if (principal.kind === "named" && principal.name === name) void stream.close();
       };
@@ -697,14 +855,42 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
     });
 
-    app.get("/api/chats", (c) => c.json({ chats: chats.list() }));
+    const hiddenChat = (c: Context<Env>): boolean => {
+      const scope = chatScope(c);
+      return scope !== null && !seesItem(c.get("principal"), scope.project, scope);
+    };
+    app.use("/api/chats/:id", async (c, next) => (hiddenChat(c) ? c.json({ error: "No such chat." }, 404) : next()));
+    app.use("/api/chats/:id/*", async (c, next) => {
+      if (hiddenChat(c)) return c.json({ error: "No such chat." }, 404);
+      const project = chatScope(c)?.project;
+      return actsWithoutGrant(c, project, CHAT_ACTIONS_WITHOUT_GRANT) ? noLongerGranted(c, project!) : next();
+    });
+
+    app.get("/api/chats", (c) => {
+      const project = c.req.query("project");
+      const shown = (chat: { id: string; by: string; project?: string }) => seesItem(c.get("principal"), chat.project, chats.scope(chat.id) ?? { by: chat.by });
+      return c.json({ chats: chats.list().filter((chat) => shown(chat) && (project === undefined || chat.project === project)) });
+    });
     app.post("/api/chats", limitBody, async (c) => {
       const b = await bodyOf(c);
+      let inProject: { project?: string } = {};
+      if (b.project !== undefined) {
+        const usable = usableProject(c, b.project);
+        if ("error" in usable) return c.json({ error: usable.error }, 400);
+        const repo = projects!.require(usable.id).repo;
+        if (repo !== undefined) {
+          if (b.repo !== undefined && tasks.resolveRepo(b.repo as string) !== tasks.resolveRepo(repo)) return c.json({ error: `project "${usable.id}" works only on "${repo}"` }, 400);
+          b.repo = repo;
+        }
+        inProject = { project: usable.id };
+      }
       if (b.repo !== undefined && (typeof b.repo !== "string" || b.repo.length > 500)) return c.json({ error: "repo must be a repository name" }, 400);
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
       if (b.data !== undefined && !isDataLevel(b.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
-      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c) };
+      const stamp = tokenStampOf(c.get("principal"));
+      const byToken = stamp === undefined ? {} : { byToken: stamp };
+      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c), ...byToken, ...inProject };
       // A folder that is not on the list is opened only for the owner, from this machine.
       const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
@@ -725,6 +911,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       const b = await bodyOf(c);
       if (b.decision !== "once" && b.decision !== "always" && b.decision !== "deny") return c.json({ error: 'decision must be "once", "always" or "deny"' }, 400);
       if (!heldByOwner(c) && chats.approvalTier(id(c), c.req.param("approvalId")!) === "publish") return ownerTokenOnly(c, "answer a question about a command that reaches the network or publishes");
+      if (!mayDo(c, chatScope(c)?.project, "commands")) return ownerTokenOnly(c, RULE_WORDS.commands);
       return chatCall(c, () => chats.answerApproval(id(c), c.req.param("approvalId")!, b.decision as "once" | "always" | "deny"));
     });
     app.post("/api/chats/:id/stop", (c) => chatCall(c, () => chats.stop(id(c))));
@@ -740,7 +927,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
     app.get("/api/chats/:id/diff", (c) => chatCall(c, () => chats.diff(id(c))));
     app.post("/api/chats/:id/undo", (c) => chatCall(c, () => chats.undo(id(c))));
-    app.post("/api/chats/:id/apply", (c) => chatCall(c, () => chats.apply(id(c))));
+    app.post("/api/chats/:id/apply", (c) => (mayDo(c, chatScope(c)?.project, "apply") ? chatCall(c, () => chats.apply(id(c))) : ownerTokenOnly(c, RULE_WORDS.apply)));
     app.post("/api/chats/:id/discard", (c) => chatCall(c, () => chats.discard(id(c))));
     app.post("/api/chats/:id/compact", (c) => chatCall(c, async () => (await chats.compact(id(c))) ?? { before: 0, after: 0, nothing: true }));
     app.post("/api/chats/:id/clear", (c) => chatCall(c, () => chats.clear(id(c))));
@@ -818,11 +1005,23 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         return c.json({ error: e.message }, CHAT_STATUS[e.kind]);
       }
       return streamSSE(c, async (stream) => {
-        const send = (seq: number, event: ChatEvent) => void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        const stillSeen = () => {
+          const scope = chats.scope(chatId);
+          return scope !== null && seesItem(principal, scope.project, scope);
+        };
+        const send = (seq: number, event: ChatEvent) => {
+          if (!stillSeen()) return closeStream();
+          void stream.writeSSE({ id: String(seq), event: "chat", data: JSON.stringify(event) });
+        };
+        const closeStream = () => {
+          unsubscribe?.();
+          detachers.forEach((d) => d());
+          void stream.close();
+        };
         const detachers = tokenAuth
           ? [
-              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && void stream.close()),
-              ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => void stream.close())] : []),
+              tokenAuth.onRevoked((name) => principal.kind === "named" && principal.name === name && closeStream()),
+              ...(sessionId ? [tokenAuth.onSessionEnded(sessionId, () => closeStream())] : []),
             ]
           : [];
         unsubscribe = await chats.subscribe(chatId, since, send);
@@ -830,7 +1029,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
           unsubscribe?.();
           detachers.forEach((d) => d());
         });
-        while (!stream.aborted) {
+        while (!stream.aborted && !stream.closed) {
           await stream.writeSSE({ event: "ping", data: "" });
           await stream.sleep(15_000);
         }
@@ -892,8 +1091,14 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }));
     app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
 
-    app.get("/api/schedules", owned(() => ({ schedules: scheduler.list() })));
-    app.post("/api/schedules", limitBody, owned((_, b) => scheduler.add(b)));
+    app.get("/api/schedules", owned((c) => {
+      const project = c.req.query("project");
+      return { schedules: scheduler.list().filter((s) => project === undefined || s.project === project) };
+    }));
+    app.post("/api/schedules", limitBody, owned((_, b) => {
+      if (b.project !== undefined && (typeof b.project !== "string" || !projects?.get(b.project))) throw new ScheduleError(`No project called "${String(b.project)}".`);
+      return scheduler.add(b);
+    }));
     app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
     app.post("/api/schedules/:id/hook", owned((c) => scheduler.rotateHook(param(c, "id"))));
     app.post("/api/hooks/:id/:secret", limitBody, async (c) => {

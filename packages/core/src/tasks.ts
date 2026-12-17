@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { Role, SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
-import { runAgent } from "./agent.js";
+import { AGENT_SYSTEM, runAgent } from "./agent.js";
 import { approvalKey } from "./chat.js";
 import type { ChatFn, ChatMessage, ImageInput, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type ChosenComment, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
@@ -24,6 +24,7 @@ import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from
 import type { Principal } from "./auth.js";
 import { mayReceive, type DataLevel } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
+import type { ProjectStore } from "./projects.js";
 import { BYTES_PER_MB, DEFAULT_UPLOAD_LIMITS, FOLDER_DISK_BYTES, hasImages, isUploadId, uploadDiskBytes, UploadError, UploadStore, type CheckedUpload, type Upload, type UploadLimits } from "./uploads.js";
 
 export type TaskStatus =
@@ -37,6 +38,7 @@ export type TaskStatus =
   | "failed";
 
 const ACTIVE: TaskStatus[] = ["queued", "running"];
+export const UNSETTLED: TaskStatus[] = [...ACTIVE, "awaiting_approval"];
 const APPLICABLE: TaskStatus[] = ["awaiting_approval", "approved"];
 
 export class TaskStateError extends Error {
@@ -115,6 +117,7 @@ export interface TaskOptions {
   tier?: TierLevel;
   priority?: Priority;
   data?: DataLevel;
+  project?: string;
 }
 
 export interface QueuedTask extends Task {
@@ -189,6 +192,7 @@ export interface Task {
   options?: TaskOptions;
   started?: { at: string; model: string };
   createdBy?: Principal;
+  createdByToken?: string;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -486,6 +490,7 @@ export class TaskStore extends EventEmitter {
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
   private remote?: RemoteApprover;
+  private projects?: ProjectStore;
   readonly guard: Guard;
   private uploads: UploadStore;
   private tokenBytes = new Map<string, number>();
@@ -572,12 +577,23 @@ export class TaskStore extends EventEmitter {
   }
 
   private jobOf(task: Task): Job {
+    const project = task.options?.project;
     return {
-      data: this.guard.jobLevel(task.options?.data, this.ownersOwn(task)),
+      data: this.guard.jobLevel(task.options?.data, this.ownersOwn(task), this.projects?.dataBase(project, this.guard.installLevel)),
       by: this.revisedBy.get(task.id)?.name ?? (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER),
       ref: task.id,
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
+      ...(project === undefined ? {} : { project }),
     };
+  }
+
+  private workerSystem(task: Task, base: string): string {
+    const project = task.options?.project;
+    if (project === undefined || !this.projects) return base;
+    const job = this.jobOf(task);
+    if (!this.projects.actorGranted(job.by, project)) return base;
+    const notes = this.projects.notes(project, this.guard.viewFor(job.data), this.guard.installLevel);
+    return notes ? `${base}\n\n${notes}` : base;
   }
 
   private barred(task: Task): string[] {
@@ -657,6 +673,10 @@ export class TaskStore extends EventEmitter {
     this.remote = remote;
   }
 
+  useProjects(projects: ProjectStore): void {
+    this.projects = projects;
+  }
+
   actionsOf(id: string): ActionEntry[] {
     return this.actions.read(this.find(id).id);
   }
@@ -705,7 +725,7 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = []): Task {
+  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = [], createdByToken?: string): Task {
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -718,6 +738,7 @@ export class TaskStore extends EventEmitter {
       events: [],
       ...(options && Object.keys(options).length ? { options } : {}),
       createdBy: { ...createdBy },
+      ...(createdByToken === undefined ? {} : { createdByToken }),
     };
     const uploads = this.saveUploads(task, files, createdBy.kind === "named" ? createdBy.name : undefined);
     this.tasks.set(task.id, task);
@@ -766,9 +787,9 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  stopAll(by = OWNER): Task[] {
+  stopAll(by = OWNER, include: (task: Task) => boolean = () => true): Task[] {
     return this.list()
-      .filter((t) => ACTIVE.includes(t.status))
+      .filter((t) => ACTIVE.includes(t.status) && include(t))
       .map((t) => this.stop(t.id, by));
   }
 
@@ -954,7 +975,8 @@ export class TaskStore extends EventEmitter {
     const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
     const settled = new AbortController();
     const channel = remote.channel();
-    remote.confirm(question, settled.signal, req.tier === "publish").then(
+    const ownerOnly = req.tier === "publish" || this.projects?.ruleFor(task.options?.project, "commands") === "owner";
+    remote.confirm(question, settled.signal, ownerOnly).then(
       ({ yes, who }) => {
         if (!settled.signal.aborted) finish(yes ? "once" : "deny", who ? `${channel} ${who}` : channel);
       },
@@ -1064,7 +1086,7 @@ export class TaskStore extends EventEmitter {
       const lane = this.lane(task, signal);
       lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
       const messages: ChatMessage[] = [
-        { role: "system", content: WORKER_SYSTEM[skill] },
+        { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[skill]) },
         withAttachments(task.prompt, this.attachmentsFor(task, worker)),
         { role: "assistant", content: task.result ?? "" },
         { role: "user", content: ownerRevisionRequest(note) },
@@ -1187,7 +1209,7 @@ export class TaskStore extends EventEmitter {
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
     const messages: ChatMessage[] = [
-      { role: "system", content: WORKER_SYSTEM[skill] },
+      { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[skill]) },
       withAttachments(task.prompt, this.attachmentsFor(task, worker)),
     ];
     const answer = await lane.call(worker, messages);
@@ -1256,6 +1278,7 @@ export class TaskStore extends EventEmitter {
       model: worker.name,
       turn: this.guard.turnFn(this.agent!.turn, job),
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
+      system: this.workerSystem(task, AGENT_SYSTEM),
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
@@ -1513,7 +1536,7 @@ export class TaskStore extends EventEmitter {
       const workerSkill = sub.skill ?? skill;
       const request = subtaskPrompt(task.prompt, sub, prior.filter((p) => p.ok));
       const messages: ChatMessage[] = [
-        { role: "system", content: WORKER_SYSTEM[workerSkill] },
+        { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[workerSkill]) },
         { role: "user", content: request },
       ];
       const { worker, draft } = await this.gate.runOnBest(

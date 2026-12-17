@@ -42,7 +42,7 @@ function settingsMap(raw: unknown, name: string): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
-function readLimits(raw: unknown, name: string, extraKeys: string[] = []): Limits {
+export function readLimits(raw: unknown, name: string, extraKeys: string[] = []): Limits {
   const given = settingsMap(raw, name);
   const allowed = [...LIMIT_KEYS, ...extraKeys];
   const unknown = Object.keys(given).find((key) => !allowed.includes(key));
@@ -115,6 +115,7 @@ export interface UsageEntry {
   outputTokens: number | null;
   cost: number | null;
   costFrom: CostSource | null;
+  project?: string;
 }
 
 export interface Totals {
@@ -145,7 +146,8 @@ function isEntry(value: unknown): value is UsageEntry {
     typeof e.at === "string" && Number.isFinite(Date.parse(e.at)) &&
     typeof e.provider === "string" && typeof e.model === "string" && typeof e.by === "string" && typeof e.job === "string" &&
     isCount(e.inputTokens) && isCount(e.outputTokens) && isCost(e.cost) &&
-    (e.costFrom === null || e.costFrom === "provider" || e.costFrom === "price" || e.costFrom === "free")
+    (e.costFrom === null || e.costFrom === "provider" || e.costFrom === "price" || e.costFrom === "free") &&
+    (e.project === undefined || typeof e.project === "string")
   );
 }
 

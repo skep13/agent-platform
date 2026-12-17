@@ -193,7 +193,10 @@ let something reach the network: opening a pull request and pushing
 or a chat, `POST /api/server/allowed-hosts`, and asking for a subscription
 worker as a task's `model`. Those answer 403 to a named token. A named
 token's tasks and notes never run on a subscription worker (see
-[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)).
+[SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)). [Projects](#projects) narrow this
+further: a named token sees a project's tasks and chats only when it is
+granted the project or made them, and a project's approval rules can keep
+more actions for the owner.
 
 | Route | Reply |
 |---|---|
@@ -353,6 +356,10 @@ event; nothing happens off the timeline.
   task's data may be shared (see [data policies](#data-policies)). Default:
   `dataPolicy` in `config.yaml`, which is `allow` unless set. A named token can
   only make it stricter than `dataPolicy`. 400 for any other value.
+- `project` (optional): the id of a [project](#projects) the caller may use.
+  The task then follows the project's data level, budget, repository and
+  approval rules, and its worker gets the project's notes. 400 for an unknown
+  project or one a named token is not granted.
 - `files` (optional): screenshots, logs and documents for the task, as
   `[{ "name": "shot.png", "data": "<base64>" }]`. See [uploads](#uploads).
 
@@ -395,7 +402,8 @@ curl -s -X POST http://127.0.0.1:4400/api/tasks \
 }
 ```
 
-There is no paging or filtering yet.
+`?project=<id>` lists only that project's tasks. A named token sees only the
+tasks [projects](#projects) let it see. There is no paging yet.
 
 ## Get one task
 
@@ -1295,6 +1303,123 @@ written.
 `limits` and `state`, plus `owner` (the owner's own use), `providers`,
 `tokens` and `ledgerProblem`. Both reply with `Cache-Control: no-store`.
 
+## Projects
+
+A project is a named piece of work the owner makes: an id, a name, and
+optionally a repository, a data level, a budget, approval rules and the named
+tokens that may use it. Tasks, chats and scheduled jobs can be made in a
+project with `project` on `POST /api/tasks`, `POST /api/chats` and
+`POST /api/schedules`. An install with no projects works exactly as before.
+
+Projects are kept in `projects.json` in the data directory (mode 0600 on Linux
+and macOS); each project's notes are in `projects/<id>/memory.md` there.
+
+| Route | Who | Reply |
+|---|---|---|
+| `GET /api/projects` | Anyone | `{ "projects": [...] }`. The owner gets every project in full; a named token gets only the projects it is granted, as `{ "id", "name", "repo"?, "data"?, "approvals" }` (no grant list, no budget) |
+| `POST /api/projects` | Owner | **201** with the project. Body: `{ "id", "name"?, "repo"?, "data"?, "budget"?, "approvals"?, "tokens"? }` |
+| `GET /api/projects/:id` | Owner, or a granted token | The owner gets the project plus `memory` (the notes folder) and `usage` (this month's and today's calls, spend and tokens, with `state` against the project budget); a granted token gets the short form. 404 otherwise |
+| `PATCH /api/projects/:id` | Owner | The changed project. Any of `name`, `repo`, `data`, `budget`, `approvals`, `tokens`; `null` clears `repo`, `data` or `budget`; `approvals` is merged, `tokens` replaces the list |
+| `DELETE /api/projects/:id` | Owner | `{ "removed", "memory" }`. 409 while the project has a queued, running or waiting task, a chat or a scheduled job. Its notes stay on disk, its finished tasks stay, and the id can never be used again |
+| `POST /api/projects/:id/tokens` with `{ "name" }` | Owner | Grants a named token the project |
+| `DELETE /api/projects/:id/tokens/:name` | Owner | Takes the grant away. 404 for a token with no grant |
+| `GET` and `PUT /api/projects/:id/memory` | Owner | `{ "text" }`, as `/api/memory` for the install |
+
+- `id`: 1 to 40 lower-case letters, digits or dashes, starting with a letter
+  or digit (400 otherwise, 409 for a taken or removed id). At most 100
+  projects.
+- `repo`: a repository on the server's list (400 otherwise). Tasks and chats
+  in the project then work only on it: it is used when `repo` is not given,
+  and a different `repo` is 400.
+- `data`: the project's data level. Without it, the project uses
+  `dataPolicy`. It is the base that the [data policy](#data-policies) rule
+  works from: the owner may still set any level on a task or chat in the
+  project; a named token may only make it stricter than the project's level.
+- `budget`: `monthly`, `daily`, `monthlyTokens` and `dailyTokens`, as in
+  [budgets](#budgets-and-spend). It is one more limit next to the overall,
+  provider and token ones, so it can only stop work sooner. Each ledger line
+  of project work carries `project`.
+- `approvals`: who may do each action in the project, `owner` or `granted`
+  (the owner and the project's granted tokens). The defaults are what every
+  task and chat has today:
+
+| Action | What it covers | Default |
+|---|---|---|
+| `apply` | `POST /api/tasks/:id/apply`, `/approve`, and `POST /api/chats/:id/apply` | `granted` |
+| `pullRequest` | `POST /api/tasks/:id/pr` (push and open or update the pull request) and `/pr/comments` | `owner` |
+| `commands` | Answering a task's or chat's question about a command, and whether a phone answer must come from the owner | `granted` |
+
+  A question about a command that reaches the network or publishes (the
+  `publish` tier) is always for the owner only, whatever the rule says.
+  `pullRequest: granted` lets granted tokens push with the owner's GitHub
+  token; set it only for tokens you trust with that.
+- `tokens`: named tokens granted the project (each must exist; 400
+  otherwise). Revoking a token removes its grants.
+
+What a project's work sees:
+
+- A chat or task in a project gets the install's notes and the project's
+  notes, never another project's. A task with no project gets no notes, as
+  before.
+- `remember` in a project chat writes to the project's notes, with a level tag
+  as in `memory.md`; untagged project notes count as the project's level.
+  `forget` only touches the project's notes.
+- `search_chats` in a project chat finds chats with no project and chats of
+  the same project. A chat with no project no longer finds project chats.
+- `schedule_job` in a project chat makes the job in that project; `list_jobs`
+  and `cancel_job` only see jobs of the chat's project (a chat with no project
+  sees jobs with no project). A project job runs in a chat of its project.
+- `GET /api/tasks?project=<id>`, `GET /api/chats?project=<id>` and
+  `GET /api/schedules?project=<id>` list one project's items.
+
+What a named token sees: items with no project, as before; items of projects
+it is granted; and items it made itself, even after its grant is taken away.
+"Made itself" means made by this token: when a request is authenticated, it
+is stamped with an id derived from the token that authenticated it, and a
+task or chat records that stamp with its name. A new token that reuses a
+deleted token's name (in any case, even in the same millisecond) does not get
+the old token's project items. Project items made before the stamp existed
+stay with the owner and granted tokens.
+Everything else answers 404 on every task and chat route (`GET`, `diff`,
+`actions`, `approve`, `apply`, `message`, `events` and the rest), is left out of
+`GET /api/tasks`, `GET /api/chats`, `GET /api/queue` and the `/api/events`
+stream, and is not stopped by its `POST /api/stop`. A named token may make a
+task or chat only in a project it is granted (400 `no project called "<id>"
+that this token may use` otherwise).
+
+Acting on a project item needs a current grant. A token whose grant was taken
+away may still read its own items, stop, cancel or reject its tasks, stop its
+chats and delete them, but every other `POST`, `PUT`, `PATCH` or `DELETE` under
+`/api/tasks/:id/` and `/api/chats/:id/` answers 403 `this token no longer has
+project "<id>"` (404 stays for items it cannot see at all). Its open
+`/api/chats/:id/events` streams close at the next event. A task revision it
+started gets no project notes. Its next chat turn gets no project notes and no
+`remember`, `forget`, `search_chats` or job tools. In a turn already under way
+when the grant goes, those tools check the grant again when they run and
+refuse, but project notes already in that turn's prompt stay in it until the
+turn ends, and the token can read what the turn wrote.
+
+A turn the owner or a granted token sends in a chat whose maker lost its
+grant runs with the project's notes and tools, as the sender's turn, and the
+chat's maker can read its answers, because it can still read its own chats.
+Stop or delete such a chat first if that matters.
+
+A chat whose project was removed (made by an older core, or left over) runs at
+`local-only`, with no project notes and no `remember`, `forget` or
+`search_chats`. Its prompt still has the install's notes, as every chat's
+does, but it cannot write to the install's notes or search the install's
+chats in place of the project's. A chat is refused if its project is removed
+while the chat is being made.
+
+A chat's or task's data level is fixed when it is made. Making a project's
+level stricter later does not change chats and tasks already made, the same
+as changing the install's `dataPolicy`.
+
+The terminal client wraps these as `annex project`, `project new <id>
+[--name] [--repo] [--data]`, `project show`, `project set`, `project rule <id>
+<action> <owner|granted>`, `project grant`, `project revoke` and `project
+remove`, and takes `--project <id>` on `start`, `code`, `chat` and `list`.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
@@ -1318,7 +1443,8 @@ lab and Tailscale addresses are always refused).
 
 ## Not there yet
 
-- **Token scopes**, rotating the owner token, and token expiry. Every token
-  can do everything except manage tokens. To replace the owner token, stop the
+- **Token scopes** beyond [projects](#projects), rotating the owner token,
+  and token expiry. Every token can do everything except manage tokens,
+  within the projects it may see. To replace the owner token, stop the
   core, delete `owner-token` and start it again.
 - Per-task event streams and paging.

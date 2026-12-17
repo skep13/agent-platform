@@ -38,6 +38,126 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M2 projects with memory and approval rules (branch `projects-scoped`, not pushed)
+
+- New `projects.ts`: `ProjectStore` keeps owner-made projects (id, name,
+  optional repo, data level, budget, approval rules, granted tokens) in
+  `dataDir/projects.json` (0600), like `tokens.json`; each project's notes are
+  `dataDir/projects/<id>/memory.md`, read and written with the existing
+  `knowledge.ts` functions. `project` is accepted on tasks, chats and
+  schedules; `/api/projects` routes and `annex project ...` manage them. Docs:
+  API.md (Projects section), PROVIDERS.md.
+- Touched: `knowledge.ts` (`notesPrompt`, project notes, `search_chats` and
+  `remember` take the project), `owner-tools.ts` and `schedules.ts` (jobs keep
+  their project), `assistant.ts` (a job runs in a chat of its project),
+  `chat-service.ts` (`project`, `by` on summaries, `scope()`), `tasks.ts`
+  (`useProjects`, project notes in worker prompts, project data base, phone
+  answers owner-only under `commands: owner`, `stopAll` filter), `guard.ts`
+  (`jobLevel` base, a `project <id>` budget scope, `usageOfProject`),
+  `budgets.ts` (`readLimits` exported, `project` on ledger lines), `server.ts`,
+  `main.ts`, and the CLI. The CLI test harness can start with projects.
+- Defaults chosen with no precedent, for Jacob to confirm or change: an
+  install with no projects behaves as before, including every named token
+  seeing every non-project task and chat; approval rules default to today
+  (`apply` granted, `pullRequest` owner, `commands` granted) and the owner may
+  set `pullRequest: granted`, which lets granted tokens push with the owner's
+  GitHub token (security-sensitive); `publish`-tier questions stay owner-only
+  whatever the rules say; `reject` has no rule (anyone who can see the task);
+  a named token sees non-project items, granted projects' items and its own
+  items (also after its grant is removed); a token not granted gets 404, not
+  403, so project ids do not leak; only the owner makes or changes projects
+  and reads project notes, and granted tokens see a short project view
+  without grants or budget; a project's data level defaults to `dataPolicy`,
+  the owner may set any level (looser included) and may still loosen single
+  jobs inside it, a named token only tightens from the project's level;
+  project tasks get install notes plus project notes in the worker prompt
+  (tasks with no project still get none, as before); `remember` and `forget`
+  in a project chat touch only project notes; install chats no longer find
+  project chats with `search_chats` or see project jobs; a project chat sees
+  only its project's jobs; a project with a repo pins tasks and chats to it;
+  projects with unfinished tasks, chats or jobs cannot be removed, removed
+  ids are never reused, notes stay on disk; a removed project's leftover
+  items count as owner-only and `local-only`; revoking a token drops its
+  grants; grants must name existing tokens.
+- Open question in ROADMAP ("may a project's code and uploads go to other
+  people's models"): answered per project by its data level, which defaults
+  to the install's (`allow` unless set). A stricter default for new projects
+  (PROVIDERS.md once planned "local only") is a one-line change in
+  `ProjectStore.create` if Jacob prefers it; the network is not built, so no
+  "other people's models" exist beyond configured providers yet. ROADMAP was
+  not edited.
+- Task uploads (branch `task-uploads`, built in parallel): no upload code was
+  touched. Uploads under `/api/tasks/:id/...` are already hidden from tokens
+  that cannot see the task (middleware in `server.ts`), and a task's models
+  are chosen through `jobOf`, which now includes the project's level, so
+  uploads that go only to models the task's guard allows follow the project
+  too. If uploads need their own folder per project,
+  `ProjectStore.memoryHome(id)` is the place to add a sibling.
+- Tests: `packages/core/test/projects.test.ts` (29) and
+  `packages/cli/test/projects.test.ts` (4); red on origin/main and the old CLI,
+  and each rule was reverted one at a time (28 reverts) to see its test fail.
+- Review round 1 fixes (same branch): acting on a project item now needs a
+  current grant, so a token whose grant is taken away keeps read access to
+  its own items, `stop`, `cancel`, `reject` and chat delete, and gets 403
+  (not 404, it can already see the item) on every other write under
+  `/api/tasks/:id/` and `/api/chats/:id/`; its chats and task revisions get
+  no project notes, `remember`, `forget`, `search_chats` or job tools
+  (`ProjectStore.actorGranted`, checked in `ChatService.runTurn` and
+  `TaskStore.workerSystem`). A stamp of the token that authenticated the
+  request (see round 2) is saved as `createdByToken` on tasks and `byToken`
+  on chats; "its own items" matches name and stamp, so a
+  new token reusing a deleted name does not inherit them, and older project
+  items without it stay with the owner and granted tokens. `/api/queue` is
+  filtered per token; `/api/events` drops events for tasks it cannot find;
+  a token's chat event stream closes at the next event once it can no
+  longer see the chat. Scheduled jobs' phone questions go to the owner only
+  for `publish`-tier commands (already broken on main) and under
+  `commands: owner` (`Approver` requests carry `tier` and `ownerOnly`). A
+  chat whose project was removed runs `local-only` with no memory tools and
+  never falls back to install notes, and a chat is refused if its project
+  is removed while it is being made. 11 new tests, red before and green
+  after.
+- Review round 2 fixes (same branch): project tools (`remember`, `forget`,
+  `search_chats`, `list_jobs`, `schedule_job`, `cancel_job`) check the
+  sender's grant again when they run, so a turn under way when the grant
+  goes cannot use them; notes already in that turn's prompt stay until it
+  ends (documented). A locked chat's prompt no longer mentions
+  `search_chats`. `Auth.authenticate` now records, in a `WeakMap` beside the
+  principal it returns, a stamp derived from that token's hash
+  (`Auth.itemStamp`); the request is stamped with the token that really
+  authenticated it, and a same-millisecond re-create under the same name no
+  longer matches. `Principal` and Jacob's auth tests are unchanged. In the
+  `/api/chats/:id/events` handler (Jacob's), the ping loop now also stops on
+  `stream.closed`, and every close (grant, token revoke, session end)
+  removes the chat listener and the revoke listeners at once; before, a
+  closed stream kept its listener and pinged a closed writer every 15 s.
+  5 new tests, red before and green after.
+- Known and documented, not changed: an owner or granted turn in a chat
+  whose maker lost its grant runs with project access and the maker can
+  read the answers (it reads its own chats); `GET /api/chats` reads each
+  saved chat's file for its stamp, which costs one file read per chat.
+  Not on this branch: a job a token scheduled while granted keeps running as
+  the owner after the grant goes (also on main); it is a separate fix.
+- Merged with task uploads (PR 36): upload routes are registered after the
+  `/api/tasks/:id/*` middleware, so a token that cannot see a project task
+  gets 404 on `GET /api/tasks/:id/uploads/:uploadId`, and a token whose
+  grant went gets 403 on `POST /api/tasks/:id/message` with files (creating
+  a task in a project it no longer has is still 400, as before). Uploads on
+  a project task take the project's level through `jobOf`. Three tests guard
+  this; they passed on the merge as is and each fails when its check is
+  removed. Left: per-token upload usage still counts by token name
+  (`upload.token`), so a re-created name takes over the old token's usage;
+  switching it to the token stamp means threading the stamp through
+  `TaskStore.message` and changing an upload test that counts by name, so it
+  was not done here.
+- Decision for Jacob (left as is): a chat's or task's data level is fixed
+  when it is made; making a project stricter later does not change existing
+  chats, the same as the install `dataPolicy` today.
+- Left: a web app project selector (the task and chat forms have no data
+  selector either); budgets only through the API, not the CLI; subscription
+  CLI workers do not get project notes; Slack and other connector jobs never
+  run in a project; skills stay install-wide; no per-project event stream.
+
 ### 2026-12-17 · drew-codes-things · M2 file and image uploads on tasks (branch `task-uploads`, not pushed)
 
 - New `uploads.ts`: base64 `files` on `POST /api/tasks` and

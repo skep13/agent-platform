@@ -2,7 +2,7 @@ import type { EvalPlan, EvalSelection, EvalView } from "./eval-command.js";
 import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -25,6 +25,7 @@ export interface StartOptions {
   container?: boolean;
   tier?: "read-only" | "workspace-write" | "commands" | "ask";
   priority?: "low" | "normal" | "high";
+  project?: string;
 }
 
 const BAD_PORT = "bad port";
@@ -136,7 +137,7 @@ export class Client {
     return (await this.call<{ chats: ChatSummary[] }>("GET", "/api/chats")).chats;
   }
 
-  createChat(options: { repo?: string; model?: string; mode?: "plan" | "build" }): Promise<ChatSummary> {
+  createChat(options: { repo?: string; model?: string; mode?: "plan" | "build"; project?: string }): Promise<ChatSummary> {
     return this.call("POST", "/api/chats", options);
   }
 
@@ -194,8 +195,37 @@ export class Client {
     return this.call("POST", `/api/evals/${encodeURIComponent(id)}/stop`);
   }
 
-  async tasks(): Promise<TaskSummary[]> {
-    return (await this.call<{ tasks: TaskSummary[] }>("GET", "/api/tasks")).tasks;
+  async tasks(project?: string): Promise<TaskSummary[]> {
+    const query = project === undefined ? "" : `?project=${encodeURIComponent(project)}`;
+    return (await this.call<{ tasks: TaskSummary[] }>("GET", `/api/tasks${query}`)).tasks;
+  }
+
+  async projects(): Promise<Project[]> {
+    return (await this.call<{ projects: Project[] }>("GET", "/api/projects")).projects;
+  }
+
+  project(id: string): Promise<Project> {
+    return this.call("GET", `/api/projects/${encodeURIComponent(id)}`);
+  }
+
+  createProject(settings: ProjectSettings): Promise<Project> {
+    return this.call("POST", "/api/projects", settings);
+  }
+
+  updateProject(id: string, settings: ProjectSettings): Promise<Project> {
+    return this.call("PATCH", `/api/projects/${encodeURIComponent(id)}`, settings);
+  }
+
+  removeProject(id: string): Promise<{ removed: string; memory: string }> {
+    return this.call("DELETE", `/api/projects/${encodeURIComponent(id)}`);
+  }
+
+  grantProject(id: string, token: string): Promise<Project> {
+    return this.call("POST", `/api/projects/${encodeURIComponent(id)}/tokens`, { name: token });
+  }
+
+  revokeProject(id: string, token: string): Promise<Project> {
+    return this.call("DELETE", `/api/projects/${encodeURIComponent(id)}/tokens/${encodeURIComponent(token)}`);
   }
 
   task(id: string): Promise<Task> {

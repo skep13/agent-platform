@@ -19,6 +19,7 @@ export interface Job {
   by: string;
   ref: string;
   onBudget?: (notice: BudgetNotice) => void;
+  project?: string;
 }
 
 export interface GuardSettings {
@@ -107,8 +108,11 @@ function costOf(model: Destination, usage: Usage | undefined, inputTokens: numbe
 
 const tokenCount = (value: number | undefined): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
 
+export type ProjectBudgets = (project: string) => Limits | undefined;
+
 export class Guard {
   readonly ledger: UsageLedger;
+  private projectBudgets: ProjectBudgets = () => undefined;
 
   constructor(
     private models: () => Model[],
@@ -123,21 +127,31 @@ export class Guard {
     return dataView(level, this.settings.dataPolicy);
   }
 
-  jobLevel(requested: DataLevel | undefined, byOwner: boolean): DataLevel {
-    return jobDataLevel(this.settings.dataPolicy, requested, byOwner);
+  jobLevel(requested: DataLevel | undefined, byOwner: boolean, base: DataLevel = this.settings.dataPolicy): DataLevel {
+    return jobDataLevel(base, requested, byOwner);
+  }
+
+  get installLevel(): DataLevel {
+    return this.settings.dataPolicy;
+  }
+
+  useProjectBudgets(budgets: ProjectBudgets): void {
+    this.projectBudgets = budgets;
   }
 
   private destination(provider: string, name: string): Destination {
     return this.models().find((m) => m.provider === provider && m.name === name) ?? { id: `${provider}/${name}`, provider, data: DEFAULT_DATA_LEVEL };
   }
 
-  private scopes(provider: string, by: string): Scope[] {
+  private scopes(provider: string, by: string, project?: string): Scope[] {
     const budgets = this.settings.budgets;
     const scopes: Scope[] = [{ name: "overall", limits: budgets, match: () => true }];
     const forProvider = this.limitsOf(budgets.providers, provider);
     if (hasLimits(forProvider)) scopes.push({ name: `provider ${provider}`, limits: forProvider, match: (e) => e.provider === provider });
     const forToken = by === OWNER_NAME ? undefined : this.limitsOf(budgets.tokens, tokenKey(by));
     if (hasLimits(forToken)) scopes.push({ name: `token ${by}`, limits: forToken, match: (e) => tokenKey(e.by) === tokenKey(by) });
+    const forProject = project === undefined ? undefined : this.projectBudgets(project);
+    if (hasLimits(forProject)) scopes.push({ name: `project ${project}`, limits: forProject, match: (e) => e.project === project });
     return scopes;
   }
 
@@ -147,9 +161,9 @@ export class Guard {
     return isSpendLimit(key) ? totals.spend : totals.tokens;
   }
 
-  private budgetRefusal(model: Destination, by: string): string | null {
+  private budgetRefusal(model: Destination, by: string, project?: string): string | null {
     const freeStillRuns = this.settings.budgets.onLimit === "fallback" && isFree(model);
-    for (const scope of this.scopes(model.provider, by)) {
+    for (const scope of this.scopes(model.provider, by, project)) {
       for (const key of LIMIT_KEYS) {
         const limit = scope.limits[key];
         if (limit === undefined || (isSpendLimit(key) && freeStillRuns)) continue;
@@ -168,7 +182,7 @@ export class Guard {
 
   refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
     if (!mayReceive(model.data, job.data)) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
-    const budget = this.budgetRefusal(model, job.by);
+    const budget = this.budgetRefusal(model, job.by, job.project);
     return budget ? { kind: "budget", reason: budget } : null;
   }
 
@@ -193,8 +207,8 @@ export class Guard {
   record(model: Destination, job: Job, usage: Usage | undefined): void {
     const inputTokens = tokenCount(usage?.inputTokens);
     const outputTokens = tokenCount(usage?.outputTokens);
-    const entry: UsageEntry = { at: new Date(this.now()).toISOString(), provider: model.provider, model: model.id, by: job.by, job: job.ref, inputTokens, outputTokens, ...costOf(model, usage, inputTokens, outputTokens) };
-    const scopes = this.scopes(model.provider, job.by);
+    const entry: UsageEntry = { at: new Date(this.now()).toISOString(), provider: model.provider, model: model.id, by: job.by, job: job.ref, inputTokens, outputTokens, ...costOf(model, usage, inputTokens, outputTokens), ...(job.project === undefined ? {} : { project: job.project }) };
+    const scopes = this.scopes(model.provider, job.by, job.project);
     const before = scopes.map((scope) => LIMIT_KEYS.map((key) => this.used(scope, key)));
     this.ledger.add(entry);
     if (!job.onBudget) return;
@@ -276,6 +290,10 @@ export class Guard {
       tokens: Object.fromEntries([...tokenNames].sort().map((name) => [name, this.scopeStatus(this.limitsOf(budgets.tokens, name), (e) => tokenKey(e.by) === name)])),
       ledgerProblem: this.ledger.problem,
     };
+  }
+
+  usageOfProject(project: string): ScopeStatus {
+    return this.scopeStatus(this.projectBudgets(project) ?? {}, (e) => e.project === project);
   }
 
   usageOf(by: string): ScopeStatus & { token: string } {
