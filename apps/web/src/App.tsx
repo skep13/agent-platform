@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, onAuthRequired, onTaskEvents, subtaskStates, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary } from "./api";
+import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -94,10 +94,28 @@ function Step({ icon, title, meta, children, tone }: { icon: string; title: Reac
   );
 }
 
-function EventView({ e }: { e: TaskEvent }) {
+function UploadList({ uploads, taskId }: { uploads?: UploadInfo[]; taskId?: string }) {
+  if (!uploads?.length) return null;
+  return (
+    <p className="muted">
+      {uploads.map((u, i) => (
+        <Fragment key={u.id}>
+          {i > 0 && ", "}
+          {taskId ? <a href={uploadUrl(taskId, u.id)} download={u.name}>{u.name}</a> : u.name}
+        </Fragment>
+      ))}
+    </p>
+  );
+}
+
+function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
   switch (e.type) {
     case "created":
-      return <Step icon="◆" title="Request received" meta={time(e.at)} />;
+      return (
+        <Step icon="◆" title="Request received" meta={time(e.at)}>
+          <UploadList uploads={e.uploads} taskId={taskId} />
+        </Step>
+      );
     case "routed":
       return (
         <Step icon="⤳" title={<>Routed to <b>{SKILL_LABEL[e.skill]}</b></>} meta={time(e.at)}>
@@ -186,6 +204,7 @@ function EventView({ e }: { e: TaskEvent }) {
       return (
         <Step icon="✉" title="You asked for changes" meta={time(e.at)}>
           <p className="muted">{e.note}</p>
+          <UploadList uploads={e.uploads} taskId={taskId} />
         </Step>
       );
     case "failed":
@@ -322,7 +341,7 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
         <ol className="timeline">
           {task.events.map((e, i) => (
             <Fragment key={i}>
-              <EventView e={e} />
+              <EventView e={e} taskId={task.id} />
               {e.type === "plan" && e.split && (
                 <li className="subtasks-item">
                   <ul className="subtasks">
@@ -436,6 +455,8 @@ export function App() {
   const [tasks, setTasks] = useState<TaskSummary[]>([]);
   const [selected, setSelected] = useState<Task | null>(null);
   const [prompt, setPrompt] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [picker, setPicker] = useState(0);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -523,8 +544,10 @@ export function App() {
     if (!p || busy) return;
     setBusy(true);
     try {
-      const t = await api.create(p);
+      const t = await api.create(p, await uploadBodies(files));
       setPrompt("");
+      setFiles([]);
+      setPicker((n) => n + 1);
       setTasks((list) => [t, ...list.filter((x) => x.id !== t.id)]);
       setSelected(t);
       setView("task");
@@ -663,6 +686,10 @@ export function App() {
             placeholder="Ask a question or hand off a job…"
             rows={2}
           />
+          <label className="attach" title="Attach screenshots, logs or documents">
+            {files.length ? `${files.length} file${files.length === 1 ? "" : "s"}` : "Attach"}
+            <input key={picker} type="file" multiple accept={UPLOAD_ACCEPT} hidden onChange={(e) => setFiles([...(e.target.files ?? [])])} />
+          </label>
           <button type="submit" disabled={busy || !prompt.trim()}>{busy ? "Sending…" : "Send"}</button>
         </form>
       </main>
