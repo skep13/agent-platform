@@ -12,6 +12,10 @@ describe("uploads from the task form", () => {
     expect(await uploadBodies(files)).toEqual([{ name: "notes.md", data: "IyBOb3Rlcw==" }, { name: "shot.png", data: "iVA=" }]);
   });
 
+  it("refuses a file over the upload limit before reading it", async () => {
+    await expect(uploadBodies([new File([new Uint8Array(4 * 1024 * 1024 + 1)], "big.log")])).rejects.toThrow("big.log is over 4 MB");
+  });
+
   it("escapes ids in the download address", () => {
     expect(uploadUrl("a/b", "c?d")).toBe("/api/tasks/a%2Fb/uploads/c%3Fd");
   });

@@ -33,7 +33,12 @@ export function base64Of(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-export function uploadBodies(files: File[]): Promise<UploadBody[]> {
+const MAX_UPLOAD_MB = 4;
+const MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024;
+
+export async function uploadBodies(files: File[]): Promise<UploadBody[]> {
+  const tooBig = files.find((file) => file.size > MAX_UPLOAD_BYTES);
+  if (tooBig) throw new Error(`${tooBig.name} is over ${MAX_UPLOAD_MB} MB, the most one upload can be`);
   return Promise.all(files.map(async (file) => ({ name: file.name, data: base64Of(new Uint8Array(await file.arrayBuffer())) })));
 }
 
