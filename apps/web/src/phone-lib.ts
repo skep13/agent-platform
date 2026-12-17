@@ -1,0 +1,36 @@
+import type { Task, TaskEvent, TaskStatus, TaskSummary } from "./api";
+
+export type PhoneView = "approvals" | "ask" | "follow";
+export type PendingApproval = { task: Task; approval: Extract<TaskEvent, { type: "approval" }> };
+
+const ACTIVE: TaskStatus[] = ["queued", "running"];
+const TASK_LINK = /^#phone\/task\/([A-Za-z0-9-]{1,100})$/;
+const VIEW_LINK: Record<string, PhoneView> = { "#phone": "approvals", "#phone/ask": "ask", "#phone/follow": "follow" };
+
+export const isPhoneRoute = (hash: string): boolean => hash === "#phone" || hash.startsWith("#phone/");
+
+export const isActive = (status: TaskStatus): boolean => ACTIVE.includes(status);
+
+export function pendingApprovals(tasks: Task[]): PendingApproval[] {
+  return tasks.flatMap((task) => {
+    if (!isActive(task.status)) return [];
+    const answered = new Set(task.events.flatMap((event) => (event.type === "approval_answer" ? [event.id] : [])));
+    return task.events.flatMap((event) => (event.type === "approval" && !answered.has(event.id) ? [{ task, approval: event }] : []));
+  });
+}
+
+export function phoneRoute(hash: string): { view: PhoneView; taskId: string | null } {
+  const taskId = TASK_LINK.exec(hash)?.[1] ?? null;
+  if (taskId) return { view: "follow", taskId };
+  return { view: VIEW_LINK[hash] ?? "approvals", taskId: null };
+}
+
+export function detailsToLoad(tasks: TaskSummary[], followed: string | null): string[] {
+  const active = tasks.filter((task) => isActive(task.status)).map((task) => task.id);
+  return followed && tasks.some((task) => task.id === followed) && !active.includes(followed) ? [...active, followed] : active;
+}
+
+export function base64UrlBytes(text: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}

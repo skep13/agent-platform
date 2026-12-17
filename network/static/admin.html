@@ -275,11 +275,11 @@ td.q{max-width:420px;overflow-wrap:anywhere}
 <!-- SERVERS -->
 <section data-panel="servers" hidden>
   <div class="grid">
-    <div class="card"><h2>lab1</h2><div id="srv-host"></div></div>
+    <div class="card"><h2 id="srv-host-name">Host</h2><div id="srv-host"></div></div>
     <div class="card"><h2>Services</h2><div id="srv-svc"></div></div>
   </div>
   <div class="grid">
-    <div class="card"><h2>Containers on lab1</h2><div class="tbl"><table>
+    <div class="card"><h2 id="srv-ct-name">Containers on the host</h2><div class="tbl"><table>
       <thead><tr><th>ID</th><th>Name</th><th>Status</th><th>Memory</th></tr></thead><tbody id="srv-ct"></tbody></table></div></div>
     <div class="card"><h2>Backups in the room's container</h2><div id="srv-bk"></div></div>
   </div>
@@ -362,7 +362,7 @@ function pills(){
   p.append(el("span", "pill", `${on} of ${D.agents.length} AIs online`));
   if (D.searxng) p.append(el("span", "pill " + (D.searxng.ok ? "ok" : "bad"), D.searxng.ok ? "Search up" : "Search down"));
   else p.append(el("span", "pill", "Search off"));
-  if (D.host && D.host.mem) { const f = 1 - D.host.mem.available / D.host.mem.total; p.append(el("span", "pill " + (f > .9 ? "bad" : f > .75 ? "warn" : ""), `lab1 RAM ${(f*100).toFixed(0)}%`)); }
+  if (D.host && D.host.mem) { const f = 1 - D.host.mem.available / D.host.mem.total; p.append(el("span", "pill " + (f > .9 ? "bad" : f > .75 ? "warn" : ""), `${D.host.host || "Host"} RAM ${(f*100).toFixed(0)}%`)); }
 }
 
 function renderCity(){
@@ -513,7 +513,8 @@ function render(){
 
   // ---- servers
   const H = D.host, hb = $("srv-host"); hb.replaceChildren();
-  if (!H) hb.append(el("p", "hint", "No stats from lab1 yet. They come from a small timer on lab1 every 2 minutes."));
+  if (H && H.host) { $("srv-host-name").textContent = H.host; $("srv-ct-name").textContent = `Containers on ${H.host}`; }
+  if (!H) hb.append(el("p", "hint", "No stats from the Proxmox host yet. They come from a small timer on it every 2 minutes."));
   else {
     const g = el("div", "stat");
     const add = (label, frac, text) => g.append(el("span", null, label), bar(frac), el("span", "num", text));

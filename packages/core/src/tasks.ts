@@ -76,7 +76,7 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
-  | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string }
+  | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string; note?: string }
   /** The job's branch was merged into the owner's checkout. */
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
@@ -420,7 +420,7 @@ export class TaskStore extends EventEmitter {
   private queue: JobQueue;
   private resumable: Task[] = [];
   private sandboxDir: string | null;
-  private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string) => void }>();
+  private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string, note?: string) => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
@@ -774,11 +774,11 @@ export class TaskStore extends EventEmitter {
   }
 
   /** The owner's answer to an "approval" event. */
-  answerApproval(taskId: string, approvalId: string, decision: ApprovalDecision, by = OWNER): Task {
+  answerApproval(taskId: string, approvalId: string, decision: ApprovalDecision, by = OWNER, note = ""): Task {
     const task = this.find(taskId);
     const waiting = this.pending.get(`${taskId}:${approvalId}`);
     if (!waiting) throw new TaskStateError(`No approval ${approvalId} is waiting on this task`, "not_found");
-    waiting.resolve(decision, by);
+    waiting.resolve(decision, by, note);
     return task;
   }
 
@@ -830,17 +830,17 @@ export class TaskStore extends EventEmitter {
     this.push(task, { type: "approval", at: now(), id, command: req.command, reason: req.reason, tier });
     this.record(task, asker, tier, "ask", req.command, "waiting for the owner");
     const resumeClock = this.queue.pause(task.id);
-    const answer = await new Promise<{ decision: ApprovalDecision; by: string }>((resolve) => {
+    const answer = await new Promise<{ decision: ApprovalDecision; by: string; note?: string }>((resolve) => {
       let answered = false;
       let stopAskingRemote: () => void = () => undefined;
-      const finish = (decision: ApprovalDecision, by: string) => {
+      const finish = (decision: ApprovalDecision, by: string, note?: string) => {
         if (answered) return;
         answered = true;
         stopAskingRemote();
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
         this.pending.delete(key);
-        resolve({ decision, by });
+        resolve({ decision, by, note });
       };
       const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
       const onAbort = () => finish("deny", "stopped");
@@ -850,7 +850,7 @@ export class TaskStore extends EventEmitter {
     });
     resumeClock();
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
-    if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by });
+    if (!signal.aborted) this.push(task, { type: "approval_answer", at: now(), id, decision, by: answer.by, ...(answer.note ? { note: answer.note } : {}) });
     this.record(task, answer.by, tier, "answer", req.command, decision === "deny" ? "denied" : decision === "always" ? `allowed "${program}" for the rest of the job` : "allowed once");
     if (decision === "always") always.add(program);
     return decision !== "deny";
