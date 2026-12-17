@@ -44,11 +44,24 @@ changes that touch the same files should be done one at a time, not in parallel.
   project, including a chat on the shared folder, and read the shared folder
   through it, though it may not open that folder itself. In `server.ts` a
   named token now acts on a chat (every write under `/api/chats/:id` but
-  `stop` and answering a command question) only if it made it (`ownsItem`, name and stamp) or the chat is in a
-  project it holds; otherwise 403. Chats on the shared folder (the chat's
-  folder and `dropDir()` contain one another) are hidden from a token that
-  did not make them: 404, out of the list and out of the chat event stream.
-  `ChatService.scope` now reports the chat's folder (`repo`).
+  `stop`, answering questions included) only if it made it (`ownsItem`, name
+  and stamp) or the chat is in a project it holds; otherwise 403. Chats on
+  the shared folder are hidden from a token that did not make them: 404, out
+  of the list and out of the chat event stream.
+- X2 (pre-existing): `search_chats` in a token's chat walked every saved chat
+  with no project, the owner's shared-folder chats included.
+  `knowledgeTools` and `searchChats` take a chat filter; a token's turns skip
+  chats on the shared folder that the token did not make.
+- X3 (pre-existing): a token could answer any question that was not at the
+  publish tier on chats it did not make, including commands off the allowed
+  list with "always", `web_fetch`, `web_search` and `schedule_job`. Answering
+  is now an action like the rest, so it needs the token's own chat or a
+  project it holds. `test/chat-publish.test.ts` (Drew, PR 21) now makes its
+  chat the laptop token's own, so it still checks publish against the rest.
+- L1: whether a chat is on the shared folder is recorded when the chat is made
+  (`onSharedFolder`, in `shared-folder.ts`), saved and restored, and reported
+  by `ChatService.scope`; an older chat without it counts as on the shared
+  folder when its folder or the shared folder cannot be resolved.
 - U2b: `persist` always writes `unattended` now, so a missing field means a
   chat saved before PR 39. Such a chat counts as unattended when a token made
   it and its title starts with the job run marks (`JOB_RUN_TITLE`,
@@ -62,15 +75,16 @@ changes that touch the same files should be done one at a time, not in parallel.
   network in.
 - Defaults chosen with no precedent, for Jacob to confirm or change: tokens
   still read the owner's chats with no project (except on the shared folder),
-  as before; a token may still stop any chat it can see, and may still answer
-  the owner's command questions that are not network or publish ones (kept
-  because `chat-publish.test.ts` pins it; the shared-folder case is closed by
-  hiding those chats); the shared folder
-  rule also hides project chats on the shared folder from granted tokens
-  that did not make them.
-- Tests: 6 in `projects.test.ts`; 5 red on the PR 39 code, and the one that
-  checks a token still drives its own and granted project chats passes on
-  both, as a guard.
+  as before; a token may still stop any chat it can see; the shared folder
+  rule also hides project chats on the shared folder from granted tokens that
+  did not make them; after the upgrade, older chats are hidden from tokens
+  while the shared folder does not exist (fail closed). Install notes still
+  reach every chat's prompt, tokens' included, as before.
+- Not here: token chats running commands outside the jail (X1) is fixed on
+  its own branch, `token-chats-jailed`.
+- Tests: 10 in `projects.test.ts`; 9 red on the earlier code, and the one
+  that checks a token still drives its own and granted project chats passes
+  on both, as a guard.
 
 ### 2026-12-17 · drew-codes-things · Unattended chats, token job tools and where token jobs run (branch `unattended-chat-hardening`, not pushed)
 

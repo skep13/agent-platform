@@ -1407,14 +1407,17 @@ or the phone. A chat stays unattended after a restart (without its approver,
 so a command outside the allowed list is refused).
 
 A named token may act on a chat (every `POST`, `PUT`, `PATCH` or `DELETE`
-under `/api/chats/:id` except `stop` and answering a command question) only
-if it made the chat itself (its
-name and stamp match), or the chat is in a project it holds now. On the
-owner's chats with no project, and on other tokens' chats, it gets 403; it may
-still read them, as before. A chat on the shared folder (the owner's
-`repo: "shared"` chats and job runs there) is hidden from a token that did
-not make it: 404 on every route, and it is left out of `GET /api/chats`. A
-chat saved before the `unattended` mark existed counts as unattended when a
+under `/api/chats/:id` except `stop`, and that includes answering its
+questions) only if it made the chat itself (its name and stamp match), or the
+chat is in a project it holds now. On the owner's chats with no project, and
+on other tokens' chats, it gets 403; it may still read them, as before. A
+chat on the shared folder (the owner's `repo: "shared"` chats and job runs
+there) is hidden from a token that did not make it: 404 on every route, left
+out of `GET /api/chats`, and never found by `search_chats` in the token's
+chats. Whether a chat is on the shared folder is recorded when it is made, so
+moving the shared folder later does not uncover it; an older chat without
+that record counts as on the shared folder when either folder cannot be found.
+A chat saved before the `unattended` mark existed counts as unattended when a
 token made it and its title starts as a job run's does.
 
 What a named token sees: items with no project, as before; items of projects
