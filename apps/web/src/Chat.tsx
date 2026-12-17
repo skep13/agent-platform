@@ -133,6 +133,7 @@ export function Chat() {
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
+      else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
@@ -198,6 +199,7 @@ export function Chat() {
     { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
     { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
+    { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
     { name: "stop", hint: "Stop the agent", run: () => act("stop") },
     { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
     { name: "skills", hint: "Written how-tos", run: () => setPanel("skills") },

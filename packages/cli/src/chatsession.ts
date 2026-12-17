@@ -20,6 +20,8 @@ export const CHAT_HELP = `Type a request. Commands:
   /discard            throw the changes away      /compact   summarise older messages
   /clear              forget this conversation    /stop      stop what it is doing
   /chats              chats on the server (resume one with: annex chat --resume <id>)
+  /job [request]      hand this off to a queued job (your last message if no request)
+  /job code [request] the same, as a coding job on this repository
   /todo  /help  /exit`;
 
 const short = (id: string) => id.slice(0, 8);
@@ -106,7 +108,8 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
           const decision = a === "a" || a === "always" ? "always" : a === "y" || a === "yes" ? "once" : "deny";
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
-        } else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
+        } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
+        else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
         else if (e.type === "changes") {
           if (e.files.length) line(`changed: ${e.files.join(", ")}`);
         } else if (e.type === "error") {
@@ -184,6 +187,13 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       case "todo": {
         const todos = (await client.chat(chat.id)).chat.todos;
         print(todos.length ? todos.map((t) => `  [${t.status === "done" ? "x" : t.status === "doing" ? "~" : " "}] ${t.text}`).join("\n") : "(no steps listed)");
+        return false;
+      }
+      case "job": {
+        const code = arg === "code" || arg.startsWith("code ");
+        const request = (code ? arg.slice("code".length) : arg).trim();
+        const r = await client.chatAction<{ task: string }>(chat.id, "handoff", { ...(request ? { request } : {}), code });
+        print(`Handed off to job ${short(r.task)}. Follow it with: annex watch ${short(r.task)}`);
         return false;
       }
       case "chats": {

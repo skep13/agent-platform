@@ -180,6 +180,9 @@ Some later pieces were built first, to make it usable every day.
 ### M3 – Chat, runs and watchers
 - Already built: chat, schedules, memory (see above). Remaining:
 - Chat mode: conversations that hand off to jobs when they become work.
+  **Built:** `POST /api/chats/:id/handoff`, the agent's `start_job` tool
+  (asks the owner each time), `/job` in `annex chat` and the web chat
+  ([API.md](API.md#hand-a-chat-off-to-a-job)).
 - Training runs and experiments: start, watch logs and metrics, fix or stop
   within allowed actions, compare runs; Weights & Biases, MLflow and
   TensorBoard connectors.

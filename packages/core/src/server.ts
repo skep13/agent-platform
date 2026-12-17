@@ -957,6 +957,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/discard", (c) => chatCall(c, () => chats.discard(id(c))));
     app.post("/api/chats/:id/compact", (c) => chatCall(c, async () => (await chats.compact(id(c))) ?? { before: 0, after: 0, nothing: true }));
     app.post("/api/chats/:id/clear", (c) => chatCall(c, () => chats.clear(id(c))));
+    app.post("/api/chats/:id/handoff", limitBody, async (c) => {
+      if (!heldByOwner(c)) return ownerTokenOnly(c, "hand a chat off to a job");
+      const b = await bodyOf(c);
+      if (b.code !== undefined && typeof b.code !== "boolean") return c.json({ error: "code must be true or false" }, 400);
+      return chatCall(c, () => chats.handoff(id(c), { request: b.request, code: b.code }), 201);
+    });
 
     /** Everything that happens in one chat, in order. A client that reconnects sends the last number it saw (Last-Event-ID or ?since=). */
     // ---- the agent's browser: watch it live, and take over for sign-ins (the owner only)

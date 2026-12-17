@@ -123,6 +123,7 @@ const chats = agent
       instance,
       guard,
       projects,
+      startJob: (prompt, options) => tasks.create(prompt, options),
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;

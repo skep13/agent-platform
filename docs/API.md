@@ -1564,6 +1564,36 @@ The terminal client wraps these as `annex project`, `project new <id>
 <action> <owner|granted>`, `project grant`, `project revoke` and `project
 remove`, and takes `--project <id>` on `start`, `code`, `chat` and `list`.
 
+## Hand a chat off to a job
+
+When a conversation turns into work that should run on its own, it can
+become a queued job without leaving the chat.
+
+```
+POST /api/chats/:id/handoff
+{ "request"?: "make app.js export a function", "code"?: true }
+```
+
+- `request` is what the job should do (up to 4,000 characters). Left out, the
+  owner's last message in the chat is used.
+- `code: true` makes it a coding job (`skill: "code"`) on the chat's
+  repository, which must be on the server's list. Otherwise it is a plain
+  job the router places.
+- The job's prompt is the request, then up to eight of the chat's recent
+  messages (what the owner and the assistant said, never tool output),
+  fenced as background. It keeps the chat's data level and project.
+- `201 { "task" }`. The chat gets a `handoff` event (`{ "type": "handoff",
+  "task", "request" }`) and a note in its history.
+- Owner token only (`403` for a named token). A chat a named token made or
+  wrote in, and a scheduled or phone chat, cannot be handed off (`409`); a
+  chat that is still working gets `409` too.
+
+In the owner's own chats the agent also has a `start_job` tool that does the
+same. It asks the owner every time (the question is never remembered), in
+read-only chats too, since only the job it starts can change anything. In
+`annex chat`, `/job [request]` and `/job code [request]` call this route; in
+the web chat it is the `job` command.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
