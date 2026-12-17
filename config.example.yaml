@@ -80,6 +80,8 @@ providers:
 # roles: router | worker | overseer (default: worker, overseer)
 # skills: answer | code | research | ops (default: all)
 # score: 0..1, higher wins a slot (default 0.5); scores: per-skill overrides.
+# vision: true lets the model be sent images uploaded with a task (default
+# false; also accepted on a provider for all its models).
 # The eval suite will set these.
 models:
   local/qwen3:1.7b:

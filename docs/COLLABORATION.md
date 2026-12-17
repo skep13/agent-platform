@@ -38,6 +38,43 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-17 · drew-codes-things · M2 file and image uploads on tasks (branch `task-uploads`, not pushed)
+
+- New `uploads.ts`: base64 `files` on `POST /api/tasks` and
+  `POST /api/tasks/:id/message`; the type is read from the bytes (PNG, JPEG,
+  WebP, GIF magic numbers; UTF-8 with no NUL for `.txt .md .log .json .csv`),
+  names are cleaned and never used on disk (random 16-hex ids under
+  `uploads/<task>/`, 0600 files in a 0700 folder). PDF is refused: there is
+  no PDF reader in the dependencies and none was added.
+- Defaults with no precedent, for the owner to confirm: 5 files, 4 MB each,
+  12 MB per task; text in the prompt cut at 20,000 characters a file and
+  40,000 in all; a body with files may be 256 KB plus base64 of 12 MB
+  (bodies without files keep the 256 KB limit).
+- Routing in `tasks.ts`: each upload records the task's data level when it
+  is saved, and `barredForUploads` adds to the guard's `barred` every model
+  without `vision: true` (when the task has images) and every model that may
+  not receive an upload's level. Workers, revisers and overseers use it; the
+  router and planner keep `barred` and never see uploads. `attachmentsFor`
+  checks again right before a call and throws `GuardRefusal` for a level
+  mismatch, so a refused review shows as `skipped`. Tasks with uploads are
+  not split.
+- Models declare `vision: true` under `models` or on a provider (checked as a
+  boolean in `config.ts`, listed by `GET /api/models`). `ChatMessage` gained
+  optional `images`; `llm.ts` sends `image_url` data URLs, the Anthropic
+  adapter base64 `image` blocks (other types refused before sending) and the
+  Google adapter `inlineData` parts. `runAgent` takes `images` for the first
+  message.
+- `GET /api/tasks/:id/uploads/:uploadId` serves a file as an attachment with
+  nosniff, a sandboxing CSP and no-store; text always as `text/plain`. Any
+  token that may read the task may read its files, as for `GET /api/tasks/:id`.
+- CLI: `--file <path>` (repeatable) on `annex start`, `annex code` and
+  `annex message`; the timeline shows the file names. Web: an Attach button on
+  the request box and download links on the timeline. The phone page was left
+  alone.
+- Left: PDF (needs a parser dependency), deleting uploads when a task is
+  rejected or old, a vision fallback that describes images for blind models,
+  multipart uploads for large files, uploads on chats.
+
 ### 2026-12-17 · drew-codes-things · M2 data policies and budgets
 
 - Branch `data-policy-budgets`. New `data-policy.ts` (levels `local-only`,
