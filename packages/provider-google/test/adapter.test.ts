@@ -271,6 +271,19 @@ it("rejects a non-streamed reply carrying a continuation token even with a finis
   await expect(adapter.chat({ provider, model: MODEL, messages }, credentials)).rejects.toThrow(/needs continuing/);
 });
 
+it("accepts a streamed checkpoint chunk that a later STOP completes", async () => {
+  replies.push(stream([{ candidates: [{ content: { parts: [{ text: "part one " }] }, continuationToken: "ckpt1" }] }, response([{ text: "part two" }])]));
+  expect((await adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).content).toBe("part one part two");
+});
+
+it("rejects a stream that ends on a checkpoint chunk, and CONTINUATION replies on both paths", async () => {
+  replies.push(stream([{ candidates: [{ content: { parts: [WRITE_CALL] }, continuationToken: "ckpt1" }] }]));
+  await expect(adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).rejects.toThrow(/before a finish reason/);
+  replies.push(stream([response([WRITE_CALL], "CONTINUATION")]), json(200, response([WRITE_CALL], "CONTINUATION")));
+  await expect(adapter.turn({ provider, model: MODEL, messages, onText: () => {} }, credentials)).rejects.toThrow(/CONTINUATION/);
+  await expect(adapter.turn({ provider, model: MODEL, messages }, credentials)).rejects.toThrow(/CONTINUATION/);
+});
+
 it("skips a usage-only chunk after the finished reply", async () => {
   replies.push(stream([response([{ text: "done" }]), USAGE_ONLY]));
   const deltas: string[] = [];

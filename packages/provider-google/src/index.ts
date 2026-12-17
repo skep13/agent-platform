@@ -338,6 +338,7 @@ function plainReason(reason: string): string {
 interface Chunk {
   parts: Part[];
   finishReason: string | undefined;
+  continuationToken: string | undefined;
 }
 
 function readChunk(where: string, response: GenerateContentResponse): Chunk | undefined {
@@ -345,14 +346,13 @@ function readChunk(where: string, response: GenerateContentResponse): Chunk | un
   if (blocked && blocked !== "BLOCKED_REASON_UNSPECIFIED") throw new KnownFailure(`${where}: Gemini blocked the prompt (${plainReason(blocked)})`);
   const candidate = response.candidates?.[0];
   if (!candidate) return undefined;
-  if (candidate.continuationToken) throw new KnownFailure(`${where}: Gemini sent a reply that needs continuing, which is not supported`);
   const reason = candidate.finishReason === "FINISH_REASON_UNSPECIFIED" ? undefined : candidate.finishReason;
   if (reason && reason !== "STOP" && reason !== "MAX_TOKENS") throw new KnownFailure(`${where}: Gemini stopped the reply (${plainReason(reason)})`);
-  return { parts: candidate.content?.parts ?? [], finishReason: reason };
+  return { parts: candidate.content?.parts ?? [], finishReason: reason, continuationToken: candidate.continuationToken };
 }
 
 function missingFinishReason(where: string): string {
-  return `${where}: the Gemini stream ended before a finish reason`;
+  return `${where}: the Gemini reply ended before a finish reason`;
 }
 
 function visibleText(part: Part): string {
@@ -400,6 +400,7 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
   if (!onText) {
     const chunk = readChunk(call.where, await call.client.models.generateContent(params));
     if (!chunk) throw new KnownFailure(`${call.where}: Gemini sent a reply with no candidates`);
+    if (chunk.continuationToken) throw new KnownFailure(`${call.where}: Gemini sent a reply that needs continuing, which is not supported`);
     if (!chunk.finishReason) throw new KnownFailure(missingFinishReason(call.where));
     return toTurn(call.where, chunk.parts, req.messages, chunk.finishReason === "MAX_TOKENS");
   }
