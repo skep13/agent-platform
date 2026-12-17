@@ -74,7 +74,10 @@ Commands:
                                 (pullRequest) or answer command questions (commands):
                                 owner, or granted (the owner and granted tokens).
                                 apply is owner by default: granting it lets a token's
-                                code into your checkout, where your own work runs it
+                                code into your checkout, where your own work runs it.
+                                Granting pullRequest lets a token push a branch and open
+                                a pull request with your GitHub credentials; merge and
+                                pull it, and your own work runs that code
   project grant <id> <token>    Let a named token see and use the project
   project revoke <id> <token>   Take a named token's grant away
   project remove <id>           Remove a project with no unfinished tasks, chats or jobs
