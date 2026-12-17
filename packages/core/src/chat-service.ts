@@ -42,7 +42,7 @@ export type ChatEvent =
   | { type: "step_start"; call: string }
   | BrowserEvent
   | { type: "step"; call: string; ok: boolean; output: string }
-  | { type: "approval"; id: string; command: string; reason: string }
+  | { type: "approval"; id: string; command: string; reason: string; tier?: Tier; everyTime?: boolean }
   | { type: "approval_answer"; id: string; decision: Decision }
   | { type: "todo"; items: TodoItem[] }
   | { type: "compact"; before: number; after: number }
@@ -429,7 +429,7 @@ export class ChatService {
     const decision = await new Promise<Decision>((resolve) => {
       l.pending.set(id, { id, command: req.command, reason: req.reason, tier: req.tier, resolve });
       this.setStatus(l, "waiting");
-      this.emit(l, { type: "approval", id, command: req.command, reason: req.reason });
+      this.emit(l, { type: "approval", id, command: req.command, reason: req.reason, ...(req.tier ? { tier: req.tier } : {}), everyTime });
       l.abort?.signal.addEventListener("abort", () => resolve("deny"), { once: true });
     });
     l.pending.delete(id);

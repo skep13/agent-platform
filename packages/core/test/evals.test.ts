@@ -265,7 +265,7 @@ it("exposes owner-only start, progress, stop, results and model score sources", 
   const named = auth.createToken("eval-client").token;
   const tasks = new TaskStore(registry, async () => "", null);
   const runner = new EvalRunner(registry, store, queue, async (req) => correct(req.messages[1]!.content));
-  const app = createApp(config, registry, tasks, auth, undefined, undefined, undefined, undefined, null, runner);
+  const app = createApp(config, registry, tasks, auth, undefined, undefined, undefined, undefined, null, undefined, runner);
   const headers = { authorization: `Bearer ${owner}`, "content-type": "application/json" };
   for (const [path, method] of [["/api/evals", "GET"], ["/api/evals", "POST"], ["/api/evals/results", "GET"], ["/api/evals/missing", "GET"], ["/api/evals/missing/stop", "POST"]]) {
     expect((await app.request(path!, { method, headers: { authorization: `Bearer ${named}` } })).status).toBe(403);
@@ -331,7 +331,7 @@ it("serves real eval HTTP requests using only a local fake provider and captures
   const { config, registry, store } = await setup({ server: { auth: "off" }, providers: [{ id: "fake", baseUrl: `http://127.0.0.1:${address.port}/v1` }] });
   const tasks = new TaskStore(registry, chat, null);
   const runner = new EvalRunner(registry, store, tasks.evalQueue(), chat);
-  const app = createApp(config, registry, tasks, undefined, undefined, undefined, undefined, undefined, null, runner);
+  const app = createApp(config, registry, tasks, undefined, undefined, undefined, undefined, undefined, null, undefined, runner);
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
   await once(server, "listening");
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -412,7 +412,7 @@ describe("model selection", () => {
       calls++;
       return correct(req.messages[1]!.content);
     });
-    const app = createApp(config, registry, tasks, auth, undefined, undefined, undefined, undefined, null, runner);
+    const app = createApp(config, registry, tasks, auth, undefined, undefined, undefined, undefined, null, undefined, runner);
     const headers = { authorization: `Bearer ${owner}`, "content-type": "application/json" };
     const empty = await app.request("/api/evals", { method: "POST", headers, body: "{}" });
     expect(empty.status).toBe(400);

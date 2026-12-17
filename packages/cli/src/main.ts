@@ -1,10 +1,11 @@
 #!/usr/bin/env node
+import { constants } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { runAcp } from "./acp.js";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
 
-exitOnBrokenPipe(process.stdout, process.exit);
-exitOnBrokenPipe(process.stderr, process.exit);
+const ACP_HALT_CAP_MS = 3000;
 
 // Only `annex code` asks questions, so only it needs a prompt on the terminal.
 const VALUE_OPTIONS = new Set(["--server", "--token", "--timeout", "--repo", "--model", "--resume", "--skill", "--max"]);
@@ -24,6 +25,16 @@ const interactive = ASKING_COMMANDS.has(command ?? "") && Boolean(process.stdin.
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
 const abort = new AbortController();
 let turn = new AbortController();
+const haltAcpThenExit = (code: number) => {
+  abort.abort();
+  setTimeout(() => process.exit(code), ACP_HALT_CAP_MS).unref();
+};
+const onBrokenPipe = command === "acp" ? haltAcpThenExit : process.exit;
+exitOnBrokenPipe(process.stdout, onBrokenPipe);
+exitOnBrokenPipe(process.stderr, onBrokenPipe);
+if (command === "acp") {
+  for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => haltAcpThenExit(128 + constants.signals[signal]));
+}
 const interrupt = () => {
   if (command === "chat") {
     if (turn.signal.aborted) process.exit(130);
@@ -33,12 +44,15 @@ const interrupt = () => {
   }
   if (abort.signal.aborted) process.exit(130);
   abort.abort();
+  if (command === "acp") return;
   console.log("\nStopping the task on the server. Press Ctrl-C again to quit now.");
 };
 process.on("SIGINT", interrupt);
 rl?.on("SIGINT", interrupt); // a terminal sends Ctrl-C to readline, not to the process
 
-process.exitCode = await run(process.argv.slice(2), {
+process.exitCode = command === "acp" && !process.argv.includes("--help") && !process.argv.includes("-h")
+  ? await runAcp(process.argv.slice(2), process.env, process.stdin, process.stdout, abort.signal)
+  : await run(process.argv.slice(2), {
   ask: rl ? (q) => rl.question(q) : undefined,
   signal: abort.signal,
   turnSignal: () => (turn = new AbortController()).signal,

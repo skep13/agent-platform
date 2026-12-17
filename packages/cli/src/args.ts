@@ -24,6 +24,7 @@ Commands:
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
+  acp [--repo <name>]            Serve Agent Client Protocol over stdio
   repos                         List the repositories the server lets you work on
   start "<request>" [--watch] [--tier <tier>]
                                 Start a task; --watch follows it until it settles
@@ -120,6 +121,7 @@ export type Command =
   | { name: "checks"; id: string }
   | { name: "reviews"; id: string }
   | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean }
+  | { name: "acp"; repo?: string }
   | { name: "repos" }
   | { name: "list" }
   | { name: "show"; id: string }
@@ -336,7 +338,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
   onlyFor("--yes", !flags.yes || name === "eval", name);
-  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat", name);
+  onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp", name);
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
   onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
   onlyFor("--plan", !flags.plan || name === "chat", name);
@@ -376,6 +378,9 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "chat":
       exactly(positionals, [], name);
       return { name, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true };
+    case "acp":
+      exactly(positionals, [], name);
+      return { name, ...(flags.repo ? { repo: flags.repo } : {}) };
     case "repos":
     case "queue":
       exactly(positionals, [], name);
