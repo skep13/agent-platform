@@ -37,6 +37,18 @@ export interface AlertEntry {
   failed: string[];
 }
 
+export interface WatcherView {
+  name: string;
+  kind: string;
+  every: number;
+  actions: string[];
+  state: "ok" | "bad" | "unknown";
+  detail: string;
+  lastCheck: string | null;
+  error: string | null;
+  notes: { at: string; text: string }[];
+}
+
 const LATEST_SHOWN = 4;
 const LOG_LINES_SHOWN = 20;
 const shown = (value: number | null | undefined): string => (value === null || value === undefined ? "-" : String(Number(value.toPrecision(6))));
@@ -78,6 +90,18 @@ export function renderAlerts(alerts: AlertEntry[]): string {
   return alerts.map((a) => `${when(a.at)}  ${printable(a.source)}: ${printable(a.text)}${a.failed.length ? `  (not delivered: ${a.failed.map(printable).join("; ")})` : ""}`).join("\n");
 }
 
+export function renderWatcher(w: WatcherView): string {
+  const head = `${w.name.padEnd(16)} ${w.kind.padEnd(9)} ${(w.error ? "error" : w.state).padEnd(7)} every ${w.every} min, ${w.actions.length ? `may ${w.actions.join(", ")} when you say yes` : "alert only"}`;
+  const lines = [head, `  ${printable(w.error ?? w.detail)}${w.lastCheck ? ` (checked ${when(w.lastCheck)})` : ""}`];
+  const last = w.notes.at(-1);
+  if (last) lines.push(`  ${when(last.at)}  ${printable(last.text)}`);
+  return lines.join("\n");
+}
+
+export function renderWatchers(watchers: WatcherView[]): string {
+  return watchers.length ? watchers.map(renderWatcher).join("\n") : "No watchers. Set them up under watchers in config.yaml.";
+}
+
 async function runId(client: Client, given: string): Promise<string> {
   const matches = (await client.runs()).runs.filter((r) => r.id.startsWith(given));
   if (matches.length === 1) return matches[0]!.id;
@@ -115,6 +139,14 @@ export async function runCommand(client: Client, command: RunCommand, print: (te
       const ids = await Promise.all(command.ids.map((id) => runId(client, id)));
       const comparison = await client.compareRuns(ids);
       return out(comparison, renderComparison(comparison));
+    }
+    case "watchers": {
+      const { watchers } = await client.watchers();
+      return out({ watchers }, renderWatchers(watchers));
+    }
+    case "watcherCheck": {
+      const watcher = await client.checkWatcher(command.watcher);
+      return out(watcher, renderWatcher(watcher));
     }
     case "alerts": {
       const { alerts } = await client.alerts();

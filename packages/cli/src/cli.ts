@@ -207,6 +207,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "runRestart":
     case "runCompare":
     case "alerts":
+    case "watchers":
+    case "watcherCheck":
       return runCommand(client, command, print, json);
     case "doctor": {
       const { checks } = await client.doctor();

@@ -7,9 +7,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Alerts } from "../../core/src/alerts.js";
 import { normalizeConfig } from "../../core/src/config.js";
-import { runRoutes } from "../../core/src/ops-routes.js";
+import { runRoutes, watcherRoutes } from "../../core/src/ops-routes.js";
 import { Registry } from "../../core/src/registry.js";
 import { RunStore } from "../../core/src/runs.js";
+import { Watchers } from "../../core/src/watchers.js";
 import { createApp } from "../../core/src/server.js";
 import { TaskStore } from "../../core/src/tasks.js";
 import { parseInvocation } from "../src/args.js";
@@ -36,6 +37,9 @@ describe("run command parsing", () => {
     expect(parse(["run", "show", "ab12"])).toEqual({ name: "runShow", id: "ab12" });
     expect(parse(["run", "compare", "a", "b", "c"])).toEqual({ name: "runCompare", ids: ["a", "b", "c"] });
     expect(parse(["alerts"])).toEqual({ name: "alerts" });
+    expect(parse(["watchers"])).toEqual({ name: "watchers" });
+    expect(parse(["watcher", "check", "app-ci"])).toEqual({ name: "watcherCheck", watcher: "app-ci" });
+    expect(() => parse(["watcher", "app-ci"])).toThrow(/watcher check/);
   });
 
   it("refuses wrong use", () => {
@@ -60,8 +64,9 @@ describe("run commands against a core", () => {
     const registry = new Registry(config, async () => []);
     const store = new TaskStore(registry, async () => "", null, 1, config.tasks.split);
     const alerts = new Alerts(() => []);
+    const watchers = new Watchers({ dataDir: mkdtempSync(join(tmpdir(), "annex-cli-watchers-")), settings: [{ name: "models", kind: "models", every: 5, actions: [] }], alerts, resolveRepo: () => null, models: { providers: () => [{ id: "gpu", baseUrl: "http://127.0.0.1:1", online: false, models: 0 }], slots: () => ({ router: "a", worker: "a", overseer: "a" }) } });
     runs = new RunStore({ dataDir: mkdtempSync(join(tmpdir(), "annex-cli-runs-data-")), resolveRepo: () => repo, trackers: () => ({}), alerts });
-    const app = createApp(config, registry, store, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, [runRoutes(runs, alerts)]);
+    const app = createApp(config, registry, store, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, [runRoutes(runs, alerts), watcherRoutes(watchers)]);
     server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
     await new Promise<void>((resolve) => server.once("listening", resolve));
     url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -90,5 +95,13 @@ describe("run commands against a core", () => {
     expect((await cli(["--server", url, "alerts"], null)).out).toContain("Run first: finished");
     const missing = await cli(["--server", url, "run", "show", "zzzz"], null);
     expect(missing.code).toBe(1);
+  });
+
+  it("lists watchers and checks one now", async () => {
+    expect((await cli(["--server", url, "watchers"], null)).out).toMatch(/^models\s+models\s+unknown\s+every 5 min, alert only/);
+    const checked = await cli(["--server", url, "watcher", "check", "models"], null);
+    expect(checked.out).toContain("Model servers not answering: gpu.");
+    expect((await cli(["--server", url, "alerts"], null)).out).toContain("Watcher models: Model servers not answering: gpu.");
+    expect((await cli(["--server", url, "watcher", "check", "nope"], null)).code).toBe(1);
   });
 });

@@ -235,14 +235,14 @@ export class GitHubApi {
   }
 }
 
-function checkRunState(status: string, conclusion: string | null): CheckState["state"] {
+export function checkRunState(status: string, conclusion: string | null): CheckState["state"] {
   if (status !== "completed") return "pending";
   if (conclusion && FAILED_CONCLUSIONS.has(conclusion)) return "failing";
   if (conclusion && SKIPPED_CONCLUSIONS.has(conclusion)) return "skipped";
   return "passing";
 }
 
-function commitStatusState(state: string): CheckState["state"] {
+export function commitStatusState(state: string): CheckState["state"] {
   if (state === "success") return "passing";
   if (state === "pending") return "pending";
   return "failing";

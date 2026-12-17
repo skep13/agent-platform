@@ -1672,6 +1672,52 @@ GraphQL server shaped after the documented API, never the real service.
 `annex runs`, `annex run start|track|show|stop|restart|compare` and
 `annex alerts` use these routes.
 
+## Watchers
+
+Watchers check things on a timer, without being asked, and alert when what
+they see changes. They are set up in config.yaml only; the API reads them and
+can run a check now. Owner token only.
+
+```yaml
+watchers:
+  - name: app-ci
+    kind: ci               # GitHub checks on a branch
+    repo: owner/name
+    branch: main           # the default
+    every: 5               # minutes, the default; 1 to 1440
+    actions: [fix]         # optional
+    fixIn: app             # the repository on tasks.repos a fix job works in
+  - name: models
+    kind: models           # model servers that stop answering, slots with no model
+  - name: jobs
+    kind: schedules        # scheduled jobs that fail, or have not started on time
+    actions: [rerun]       # optional
+```
+
+| Endpoint | What |
+|---|---|
+| `GET /api/watchers` | `{ "watchers": [{ "name", "kind", "every", "actions", "state", "detail", "lastCheck", "error", "notes" }] }`. `state` is `ok`, `bad` or `unknown` (not checked yet) |
+| `POST /api/watchers/:name/check` | Checks now and replies with the watcher. `404` for an unknown name, `409` while it is already checking |
+
+- **Alerts.** A watcher alerts when it finds a problem it has not reported
+  yet (a new failing commit, another server going down, a job failing again)
+  and once when things are back to normal; a check that cannot run alerts
+  once with the reason. What it reported is kept in `watchers.json` in the
+  data folder, so a restart does not repeat alerts. Alerts go where run
+  alerts go, and are in `GET /api/alerts`.
+- **Actions** default to none. A `ci` watcher may list `fix`: on a failing
+  commit it asks whether to start a coding job in `fixIn`, with the failing
+  check names fenced as data. A `schedules` watcher may list `rerun`: it asks
+  whether to run a failed job again. `models` watchers only alert. Each
+  question goes to Discord, Telegram or Slack, whichever approves tasks, is
+  asked once per problem, and nothing happens without a yes.
+- **CI** is read through the GitHub API with the token coding jobs use
+  (`tasks.github.tokenEnv`, `GITHUB_TOKEN`, or `gh`): the branch's head
+  commit, its check runs and its commit statuses. Checks still running do not
+  change what the watcher reported.
+
+`annex watchers` lists them and `annex watcher check <name>` checks one now.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.

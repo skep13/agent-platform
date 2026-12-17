@@ -29,7 +29,9 @@ export type RunCommand =
   | { name: "runStop"; id: string }
   | { name: "runRestart"; id: string }
   | { name: "runCompare"; ids: string[] }
-  | { name: "alerts" };
+  | { name: "alerts" }
+  | { name: "watchers" }
+  | { name: "watcherCheck"; watcher: string };
 
 export const RUN_USAGE = `  runs                          List training runs and experiments: status and latest metrics
   run start <name> [--repo <name>] [run options] -- <program> [<arg>...]
@@ -46,6 +48,9 @@ export const RUN_USAGE = `  runs                          List training runs and
   run restart <id>              Start a finished run's command again, as a new run
   run compare <id> <id>...      Put runs side by side: each metric, and params that differ
   alerts                        What runs and watchers reported lately
+  watchers                      The watchers set up under watchers in config.yaml (CI,
+                                model servers, scheduled jobs) and what each last saw
+  watcher check <name>          Check one watcher now
 Run options:
   --allow stop,fix  What Annex may do when a run goes wrong, each only after you
                     answer yes on Discord, Telegram or Slack (default: alert only)

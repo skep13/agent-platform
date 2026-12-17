@@ -120,6 +120,13 @@ browser:
 #   wandb: { apiKeyEnv: WANDB_API_KEY }
 #   tensorboard: { url: http://127.0.0.1:6006 }
 
+# Optional: watchers check on a timer and alert when something changes.
+# They only alert unless actions are listed, and every action asks you first.
+# watchers:
+#   - { name: app-ci, kind: ci, repo: owner/name, branch: main }
+#   - { name: models, kind: models }
+#   - { name: jobs, kind: schedules, actions: [rerun] }
+
 # Training runs get only a basic environment. List any variables they need.
 # runs:
 #   passEnv: [WANDB_API_KEY, CUDA_VISIBLE_DEVICES]
