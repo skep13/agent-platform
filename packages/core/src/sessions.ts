@@ -27,6 +27,7 @@ export interface SavedSession {
   byToken?: string;
   project?: string;
   unattended?: boolean;
+  onSharedFolder?: boolean;
 }
 
 const KEEP_DAYS = 60;

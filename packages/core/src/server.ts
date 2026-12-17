@@ -1,6 +1,6 @@
 import type { ConnectorRegistry } from "./connectors.js";
 import { EvalStorageError, MAX_EVAL_TIMEOUT_MS, type EvalOptions, type EvalRunner } from "./evals.js";
-import { mkdirSync, realpathSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,7 @@ const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
 const TASK_ACTIONS_WITHOUT_GRANT = ["stop", "cancel", "reject"];
 const CHAT_ACTIONS_WITHOUT_GRANT = ["stop"];
 const UNATTENDED_ACTIONS_FOR_TOKENS = ["stop"];
-const ACTIONS_ON_OTHERS_CHATS = ["stop", "approvals"];
+const ACTIONS_ON_OTHERS_CHATS = ["stop"];
 const ACTION_SEGMENT = 4;
 const RULE_WORDS: Record<ApprovalAction, string> = {
   apply: "apply or approve the work of a job in this project",
@@ -289,19 +289,6 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
   const taskProject = (c: Context<Env>): string | undefined => tasks.get(c.req.param("id")!)?.options?.project;
   const chatScope = (c: Context<Env>) => chats?.scope(c.req.param("id")!) ?? null;
-  const realOrGiven = (path: string): string => {
-    try {
-      return realpathSync(path);
-    } catch {
-      return resolve(path);
-    }
-  };
-  const isInside = (path: string, folder: string): boolean => path === folder || path.startsWith(`${folder}${sep}`);
-  const onSharedFolder = (repo: string): boolean => {
-    const shared = realOrGiven(dropDir());
-    const folder = realOrGiven(repo);
-    return isInside(folder, shared) || isInside(shared, folder);
-  };
   const usableProject = (c: Context<Env>, raw: unknown): { id: string } | { error: string } => {
     if (!projects) return { error: "projects are not available on this server" };
     if (typeof raw !== "string" || !raw) return { error: "project must be a project id" };
@@ -882,7 +869,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     type ChatScope = NonNullable<ReturnType<typeof chats.scope>>;
     const madeIt = (principal: Principal, scope: ChatScope): boolean => principal.kind === "owner" || ownsItem(principal, scope, tokenStampOf(principal));
     const seesChat = (principal: Principal, scope: ChatScope): boolean =>
-      seesItem(principal, scope.project, scope) && (madeIt(principal, scope) || !onSharedFolder(scope.repo));
+      seesItem(principal, scope.project, scope) && (madeIt(principal, scope) || !scope.onSharedFolder);
     const hiddenChat = (c: Context<Env>): boolean => {
       const scope = chatScope(c);
       return scope !== null && !seesChat(c.get("principal"), scope);

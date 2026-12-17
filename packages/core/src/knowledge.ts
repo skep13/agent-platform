@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DATA_LEVELS, dataView, type DataLevel, type DataView } from "./data-policy.js";
-import { SessionStore } from "./sessions.js";
+import { SessionStore, type SavedSession } from "./sessions.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
 /** What the agent keeps between chats: short notes (memory) and how-to files (skills). All plain text the owner can edit. */
@@ -142,12 +142,16 @@ export function decideSkill(home: string, name: string, approve: boolean): void 
 /** The best matching passages from saved chats: what was asked and what was answered. */
 const inOtherProject = (chatProject: string | undefined, project: string | undefined): boolean => chatProject !== undefined && chatProject !== project;
 
-export function searchChats(home: string, query: string, skip?: string, view: DataView = OPEN_VIEW, project?: string): string {
+export type ChatFilter = (s: SavedSession) => boolean;
+
+const EVERY_CHAT: ChatFilter = () => true;
+
+export function searchChats(home: string, query: string, skip?: string, view: DataView = OPEN_VIEW, project?: string, shown: ChatFilter = EVERY_CHAT): string {
   const words = [...new Set(query.toLowerCase().match(/[\p{L}\p{N}_.-]{3,}/gu) ?? [])].slice(0, 12);
   if (!words.length) return "";
   const hits: { score: number; line: string; at: string }[] = [];
   for (const s of new SessionStore(home).list()) {
-    if (s.id === skip || !view.sees(s.data) || inOtherProject(s.project, project)) continue;
+    if (s.id === skip || !view.sees(s.data) || inOtherProject(s.project, project) || !shown(s)) continue;
     for (const m of s.history) {
       if ((m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content) continue;
       const lower = m.content.toLowerCase();
@@ -190,13 +194,13 @@ export function knowledgePrompt(home: string, view: DataView = OPEN_VIEW, projec
 }
 
 /** `canRemember` is off for unattended runs, so text read from a file cannot plant lasting notes. */
-export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory): Tool[] {
+export function knowledgeTools(home: string, canRemember: boolean, chatId?: string, view: DataView = OPEN_VIEW, project?: ProjectMemory, shown: ChatFilter = EVERY_CHAT): Tool[] {
   const notesHome = project?.home ?? home;
   const notesView = project?.view ?? view;
   const search: Tool = {
     spec: { name: "search_chats", description: "Search earlier chats with the owner for words from what you want to recall.", parameters: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
     async run(args) {
-      return ok(searchChats(home, String(args.query ?? ""), chatId, view, project?.id) || "Nothing found in earlier chats.");
+      return ok(searchChats(home, String(args.query ?? ""), chatId, view, project?.id, shown) || "Nothing found in earlier chats.");
     },
   };
   const propose: Tool = {

@@ -24,7 +24,8 @@ import {
   type DiffResult,
   type Sandbox,
 } from "./sandbox.js";
-import { knowledgePrompt, knowledgeTools, type ProjectMemory } from "./knowledge.js";
+import { knowledgePrompt, knowledgeTools, type ChatFilter, type ProjectMemory } from "./knowledge.js";
+import { opensOnSharedFolder, wasOnSharedFolder } from "./shared-folder.js";
 import { DATA_LEVEL_OF_REMOVED_PROJECT, type ProjectStore } from "./projects.js";
 import type { Browser } from "./browser.js";
 import { browserTools, type BrowserEvent } from "./browser-tools.js";
@@ -155,6 +156,7 @@ interface Live {
   by: string;
   byToken?: string;
   project?: string;
+  onSharedFolder: boolean;
 }
 
 type ProjectAccess = "none" | "full" | "locked";
@@ -164,6 +166,13 @@ export const HOOK_RUN_TITLE = "🪝 ";
 
 const madeByToken = (saved: SavedSession): boolean => saved.by !== undefined && saved.by !== OWNER_NAME;
 const titledAsJobRun = (title: string): boolean => title.startsWith(JOB_RUN_TITLE) || title.startsWith(HOOK_RUN_TITLE);
+
+const savedOnSharedFolder = (saved: SavedSession): boolean => saved.onSharedFolder ?? wasOnSharedFolder(saved.repo);
+
+const madeBy = (saved: SavedSession, creator: ScheduleCreator): boolean =>
+  saved.by !== undefined && saved.by.toLowerCase() === creator.by.toLowerCase() && saved.byToken !== undefined && saved.byToken === creator.byToken;
+
+const chatsShownTo = (creator: ScheduleCreator | undefined): ChatFilter => (creator === undefined ? () => true : (saved) => madeBy(saved, creator) || !savedOnSharedFolder(saved));
 
 function savedUnattended(saved: SavedSession): boolean {
   if (saved.unattended !== undefined) return saved.unattended;
@@ -230,12 +239,12 @@ export class ChatService {
     return out.sort((a, b) => b.updated.localeCompare(a.updated));
   }
 
-  scope(id: string): { by: string; byToken?: string; project?: string; unattended: boolean; repo: string } | null {
+  scope(id: string): { by: string; byToken?: string; project?: string; unattended: boolean; onSharedFolder: boolean } | null {
     const l = this.live.get(id);
-    if (l) return { by: l.by, ...(l.byToken === undefined ? {} : { byToken: l.byToken }), ...(l.project === undefined ? {} : { project: l.project }), unattended: l.unattended, repo: l.sandbox.repo };
+    if (l) return { by: l.by, ...(l.byToken === undefined ? {} : { byToken: l.byToken }), ...(l.project === undefined ? {} : { project: l.project }), unattended: l.unattended, onSharedFolder: l.onSharedFolder };
     const saved = this.store.load(id);
     if (!saved) return null;
-    return { by: saved.by ?? OWNER_NAME, ...(saved.byToken === undefined ? {} : { byToken: saved.byToken }), ...(saved.project === undefined ? {} : { project: saved.project }), unattended: savedUnattended(saved), repo: saved.repo };
+    return { by: saved.by ?? OWNER_NAME, ...(saved.byToken === undefined ? {} : { byToken: saved.byToken }), ...(saved.project === undefined ? {} : { project: saved.project }), unattended: savedUnattended(saved), onSharedFolder: savedOnSharedFolder(saved) };
   }
 
   projectRepo(project: string | undefined): string | undefined {
@@ -310,13 +319,14 @@ export class ChatService {
     l.byToken = saved.byToken;
     l.project = saved.project;
     l.unattended = savedUnattended(saved);
+    l.onSharedFolder = savedOnSharedFolder(saved);
     l.model = (saved.provider && saved.model ? this.deps.registry.list().find((m) => m.provider === saved.provider && m.name === saved.model) : undefined) ?? null;
     this.live.set(id, l);
     return l;
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, onSharedFolder: false };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -363,6 +373,7 @@ export class ChatService {
     l.data = data;
     l.by = by;
     l.byToken = opts.byToken;
+    l.onSharedFolder = opensOnSharedFolder(sandbox.repo);
     l.project = opts.project;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
@@ -472,7 +483,7 @@ export class ChatService {
     const access = this.projectAccess(l, job.by);
     const locked = access === "locked";
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project).filter((t) => !locked || t.spec.name !== "search_chats");
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked, l.id, view, project, chatsShownTo(creator)).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...(!l.unattended && this.deps.browser?.available ? browserTools(this.deps.browser, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan" }) : [])];
@@ -704,6 +715,7 @@ export class ChatService {
         ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
         ...(l.project === undefined ? {} : { project: l.project }),
         unattended: l.unattended,
+        onSharedFolder: l.onSharedFolder,
       });
     } catch {
       /* a chat that cannot be saved must not stop the work */

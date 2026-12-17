@@ -1180,4 +1180,90 @@ describe("what a token may do in chats it did not make", () => {
     const again = await s.named("HELPER");
     expect((await s.api(again, "POST", `/api/chats/${chat}/messages`, { text: "hi" })).status).toBe(403);
   });
+
+  const evict = (s: Awaited<ReturnType<typeof setup>>, id: string) => (s.chats as unknown as { live: Map<string, unknown> }).live.delete(id);
+  const idle = (s: Awaited<ReturnType<typeof setup>>, id: string, calls: number) =>
+    new Promise<void>((resolve) => {
+      const check = () => (s.seen.length >= calls && s.chats.list().find((c) => c.id === id)?.status === "idle" ? resolve() : setTimeout(check, 5));
+      check();
+    });
+
+  it("keeps hidden shared-folder chats out of a token's search_chats", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", s.folder);
+    const guest = await s.named("guest");
+    const shared = (await s.api(s.owner, "POST", "/api/chats", { repo: "shared" })).json.id as string;
+    await s.chats.ask(shared, "the quartz file says SHAREDSECRET-91");
+    const earlier = (await s.api(guest, "POST", "/api/chats", {})).json.id as string;
+    const before = s.seen.length;
+    await s.api(guest, "POST", `/api/chats/${earlier}/messages`, { text: "my quartz note is TOKENNOTE-12" });
+    await idle(s, earlier, before + 1);
+    const chat = (await s.api(guest, "POST", "/api/chats", {})).json.id as string;
+    const script = thenAnswer(call("search_chats", { query: "quartz" }), "done");
+    s.scripts.cloud = script;
+    s.scripts.home = script;
+    const searching = s.seen.length;
+    await s.api(guest, "POST", `/api/chats/${chat}/messages`, { text: "what did the quartz file say?" });
+    await idle(s, chat, searching + 2);
+    const found = toolResults(s.seen.at(-1)!.req.messages).join("\n");
+    expect(found).toContain("TOKENNOTE-12");
+    expect(found).not.toContain("SHAREDSECRET-91");
+  });
+
+  it("lets a token answer no question on a chat it did not make", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("elsewhere"));
+    const guest = await s.named("guest");
+    const asks: [string, Record<string, unknown>][] = [
+      ["run_command", { command: "sh -c 'echo hi'" }],
+      ["schedule_job", { name: "j", prompt: "p", every: "daily", time: "09:00", access: "full" }],
+      ["web_fetch", { url: "http://example.test/" }],
+    ];
+    for (const [tool, args] of asks) {
+      const chat = (await s.api(s.owner, "POST", "/api/chats", {})).json.id as string;
+      const script = thenAnswer(call(tool, args), "done");
+      s.scripts.cloud = script;
+      s.scripts.home = script;
+      await s.chats.send(chat, "go");
+      const live = (s.chats as unknown as { live: Map<string, { pending: Map<string, unknown> }> }).live.get(chat)!;
+      await new Promise<void>((resolve) => {
+        const check = () => (live.pending.size ? resolve() : setTimeout(check, 5));
+        check();
+      });
+      const approval = [...live.pending.keys()][0]!;
+      for (const decision of ["once", "always", "deny"]) {
+        expect((await s.api(guest, "POST", `/api/chats/${chat}/approvals/${approval}`, { decision })).status, `${tool} ${decision}`).toBe(403);
+      }
+      expect((await s.api(s.owner, "POST", `/api/chats/${chat}/approvals/${approval}`, { decision: "deny" })).status).toBe(200);
+    }
+    expect(s.assistant.scheduler.list()).toHaveLength(0);
+  });
+
+  it("keeps a shared-folder chat hidden after the shared folder setting changes or a restart", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", s.folder);
+    const guest = await s.named("guest");
+    const shared = (await s.api(s.owner, "POST", "/api/chats", { repo: "shared" })).json.id as string;
+    await s.chats.ask(shared, "hello");
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("moved"));
+    expect((await s.api(guest, "GET", `/api/chats/${shared}`)).status).toBe(404);
+    evict(s, shared);
+    expect((await s.api(guest, "GET", `/api/chats/${shared}`)).status).toBe(404);
+  });
+
+  it("hides an older chat with no shared-folder mark when the shared folder cannot be found", async () => {
+    const s = await setup();
+    vi.stubEnv("ANNEX_DROP_DIR", tmp("elsewhere"));
+    const guest = await s.named("guest");
+    const chat = (await s.api(s.owner, "POST", "/api/chats", {})).json.id as string;
+    await s.chats.ask(chat, "hello");
+    evict(s, chat);
+    const file = join(s.home, "sessions", `${chat}.json`);
+    const { onSharedFolder: _mark, ...older } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+    writeFileSync(file, JSON.stringify(older));
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(200);
+    evict(s, chat);
+    vi.stubEnv("ANNEX_DROP_DIR", join(tmp("gone"), "unmounted"));
+    expect((await s.api(guest, "GET", `/api/chats/${chat}`)).status).toBe(404);
+  });
 });
