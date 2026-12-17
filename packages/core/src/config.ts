@@ -113,12 +113,15 @@ export const DEFAULT_CONFIG: Config = {
 
 const TASKS_KEYS = ["split", "workspace", "repos", "container", "github", "queue", "uploads"];
 const UPLOAD_LIMIT_KEYS = Object.keys(DEFAULT_UPLOAD_LIMITS);
+const MAX_UPLOAD_LIMIT_MB = 1_048_576;
 
 function normalizeUploadLimits(raw: unknown): UploadLimits {
   const limits = { ...DEFAULT_UPLOAD_LIMITS, ...readSection(raw, "tasks.uploads", UPLOAD_LIMIT_KEYS) };
   for (const key of UPLOAD_LIMIT_KEYS as (keyof UploadLimits)[]) {
     const value = limits[key];
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) throw new Error(`tasks.uploads.${key} must be a whole number of megabytes, at least 1`);
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > MAX_UPLOAD_LIMIT_MB) {
+      throw new Error(`tasks.uploads.${key} must be a whole number of megabytes from 1 to ${MAX_UPLOAD_LIMIT_MB}`);
+    }
   }
   return limits;
 }

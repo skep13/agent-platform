@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -20,14 +20,20 @@ const u16le = (n: number) => [n & 255, n >>> 8];
 const u24le = (n: number) => [n & 255, (n >>> 8) & 255, n >>> 16];
 const u32le = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24];
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const png = (width: number, height: number) => Uint8Array.from([...PNG_SIGNATURE, 0, 0, 0, 13, ...ascii("IHDR"), ...u32(width), ...u32(height), 8, 6, 0, 0, 0]);
-const gif = (width: number, height: number) => Uint8Array.from([...ascii("GIF89a"), ...u16le(width), ...u16le(height), 0, 0, 0]);
+const pngChunk = (type: string, data: number[]) => [...u32(data.length), ...ascii(type), ...data, 0, 0, 0, 0];
+const png = (width: number, height: number, ...chunks: number[][]) => Uint8Array.from([...PNG_SIGNATURE, ...pngChunk("IHDR", [...u32(width), ...u32(height), 8, 6, 0, 0, 0]), ...chunks.flat()]);
+const fcTL = (width: number, height: number, x = 0, y = 0) => pngChunk("fcTL", [...u32(0), ...u32(width), ...u32(height), ...u32(x), ...u32(y), 0, 1, 0, 10, 0, 0]);
+const gifFrame = (width: number, height: number, left = 0, top = 0) => [0x2c, ...u16le(left), ...u16le(top), ...u16le(width), ...u16le(height), 0, 2, 1, 0, 0];
+const gif = (width: number, height: number, ...frames: number[][]) => Uint8Array.from([...ascii("GIF89a"), ...u16le(width), ...u16le(height), 0, 0, 0, ...frames.flat(), 0x3b]);
 const jpeg = (width: number, height: number) =>
   Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...ascii("JFIF"), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xc0, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
-const riff = (chunk: string, body: number[]) => Uint8Array.from([...ascii("RIFF"), 0, 0, 0, 0, ...ascii("WEBP"), ...ascii(chunk), ...u32le(body.length), ...body]);
-const webpLossy = (width: number, height: number) => riff("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, ...u16le(width), ...u16le(height)]);
-const webpLossless = (width: number, height: number) => riff("VP8L", [0x2f, ...u32le((width - 1) | ((height - 1) << 14))]);
-const webpExtended = (width: number, height: number) => riff("VP8X", [0, 0, 0, 0, ...u24le(width - 1), ...u24le(height - 1)]);
+const riffChunk = (chunk: string, body: number[]) => [...ascii(chunk), ...u32le(body.length), ...body, ...(body.length % 2 ? [0] : [])];
+const riff = (...chunks: number[][]) => Uint8Array.from([...ascii("RIFF"), 0, 0, 0, 0, ...ascii("WEBP"), ...chunks.flat()]);
+const vp8Chunk = (width: number, height: number) => riffChunk("VP8 ", [0, 0, 0, 0x9d, 0x01, 0x2a, ...u16le(width), ...u16le(height)]);
+const vp8lChunk = (width: number, height: number) => riffChunk("VP8L", [0x2f, ...u32le((width - 1) | ((height - 1) << 14))]);
+const webpLossy = (width: number, height: number) => riff(vp8Chunk(width, height));
+const webpLossless = (width: number, height: number) => riff(vp8lChunk(width, height));
+const webpExtended = (width: number, height: number, ...inner: number[][]) => riff(riffChunk("VP8X", [0, 0, 0, 0, ...u24le(width - 1), ...u24le(height - 1)]), ...inner);
 const PNG = png(2, 2);
 const JPEG = jpeg(3, 2);
 const GIF = gif(4, 4);
@@ -70,6 +76,24 @@ describe("checking an upload", () => {
     expect(refusal(() => checkUpload({ name: "a.png", bytes: png(0, 5) })).message).toMatch(/width and height could not be read/);
     expect(refusal(() => checkUpload({ name: "a.jpg", bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16]) })).message).toMatch(/width and height could not be read/);
     expect(refusal(() => checkUpload({ name: "a.webp", bytes: new TextEncoder().encode("RIFF\u0000\u0000\u0000\u0000WEBPVP8 ") })).message).toMatch(/width and height could not be read/);
+  });
+
+  it("measures every frame, not only the main header, so a small header cannot hide a huge image", () => {
+    const huge: [string, Uint8Array][] = [
+      ["frame.gif", gif(1, 1, gifFrame(1, 1), gifFrame(65_535, 65_535))],
+      ["offset.gif", gif(1, 1, gifFrame(10, 10, 65_000, 65_000))],
+      ["anim.png", png(1, 1, fcTL(1, 1), fcTL(20_000, 20_000))],
+      ["canvas.webp", webpExtended(1, 1, vp8lChunk(16_384, 16_384))],
+      ["lossy.webp", webpExtended(1, 1, vp8Chunk(16_383, 16_383))],
+    ];
+    for (const [name, bytes] of huge) expect(refusal(() => checkUpload({ name, bytes })).kind, name).toBe("too_large");
+    const twoFrames = Uint8Array.from([...jpeg(1, 1), 0xff, 0xc0, 0, 17, 8, 255, 255, 255, 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]);
+    expect(refusal(() => checkUpload({ name: "two.jpg", bytes: twoFrames })).message).toMatch(/width and height could not be read/);
+    expect(checkUpload({ name: "small.gif", bytes: gif(10, 10, gifFrame(10, 10), gifFrame(5, 5, 5, 5)) }).type).toBe("image/gif");
+    expect(checkUpload({ name: "small.png", bytes: png(10, 10, fcTL(10, 10), fcTL(4, 4, 6, 6)) }).type).toBe("image/png");
+    expect(checkUpload({ name: "small.webp", bytes: webpExtended(300, 200, vp8lChunk(300, 200)) }).type).toBe("image/webp");
+    const manyFrames = gif(1, 1, ...Array.from({ length: 4097 }, () => gifFrame(1, 1)));
+    expect(refusal(() => checkUpload({ name: "many.gif", bytes: manyFrames })).message).toMatch(/width and height could not be read/);
   });
 
   it("takes logs and documents as plain text", () => {
@@ -150,6 +174,42 @@ describe("the upload store", () => {
     for (const id of ["../outside", "task-1", "", `${randomUUID()}/..`]) {
       expect(() => store.save(id, [checkUpload({ name: "a.txt", bytes: text("a") })], "allow")).toThrow(/not a task id/);
     }
+  });
+
+  it("counts each file as whole 4 KiB blocks and each task folder as one more, as the disk does", () => {
+    const store = new UploadStore(tmp(), 3 * 4096);
+    const id = randomUUID();
+    store.save(id, [checkUpload({ name: "a.txt", bytes: text("a") })], "allow");
+    expect(store.storedBytes).toBe(2 * 4096);
+    store.save(id, [checkUpload({ name: "b.txt", bytes: text("b") })], "allow");
+    expect(store.storedBytes).toBe(3 * 4096);
+    expect(refusal(() => store.save(id, [checkUpload({ name: "c.txt", bytes: text("c") })], "allow")).kind).toBe("no_room");
+    expect(refusal(() => store.save(randomUUID(), [checkUpload({ name: "d.txt", bytes: text("d") })], "allow")).kind).toBe("no_room");
+    store.removeTask(id);
+    expect(store.storedBytes).toBe(0);
+  });
+
+  it.runIf(posix)("counts only real files and folders when it starts, never following a link", () => {
+    const dir = tmp();
+    const id = randomUUID();
+    const outside = join(tmp(), "big.txt");
+    writeFileSync(outside, "x".repeat(50_000));
+    new UploadStore(dir).save(id, [checkUpload({ name: "a.txt", bytes: text("a") })], "allow");
+    symlinkSync(outside, join(dir, "uploads", id, "linked"));
+    symlinkSync(join(dir, "missing"), join(dir, "uploads", "broken"));
+    symlinkSync(join(outside, ".."), join(dir, "uploads", randomUUID()));
+    const warned: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => warned.push(line);
+    try {
+      expect(new UploadStore(dir).storedBytes).toBe(2 * 4096);
+    } finally {
+      console.warn = warn;
+    }
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatch(/not a regular file or folder/);
+    expect(warned[0]).toContain(join(id, "linked"));
+    expect(warned[0]).toContain(join("uploads", "broken"));
   });
 
   it.runIf(posix)("tightens an uploads folder that already exists to 0700", () => {
@@ -539,12 +599,31 @@ describe("keeping uploads from filling the disk", () => {
     expect((await app.request("/api/tasks", post({ prompt: "again", files: [bigFile("e.txt")] }, named))).status).toBe(201);
   });
 
+  it("keeps a running total for each named token, built when it starts and freed on reject", async () => {
+    const dataDir = tmp();
+    const tally = (store: TaskStore) => (store as unknown as { tokenBytes: Map<string, number> }).tokenBytes;
+    const { store } = await setup({ dataDir });
+    const laptop = { kind: "named", name: "laptop" } as const;
+    const first = await settled(store, store.create("x", undefined, laptop, [checkUpload({ name: "a.txt", bytes: text("a") })]).id);
+    store.message(first.id, "more", "laptop", false, "laptop", [checkUpload({ name: "b.txt", bytes: text("b") })]);
+    await settled(store, first.id);
+    const second = await settled(store, store.create("y", undefined, laptop, [checkUpload({ name: "c.txt", bytes: text("c") })]).id);
+    expect(tally(store).get("laptop")).toBe(5 * 4096);
+    const reopened = await setup({ dataDir });
+    expect(tally(reopened.store).get("laptop")).toBe(5 * 4096);
+    store.reject(second.id);
+    expect(tally(store).get("laptop")).toBe(3 * 4096);
+  });
+
   it("reads the caps from tasks.uploads in config.yaml, 1 GB in all and 256 MB a token unless set", () => {
     expect(normalizeConfig({}).tasks.uploads).toEqual({ maxStoredMB: 1024, perTokenMB: 256 });
     expect(normalizeConfig({ tasks: { uploads: { maxStoredMB: 50 } } }).tasks.uploads).toEqual({ maxStoredMB: 50, perTokenMB: 256 });
     expect(() => normalizeConfig({ tasks: { uploads: { maxStoredMB: 0 } } })).toThrow(/tasks\.uploads\.maxStoredMB must be a whole number of megabytes/);
     expect(() => normalizeConfig({ tasks: { uploads: { perTokenMB: "lots" } } })).toThrow(/tasks\.uploads\.perTokenMB/);
     expect(() => normalizeConfig({ tasks: { uploads: { total: 5 } } })).toThrow(/tasks\.uploads\.total is not a known setting/);
+    expect(normalizeConfig({ tasks: { uploads: { maxStoredMB: 1_048_576, perTokenMB: 1_048_576 } } }).tasks.uploads).toEqual({ maxStoredMB: 1_048_576, perTokenMB: 1_048_576 });
+    expect(() => normalizeConfig({ tasks: { uploads: { maxStoredMB: 1_048_577 } } })).toThrow(/tasks\.uploads\.maxStoredMB must be a whole number of megabytes from 1 to 1048576/);
+    expect(() => normalizeConfig({ tasks: { uploads: { perTokenMB: 1e308 } } })).toThrow(/tasks\.uploads\.perTokenMB/);
   });
 
   it("deletes a task's uploads when it is rejected, and frees their room", async () => {

@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import type { DataLevel } from "./data-policy.js";
@@ -99,13 +99,29 @@ export interface ImageSize {
   height: number;
 }
 
+const MAX_FRAMES = 4096;
 const PNG_HEADER_END = 24;
-const GIF_HEADER_END = 10;
-const VP8_HEADER_END = 30;
-const VP8L_HEADER_END = 25;
-const VP8X_HEADER_END = 30;
+const PNG_FIRST_CHUNK_AFTER_HEADER = 33;
+const PNG_CHUNK_HEAD = 8;
+const PNG_CHUNK_CRC = 4;
+const PNG_FRAME_FIELDS_END = 20;
+const GIF_HEADER_END = 13;
+const GIF_IMAGE = 0x2c;
+const GIF_EXTENSION = 0x21;
+const GIF_TRAILER = 0x3b;
+const GIF_DESCRIPTOR_SIZE = 10;
+const GIF_HAS_COLOR_TABLE = 0x80;
+const GIF_COLOR_TABLE_BITS = 0x07;
+const WEBP_FIRST_CHUNK = 12;
+const WEBP_CHUNK_HEAD = 8;
+const VP8_HEADER_SIZE = 18;
+const VP8L_HEADER_SIZE = 13;
+const VP8X_HEADER_SIZE = 18;
+const ANMF_HEADER_SIZE = 20;
 const JPEG_FIRST_MARKER = 2;
 const JPEG_MARKER = 0xff;
+const JPEG_START_OF_SCAN = 0xda;
+const JPEG_END_OF_IMAGE = 0xd9;
 const JPEG_SOF_SIZE_END = 9;
 const JPEG_NOT_SOF = [0xc4, 0xc8, 0xcc];
 const VP8_START_CODE = [0x9d, 0x01, 0x2a];
@@ -116,6 +132,8 @@ const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffse
 
 const uint24 = (view: DataView, at: number) => view.getUint8(at) | (view.getUint8(at + 1) << 8) | (view.getUint8(at + 2) << 16);
 
+const largest = (a: ImageSize, b: ImageSize): ImageSize => ({ width: Math.max(a.width, b.width), height: Math.max(a.height, b.height) });
+
 const isStandaloneJpegMarker = (marker: number) => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9);
 
 const isJpegFrameStart = (marker: number) => marker >= 0xc0 && marker <= 0xcf && !JPEG_NOT_SOF.includes(marker);
@@ -123,34 +141,99 @@ const isJpegFrameStart = (marker: number) => marker >= 0xc0 && marker <= 0xcf &&
 function pngSize(bytes: Uint8Array): ImageSize | null {
   if (bytes.length < PNG_HEADER_END || !startsWith(bytes, ascii("IHDR"), 12)) return null;
   const view = viewOf(bytes);
-  return { width: view.getUint32(16), height: view.getUint32(20) };
+  let size: ImageSize = { width: view.getUint32(16), height: view.getUint32(20) };
+  let frames = 0;
+  for (let at = PNG_FIRST_CHUNK_AFTER_HEADER; at + PNG_CHUNK_HEAD <= bytes.length; at += PNG_CHUNK_HEAD + view.getUint32(at) + PNG_CHUNK_CRC) {
+    if (startsWith(bytes, ascii("IEND"), at + 4)) break;
+    if (!startsWith(bytes, ascii("fcTL"), at + 4)) continue;
+    const data = at + PNG_CHUNK_HEAD;
+    if (++frames > MAX_FRAMES || data + PNG_FRAME_FIELDS_END > bytes.length) return null;
+    size = largest(size, { width: view.getUint32(data + 12) + view.getUint32(data + 4), height: view.getUint32(data + 16) + view.getUint32(data + 8) });
+  }
+  return size;
+}
+
+const gifColorTableBytes = (packed: number) => (packed & GIF_HAS_COLOR_TABLE ? 3 * 2 ** ((packed & GIF_COLOR_TABLE_BITS) + 1) : 0);
+
+function skipGifSubBlocks(bytes: Uint8Array, at: number): number {
+  while (at < bytes.length && bytes[at] !== 0) at += bytes[at]! + 1;
+  return at + 1;
 }
 
 function gifSize(bytes: Uint8Array): ImageSize | null {
   if (bytes.length < GIF_HEADER_END) return null;
   const view = viewOf(bytes);
-  return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  let size: ImageSize = { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  let frames = 0;
+  let at = GIF_HEADER_END + gifColorTableBytes(bytes[10]!);
+  while (at < bytes.length && bytes[at] !== GIF_TRAILER) {
+    if (bytes[at] === GIF_EXTENSION) {
+      at = skipGifSubBlocks(bytes, at + 2);
+      continue;
+    }
+    if (bytes[at] !== GIF_IMAGE || ++frames > MAX_FRAMES || at + GIF_DESCRIPTOR_SIZE > bytes.length) return null;
+    size = largest(size, { width: view.getUint16(at + 1, true) + view.getUint16(at + 5, true), height: view.getUint16(at + 3, true) + view.getUint16(at + 7, true) });
+    at = skipGifSubBlocks(bytes, at + GIF_DESCRIPTOR_SIZE + gifColorTableBytes(bytes[at + 9]!) + 1);
+  }
+  return size;
+}
+
+function vp8Size(bytes: Uint8Array, view: DataView, at: number): ImageSize | null {
+  if (at + VP8_HEADER_SIZE > bytes.length || !startsWith(bytes, VP8_START_CODE, at + 11)) return null;
+  return { width: view.getUint16(at + 14, true) & FOURTEEN_BITS, height: view.getUint16(at + 16, true) & FOURTEEN_BITS };
+}
+
+function vp8lSize(bytes: Uint8Array, view: DataView, at: number): ImageSize | null {
+  if (at + VP8L_HEADER_SIZE > bytes.length || bytes[at + 8] !== VP8L_SIGNATURE) return null;
+  const bits = view.getUint32(at + 9, true);
+  return { width: (bits & FOURTEEN_BITS) + 1, height: ((bits >>> 14) & FOURTEEN_BITS) + 1 };
+}
+
+function anmfSize(bytes: Uint8Array, view: DataView, at: number): ImageSize | null {
+  if (at + ANMF_HEADER_SIZE > bytes.length) return null;
+  const body = at + WEBP_CHUNK_HEAD;
+  return { width: uint24(view, body) * 2 + uint24(view, body + 6) + 1, height: uint24(view, body + 3) * 2 + uint24(view, body + 9) + 1 };
+}
+
+const WEBP_FRAME_READERS: Record<string, (bytes: Uint8Array, view: DataView, at: number) => ImageSize | null> = {
+  "VP8 ": vp8Size,
+  VP8L: vp8lSize,
+  ANMF: anmfSize,
+};
+
+const webpChunkName = (bytes: Uint8Array, at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+
+function webpExtendedSize(bytes: Uint8Array, view: DataView): ImageSize | null {
+  if (WEBP_FIRST_CHUNK + VP8X_HEADER_SIZE > bytes.length) return null;
+  let size: ImageSize = { width: uint24(view, 24) + 1, height: uint24(view, 27) + 1 };
+  let frames = 0;
+  const next = (at: number) => at + WEBP_CHUNK_HEAD + view.getUint32(at + 4, true) + (view.getUint32(at + 4, true) % 2);
+  for (let at = next(WEBP_FIRST_CHUNK); at + WEBP_CHUNK_HEAD <= bytes.length; at = next(at)) {
+    const reader = WEBP_FRAME_READERS[webpChunkName(bytes, at)];
+    if (!reader) continue;
+    const frame = ++frames > MAX_FRAMES ? null : reader(bytes, view, at);
+    if (!frame) return null;
+    size = largest(size, frame);
+  }
+  return size;
 }
 
 function webpSize(bytes: Uint8Array): ImageSize | null {
   const view = viewOf(bytes);
-  if (startsWith(bytes, ascii("VP8 "), 12) && bytes.length >= VP8_HEADER_END && startsWith(bytes, VP8_START_CODE, 23)) {
-    return { width: view.getUint16(26, true) & FOURTEEN_BITS, height: view.getUint16(28, true) & FOURTEEN_BITS };
-  }
-  if (startsWith(bytes, ascii("VP8L"), 12) && bytes.length >= VP8L_HEADER_END && bytes[20] === VP8L_SIGNATURE) {
-    const bits = view.getUint32(21, true);
-    return { width: (bits & FOURTEEN_BITS) + 1, height: ((bits >>> 14) & FOURTEEN_BITS) + 1 };
-  }
-  if (startsWith(bytes, ascii("VP8X"), 12) && bytes.length >= VP8X_HEADER_END) return { width: uint24(view, 24) + 1, height: uint24(view, 27) + 1 };
+  if (startsWith(bytes, ascii("VP8 "), WEBP_FIRST_CHUNK)) return vp8Size(bytes, view, WEBP_FIRST_CHUNK);
+  if (startsWith(bytes, ascii("VP8L"), WEBP_FIRST_CHUNK)) return vp8lSize(bytes, view, WEBP_FIRST_CHUNK);
+  if (startsWith(bytes, ascii("VP8X"), WEBP_FIRST_CHUNK)) return webpExtendedSize(bytes, view);
   return null;
 }
 
 function jpegSize(bytes: Uint8Array): ImageSize | null {
   const view = viewOf(bytes);
+  let found: ImageSize | null = null;
   let at = JPEG_FIRST_MARKER;
   while (at + 1 < bytes.length) {
     if (bytes[at] !== JPEG_MARKER) return null;
     const marker = bytes[at + 1]!;
+    if (marker === JPEG_START_OF_SCAN || marker === JPEG_END_OF_IMAGE) break;
     if (marker === JPEG_MARKER) {
       at += 1;
       continue;
@@ -159,11 +242,14 @@ function jpegSize(bytes: Uint8Array): ImageSize | null {
       at += 2;
       continue;
     }
-    if (at + JPEG_SOF_SIZE_END > bytes.length) return null;
-    if (isJpegFrameStart(marker)) return { width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
+    if (at + JPEG_SOF_SIZE_END > bytes.length) break;
+    if (isJpegFrameStart(marker)) {
+      if (found) return null;
+      found = { width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
+    }
     at += 2 + view.getUint16(at + 2);
   }
-  return null;
+  return found;
 }
 
 const IMAGE_SIZE_READERS: Record<ImageType, (bytes: Uint8Array) => ImageSize | null> = {
@@ -260,7 +346,13 @@ export const hasImages = (uploads: Pick<Upload, "kind">[]) => uploads.some((u) =
 
 export const isUploadId = (value: string) => UPLOAD_ID.test(value);
 
-export const uploadBytes = (uploads: Pick<Upload, "size">[]) => uploads.reduce((sum, u) => sum + u.size, 0);
+const DISK_BLOCK_BYTES = 4096;
+
+export const FOLDER_DISK_BYTES = DISK_BLOCK_BYTES;
+
+const diskBytes = (size: number) => Math.ceil(size / DISK_BLOCK_BYTES) * DISK_BLOCK_BYTES;
+
+export const uploadDiskBytes = (uploads: Pick<Upload, "size">[]) => uploads.reduce((sum, u) => sum + diskBytes(u.size), 0);
 
 const newUploadId = () => randomBytes(UPLOAD_ID_BYTES).toString("hex");
 
@@ -270,12 +362,17 @@ function requireTaskId(taskId: string): void {
   if (!TASK_ID.test(taskId)) throw new Error(`"${taskId}" is not a task id, so it has no uploads folder`);
 }
 
-function folderBytes(dir: string): number {
+function folderDiskBytes(dir: string, skipped: string[]): number {
   return readdirSync(dir, { withFileTypes: true }).reduce((sum, entry) => {
     const path = join(dir, entry.name);
-    return sum + (entry.isDirectory() ? folderBytes(path) : statSync(path).size);
+    if (entry.isDirectory()) return sum + FOLDER_DISK_BYTES + folderDiskBytes(path, skipped);
+    if (entry.isFile()) return sum + diskBytes(lstatSync(path).size);
+    skipped.push(path);
+    return sum;
   }, 0);
 }
+
+const isEexist = (e: unknown) => (e as NodeJS.ErrnoException).code === "EEXIST";
 
 export class UploadStore {
   private memory = new Map<string, Uint8Array>();
@@ -289,7 +386,9 @@ export class UploadStore {
     this.dir = dataDir ? join(dataDir, "uploads") : null;
     if (this.dir && existsSync(this.dir)) {
       chmodSync(this.dir, PRIVATE_DIR);
-      this.stored = folderBytes(this.dir);
+      const skipped: string[] = [];
+      this.stored = folderDiskBytes(this.dir, skipped);
+      if (skipped.length) console.warn(`Uploads not counted, since each is not a regular file or folder: ${skipped.join(", ")}`);
     }
   }
 
@@ -302,6 +401,11 @@ export class UploadStore {
     return join(this.dir!, taskId);
   }
 
+  private hasFolder(taskId: string): boolean {
+    if (this.dir) return existsSync(this.taskDir(taskId));
+    return [...this.memory.keys()].some((key) => key.startsWith(`${taskId}/`));
+  }
+
   private checkRoom(adding: number): void {
     if (this.stored + adding <= this.maxStoredBytes) return;
     throw new UploadError(`uploads are full: ${megabytes(this.maxStoredBytes)} may be kept in all (tasks.uploads.maxStoredMB in config.yaml), and ${(this.stored / BYTES_PER_MB).toFixed(1)} MB is kept now. Reject tasks you are done with to free room`, "no_room");
@@ -310,8 +414,11 @@ export class UploadStore {
   save(taskId: string, checked: CheckedUpload[], data: DataLevel, token?: string): Upload[] {
     if (!checked.length) return [];
     requireTaskId(taskId);
-    this.checkRoom(uploadBytes(checked));
+    const newFolder = !this.hasFolder(taskId);
+    const adding = uploadDiskBytes(checked) + (newFolder ? FOLDER_DISK_BYTES : 0);
+    this.checkRoom(adding);
     const saved: Upload[] = [];
+    let writing: string | null = null;
     try {
       if (this.dir) {
         mkdirSync(this.dir, { recursive: true, mode: PRIVATE_DIR });
@@ -319,39 +426,51 @@ export class UploadStore {
       }
       for (const { bytes, ...meta } of checked) {
         const upload: Upload = { id: newUploadId(), ...meta, data, ...(token ? { token } : {}) };
-        if (this.dir) writeFileSync(join(this.taskDir(taskId), upload.id), bytes, { mode: PRIVATE_FILE, flag: "wx" });
-        else this.memory.set(`${taskId}/${upload.id}`, bytes);
+        if (this.dir) {
+          writing = join(this.taskDir(taskId), upload.id);
+          writeFileSync(writing, bytes, { mode: PRIVATE_FILE, flag: "wx" });
+          writing = null;
+        } else this.memory.set(`${taskId}/${upload.id}`, bytes);
         saved.push(upload);
-        this.stored += upload.size;
       }
     } catch (e) {
-      this.forget(taskId, saved);
-      throw new Error(`Could not save the uploads of task ${taskId}: ${reason(e)}`, { cause: e });
+      const partial = writing && !isEexist(e) ? [writing] : [];
+      const undone = this.undoSave(taskId, saved, partial, newFolder);
+      throw new Error(`Could not save the uploads of task ${taskId}: ${reason(e)}${undone}`, { cause: e });
     }
+    this.stored += adding;
     return saved;
   }
 
-  private forget(taskId: string, uploads: Upload[]): void {
-    for (const upload of uploads) {
-      if (this.dir) rmSync(join(this.taskDir(taskId), upload.id), { force: true });
-      else this.memory.delete(`${taskId}/${upload.id}`);
-      this.stored -= upload.size;
+  private undoSave(taskId: string, saved: Upload[], partial: string[], newFolder: boolean): string {
+    try {
+      if (!this.dir) {
+        for (const upload of saved) this.memory.delete(`${taskId}/${upload.id}`);
+      } else if (newFolder) {
+        rmSync(this.taskDir(taskId), { recursive: true, force: true });
+      } else {
+        for (const path of [...saved.map((u) => join(this.taskDir(taskId), u.id)), ...partial]) rmSync(path, { force: true });
+      }
+      return "";
+    } catch (e) {
+      return `; the files written before it failed could not be removed either: ${reason(e)}`;
     }
   }
 
   removeTask(taskId: string): void {
     if (!this.dir) {
+      if (this.hasFolder(taskId)) this.stored -= FOLDER_DISK_BYTES;
       for (const [key, bytes] of this.memory) {
         if (!key.startsWith(`${taskId}/`)) continue;
         this.memory.delete(key);
-        this.stored -= bytes.byteLength;
+        this.stored -= diskBytes(bytes.byteLength);
       }
       return;
     }
     const dir = this.taskDir(taskId);
     if (!existsSync(dir)) return;
     try {
-      const freed = folderBytes(dir);
+      const freed = lstatSync(dir).isDirectory() ? FOLDER_DISK_BYTES + folderDiskBytes(dir, []) : 0;
       rmSync(dir, { recursive: true, force: true });
       this.stored -= freed;
     } catch (e) {
