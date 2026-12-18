@@ -1,0 +1,179 @@
+@import "tailwindcss";
+
+/* Colours, radius and fonts are CSS variables set by theme.ts, so every
+   Tailwind utility below follows whatever the design lab picks. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-danger: var(--danger);
+  --font-sans: var(--font);
+  --font-mono: var(--font-mono);
+  --radius-ui: var(--r);
+  --radius-ui-sm: calc(var(--r) * 0.6);
+  --radius-ui-lg: calc(var(--r) * 1.4);
+}
+
+@theme {
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+
+  --animate-msg-in: msg-in calc(var(--m) * 420ms) var(--ease-out-soft) both;
+  --animate-fade-in: fade-in calc(var(--m) * 260ms) ease-out both;
+  --animate-pop-in: pop-in calc(var(--m) * 220ms) var(--ease-spring) both;
+  --animate-rise: rise calc(var(--m) * 520ms) var(--ease-out-soft) both;
+  --animate-drawer: drawer calc(var(--m) * 380ms) var(--ease-out-soft) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-caret: caret 1s steps(1) infinite;
+  --animate-dot: dot 1.2s ease-in-out infinite;
+  --animate-ping-soft: ping-soft 2s var(--ease-out-soft) infinite;
+  --animate-progress: progress 2.4s ease-in-out infinite;
+
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(2px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.94) translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes drawer {
+    from { opacity: 0; transform: translateX(24px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes caret { 50% { opacity: 0; } }
+  @keyframes dot {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-3px); }
+  }
+  @keyframes ping-soft {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 45%, transparent); }
+    100% { box-shadow: 0 0 0 7px transparent; }
+  }
+  @keyframes progress {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(250%); }
+  }
+}
+
+:root {
+  --m: 1; /* motion multiplier */
+  --gap: 1;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-motion="subtle"] { --m: 0.55; }
+:root[data-density="compact"] { --gap: 0.72; font-size: 14.5px; }
+
+/* "Off" also honours the OS setting. */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; }
+button { cursor: pointer; }
+::selection { background: color-mix(in oklab, var(--accent) 40%, transparent); }
+
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+@layer components {
+  .shimmer-text {
+    background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: var(--animate-shimmer);
+  }
+
+  .focus-ring { outline: none; }
+  .focus-ring:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+
+  /* Message looks. "open" is a document like Claude/ChatGPT; "bubbles" puts
+     both sides in bubbles. Terminal turns both into a log with a rule. */
+  .msg-user {
+    margin-left: auto;
+    max-width: 78%;
+    padding: calc(0.6rem * var(--gap)) 0.95rem;
+    border-radius: var(--radius-ui-lg);
+    background: var(--raised);
+  }
+  .msg-agent { max-width: 100%; }
+  :root[data-messages="bubbles"] .msg-agent {
+    max-width: 86%;
+    padding: calc(0.7rem * var(--gap)) 1rem;
+    border-radius: var(--radius-ui-lg);
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  :root[data-messages="bubbles"] .msg-user {
+    background: color-mix(in oklab, var(--accent) 22%, var(--panel));
+    border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--line));
+  }
+  :root[data-surface="terminal"] .msg-user,
+  :root[data-surface="terminal"] .msg-agent {
+    margin-left: 0;
+    max-width: 100%;
+    background: transparent;
+    border: 0;
+    border-left: 2px solid var(--line);
+    border-radius: 0;
+    padding: 0.15rem 0 0.15rem 0.9rem;
+  }
+  :root[data-surface="terminal"] .msg-user { border-left-color: var(--accent); }
+
+  /* Soft surface gets gentle depth; the decided matte look stays flat. */
+  :root[data-surface="soft"] .card,
+  :root[data-surface="paper"] .card {
+    box-shadow: 0 1px 0 color-mix(in oklab, white 4%, transparent) inset, 0 6px 24px -12px rgb(0 0 0 / 0.45);
+  }
+  :root[data-light="true"] .card { box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -16px rgb(0 0 0 / 0.18); }
+
+  .md p + p, .md p + pre, .md pre + p, .md ul + p, .md p + ul { margin-top: calc(0.75rem * var(--gap)); }
+  .md code:not(pre code) {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    padding: 0.1em 0.35em;
+    border-radius: 0.35em;
+    background: var(--raised);
+    border: 1px solid var(--line);
+  }
+  .md pre {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    line-height: 1.6;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ui);
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+  }
+  .md ul { list-style: disc; padding-left: 1.2rem; }
+  .md li + li { margin-top: 0.25rem; }
+  .md strong { font-weight: 600; }
+}

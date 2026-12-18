@@ -1,0 +1,189 @@
+import { Fragment, type ReactNode } from "react";
+
+const paths: Record<string, string> = {
+  plus: "M12 5v14M5 12h14",
+  edit: "M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6M19 3l2 2-10 10-3 1 1-3Z",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",
+  sidebar: "M4 4h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V5q0-1 1-1M9 4v16",
+  send: "M12 20V4m-7 7 7-7 7 7",
+  stop: "M7 7h10v10H7z",
+  clip: "M20 12l-8 8a6 6 0 0 1-8-9l8-8a4 4 0 0 1 6 6l-8 8a2 2 0 0 1-3-3l8-8",
+  chevron: "m6 9 6 6 6-6",
+  right: "m9 6 6 6-6 6",
+  file: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Zm0 0v5h5",
+  terminal: "m5 8 4 4-4 4m6 0h8",
+  check: "m5 12 5 5 9-10",
+  x: "M6 6l12 12M18 6 6 18",
+  play: "M8 5v14l11-7Z",
+  pulse: "M3 12h5l3-8 4 16 2-8h4",
+  folder: "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
+  hash: "M5 9h14M5 15h14M10 4 8 20M16 4l-2 16",
+  users: "M16 19c0-2.8-2.2-5-5-5H7c-2.8 0-5 2.2-5 5M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 19c0-2.4-1.6-4.4-4-4.9M16 3.1a4 4 0 0 1 0 7.8",
+  cpu: "M9 3v2m6-2v2M9 19v2m6-2v2M3 9h2m-2 6h2m14-6h2m-2 6h2M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 5h4v4h-4z",
+  shield: "M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6Z",
+  eye: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6",
+  palette: "M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-7.8-9-7.8ZM7.5 12h0M10 7.5h0M15 7.5h0",
+  copy: "M8 8V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3M5 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Z",
+  shuffle: "M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5",
+  reset: "M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5",
+  thread: "M21 12a8 8 0 0 1-11.9 7L3 21l2-5.6A8 8 0 1 1 21 12Z",
+  smile: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M8 14s1.5 2 4 2 4-2 4-2M9 9h0m6 0h0",
+  git: "M6 3v12m0 0a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm12-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm0 0a9 9 0 0 1-9 9",
+  sparkle: "M12 3v4m0 10v4M3 12h4m10 0h4M6 6l2.5 2.5m7 7L18 18M6 18l2.5-2.5m7-7L18 6",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3",
+  lock: "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z",
+  more: "M5 12h0m7 0h0m7 0h0",
+  pin: "M12 17v5M5 17h14l-2-4V5H7v8Z",
+  mic: "M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11a7 7 0 0 0 14 0M12 18v3",
+};
+
+export function Icon({ name, className = "size-4", stroke = 1.75 }: { name: keyof typeof paths | string; className?: string; stroke?: number }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name] ?? ""} />
+    </svg>
+  );
+}
+
+/** The Extension mark from DECISIONS.md: blue square, red square at its corner. */
+export function ExtensionMark({ className = "size-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      <rect x="6.4" y="19.2" width="35.8" height="35.8" rx="5" fill="#3a67e0" />
+      <rect x="37.1" y="9" width="19.2" height="19.2" rx="3.8" fill="#c8203e" stroke="var(--bg)" strokeWidth="3.2" />
+    </svg>
+  );
+}
+
+/** Global's own mark: three linked Extension squares, so it reads as "shared Annex". */
+export function GlobalMark({ className = "size-6" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+      <rect x="4" y="22" width="24" height="24" rx="4" fill="var(--accent)" />
+      <rect x="36" y="22" width="24" height="24" rx="4" fill="none" stroke="var(--accent)" strokeWidth="3" />
+      <rect x="22" y="6" width="20" height="20" rx="4" fill="var(--text)" stroke="var(--bg)" strokeWidth="3.2" />
+      <rect x="22" y="40" width="20" height="20" rx="4" fill="none" stroke="var(--muted)" strokeWidth="3" />
+    </svg>
+  );
+}
+
+const avatarTones = ["#3a67e0", "#14a39a", "#c07a2c", "#7b61d1", "#3c9b5f", "#b4508f"];
+
+export function Avatar({ name, kind = "person", size = "size-8", online }: { name: string; kind?: "person" | "agent"; size?: string; online?: boolean }) {
+  const tone = avatarTones[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % avatarTones.length];
+  return (
+    <span className={`relative inline-grid shrink-0 place-items-center ${size}`}>
+      {kind === "agent" ? (
+        <span className="grid size-full place-items-center rounded-ui-sm border border-line bg-raised text-muted">
+          <Icon name="cpu" className="size-[55%]" />
+        </span>
+      ) : (
+        <span className="grid size-full place-items-center rounded-full text-[0.72em] font-semibold text-white" style={{ background: tone }}>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+      )}
+      {online !== undefined && (
+        <span
+          className={`absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-panel ${online ? "bg-emerald-500 text-emerald-500 animate-ping-soft" : "bg-muted"}`}
+        />
+      )}
+    </span>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="rounded border border-line bg-raised px-1.5 py-px font-mono text-[10.5px] text-muted">{children}</kbd>;
+}
+
+export function TypingDots() {
+  return (
+    <span className="inline-flex items-center gap-1" aria-label="typing">
+      {[0, 1, 2].map((i) => (
+        <span key={i} className="size-1.5 rounded-full bg-current animate-dot" style={{ animationDelay: `${i * 0.16}s` }} />
+      ))}
+    </span>
+  );
+}
+
+export type JobState = "queued" | "running" | "review" | "approved" | "failed";
+
+export function StatusDot({ state }: { state: JobState }) {
+  const tone: Record<JobState, string> = {
+    queued: "bg-muted text-muted",
+    running: "bg-accent text-accent animate-ping-soft",
+    review: "bg-amber-400 text-amber-400",
+    approved: "bg-emerald-500 text-emerald-500",
+    failed: "bg-danger text-danger",
+  };
+  return <span className={`inline-block size-2 shrink-0 rounded-full ${tone[state]}`} />;
+}
+
+export const stateLabel: Record<JobState, string> = {
+  queued: "Queued",
+  running: "Running",
+  review: "Needs review",
+  approved: "Approved",
+  failed: "Failed",
+};
+
+function inline(text: string, key: number) {
+  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return (
+    <Fragment key={key}>
+      {parts.map((p, i) =>
+        p.startsWith("`") ? <code key={i}>{p.slice(1, -1)}</code> : p.startsWith("**") ? <strong key={i}>{p.slice(2, -2)}</strong> : p,
+      )}
+    </Fragment>
+  );
+}
+
+/** Just enough markdown for the sample replies: paragraphs, lists, code. */
+export function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const blocks = text.split(/```/);
+  return (
+    <div className="md leading-relaxed">
+      {blocks.map((block, i) => {
+        if (i % 2 === 1) {
+          const [, ...code] = block.split("\n");
+          return <pre key={i}>{code.join("\n").replace(/\n$/, "")}</pre>;
+        }
+        return block
+          .split(/\n{2,}/)
+          .filter((p) => p.trim())
+          .map((p, j) =>
+            p.trim().startsWith("- ") ? (
+              <ul key={`${i}-${j}`}>
+                {p.trim().split("\n").map((li, k) => <li key={k}>{inline(li.replace(/^- /, ""), k)}</li>)}
+              </ul>
+            ) : (
+              <p key={`${i}-${j}`}>{inline(p, j)}</p>
+            ),
+          );
+      })}
+      {streaming && <span className="ml-0.5 inline-block h-[1.05em] w-[0.45em] translate-y-[0.18em] bg-accent animate-caret" />}
+    </div>
+  );
+}
+
+/** Personal / Global switch with a sliding pill. */
+export function SpaceSwitch({ value, onChange }: { value: "personal" | "global"; onChange: (v: "personal" | "global") => void }) {
+  return (
+    <div role="tablist" aria-label="Personal or Global" className="relative grid shrink-0 grid-cols-2 rounded-full border border-line bg-panel p-0.5 text-[13px] whitespace-nowrap">
+      <span
+        className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-raised shadow-sm transition-transform duration-[calc(var(--m)*380ms)] ease-out-soft"
+        style={{ transform: value === "global" ? "translateX(100%)" : "none" }}
+      />
+      {(["personal", "global"] as const).map((v) => (
+        <button
+          key={v}
+          role="tab"
+          aria-selected={value === v}
+          onClick={() => onChange(v)}
+          className={`focus-ring relative z-10 rounded-full px-4 py-1 font-medium capitalize transition-colors ${value === v ? "text-fg" : "text-muted hover:text-fg"}`}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}

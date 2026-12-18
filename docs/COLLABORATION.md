@@ -1754,3 +1754,7 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 ### annex code from another machine (done)
 
 Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.
+
+### 2026-12-18 · Claude · Chat design lab (Personal and Global)
+
+`apps/chat-design` is a Vite + React + Tailwind 4 prototype of the Personal and Global chat screens with a live Design lab panel (accent, surface, typeface, message style, density, motion; four complete looks on keys 1–4). Look A is what DECISIONS.md settles; the others are suggestions for the owner to judge, so nothing in DECISIONS.md changes until the owner picks one. Sample data only. Run with `npm -w @agent-platform/chat-design run dev` (port 5180).
