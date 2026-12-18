@@ -1,4 +1,9 @@
-export type AlertChannel = { name: string; send: (text: string) => Promise<void> };
+export interface AlertContext {
+  entries: AlertEntry[];
+  digest: boolean;
+}
+
+export type AlertChannel = { name: string; send: (text: string, context?: AlertContext) => Promise<void> };
 
 export interface AlertEntry {
   at: string;
@@ -57,7 +62,7 @@ export class Alerts {
       this.dropOldestHeld();
       return entry;
     }
-    await this.deliver([entry], `${entry.source}: ${entry.text}`);
+    await this.deliver([entry], `${entry.source}: ${entry.text}`, false);
     return entry;
   }
 
@@ -69,7 +74,7 @@ export class Alerts {
     this.held = [];
     this.droppedHeld = 0;
     try {
-      const sent = await this.deliver(held, digestOf(held, dropped));
+      const sent = await this.deliver(held, digestOf(held, dropped), true);
       if (sent || !this.channels().length) {
         for (const entry of held) entry.held = false;
         return;
@@ -98,11 +103,11 @@ export class Alerts {
     clearInterval(this.timer);
   }
 
-  private async deliver(entries: AlertEntry[], text: string): Promise<boolean> {
+  private async deliver(entries: AlertEntry[], text: string, digest: boolean): Promise<boolean> {
     let anySent = false;
     for (const channel of this.channels()) {
       try {
-        await channel.send(text);
+        await channel.send(text, { entries, digest });
         anySent = true;
         for (const entry of entries) entry.sent.push(channel.name);
       } catch (e) {

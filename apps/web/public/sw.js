@@ -5,6 +5,12 @@ const PAGES = ["/", "/index.html"];
 const TITLES = ["Approval requested", "Task finished", "Task failed"];
 const FALLBACK_TITLE = "New activity";
 const ICON = "/icon-192.png";
+const ALERTS = {
+  runs: { title: "Run alert", hash: "#phone/runs" },
+  watchers: { title: "Watcher alert", hash: "#phone/watchers" },
+  bottlenecks: { title: "Bottleneck warning", hash: "#phone/watchers" },
+  held: { title: "Alerts held during quiet hours", hash: "#phone/watchers" },
+};
 const TASK_ID = /^[A-Za-z0-9-]{1,100}$/;
 
 const isShellRequest = (request, url) => request.method === "GET" && url.origin === self.location.origin && !url.search && SHELL.includes(url.pathname);
@@ -37,8 +43,15 @@ function readPayload(data) {
   }
 }
 
+const alertOf = (payload) => (payload !== null && typeof payload === "object" && typeof payload.alert === "string" && Object.hasOwn(ALERTS, payload.alert) && ALERTS[payload.alert].title === payload.title ? payload.alert : null);
+
 self.addEventListener("push", (event) => {
   const payload = readPayload(event.data);
+  const alert = alertOf(payload);
+  if (alert) {
+    event.waitUntil(self.registration.showNotification(ALERTS[alert].title, { icon: ICON, tag: `alert:${alert}`, data: { alert } }));
+    return;
+  }
   const known = payload !== null && typeof payload === "object" && TITLES.includes(payload.title) && typeof payload.taskId === "string" && TASK_ID.test(payload.taskId);
   const shown = known
     ? self.registration.showNotification(payload.title, { icon: ICON, tag: `${payload.taskId}:${payload.title}`, data: { taskId: payload.taskId } })
@@ -49,7 +62,9 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const id = event.notification.data?.taskId;
-  const target = typeof id === "string" && TASK_ID.test(id) ? new URL(`/#phone/task/${id}`, self.location.origin).href : null;
+  const alert = event.notification.data?.alert;
+  const alertHash = typeof alert === "string" && Object.hasOwn(ALERTS, alert) ? ALERTS[alert].hash : null;
+  const target = typeof id === "string" && TASK_ID.test(id) ? new URL(`/#phone/task/${id}`, self.location.origin).href : alertHash ? new URL(`/${alertHash}`, self.location.origin).href : null;
   event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(async (windows) => {
     const open = windows.find((window) => new URL(window.url).origin === self.location.origin);
     if (!open) return self.clients.openWindow(target ?? new URL("/#phone", self.location.origin).href);

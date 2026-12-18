@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { describe, expect, it, vi } from "vitest";
 import type { AlertEntry, RunSummary } from "../src/api";
 import { canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "../src/ops-lib";
 
@@ -87,5 +89,52 @@ describe("phone routes for runs and watchers", () => {
     expect(phoneRoute("#phone/runs")).toEqual({ view: "runs", taskId: null });
     expect(phoneRoute("#phone/watchers")).toEqual({ view: "watchers", taskId: null });
     expect(isPhoneRoute("#phone/runs")).toBe(true);
+  });
+});
+
+describe("service worker alerts", () => {
+  const ORIGIN = "https://annex.example.test";
+
+  function loadWorker() {
+    const handlers = new Map<string, (event: unknown) => void>();
+    const showNotification = vi.fn(async () => undefined);
+    const client = { url: `${ORIGIN}/#phone`, navigate: vi.fn(async () => client), focus: vi.fn(async () => client) };
+    const clients = { claim: vi.fn(async () => undefined), matchAll: vi.fn(async () => [client]), openWindow: vi.fn(async () => null) };
+    const self = { location: { origin: ORIGIN }, registration: { showNotification }, clients, skipWaiting: vi.fn(), addEventListener: (name: string, handler: (event: unknown) => void) => handlers.set(name, handler) };
+    runInNewContext(readFileSync(new URL("../public/sw.js", import.meta.url), "utf8"), { self, caches: {}, fetch: vi.fn(), URL });
+    return { fire: (name: string, event: object) => handlers.get(name)!(event), showNotification, client };
+  }
+
+  it("shows each alert kind under its own title and nothing the payload adds", () => {
+    const worker = loadWorker();
+    const waitUntil = vi.fn();
+    for (const [alert, title] of [["runs", "Run alert"], ["watchers", "Watcher alert"], ["bottlenecks", "Bottleneck warning"], ["held", "Alerts held during quiet hours"]]) {
+      worker.fire("push", { data: { json: () => ({ title, alert, body: "secret" }) }, waitUntil });
+    }
+    expect(worker.showNotification.mock.calls.map((call) => call.slice(0, 2).map((part) => (typeof part === "string" ? part : (part as { tag: string }).tag)))).toEqual([
+      ["Run alert", "alert:runs"],
+      ["Watcher alert", "alert:watchers"],
+      ["Bottleneck warning", "alert:bottlenecks"],
+      ["Alerts held during quiet hours", "alert:held"],
+    ]);
+  });
+
+  it("shows the plain notice when the kind and title do not match or the kind is unknown", () => {
+    const worker = loadWorker();
+    const waitUntil = vi.fn();
+    worker.fire("push", { data: { json: () => ({ title: "Run alert", alert: "watchers" }) }, waitUntil });
+    worker.fire("push", { data: { json: () => ({ title: "<b>x</b>", alert: "__proto__" }) }, waitUntil });
+    expect(worker.showNotification.mock.calls.map((call) => call[0])).toEqual(["New activity", "New activity"]);
+  });
+
+  it("opens the runs or watchers screen when an alert is tapped", async () => {
+    const worker = loadWorker();
+    const waits: Promise<unknown>[] = [];
+    worker.fire("notificationclick", { notification: { close: vi.fn(), data: { alert: "runs" } }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+    expect(worker.client.navigate).toHaveBeenCalledWith(`${ORIGIN}/#phone/runs`);
+    worker.fire("notificationclick", { notification: { close: vi.fn(), data: { alert: "constructor" } }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+    expect(worker.client.navigate).toHaveBeenCalledTimes(1);
   });
 });
