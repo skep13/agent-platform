@@ -47,11 +47,23 @@ export function Icon({ name, className = "size-4", stroke = 1.75 }: { name: keyo
 }
 
 /** The Extension mark from DECISIONS.md: blue square, red square at its corner. */
-export function ExtensionMark({ className = "size-6" }: { className?: string }) {
+/** Annex's Extension mark: a square with a smaller square at its corner. The
+ *  shape is fixed; the colours are what the lab compares. */
+const extensionColours: Record<string, [string, string]> = {
+  original: ["#3a67e0", "#c8203e"],
+  "teal-red": ["var(--accent)", "#c8203e"],
+  "teal-light": ["var(--accent)", "var(--text)"],
+  "teal-tone": ["var(--accent-strong)", "var(--accent-text)"],
+  inverse: ["var(--text)", "var(--accent)"],
+};
+
+export function ExtensionMark({ className = "size-6", variant }: { className?: string; variant?: string }) {
+  const d = useDesign();
+  const [main, corner] = extensionColours[variant ?? d.annexLogo] ?? extensionColours.original;
   return (
     <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Annex logo">
-      <rect x="6.4" y="19.2" width="35.8" height="35.8" rx="5" fill="#3a67e0" />
-      <rect x="37.1" y="9" width="19.2" height="19.2" rx="3.8" fill="#c8203e" stroke="var(--bg)" strokeWidth="3.2" />
+      <rect x="6.4" y="19.2" width="35.8" height="35.8" rx="5" fill={main} />
+      <rect x="37.1" y="9" width="19.2" height="19.2" rx="3.8" fill={corner} stroke="var(--bg)" strokeWidth="3.2" />
     </svg>
   );
 }

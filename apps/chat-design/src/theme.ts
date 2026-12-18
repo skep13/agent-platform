@@ -64,6 +64,14 @@ export const personalLogos = [
   { id: "ring", name: "Ring", note: "Plain and quiet" },
 ];
 
+export const annexLogos = [
+  { id: "teal-light", name: "Accent + light", note: "One accent; the corner in the text colour" },
+  { id: "teal-red", name: "Accent + red", note: "Keeps the red corner from the original" },
+  { id: "teal-tone", name: "Two tones", note: "Dark and light shades of the accent" },
+  { id: "inverse", name: "Inverse", note: "Light square, accent corner" },
+  { id: "original", name: "Original", note: "Blue and red, fixed colours" },
+];
+
 export type Design = {
   accent: string;
   surface: string;
@@ -77,6 +85,7 @@ export type Design = {
   textSize: "default" | "large";
   companyLogo: string;
   personalLogo: string;
+  annexLogo: string;
 };
 
 type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "messages" | "density" | "motion">;
@@ -85,7 +94,7 @@ type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "m
 export const decided: Design = {
   accent: "teal", surface: "terminal", font: "system", heading: "fraunces", mono: "jetbrains",
   messages: "bubbles", density: "comfortable", motion: "full", detail: "full", textSize: "large",
-  companyLogo: "orbit", personalLogo: "prompt",
+  companyLogo: "orbit", personalLogo: "prompt", annexLogo: "teal-light",
 };
 
 const previous: Look = { accent: "blue", surface: "matte", font: "inter", heading: "match", mono: "jetbrains", messages: "open", density: "comfortable", motion: "full" };
@@ -177,6 +186,7 @@ export function describe(d: Design) {
     `Text: ${d.textSize}`,
     `Company logo: ${find(companyLogos, d.companyLogo).name}`,
     `Personal logo: ${find(personalLogos, d.personalLogo).name}`,
+    `Annex logo: ${find(annexLogos, d.annexLogo).name}`,
   ].join(" · ");
 }
 

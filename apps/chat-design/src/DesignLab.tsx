@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { CompanyMark, ExtensionMark, Icon, PersonalMark } from "./parts";
 import type { Page } from "./Sites";
-import { accents, companyLogos, contrast, decided, describe, fonts, headings, isLook, monos, personalLogos, presets, resolve, surfaces, type Design } from "./theme";
+import { accents, annexLogos, companyLogos, contrast, decided, describe, fonts, headings, isLook, monos, personalLogos, presets, resolve, surfaces, type Design } from "./theme";
 
 export const pages: { id: Page; name: string; group: string }[] = [
   { id: "roa", name: "Room of AIs", group: "Websites" },
@@ -169,10 +169,16 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
               ))}
             </div>
           </Row>
-          <Row label="Annex">
-            <div className="flex items-center gap-2.5 rounded-ui-sm border border-line p-2 text-[12px] text-muted">
-              <ExtensionMark className="size-8" /> The Extension · decided
+          <Row label="Annex · colours of the Extension">
+            <div className="grid grid-cols-5 gap-1.5">
+              {annexLogos.map((l) => (
+                <button key={l.id} onClick={() => set("annexLogo", l.id)} aria-pressed={design.annexLogo === l.id} title={`${l.name} · ${l.note}`}
+                  className={`focus-ring flex flex-col items-center gap-1.5 rounded-ui-sm border p-2 text-center text-[10.5px] leading-tight transition ${design.annexLogo === l.id ? "border-accent bg-accent/10" : "border-line hover:border-fg/30"}`}>
+                  <ExtensionMark variant={l.id} className="size-8" />{l.name}
+                </button>
+              ))}
             </div>
+            <p className="mt-1.5 text-[11.5px] text-muted">{annexLogos.find((l) => l.id === design.annexLogo)?.note}. The first four follow the accent you pick.</p>
           </Row>
         </Section>
 
