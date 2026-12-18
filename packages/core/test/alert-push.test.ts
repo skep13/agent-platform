@@ -106,6 +106,32 @@ function decryptAsUserAgent(body: Buffer): string {
   return padded.subarray(0, -1).toString("utf8");
 }
 
+describe("a channel with several kinds in one send", () => {
+  const entry = (source: string) => ({ at: "now", source, text: "x", sent: [], failed: [] });
+  const channel = (outcomes: Record<string, "ok" | "none" | "throw">) => {
+    const push = {
+      subscriptionCount: () => 1,
+      notifyAlert: async (kind: AlertKind) => {
+        if (outcomes[kind] === "throw") throw new Error("down");
+        return outcomes[kind] === "ok" ? { sent: 1, failed: 0 } : { sent: 0, failed: 1 };
+      },
+    };
+    return pushAlertChannels(push, () => SUBJECT, kindOfWatcher)[0]!;
+  };
+  const both = { entries: [entry("Run a"), entry("Watcher ci")], digest: false };
+
+  it("counts as sent when any kind went out, whichever order they fail in", async () => {
+    await expect(channel({ runs: "ok", watchers: "none" }).send("t", both)).resolves.toBeUndefined();
+    await expect(channel({ runs: "none", watchers: "ok" }).send("t", both)).resolves.toBeUndefined();
+    await expect(channel({ runs: "ok", watchers: "throw" }).send("t", both)).resolves.toBeUndefined();
+  });
+
+  it("fails only when every kind failed", async () => {
+    await expect(channel({ runs: "none", watchers: "none" }).send("t", both)).rejects.toThrow(/Web Push/);
+    await expect(channel({ runs: "throw", watchers: "none" }).send("t", both)).rejects.toThrow(/Web Push/);
+  });
+});
+
 describe("who gets alert pushes", () => {
   const ENDPOINT = "https://push.example.test/send/one";
   const subscription = { endpoint: ENDPOINT, keys: { p256dh: "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4", auth: "BTBZMqHH6r4Tts7J_aSIgg" } };

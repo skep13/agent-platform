@@ -1713,13 +1713,16 @@ action, answered on Discord, Telegram or Slack.
 
 In the owner's own chats the agent also has a `start_run` tool: `name`,
 `command` (the program and its arguments as a list) and `repo` (default: the
-chat's repository). It starts a run exactly as `POST /api/runs` does, so the
-same rules hold: the repository must be on the server's list and the command
-a non-empty list, both checked before the owner is asked. The tool asks the
-owner every time, showing the whole command (the question is never
-remembered), because the run executes outside the sandbox. It is not offered
-in a chat a named token made or wrote in, in an unattended chat, or on a
-server without the agent.
+chat's repository; when the chat's folder is not on the server's list, `repo`
+must name a listed one, and an empty `repo` is refused). It starts a run
+exactly as `POST /api/runs` does, so the same rules hold: the repository must
+be on the server's list and the command a non-empty list, both checked before
+the owner is asked. The tool asks the owner every time, showing the whole
+command exactly as it will run (the question is never remembered), because
+the run executes outside the sandbox. A command longer than 1,500 characters
+as shown is refused instead of being cut. It is not offered in a chat a named
+token made or wrote in, in an unattended chat, in a read-only (plan) chat, or
+on a server without the agent.
 
 ## Watchers
 

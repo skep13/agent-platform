@@ -575,7 +575,7 @@ export class ChatService {
   }
 
   private mayStartRun(l: Live, actor: string): boolean {
-    return this.deps.startRun !== undefined && !l.unattended && !this.causedByToken(l, actor);
+    return this.deps.startRun !== undefined && l.mode !== "plan" && !l.unattended && !this.causedByToken(l, actor);
   }
 
   private handoffRepo(l: Live): string | undefined {
