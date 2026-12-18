@@ -1,7 +1,7 @@
 # Phone app
 
 The core's own web app, installed to the home screen, is the phone client
-(see "Phone and remote access" in [DECISIONS.md](DECISIONS.md)). It has three
+(see "Phone and remote access" in [DECISIONS.md](DECISIONS.md)). It has these
 views at `/#phone`:
 
 - **Approvals**: every command waiting for an answer, across all running and
@@ -11,6 +11,13 @@ views at `/#phone`:
 - **Ask**: start a task, then follow it.
 - **Follow**: every task with its status; open one for its live timeline,
   result and actions (stop, cancel, approve, reject, answer).
+- **Runs**: training runs with their status, latest metrics and the rules
+  that fired. Open one for its metrics, notes and the end of its log, pick two
+  to compare, or stop a run Annex started.
+- **Watchers**: each watcher's last state, last alert and recovery. Read-only.
+
+Runs and watchers are for the owner token; with a named token those two views
+only say so.
 
 It uses the same routes as the desktop web app and keeps up through the same
 event stream (`GET /api/events`), and also reloads when the app comes back to
@@ -67,8 +74,12 @@ the app opens but shows an error until the core answers.
 Tap **Turn notifications on** in the installed app and allow them. This needs
 the owner (a named token gets 403). A notification is sent when a task asks
 for an approval, finishes or fails. It says only "Approval requested", "Task
-finished" or "Task failed"; tapping it opens that task. The prompt, command,
-result, error and note are never in it. A notification can arrive after the
+finished" or "Task failed"; tapping it opens that task. Alerts from runs and
+watchers, and bottleneck warnings, arrive too: "Run alert", "Watcher alert" or
+"Bottleneck warning", and tapping one opens Runs or Watchers. During quiet
+hours (`quietHours`) none are sent; when they end one "Alerts held during quiet
+hours" arrives for all of them. The prompt, command,
+result, error and note, and the name or metrics of a run, are never in it. A notification can arrive after the
 question was answered somewhere else.
 
 Turn notifications off on the device before you stop using it: signing out
