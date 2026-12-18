@@ -13,7 +13,8 @@ views at `/#phone`:
   result and actions (stop, cancel, approve, reject, answer).
 - **Runs**: training runs with their status, latest metrics and the rules
   that fired. Open one for its metrics, notes and the end of its log, pick two
-  to compare, or stop a run Annex started.
+  to compare, stop a run Annex started, or ask for a fix (for a run that allows
+  the fix action; the job starts only after you approve it).
 - **Watchers**: each watcher's last state, last alert and recovery. Read-only.
 
 Runs and watchers are for the owner token; with a named token those two views

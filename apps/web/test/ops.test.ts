@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import type { AlertEntry, RunSummary } from "../src/api";
-import { canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "../src/ops-lib";
+import { canFix, canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "../src/ops-lib";
 
 function run(over: Partial<RunSummary> = {}): RunSummary {
   return { id: "r1", name: "train", status: "running", command: ["python", "train.py"], createdAt: "2026-12-18T00:00:00Z", params: {}, rules: { nan: true }, actions: [], fired: [], notes: [], latest: {}, ...over };
@@ -37,6 +37,15 @@ describe("stopping", () => {
     expect(canStop(run())).toBe(true);
     expect(canStop(run({ status: "finished" }))).toBe(false);
     expect(canStop(run({ command: undefined, tracker: { kind: "mlflow", ref: "abc" } }))).toBe(false);
+  });
+});
+
+describe("asking for a fix", () => {
+  it("offers a fix only for a run that allows the fix action", () => {
+    expect(canFix(run())).toBe(false);
+    expect(canFix(run({ actions: ["stop"] }))).toBe(false);
+    expect(canFix(run({ actions: ["stop", "fix"] }))).toBe(true);
+    expect(canFix(run({ actions: ["fix"], status: "finished" }))).toBe(true);
   });
 });
 

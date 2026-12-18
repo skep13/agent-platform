@@ -217,10 +217,10 @@ Some later pieces were built first, to make it usable every day.
   Watchers tabs); run, watcher and bottleneck alerts as Web Push, held in
   quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
   and the chat agent's `start_run` tool, which asks the owner each time
-  ([API.md](API.md#training-runs-and-experiments)).
+  ([API.md](API.md#training-runs-and-experiments)); the screens also have a
+  Fix button, `POST /api/runs/:id/fix`, which asks for approval like a rule.
 - **Not built in M3:** adding watchers from chat or the API (config.yaml
-  only, on purpose); a button to ask for a fix from the screens (fix is only
-  offered by a run's own rules); a per-kind switch for alert pushes. The
+  only, on purpose); a per-kind switch for alert pushes. The
   trackers were tested against local fakes only, never a real MLflow,
   Weights & Biases or TensorBoard.
 

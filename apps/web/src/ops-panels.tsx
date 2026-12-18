@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type AlertEntry, type RunComparison, type RunDetail, type RunSummary, type WatcherInfo } from "./api";
-import { canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "./ops-lib";
+import { canFix, canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "./ops-lib";
 
 const REFRESH_MS = 15_000;
 
@@ -65,6 +65,11 @@ function RunOpen({ skin, run, fail, back }: { skin: Skin; run: RunDetail; fail: 
     if (!confirm(`Stop the run ${run.name}?`)) return;
     api.stopRun(run.id).then(back, fail);
   };
+  const [asked, setAsked] = useState(false);
+  const fix = () => {
+    if (!confirm(`Ask for a coding job to fix the run ${run.name}? You will be asked to approve it on Discord, Telegram or Slack.`)) return;
+    api.fixRun(run.id).then(() => setAsked(true), fail);
+  };
   const stoppable = canStop(run);
   return (
     <>
@@ -76,7 +81,11 @@ function RunOpen({ skin, run, fail, back }: { skin: Skin; run: RunDetail; fail: 
         {run.tracker && <p className={c.dim}>Followed in {run.tracker.kind}: {run.tracker.ref}</p>}
         <p className={c.dim}>Asks to: {run.actions.length ? run.actions.join(", ") : "nothing, it only alerts"}</p>
         {ruleHits(run).map((hit) => <p key={hit} className={c.warn}>{hit}</p>)}
-        <div className={c.actions}>{stoppable && <button className="danger" onClick={stop}>Stop</button>}</div>
+        {asked && <p className={c.dim}>Asked. The job starts only if you approve it where you approve tasks.</p>}
+        <div className={c.actions}>
+          {canFix(run) && <button onClick={fix} disabled={asked}>Fix</button>}
+          {stoppable && <button className="danger" onClick={stop}>Stop</button>}
+        </div>
       </div>
       <div className={c.card}>
         <b>Metrics</b>

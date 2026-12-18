@@ -32,6 +32,8 @@ export const ruleHits = (run: Pick<RunSummary, "fired">): string[] => run.fired.
 
 export const canStop = (run: Pick<RunSummary, "status" | "command">): boolean => run.status === "running" && run.command !== undefined;
 
+export const canFix = (run: Pick<RunSummary, "actions">): boolean => run.actions.includes("fix");
+
 export function toggleCompare(selected: string[], id: string): string[] {
   if (selected.includes(id)) return selected.filter((picked) => picked !== id);
   return [...selected, id].slice(-COMPARED);
