@@ -1,14 +1,15 @@
 import { useState, type ReactNode } from "react";
+import { GLOBAL, PERSONAL } from "./brand";
 import { CompanyMark, ExtensionMark, Icon, PersonalMark } from "./parts";
 import type { Page } from "./Sites";
 import { accents, annexLogos, companyLogos, contrast, decided, describe, fonts, headings, isLook, monos, personalLogos, presets, resolve, surfaces, type Design } from "./theme";
 
 export const pages: { id: Page; name: string; group: string }[] = [
   { id: "roa", name: "Room of AIs", group: "Websites" },
-  { id: "annex-site", name: "Annex", group: "Websites" },
-  { id: "personal-site", name: "Personal", group: "Websites" },
-  { id: "annex", name: "Annex", group: "Apps" },
-  { id: "personal", name: "Personal", group: "Apps" },
+  { id: "annex-site", name: GLOBAL, group: "Websites" },
+  { id: "personal-site", name: PERSONAL, group: "Websites" },
+  { id: "annex", name: GLOBAL, group: "Apps" },
+  { id: "personal", name: PERSONAL, group: "Apps" },
 ];
 
 function Section({ title, hint, children, open: start = true }: { title: string; hint?: string; children: ReactNode; open?: boolean }) {
@@ -159,7 +160,7 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
               ))}
             </div>
           </Row>
-          <Row label="Personal (name to come)">
+          <Row label={PERSONAL}>
             <div className="grid grid-cols-4 gap-1.5">
               {personalLogos.map((l) => (
                 <button key={l.id} onClick={() => set("personalLogo", l.id)} aria-pressed={design.personalLogo === l.id} title={l.note}

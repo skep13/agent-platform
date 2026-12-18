@@ -12,9 +12,9 @@ npm -w @agent-platform/chat-design run dev   # http://localhost:5180
 |---|---|
 | Room of AIs site | The parent company: both products, principles, the homelab status band |
 | Annex site | The global product (planned): a live shared thread, features, how sharing works |
-| Personal site | The self-hosted agent (name to come): an animated terminal job, the model list, features |
+| Oriel site | The personal, self-hosted agent: an animated terminal job, the model list, features |
 | Annex app | A shared project: people and agents in one thread, file-by-file sharing, shared job results |
-| Personal app | Your own agent: run activity, a job card with approval, the review drawer, streamed replies |
+| Oriel app | Your own agent: run activity, a job card with approval, the review drawer, streamed replies |
 
 The **Design lab** panel (⌘.) changes everything live: page, logos (Room of
 AIs and Personal candidates; Annex keeps the Extension), accent colour,
