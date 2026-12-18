@@ -38,7 +38,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-18 · drew-codes-things · M3 extras: screens, alert pushes, start_run (branch `m3-extras-18dec`, not pushed)
+### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
+
+- Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
+  Node 26.13.0, Git 2.56.1) with origin/main d483b59: `annex install
+  --system`, a work repository in `%ProgramData%\annex-work`, a coding task
+  run by a local stand-in model, then `annex pr <task>`. The service, as
+  `annex`, pushed the task's branch over HTTPS with the token from
+  `ANNEX_GITHUB_TOKEN` in `%ProgramData%\Annex\env` (a fine-grained token
+  for one throwaway repository: contents and pull requests read and write)
+  and opened the pull request. So `safe.directory` for `annex-work` survives
+  `pushEnv`'s `GIT_CONFIG_*` entries on Windows.
+- Seen on the way, all from the test setup and not Annex: without contents
+  write GitHub answers 403 "Write access to repository not granted"; a work
+  repository made with `git init` instead of cloned gets 422 "no history in
+  common with main" when the pull request is opened. Both messages reach the
+  CLI as written.
+
+### 2026-12-18 · drew-codes-things · M3 extras: screens, alert pushes, start_run (branch `m3-extras-18dec`)
 
 - Screens: `ops-lib.ts` (pure helpers) and `ops-panels.tsx` in `apps/web`,
   shown in the chat's side panel (Training runs, Watchers; `/runs`,
@@ -57,7 +74,9 @@ changes that touch the same files should be done one at a time, not in parallel.
 - `start_run` chat tool (`run-tool.ts`, `ChatService` option `startRun`):
   same gate as `start_job`, asks every time.
 - Still left: watchers from chat or the API (config.yaml only, on purpose).
-  The trackers were tested against local fakes only.
+  The trackers were tested against local fakes only. Two display lows from
+  review: the remote fix question (Discord, Telegram, Slack) shows the run
+  name unescaped, and the chat's tool-call step line shows raw arguments.
 
 ### 2026-12-17 · drew-codes-things · M3: hand-off, runs, watchers, quiet hours (branch `m3-17dec`)
 
