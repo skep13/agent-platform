@@ -7,7 +7,6 @@ const MAX_ARGS = 64;
 const MAX_ARG_CHARS = 2_000;
 const MAX_SHOWN_COMMAND_CHARS = 1_500;
 const PLAIN_ARG = /^[\w@%+=:,./-]+$/;
-const HIDDEN_CHARS = /[\p{Cf}\p{Zl}\p{Zp}\p{Cc}]/gu;
 
 export interface RunRequest {
   name: string;
@@ -21,9 +20,18 @@ export interface RunToolDeps {
   defaultRepo: string | undefined;
 }
 
-const escapeHidden = (text: string): string => text.replace(HIDDEN_CHARS, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`);
+const PRINTABLE_ASCII_FIRST = 0x20;
+const PRINTABLE_ASCII_LAST = 0x7e;
 
-const quoteArg = (arg: string): string => (PLAIN_ARG.test(arg) ? arg : `"${escapeHidden(arg.replace(/[\\"]/g, "\\$&"))}"`);
+const escapeNonAscii = (text: string): string =>
+  Array.from(text, (ch) => {
+    const code = ch.codePointAt(0)!;
+    return code >= PRINTABLE_ASCII_FIRST && code <= PRINTABLE_ASCII_LAST ? ch : `\\u{${code.toString(16)}}`;
+  }).join("");
+
+const escapeHidden = (text: string): string => escapeNonAscii(text.replace(/\\/g, "\\\\"));
+
+const quoteArg = (arg: string): string => (PLAIN_ARG.test(arg) ? arg : `"${escapeNonAscii(arg.replace(/[\\"]/g, "\\$&"))}"`);
 
 function readName(raw: unknown): string | null {
   const name = typeof raw === "string" ? raw.trim() : "";
