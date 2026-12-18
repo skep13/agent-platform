@@ -41,6 +41,16 @@ interface Notice {
   urgency: "high" | "normal";
 }
 
+export type AlertKind = "runs" | "watchers" | "bottlenecks" | "held";
+
+const ALERT_TITLES: Record<AlertKind, string> = {
+  runs: "Run alert",
+  watchers: "Watcher alert",
+  bottlenecks: "Bottleneck warning",
+  held: "Alerts held during quiet hours",
+};
+const ALERT_NOTICE: Notice = { title: "", ttl: RESULT_TTL_SECONDS, urgency: "normal" };
+
 const NOTICES: Partial<Record<TaskEvent["type"], Notice>> = {
   approval: { title: "Approval requested", ttl: APPROVAL_TTL_SECONDS, urgency: "high" },
   done: { title: "Task finished", ttl: RESULT_TTL_SECONDS, urgency: "normal" },
@@ -311,18 +321,26 @@ export class PushService {
     return status >= 200 && status < 300;
   }
 
-  async notify(taskId: string, event: TaskEvent, subject: string): Promise<{ sent: number; failed: number }> {
-    const notice = pushNotice(event);
-    if (!notice) return { sent: 0, failed: 0 };
+  private async fanOut(payload: Buffer, notice: Notice, subject: string): Promise<{ sent: number; failed: number }> {
     const list = [...this.list()];
     const room = Math.max(0, MAX_IN_FLIGHT_SENDS - this.inFlight);
     const now = list.slice(0, room);
-    const payload = Buffer.from(JSON.stringify({ title: notice.title, taskId }));
     this.inFlight += now.length;
     const results = await Promise.allSettled(
       now.map((subscription) => this.deliver(subscription, payload, notice, subject).finally(() => this.inFlight--)),
     );
     const sent = results.filter((result) => result.status === "fulfilled" && result.value).length;
     return { sent, failed: list.length - sent };
+  }
+
+  async notify(taskId: string, event: TaskEvent, subject: string): Promise<{ sent: number; failed: number }> {
+    const notice = pushNotice(event);
+    if (!notice) return { sent: 0, failed: 0 };
+    return this.fanOut(Buffer.from(JSON.stringify({ title: notice.title, taskId })), notice, subject);
+  }
+
+  async notifyAlert(kind: AlertKind, subject: string): Promise<{ sent: number; failed: number }> {
+    const title = ALERT_TITLES[kind];
+    return this.fanOut(Buffer.from(JSON.stringify({ title, alert: kind })), { ...ALERT_NOTICE, title }, subject);
   }
 }

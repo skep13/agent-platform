@@ -157,6 +157,7 @@ export type RouteMount = (app: Hono<Env>) => void;
 
 export interface AppExtras {
   mounts?: RouteMount[];
+  push?: PushService;
   doctorChecks?: () => Promise<DoctorCheck[]>;
 }
 
@@ -313,7 +314,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
   };
 
-  const push = new PushService(join(config.dataDir, "push"));
+  const push = extras.push ?? new PushService(join(config.dataDir, "push"));
   const pushSubject = `https://${config.server.allowedHosts[0] ?? "localhost"}`;
   tasks.on("event", (taskId: string, event: TaskEvent) => {
     if (!pushNotice(event)) return;

@@ -23,6 +23,8 @@ import { startMcp } from "./mcp.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
+import { pushAlertChannels } from "./alert-push.js";
+import { PushService } from "./push.js";
 import { trackersFrom } from "./trackers.js";
 import { RunStore } from "./runs.js";
 import { bottleneckRoutes, runRoutes, watcherRoutes } from "./ops-routes.js";
@@ -152,10 +154,13 @@ const remoteApprover: RemoteApprover = {
 tasks.setRemoteApprover(remoteApprover);
 const slackChannel = config.connectors.slack?.channelId ?? null;
 const quietNow = () => isQuietAt(config.quietHours, new Date());
+const push = new PushService(join(config.dataDir, "push"));
+const pushSubject = () => `https://${config.server.allowedHosts[0] ?? "localhost"}`;
 const alerts = new Alerts(() => [
   ...(assistant?.discord.configured ? [{ name: "discord", send: (text: string) => assistant.discord.send(text) }] : []),
   ...(assistant && !assistant.discord.configured && assistant.telegram.status().allowed.length ? [{ name: "telegram", send: (text: string) => assistant.telegram.broadcast(text) }] : []),
   ...(slackChannel && connectors.reachable() ? [{ name: "slack", send: (text: string) => connectors.send("slack", slackChannel, text) }] : []),
+  ...pushAlertChannels(push, pushSubject, (name) => config.watchers.find((w) => w.name === name)?.kind),
 ], () => new Date(), quietNow);
 alerts.startSendingHeld();
 const trackerSetup = trackersFrom(config.trackers);
@@ -229,6 +234,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
+  push,
   mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
