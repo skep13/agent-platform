@@ -104,3 +104,25 @@ Owner's call. It replaces the **Names** section above where they differ.
   "Personal". Do not rename code, commands or `~/.annex` until both are decided.
 - **Tether** is not a candidate: it was an earlier name for Annex. Remove it
   from the Room of AIs site's project list.
+
+### 2026-12-18 · Look direction
+
+The owner picked a look in the design lab. It is the general direction for
+the Room of AIs site, Annex and the personal agent, and still needs work. It
+replaces the **Colour** and **Look by surface** sections above where they
+differ.
+
+| | Choice |
+|---|---|
+| Accent | Teal: `#14a39a`, buttons `#0b7a73` (white labels pass AA), links `#5fd6cc` |
+| Surface | Terminal: near-black `#09090a`, panel `#0e0f10`, raised `#151617`, line `#222325`, text `#e4e4e4`, muted `#86888c`, small 3px corners |
+| Type | SF Pro (system font) for text, Fraunces for headings, JetBrains Mono for code |
+| Messages | Bubbles, comfortable spacing |
+| Detail | Full: jobs, members and stats shown |
+| Text | Large by default |
+| Motion | Full, and off when the OS asks for reduced motion |
+| Logos | Room of AIs: Orbit. Personal agent: Prompt. Annex: the Extension |
+
+Still true: red only for real problems, and no gradients or glow. Open: the
+Extension icon is blue and red, so whether it stays as it is, or is
+recoloured to teal, against a teal interface.

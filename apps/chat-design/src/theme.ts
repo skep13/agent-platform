@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
-// Every option the design lab offers. "Decided" marks what docs/DECISIONS.md
-// already settles; the rest are suggestions to judge against it. Button tones
+// Every option the design lab offers. "Chosen" marks the owner's picks of
+// 2026-12-18 (docs/DECISIONS.md); the rest stay available to compare. Button tones
 // ("strong") are chosen so white text on them passes WCAG AA (4.5:1).
 
 export type Accent = { id: string; name: string; note: string; base: string; strong: string; text: string; ink: string };
@@ -16,19 +16,19 @@ export type Surface = {
 export type Font = { id: string; name: string; stack: string; note: string };
 
 export const accents: Accent[] = [
-  { id: "blue", name: "Marina blue", note: "Decided · from Marina's eye", base: "#3a67e0", strong: "#2f5bd3", text: "#7aa2ff", ink: "#ffffff" },
+  { id: "blue", name: "Marina blue", note: "Previous accent · from Marina's eye", base: "#3a67e0", strong: "#2f5bd3", text: "#7aa2ff", ink: "#ffffff" },
   { id: "orange", name: "Marina orange", note: "Her other eye", base: "#e0773a", strong: "#b4561f", text: "#ffa36e", ink: "#ffffff" },
   { id: "indigo", name: "Indigo", note: "Cooler, more 'developer tool'", base: "#5b5fe0", strong: "#5054d1", text: "#a3a6ff", ink: "#ffffff" },
-  { id: "teal", name: "Teal", note: "Calm, reads as 'healthy'", base: "#14a39a", strong: "#0b7a73", text: "#5fd6cc", ink: "#ffffff" },
+  { id: "teal", name: "Teal", note: "Chosen · calm, reads as 'healthy'", base: "#14a39a", strong: "#0b7a73", text: "#5fd6cc", ink: "#ffffff" },
   { id: "green", name: "Moss", note: "Terminal-ish without neon", base: "#3c9b5f", strong: "#2a7746", text: "#7cd39b", ink: "#ffffff" },
   { id: "mono", name: "Graphite", note: "No colour at all; white is the accent", base: "#e8e9ec", strong: "#e8e9ec", text: "#ffffff", ink: "#0e0f12" },
 ];
 
 export const surfaces: Surface[] = [
-  { id: "matte", name: "Matte", note: "Decided · flat dark panels", bg: "#0e0f12", panel: "#15171b", raised: "#1b1d22", line: "#24272d", text: "#e8e9ec", muted: "#8a8f99", radius: 10 },
+  { id: "matte", name: "Matte", note: "Previous default · flat dark panels", bg: "#0e0f12", panel: "#15171b", raised: "#1b1d22", line: "#24272d", text: "#e8e9ec", muted: "#8a8f99", radius: 10 },
   { id: "soft", name: "Soft", note: "Rounder, layered, a little warmer", bg: "#111214", panel: "#18191d", raised: "#212329", line: "#2b2e35", text: "#ecedf0", muted: "#9297a2", radius: 18 },
   { id: "midnight", name: "Midnight", note: "Blue-black, pairs with blue/indigo", bg: "#0b0d14", panel: "#10131c", raised: "#171b27", line: "#212638", text: "#e6e8f0", muted: "#8790a6", radius: 12 },
-  { id: "terminal", name: "Terminal", note: "Square, dense, log-like", bg: "#09090a", panel: "#0e0f10", raised: "#151617", line: "#222325", text: "#e4e4e4", muted: "#86888c", radius: 3 },
+  { id: "terminal", name: "Terminal", note: "Chosen · square, near-black", bg: "#09090a", panel: "#0e0f10", raised: "#151617", line: "#222325", text: "#e4e4e4", muted: "#86888c", radius: 3 },
   { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#5c6069", radius: 12 },
 ];
 
@@ -37,12 +37,12 @@ export const fonts: Font[] = [
   { id: "geist", name: "Geist", stack: "'Geist Variable', system-ui, sans-serif", note: "Sharper, Vercel-style" },
   { id: "plex", name: "IBM Plex Sans", stack: "'IBM Plex Sans Variable', system-ui, sans-serif", note: "Technical, a bit of character" },
   { id: "manrope", name: "Manrope", stack: "'Manrope Variable', system-ui, sans-serif", note: "Rounded, friendlier" },
-  { id: "system", name: "SF Pro", stack: "-apple-system, BlinkMacSystemFont, system-ui, sans-serif", note: "Native on macOS" },
+  { id: "system", name: "SF Pro", stack: "-apple-system, BlinkMacSystemFont, system-ui, sans-serif", note: "Chosen · native on Apple devices" },
 ];
 
 export const headings: Font[] = [
   { id: "match", name: "Same as body", stack: "", note: "One typeface everywhere" },
-  { id: "fraunces", name: "Fraunces", stack: "'Fraunces Variable', Georgia, serif", note: "Serif, warm, editorial" },
+  { id: "fraunces", name: "Fraunces", stack: "'Fraunces Variable', Georgia, serif", note: "Chosen · serif, warm" },
   { id: "instrument", name: "Instrument Serif", stack: "'Instrument Serif', Georgia, serif", note: "Serif, elegant, high contrast" },
 ];
 
@@ -54,12 +54,12 @@ export const monos: Font[] = [
 
 export const companyLogos = [
   { id: "dots", name: "Three dots", note: "Current company mark" },
-  { id: "orbit", name: "Orbit", note: "From the 13 Dec site redesign" },
+  { id: "orbit", name: "Orbit", note: "Chosen · from the 13 Dec site redesign" },
   { id: "rooms", name: "Three rooms", note: "New: the rooms, one lit" },
 ];
 export const personalLogos = [
   { id: "lit", name: "Lit room", note: "A room with a light on" },
-  { id: "prompt", name: "Prompt", note: "Terminal-first" },
+  { id: "prompt", name: "Prompt", note: "Chosen · terminal-first" },
   { id: "corner", name: "Corner", note: "Echoes Annex's square" },
   { id: "ring", name: "Ring", note: "Plain and quiet" },
 ];
@@ -79,20 +79,25 @@ export type Design = {
   personalLogo: string;
 };
 
+type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "messages" | "density" | "motion">;
+
+/** The owner's picks, 2026-12-18. The general direction; still being refined. */
 export const decided: Design = {
-  accent: "blue", surface: "matte", font: "inter", heading: "match", mono: "jetbrains",
-  messages: "open", density: "comfortable", motion: "full", detail: "simple", textSize: "default",
-  companyLogo: "dots", personalLogo: "lit",
+  accent: "teal", surface: "terminal", font: "system", heading: "fraunces", mono: "jetbrains",
+  messages: "bubbles", density: "comfortable", motion: "full", detail: "full", textSize: "large",
+  companyLogo: "orbit", personalLogo: "prompt",
 };
 
-// Four complete looks to flip between with keys 1–4. Logos, text size and
+const previous: Look = { accent: "blue", surface: "matte", font: "inter", heading: "match", mono: "jetbrains", messages: "open", density: "comfortable", motion: "full" };
+
+// Complete looks to flip between with keys 1–5. Logos, text size and
 // detail level stay as you set them.
-type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "messages" | "density" | "motion">;
 export const presets: { key: string; name: string; look: Look }[] = [
-  { key: "1", name: "A · Decided", look: decided },
-  { key: "2", name: "B · Soft studio", look: { accent: "teal", surface: "soft", font: "geist", heading: "match", mono: "geistmono", messages: "bubbles", density: "comfortable", motion: "full" } },
+  { key: "1", name: "A · Chosen", look: decided },
+  { key: "2", name: "B · Previous", look: previous },
   { key: "3", name: "C · Operator", look: { accent: "mono", surface: "terminal", font: "plex", heading: "match", mono: "jetbrains", messages: "open", density: "compact", motion: "subtle" } },
   { key: "4", name: "D · Editorial", look: { accent: "blue", surface: "paper", font: "inter", heading: "instrument", mono: "sfmono", messages: "bubbles", density: "comfortable", motion: "full" } },
+  { key: "5", name: "E · Soft studio", look: { accent: "teal", surface: "soft", font: "geist", heading: "match", mono: "geistmono", messages: "bubbles", density: "comfortable", motion: "full" } },
 ];
 
 export const isLook = (d: Design, l: Look) => (Object.keys(l) as (keyof Look)[]).every((k) => d[k] === l[k]);
