@@ -125,6 +125,7 @@ const chats = agent
       sandboxDir: agent.sandboxDir,
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
+      startRun: (given) => runs.start(given),
       extraTools: () => mcp?.tools ?? [],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),

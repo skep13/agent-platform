@@ -32,6 +32,7 @@ import { browserTools, type BrowserEvent } from "./browser-tools.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
+import { startRunTool, type RunRequest } from "./run-tool.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -68,6 +69,8 @@ export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
 export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; ownerOnly?: boolean }) => Promise<boolean>;
+
+export type RunStarter = (given: RunRequest) => { id: string; name: string };
 
 export class ChatStateError extends Error {
   constructor(
@@ -126,6 +129,7 @@ export interface ChatServiceDeps {
   guard?: Guard;
   projects?: ProjectStore;
   startJob?: JobStarter;
+  startRun?: RunStarter;
 }
 
 interface Pending {
@@ -526,7 +530,8 @@ export class ChatService {
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing];
+    const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, isListed: (repo) => this.deps.resolveRepo(repo) !== null, defaultRepo: this.handoffRepo(l) })] : [];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
       const jailed = l.unattended || byToken;
@@ -567,6 +572,10 @@ export class ChatService {
 
   private mayHandOff(l: Live, actor: string): boolean {
     return this.deps.startJob !== undefined && !l.unattended && !this.causedByToken(l, actor);
+  }
+
+  private mayStartRun(l: Live, actor: string): boolean {
+    return this.deps.startRun !== undefined && !l.unattended && !this.causedByToken(l, actor);
   }
 
   private handoffRepo(l: Live): string | undefined {

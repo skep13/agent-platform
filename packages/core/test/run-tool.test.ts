@@ -1,0 +1,157 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { ChatService, type ChatEvent } from "../src/chat-service.js";
+import { normalizeConfig } from "../src/config.js";
+import type { Turn, TurnFn } from "../src/llm.js";
+import { Registry } from "../src/registry.js";
+import { RunError } from "../src/runs.js";
+import { START_RUN_TOOL, startRunTool, type RunRequest } from "../src/run-tool.js";
+import { DEFAULT_MAX_REVISIONS, TaskStore } from "../src/tasks.js";
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
+const say = (text: string): Turn => ({ content: text, toolCalls: [] });
+
+function repo(): string {
+  const dir = mkdtempSync(join(tmpdir(), "annex-runtool-repo-"));
+  git(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, "train.py"), "print('loss=1')\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "start");
+  return dir;
+}
+
+async function setup(turn: TurnFn, startRun?: (given: RunRequest) => { id: string; name: string }) {
+  const workspace = repo();
+  const home = mkdtempSync(join(tmpdir(), "annex-runtool-home-"));
+  const cfg = normalizeConfig({ server: { auth: "off" }, providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9 } } });
+  const reg = new Registry(cfg, async () => ["coder"]);
+  await reg.refresh();
+  const tasks = new TaskStore(reg, async () => "", mkdtempSync(join(tmpdir(), "annex-runtool-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn, workspace, repos: [] });
+  const started: RunRequest[] = [];
+  const starter = startRun ?? ((given: RunRequest) => (started.push(given), { id: `run-${started.length}`, name: given.name }));
+  const chats = new ChatService({
+    registry: reg,
+    turn,
+    home,
+    sandboxDir: join(home, "sandboxes"),
+    repos: () => tasks.repos(),
+    resolveRepo: (g) => tasks.resolveRepo(g),
+    startRun: starter,
+  });
+  return { chats, started, workspace };
+}
+
+const finished = (chats: ChatService, id: string, answer?: (e: Extract<ChatEvent, { type: "approval" }>) => void) =>
+  new Promise<ChatEvent[]>((resolve) => {
+    const seen: ChatEvent[] = [];
+    void chats.subscribe(id, 0, (_seq, e) => {
+      seen.push(e);
+      if (e.type === "approval" && answer) answer(e);
+      if (e.type === "status" && e.status === "idle" && seen.some((x) => x.type === "done" || x.type === "error")) resolve(seen);
+    });
+  });
+
+const RUN_ARGS = { name: "lr sweep", command: ["python", "train.py", "--lr", "0.1"] };
+const starting: TurnFn = async (req) => (req.messages.at(-1)?.role === "tool" ? say("Started.") : call(START_RUN_TOOL, RUN_ARGS));
+
+describe("the start_run chat tool", () => {
+  it("asks the owner each time, shows the whole command, and starts the run only on a yes", async () => {
+    const { chats, started, workspace } = await setup(starting);
+    const yes = await chats.create({});
+    let answeredFirst = false;
+    const approved = finished(chats, yes.id, (e) => {
+      if (answeredFirst) return;
+      answeredFirst = true;
+      chats.answerApproval(yes.id, e.id, "always");
+    });
+    await chats.send(yes.id, "try a learning rate of 0.1");
+    const events = await approved;
+    const asked = events.find((e): e is Extract<ChatEvent, { type: "approval" }> => e.type === "approval");
+    expect(asked).toMatchObject({ tier: "publish", everyTime: true });
+    expect(asked!.command).toContain("python train.py --lr 0.1");
+    expect(started).toEqual([{ name: "lr sweep", command: ["python", "train.py", "--lr", "0.1"], repo: workspace }]);
+    const second = await new Promise<ChatEvent[]>((resolve) => {
+      const seen: ChatEvent[] = [];
+      void chats.subscribe(yes.id, 0, (_seq, e) => {
+        seen.push(e);
+        if (e.type === "approval" && e.id !== asked!.id) chats.answerApproval(yes.id, e.id, "deny");
+        if (e.type === "status" && e.status === "idle" && seen.filter((x) => x.type === "done").length === 2) resolve(seen);
+      });
+      void chats.send(yes.id, "and again");
+    });
+    expect(second.filter((e) => e.type === "approval")).toHaveLength(2);
+    expect(started).toHaveLength(1);
+  });
+
+  it("starts nothing when the owner says no", async () => {
+    const { chats, started } = await setup(starting);
+    const no = await chats.create({});
+    const denied = finished(chats, no.id, (e) => chats.answerApproval(no.id, e.id, "deny"));
+    await chats.send(no.id, "start it");
+    await denied;
+    expect(started).toEqual([]);
+  });
+
+  it("is not offered in a chat a named token made, wrote in, or an unattended chat", async () => {
+    const offered: string[][] = [];
+    const watching: TurnFn = async (req) => (offered.push((req.tools ?? []).map((t) => t.name)), say("ok"));
+    const { chats } = await setup(watching);
+    const owner = await chats.create({});
+    let done = finished(chats, owner.id);
+    await chats.send(owner.id, "hi");
+    await done;
+    const made = await chats.create({ by: "laptop", byToken: "stamp" });
+    done = finished(chats, made.id);
+    await chats.send(made.id, "hi", "laptop", "stamp");
+    await done;
+    const written = await chats.create({});
+    done = finished(chats, written.id);
+    await chats.send(written.id, "hello from the laptop", "laptop", "stamp");
+    await done;
+    const unattended = await chats.create({ unattended: true });
+    done = finished(chats, unattended.id);
+    await chats.send(unattended.id, "hi");
+    await done;
+    expect(offered).toHaveLength(4);
+    expect(offered[0]).toContain(START_RUN_TOOL);
+    expect(offered.slice(1).every((names) => !names.includes(START_RUN_TOOL))).toBe(true);
+  });
+
+  it("is not offered when the server cannot start runs", async () => {
+    const offered: string[][] = [];
+    const watching: TurnFn = async (req) => (offered.push((req.tools ?? []).map((t) => t.name)), say("ok"));
+    const workspace = repo();
+    const home = mkdtempSync(join(tmpdir(), "annex-runtool-home-"));
+    const cfg = normalizeConfig({ server: { auth: "off" }, providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9 } } });
+    const reg = new Registry(cfg, async () => ["coder"]);
+    await reg.refresh();
+    const tasks = new TaskStore(reg, async () => "", mkdtempSync(join(tmpdir(), "annex-runtool-data-")), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn: watching, workspace, repos: [] });
+    const chats = new ChatService({ registry: reg, turn: watching, home, sandboxDir: join(home, "sandboxes"), repos: () => tasks.repos(), resolveRepo: (g) => tasks.resolveRepo(g) });
+    const made = await chats.create({});
+    const done = finished(chats, made.id);
+    await chats.send(made.id, "hi");
+    await done;
+    expect(offered[0]).not.toContain(START_RUN_TOOL);
+  });
+
+  it("refuses a repository that is not listed, and a bad command, before asking", async () => {
+    const asked: string[] = [];
+    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), isListed: (given) => given === undefined || given === "listed", defaultRepo: "listed" });
+    const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
+    expect((await tool.run({ ...RUN_ARGS, repo: "elsewhere" }, ctx)).ok).toBe(false);
+    for (const command of [[], "python train.py", [1, 2], [""], ["  "]]) expect((await tool.run({ name: "n", command }, ctx)).ok).toBe(false);
+    expect((await tool.run({ name: " ", command: ["python"] }, ctx)).ok).toBe(false);
+    expect(asked).toEqual([]);
+  });
+
+  it("fails without a way to ask the owner, and reports why a run could not start", async () => {
+    const tool = startRunTool({ start: () => { throw new RunError('"python" is not on the PATH the run gets', "invalid"); }, isListed: () => true, defaultRepo: "listed" });
+    expect(await tool.run(RUN_ARGS, {} as never)).toMatchObject({ ok: false, output: expect.stringMatching(/owner's yes/) });
+    const result = await tool.run(RUN_ARGS, { approve: async () => true } as never);
+    expect(result).toMatchObject({ ok: false, output: expect.stringMatching(/not on the PATH/) });
+  });
+});
