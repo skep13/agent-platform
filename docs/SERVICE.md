@@ -415,7 +415,10 @@ is readable by `_annex`: launchd has no way to load it as root first.
 
 Tried on a Windows 10 Pro virtual machine (Windows PowerShell 5.1) on
 2026-12-13, with every step of the test list in
-[COLLABORATION.md](COLLABORATION.md) except a real GitHub push.
+[COLLABORATION.md](COLLABORATION.md) except a real GitHub push, which
+followed on 2026-12-18: `annex pr` pushed a coding job's branch from
+`annex-work` as `annex` over HTTPS, with a fine-grained token for one
+repository read from `%ProgramData%\Annex\env`, and opened the pull request.
 `annex install --system` makes the same kind of setup as on Linux, using only
 what Windows has built in (Windows PowerShell 5.1, Task Scheduler, .NET
 access control classes, `robocopy` and `cmd /c rd`). Run it from an elevated

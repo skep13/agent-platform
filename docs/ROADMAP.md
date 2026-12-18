@@ -67,8 +67,8 @@ Some later pieces were built first, to make it usable every day.
 ### M1 – Job runner on the host
 - The service runs in the background under its own account
   (`annex install`: launchd or systemd). **Built for Linux, macOS, Windows
-  and Docker.** Left: a real GitHub push from a Windows job (only the
-  `safe.directory` part was tried). On Linux it was tried on a Debian 13 VM
+  and Docker.** A real GitHub push from a Windows job was tried on
+  2026-12-18 ([SERVICE.md](SERVICE.md#windows)). On Linux it was tried on a Debian 13 VM
   (2026-12-12): `annex install --system` makes an `annex` system
   account and a hardened systemd system unit, and gives the owner's CLI a copy
   of the token ([SERVICE.md](SERVICE.md#own-account-annex-install---system));
