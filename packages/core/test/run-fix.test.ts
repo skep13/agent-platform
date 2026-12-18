@@ -154,4 +154,17 @@ describe("asking for a fix by hand", () => {
     await until(() => manualFirst.jobs.length === 1);
     expect(manualFirst.jobs).toHaveLength(1);
   });
+
+  it("does not ask about a rule's fix when the run's repository has left the list", async () => {
+    const approver = approverSaying(true);
+    let listed = true;
+    const { runs, jobs } = setup({ kind: "owner" }, { approver, listed: () => listed });
+    const slow = [process.execPath, "-e", 'setTimeout(() => console.log("loss=9"), 500); setTimeout(() => {}, 1200)'];
+    const run = runs.start({ name: "gone", command: slow, actions: ["fix"], rules: { metric: "loss", above: 5 } });
+    listed = false;
+    await until(() => runs.get(run.id).fired.includes("above"));
+    await until(() => runs.get(run.id).notes.some((n) => /no longer on/.test(n.text)));
+    expect(approver.asked).toEqual([]);
+    expect(jobs).toEqual([]);
+  });
 });

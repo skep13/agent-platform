@@ -711,7 +711,8 @@ export class RunStore {
   }
 
   private async askAndStartFix(run: Run, problem: Problem): Promise<void> {
-    const repo = this.deps.resolveRepo(run.repo) ?? "the server's repository";
+    const repo = this.deps.resolveRepo(run.repo);
+    if (repo === null) return this.note(run.id, run.repo ? `The run's repository ${run.repo} is no longer on this server's list of repositories, so no fix was asked for.` : "This server has no repository set (tasks.workspace), so no fix was asked for.");
     const answer = await this.ask(`Start a coding job in ${repo} to fix the run "${run.name}"? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Fixing is allowed, but nobody could be asked, so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to start a fix.");
