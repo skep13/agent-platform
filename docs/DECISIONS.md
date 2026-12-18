@@ -86,3 +86,21 @@ Decided 2026-12-09:
 - The `annex` command, ANNEX_* settings, `~/.annex` and `annex://` are the
   names. A setup made under the Cteno name moves back on first start:
   `~/.cteno` returns to `~/.annex` and CTENO_* settings are read as ANNEX_*.
+
+### 2026-12-18 · Room of AIs, Annex and the personal agent
+
+Owner's call. It replaces the **Names** section above where they differ.
+
+- **Room of AIs** is the parent company. Its website is the main site, and the
+  look picked in the chat design lab (`apps/chat-design`) applies to the whole
+  Room of AIs website too, not only the chat screens. The "paper and serif,
+  on purpose different" rule for the company site is on hold until the owner
+  picks a look.
+- **Annex** is the global version: the shared space the app mock-ups called
+  **Global** (Annex Network). Inside the app it is labelled Annex.
+- The **personal**, self-hosted agent (what this repo's core and `annex`
+  command are today) is a separate product. It needs a new name and probably
+  its own repository. The name is open; until it is chosen the prototype says
+  "Personal". Do not rename code, commands or `~/.annex` until both are decided.
+- **Tether** is not a candidate: it was an earlier name for Annex. Remove it
+  from the Room of AIs site's project list.

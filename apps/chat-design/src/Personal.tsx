@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { chats, diff, jobs, models, personalThread, replies, type Msg, type Step } from "./data";
-import { Avatar, ExtensionMark, Icon, Kbd, Markdown, StatusDot, stateLabel, type JobState } from "./parts";
+import { PERSONAL, PERSONAL_NAMED } from "./brand";
+import { useDesign } from "./theme";
+import { Avatar, Icon, PersonalMark, Kbd, Markdown, StatusDot, stateLabel, type JobState } from "./parts";
 
 export function useAutoScroll(dep: unknown) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,15 +41,16 @@ export function useStreamer() {
 }
 
 function Sidebar({ open, active, onPick, onNew }: { open: boolean; active: string; onPick: (id: string) => void; onNew: () => void }) {
+  const simple = useDesign().detail === "simple";
   return (
     <aside
       className={`flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel transition-[width,opacity] duration-[calc(var(--m)*360ms)] ease-out-soft ${open ? "w-[268px] opacity-100" : "w-0 opacity-0"}`}
     >
       <div className="flex w-[268px] flex-1 flex-col gap-[calc(0.75rem*var(--gap))] p-3">
         <div className="flex items-center gap-2.5 px-1.5 pt-1">
-          <ExtensionMark className="size-6" />
-          <span className="text-[15px] font-semibold tracking-tight">Annex</span>
-          <span className="ml-auto rounded-full border border-line px-2 py-px text-[10.5px] text-muted">Personal</span>
+          <PersonalMark className="size-6" />
+          <span className="text-[15px] font-semibold tracking-tight">{PERSONAL}</span>
+          <span className="ml-auto rounded-full border border-line px-2 py-px text-[10.5px] text-muted">{PERSONAL_NAMED ? "Self-hosted" : "Name TBD"}</span>
         </div>
         <button onClick={onNew} className="focus-ring group flex items-center gap-2 rounded-ui border border-line bg-raised px-3 py-2 text-sm font-medium transition hover:border-accent/50 active:scale-[0.98]">
           <Icon name="edit" className="size-4 text-accent-text transition group-hover:rotate-[-8deg]" />
@@ -77,10 +80,10 @@ function Sidebar({ open, active, onPick, onNew }: { open: boolean; active: strin
               ))}
             </div>
           ))}
-          <h3 className="flex items-center px-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">
+          {!simple && <h3 className="flex items-center px-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">
             Jobs <span className="ml-auto normal-case tracking-normal">2 active</span>
-          </h3>
-          {jobs.slice(0, 4).map((j) => (
+          </h3>}
+          {!simple && jobs.slice(0, 4).map((j) => (
             <div key={j.id} className="flex items-center gap-2 rounded-ui-sm px-2 py-1.5 text-[13px] text-fg/80 hover:bg-raised/60">
               <StatusDot state={j.state} />
               <span className="truncate">{j.title}</span>
@@ -187,8 +190,8 @@ function JobCard({ job, onInspect }: { job: NonNullable<Extract<Msg, { role: "ag
 function AgentHeader({ model }: { model: string }) {
   return (
     <div className="mb-2 flex items-center gap-2 text-[12.5px] text-muted">
-      <ExtensionMark className="size-4" />
-      <span className="font-medium text-fg">Annex</span>
+      <PersonalMark className="size-4" />
+      <span className="font-medium text-fg">{PERSONAL_NAMED ? PERSONAL : "Agent"}</span>
       <span className="font-mono text-[11.5px]">{model}</span>
     </div>
   );
@@ -362,8 +365,8 @@ function Empty({ onPick }: { onPick: (t: string) => void }) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center px-6 pb-10">
       <div className="mb-8 flex items-center gap-3 animate-rise">
-        <ExtensionMark className="size-9" />
-        <h1 className="text-[28px] font-semibold tracking-tight">What should we work on?</h1>
+        <PersonalMark className="size-9" />
+        <h1 className="font-head text-[28px] font-semibold tracking-tight">What should we work on?</h1>
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         {suggestions.map((s, i) => (
@@ -397,6 +400,7 @@ export function Personal({ switcher, sidebarOpen, toggleSidebar }: { switcher: R
   const stream = useStreamer();
   const replyIx = useRef(0);
   const scroller = useAutoScroll(`${thread.length}${stream.text?.length ?? ""}${thinking}`);
+  const simple = useDesign().detail === "simple";
   const title = chats.flatMap((g) => g.items).find((c) => c.id === active)?.title ?? "New chat";
 
   const send = (t: string) => {
@@ -453,25 +457,25 @@ export function Personal({ switcher, sidebarOpen, toggleSidebar }: { switcher: R
             )}
             <div className="mx-auto w-full max-w-3xl px-6 pb-5">
               <Composer
-                placeholder="Ask Annex, or describe a job…"
+                placeholder="Ask anything, or describe a job…"
                 busy={thinking || stream.text !== null}
                 onStop={() => { stream.stop(); setThinking(false); }}
                 onSend={send}
                 left={
                   <>
                     <ModelMenu value={model} onChange={setModel} />
-                    <button
+                    {!simple && <button
                       type="button"
                       onClick={() => setAsJob(!asJob)}
                       aria-pressed={asJob}
                       className={`focus-ring flex items-center gap-1.5 rounded-ui-sm px-2 py-1 text-[12.5px] transition ${asJob ? "bg-accent/15 text-accent-text" : "text-muted hover:bg-raised hover:text-fg"}`}
                     >
                       <Icon name="git" className="size-3.5" /> Run as job
-                    </button>
+                    </button>}
                   </>
                 }
               />
-              <p className="mt-2 text-center text-[11.5px] text-muted">Runs on your own machines. Nothing leaves Annex without your approval.</p>
+              <p className="mt-2 text-center text-[11.5px] text-muted">Runs on your own machines. Nothing leaves them without your approval.</p>
             </div>
           </section>
           {drawer && <ReviewDrawer onClose={() => setDrawer(false)} />}

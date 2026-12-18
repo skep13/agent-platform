@@ -6,6 +6,8 @@ import "@fontsource-variable/ibm-plex-sans";
 import "@fontsource-variable/manrope";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/fraunces";
+import "@fontsource/instrument-serif";
 import "./styles.css";
 import { App } from "./App";
 

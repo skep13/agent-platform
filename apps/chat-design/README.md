@@ -1,28 +1,36 @@
-# Chat design lab
+# Design lab
 
-A clickable prototype of Annex's two chat screens, for choosing a look before
-the real web app is restyled. Sample data only: nothing talks to the core, and
-Global is still planned, not built.
+A clickable prototype of every Room of AIs surface, for choosing the look
+together before the real sites and apps are restyled. Sample data only:
+nothing talks to the core, and Annex (global) is planned, not built.
 
 ```bash
 npm -w @agent-platform/chat-design run dev   # http://localhost:5180
 ```
 
-- **Personal**: your own Annex chat. Run activity, a job card with
-  approve/request changes, a review drawer with checks and the diff, a model
-  picker, "Run as job", streamed replies.
-- **Global**: a shared project space. People and agents in one thread,
-  context you pick file by file before it leaves your Annex, shared job
-  results with who built and reviewed them, reactions, typing, members and the
-  shared queue.
+| Page | What it shows |
+|---|---|
+| Room of AIs site | The parent company: both products, principles, the homelab status band |
+| Annex site | The global product (planned): a live shared thread, features, how sharing works |
+| Personal site | The self-hosted agent (name to come): an animated terminal job, the model list, features |
+| Annex app | A shared project: people and agents in one thread, file-by-file sharing, shared job results |
+| Personal app | Your own agent: run activity, a job card with approval, the review drawer, streamed replies |
 
-The **Design lab** panel (⌘.) changes accent, surface, typeface, message
-style, density and motion live. Keys 1–4 flip between four complete looks;
-A is what `docs/DECISIONS.md` already settles. **Copy my choice** puts the
-current combination on the clipboard so it can be pasted back as feedback.
-Other keys: `g` switches Personal/Global, ⌘B hides the sidebar.
+The **Design lab** panel (⌘.) changes everything live: page, logos (Room of
+AIs and Personal candidates; Annex keeps the Extension), accent colour,
+surface, body/heading/code fonts, Simple or Full detail in the apps, message
+style, density, text size and motion. It also shows the WCAG contrast of the
+current look. Keys 1–4 flip between four complete looks (A is what
+`docs/DECISIONS.md` settles). **Copy my choice** copies the combination so it
+can be pasted back as feedback. In the apps, `g` switches between them and
+⌘B hides the sidebar.
 
-Built with Vite, React and Tailwind CSS 4. Colours, radius and fonts are CSS
-variables (`src/theme.ts`) that Tailwind's theme maps onto, and the animations
-are Tailwind `animate-*` utilities defined in `src/styles.css`. Motion "off"
-and the OS reduced-motion setting both turn them off.
+Accessibility: every button tone passes 4.5:1 with its label, there is a
+skip link, visible focus rings, labelled icon buttons and radio groups, a
+large-text mode, and motion follows both the lab setting and the OS
+reduced-motion setting.
+
+Product names live in `src/brand.ts`, so naming the personal app is a
+one-line change. Colours, radius and fonts are CSS variables (`src/theme.ts`)
+that Tailwind 4's theme maps onto; animations are Tailwind `animate-*`
+utilities in `src/styles.css`.
