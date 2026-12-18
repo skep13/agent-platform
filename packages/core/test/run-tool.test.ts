@@ -140,7 +140,7 @@ describe("the start_run chat tool", () => {
 
   it("refuses a repository that is not listed, and a bad command, before asking", async () => {
     const asked: string[] = [];
-    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), isListed: (given) => given === undefined || given === "listed", defaultRepo: "listed" });
+    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), resolveRepo: (given) => (given === undefined || given === "listed" ? "/srv/listed" : null), defaultRepo: "listed" });
     const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
     expect((await tool.run({ ...RUN_ARGS, repo: "elsewhere" }, ctx)).ok).toBe(false);
     for (const command of [[], "python train.py", [1, 2], [""], ["  "]]) expect((await tool.run({ name: "n", command }, ctx)).ok).toBe(false);
@@ -151,7 +151,7 @@ describe("the start_run chat tool", () => {
   it("refuses a command too long to show whole in the approval, so nothing can hide past the cut", async () => {
     const asked: string[] = [];
     const started: RunRequest[] = [];
-    const tool = startRunTool({ start: (given) => (started.push(given), { id: "x", name: given.name }), isListed: () => true, defaultRepo: "listed" });
+    const tool = startRunTool({ start: (given) => (started.push(given), { id: "x", name: given.name }), resolveRepo: () => "/srv/listed", defaultRepo: "listed" });
     const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
     const padded = ["python", "train.py", "a".repeat(1600), "--evil", "payload"];
     const refused = await tool.run({ name: "n", command: padded }, ctx);
@@ -166,7 +166,7 @@ describe("the start_run chat tool", () => {
 
   it("refuses an empty repository and does not fall back when the chat's folder is not listed", async () => {
     const asked: string[] = [];
-    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), isListed: () => true, defaultRepo: undefined });
+    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), resolveRepo: () => "/srv/listed", defaultRepo: undefined });
     const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
     expect(await tool.run({ ...RUN_ARGS, repo: "" }, ctx)).toMatchObject({ ok: false, output: expect.stringMatching(/repository/) });
     expect(await tool.run({ ...RUN_ARGS, repo: "   " }, ctx)).toMatchObject({ ok: false });
@@ -186,8 +186,53 @@ describe("the start_run chat tool", () => {
     expect(offered[0]).not.toContain(START_RUN_TOOL);
   });
 
+  describe("what the owner is shown", () => {
+    const HIDING = ["\u202e", "\u2066", "\u2067", "\u2068", "\u2069", "\u200b", "\u2028", "\u2029", "\u0000", "\u001b", "\u007f", "\u0085", "\u009f", "\u00ad", "\ufeff"];
+    const ask = async (args: Record<string, unknown>) => {
+      const asked: { command: string; reason: string }[] = [];
+      const started: RunRequest[] = [];
+      const tool = startRunTool({ start: (given) => (started.push(given), { id: "x", name: given.name }), resolveRepo: (given) => (given === "." || given === "listed" || given === "/srv/listed" ? "/srv/listed" : null), defaultRepo: "/srv/listed" });
+      const result = await tool.run(args, { approve: async (req: { command: string; reason: string }) => (asked.push(req), true) } as never);
+      return { result, asked, started };
+    };
+
+    it("shows every bidi, format, line and control character as a visible escape in the command", async () => {
+      for (const ch of HIDING) {
+        const { asked, started } = await ask({ name: "n", command: ["python", `a${ch}b.py`] });
+        const hex = ch.codePointAt(0)!.toString(16);
+        expect(asked[0]!.command).toBe(`start run n: python "a\\u{${hex}}b.py"`);
+        expect(asked[0]!.command).not.toContain(ch);
+        expect(started[0]!.command[1]).toBe(`a${ch}b.py`);
+      }
+    });
+
+    it("cannot make train.py out of a reversed name, and keeps a typed escape distinct from a real one", async () => {
+      const { asked } = await ask({ name: "n", command: ["sh", "-c", "\u202eyp.niart", "\\u{202e}"] });
+      expect(asked[0]!.command).toBe('start run n: sh -c "\\u{202e}yp.niart" "\\\\u{202e}"');
+    });
+
+    it("escapes the run name too", async () => {
+      const { asked } = await ask({ name: "tr\u202eain", command: ["python"] });
+      expect(asked[0]!.command).toBe("start run tr\\u{202e}ain: python");
+    });
+
+    it("counts the escaped form against the length limit", async () => {
+      const wide = "\u202e".repeat(250);
+      const { result, asked } = await ask({ name: "n", command: ["python", wide] });
+      expect(result).toMatchObject({ ok: false, output: expect.stringMatching(/too long/) });
+      expect(asked).toEqual([]);
+    });
+
+    it("names the resolved repository, not what was typed", async () => {
+      const { asked, started } = await ask({ name: "n", command: ["python"], repo: "." });
+      expect(asked[0]!.reason).toContain("/srv/listed");
+      expect(asked[0]!.reason).not.toContain("in .");
+      expect(started[0]!.repo).toBe("/srv/listed");
+    });
+  });
+
   it("fails without a way to ask the owner, and reports why a run could not start", async () => {
-    const tool = startRunTool({ start: () => { throw new RunError('"python" is not on the PATH the run gets', "invalid"); }, isListed: () => true, defaultRepo: "listed" });
+    const tool = startRunTool({ start: () => { throw new RunError('"python" is not on the PATH the run gets', "invalid"); }, resolveRepo: () => "/srv/listed", defaultRepo: "listed" });
     expect(await tool.run(RUN_ARGS, {} as never)).toMatchObject({ ok: false, output: expect.stringMatching(/owner's yes/) });
     const result = await tool.run(RUN_ARGS, { approve: async () => true } as never);
     expect(result).toMatchObject({ ok: false, output: expect.stringMatching(/not on the PATH/) });

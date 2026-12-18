@@ -118,4 +118,40 @@ describe("asking for a fix by hand", () => {
     await until(() => jobs.length === 1);
     expect((await call("POST", `/api/runs/${run.id}/fix`)).status).toBe(202);
   });
+
+  it("names the repository in the question", async () => {
+    const approver = approverSaying(true);
+    const { call, jobs, start } = setup({ kind: "owner" }, { approver });
+    const run = await start(["fix"]);
+    await call("POST", `/api/runs/${run.id}/fix`);
+    await until(() => jobs.length === 1);
+    expect(approver.asked[0]).toContain(run.repo!);
+  });
+
+  it("refuses a manual fix while a rule's fix question is open, and a rule does not ask while a manual one is", async () => {
+    const waiting: ((value: { yes: boolean; who: string }) => void)[] = [];
+    const asked: string[] = [];
+    const approver: RemoteApprover = { reachable: () => true, channel: () => "discord", confirm: (q) => new Promise((resolve) => (asked.push(q), waiting.push(resolve))) };
+    const slow = [process.execPath, "-e", 'setTimeout(() => console.log("loss=9"), 700); setTimeout(() => {}, 1500)'];
+    const rules = { metric: "loss", above: 5 };
+
+    const ruleFirst = setup({ kind: "owner" }, { approver });
+    const a = ruleFirst.runs.start({ name: "a", command: slow, actions: ["fix"], rules });
+    await until(() => asked.length === 1);
+    expect((await ruleFirst.call("POST", `/api/runs/${a.id}/fix`)).status).toBe(409);
+    expect(asked).toHaveLength(1);
+    waiting[0]!({ yes: true, who: "owner" });
+    await until(() => ruleFirst.jobs.length === 1);
+
+    const manualFirst = setup({ kind: "owner" }, { approver });
+    const b = manualFirst.runs.start({ name: "b", command: slow, actions: ["fix"], rules });
+    expect((await manualFirst.call("POST", `/api/runs/${b.id}/fix`)).status).toBe(202);
+    await until(() => asked.length === 2);
+    await until(() => manualFirst.runs.get(b.id).fired.includes("above"));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(asked).toHaveLength(2);
+    waiting[1]!({ yes: true, who: "owner" });
+    await until(() => manualFirst.jobs.length === 1);
+    expect(manualFirst.jobs).toHaveLength(1);
+  });
 });

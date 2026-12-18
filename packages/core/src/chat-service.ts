@@ -530,7 +530,7 @@ export class ChatService {
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
-    const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, isListed: (repo) => this.deps.resolveRepo(repo) !== null, defaultRepo: this.handoffRepo(l) })] : [];
+    const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {

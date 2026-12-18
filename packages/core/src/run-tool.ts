@@ -7,6 +7,7 @@ const MAX_ARGS = 64;
 const MAX_ARG_CHARS = 2_000;
 const MAX_SHOWN_COMMAND_CHARS = 1_500;
 const PLAIN_ARG = /^[\w@%+=:,./-]+$/;
+const HIDDEN_CHARS = /[\p{Cf}\p{Zl}\p{Zp}\p{Cc}]/gu;
 
 export interface RunRequest {
   name: string;
@@ -16,11 +17,13 @@ export interface RunRequest {
 
 export interface RunToolDeps {
   start: (given: RunRequest) => { id: string; name: string };
-  isListed: (repo: string | undefined) => boolean;
+  resolveRepo: (repo: string | undefined) => string | null;
   defaultRepo: string | undefined;
 }
 
-const quoteArg = (arg: string): string => (PLAIN_ARG.test(arg) ? arg : JSON.stringify(arg));
+const escapeHidden = (text: string): string => text.replace(HIDDEN_CHARS, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`);
+
+const quoteArg = (arg: string): string => (PLAIN_ARG.test(arg) ? arg : `"${escapeHidden(arg.replace(/[\\"]/g, "\\$&"))}"`);
 
 function readName(raw: unknown): string | null {
   const name = typeof raw === "string" ? raw.trim() : "";
@@ -59,14 +62,15 @@ export function startRunTool(deps: RunToolDeps): Tool {
       if (args.repo !== undefined && (typeof args.repo !== "string" || !args.repo.trim())) return fail("repo must be the name of a repository on the server's list.");
       const repo = args.repo === undefined ? deps.defaultRepo : args.repo.trim();
       if (repo === undefined) return fail("This chat's folder is not on the server's list of repositories, so name a listed one in repo.");
-      if (!deps.isListed(repo)) return fail(`"${repo}" is not on this server's list of repositories, so a run cannot start there.`);
+      const resolved = deps.resolveRepo(repo);
+      if (resolved === null) return fail(`"${escapeHidden(repo)}" is not on this server's list of repositories, so a run cannot start there.`);
       const shown = command.map(quoteArg).join(" ");
       if (shown.length > MAX_SHOWN_COMMAND_CHARS) return fail(`The command is too long to show the owner in full (over ${MAX_SHOWN_COMMAND_CHARS} characters), so it cannot be approved. Put the long part in a file in the repository and pass its path.`);
       if (!ctx.approve) return fail("Starting a run needs the owner's yes, and nobody can answer.");
-      const approved = await ctx.approve({ command: `start run ${name}: ${shown}`, reason: `Start a training run in ${repo}. It runs outside the sandbox with the server's GPU and network.`, tier: OWNER_ONLY_TIER });
+      const approved = await ctx.approve({ command: `start run ${escapeHidden(name)}: ${shown}`, reason: `Start a training run in ${escapeHidden(resolved)}. It runs outside the sandbox with the server's GPU and network.`, tier: OWNER_ONLY_TIER });
       if (!approved) return fail("The owner did not approve the run. Ask what they want done instead.");
       try {
-        const run = deps.start({ name, command, repo });
+        const run = deps.start({ name, command, repo: resolved });
         return ok(`Started run ${run.id} (${run.name}). The owner follows it under Training runs (annex run show ${run.id}).`);
       } catch (e) {
         return fail(e instanceof Error ? e.message : String(e));

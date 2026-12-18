@@ -1722,7 +1722,7 @@ be on the server's list and the command a non-empty list, both checked before
 the owner is asked. The tool asks the owner every time, showing the whole
 command exactly as it will run (the question is never remembered), because
 the run executes outside the sandbox. A command longer than 1,500 characters
-as shown is refused instead of being cut. It is not offered in a chat a named
+as shown is refused instead of being cut. Characters that can hide text (right-to-left and other format marks, zero-width and line separators, control characters) are shown as visible `\u{...}` escapes in the command, the run's name and the repository, and count toward that limit. It is not offered in a chat a named
 token made or wrote in, in an unattended chat, in a read-only (plan) chat, or
 on a server without the agent.
 
