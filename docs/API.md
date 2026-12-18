@@ -1113,7 +1113,19 @@ A notification is sent when a task asks for an approval (`Approval
 requested`), finishes (`Task finished`) or fails (`Task failed`). The
 encrypted payload (RFC 8291 `aes128gcm`, signed with RFC 8292 VAPID) is only
 `{ "title", "taskId" }`: never the command, the prompt, the result or an
-error. Each send looks the push service's name up again, refuses it if it now
+error.
+
+Alerts from [runs, watchers and bottleneck warnings](#training-runs-and-experiments)
+go to the same subscriptions as one more alert channel, named `push` in
+`GET /api/alerts`. The payload is only `{ "title", "alert" }`, where `alert`
+is `runs` (`Run alert`), `watchers` (`Watcher alert`), `bottlenecks`
+(`Bottleneck warning`, from a `queue` watcher) or `held` (`Alerts held during
+quiet hours`): never a run's name, a metric or a watcher's finding. During
+[quiet hours](#quiet-hours-and-bottlenecks) nothing is pushed; when they end
+the held alerts go out as one `held` push, and stay held if the push service
+takes none. Only the owner token can subscribe, so a named token's device
+never gets these alerts. There is no setting to turn one kind off; turning
+notifications off on a device stops all of them. Each send looks the push service's name up again, refuses it if it now
 resolves to a non-public address, connects to the address it checked, follows
 no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
 subscription the push service answers 404 or 410 for is removed.
@@ -1689,7 +1701,25 @@ tested against local fake servers; the Weights & Biases reader against a fake
 GraphQL server shaped after the documented API, never the real service.
 
 `annex runs`, `annex run start|track|show|stop|restart|compare` and
-`annex alerts` use these routes.
+`annex alerts` use these routes. The web app (Training runs in the chat's side
+panel, the `/runs` command) and the phone app (Runs) list runs with their status,
+latest metrics and the rules that fired, open one to show its metrics, notes
+and the end of its log, compare two, and stop a run Annex started; they use
+these same routes, so a named token sees only a notice that these screens are
+for the owner token. Stop from a screen works like `annex run stop`: it asks
+for a confirmation, is not a rule-driven question, and works during quiet
+hours. There is no fix button; a fix is offered only by a run's own `fix`
+action, answered on Discord, Telegram or Slack.
+
+In the owner's own chats the agent also has a `start_run` tool: `name`,
+`command` (the program and its arguments as a list) and `repo` (default: the
+chat's repository). It starts a run exactly as `POST /api/runs` does, so the
+same rules hold: the repository must be on the server's list and the command
+a non-empty list, both checked before the owner is asked. The tool asks the
+owner every time, showing the whole command (the question is never
+remembered), because the run executes outside the sandbox. It is not offered
+in a chat a named token made or wrote in, in an unattended chat, or on a
+server without the agent.
 
 ## Watchers
 
@@ -1741,6 +1771,10 @@ watchers:
   change what the watcher reported.
 
 `annex watchers` lists them and `annex watcher check <name>` checks one now.
+The web app (Watchers in the chat's side panel, the `/watchers` command) and the phone app (Watchers)
+show each watcher's last state, last alert and when it was back to normal,
+read-only: watchers are added only in config.yaml, not from a screen or from
+chat. The last alert and recovery come from `GET /api/alerts`.
 
 ## Quiet hours and bottlenecks
 
@@ -1759,6 +1793,9 @@ rerun anything during quiet hours. A watcher asks at its first check after
 they end if the problem is still there; a run notes that it did not ask, and
 `annex run stop` still works. Task approvals, Telegram and Discord chats are
 not affected.
+
+Held alerts also include the Web Push alert (see
+[Push notifications](#push-notifications)); they go out as one push.
 
 `GET /api/bottlenecks` (owner only) replies `{ "bottlenecks": [{ "kind", "model", "text" }] }`:
 

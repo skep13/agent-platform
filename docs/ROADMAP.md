@@ -212,11 +212,17 @@ Some later pieces were built first, to make it usable every day.
   its limit, approvals left waiting) in `GET /api/bottlenecks`, a `queue`
   watcher and `annex doctor`, which also checks alerts, quiet hours,
   watchers, runs and trackers ([API.md](API.md#quiet-hours-and-bottlenecks)).
-- **Not built in M3:** runs and watchers screens in the web app and phone
-  app (the API and `annex` cover them); alerts as Web Push (push is tied to
-  tasks today); a chat tool to start runs; adding watchers from chat or the
-  API (config.yaml only, on purpose). The trackers were tested against local
-  fakes only, never a real MLflow, Weights & Biases or TensorBoard.
+- **Also built in M3:** runs and watchers screens in the web app (Training
+  runs and Watchers in the chat's side panel) and the phone app (Runs and
+  Watchers tabs); run, watcher and bottleneck alerts as Web Push, held in
+  quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
+  and the chat agent's `start_run` tool, which asks the owner each time
+  ([API.md](API.md#training-runs-and-experiments)).
+- **Not built in M3:** adding watchers from chat or the API (config.yaml
+  only, on purpose); a button to ask for a fix from the screens (fix is only
+  offered by a run's own rules); a per-kind switch for alert pushes. The
+  trackers were tested against local fakes only, never a real MLflow,
+  Weights & Biases or TensorBoard.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.

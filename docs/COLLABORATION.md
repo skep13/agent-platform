@@ -38,6 +38,26 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-18 · drew-codes-things · M3 extras: screens, alert pushes, start_run (branch `m3-extras-18dec`, not pushed)
+
+- Screens: `ops-lib.ts` (pure helpers) and `ops-panels.tsx` in `apps/web`,
+  shown in the chat's side panel (Training runs, Watchers; `/runs`,
+  `/watchers`) and as Runs and Watchers tabs in the phone app. They use the
+  existing owner-only routes; a 403 becomes a plain notice. Stop calls the
+  existing stop route. There is no fix button: no route offers a fix, only a
+  run's own rules do.
+- Web Push for alerts: `alert-push.ts` is one more `Alerts` channel on the
+  push store (`PushService.notifyAlert`). `AlertChannel.send` now gets a second
+  argument with the entries and whether it is the quiet-hours digest. The
+  payload is only a title and a kind; `sw.js` knows the four kinds. `main.ts`
+  makes the `PushService` and `createApp` takes it in `extras.push`. Only the
+  owner token can subscribe, which is what keeps these away from named
+  tokens. No per-kind setting: there are no push settings to put one in.
+- `start_run` chat tool (`run-tool.ts`, `ChatService` option `startRun`):
+  same gate as `start_job`, asks every time.
+- Still left: watchers from chat or the API (config.yaml only, on purpose).
+  The trackers were tested against local fakes only.
+
 ### 2026-12-17 · drew-codes-things · M3: hand-off, runs, watchers, quiet hours (branch `m3-17dec`)
 
 - Chat hand-off: `POST /api/chats/:id/handoff`, the `start_job` tool (asks
