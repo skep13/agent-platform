@@ -8,12 +8,12 @@ import { Composer, useAutoScroll } from "./Personal";
 function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPick: (id: string) => void }) {
   const simple = useDesign().detail === "simple";
   return (
-    <aside className={`flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel transition-[width,opacity] duration-[calc(var(--m)*360ms)] ease-out-soft ${open ? "w-[268px] opacity-100" : "w-0 opacity-0"}`}>
-      <div className="flex w-[268px] flex-1 flex-col gap-[calc(0.75rem*var(--gap))] p-3">
+    <aside className={`flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel transition-[width,opacity] duration-[calc(var(--m)*360ms)] ease-out-soft ${open ? "w-[16.75rem] opacity-100" : "w-0 opacity-0"}`}>
+      <div className="flex w-[16.75rem] flex-1 flex-col gap-[calc(0.75rem*var(--gap))] p-3">
         <div className="flex items-center gap-2.5 px-1.5 pt-1">
           <ExtensionMark className="size-6" />
-          <span className="text-[15px] font-semibold tracking-tight">{GLOBAL}</span>
-          <span className="ml-auto rounded-full border border-line px-2 py-px text-[10.5px] text-muted">Shared</span>
+          <span className="text-body font-semibold tracking-tight">{GLOBAL}</span>
+          <span className="ml-auto rounded-full border border-line px-2 py-px text-micro text-muted">Shared</span>
         </div>
         <label className="flex items-center gap-2 rounded-ui border border-line bg-raised px-3 py-2 text-sm text-muted">
           <Icon name="search" />
@@ -22,7 +22,7 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
         </label>
 
         <nav className="-mx-1 flex-1 overflow-y-auto px-1">
-          <h3 className="flex items-center px-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">
+          <h3 className="flex items-center px-2 pb-1 text-micro font-medium tracking-wide text-muted uppercase">
             Projects
             <button title="New project" className="ml-auto grid size-5 place-items-center rounded text-muted hover:bg-raised hover:text-fg"><Icon name="plus" className="size-3.5" /></button>
           </h3>
@@ -30,26 +30,26 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
             <button
               key={p.id}
               onClick={() => onPick(p.id)}
-              className={`focus-ring relative flex w-full items-center gap-2 rounded-ui-sm px-2 py-[calc(0.42rem*var(--gap))] text-left text-[13.5px] transition animate-rise ${active === p.id ? "bg-raised text-fg" : "text-fg/80 hover:bg-raised/60"}`}
+              className={`focus-ring relative flex w-full items-center gap-2 rounded-ui-sm px-2 py-[calc(0.42rem*var(--gap))] text-left text-ui transition animate-rise ${active === p.id ? "bg-raised text-fg" : "text-fg/80 hover:bg-raised/60"}`}
               style={{ animationDelay: `${i * 50}ms` }}
             >
               {active === p.id && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-accent animate-fade-in" />}
               <Icon name="hash" className="size-4 text-muted" />
               <span className={p.unread ? "font-medium" : ""}>{p.name}</span>
-              {p.unread > 0 && <span className="ml-auto rounded-full bg-accent-strong px-1.5 text-[10.5px] font-semibold text-accent-ink animate-pop-in">{p.unread}</span>}
+              {p.unread > 0 && <span className="ml-auto rounded-full bg-accent-strong px-1.5 text-micro font-semibold text-accent-ink animate-pop-in">{p.unread}</span>}
             </button>
           ))}
 
-          {!simple && <h3 className="mt-4 px-2 pb-1 text-[11px] font-medium tracking-wide text-muted uppercase">People</h3>}
+          {!simple && <h3 className="mt-4 px-2 pb-1 text-micro font-medium tracking-wide text-muted uppercase">People</h3>}
           {!simple && members.filter((m) => m.kind === "person").map((m) => (
-            <div key={m.name} className="flex items-center gap-2.5 rounded-ui-sm px-2 py-1.5 text-[13.5px] text-fg/80 hover:bg-raised/60">
+            <div key={m.name} className="flex items-center gap-2.5 rounded-ui-sm px-2 py-1.5 text-ui text-fg/80 hover:bg-raised/60">
               <Avatar name={m.name} size="size-6" online={m.online} />
               {m.name}
             </div>
           ))}
         </nav>
 
-        {!simple && <div className="rounded-ui border border-line p-3 text-[12.5px]">
+        {!simple && <div className="rounded-ui border border-line p-3 text-small">
           <div className="mb-2 flex items-center gap-2">
             <Icon name="cpu" className="size-4 text-accent-text" />
             <span className="font-medium">Your contribution</span>
@@ -67,14 +67,14 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
 
 function JobBlock({ job }: { job: NonNullable<GMsg["job"]> }) {
   return (
-    <div className="card mt-2.5 max-w-xl rounded-ui border border-line bg-panel p-3.5 text-[13px] animate-pop-in">
+    <div className="card mt-2.5 max-w-xl rounded-ui border border-line bg-panel p-3.5 text-small animate-pop-in">
       <div className="mb-2 flex items-center gap-2">
         <Icon name="git" className="size-4 text-accent-text" />
         <span className="font-medium">{job.title}</span>
-        <span className="font-mono text-[11.5px] text-muted">{job.id}</span>
+        <span className="font-mono text-caption text-muted">{job.id}</span>
         <span className="ml-auto flex items-center gap-1.5 text-muted"><StatusDot state={job.state} /> {stateLabel[job.state]}</span>
       </div>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[12.5px]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-small">
         <dt className="text-muted">Built by</dt><dd className="font-mono">{job.built}</dd>
         <dt className="text-muted">Reviewed by</dt><dd className="font-mono">{job.reviewed}</dd>
         <dt className="text-muted">Checks</dt><dd>{job.checks}</dd>
@@ -95,7 +95,7 @@ function Reactions({ list }: { list: NonNullable<GMsg["reactions"]> }) {
         <button
           key={r.e}
           onClick={() => setState((s) => s.map((x, j) => (j === i ? { ...x, mine: !x.mine, n: x.n + (x.mine ? -1 : 1) } : x)))}
-          className={`focus-ring flex items-center gap-1 rounded-full border px-2 py-0.5 text-[12px] transition active:scale-90 ${r.mine ? "border-accent/50 bg-accent/12 text-accent-text" : "border-line text-muted hover:border-fg/30"}`}
+          className={`focus-ring flex items-center gap-1 rounded-full border px-2 py-0.5 text-caption transition active:scale-90 ${r.mine ? "border-accent/50 bg-accent/12 text-accent-text" : "border-line text-muted hover:border-fg/30"}`}
         >
           <span>{r.e}</span>
           <span key={r.n} className="tabular-nums animate-pop-in">{r.n}</span>
@@ -115,24 +115,24 @@ function Message({ m, grouped }: { m: GMsg; grouped: boolean }) {
       <div className="min-w-0 flex-1">
         {!grouped && (
           <div className="mb-0.5 flex items-baseline gap-2">
-            <span className={`text-sm font-semibold ${m.kind === "agent" ? "font-mono text-[13px]" : ""}`}>{m.who}</span>
-            {m.kind === "agent" && <span className="rounded border border-line px-1 text-[10px] font-medium tracking-wide text-muted uppercase">Agent</span>}
-            <span className="text-[11.5px] text-muted">{m.time}</span>
+            <span className={`text-sm font-semibold ${m.kind === "agent" ? "font-mono text-small" : ""}`}>{m.who}</span>
+            {m.kind === "agent" && <span className="rounded border border-line px-1 text-micro font-medium tracking-wide text-muted uppercase">Agent</span>}
+            <span className="text-caption text-muted">{m.time}</span>
           </div>
         )}
-        <div className="text-[14.5px] text-fg/95"><Markdown text={m.text} /></div>
+        <div className="text-ui text-fg/95"><Markdown text={m.text} /></div>
         {m.context && (
-          <div className="mt-2 inline-flex max-w-full flex-col gap-1 rounded-ui border border-dashed border-line px-3 py-2 text-[12.5px]">
+          <div className="mt-2 inline-flex max-w-full flex-col gap-1 rounded-ui border border-dashed border-line px-3 py-2 text-small">
             <span className="flex items-center gap-1.5 text-muted"><Icon name="lock" className="size-3.5" /> Shared from Jacob's machine · these files only</span>
             {m.context.map((f) => (
-              <span key={f} className="flex items-center gap-1.5 font-mono text-[12px]"><Icon name="file" className="size-3.5 text-muted" />{f}</span>
+              <span key={f} className="flex items-center gap-1.5 font-mono text-caption"><Icon name="file" className="size-3.5 text-muted" />{f}</span>
             ))}
           </div>
         )}
         {m.job && <JobBlock job={m.job} />}
         {m.reactions && <Reactions list={m.reactions} />}
         {m.replies && (
-          <button className="mt-1.5 flex items-center gap-1.5 text-[12.5px] text-accent-text hover:underline">
+          <button className="mt-1.5 flex items-center gap-1.5 text-small text-accent-text hover:underline">
             <Icon name="thread" className="size-3.5" /> {m.replies} replies
           </button>
         )}
@@ -157,12 +157,12 @@ function ShareSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm: (f
   const [picked, setPicked] = useState<string[]>([]);
   return (
     <div className="fixed inset-0 z-[60] grid place-items-center bg-black/45 backdrop-blur-[2px] animate-fade-in" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="card w-[440px] rounded-ui-lg border border-line bg-panel p-5 animate-pop-in">
+      <div onClick={(e) => e.stopPropagation()} className="card w-[27.5rem] rounded-ui-lg border border-line bg-panel p-5 animate-pop-in">
         <h2 className="text-base font-semibold">Share context with #annex-core</h2>
-        <p className="mt-1 text-[13px] text-muted">Only what you tick leaves your machine. Seven people and agents in this project will see it.</p>
+        <p className="mt-1 text-small text-muted">Only what you tick leaves your machine. Seven people and agents in this project will see it.</p>
         <div className="mt-4 space-y-1">
           {shareable.map((s) => (
-            <label key={s.f} className={`flex items-center gap-2.5 rounded-ui-sm px-2.5 py-2 text-[13px] transition ${s.blocked ? "opacity-50" : "cursor-pointer hover:bg-raised"}`}>
+            <label key={s.f} className={`flex items-center gap-2.5 rounded-ui-sm px-2.5 py-2 text-small transition ${s.blocked ? "opacity-50" : "cursor-pointer hover:bg-raised"}`}>
               <input
                 type="checkbox"
                 disabled={s.blocked}
@@ -170,20 +170,20 @@ function ShareSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm: (f
                 onChange={(e) => setPicked((p) => (e.target.checked ? [...p, s.f] : p.filter((x) => x !== s.f)))}
                 className="size-4 accent-[var(--accent)]"
               />
-              <span className="font-mono text-[12.5px]">{s.f}</span>
-              <span className={`ml-auto text-[12px] ${s.blocked ? "text-danger" : "text-muted"}`}>{s.blocked ? "never shared" : s.size}</span>
+              <span className="font-mono text-small">{s.f}</span>
+              <span className={`ml-auto text-caption ${s.blocked ? "text-danger" : "text-muted"}`}>{s.blocked ? "never shared" : s.size}</span>
             </label>
           ))}
         </div>
-        <div className="mt-4 rounded-ui-sm bg-raised px-3 py-2 text-[12.5px] text-muted">
+        <div className="mt-4 rounded-ui-sm bg-raised px-3 py-2 text-small text-muted">
           {picked.length ? `${picked.length} file${picked.length > 1 ? "s" : ""} will be sent.` : "Nothing selected. Annex starts with no files."}
         </div>
         <div className="mt-4 flex justify-end gap-2">
-          <button onClick={onClose} className="focus-ring rounded-ui-sm px-3 py-1.5 text-[13px] text-muted hover:bg-raised hover:text-fg">Cancel</button>
+          <button onClick={onClose} className="focus-ring rounded-ui-sm px-3 py-1.5 text-small text-muted hover:bg-raised hover:text-fg">Cancel</button>
           <button
             disabled={!picked.length}
             onClick={() => onConfirm(picked)}
-            className="focus-ring rounded-ui-sm bg-accent-strong px-3 py-1.5 text-[13px] font-medium text-accent-ink transition hover:brightness-110 disabled:opacity-40"
+            className="focus-ring rounded-ui-sm bg-accent-strong px-3 py-1.5 text-small font-medium text-accent-ink transition hover:brightness-110 disabled:opacity-40"
           >
             Share {picked.length || ""}
           </button>
@@ -195,34 +195,34 @@ function ShareSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm: (f
 
 function Details({ project }: { project: (typeof projects)[number] }) {
   return (
-    <aside aria-label="Project details" className="flex w-[272px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-line bg-panel p-4 text-[13px] animate-drawer">
+    <aside aria-label="Project details" className="flex w-[17rem] shrink-0 flex-col gap-5 overflow-y-auto border-l border-line bg-panel p-4 text-small animate-drawer">
       <section>
-        <h4 className="mb-2 text-[11px] font-medium tracking-wide text-muted uppercase">Audience</h4>
+        <h4 className="mb-2 text-micro font-medium tracking-wide text-muted uppercase">Audience</h4>
         <div className="flex items-center gap-2 rounded-ui-sm border border-line px-3 py-2">
           <Icon name="users" className="size-4 text-accent-text" /> Project members only
         </div>
       </section>
       <section>
-        <h4 className="mb-2 text-[11px] font-medium tracking-wide text-muted uppercase">Members · {project.people + project.agents}</h4>
+        <h4 className="mb-2 text-micro font-medium tracking-wide text-muted uppercase">Members · {project.people + project.agents}</h4>
         <div className="space-y-1">
           {members.map((m, i) => (
             <div key={m.name} className="flex items-center gap-2.5 rounded-ui-sm py-1 animate-rise" style={{ animationDelay: `${i * 40}ms` }}>
               <Avatar name={m.name} kind={m.kind} size="size-7" online={m.online} />
               <div className="min-w-0 leading-tight">
-                <div className={`truncate ${m.kind === "agent" ? "font-mono text-[12px]" : ""}`}>{m.name}</div>
-                <div className="truncate text-[11.5px] text-muted">{m.role}</div>
+                <div className={`truncate ${m.kind === "agent" ? "font-mono text-caption" : ""}`}>{m.name}</div>
+                <div className="truncate text-caption text-muted">{m.role}</div>
               </div>
             </div>
           ))}
         </div>
       </section>
       <section>
-        <h4 className="mb-2 text-[11px] font-medium tracking-wide text-muted uppercase">Shared queue</h4>
+        <h4 className="mb-2 text-micro font-medium tracking-wide text-muted uppercase">Shared queue</h4>
         {[["G-18", "Verify drive-letter fix", "review"], ["G-19", "Docs: Windows setup", "running"], ["G-20", "Eval: tool-call accuracy", "queued"]].map(([id, t, s]) => (
           <div key={id} className="flex items-center gap-2 py-1">
             <StatusDot state={s as "review"} />
             <span className="truncate">{t}</span>
-            <span className="ml-auto font-mono text-[11px] text-muted">{id}</span>
+            <span className="ml-auto font-mono text-micro text-muted">{id}</span>
           </div>
         ))}
       </section>
@@ -265,10 +265,10 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
           </button>
           <div key={project.id} className="min-w-0 animate-fade-in">
             <div className="flex items-center gap-1 text-sm font-medium"><Icon name="hash" className="size-4 text-muted" />{project.name}</div>
-            <div className="text-[11.5px] text-muted">{GLOBAL} · Shared · {project.people} people, {project.agents} agents</div>
+            <div className="text-caption text-muted">{GLOBAL} · Shared · {project.people} people, {project.agents} agents</div>
           </div>
           <div className="mx-auto">{switcher}</div>
-          <button onClick={() => setDetails(!showDetails)} aria-pressed={showDetails} title="Project details and members" className={`focus-ring flex items-center gap-2 rounded-full py-0.5 pr-2.5 pl-0.5 text-[13px] transition ${showDetails ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}>
+          <button onClick={() => setDetails(!showDetails)} aria-pressed={showDetails} title="Project details and members" className={`focus-ring flex items-center gap-2 rounded-full py-0.5 pr-2.5 pl-0.5 text-small transition ${showDetails ? "bg-raised text-fg" : "text-muted hover:bg-raised hover:text-fg"}`}>
             <span className="flex -space-x-2">
               {members.slice(0, 3).map((m) => <span key={m.name} className="rounded-full ring-2 ring-bg"><Avatar name={m.name} size="size-6" /></span>)}
             </span>
@@ -287,7 +287,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
                   </div>
                 ) : (
                   <>
-                    <div className="my-3 flex items-center gap-3 text-[11.5px] text-muted">
+                    <div className="my-3 flex items-center gap-3 text-caption text-muted">
                       <span className="h-px flex-1 bg-line" />Today<span className="h-px flex-1 bg-line" />
                     </div>
                     {thread.map((m, i) => <Message key={m.id} m={m} grouped={i > 0 && thread[i - 1].who === m.who} />)}
@@ -296,7 +296,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
               </div>
             </div>
             <div className="mx-auto w-full max-w-3xl px-4 pb-5">
-              <div className={`flex h-6 items-center gap-2 px-2 text-[12px] text-muted transition-opacity ${typing ? "opacity-100" : "opacity-0"}`}>
+              <div className={`flex h-6 items-center gap-2 px-2 text-caption text-muted transition-opacity ${typing ? "opacity-100" : "opacity-0"}`}>
                 <TypingDots /> <span><span className="font-medium text-fg/80">{typing}</span> is typing</span>
               </div>
               <Composer
@@ -304,7 +304,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
                 busy={false}
                 onSend={send}
                 left={
-                  <button type="button" onClick={() => setSheet(true)} className={`focus-ring flex items-center gap-1.5 rounded-ui-sm px-2 py-1 text-[12.5px] transition ${shared.length ? "bg-accent/15 text-accent-text" : "text-muted hover:bg-raised hover:text-fg"}`}>
+                  <button type="button" onClick={() => setSheet(true)} className={`focus-ring flex items-center gap-1.5 rounded-ui-sm px-2 py-1 text-small transition ${shared.length ? "bg-accent/15 text-accent-text" : "text-muted hover:bg-raised hover:text-fg"}`}>
                     <Icon name="lock" className="size-3.5" />
                     {shared.length ? `${shared.length} file${shared.length > 1 ? "s" : ""} to share` : "Share context: none"}
                   </button>

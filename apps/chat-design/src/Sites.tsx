@@ -59,12 +59,12 @@ function Btn({ children, primary, onClick }: { children: ReactNode; primary?: bo
 
 function Pill({ children, tone = "muted" }: { children: ReactNode; tone?: "muted" | "accent" | "amber" }) {
   const c = { muted: "border-line text-muted", accent: "border-accent/40 bg-accent/10 text-accent-text", amber: "border-amber-400/40 bg-amber-400/10 text-amber-500" }[tone];
-  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium ${c}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-caption font-medium ${c}`}>{children}</span>;
 }
 
 function Eyebrow({ n, children }: { n?: string; children: ReactNode }) {
   return (
-    <p className="mb-3 font-mono text-[11.5px] tracking-[0.14em] text-accent-text uppercase">
+    <p className="mb-3 font-mono text-caption tracking-[0.14em] text-accent-text uppercase">
       {n && <span className="mr-2 text-muted">{n} /</span>}
       {children}
     </p>
@@ -83,7 +83,7 @@ function Feature({ icon, title, children, i }: { icon: string; title: string; ch
           <Icon name={icon} className="size-5" />
         </span>
         <h3 className="mb-1.5 font-semibold">{title}</h3>
-        <p className="text-[14px] leading-relaxed text-muted">{children}</p>
+        <p className="text-ui leading-relaxed text-muted">{children}</p>
       </div>
     </Reveal>
   );
@@ -103,7 +103,7 @@ function Footer({ go }: { go: Go }) {
           ["Company", [["About", "roa"], ["Status", "roa"], ["Contact", ""]]],
         ].map(([h, items]) => (
           <div key={h as string}>
-            <h4 className="mb-3 text-[12px] font-medium tracking-wide text-muted uppercase">{h as string}</h4>
+            <h4 className="mb-3 text-caption font-medium tracking-wide text-muted uppercase">{h as string}</h4>
             <ul className="space-y-2">
               {(items as string[][]).map(([l, p]) => (
                 <li key={l}><button onClick={() => p && go(p as Page)} className="text-fg/80 transition hover:text-accent-text">{l}</button></li>
@@ -112,7 +112,7 @@ function Footer({ go }: { go: Go }) {
           </div>
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl justify-between border-t border-line px-6 py-5 text-[12.5px] text-muted">
+      <div className="mx-auto flex max-w-6xl justify-between border-t border-line px-6 py-5 text-small text-muted">
         <span>© 2026 {COMPANY}</span>
         <span>Apache-2.0 · Made in Wales</span>
       </div>
@@ -201,7 +201,7 @@ export function RoomOfAIs({ go }: { go: Go }) {
                 <button onClick={() => go(p.page)} className="card group flex h-full w-full flex-col items-start rounded-ui-lg border border-line bg-panel p-7 text-left transition duration-[calc(var(--m)*300ms)] hover:-translate-y-1 hover:border-accent/50">
                   <div className="mb-8 flex w-full items-center">{p.mark}<span className="ml-auto">{p.status}</span></div>
                   <h3 className="font-head text-2xl font-semibold tracking-tight">{p.name}</h3>
-                  <p className="mt-1 text-[13px] text-muted">{p.tag}</p>
+                  <p className="mt-1 text-small text-muted">{p.tag}</p>
                   <p className="mt-4 leading-relaxed text-muted">{p.text}</p>
                   <span className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-accent-text">
                     Explore {p.name} <Icon name="right" className="size-4 transition-transform duration-300 group-hover:translate-x-1" />
@@ -240,13 +240,13 @@ export function RoomOfAIs({ go }: { go: Go }) {
             <div className="grid grid-cols-2 gap-3">
               {["Compute", "Memory", "Uptime (30 days)", "Models online"].map((m) => (
                 <div key={m} className="rounded-ui border border-line bg-panel p-4">
-                  <div className="text-[12.5px] text-muted">{m}</div>
+                  <div className="text-small text-muted">{m}</div>
                   <div className="mt-1 text-2xl font-semibold tabular-nums">—</div>
                   <div className="mt-3 h-1 overflow-hidden rounded-full bg-raised"><div className="h-full w-0 bg-accent" /></div>
                 </div>
               ))}
             </div>
-            <p className="mt-3 flex items-center gap-2 text-[12.5px] text-muted"><span className="size-2 rounded-full bg-muted" /> Monitoring not connected</p>
+            <p className="mt-3 flex items-center gap-2 text-small text-muted"><span className="size-2 rounded-full bg-muted" /> Monitoring not connected</p>
           </Reveal>
         </div>
       </section>
@@ -278,17 +278,17 @@ function LiveThread() {
         <Icon name="hash" className="size-4 text-muted" /><span className="font-medium">annex-core</span>
         <span className="ml-auto flex -space-x-1.5">{["Jacob", "Drew", "Priya"].map((p) => <span key={p} className="rounded-full ring-2 ring-panel"><Avatar name={p} size="size-5" /></span>)}</span>
       </div>
-      <div className="flex h-[260px] flex-col justify-end gap-3 overflow-hidden p-4">
+      <div className="flex h-[16.25rem] flex-col justify-end gap-3 overflow-hidden p-4">
         {shown.map((m, i) => (
           <div key={`${m.who}-${i}`} className="flex gap-2.5 animate-msg-in">
             <Avatar name={m.who} kind={m.kind} size="size-7" />
             <div className="min-w-0">
-              <div className={`text-[12.5px] font-semibold ${m.kind === "agent" ? "font-mono" : ""}`}>{m.who}</div>
-              <div className="text-[13.5px] text-fg/85">{m.text}</div>
+              <div className={`text-small font-semibold ${m.kind === "agent" ? "font-mono" : ""}`}>{m.who}</div>
+              <div className="text-ui text-fg/85">{m.text}</div>
             </div>
           </div>
         ))}
-        <div className={`flex h-4 items-center gap-2 text-[11.5px] text-muted transition-opacity ${next ? "opacity-100" : "opacity-0"}`}>
+        <div className={`flex h-4 items-center gap-2 text-caption text-muted transition-opacity ${next ? "opacity-100" : "opacity-0"}`}>
           <TypingDots /> {next?.who} is typing
         </div>
       </div>
@@ -305,7 +305,7 @@ export function AnnexSite({ go }: { go: Go }) {
         mark={<ExtensionMark className="size-6" />}
         name={<span className="tracking-[0.18em]">ANNEX</span>}
         links={["Features", "Sharing", "Contribute", "Docs"]}
-        cta={<><span className="hidden text-[12.5px] text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("annex")}>Try the preview</Btn></>}
+        cta={<><span className="hidden text-small text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("annex")}>Try the preview</Btn></>}
       />
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1.1fr_1fr] md:py-24">
         <div>
@@ -349,7 +349,7 @@ export function AnnexSite({ go }: { go: Go }) {
                 <li className="relative h-full rounded-ui border border-line bg-panel p-5">
                   <span className="font-mono text-sm text-accent-text">{n}</span>
                   <h3 className="mt-2 font-semibold">{t}</h3>
-                  <p className="mt-1.5 text-[14px] text-muted">{d}</p>
+                  <p className="mt-1.5 text-ui text-muted">{d}</p>
                 </li>
               </Reveal>
             ))}
@@ -397,12 +397,12 @@ function TerminalDemo() {
   }, [n, typed]);
   const name = PERSONAL_NAMED ? PERSONAL.toLowerCase() : "agent";
   return (
-    <div className="card w-full max-w-lg justify-self-center overflow-hidden rounded-ui-lg border border-line bg-[color-mix(in_oklab,var(--bg)_70%,black)] font-mono text-[12.5px] shadow-2xl">
+    <div className="card w-full max-w-lg justify-self-center overflow-hidden rounded-ui-lg border border-line bg-[color-mix(in_oklab,var(--bg)_70%,black)] font-mono text-small shadow-2xl">
       <div className="flex items-center gap-1.5 border-b border-line px-3.5 py-2.5">
         {["#ff5f57", "#febc2e", "#28c840"].map((c) => <span key={c} className="size-2.5 rounded-full" style={{ background: c }} />)}
-        <span className="ml-3 text-[11.5px] text-muted">~/agent-platform</span>
+        <span className="ml-3 text-caption text-muted">~/agent-platform</span>
       </div>
-      <div className="h-[250px] space-y-1.5 p-4 leading-relaxed">
+      <div className="h-[15.625rem] space-y-1.5 p-4 leading-relaxed">
         <div><span className="text-accent-text">$ {name} </span><span className="text-[#e8e9ec]">{session[0].s.slice(0, typed)}</span>{typed < session[0].s.length && <span className="ml-px inline-block h-[1em] w-[0.5em] translate-y-[0.15em] bg-accent animate-caret" />}</div>
         {session.slice(1, n + 1).map((l, i) => (
           <div key={i} className={`animate-fade-in ${l.t === "bad" ? "text-[#e0445f]" : l.t === "ok" ? "text-emerald-400" : "text-[#9aa0aa]"}`}>{l.s}</div>
@@ -430,9 +430,9 @@ export function PersonalSite({ go }: { go: Go }) {
         go={go}
         home="personal-site"
         mark={<PersonalMark className="size-6" />}
-        name={<>{PERSONAL}{!PERSONAL_NAMED && <span className="ml-1 rounded-full border border-line px-1.5 text-[10.5px] font-normal text-muted">name TBD</span>}</>}
+        name={<>{PERSONAL}{!PERSONAL_NAMED && <span className="ml-1 rounded-full border border-line px-1.5 text-micro font-normal text-muted">name TBD</span>}</>}
         links={["Features", "Models", "Install", "Docs"]}
-        cta={<><span className="hidden text-[12.5px] text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("personal")}>Open the app</Btn></>}
+        cta={<><span className="hidden text-small text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("personal")}>Open the app</Btn></>}
       />
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1fr_1.05fr] md:py-24">
         <div>
@@ -446,7 +446,7 @@ export function PersonalSite({ go }: { go: Go }) {
           <div className="mt-8 animate-rise" style={{ animationDelay: "240ms" }}>
             <button
               onClick={async () => { await navigator.clipboard.writeText(install); setCopied(true); window.setTimeout(() => setCopied(false), 1500); }}
-              className="focus-ring group flex w-full max-w-md items-center gap-3 rounded-ui border border-line bg-panel px-4 py-3 text-left font-mono text-[13px] transition hover:border-accent/50"
+              className="focus-ring group flex w-full max-w-md items-center gap-3 rounded-ui border border-line bg-panel px-4 py-3 text-left font-mono text-small transition hover:border-accent/50"
             >
               <span className="text-accent-text">$</span>
               <span className="truncate">{install}</span>
@@ -459,7 +459,7 @@ export function PersonalSite({ go }: { go: Go }) {
       </section>
 
       <section className="overflow-hidden border-y border-line bg-panel/40 py-5">
-        <div className="flex w-max gap-10 animate-marquee font-mono text-[13px] text-muted">
+        <div className="flex w-max gap-10 animate-marquee font-mono text-small text-muted">
           {[...modelIds, ...modelIds].map((m, i) => <span key={i} className="flex items-center gap-2 whitespace-nowrap"><span className="size-1.5 rounded-full bg-accent/70" />{m}</span>)}
         </div>
       </section>

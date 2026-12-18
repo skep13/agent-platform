@@ -64,7 +64,7 @@ export function App() {
   return (
     <DesignContext.Provider value={design}>
       <a href="#main" className="skip-link">Skip to content</a>
-      <div className={`h-full bg-bg font-sans text-fg transition-[padding] duration-[calc(var(--m)*380ms)] ease-out-soft ${lab ? "pr-[332px]" : ""}`}>
+      <div className={`h-full bg-bg font-sans text-fg transition-[padding] duration-[calc(var(--m)*380ms)] ease-out-soft ${lab ? "pr-[20.75rem]" : ""}`}>
         <div id="main" key={page} className="h-full animate-fade-in" tabIndex={-1}>
           {page === "roa" && <RoomOfAIs go={go} />}
           {page === "annex-site" && <AnnexSite go={go} />}
