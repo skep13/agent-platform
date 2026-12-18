@@ -65,7 +65,7 @@ export const personalLogos = [
 ];
 
 export const annexLogos = [
-  { id: "teal-light", name: "Accent + light", note: "One accent; the corner in the text colour" },
+  { id: "teal-light", name: "Accent + light", note: "Chosen · one accent, the corner in the text colour" },
   { id: "teal-red", name: "Accent + red", note: "Keeps the red corner from the original" },
   { id: "teal-tone", name: "Two tones", note: "Dark and light shades of the accent" },
   { id: "inverse", name: "Inverse", note: "Light square, accent corner" },
