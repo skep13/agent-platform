@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { api, type Info, type Model } from "./api";
 import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
+import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "telegram" | "discord" | null;
-const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", telegram: "Telegram", discord: "Discord" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | null;
+const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -204,6 +205,8 @@ export function Chat() {
     { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
     { name: "skills", hint: "Written how-tos", run: () => setPanel("skills") },
     { name: "schedule", hint: "Scheduled jobs", run: () => setPanel("schedules") },
+    { name: "runs", hint: "Training runs", run: () => setPanel("runs") },
+    { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
@@ -379,6 +382,8 @@ export function Chat() {
           <button onClick={() => setPanel("skills")}>Skills</button>
           <button onClick={() => setPanel("store")}>Store</button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
+          <button onClick={() => setPanel("runs")}>Training runs</button>
+          <button onClick={() => setPanel("watchers")}>Watchers</button>
           <button onClick={() => setPanel("discord")}>Discord</button>
           <button onClick={() => setPanel("telegram")}>Telegram</button>
           <a href="#tasks">Tasks</a>
@@ -528,6 +533,8 @@ export function Chat() {
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}
           {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
+          {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
+          {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}
           {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "discord" && <DiscordSetup fail={fail} />}
           {panel === "files" && (

@@ -1,11 +1,11 @@
 import type { Task, TaskEvent, TaskStatus, TaskSummary } from "./api";
 
-export type PhoneView = "approvals" | "ask" | "follow";
+export type PhoneView = "approvals" | "ask" | "follow" | "runs" | "watchers";
 export type PendingApproval = { task: Task; approval: Extract<TaskEvent, { type: "approval" }> };
 
 const ACTIVE: TaskStatus[] = ["queued", "running"];
 const TASK_LINK = /^#phone\/task\/([A-Za-z0-9-]{1,100})$/;
-const VIEW_LINK: Record<string, PhoneView> = { "#phone": "approvals", "#phone/ask": "ask", "#phone/follow": "follow" };
+const VIEW_LINK: Record<string, PhoneView> = { "#phone": "approvals", "#phone/ask": "ask", "#phone/follow": "follow", "#phone/runs": "runs", "#phone/watchers": "watchers" };
 
 export const isPhoneRoute = (hash: string): boolean => hash === "#phone" || hash.startsWith("#phone/");
 

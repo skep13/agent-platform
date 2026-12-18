@@ -165,6 +165,70 @@ export interface Info {
   slots: Slots;
 }
 
+export type StoredValue = number | "NaN" | "Infinity" | "-Infinity";
+export type RunStatus = "running" | "finished" | "failed" | "stopped" | "lost" | "unknown";
+
+export interface RunRules {
+  nan: boolean;
+  metric?: string;
+  goal?: "min" | "max";
+  stallPoints?: number;
+  above?: number;
+  below?: number;
+}
+
+export interface RunSummary {
+  id: string;
+  name: string;
+  command?: string[];
+  repo?: string;
+  tracker?: { kind: string; ref: string };
+  status: RunStatus;
+  createdAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  exitCode?: number | null;
+  params: Record<string, string>;
+  rules: RunRules;
+  actions: ("stop" | "fix")[];
+  fired: string[];
+  notes: { at: string; text: string }[];
+  restartOf?: string;
+  latest: Record<string, StoredValue | null>;
+}
+
+export interface RunDetail extends Omit<RunSummary, "latest"> {
+  metrics: Record<string, { step: number; value: StoredValue }[]>;
+  log: string;
+}
+
+export interface RunComparison {
+  runs: { id: string; name: string; status: RunStatus; seconds: number | null; params: Record<string, string> }[];
+  metrics: { name: string; runs: { id: string; last: number | null; min: number | null; max: number | null; points: number; lastStep: number | null }[] }[];
+  paramsDiffer: string[];
+}
+
+export interface WatcherInfo {
+  name: string;
+  kind: "ci" | "models" | "schedules" | "queue";
+  every: number;
+  actions: string[];
+  state: "ok" | "bad" | "unknown";
+  detail: string;
+  lastCheck: string | null;
+  error: string | null;
+  notes: { at: string; text: string }[];
+}
+
+export interface AlertEntry {
+  at: string;
+  source: string;
+  text: string;
+  sent: string[];
+  failed: string[];
+  held?: boolean;
+}
+
 let authRequiredListener: (() => void) | null = null;
 
 export function onAuthRequired(listener: () => void): () => void {
@@ -220,6 +284,12 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(note ? { decision, note } : { decision }),
     }).then(json<Task>),
+  runs: () => fetch("/api/runs").then(json<{ runs: RunSummary[] }>),
+  run: (id: string) => fetch(`/api/runs/${encodeURIComponent(id)}`).then(json<RunDetail>),
+  compareRuns: (path: string) => fetch(path).then(json<RunComparison>),
+  stopRun: (id: string) => post<RunDetail>(`/api/runs/${encodeURIComponent(id)}/stop`),
+  watchers: () => fetch("/api/watchers").then(json<{ watchers: WatcherInfo[] }>),
+  alerts: () => fetch("/api/alerts").then(json<{ alerts: AlertEntry[] }>),
   pushPublicKey: () => fetch("/api/push/public-key").then(json<{ publicKey: string }>),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>
     fetch("/api/push/subscribe", {

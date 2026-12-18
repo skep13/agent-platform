@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { api, onAuthRequired, onTaskEvents, type Info, type Task, type TaskSummary } from "./api";
 import { Login, TaskView, type TaskActions } from "./App";
 import { detailsToLoad, pendingApprovals, phoneRoute, type PendingApproval, type PhoneView } from "./phone-lib";
+import { RunsView, WatchersView } from "./ops-panels";
 import { canPush, disablePush, enablePush, pushEnabled } from "./pwa";
 import "./phone.css";
 
@@ -12,6 +13,8 @@ const TABS: { view: PhoneView; hash: string; label: string }[] = [
   { view: "approvals", hash: "#phone", label: "Approvals" },
   { view: "ask", hash: "#phone/ask", label: "Ask" },
   { view: "follow", hash: "#phone/follow", label: "Follow" },
+  { view: "runs", hash: "#phone/runs", label: "Runs" },
+  { view: "watchers", hash: "#phone/watchers", label: "Watchers" },
 ];
 
 type Answer = (taskId: string, approvalId: string, decision: "once" | "deny", note: string) => Promise<void>;
@@ -221,6 +224,7 @@ export function Phone() {
   }, [info]);
 
   const showError = useCallback((message: string) => setError(message), [setError]);
+  const failView = useCallback((e: unknown) => setError(messageOf(e)), [setError]);
   const run = (work: () => Promise<unknown>) => {
     work().then(() => load(), (e) => setError(messageOf(e)));
   };
@@ -278,6 +282,10 @@ export function Phone() {
           <AskView onStarted={(task) => { location.hash = taskLink(task.id); }} onError={showError} />
         ) : route.view === "follow" ? (
           <FollowView tasks={summaries} />
+        ) : route.view === "runs" ? (
+          <section><h1>Runs</h1><RunsView skin="phone" fail={failView} /></section>
+        ) : route.view === "watchers" ? (
+          <section><h1>Watchers</h1><WatchersView skin="phone" fail={failView} /></section>
         ) : (
           <ApprovalsView approvals={approvals} reviews={reviews} answer={answer} />
         )}
