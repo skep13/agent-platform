@@ -61,6 +61,7 @@ export function runRoutes(runs: RunStore, alerts: Alerts): RouteMount {
     }));
     app.get("/api/runs/:id", ownerOnly((c) => runCall(c, () => ({ ...shown(runs.get(idOf(c))), log: runs.logTail(idOf(c)) }))));
     app.post("/api/runs/:id/stop", limitBody, ownerOnly((c) => runCall(c, () => shown(runs.stop(idOf(c), "by the owner")))));
+    app.post("/api/runs/:id/fix", limitBody, ownerOnly((c) => runCall(c, () => shown(runs.requestFix(idOf(c))), 202)));
     app.post("/api/runs/:id/restart", limitBody, ownerOnly((c) => runCall(c, () => shown(runs.restart(idOf(c))), 201)));
   };
 }

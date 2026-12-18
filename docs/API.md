@@ -1619,6 +1619,7 @@ against the run's rules, and reports what it notices.
 | `POST /api/runs` | Start a run: `{ "name", "command": ["python", "train.py", "--lr", "0.1"], "repo"?, "tracker"?, "rules"?, "actions"? }`. `201` with the run |
 | `POST /api/runs/track` | Follow a run in a tracker: `{ "name", "tracker": { "kind", "ref" }, "rules"?, "actions"? }`. `201` |
 | `GET /api/runs/:id` | The run with every metric (the last 500 points of up to 20 metrics), its params, notes and `log`, the end of its output |
+| `POST /api/runs/:id/fix` | Ask for the same fix coding job a rule would start. `202` with the run: the question goes to Discord, Telegram or Slack, whichever approves tasks, and a job starts only on a yes (the run's notes say what happened). `409` when the run was not started with the `fix` action, when its repository is no longer on the server's list, or when a question about it is already waiting; `503` when the server has no coding agent or nobody can be asked. Owner token only |
 | `POST /api/runs/:id/stop` | Stop a run Annex started (the whole process tree). `409` if it is not running |
 | `POST /api/runs/:id/restart` | Start a finished run's command again as a new run, with `restartOf` set |
 | `GET /api/runs/compare?ids=a,b` | 2 to 10 runs side by side: per metric each run's last, min, max and points; run times; params that differ |
@@ -1708,8 +1709,9 @@ and the end of its log, compare two, and stop a run Annex started; they use
 these same routes, so a named token sees only a notice that these screens are
 for the owner token. Stop from a screen works like `annex run stop`: it asks
 for a confirmation, is not a rule-driven question, and works during quiet
-hours. There is no fix button; a fix is offered only by a run's own `fix`
-action, answered on Discord, Telegram or Slack.
+hours. A run started with the `fix` action also has a Fix button (after a
+confirmation) that calls `POST /api/runs/:id/fix`; the job still starts only
+on a yes where you approve tasks, and quiet hours do not stop a fix you ask for.
 
 In the owner's own chats the agent also has a `start_run` tool: `name`,
 `command` (the program and its arguments as a list) and `repo` (default: the

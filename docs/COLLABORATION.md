@@ -44,8 +44,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   shown in the chat's side panel (Training runs, Watchers; `/runs`,
   `/watchers`) and as Runs and Watchers tabs in the phone app. They use the
   existing owner-only routes; a 403 becomes a plain notice. Stop calls the
-  existing stop route. There is no fix button: no route offers a fix, only a
-  run's own rules do.
+  existing stop route. Fix calls the new `POST /api/runs/:id/fix`
+  (`RunStore.requestFix`), which asks through the remote approver like a
+  rule does and answers 202.
 - Web Push for alerts: `alert-push.ts` is one more `Alerts` channel on the
   push store (`PushService.notifyAlert`). `AlertChannel.send` now gets a second
   argument with the entries and whether it is the quiet-hours digest. The

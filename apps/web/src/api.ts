@@ -288,6 +288,7 @@ export const api = {
   run: (id: string) => fetch(`/api/runs/${encodeURIComponent(id)}`).then(json<RunDetail>),
   compareRuns: (path: string) => fetch(path).then(json<RunComparison>),
   stopRun: (id: string) => post<RunDetail>(`/api/runs/${encodeURIComponent(id)}/stop`),
+  fixRun: (id: string) => post<RunDetail>(`/api/runs/${encodeURIComponent(id)}/fix`),
   watchers: () => fetch("/api/watchers").then(json<{ watchers: WatcherInfo[] }>),
   alerts: () => fetch("/api/alerts").then(json<{ alerts: AlertEntry[] }>),
   pushPublicKey: () => fetch("/api/push/public-key").then(json<{ publicKey: string }>),

@@ -277,6 +277,7 @@ export class RunStore {
   private children = new Map<string, ChildProcess>();
   private stopping = new Set<string>();
   private handling = new Set<string>();
+  private fixing = new Set<string>();
   private timer: NodeJS.Timeout | undefined;
   private saving: NodeJS.Timeout | undefined;
   private dir: string;
@@ -705,12 +706,31 @@ export class RunStore {
   private async offerFix(run: Run, problem: Problem): Promise<void> {
     if (!this.deps.startJob) return this.note(run.id, "Fixing is allowed, but this server has no coding agent (tasks.workspace), so it only alerted.");
     if (this.heldByQuietHours(run, "fix")) return;
+    await this.askAndStartFix(run, problem);
+  }
+
+  private async askAndStartFix(run: Run, problem: Problem): Promise<void> {
     const answer = await this.ask(`Start a coding job to fix the run "${run.name}"? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Fixing is allowed, but nobody could be asked, so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to start a fix.");
     const prompt = fixPrompt(this.get(run.id), problem, run.command ? this.logTail(run.id) : "");
-    const job = this.deps.startJob(prompt, { skill: "code", ...(run.repo ? { repo: run.repo } : {}) });
+    const job = this.deps.startJob!(prompt, { skill: "code", ...(run.repo ? { repo: run.repo } : {}) });
     this.note(run.id, `Started coding job ${job.id} to fix it.`);
+  }
+
+  requestFix(id: string): Run {
+    const run = this.get(id);
+    if (!run.actions.includes("fix")) throw new RunError("Fixing is not allowed for this run: it was not started with the fix action.", "conflict");
+    if (!this.deps.startJob) throw new RunError("This server has no coding agent (tasks.workspace), so it cannot start a fix.", "unavailable");
+    if (this.deps.resolveRepo(run.repo) === null) throw new RunError(run.repo ? `The run's repository ${run.repo} is no longer on this server's list of repositories.` : "This server has no repository set (tasks.workspace), so a fix has nowhere to work.", "conflict");
+    if (!this.deps.approver?.()?.reachable()) throw new RunError("Nobody can be asked: set up Discord, Telegram or Slack to approve a fix.", "unavailable");
+    if (this.fixing.has(id)) throw new RunError("A question about fixing this run is already waiting for an answer.", "conflict");
+    this.fixing.add(id);
+    const problem: Problem = { rule: "manual", text: "The owner asked for a fix" };
+    this.askAndStartFix(run, problem)
+      .catch((e) => this.trouble(id, "starting the fix", e))
+      .finally(() => this.fixing.delete(id));
+    return run;
   }
 
   startPolling(): void {
