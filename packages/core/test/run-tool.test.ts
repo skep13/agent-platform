@@ -148,6 +148,44 @@ describe("the start_run chat tool", () => {
     expect(asked).toEqual([]);
   });
 
+  it("refuses a command too long to show whole in the approval, so nothing can hide past the cut", async () => {
+    const asked: string[] = [];
+    const started: RunRequest[] = [];
+    const tool = startRunTool({ start: (given) => (started.push(given), { id: "x", name: given.name }), isListed: () => true, defaultRepo: "listed" });
+    const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
+    const padded = ["python", "train.py", "a".repeat(1600), "--evil", "payload"];
+    const refused = await tool.run({ name: "n", command: padded }, ctx);
+    expect(refused).toMatchObject({ ok: false, output: expect.stringMatching(/too long/) });
+    expect(asked).toEqual([]);
+    expect(started).toEqual([]);
+    const near = ["python", "train.py", "b".repeat(1400), "--last"];
+    expect((await tool.run({ name: "n", command: near }, ctx)).ok).toBe(true);
+    expect(asked[0]).toContain("--last");
+    expect(asked[0]).toContain(`start run n: ${near.join(" ")}`);
+  });
+
+  it("refuses an empty repository and does not fall back when the chat's folder is not listed", async () => {
+    const asked: string[] = [];
+    const tool = startRunTool({ start: () => ({ id: "x", name: "x" }), isListed: () => true, defaultRepo: undefined });
+    const ctx = { approve: async (req: { command: string }) => (asked.push(req.command), true) } as never;
+    expect(await tool.run({ ...RUN_ARGS, repo: "" }, ctx)).toMatchObject({ ok: false, output: expect.stringMatching(/repository/) });
+    expect(await tool.run({ ...RUN_ARGS, repo: "   " }, ctx)).toMatchObject({ ok: false });
+    expect(await tool.run(RUN_ARGS, ctx)).toMatchObject({ ok: false, output: expect.stringMatching(/not on the server's list/) });
+    expect(asked).toEqual([]);
+    expect((await tool.run({ ...RUN_ARGS, repo: "listed" }, ctx)).ok).toBe(true);
+  });
+
+  it("is not offered in a read-only plan chat", async () => {
+    const offered: string[][] = [];
+    const watching: TurnFn = async (req) => (offered.push((req.tools ?? []).map((t) => t.name)), say("ok"));
+    const { chats } = await setup(watching);
+    const plan = await chats.create({ mode: "plan" });
+    const done = finished(chats, plan.id);
+    await chats.send(plan.id, "hi");
+    await done;
+    expect(offered[0]).not.toContain(START_RUN_TOOL);
+  });
+
   it("fails without a way to ask the owner, and reports why a run could not start", async () => {
     const tool = startRunTool({ start: () => { throw new RunError('"python" is not on the PATH the run gets', "invalid"); }, isListed: () => true, defaultRepo: "listed" });
     expect(await tool.run(RUN_ARGS, {} as never)).toMatchObject({ ok: false, output: expect.stringMatching(/owner's yes/) });

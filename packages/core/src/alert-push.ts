@@ -35,10 +35,9 @@ export function pushAlertChannels(push: AlertPush, subject: () => string, watche
     {
       name: "push",
       send: async (_text, context) => {
-        for (const kind of kindsToSend(context, watcherKind)) {
-          const { sent, failed } = await push.notifyAlert(kind, subject());
-          if (sent === 0 && failed > 0) throw new Error(`Web Push reached none of ${failed} devices`);
-        }
+        const kinds = kindsToSend(context, watcherKind);
+        const results = await Promise.all(kinds.map((kind) => push.notifyAlert(kind, subject()).then(({ sent }) => sent > 0, () => false)));
+        if (kinds.length > 0 && !results.some(Boolean)) throw new Error(`Web Push reached no device for ${kinds.join(", ")}`);
       },
     },
   ];
