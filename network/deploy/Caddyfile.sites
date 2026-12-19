@@ -1,0 +1,30 @@
+# Room of AIs sites (agent-platform apps/chat-design, built with npm run build:sites).
+# cloudflared in this container sends each public host name here; TLS is Cloudflare's.
+{
+	auto_https off
+	http_port 8080
+	admin off
+}
+
+http://about.roomofais.xyz:8080 {
+	bind 127.0.0.1
+	root * /srv/sites
+	rewrite / /roomofais/index.html
+	file_server
+}
+
+http://oriel.roomofais.xyz:8080 {
+	bind 127.0.0.1
+	root * /srv/sites
+	rewrite / /oriel/index.html
+	file_server
+}
+
+http://annex.roomofais.xyz:8080 {
+	bind 127.0.0.1
+	root * /srv/sites
+	rewrite / /annex/index.html
+	rewrite /preview /preview/
+	rewrite /preview/ /annex/preview/index.html
+	file_server
+}

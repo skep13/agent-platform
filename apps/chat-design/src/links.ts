@@ -5,3 +5,12 @@ export const INSTALL = `${GITHUB}#readme`;
 export const ISSUES = `${GITHUB}/issues`;
 export const SECURITY = `${GITHUB}/blob/main/SECURITY.md`;
 export const PARTNERS = `${GITHUB}/blob/main/docs/PARTNERS.md`;
+
+/** Where the sites live in public, one subdomain each (the old Room of AIs network keeps roomofais.xyz). */
+export const HOSTS = {
+  roa: "about.roomofais.xyz",
+  annexSite: "annex.roomofais.xyz",
+  oriel: "oriel.roomofais.xyz",
+} as const;
+/** The Annex network's sign-in (accounts and shared projects live there). */
+export const NETWORK = "https://network.roomofais.xyz/room";
