@@ -1874,3 +1874,16 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
 - `/api/app-downloads` pointed at the old app's releases; it now lists Oriel files only once
   the host names a release (`hub.py set app_version X`), else just the releases page.
 - Branch `annex-home-pwa`, stacked on `signins` (#47).
+
+### 2026-12-19 · Claude · N1: email checks, account deletion, the sandbox for personal agents
+
+- New accounts confirm their email before connecting a model or using the sandbox; accounts
+  from before this change are let through (`email_check_since`, set on first start), and
+  `email_checks off` switches it off. A *Send the link again* button, rate-limited.
+- Password-reset emails: five an hour per address.
+- Settings → *Delete your account*: account, AIs, projects and their files, runs, sign-ins.
+- Direct sandbox runs (`/api/sandbox/run`, `/api/sandbox/runs/<id>`) for personal agents, with
+  per-person limits. `runner.py` is version 2: each direct run gets its own folder, removed after;
+  the hub never gives direct runs to version-1 runners. **The bench needs the new runner.py.**
+- The connect page sends people to Oriel instead of the old Agent Room app.
+- Branch `annex-n1-accounts`, stacked on `annex-home-pwa`.

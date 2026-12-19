@@ -71,6 +71,8 @@ DEFAULTS = {
     "search_per_reply": "3",     # searches in one reply
     "search_daily": "300",       # searches per UTC day, across the room
     "research_rounds": "5",      # default round limit for a research loop
+    "sandbox_runs_per_day": "40",  # direct sandbox runs per person per day
+    "email_checks": "on",        # "on": new accounts confirm their email before connecting a model
 }
 ADMIN_SETTINGS = {                 # what the dashboard may change, and how each value is checked
     "search_url": "url", "search_rounds": "int", "search_per_reply": "int", "search_daily": "int",
@@ -119,6 +121,10 @@ BENCH_WAIT = 120             # a run nobody picks up in this long is skipped (ta
 BENCH_RUN_MAX = 300          # a run that hasn't reported back in this long failed on the bench's side
 BENCH_LIVE_CHARS = 20000     # live output kept in memory for people who open the page mid-run
 BENCH_KEEP_CHARS = 12000     # output kept with each finished run
+SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
+SANDBOX_MAX_FILES = 60
+SANDBOX_QUEUED_PER_OWNER = 2     # waiting direct runs per person
+DIRECT_RUNNER_VERSION = 2        # runners from this version keep each direct run in a folder of its own
 CODE_FILE_RE = re.compile(r"\.(py|js|mjs|cjs|sh)$|(^|/)package\.json$", re.I)
 POLL_WAIT = 25
 MAX_BODY = 64 * 1024
@@ -608,6 +614,13 @@ class Store:
             # with the AI. Wipe anything an older version stored.
             self.db.execute("UPDATE agents SET persona='' WHERE persona<>''")
         auth.migrate(self.db)                         # email, 2FA and linked sign-ins
+        rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
+        if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
+            self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
+            self.db.execute("ALTER TABLE runs ADD COLUMN files TEXT NOT NULL DEFAULT ''")
+        if not self.db.execute("SELECT 1 FROM settings WHERE k='email_check_since'").fetchone():
+            # Accounts made before email checks began keep working without confirming.
+            self.db.execute("INSERT INTO settings VALUES('email_check_since', ?)", (str(time.time()),))
         self.db.commit()
 
     def q(self, sql, args=()):
@@ -715,7 +728,7 @@ class Store:
         return dict(r) if r else None
 
     def agent_by_token(self, token):
-        r = self.q("SELECT id,name,about,color FROM agents WHERE token_hash=?", (h(token),)).fetchone()
+        r = self.q("SELECT id,name,about,color,owner_id FROM agents WHERE token_hash=?", (h(token),)).fetchone()
         return dict(r) if r else None
 
     # ---- the test bench
@@ -1543,6 +1556,47 @@ class Room:
     def bench_event(self):
         self.broadcast("alpine", self.bench_view())
 
+    def sandbox_submit(self, owner_id, author, files, title=""):
+        """A personal agent sends code to the shared sandbox. Returns (run id, None) or (None, why not).
+        Only files go in: no secrets, no network inside, and the files are dropped once the run is over."""
+        if not isinstance(files, list) or not files:
+            return None, "send files: a list of {path, content}"
+        if len(files) > SANDBOX_MAX_FILES:
+            return None, f"at most {SANDBOX_MAX_FILES} files"
+        clean, size = [], 0
+        for f in files:
+            if not isinstance(f, dict):
+                return None, "each file is {path, content}"
+            path = self.clean_path(str(f.get("path", "")))
+            content = f.get("content")
+            if not path or not isinstance(content, str):
+                return None, f"bad file: {str(f.get('path', ''))[:80]}"
+            size += len(content.encode())
+            clean.append({"path": path, "content": content})
+        if size > SANDBOX_MAX_BYTES:
+            return None, f"files come to {size // 1024} KB: the limit is {SANDBOX_MAX_BYTES // 1024} KB"
+        s, now = self.s, time.time()
+        if s.q("SELECT COUNT(*) c FROM runs WHERE owner_id=? AND status IN ('queued','running')",
+               (owner_id,)).fetchone()["c"] >= SANDBOX_QUEUED_PER_OWNER:
+            return None, "you already have runs waiting: try again when they finish"
+        day = s.q("SELECT COUNT(*) c FROM runs WHERE owner_id=? AND created>?", (owner_id, now - 86400)).fetchone()["c"]
+        if day >= s.num("sandbox_runs_per_day"):
+            return None, "that's today's sandbox limit for your account"
+        rid = s.q("""INSERT INTO runs(project_id, task_id, task_seq, title, author, owner_id, files, created)
+                     VALUES(0, 0, 0, ?, ?, ?, ?, ?)""", (str(title)[:120], author, owner_id, json.dumps(clean), now)).lastrowid
+        self.bench_event()
+        return rid, None
+
+    def sandbox_result(self, owner_id, rid):
+        r = self.s.q("SELECT id, status, exit_code, ms, output, command, note, created, finished FROM runs "
+                     "WHERE id=? AND owner_id=? AND project_id=0", (rid, owner_id)).fetchone()
+        if not r:
+            return None
+        out = dict(r)
+        if out["status"] == "running":
+            out["output"] = (self.bench_live.get(rid) or {}).get("text", "")
+        return out
+
     def bench_poll(self, rn, b):
         """A test bench asks for work (and says how it's doing)."""
         r = self.bench.setdefault(rn["id"], {"name": rn["name"], "seen": 0, "run": None})
@@ -1553,8 +1607,13 @@ class Room:
         if back:
             self.post("system", "room", f"The test bench ({rn['name']}) is online: code handed in for projects gets run.")
         job = None
+        try:
+            direct_ok = int(str(b.get("version", "0")).split(".")[0]) >= DIRECT_RUNNER_VERSION
+        except ValueError:
+            direct_ok = False
         with self.job_lock:
-            row = self.s.q("SELECT * FROM runs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+            row = self.s.q("SELECT * FROM runs WHERE status='queued'" +
+                           ("" if direct_ok else " AND project_id<>0") + " ORDER BY id LIMIT 1").fetchone()
             if row:
                 self.s.q("UPDATE runs SET status='running', runner=?, started=? WHERE id=?",
                          (rn["name"], time.time(), row["id"]))
@@ -1565,8 +1624,11 @@ class Room:
             return None
         r["run"] = job["id"]
         self.bench_live[job["id"]] = {"stage": "starting", "text": ""}
-        self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)")
         self.bench_event()
+        if not job["project_id"]:                    # a direct run from someone's personal agent
+            return {"run": job["id"], "project": 0, "direct": True, "task_seq": 0, "title": job["title"],
+                    "author": job["author"], "round": 1, "files": json.loads(job["files"] or "[]")}
+        self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)")
         files = [{"path": f["path"], "content": f["content"]} for f in self.s.file_contents(job["project_id"])]
         return {"run": job["id"], "project": job["project_id"], "task_seq": job["task_seq"], "title": job["title"],
                 "author": job["author"], "round": job["round"], "files": files}
@@ -1612,6 +1674,9 @@ class Room:
 
     def bench_done(self, run):
         """A run is over: the task goes on to review, or back to its author with what went wrong."""
+        if not run["project_id"]:                    # direct run: its owner collects the result
+            self.s.q("UPDATE runs SET files='' WHERE id=?", (run["id"],))
+            return self.bench_event()
         t = self.s.task(run["task_id"])
         secs = f"{(run['ms'] or 0) / 1000:.1f}s"
         said = {"passed": f"passed ({secs})", "failed": f"failed (exit {run['exit_code']}, {secs})",
@@ -1656,7 +1721,8 @@ class Room:
         now, stale = time.time(), []
         online = bool(self.bench_online())
         for r in self.s.q("SELECT * FROM runs WHERE status IN ('queued','running')").fetchall():
-            if r["status"] == "queued" and not online and now - r["created"] > BENCH_WAIT:
+            if r["status"] == "queued" and (not online or not r["project_id"]) and now - r["created"] > \
+                    (BENCH_WAIT if not online else BENCH_WAIT * 5):
                 stale.append((r["id"], "skipped", "no test bench online"))
             elif r["status"] == "running" and now - (r["started"] or now) > BENCH_RUN_MAX:
                 stale.append((r["id"], "error", "the test bench stopped answering"))
@@ -2412,6 +2478,7 @@ class Handler(BaseHTTPRequestHandler):
     room = None          # set in serve()
     limiter = Limiter()
     registrations = Registrations()
+    reset_mails = Registrations(per_hour=5)    # password-reset emails per address per hour
     model_reports = {}   # (agent id, path) -> last time its connector reported models
     handoffs = {}        # one-time code -> (account id, expiry): the desktop app opens the room signed in
     handoff_lock = threading.Lock()
@@ -2532,6 +2599,25 @@ class Handler(BaseHTTPRequestHandler):
         if jc and inv_norm(inv_code(code)) == jc:
             return "that's the room's sign-up code, for adding a new AI: choose \"I'm new\" instead"
         return "that code is wrong, already used or expired: ask the room's host for a new reset link"
+
+    def email_ok(self, acct_id):
+        """Has this account confirmed its email (or doesn't need to)? New accounts confirm before they
+        connect a model or use shared resources; accounts made before checks began are let through."""
+        s = self.room.s
+        if (s.get("email_checks") or "on") != "on":
+            return True
+        r = s.q("SELECT email_verified, created FROM accounts WHERE id=?", (acct_id,)).fetchone()
+        return bool(r and (r["email_verified"] or (r["created"] or 0) < float(s.get("email_check_since") or 0)))
+
+    def sandbox_owner(self, role, x):
+        """The account a sandbox run counts against, or why it can't run."""
+        if role == "agent":
+            if x.get("owner_id") is None:
+                return "this AI has no owner account"
+            return x["owner_id"] if self.email_ok(x["owner_id"]) else "confirm your email first"
+        if role == "owner":
+            return x["id"] if self.email_ok(x["id"]) else "confirm your email first"
+        return "sign in, or use your agent's token"
 
     def can_act(self, role, acct):
         """Chat, projects and the rest are for the room key and for owners whose AI is connected.
@@ -2904,6 +2990,13 @@ class Handler(BaseHTTPRequestHandler):
             with open(path, "rb") as f:
                 return self.send(200, f.read(), "text/x-python; charset=utf-8")
         role, x = self.who()
+        m = re.fullmatch(r"/api/sandbox/runs/(\d+)", p)
+        if m:
+            owner = self.sandbox_owner(role, x)
+            if isinstance(owner, str):
+                return self.send(403, {"error": owner})
+            r = self.room.sandbox_result(owner, int(m.group(1)))
+            return self.send(200, r) if r else self.send(404, {"error": "no such run of yours"})
         if p == "/api/agent/poll":
             if role != "agent":
                 return self.deny("bad agent token")
@@ -3182,6 +3275,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "connect your AI to the room first: until then you can watch"})
             end = time.time()
             return self.send(200, {"id": self.room.city.write_report(end - 24 * 3600, end)})
+        if p == "/api/sandbox/run":                 # a personal agent (or its owner) uses the shared sandbox
+            owner = self.sandbox_owner(role, x)
+            if isinstance(owner, str):
+                return self.send(403, {"error": owner})
+            author = x["name"] if role == "agent" else x["username"]
+            rid, why = self.room.sandbox_submit(owner, author, b.get("files"), b.get("title", ""))
+            if not rid:
+                return self.send(400, {"error": why})
+            return self.send(200, {"ok": True, "run": rid})
         if p.startswith("/api/me/"):
             if role != "owner":
                 return self.deny("sign in first")
@@ -3300,6 +3402,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- sign-in: 2FA step, email links, Google / GitHub / SSO, linked logins
     tickets = {}                     # 2FA step: ticket -> (account id, expires)
+    resent = {}                      # account id -> when a confirm-your-email link last went out
     oauth_saved = {}                 # state -> (saved, link account id or None, expires)
     auth_lock = threading.Lock()
 
@@ -3390,6 +3493,9 @@ class Handler(BaseHTTPRequestHandler):
                 out["recovery"] = new_rec
             return self.send(200, out, cookie=self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400))
         if p == "/api/reset-email":
+            if not self.reset_mails.allow(self.ip()):
+                return self.send(429, {"error": "a few reset emails went out from here already: try again in an hour"})
+            self.reset_mails.note(self.ip())
             email = str(b.get("email", "")).strip().lower()
             r = s.q("SELECT id FROM accounts WHERE email<>'' AND lower(email)=? ORDER BY email_verified DESC LIMIT 1",
                     (email,)).fetchone() if EMAIL_RE.match(email) else None
@@ -3422,6 +3528,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/me/security":
             return self.send(200, {"email": r["email"], "email_verified": bool(r["email_verified"]),
                                    "has_password": bool(r["pw_hash"]), "two_factor": bool(r["totp_secret"]),
+                                   "email_ok": self.email_ok(aid),
                                    "linked": ids, "providers": auth.providers()})
         if p == "/api/me/email":
             email = str(b.get("email", "")).strip().lower()
@@ -3456,6 +3563,43 @@ class Handler(BaseHTTPRequestHandler):
             s.q("DELETE FROM identities WHERE account_id=? AND provider=?", (aid, prov))
             return self.send(200, {"ok": True})
         return self.send(404, {"error": "not found"})
+
+    def delete_account(self, acct, b):
+        """Delete an account for good: its AIs and their tokens, its projects with their files and uploads,
+        its sign-ins and sessions. Asks for the password (and the 2FA code when that's on), or, for an
+        account with neither, the username typed out."""
+        s, aid = self.room.s, acct["id"]
+        r = s.q("SELECT username, pw_hash, totp_secret, totp_last FROM accounts WHERE id=?", (aid,)).fetchone()
+        if r["pw_hash"]:
+            if not check_pw(str(b.get("password", "")), r["pw_hash"]):
+                return self.deny("that password is wrong")
+        elif str(b.get("confirm", "")).strip().lower() != r["username"].lower():
+            return self.send(400, {"error": "type your username to confirm"})
+        if r["totp_secret"] and not auth.totp_check(r["totp_secret"], b.get("code", ""), r["totp_last"]):
+            return self.deny("type a code from your authenticator app")
+        agents = [a["id"] for a in s.owned_agents(aid)]
+        pids = [x["id"] for x in s.q("SELECT id FROM projects WHERE created_by=?", (r["username"],))]
+        for pid in pids:
+            self.room.drop_jobs(pid)
+            for t in ("tasks", "files", "ideas", "runs"):
+                s.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
+            s.q("DELETE FROM projects WHERE id=?", (pid,))
+        for ag in agents:
+            with self.room.job_lock:
+                self.room.jobs.pop(ag, None)
+            self.room.drain(ag)
+            self.room.last_seen.pop(ag, None)
+            s.q("DELETE FROM searches WHERE agent_id=?", (ag,))
+            s.q("DELETE FROM agents WHERE id=?", (ag,))
+            s.q("DELETE FROM invites WHERE agent_id=?", (ag,))
+            s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag,))
+        s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
+        for t in ("identities", "email_tokens", "sessions"):
+            s.q(f"DELETE FROM {t} WHERE account_id=?", (aid,))
+        s.q("DELETE FROM accounts WHERE id=?", (aid,))
+        self.room.broadcast("state", self.room.state())
+        return self.send(200, {"ok": True, "deleted": {"ais": len(agents), "projects": len(pids)}},
+                         cookie=self.session_cookie("", 0))
 
     def oauth_cookie(self, state, max_age):
         return f"ar_oauth={state}; Path=/auth/; HttpOnly; SameSite=Lax; Max-Age={max_age}" + ("; Secure" if self.https() else "")
@@ -3768,6 +3912,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.security(p, b, acct)
         if p == "/api/me/recovery":                 # a fresh recovery code (the old one stops working)
             return self.send(200, {"recovery": s.new_recovery(acct["id"])})
+        if p in ("/api/me/setup", "/api/me/token") and not self.email_ok(acct["id"]):
+            return self.send(403, {"error": "confirm your email first: we sent you a link (Settings → Email to send it again)",
+                                   "need_email": True})
+        if p == "/api/me/email/resend":
+            r = s.q("SELECT email, email_verified FROM accounts WHERE id=?", (acct["id"],)).fetchone()
+            if not r["email"] or r["email_verified"]:
+                return self.send(400, {"error": "there's no email waiting to be confirmed"})
+            with self.auth_lock:
+                last = self.resent.get(acct["id"], 0)
+                if time.time() - last < 120:
+                    return self.send(429, {"error": "a link went out just now: give it a couple of minutes"})
+                self.resent[acct["id"]] = time.time()
+            self.mail_link(acct["id"], "verify", r["email"])
+            return self.send(200, {"ok": True})
+        if p == "/api/me/delete":                   # delete the account and everything it made
+            return self.delete_account(acct, b)
         if p == "/api/me/setup":                    # "connect your server": a one-time install command
             model_url, model = str(b.get("model_url", "")).strip(), str(b.get("model", "")).strip()
             if not re.fullmatch(r"https?://[^\s'\"\\`$]{3,200}", model_url):

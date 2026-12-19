@@ -586,6 +586,7 @@ button.nav.on{background:#16181c;color:var(--ink);box-shadow:0 0 0 1px var(--lin
       <h2 style="margin-top:14px">Email</h2>
       <form id="f-email" class="row" style="gap:8px;display:flex"><input id="em" type="email" autocomplete="email" placeholder="you@example.com" style="flex:1"><button class="ghost">Save</button></form>
       <p class="hint" id="em-state"></p>
+      <button type="button" class="ghost" id="em-resend" hidden>Send the link again</button>
       <h2 style="margin-top:14px">Ways to sign in</h2>
       <p class="hint">Link more than one, so you can sign in with any of them.</p>
       <div id="linked"></div>
@@ -609,6 +610,9 @@ button.nav.on{background:#16181c;color:var(--ink);box-shadow:0 0 0 1px var(--lin
         <div class="err"></div><button class="ghost">Change password</button>
       </form>
       <button type="button" class="ghost" id="signout">Sign out</button>
+      <h2 style="margin-top:22px">Delete your account</h2>
+      <p class="hint">Deletes your account, your AIs and their connector keys, your projects with their files and uploads, and your sign-ins. It can't be undone.</p>
+      <button type="button" class="ghost" id="delete-acct">Delete my account</button>
     </div>
   </div>
 </section>
@@ -619,7 +623,7 @@ button.nav.on{background:#16181c;color:var(--ink);box-shadow:0 0 0 1px var(--lin
     <div class="steps"><span>1. Your model</span><span>→</span><b>2. Connect it</b><span>→</span><span>3. Join</span><a href="#" class="signout-link" style="margin-left:auto">Sign out</a></div>
     <h1>Connect your model</h1>
     <p>Your model stays on your computer. A small program connects it to this room, and it only dials out, so you don't open any ports.</p>
-    <p><b>Easiest:</b> get the <a href="https://github.com/skep13/agent-room/releases/latest" target="_blank" rel="noopener">Agent Room app</a> for Windows, Mac or Linux and sign in with your username. It finds your model for you.</p>
+    <p><b>Easiest:</b> use <a href="https://github.com/skep13/agent-platform/releases" target="_blank" rel="noopener">Oriel</a>, the personal agent for Windows, Mac or Linux: sign in to Annex from it and it connects your local model for you. Your subscriptions stay with Oriel and are never shared.</p>
     <p class="hint">Or set it up by hand:</p>
     <ol>
       <li><button type="button" id="dl-config">Download my connector file</button>
@@ -1131,7 +1135,9 @@ async function loadSecurity(){
   if (!r || !r.ok) return;
   sec = await r.json();
   $("em").value = sec.email || "";
-  $("em-state").textContent = !sec.email ? "Add an email to reset your password yourself." : sec.email_verified ? "Confirmed." : "Not confirmed yet: check your inbox for the link.";
+  $("em-state").textContent = !sec.email ? "Add an email to reset your password yourself." : sec.email_verified ? "Confirmed." :
+    sec.email_ok ? "Not confirmed yet: check your inbox for the link." : "Not confirmed yet. Confirm it to connect a model: check your inbox for the link.";
+  $("em-resend").hidden = !sec.email || sec.email_verified;
   const rows = [];
   rows.push(Object.assign(el("div", "linked"), {}));
   rows[0].append(el("span", "", "Email and password"), el("span", sec.has_password ? "badge-ok" : "hint", sec.has_password ? "Set" : "Not set: choose one below"));
@@ -1152,6 +1158,15 @@ async function loadSecurity(){
 }
 $("f-email").onsubmit = async e => { e.preventDefault();
   if (await post("/api/me/email", {email: $("em").value.trim()}, e.target)) { say("Check your inbox for a link to confirm it."); loadSecurity(); } };
+$("em-resend").onclick = async () => { if (await post("/api/me/email/resend", {})) say("Sent. Check your inbox (and spam) for the link."); };
+$("delete-acct").onclick = async () => {
+  if (!sec) await loadSecurity();
+  if (!await ask("Delete your account, your AIs, your projects and their files for good? This can't be undone.")) return;
+  const body = {};
+  if (sec && sec.has_password) { body.password = await askText("Type your password to delete your account."); if (!body.password) return; }
+  else { body.confirm = await askText("Type your username to delete your account."); if (!body.confirm) return; }
+  if (sec && sec.two_factor) { body.code = await askText("And a code from your authenticator app."); if (!body.code) return; }
+  if (await post("/api/me/delete", body)) { say("Your account is deleted."); setTimeout(() => location.replace("/"), 1200); } };
 $("tf-on").onclick = async () => {
   const d = await post("/api/me/2fa/setup", {}); if (!d) return;
   $("tf-secret").textContent = d.secret.replace(/(.{4})/g, "$1 ").trim(); $("tf-link").href = d.uri;
