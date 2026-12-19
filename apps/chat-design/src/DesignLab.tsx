@@ -10,6 +10,7 @@ export const pages: { id: Page; name: string; group: string }[] = [
   { id: "personal-site", name: PERSONAL, group: "Websites" },
   { id: "annex", name: GLOBAL, group: "Apps" },
   { id: "personal", name: PERSONAL, group: "Apps" },
+  { id: "logos", name: "Logos", group: "Brand" },
 ];
 
 function Section({ title, hint, children, open: start = true }: { title: string; hint?: string; children: ReactNode; open?: boolean }) {
@@ -114,7 +115,7 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
       </header>
 
       <div className="border-b border-line p-3">
-        {["Websites", "Apps"].map((g) => (
+        {["Websites", "Apps", "Brand"].map((g) => (
           <div key={g} className="mb-2 last:mb-0">
             <div className="mb-1 px-1 text-micro font-medium tracking-wide text-muted uppercase">{g}</div>
             <div className="flex flex-wrap gap-1">

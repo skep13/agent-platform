@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { GLOBAL, PERSONAL } from "./brand";
 import { DesignLab, pages } from "./DesignLab";
 import { Global } from "./Global";
+import { Logos } from "./Logos";
 import { Personal } from "./Personal";
 import { SpaceSwitch } from "./parts";
 import { AnnexSite, PersonalSite, RoomOfAIs, type Page } from "./Sites";
@@ -37,7 +38,7 @@ export function App() {
   useEffect(() => {
     history.replaceState(null, "", `#${page}`);
     const name = pages.find((p) => p.id === page);
-    document.title = `${name?.name} ${name?.group === "Apps" ? "app" : "site"} · Design lab`;
+    document.title = name?.group === "Brand" ? `${name.name} · Design lab` : `${name?.name} ${name?.group === "Apps" ? "app" : "site"} · Design lab`;
   }, [page]);
 
   useEffect(() => {
@@ -71,6 +72,7 @@ export function App() {
           {page === "personal-site" && <PersonalSite go={go} />}
           {page === "personal" && <Personal {...props} />}
           {page === "annex" && <Global {...props} />}
+          {page === "logos" && <Logos setDesign={setDesign} />}
         </div>
         <DesignLab design={design} setDesign={setDesign} open={lab} setOpen={setLab} page={page} setPage={setPage} />
       </div>

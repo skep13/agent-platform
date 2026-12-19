@@ -1770,3 +1770,7 @@ The personal agent is named **Oriel** and now has its own private repository, `s
 ### 2026-12-19 · Claude · Oriel split stopped
 
 The owner wants one repository, so the split stops before step 5; see DECISIONS.md. Nothing was removed here. `skep13/oriel` (private) holds the trial work: the `annex` → `oriel` rename with compatibility for old setups, and the chosen look and Prompt icons in the web and desktop apps. Keep working here as before.
+
+### 2026-12-19 · Claude · Room of AIs logo options
+
+The owner wants a better Room of AIs mark than Orbit. The design lab has a new Brand → Logos page (`apps/chat-design/src/Logos.tsx`) showing every company mark at 64, 32, 24 and 16 px, beside the Annex and Oriel marks and as a Fraunces wordmark, on the dark Terminal surface and on Paper, with a button to use it. Five new marks in `CompanyMark` (`parts.tsx`): Floor plan, Lit windows, Doorway, Corner room and Annexed. Orbit stays the pick until the owner chooses.

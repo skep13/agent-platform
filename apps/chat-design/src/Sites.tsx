@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL, PERSONAL_NAMED } from "./brand";
 import { Avatar, CompanyMark, ExtensionMark, Icon, PersonalMark, TypingDots } from "./parts";
 
-export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal";
+export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
 type Go = (p: Page) => void;
 
 /* ---------- shared pieces ---------- */

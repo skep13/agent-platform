@@ -55,7 +55,12 @@ export const monos: Font[] = [
 export const companyLogos = [
   { id: "dots", name: "Three dots", note: "Current company mark" },
   { id: "orbit", name: "Orbit", note: "Chosen · from the 13 Dec site redesign" },
-  { id: "rooms", name: "Three rooms", note: "New: the rooms, one lit" },
+  { id: "rooms", name: "Three rooms", note: "The rooms side by side, one lit" },
+  { id: "plan", name: "Floor plan", note: "New: a floor plan of three rooms, one lit teal; same tile as Prompt" },
+  { id: "windows", name: "Lit windows", note: "New: four rooms seen from outside, one with the light on" },
+  { id: "door", name: "Doorway", note: "New: Prompt's solid tile with an open door and someone inside" },
+  { id: "corner-room", name: "Corner room", note: "New: a room seen from above, teal floor" },
+  { id: "annexed", name: "Annexed", note: "New: a room with Annex's corner square built on" },
 ];
 export const personalLogos = [
   { id: "lit", name: "Window", note: "A lit window, for Oriel" },
