@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type AnnexRun, type AnnexStatus } from "./api";
+import { api, type AnnexHandoff, type AnnexRun, type AnnexStatus } from "./api";
 
 const MAX_FILE_BYTES = 128 * 1024;
 
@@ -12,7 +12,12 @@ export function GlobalSpace() {
   const [run, setRun] = useState<AnnexRun | null>(null);
   const [runId, setRunId] = useState<number | null>(null);
 
-  const load = () => api.annex().then(setSt, (e: Error) => setErr(e.message));
+  const [handoffs, setHandoffs] = useState<AnnexHandoff[]>([]);
+  const [started, setStarted] = useState<Record<number, string>>({});
+  const load = () => api.annex().then((s) => {
+    setSt(s);
+    if (s.linked && s.reachable) void api.annexHandoffs().then((d) => setHandoffs(d.handoffs), () => setHandoffs([]));
+  }, (e: Error) => setErr(e.message));
   useEffect(() => { void load(); }, []);
 
   useEffect(() => {
@@ -61,6 +66,26 @@ export function GlobalSpace() {
           <>
             <p>{st.reachable ? <>Linked as <b>{st.owner}</b> on {st.hub}.</> : <>Linked, but Annex can't be reached: {st.error}</>}</p>
             {st.reachable && !st.emailOk && <p className="muted">Confirm your email in Annex to use the shared sandbox.</p>}
+            <h2>Fixes for this computer</h2>
+            <p className="muted">Projects you marked "for my own computer" come here when they finish. Oriel shows you what each will do and asks before every step.</p>
+            {handoffs.length === 0 ? <p className="muted">Nothing waiting.</p> : handoffs.map((h) => (
+              <div key={h.id} className="annex-run">
+                <p><b>{h.title}</b> · {h.files.length} file{h.files.length === 1 ? "" : "s"}{h.status === "taken" ? " · started" : ""}</p>
+                <p className="muted">{h.brief}</p>
+                {started[h.id] ? (
+                  <p>
+                    Running as task {started[h.id]}. When it's finished, tell Annex how it went:{" "}
+                    <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffReport(h.id, true, "it worked"); await load(); })}>It worked</button>{" "}
+                    <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffReport(h.id, false, "it didn't work"); await load(); })}>It didn't</button>
+                  </p>
+                ) : (
+                  <p>
+                    <button disabled={busy} onClick={() => void act(async () => { const r = await api.annexHandoffRun(h.id); setStarted((m) => ({ ...m, [h.id]: r.task })); })}>Review and run with Oriel</button>{" "}
+                    <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffDecline(h.id); await load(); })}>Decline</button>
+                  </p>
+                )}
+              </div>
+            ))}
             <h2>Shared sandbox</h2>
             <p className="muted">Runs code on Annex's Alpine sandbox: no network, no secrets, wiped after. {st.sandbox ? "It's up." : "It's down right now; runs wait for it."}</p>
             <label className="attach">

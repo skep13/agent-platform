@@ -1916,3 +1916,15 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
 - Also fixed test isolation in `tests/livehub.py` (reset-mail limiter and resend times leaked
   between tests).
 - Branch `annex-n2-queue`, stacked on `annex-oriel-connector`.
+
+### 2026-12-19 · Claude · N2: uploads and "write here, run on your machine"
+
+- Hub: `uploads` table (owner adds text / images / PDF, sniffed by content; 5 MB a file, 20 a
+  project, 50 MB a person), shown to the models as data (text inline; images named only, no
+  vision routing yet). Deleted with the project (`/api/projects/<id>/delete`, new) or account.
+- Hub: `handoffs` table. Projects marked `handoff` (or sent with *Send to Oriel*) wait for the
+  owner's Oriel when done: `/api/handoffs`, `/take`, `/report`, `/decline`.
+- Oriel: `handoffPrompt` makes an Oriel task (tier `ask`, interactive) that explains the change
+  and asks before every command; the Global tab lists fixes with *Review and run* / *Decline* and
+  a report back. Owners can now manage their own projects without an AI online.
+- Branch `annex-n2-handoff`, stacked on `annex-n2-queue`.
