@@ -1822,3 +1822,8 @@ core's error messages still say Annex, so nothing breaks for existing installs o
   "Open the app" buttons became "Get Oriel" (to the install section) and "Install Oriel".
 - `npm run dev:sites -w @agent-platform/chat-design` serves all of it live on port 5181, with a
   start page listing the sites.
+
+### 2026-12-19 · Claude · Sample data uses made-up people
+
+The sites, the Annex preview and the lab's app screens now use made-up people (Alex, Robin, Noor,
+Kai) with no roles, and say "home server" or "your computer" instead of real machine names.

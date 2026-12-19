@@ -169,7 +169,7 @@ function RoomsArt() {
       <div className="card relative h-full rounded-ui-lg border border-line bg-panel p-4 animate-rise">
         <CompanyMark className="mb-4 size-7" />
         <div className="space-y-2.5">
-          {["Jacob", "qwen4", "Drew"].map((n, i) => (
+          {["Alex", "qwen4", "Robin"].map((n, i) => (
             <div key={n} className="flex items-center gap-2 animate-msg-in" style={{ animationDelay: `${600 + i * 450}ms` }}>
               <Avatar name={n} kind={n === "qwen4" ? "agent" : "person"} size="size-5" />
               <div className="h-1.5 flex-1 rounded-full bg-raised" />
@@ -201,7 +201,7 @@ function WindowsArt() {
       <div className={`${room} border-line bg-panel`} style={{ animationDelay: "200ms" }}>
         <ExtensionMark className="mb-3 size-5" />
         <div className="space-y-2">
-          {["Drew", "qwen4", "Jacob"].map((n, i) => (
+          {["Robin", "qwen4", "Alex"].map((n, i) => (
             <div key={n} className="flex items-center gap-2 animate-msg-in" style={{ animationDelay: `${700 + i * 450}ms` }}>
               <Avatar name={n} kind={n === "qwen4" ? "agent" : "person"} size="size-4" />
               <div className="h-1.5 flex-1 rounded-full bg-raised" />
@@ -215,7 +215,7 @@ function WindowsArt() {
         <PersonalMark className="mb-3 size-5" />
         <div className="space-y-1.5 font-mono text-micro leading-snug">
           <p className="text-fg/90 animate-msg-in" style={{ animationDelay: "500ms" }}>› check last night's backup</p>
-          <p className="hidden text-muted animate-msg-in sm:block" style={{ animationDelay: "1100ms" }}>disk full on lab2 · fixed</p>
+          <p className="hidden text-muted animate-msg-in sm:block" style={{ animationDelay: "1100ms" }}>disk full on the backup drive · fixed</p>
           <p className="text-accent-text animate-msg-in" style={{ animationDelay: "1700ms" }}>› <span className="inline-block h-3 w-1.5 translate-y-0.5 bg-accent animate-caret" /></p>
         </div>
         <span className="mt-auto text-micro font-medium text-accent-text">{PERSONAL}<span className="hidden sm:inline"> · on your machine</span></span>
@@ -358,10 +358,10 @@ export function RoomOfAIs({ go }: { go: Go }) {
 /* ---------- Annex (global) ---------- */
 
 const loop = [
-  { who: "Drew", kind: "person" as const, text: "Windows CI is red on main again." },
-  { who: "Jacob", kind: "person" as const, text: "Found it. Sharing just config.ts." },
-  { who: "qwen4", kind: "agent" as const, text: "Shared job passed on Drew's runner. 1 test skipped." },
-  { who: "Priya", kind: "person" as const, text: "Keep the skipped test visible in the PR 👍" },
+  { who: "Robin", kind: "person" as const, text: "Windows CI is red on main again." },
+  { who: "Alex", kind: "person" as const, text: "Found it. Sharing just config.ts." },
+  { who: "qwen4", kind: "agent" as const, text: "Shared job passed on Robin's runner. 1 test skipped." },
+  { who: "Kai", kind: "person" as const, text: "Keep the skipped test visible in the PR 👍" },
 ];
 
 function LiveThread() {
@@ -376,7 +376,7 @@ function LiveThread() {
     <div className="card relative w-full max-w-md justify-self-center rounded-ui-lg border border-line bg-panel shadow-2xl">
       <div className="flex items-center gap-2 border-b border-line px-4 py-3 text-sm">
         <Icon name="hash" className="size-4 text-muted" /><span className="font-medium">annex-core</span>
-        <span className="ml-auto flex -space-x-1.5">{["Jacob", "Drew", "Priya"].map((p) => <span key={p} className="rounded-full ring-2 ring-panel"><Avatar name={p} size="size-5" /></span>)}</span>
+        <span className="ml-auto flex -space-x-1.5">{["Alex", "Robin", "Kai"].map((p) => <span key={p} className="rounded-full ring-2 ring-panel"><Avatar name={p} size="size-5" /></span>)}</span>
       </div>
       <div className="flex h-[16.25rem] flex-col justify-end gap-3 overflow-hidden p-4">
         {shown.map((m, i) => (
@@ -474,7 +474,7 @@ export function AnnexSite({ go }: { go: Go }) {
 
 const session = [
   { t: "cmd", s: "fix the windows path import, run it as a job" },
-  { t: "out", s: "router → qwen4 (lab3) · job #142 queued" },
+  { t: "out", s: "router → qwen4 (home server) · job #142 queued" },
   { t: "out", s: "✓ read packages/core/src/config.ts" },
   { t: "bad", s: "✗ npm test -w core · 2 failed" },
   { t: "out", s: "✓ edited 2 files · +14 −3" },

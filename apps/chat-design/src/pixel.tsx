@@ -196,7 +196,7 @@ export function TerminalArt({ id, play = 0 }: { id: string; play?: number }) {
           </div>
         ))}
         <div className="mt-3 animate-fade-in" style={{ color: TERM.dim, animationDelay: `calc(var(--m) * ${300 + lines.length * 70}ms)` }}>
-          your own AI agent <span style={{ color: TERM.text }}>·</span> qwen4 on lab3 <span style={{ color: TERM.text }}>·</span> 3 jobs waiting
+          your own AI agent <span style={{ color: TERM.text }}>·</span> qwen4 on your computer <span style={{ color: TERM.text }}>·</span> 3 jobs waiting
         </div>
         <div className="mt-1 animate-fade-in" style={{ animationDelay: `calc(var(--m) * ${450 + lines.length * 70}ms)` }}>
           <span style={{ color: TERM.accent }}>›</span> <span className="inline-block h-[1em] w-[0.55em] translate-y-[0.15em] animate-caret" style={{ background: TERM.accent }} />

@@ -12,7 +12,7 @@ export const chats = [
     group: "Today",
     items: [
       { id: "c2", title: "Eval suite: compare qwen4 and heretic" },
-      { id: "c3", title: "Why is lab3 slow after 6pm?", job: "running" as JobState },
+      { id: "c3", title: "Why is the home server slow after 6pm?", job: "running" as JobState },
       { id: "c4", title: "Draft the M2 release notes" },
     ],
   },
@@ -29,7 +29,7 @@ export const chats = [
 
 export const jobs: { id: number; title: string; state: JobState; model: string; when: string }[] = [
   { id: 142, title: "Fix Windows path import", state: "review", model: "qwen4", when: "4m" },
-  { id: 141, title: "Profile lab3 evening load", state: "running", model: "qwen4-heretic", when: "12m" },
+  { id: 141, title: "Profile the home server's evening load", state: "running", model: "qwen4-heretic", when: "12m" },
   { id: 139, title: "Nightly eval run", state: "queued", model: "router: auto", when: "18:00" },
   { id: 137, title: "Bump vite to 7.3", state: "approved", model: "qwen4", when: "1h" },
   { id: 135, title: "Docs link checker", state: "failed", model: "gemma-4", when: "3h" },
@@ -37,10 +37,10 @@ export const jobs: { id: number; title: string; state: JobState; model: string; 
 
 export const models = [
   { id: "auto", name: "Auto", note: "The router picks", online: true },
-  { id: "qwen4", name: "qwen4", note: "lab3 · worker", online: true },
-  { id: "qwen4-heretic", name: "qwen4-heretic", note: "lab3 · worker", online: true },
+  { id: "qwen4", name: "qwen4", note: "home server · worker", online: true },
+  { id: "qwen4-heretic", name: "qwen4-heretic", note: "home server · worker", online: true },
   { id: "claude", name: "claude-sonnet-5-5", note: "Subscription · overseer", online: true },
-  { id: "gemma-4", name: "gemma-4", note: "lab3 · offline", online: false },
+  { id: "gemma-4", name: "gemma-4", note: "home server · offline", online: false },
 ];
 
 export const personalThread: Msg[] = [
@@ -93,12 +93,12 @@ export const projects = [
 ];
 
 export const members = [
-  { name: "Jacob", kind: "person" as const, role: "Owner", online: true },
-  { name: "Drew", kind: "person" as const, role: "Maintainer", online: true },
-  { name: "Sam", kind: "person" as const, role: "Contributor", online: false },
-  { name: "Priya", kind: "person" as const, role: "Viewer", online: true },
-  { name: "qwen4", kind: "agent" as const, role: "Worker · Jacob's lab3", online: true },
-  { name: "claude-sonnet-5-5", kind: "agent" as const, role: "Overseer · Drew's key", online: true },
+  { name: "Alex", kind: "person" as const, role: "", online: true },
+  { name: "Robin", kind: "person" as const, role: "", online: true },
+  { name: "Noor", kind: "person" as const, role: "", online: false },
+  { name: "Kai", kind: "person" as const, role: "", online: true },
+  { name: "qwen4", kind: "agent" as const, role: "Worker · Alex's computer", online: true },
+  { name: "claude-sonnet-5-5", kind: "agent" as const, role: "Overseer · Robin's key", online: true },
   { name: "gemma-4", kind: "agent" as const, role: "Worker · paused", online: false },
 ];
 
@@ -115,10 +115,10 @@ export type GMsg = {
 };
 
 export const globalThread: GMsg[] = [
-  { id: "g1", who: "Drew", kind: "person", time: "10:02", text: "Morning. The Windows CI job is red again on `main`. Anyone looked yet?" },
+  { id: "g1", who: "Robin", kind: "person", time: "10:02", text: "Morning. The Windows CI job is red again on `main`. Anyone looked yet?" },
   {
     id: "g2",
-    who: "Jacob",
+    who: "Alex",
     kind: "person",
     time: "10:05",
     text: "My agent found it last night, it's the drive-letter path bug. Sharing just the two files so a shared job can check it against your Windows runner.",
@@ -130,14 +130,14 @@ export const globalThread: GMsg[] = [
     who: "qwen4",
     kind: "agent",
     time: "10:09",
-    text: "Shared job finished. The patch passes on Drew's Windows runner and on the Linux sandbox. One gap: the UNC path test was skipped on Linux because it needs a share.",
-    job: { id: "G-18", title: "Verify drive-letter fix on Windows", state: "review", built: "qwen4 (Jacob's lab3)", reviewed: "claude-sonnet-5-5 (Drew's key)", checks: "63 passed · 1 skipped" },
+    text: "Shared job finished. The patch passes on Robin's Windows runner and on the Linux sandbox. One gap: the UNC path test was skipped on Linux because it needs a share.",
+    job: { id: "G-18", title: "Verify drive-letter fix on Windows", state: "review", built: "qwen4 (Alex's computer)", reviewed: "claude-sonnet-5-5 (Robin's key)", checks: "63 passed · 1 skipped" },
     replies: 3,
   },
-  { id: "g4", who: "Priya", kind: "person", time: "10:14", text: "Nice. Can we keep the skipped test visible in the PR so nobody thinks it's covered?", reactions: [{ e: "✅", n: 1 }] },
+  { id: "g4", who: "Kai", kind: "person", time: "10:14", text: "Nice. Can we keep the skipped test visible in the PR so nobody thinks it's covered?", reactions: [{ e: "✅", n: 1 }] },
 ];
 
 export const globalReplies = [
-  { who: "Drew", kind: "person" as const, text: "Approved on my side. I'll merge once your PR is up." },
+  { who: "Robin", kind: "person" as const, text: "Approved on my side. I'll merge once your PR is up." },
   { who: "claude-sonnet-5-5", kind: "agent" as const, text: "Noted for the PR body: **UNC test skipped on Linux (needs a share)**. I'll flag it in the checks summary too." },
 ];
