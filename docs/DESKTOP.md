@@ -38,6 +38,29 @@ by itself. Closing the window only hides it; the tray icon and the Dock bring it
 
 Owner rights still come only from the token. Being on 127.0.0.1 grants nothing.
 
+## Tray, shortcut and notifications
+
+- **Tray:** the bird in the menu bar (a template icon, so macOS tints it for light and dark
+  menu bars; the app icon on Windows and Linux) with Open, Reload and Quit. Reload finds
+  the core again, as at start-up, so it also recovers from a core that was restarted.
+- **Shortcut:** ⌘⇧Space on a Mac, Ctrl+Shift+Space on Windows and Linux, shows the
+  window from anywhere, or hides it when it is in front. The tray menu shows the same keys.
+  If another app holds them, the app says so on its output and carries on without.
+- **Notifications:** while the window is hidden or in the background, the chat page
+  notifies when a chat finishes, asks for approval or needs you in the browser. The core
+  on this machine is allowed to by `capabilities/annex.json`; a core on another machine
+  is given the same right, for its own address only, when the app opens it.
+- **A core on another machine:** set `ANNEX_SERVER` or put its address in
+  `~/.annex/server-url`. The app never sends it this machine's token, so it shows that
+  core's sign-in page. An http address is checked first and the starting page says if it
+  does not answer; an https address is opened directly.
+
+Tried on macOS 2026-12-19 in the built app: the tray icon and its menu, close then
+⌘⇧Space, ⌘⇧Space to hide and show, a chat answered while the window was hidden, and a
+core on the Mac's network address showing its sign-in page. The notification banner
+itself could not be seen from the test tools; the first notification asks macOS for
+permission.
+
 ## Building
 
 Needs Rust, the Tauri prerequisites for your system, and Node 22 or later.

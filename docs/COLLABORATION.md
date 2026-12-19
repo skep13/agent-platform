@@ -1862,3 +1862,12 @@ own with `~/.annex/config.yaml` (written on first launch if missing), waits for 
 Tried in the built app with a scratch HOME on port 4472: first launch, quit, `kill -9`, an
 already-running core left alone, and the starting page's Try again. See docs/DESKTOP.md.
 
+### 2026-12-19 · Claude · Desktop tray, shortcut, notifications and a remote core
+
+Tried in the built app and fixed what was off: the tray now has a template icon
+(`icons/tray.png`, made by `scripts/oriel-icons.py --tray`), the global shortcut was Win+Shift+Space
+on Windows and Linux while the menu said Ctrl (now Ctrl), the window comes back when the whole
+app was hidden, a core on another machine gets notifications for its own address only (a runtime
+capability), and an https core is opened instead of being reported unreachable. Tray Reload finds
+the core again like start-up does. The notification banner could not be checked from the test tools.
+

@@ -4,6 +4,8 @@ mod core;
 
 use std::{fs, process::Command, sync::Mutex, thread};
 use tauri::{
+    image::Image,
+    ipc::CapabilityBuilder,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     window::Color,
@@ -42,6 +44,36 @@ fn token() -> Option<String> {
 #[derive(Default)]
 struct Started(Mutex<Option<core::LocalCore>>);
 
+/// Origins of cores on other machines that were given notifications this run.
+#[derive(Default)]
+struct Trusted(Mutex<Vec<String>>);
+
+/// The address pattern for a core's own pages, as a capability's remote URL.
+fn origin_pattern(url: &Url) -> Option<String> {
+    let host = url.host_str()?;
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    matches!(url.scheme(), "http" | "https").then(|| format!("{}://{host}{port}/*", url.scheme()))
+}
+
+/// The chat page of a core on another machine may show notifications too, like the one here.
+/// Only the core the app was pointed at gets it, and nothing else is granted.
+fn allow_notifications_from(app: &AppHandle, core: &Url) {
+    let Some(pattern) = origin_pattern(core) else { return };
+    let trusted = app.state::<Trusted>();
+    let mut list = trusted.0.lock().unwrap();
+    if list.contains(&pattern) {
+        return;
+    }
+    let capability = CapabilityBuilder::new(format!("remote-core-{}", list.len()))
+        .window("main")
+        .remote(pattern.clone())
+        .permission("notification:default");
+    match app.add_capability(capability) {
+        Ok(()) => list.push(pattern),
+        Err(e) => eprintln!("notifications from {core} could not be allowed: {e}"),
+    }
+}
+
 /// Tells the starting page what is happening. Text goes in as JSON, so it cannot break out.
 fn tell(app: &AppHandle, kind: &str, text: &str) {
     if let Some(win) = app.get_webview_window("main") {
@@ -73,11 +105,16 @@ fn connect(app: &AppHandle) {
             *started = None;
         }
     }
+    if !is_this_machine(&target) {
+        // An https core can't be checked without TLS here; the page itself shows whether it loads.
+        if target.scheme() == "http" && !core::core_answers(&target) {
+            return tell(app, "problem", &format!("No core answers at {target}. Check that it is running and that this computer can reach it."));
+        }
+        allow_notifications_from(app, &target);
+        return go(app, start_page(&target, None));
+    }
     if core::core_answers(&target) {
         return go(app, start_page(&target, token()));
-    }
-    if !is_this_machine(&target) {
-        return tell(app, "problem", &format!("No core answers at {target}. Check that it is running and that this computer can reach it."));
     }
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let resources = app.path().resource_dir().ok();
@@ -148,11 +185,21 @@ fn start_page(core: &Url, token: Option<String>) -> Url {
 }
 
 fn show(app: &AppHandle) {
+    // A hidden app has to be brought back itself before its window can take focus.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
+}
+
+/// ⌘⇧Space on a Mac, Ctrl+Shift+Space elsewhere: the same keys the tray menu shows
+/// (CmdOrCtrl+Shift+Space).
+fn shortcut() -> Shortcut {
+    let main = if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+    Shortcut::new(Some(main | Modifiers::SHIFT), Code::Space)
 }
 
 fn toggle(app: &AppHandle) {
@@ -237,6 +284,7 @@ fn landing(hub: &Url, link: &Url) -> Option<Url> {
 fn main() {
     let app = tauri::Builder::default()
         .manage(Started::default())
+        .manage(Trusted::default())
         .invoke_handler(tauri::generate_handler![retry])
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -276,6 +324,13 @@ fn main() {
             let quit = MenuItem::with_id(app, "quit", "Quit Oriel", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
             let mut tray = TrayIconBuilder::with_id("annex").tooltip("Oriel").menu(&menu).show_menu_on_left_click(true);
+            // macOS: a one-colour bird the menu bar tints to suit light and dark. Elsewhere the
+            // app icon, which stays visible on any taskbar.
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray.icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -290,9 +345,8 @@ fn main() {
             })
             .build(app)?;
 
-            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Annex up from anywhere, or hides it.
-            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
-            if let Err(e) = app.global_shortcut().register(shortcut) {
+            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings the window up from anywhere, or hides it.
+            if let Err(e) = app.global_shortcut().register(shortcut()) {
                 eprintln!("The Oriel shortcut is taken by another app: {e}");
             }
 
@@ -368,6 +422,21 @@ mod tests {
         assert_eq!(start_page(&named, Some("tok_1".into())).fragment(), None);
         let local = Url::parse("http://localhost:4400").unwrap();
         assert_eq!(start_page(&local, Some("tok_1".into())).fragment(), Some("login=tok_1"));
+    }
+
+    #[test]
+    fn the_shortcut_matches_the_menu() {
+        let keys = shortcut();
+        assert_eq!(keys.key, Code::Space);
+        let main = if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+        assert_eq!(keys.mods, main | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn a_remote_core_is_trusted_by_its_own_origin_only() {
+        assert_eq!(origin_pattern(&Url::parse("http://192.168.3.7:4400/").unwrap()).as_deref(), Some("http://192.168.3.7:4400/*"));
+        assert_eq!(origin_pattern(&Url::parse("https://oriel.example.com/chat").unwrap()).as_deref(), Some("https://oriel.example.com/*"));
+        assert_eq!(origin_pattern(&Url::parse("file:///etc/passwd").unwrap()), None);
     }
 
     #[test]
