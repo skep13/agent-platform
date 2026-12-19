@@ -1802,3 +1802,12 @@ Brought over from the Oriel trial, without the rename: the Prompt mark (`apps/we
   from the same bitmap as the lab. The terminal start-up art is the Oriole beside the name.
 - **Still open.** The app is still called Annex in code (the splash says ANNEX, the box says
   "Welcome to Annex"), so the Oriole sits next to the wrong name until the rename is decided.
+
+### 2026-12-19 · Claude · The personal app now shows the name Oriel
+
+Two apps, two logos: this repository's app is Oriel (the bird); Annex, the global app, is planned
+and keeps the Extension. Only what people see changed: browser and window titles, the desktop
+app's name, menu bar items and shortcut message, the sidebar, the ORIEL wordmark, notifications,
+the message box, the terminal welcome, and the agent's own name in its instructions. Settings and
+folders (`ANNEX_*` variables, `~/.annex`, the `com.skep13.annex` app id), the git committer and the
+core's error messages still say Annex, so nothing breaks for existing installs or Drew's branches.
