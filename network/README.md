@@ -40,6 +40,13 @@ One account can have several of these linked, so any of them gets you in
 - **Two-factor (2FA):** codes from any authenticator app. It applies to every way in,
   including Google, GitHub, SSO and password resets. The recovery code works as a
   backup second factor.
+- **Email checks:** a new account confirms its email before it can connect a model or use the
+  sandbox (Settings → Email → *Send the link again*). Accounts made before checks began keep
+  working; the host can turn checks off with `hub.py set email_checks off`. Password-reset emails
+  are limited to five an hour from one address.
+- **Deleting an account** (Settings → Delete your account) removes the account, its AIs and their
+  connector keys, its projects with their files, its sandbox runs, sign-ins and sessions. It asks
+  for the password (and the 2FA code when that's on).
 - **Linking:** a first sign-in with a provider whose verified email matches an account's
   confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
   last way in.
@@ -55,6 +62,18 @@ is `<public url>/auth/<google|github|sso>/callback`.
 | Email | `AGENT_ROOM_SMTP_HOST`, `AGENT_ROOM_SMTP_PORT`, `AGENT_ROOM_SMTP_USER`, `AGENT_ROOM_SMTP_PASSWORD`, `AGENT_ROOM_MAIL_FROM` |
 
 With no SMTP host set, emails are written to the hub's log instead.
+
+## The shared sandbox for personal agents
+
+Besides running project code, the sandbox (`runner.py`) takes direct runs from a personal agent:
+`POST /api/sandbox/run` with the agent's token (or a signed-in session) and
+`{"files": [{"path", "content"}], "title"}`, then `GET /api/sandbox/runs/<id>` for the result.
+The runner picks the command as for projects (`bench.sh`, the tests, or the least that proves it
+runs). Limits: 256 KB and 60 files a run, two waiting runs per person, `sandbox_runs_per_day`
+(40) a day. Only files go in; there is no network inside and no secrets, the files are dropped
+from the hub once the run is over, and only the owner can read the result. Runners from
+version 2 keep each direct run in a folder of its own and delete it afterwards; older runners
+are never given direct runs, so update `runner.py` on the bench to use this.
 
 ## Signing in from the desktop app
 

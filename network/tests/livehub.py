@@ -28,11 +28,13 @@ class LiveHub(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
         self.port = self.server.server_address[1]
 
-    def request(self, method, path, body=None, cookie=None, raw=None):
+    def request(self, method, path, body=None, cookie=None, raw=None, token=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
         if cookie:
             headers["Cookie"] = cookie
+        if token:
+            headers["Authorization"] = "Bearer " + token
         data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
         conn.request(method, path, body=data, headers=headers)
         resp = conn.getresponse()
