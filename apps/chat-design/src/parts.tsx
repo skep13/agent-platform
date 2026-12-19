@@ -1,3 +1,4 @@
+import { bitmaps, PixelMark } from "./pixel";
 import { Fragment, type ReactNode } from "react";
 import { useDesign } from "./theme";
 
@@ -72,6 +73,7 @@ export function ExtensionMark({ className = "size-6", variant }: { className?: s
 export function PersonalMark({ className = "size-6", variant }: { className?: string; variant?: string }) {
   const d = useDesign();
   const v = variant ?? d.personalLogo;
+  if (bitmaps[v]) return <PixelMark id={v} className={className} />;
   return (
     <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Oriel logo">
       {v === "lit" && (<><rect x="8" y="8" width="48" height="48" rx="12" fill="none" stroke="var(--text)" strokeWidth="5" /><circle cx="32" cy="32" r="9" fill="var(--accent)" /></>)}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL, PERSONAL_NAMED } from "./brand";
 import { Avatar, CompanyMark, ExtensionMark, Icon, PersonalMark, TypingDots } from "./parts";
 import { useDesign } from "./theme";
@@ -29,6 +29,27 @@ function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; 
     </div>
   );
 }
+
+/** A headline that rises in word by word. */
+function Words({ text, start = 0, className = "" }: { text: string; start?: number; className?: string }) {
+  return (
+    <span className={className}>
+      {text.split(" ").map((w, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span className="inline-block animate-word" style={{ animationDelay: `calc(var(--m) * ${120 + (start + i) * 70}ms)` }}>{w}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** Moves a card's pointer glow (the .spot class) to where the pointer is. */
+const spot = (e: ReactPointerEvent<HTMLElement>) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--x", `${e.clientX - r.left}px`);
+  e.currentTarget.style.setProperty("--y", `${e.clientY - r.top}px`);
+};
 
 function Nav({ mark, name, links, cta, go, home }: { mark: ReactNode; name: ReactNode; links: string[]; cta: ReactNode; go: Go; home: Page }) {
   return (
@@ -79,7 +100,7 @@ function H2({ children }: { children: ReactNode }) {
 function Feature({ icon, title, children, i }: { icon: string; title: string; children: ReactNode; i: number }) {
   return (
     <Reveal delay={i * 80}>
-      <div className="card group h-full rounded-ui border border-line bg-panel p-5 transition duration-[calc(var(--m)*250ms)] hover:-translate-y-1 hover:border-accent/40">
+      <div onPointerMove={spot} className="spot card group h-full rounded-ui border border-line bg-panel p-5 transition duration-[calc(var(--m)*250ms)] hover:-translate-y-1 hover:border-accent/40">
         <span className="mb-4 grid size-10 place-items-center rounded-ui-sm border border-line bg-raised text-accent-text transition duration-[calc(var(--m)*300ms)] group-hover:scale-110 group-hover:rotate-[-4deg]">
           <Icon name={icon} className="size-5" />
         </span>
@@ -180,6 +201,7 @@ function WindowsArt() {
         <span className="mt-auto text-micro text-muted">{GLOBAL}<span className="hidden sm:inline"> · planned</span></span>
       </div>
       <div className={`${room} border-accent bg-accent/10 shadow-[0_0_60px_-12px_var(--accent)]`} style={{ animationDelay: "80ms" }}>
+        <span className="pointer-events-none absolute inset-0 bg-accent/10 animate-flicker" style={{ animationDelay: "calc(var(--m) * 450ms)" }} />
         <PersonalMark className="mb-3 size-5" />
         <div className="space-y-1.5 font-mono text-micro leading-snug">
           <p className="text-fg/90 animate-msg-in" style={{ animationDelay: "500ms" }}>› check last night's backup</p>
@@ -226,8 +248,8 @@ export function RoomOfAIs({ go }: { go: Go }) {
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1.25fr_1fr] md:py-28">
         <div>
           <div className="animate-rise"><Eyebrow>Independent AI software</Eyebrow></div>
-          <h1 className="font-head text-[clamp(2.6rem,5.6vw,4.6rem)] leading-[1.02] font-semibold tracking-[-0.035em] animate-rise" style={{ animationDelay: "80ms" }}>
-            AI on your terms.<br /><span className="text-muted">Shared when you choose.</span>
+          <h1 className="font-head text-[clamp(2.6rem,5.6vw,4.6rem)] leading-[1.02] font-semibold tracking-[-0.035em]">
+            <Words text="AI on your terms." /><br /><Words text="Shared when you choose." start={4} className="text-muted" />
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted animate-rise" style={{ animationDelay: "160ms" }}>
             We build an agent you run on your own machines, and a place where people and their agents work on projects together. Your work stays yours until you pick what to share.
@@ -249,7 +271,7 @@ export function RoomOfAIs({ go }: { go: Go }) {
               { mark: <ExtensionMark className="size-9" />, name: GLOBAL, status: <Pill tone="amber">Planned</Pill>, text: "A shared space for projects. People and their agents in one thread, context shared file by file, and model capacity contributed by the community.", page: "annex-site" as Page, tag: "The global network" },
             ].map((p, i) => (
               <Reveal key={p.name} delay={i * 120}>
-                <button onClick={() => go(p.page)} className="card group flex h-full w-full flex-col items-start rounded-ui-lg border border-line bg-panel p-7 text-left transition duration-[calc(var(--m)*300ms)] hover:-translate-y-1 hover:border-accent/50">
+                <button onClick={() => go(p.page)} onPointerMove={spot} className="spot card group flex h-full w-full flex-col items-start rounded-ui-lg border border-line bg-panel p-7 text-left transition duration-[calc(var(--m)*300ms)] hover:-translate-y-1 hover:border-accent/50">
                   <div className="mb-8 flex w-full items-center">{p.mark}<span className="ml-auto">{p.status}</span></div>
                   <h3 className="font-head text-2xl font-semibold tracking-tight">{p.name}</h3>
                   <p className="mt-1 text-small text-muted">{p.tag}</p>
@@ -378,8 +400,8 @@ export function AnnexSite({ go }: { go: Go }) {
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1.1fr_1fr] md:py-24">
         <div>
           <div className="animate-rise"><Pill tone="amber"><span className="size-1.5 rounded-full bg-amber-400" /> Planned · not released yet</Pill></div>
-          <h1 className="mt-5 font-head text-[clamp(2.4rem,5vw,4.2rem)] leading-[1.04] font-semibold tracking-[-0.035em] animate-rise" style={{ animationDelay: "80ms" }}>
-            Work on AI projects together, with everyone's agents in the room.
+          <h1 className="mt-5 font-head text-[clamp(2.4rem,5vw,4.2rem)] leading-[1.04] font-semibold tracking-[-0.035em]">
+            <Words text="Work on AI projects together, with everyone's agents in the room." />
           </h1>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted animate-rise" style={{ animationDelay: "160ms" }}>
             Annex is a shared space for projects. People talk, agents take on shared jobs, and every result shows which model built it and which one reviewed it.
@@ -505,8 +527,8 @@ export function PersonalSite({ go }: { go: Go }) {
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1fr_1.05fr] md:py-24">
         <div>
           <div className="animate-rise"><Pill tone="accent"><span className="size-1.5 rounded-full bg-accent animate-ping-soft text-accent" /> In development · open source</Pill></div>
-          <h1 className="mt-5 font-head text-[clamp(2.4rem,5vw,4.2rem)] leading-[1.04] font-semibold tracking-[-0.035em] animate-rise" style={{ animationDelay: "80ms" }}>
-            Your own AI agent, on your own machines.
+          <h1 className="mt-5 font-head text-[clamp(2.4rem,5vw,4.2rem)] leading-[1.04] font-semibold tracking-[-0.035em]">
+            <Words text="Your own AI agent, on your own machines." />
           </h1>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted animate-rise" style={{ animationDelay: "160ms" }}>
             Chat with it, give it jobs, and review every change before anything ships. It picks the best model you've connected for each task, and works from the terminal, the web, the desktop and your phone.

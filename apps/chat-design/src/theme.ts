@@ -67,6 +67,9 @@ export const personalLogos = [
   { id: "prompt", name: "Prompt", note: "Chosen · terminal-first" },
   { id: "corner", name: "Corner", note: "Echoes Annex's square" },
   { id: "ring", name: "Ring", note: "Plain and quiet" },
+  { id: "bay", name: "Bay window", note: "New, pixel: an oriel window with the centre pane lit; doubles as terminal art" },
+  { id: "pixel-prompt", name: "Pixel prompt", note: "New, pixel: Prompt redrawn on a grid so the terminal can print it" },
+  { id: "arch", name: "Arch", note: "New, pixel: an arched window with light in it; doubles as terminal art" },
 ];
 
 export const annexLogos = [
