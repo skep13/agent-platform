@@ -1849,3 +1849,15 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · Annex drops Apple sign-in; Oriel opens signed in with `annex open`
+
+- **Annex:** Apple sign-in is gone (the owner's choice): `auth.py`, the hub's routes and the
+  form-post callback, the sign-in button logo, the desktop app's provider list and the READMEs.
+  Email and password, Google, GitHub and company SSO stay.
+- **Oriel needs no sign-in on its own machine.** I first let loopback requests in without a
+  token, then backed it out: it breaks Drew's "owner is not loopback" rule for a reason (a
+  reverse proxy such as plain nginx forwards visitors as `127.0.0.1` with no forwarding header).
+  Instead the token is handed over for you: `annex open` opens the app in the browser signed in
+  (the token rides in the URL fragment, as the desktop app already does, and is never printed),
+  and the sign-in boxes on `localhost` say so. The address still grants nothing.

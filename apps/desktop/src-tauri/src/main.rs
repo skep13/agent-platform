@@ -102,7 +102,7 @@ fn open_in_browser(url: &str) {
 fn is_provider_start(hub: &Url, url: &Url) -> bool {
     url.host_str() == hub.host_str()
         && url.port_or_known_default() == hub.port_or_known_default()
-        && matches!(url.path(), "/auth/google/start" | "/auth/github/start" | "/auth/apple/start" | "/auth/sso/start")
+        && matches!(url.path(), "/auth/google/start" | "/auth/github/start" | "/auth/sso/start")
 }
 
 /// Turns an annex://auth?... link into the page that finishes signing in inside the app.

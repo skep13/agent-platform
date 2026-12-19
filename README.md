@@ -171,7 +171,7 @@ stage; its service and shared resources are not part of a personal install.
   supported yet. See [docs/SERVICE.md](docs/SERVICE.md). `annex install
   --system` runs the core under its own account on Linux and macOS.
 - **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
-  sign-in page (email and password, Google, GitHub, Apple or company SSO,
+  sign-in page (email and password, Google, GitHub or company SSO,
   with two-factor codes). Provider sign-ins open in your system browser and
   return to the app through an `annex://` link. It is built by hand and is
   not part of CI.

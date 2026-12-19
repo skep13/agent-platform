@@ -407,6 +407,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
 }
 
 export function Login({ onDone }: { onDone: () => void }) {
+  const onThisMachine = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -429,7 +430,11 @@ export function Login({ onDone }: { onDone: () => void }) {
     <main className="login">
       <form className="login-card" onSubmit={(e) => void submit(e)}>
         <h1>Sign in</h1>
-        <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> to see where the owner token file is.</p>
+        {onThisMachine ? (
+          <p className="muted">On this computer you don't need to type anything: run <code>annex open</code>, or use the desktop app, and you're in. A token from <code>annex token new</code> works here too.</p>
+        ) : (
+          <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> on the computer the app runs on to see where the owner token file is.</p>
+        )}
         <input
           type="password"
           value={token}
