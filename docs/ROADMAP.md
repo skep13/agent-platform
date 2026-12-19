@@ -234,8 +234,10 @@ Some later pieces were built first, to make it usable every day.
   core (2026-12-19):** the app carries the core and a Node.js runtime; on first
   launch it writes `~/.annex/config.yaml`, starts the core, opens the chat page
   signed in, and stops that core when it quits or crashes. A core already running
-  stays in charge ([DESKTOP.md](DESKTOP.md)). Still to try: the tray, the global
-  shortcut, notifications and a core on another machine.
+  stays in charge ([DESKTOP.md](DESKTOP.md)). **Tray, shortcut, notifications and a
+  core on another machine tried (2026-12-19):** the tray has its own menu bar icon,
+  the shortcut is Ctrl+Shift+Space off macOS to match its menu, and a core on another
+  machine may notify too. Not seen: the notification banner itself.
 - One-command Docker install.
 
 ### M5 – Launch
