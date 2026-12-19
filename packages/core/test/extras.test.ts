@@ -331,12 +331,13 @@ describe("review fixes", () => {
 });
 
 describe("banner", () => {
-  it("draws five lines, with colour only when asked", async () => {
+  it("draws the Oriole beside the name in six lines, with colour only when asked", async () => {
     const { splashLines } = await import("../src/splash.js");
     const plain = splashLines(false);
-    expect(plain).toHaveLength(5);
+    expect(plain).toHaveLength(6);
     expect(plain.join("\n")).not.toContain("\x1b[");
-    expect(plain[0]).toContain("██");
+    expect(plain[0]).toMatch(/[▀▄█]/);
+    expect(plain[2]).toMatch(/[▀▄█] {3}[▀▄█ ]+$/);
     expect(splashLines(true)[0]).toContain("\x1b[38;2;");
   });
 });

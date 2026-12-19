@@ -1,28 +1,77 @@
-/** The orb with satellites and ANNEX in block letters, drawn with coloured text. */
+/**
+ * The start-up art: Oriel's Oriole beside the name in block letters, drawn with half-block
+ * characters so two pixel rows share one line and a pixel is square. The bitmap is the same
+ * one as the app icon (apps/chat-design/src/pixel.tsx): "#" text colour, "t" teal, "b" the
+ * background, "." empty.
+ */
+const ORIOLE = [
+  ".......###..",
+  "......#####.",
+  "......##b###",
+  "......#####.",
+  ".##..#tttt#.",
+  ".####ttttt#.",
+  "..###tttttt.",
+  "...##tttttt.",
+  "....##tttt..",
+  "......#..#..",
+  "....########",
+  "............",
+];
 const FONT: Record<string, string[]> = {
-  A: ["010", "101", "111", "101", "101"],
-  N: ["1001", "1101", "1011", "1001", "1001"],
-  X: ["101", "101", "010", "101", "101"],
-  E: ["111", "100", "110", "100", "111"],
+  A: [".#.", "#.#", "###", "#.#", "#.#"],
+  N: ["#..#", "##.#", "#.##", "#..#", "#..#"],
+  X: ["#.#", "#.#", ".#.", "#.#", "#.#"],
+  E: ["###", "#..", "##.", "#..", "###"],
 };
-// Mostly white, red and blue (Marina and Arty together), with a touch of orange.
-const BANDS = ["#f2f4f8", "#f2f4f8", "#4f7af0", "#4f7af0", "#d8304f"];
-const ART = ["  ·     ·  ", "   ╲   ╱   ", "·──( ● )──·", "   ╱   ╲   ", "  ·     ·  "];
+const NAME = "ANNEX";
+const COLOURS: Record<string, string> = { "#": "#e4e4e4", t: "#14a39a", b: "#09090a" };
 
 const fg = (hex: string, text: string): string => {
   const n = parseInt(hex.slice(1), 16);
   return `\x1b[38;2;${(n >> 16) & 255};${(n >> 8) & 255};${n & 255}m${text}\x1b[0m`;
 };
+const fgbg = (top: string, bottom: string, text: string): string => {
+  const f = parseInt(top.slice(1), 16);
+  const g = parseInt(bottom.slice(1), 16);
+  return `\x1b[38;2;${(f >> 16) & 255};${(f >> 8) & 255};${f & 255};48;2;${(g >> 16) & 255};${(g >> 8) & 255};${g & 255}m${text}\x1b[0m`;
+};
 
-/** Five lines: the orb on the left, the name beside it. Colour is optional so logs stay plain. */
+/** Two pixel rows into one line of ▀ ▄ █. */
+function halfBlocks(rows: string[], colour: boolean): string[] {
+  const lines: string[] = [];
+  for (let y = 0; y < rows.length; y += 2) {
+    const top = rows[y]!;
+    const bottom = rows[y + 1] ?? "";
+    let line = "";
+    for (let x = 0; x < top.length; x++) {
+      const t = COLOURS[top[x]!];
+      const b = COLOURS[bottom[x] ?? "."];
+      // Without colour the background pixels ("b") would print as solid blocks, so leave them out.
+      const tt = colour ? t : top[x] === "b" ? undefined : t;
+      const bb = colour ? b : bottom[x] === "b" ? undefined : b;
+      if (!tt && !bb) line += " ";
+      else if (tt && bb && tt === bb) line += colour ? fg(tt, "█") : "█";
+      else if (tt && !bb) line += colour ? fg(tt, "▀") : "▀";
+      else if (!tt && bb) line += colour ? fg(bb, "▄") : "▄";
+      else line += colour ? fgbg(tt!, bb!, "▀") : "█";
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/** The name in block letters, padded to six rows so it fills three half-block lines. */
+const word = (): string[] => Array.from({ length: 6 }, (_, r) => [...NAME].map((ch) => (r < 5 ? FONT[ch]![r]! : ".".repeat(FONT[ch]![0]!.length))).join("."));
+
+/** Six lines: the Oriole on the left, the name beside it. Colour is optional so logs stay plain. */
 export function splashLines(colour: boolean): string[] {
-  const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
-  return ART.map((art, r) => {
-    const dots = ["#f2f4f8", "#d8304f", "#f2f4f8", "#ff9f43"];
-    let d = 0;
-    const orb = [...art].map((c) => (c === "●" ? paint("#4f7af0", c) : c === "·" ? paint(dots[d++ % dots.length]!, c) : c === " " ? c : paint("#7aa2ff", c))).join("");
-    const word = [..."ANNEX"].map((ch) => [...FONT[ch]![r]!].map((b) => (b === "1" ? "██" : "  ")).join("")).join("  ");
-    return `${orb}   ${paint(BANDS[r]!, word)}`;
+  const bird = halfBlocks(ORIOLE, colour);
+  const name = halfBlocks(word(), colour);
+  const offset = Math.floor((bird.length - name.length) / 2);
+  return bird.map((line, i) => {
+    const n = name[i - offset];
+    return n ? `${line}   ${n}` : line;
   });
 }
 
@@ -40,25 +89,25 @@ const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
 /** A rounded box in the style of a coding-agent terminal: where you are, what is running, and a few tips. */
 export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): string[] {
   const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
-  const dim = (t: string) => paint("#8b919c", t);
+  const dim = (t: string) => paint("#86888c", t);
   const rows = [
-    `${paint("#f2f4f8", "Welcome to Annex")}  ${dim("your own AI agent")}`,
+    `${paint("#e4e4e4", "Welcome to Annex")}  ${dim("your own AI agent")}`,
     "",
-    `${dim("model   ")}${paint("#7aa2ff", info.model)}  ${dim(`mode ${info.mode}`)}`,
+    `${dim("model   ")}${paint("#5fd6cc", info.model)}  ${dim(`mode ${info.mode}`)}`,
     `${dim("repo    ")}${info.repo}`,
     `${dim("branch  ")}${info.branch}  ${dim("(your repository is not changed until /apply)")}`,
     ...(info.delegates.length ? [`${dim("agents  ")}${info.delegates.join(", ")}`] : []),
     "",
-    `${paint("#ff9f43", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
+    `${paint("#5fd6cc", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
   ];
   const title = ` Annex v${info.version} `;
   const inner = width - 2;
   const top = `╭─${title}${"─".repeat(Math.max(0, inner - title.length - 1))}╮`;
   const body = rows.map((r) => {
     const pad = Math.max(0, inner - 2 - strip(r).length);
-    return `${paint("#4f7af0", "│")} ${r}${" ".repeat(pad)} ${paint("#4f7af0", "│")}`;
+    return `${paint("#14a39a", "│")} ${r}${" ".repeat(pad)} ${paint("#14a39a", "│")}`;
   });
-  return [paint("#4f7af0", top), ...body, paint("#4f7af0", `╰${"─".repeat(inner)}╯`)];
+  return [paint("#14a39a", top), ...body, paint("#14a39a", `╰${"─".repeat(inner)}╯`)];
 }
 
 /** One quiet line under each answer: mode, model, how full the context is, and what changed. */
@@ -76,7 +125,7 @@ export function createSpinner(write: (t: string) => void, label = "thinking", se
   let shown = false;
   const draw = () => {
     shown = true;
-    write(`\r\x1b[2K${fg("#7aa2ff", FRAMES[i++ % FRAMES.length]!)} ${fg("#8b919c", label)}`);
+    write(`\r\x1b[2K${fg("#14a39a", FRAMES[i++ % FRAMES.length]!)} ${fg("#86888c", label)}`);
   };
   return {
     start() {

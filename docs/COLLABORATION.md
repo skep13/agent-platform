@@ -1789,3 +1789,16 @@ The owner wants an animal for Oriel. Four pixel animals are on the Logos page, f
 ### 2026-12-19 · Claude · Prompt icons and the chosen look in the apps
 
 Brought over from the Oriel trial, without the rename: the Prompt mark (`apps/web/public/mark.svg`, also the favicon, phone and desktop icons; the old orb is gone) and the look chosen on 2026-12-18. Tokens live at the top of `apps/web/src/styles.css`: teal accent, Terminal surface (Paper in light mode), SF Pro, Fraunces headings, JetBrains Mono, 3px corners. Every font size is in rem with the root at 112.5% (large text). Messages are bubbles on both sides, things animate in, and `prefers-reduced-motion` turns motion off. `chat.css` now uses those tokens instead of its own blues; red is kept for real problems. The block-letter ANNEX is text colour over teal, and `apps/web/test/wordmark.test.ts` checks every letter of the name has a glyph. If you rename the app (the `cteno` branches), add the new letters to `FONT` in `chat-lib.tsx` or that test fails.
+
+### 2026-12-19 · Claude · The three websites, and the Oriole in the apps
+
+- **Websites.** Room of AIs, Oriel and Annex are now built from the design lab's own pages
+  (`apps/chat-design/sites/`, `npm run build:sites -w @agent-platform/chat-design`), in the chosen
+  look, switching to Paper when the visitor's system is in light mode. Links between the sites are
+  relative, so they work under `/dev/`. Code, docs, issues, security and partners link to GitHub.
+  `scripts/deploy-dev.py` builds them; the old hand-written pages in `sites/` are no longer
+  copied to the test site, but are still in the repo.
+- **Oriole in the apps.** Web mark, favicon, phone icons and desktop icons are the Oriole, made
+  from the same bitmap as the lab. The terminal start-up art is the Oriole beside the name.
+- **Still open.** The app is still called Annex in code (the splash says ANNEX, the box says
+  "Welcome to Annex"), so the Oriole sits next to the wrong name until the rename is decided.

@@ -9,3 +9,4 @@ coverage/
 __pycache__/
 *.pyc
 config.yaml.bak*
+apps/chat-design/dist-sites/
