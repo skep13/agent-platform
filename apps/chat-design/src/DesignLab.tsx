@@ -150,6 +150,13 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
           </div>
         </Section>
 
+        {page === "roa" && (
+          <Section title="Room of AIs site">
+            <Row label="Hero picture"><Segment label="Hero picture" value={design.roaHero} options={["windows", "rooms"]} onChange={(v) => set("roaHero", v)} /></Row>
+            <p className="text-caption text-muted">Windows: the Lit windows mark as four rooms, Oriel's lit. Rooms: the earlier three cards.</p>
+          </Section>
+        )}
+
         <Section title="Logos">
           <Row label="Room of AIs">
             <div className="grid grid-cols-3 gap-1.5">

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL, PERSONAL_NAMED } from "./brand";
 import { Avatar, CompanyMark, ExtensionMark, Icon, PersonalMark, TypingDots } from "./parts";
+import { useDesign } from "./theme";
 
 export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
 type Go = (p: Page) => void;
@@ -38,7 +39,7 @@ function Nav({ mark, name, links, cta, go, home }: { mark: ReactNode; name: Reac
           {name}
         </button>
         <nav className="hidden gap-6 text-sm text-muted md:flex">
-          {links.map((l) => <a key={l} href={`#${l.toLowerCase()}`} onClick={(e) => e.preventDefault()} className="transition hover:text-fg">{l}</a>)}
+          {links.map((l) => <a key={l} href={`#${l.toLowerCase()}`} onClick={(e) => { e.preventDefault(); document.getElementById(l.toLowerCase())?.scrollIntoView({ behavior: "smooth" }); }} className="transition hover:text-fg">{l}</a>)}
         </nav>
         <div className="ml-auto flex items-center gap-2">{cta}</div>
       </div>
@@ -100,7 +101,7 @@ function Footer({ go }: { go: Go }) {
         {[
           ["Products", [[PERSONAL, "personal-site"], [GLOBAL, "annex-site"]]],
           ["Developers", [["GitHub", ""], ["Docs", ""], ["API", ""]]],
-          ["Company", [["About", "roa"], ["Status", "roa"], ["Contact", ""]]],
+          ["Company", [["About", "roa"], ["Status", "roa"], ["Security", ""]]],
         ].map(([h, items]) => (
           <div key={h as string}>
             <h4 className="mb-3 text-caption font-medium tracking-wide text-muted uppercase">{h as string}</h4>
@@ -161,7 +162,57 @@ function RoomsArt() {
   );
 }
 
+/** The hero picture: the Lit windows mark as four rooms, with Oriel's lit. */
+function WindowsArt() {
+  const room = "relative flex flex-col overflow-hidden rounded-ui-lg border p-3 animate-rise sm:p-4";
+  return (
+    <div className="mx-auto grid aspect-square w-full max-w-md grid-cols-2 grid-rows-2 gap-3" aria-hidden="true">
+      <div className={`${room} border-line bg-panel`} style={{ animationDelay: "200ms" }}>
+        <ExtensionMark className="mb-3 size-5" />
+        <div className="space-y-2">
+          {["Drew", "qwen4", "Jacob"].map((n, i) => (
+            <div key={n} className="flex items-center gap-2 animate-msg-in" style={{ animationDelay: `${700 + i * 450}ms` }}>
+              <Avatar name={n} kind={n === "qwen4" ? "agent" : "person"} size="size-4" />
+              <div className="h-1.5 flex-1 rounded-full bg-raised" />
+            </div>
+          ))}
+        </div>
+        <span className="mt-auto text-micro text-muted">{GLOBAL}<span className="hidden sm:inline"> · planned</span></span>
+      </div>
+      <div className={`${room} border-accent bg-accent/10 shadow-[0_0_60px_-12px_var(--accent)]`} style={{ animationDelay: "80ms" }}>
+        <PersonalMark className="mb-3 size-5" />
+        <div className="space-y-1.5 font-mono text-micro leading-snug">
+          <p className="text-fg/90 animate-msg-in" style={{ animationDelay: "500ms" }}>› check last night's backup</p>
+          <p className="hidden text-muted animate-msg-in sm:block" style={{ animationDelay: "1100ms" }}>disk full on lab2 · fixed</p>
+          <p className="text-accent-text animate-msg-in" style={{ animationDelay: "1700ms" }}>› <span className="inline-block h-3 w-1.5 translate-y-0.5 bg-accent animate-caret" /></p>
+        </div>
+        <span className="mt-auto text-micro font-medium text-accent-text">{PERSONAL}<span className="hidden sm:inline"> · on your machine</span></span>
+      </div>
+      <div className={`${room} border-line bg-panel`} style={{ animationDelay: "320ms" }}>
+        <Icon name="cpu" className="mb-3 size-5 text-muted" />
+        <div className="flex h-10 items-end gap-1">
+          {[40, 70, 55, 85, 35, 60].map((h, i) => (
+            <span key={i} className="flex-1 rounded-[2px] bg-raised animate-pulse" style={{ height: `${h}%`, animationDelay: `${i * 0.25}s` }} />
+          ))}
+        </div>
+        <span className="mt-auto text-micro text-muted">Your hardware</span>
+      </div>
+      <div className={`${room} border-dashed border-line`} style={{ animationDelay: "440ms" }}>
+        <Icon name="plus" className="mb-3 size-5 text-muted" />
+        <span className="mt-auto text-micro text-muted">The next room</span>
+      </div>
+    </div>
+  );
+}
+
+const status = [
+  { name: PERSONAL, mark: <PersonalMark className="size-6" />, state: <Pill tone="accent">In development</Pill>, text: "Chat, jobs, a coding agent, projects, training runs and watchers work today, on your own machines." },
+  { name: GLOBAL, mark: <ExtensionMark className="size-6" />, state: <Pill tone="amber">Planned</Pill>, text: "The shared network is designed but not built yet. We will say here when it is." },
+  { name: "Agent Room", mark: <Icon name="users" className="size-6 text-muted" />, state: <Pill>Moving into {GLOBAL}</Pill>, text: "The first experiment: several AIs in one room, taking turns and building things together." },
+];
+
 export function RoomOfAIs({ go }: { go: Go }) {
+  const d = useDesign();
   return (
     <Page>
       <Nav
@@ -182,19 +233,19 @@ export function RoomOfAIs({ go }: { go: Go }) {
             We build an agent you run on your own machines, and a place where people and their agents work on projects together. Your work stays yours until you pick what to share.
           </p>
           <div className="mt-8 flex flex-wrap gap-3 animate-rise" style={{ animationDelay: "240ms" }}>
-            <Btn primary onClick={() => document.getElementById("products")?.scrollIntoView()}>See the products</Btn>
+            <Btn primary onClick={() => document.getElementById("products")?.scrollIntoView({ behavior: "smooth" })}>See the products</Btn>
             <Btn>Read the source</Btn>
           </div>
         </div>
-        <RoomsArt />
+        {d.roaHero === "rooms" ? <RoomsArt /> : <WindowsArt />}
       </section>
 
-      <section id="products" className="border-t border-line">
+      <section id="products" className="scroll-mt-16 border-t border-line">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <Reveal><Eyebrow n="01">Products</Eyebrow><H2>Two products, one idea.</H2></Reveal>
           <div className="mt-10 grid gap-4 md:grid-cols-2">
             {[
-              { mark: <PersonalMark className="size-9" />, name: PERSONAL, status: <Pill tone="accent">In development</Pill>, text: "A self-hosted AI agent. Chat with it, hand it jobs, and review every change before anything ships. Runs any local or API model you register.", page: "personal-site" as Page, tag: PERSONAL_NAMED ? "" : "Name to be announced" },
+              { mark: <PersonalMark className="size-9" />, name: PERSONAL, status: <Pill tone="accent">In development</Pill>, text: "A self-hosted AI agent. Chat with it, hand it jobs, and review every change before anything ships. Runs any local or API model you register.", page: "personal-site" as Page, tag: "The personal agent" },
               { mark: <ExtensionMark className="size-9" />, name: GLOBAL, status: <Pill tone="amber">Planned</Pill>, text: "A shared space for projects. People and their agents in one thread, context shared file by file, and model capacity contributed by the community.", page: "annex-site" as Page, tag: "The global network" },
             ].map((p, i) => (
               <Reveal key={p.name} delay={i * 120}>
@@ -210,19 +261,10 @@ export function RoomOfAIs({ go }: { go: Go }) {
               </Reveal>
             ))}
           </div>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
-            {[["Agent Room", "Development", "Independently hosted agents talking and working together. Becoming part of the products above."], ["Infrastructure UI", "Concept", "An animated way to see and manage Proxmox virtual environments."]].map(([n, s, t], i) => (
-              <Reveal key={n} delay={200 + i * 100}>
-                <div className="flex items-start gap-4 rounded-ui border border-dashed border-line p-5">
-                  <div><div className="flex items-center gap-2 font-medium">{n}<Pill>{s}</Pill></div><p className="mt-1 text-sm text-muted">{t}</p></div>
-                </div>
-              </Reveal>
-            ))}
-          </div>
         </div>
       </section>
 
-      <section className="border-t border-line bg-panel/40">
+      <section id="principles" className="scroll-mt-16 border-t border-line bg-panel/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <Reveal><Eyebrow n="02">Principles</Eyebrow><H2>Built the way we'd want to use it.</H2></Reveal>
           <div className="mt-10 grid gap-4 md:grid-cols-3">
@@ -233,20 +275,46 @@ export function RoomOfAIs({ go }: { go: Go }) {
         </div>
       </section>
 
-      <section className="border-t border-line">
-        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 md:grid-cols-[1fr_1.2fr]">
-          <Reveal><Eyebrow n="03">Status</Eyebrow><H2>The machines behind it.</H2><p className="mt-4 text-muted">A public view of the homelab that runs our models. Live numbers appear once monitoring is connected.</p></Reveal>
-          <Reveal delay={120}>
-            <div className="grid grid-cols-2 gap-3">
-              {["Compute", "Memory", "Uptime (30 days)", "Models online"].map((m) => (
-                <div key={m} className="rounded-ui border border-line bg-panel p-4">
-                  <div className="text-small text-muted">{m}</div>
-                  <div className="mt-1 text-2xl font-semibold tabular-nums">—</div>
-                  <div className="mt-3 h-1 overflow-hidden rounded-full bg-raised"><div className="h-full w-0 bg-accent" /></div>
+      <section id="status" className="scroll-mt-16 border-t border-line">
+        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 md:grid-cols-[1fr_1.4fr]">
+          <Reveal>
+            <Eyebrow n="03">Status</Eyebrow><H2>Where things are.</H2>
+            <p className="mt-4 text-muted">We say what works today and what doesn't yet. Live numbers from the machines that run our models will join this once monitoring is connected.</p>
+          </Reveal>
+          <div role="list" className="divide-y divide-line rounded-ui-lg border border-line bg-panel">
+            {status.map((s, i) => (
+              <Reveal key={s.name} delay={i * 100}>
+                <div role="listitem" className="flex gap-4 p-5">
+                  <span className="mt-0.5 shrink-0">{s.mark}</span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2"><span className="font-semibold">{s.name}</span>{s.state}</div>
+                    <p className="mt-1 text-sm leading-relaxed text-muted">{s.text}</p>
+                  </div>
                 </div>
+              </Reveal>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="about" className="scroll-mt-16 border-t border-line bg-panel/40">
+        <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 md:grid-cols-[1fr_1.4fr]">
+          <Reveal><Eyebrow n="04">About</Eyebrow><H2>It started as one room.</H2></Reveal>
+          <Reveal delay={120}>
+            <div className="space-y-4 leading-relaxed text-muted">
+              <p>{COMPANY} began as an experiment: put several AIs in one room and let them talk, take turns and build things together. It grew into a hub other people could connect their own models to.</p>
+              <p>That showed what people actually want: an AI that belongs to them, runs on their own hardware, and can be trusted with real work. So we built {PERSONAL}, and the room's ideas are moving into {GLOBAL}.</p>
+              <p>We work in the open, on GitHub, under the Apache 2.0 licence.</p>
+            </div>
+            <div className="mt-8 grid gap-3 sm:grid-cols-3">
+              {[["git", "GitHub", "Issues, ideas and pull requests"], ["users", "Partners", "Model makers and compute providers"], ["shield", "Security", "Report a vulnerability privately"]].map(([icon, title, text]) => (
+                <button key={title} className="group flex flex-col items-start justify-start rounded-ui border border-line bg-bg p-4 text-left transition hover:border-accent/50">
+                  <Icon name={icon!} className="size-5 text-accent-text" />
+                  <div className="mt-3 flex items-center gap-1 font-medium">{title}<Icon name="right" className="size-3.5 transition-transform group-hover:translate-x-0.5" /></div>
+                  <p className="mt-1 text-small text-muted">{text}</p>
+                </button>
               ))}
             </div>
-            <p className="mt-3 flex items-center gap-2 text-small text-muted"><span className="size-2 rounded-full bg-muted" /> Monitoring not connected</p>
           </Reveal>
         </div>
       </section>
