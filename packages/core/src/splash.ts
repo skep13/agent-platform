@@ -1,5 +1,8 @@
+import { DEFAULT_CONFIG } from "./config.js";
+import { glyphsFor } from "./letters.js";
+
 /**
- * The start-up art: Oriel's Oriole beside the name in block letters, drawn with half-block
+ * The start-up art: Oriel's Oriole beside the name (brand.name) in block letters, drawn with half-block
  * characters so two pixel rows share one line and a pixel is square. The bitmap is the same
  * one as the app icon (apps/chat-design/src/pixel.tsx): "#" text colour, "t" teal, "b" the
  * background, "." empty.
@@ -18,14 +21,7 @@ const ORIOLE = [
   "....########",
   "............",
 ];
-const FONT: Record<string, string[]> = {
-  O: ["###", "#.#", "#.#", "#.#", "###"],
-  R: ["##.", "#.#", "##.", "#.#", "#.#"],
-  I: ["#", "#", "#", "#", "#"],
-  E: ["###", "#..", "##.", "#..", "###"],
-  L: ["#..", "#..", "#..", "#..", "###"],
-};
-const NAME = "ORIEL";
+const DEFAULT_NAME = DEFAULT_CONFIG.brand.name;
 const COLOURS: Record<string, string> = { "#": "#e4e4e4", t: "#14a39a", b: "#09090a" };
 
 const fg = (hex: string, text: string): string => {
@@ -63,20 +59,25 @@ function halfBlocks(rows: string[], colour: boolean): string[] {
 }
 
 /** The name in block letters, padded to six rows so it fills three half-block lines. */
-const word = (): string[] => Array.from({ length: 6 }, (_, r) => [...NAME].map((ch) => (r < 5 ? FONT[ch]![r]! : ".".repeat(FONT[ch]![0]!.length))).join("."));
+const word = (name: string): string[] => {
+  const glyphs = glyphsFor(name);
+  return Array.from({ length: 6 }, (_, r) => glyphs.map((g) => (r < 5 ? g[r]! : ".".repeat(g[0]!.length))).join("."));
+};
 
 /** Six lines: the Oriole on the left, the name beside it. Colour is optional so logs stay plain. */
-export function splashLines(colour: boolean): string[] {
+export function splashLines(colour: boolean, name = DEFAULT_NAME): string[] {
   const bird = halfBlocks(ORIOLE, colour);
-  const name = halfBlocks(word(), colour);
-  const offset = Math.floor((bird.length - name.length) / 2);
+  const letters = halfBlocks(word(name), colour);
+  const offset = Math.floor((bird.length - letters.length) / 2);
   return bird.map((line, i) => {
-    const n = name[i - offset];
+    const n = letters[i - offset];
     return n ? `${line}   ${n}` : line;
   });
 }
 
 export interface WelcomeInfo {
+  /** The app's name, from brand.name. */
+  name?: string;
   version: string;
   model: string;
   mode: string;
@@ -92,7 +93,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
   const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
   const dim = (t: string) => paint("#86888c", t);
   const rows = [
-    `${paint("#e4e4e4", "Welcome to Oriel")}  ${dim("your own AI agent")}`,
+    `${paint("#e4e4e4", `Welcome to ${info.name ?? DEFAULT_NAME}`)}  ${dim("your own AI agent")}`,
     "",
     `${dim("model   ")}${paint("#5fd6cc", info.model)}  ${dim(`mode ${info.mode}`)}`,
     `${dim("repo    ")}${info.repo}`,
@@ -101,7 +102,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
     "",
     `${paint("#5fd6cc", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
   ];
-  const title = ` Oriel v${info.version} `;
+  const title = ` ${info.name ?? DEFAULT_NAME} v${info.version} `;
   const inner = width - 2;
   const top = `╭─${title}${"─".repeat(Math.max(0, inner - title.length - 1))}╮`;
   const body = rows.map((r) => {

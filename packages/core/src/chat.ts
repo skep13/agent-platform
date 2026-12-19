@@ -5,7 +5,7 @@ import { formatStep } from "./code.js";
 import { asksEveryTime, keepsWholeCommand, programName, type Tier } from "./safety.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent } from "./agent.js";
-import { loadConfig, type ProviderConfig } from "./config.js";
+import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
 import { createSpinner, inputRule, splashLines, statusLine, welcomeBox } from "./splash.js";
@@ -56,7 +56,7 @@ export const CHAT_HELP = `Type a request. Useful extras:
   /sessions           saved chats for this repository (resume: annex-chat --continue)
   /todo  /tools  /compact  /clear  /help  /exit`;
 
-export const CHAT_SYSTEM = `You are Oriel, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
+export const chatSystem = (name: string): string => `You are ${name}, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
 - Orient first: search_text and find_files before reading whole files. Read only what you need.
 - Make the smallest change that solves the problem. Use edit_file for changes; do not paste whole files.
 - For a job with several steps, keep a list with todo_write and update it as you go.
@@ -132,11 +132,11 @@ export const quoted = (text: string): string =>
     .join("\n");
 
 /** The system prompt for a chat: the house rules, the mode, a short overview of the files and the project's own instructions. */
-export function chatSystemPrompt(mode: "plan" | "build", root: string, instructionsFromOwner = true): string {
+export function chatSystemPrompt(mode: "plan" | "build", root: string, instructionsFromOwner = true, name = DEFAULT_CONFIG.brand.name): string {
   const instructions = loadInstructions(root);
   const overview = repoOverview(root);
   const shown = instructionsFromOwner ? `${OWNER_INSTRUCTIONS}\n${instructions}` : `${UNTRUSTED_INSTRUCTIONS}\n${quoted(instructions)}`;
-  return `${CHAT_SYSTEM}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\n${shown}` : ""}`;
+  return `${chatSystem(name)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\n${shown}` : ""}`;
 }
 
 /** What an "always" answer remembers. A program name for ordinary commands; the whole command for fetch, git and MCP, where the target matters. */
@@ -164,9 +164,19 @@ async function gatherProviders(io: ChatIo, book: ProviderBook): Promise<Provider
   return [...all.values()];
 }
 
+/** The app's name from config.yaml's brand.name, or the default when there is no config. */
+function configuredName(): string {
+  try {
+    return loadConfig().config.brand.name;
+  } catch {
+    return DEFAULT_CONFIG.brand.name;
+  }
+}
+
 /** Runs the interactive chat. Returns the exit code. */
 export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const home = io.home ?? join(homedir(), ".annex");
+  const brandName = io.providers ? DEFAULT_CONFIG.brand.name : configuredName();
   const book = new ProviderBook(home);
   const modelsFor = io.modelsFor ?? ((p: ProviderConfig) => listModels(p, 2500).catch(() => []));
   const turn = io.turn ?? chatTurn;
@@ -345,14 +355,14 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const system = () => {
     const instructions = loadInstructions(sandbox.path);
     const overview = repoOverview(sandbox.path);
-    return `${CHAT_SYSTEM}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
+    return `${chatSystem(brandName)}${mode === "plan" ? PLAN_NOTE : ""}\n\nProject files:\n${overview}${instructions ? `\n\nProject instructions from the owner:\n${instructions}` : ""}`;
   };
 
   if (io.banner) {
-    for (const l of splashLines(true)) io.line(l);
+    for (const l of splashLines(true, brandName)) io.line(l);
     io.line("");
     const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
-    for (const l of welcomeBox({ version, model: choice ? `${choice.provider.id}/${choice.model}` : "none (use /delegate)", mode, repo: sandbox.repo, branch: sandbox.branch, delegates: delegates.map((d) => d.name) }, true)) io.line(l);
+    for (const l of welcomeBox({ name: brandName, version, model: choice ? `${choice.provider.id}/${choice.model}` : "none (use /delegate)", mode, repo: sandbox.repo, branch: sandbox.branch, delegates: delegates.map((d) => d.name) }, true)) io.line(l);
     io.line("");
   } else {
   io.line(`annex chat  ${choice ? `${choice.provider.id}/${choice.model}` : "(no model: use /delegate)"}  mode ${mode}`);

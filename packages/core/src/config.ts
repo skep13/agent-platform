@@ -109,7 +109,7 @@ export interface BrowserSettings {
 
 export const DEFAULT_CONFIG: Config = {
   connectors: { slack: null },
-  brand: { name: "agent-platform" },
+  brand: { name: "Oriel" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE, uploads: DEFAULT_UPLOAD_LIMITS },
   dataDir: "./data",

@@ -1,7 +1,7 @@
 # Copy to config.yaml (gitignored) and edit.
 
 brand:
-  name: Annex      # shown everywhere in the app
+  name: Oriel      # the app's name, shown everywhere: web, phone, terminal and the agent's own replies
 
 server:
   host: 127.0.0.1        # use 0.0.0.0 to reach it from other devices on your network

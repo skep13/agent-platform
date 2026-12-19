@@ -274,3 +274,11 @@ describe("instruction files that may not be the owner's", () => {
     });
   }
 });
+
+describe("the agent's name", () => {
+  it("follows brand.name, with Oriel as the default", () => {
+    const root = tmp("annex-name-");
+    expect(chatSystemPrompt("build", root, true, "Kestrel")).toMatch(/^You are Kestrel, /);
+    expect(chatSystemPrompt("build", root)).toMatch(/^You are Oriel, /);
+  });
+});

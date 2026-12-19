@@ -120,6 +120,7 @@ const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(
 const chats = agent
   ? new ChatService({
       registry,
+      name: config.brand.name,
       turn: chatTurn,
       home: annexHome,
       sandboxDir: agent.sandboxDir,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, dayOf, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
@@ -29,6 +29,18 @@ export function Chat() {
   const [folder, setFolder] = useState("");
   const [models, setModels] = useState<Model[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
+  /** The app's name, from brand.name in the core's config. */
+  const name = info?.name || DEFAULT_NAME;
+  // Notifications fire from the event stream, which is set up once, so they read the name through a ref.
+  const nameRef = useRef(name);
+  nameRef.current = name;
+  useEffect(() => {
+    document.title = name;
+  }, [name]);
+  // The name is fetched on its own too, so it shows even when the chats can't load.
+  useEffect(() => {
+    api.info().then(setInfo).catch(() => undefined);
+  }, []);
   const [open, setOpen] = useState<Summary | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -128,9 +140,9 @@ export function Chat() {
           return i === -1 ? [...all, line] : [...all.slice(0, i), line, ...all.slice(i + 1)];
         });
       else if (e.type === "browser") setPage({ url: e.url, title: e.title });
-      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify("Oriel needs you in the browser", e.reason));
+      else if (e.type === "browser_wait") (setBrowserWait(e.reason), setPage((p) => p ?? { url: "", title: "" }), void notify(`${nameRef.current} needs you in the browser`, e.reason));
       else if (e.type === "browser_back") setBrowserWait(null);
-      else if (e.type === "approval") (setAsk(e), void notify("Oriel is asking", e.reason || e.command));
+      else if (e.type === "approval") (setAsk(e), void notify(`${nameRef.current} is asking`, e.reason || e.command));
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
@@ -139,7 +151,7 @@ export function Chat() {
       else if (e.type === "error") add({ kind: "note", text: e.message });
       else if (e.type === "done") {
         setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
-        void notify("Oriel finished", e.summary || "Your answer is ready.");
+        void notify(`${nameRef.current} finished`, e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
@@ -329,7 +341,7 @@ export function Chat() {
         }}
       >
         <img src="/mark.svg" alt="" />
-        <Wordmark />
+        <Wordmark name={name} />
         <p>Paste your owner token to sign in.</p>
         <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
         <button type="submit" className="primary">Sign in</button>
@@ -353,7 +365,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/mark.svg" alt="" /> Oriel
+          <img src="/mark.svg" alt="" /> {name}
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -416,7 +428,7 @@ export function Chat() {
             {!lines.length && (
               <div className="tc-hello">
                 <img src="/mark.svg" alt="" />
-                <Wordmark />
+                <Wordmark name={name} />
                 <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
                 <div className="ideas">
                   {IDEAS.map(([title, prompt]) => (
@@ -488,7 +500,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder="Message Oriel" aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={`Message ${name}`} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files
