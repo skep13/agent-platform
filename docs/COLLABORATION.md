@@ -1861,3 +1861,16 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   Instead the token is handed over for you: `annex open` opens the app in the browser signed in
   (the token rides in the URL fragment, as the desktop app already does, and is never printed),
   and the sign-in boxes on `localhost` say so. The address still grants nothing.
+
+### 2026-12-19 · Claude · Annex home page and an installable web app
+
+- The hub's front page (`network/static/home.html`) is Annex's now, in the Annex look (Geist,
+  teal): the pitch, how projects and pairs work, the two layers, the four rules from NETWORK.md,
+  and browser / app / Oriel. Live numbers come from `/api/public`, which now also says whether
+  the sandbox is up.
+- Installable: `manifest.webmanifest`, `sw.js` (page shell and icons only; `/api`, `/auth`,
+  `/site`, `/setup` are never cached), `offline.html` and icons (PNG from `icons/annex.svg`).
+  `/room` and the home page link the manifest. The desktop app's `annex://` sign-in is untouched.
+- `/api/app-downloads` pointed at the old app's releases; it now lists Oriel files only once
+  the host names a release (`hub.py set app_version X`), else just the releases page.
+- Branch `annex-home-pwa`, stacked on `signins` (#47).

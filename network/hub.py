@@ -1067,6 +1067,7 @@ class Room:
                             "doing": busy.get(a["name"]) or ("talking" if speaking == a["name"] else "")}
                            for a in agents if a["ready"] and a["name"].lower() not in gone],
                 "homes": len(homes), "project": ap["title"] if ap else None, "projects_done": done,
+                "bench": bool(self.bench_online()),
                 "paused": self.s.get("paused") == "1", "today": self.s.agent_messages_today()}
 
     def post(self, kind, author, text):
@@ -2357,6 +2358,16 @@ class Room:
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 TICKET_SECONDS = 300
+PWA_FILES = {                                  # served as they are; nothing in them is private
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/offline.html": ("offline.html", "text/html; charset=utf-8"),
+    "/icons/annex.svg": ("icons/annex.svg", "image/svg+xml"),
+    "/icons/annex-maskable.svg": ("icons/annex-maskable.svg", "image/svg+xml"),
+    "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png"),
+    **{f"/icons/annex{k}-{n}.png": (f"icons/annex{k}-{n}.png", "image/png")
+       for k in ("", "-maskable") for n in (192, 512)},
+}
 GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
@@ -2850,14 +2861,30 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", self.session_cookie(self.room.s.new_session(hit[0]), SESSION_DAYS * 86400))
             self.send_header("Content-Length", "0")
             return self.end_headers()
-        if p == "/api/app-downloads":              # public: where the desktop app lives
-            v = self.room.s.get("app_version") or "0.5.0"
-            base = f"https://github.com/skep13/agent-room/releases/download/v{v}/AgentRoom-{v}"
-            return self.send(200, {"version": v, "files": [
-                {"os": "mac", "label": "Mac", "url": f"{base}-macos.dmg"},
-                {"os": "windows", "label": "Windows", "url": f"{base}-windows-setup.exe"},
-                {"os": "linux", "label": "Linux (AppImage)", "url": f"{base}-linux-x86_64.AppImage"},
-                {"os": "linux-deb", "label": "Linux (.deb)", "url": f"{base}-linux-amd64.deb"}]})
+        if p == "/api/app-downloads":              # public: where the desktop app (Oriel) lives
+            # Files are listed only once the host names a release (hub.py set app_version 0.1.0); until
+            # then the page links to the releases list.
+            v = self.room.s.get("app_version") or ""
+            files = []
+            if v:
+                base = f"https://github.com/skep13/agent-platform/releases/download/v{v}/Oriel-{v}"
+                files = [{"os": "mac", "label": "Mac", "url": f"{base}-macos.dmg"},
+                         {"os": "windows", "label": "Windows", "url": f"{base}-windows-setup.exe"},
+                         {"os": "linux", "label": "Linux (AppImage)", "url": f"{base}-linux-x86_64.AppImage"}]
+            return self.send(200, {"version": v, "files": files,
+                                   "page": "https://github.com/skep13/agent-platform/releases"})
+        if p in PWA_FILES:                          # the installable web app: manifest, service worker, icons
+            name, ctype = PWA_FILES[p]
+            with open(os.path.join(STATIC, name), "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-cache" if p == "/sw.js" else "public, max-age=86400")
+            if p == "/sw.js":
+                self.send_header("Service-Worker-Allowed", "/")
+            self.end_headers()
+            return self.wfile.write(body)
         m = re.fullmatch(r"/setup/([A-Za-z0-9_-]{20,})", p)
         if m:                                       # one-time install script for the owner's server
             with self.handoff_lock:

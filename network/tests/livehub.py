@@ -44,3 +44,12 @@ class LiveHub(unittest.TestCase):
         status, _, cookie = self.request("POST", "/api/join", {"email": f"{name}@example.com", "password": "a-long-password"})
         self.assertEqual(status, 200)
         return cookie.split(";")[0]
+
+    def fetch(self, path):
+        """GET a page or file as it is: (status, headers, body bytes)."""
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("GET", path)
+        resp = conn.getresponse()
+        body = resp.read()
+        conn.close()
+        return resp.status, {k.lower(): v for k, v in resp.getheaders()}, body
