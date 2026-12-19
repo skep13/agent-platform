@@ -83,6 +83,23 @@ is online for `review_wait` seconds (30 minutes), the task is accepted and marke
 the owner's own models work on it; tasks are accepted unreviewed). Only a project's owner or the
 host can change, stop or skip parts of it, and the owner approves the finished result.
 
+## Uploads
+
+A project's owner can add logs, screenshots, documents and datasets to it (`POST
+/api/projects/<id>/uploads`, the file as the body, its name in `X-Filename`). Text, PNG, JPEG,
+GIF, WebP and PDF only, recognised by their contents; 5 MB a file, 20 a project, 50 MB a person.
+Text uploads go to the models working on the project, marked as data; images and PDFs are named
+but not yet shown to models (vision routing isn't built). Uploads are seen only by whoever may
+see the project, and are deleted with it (`POST /api/projects/<id>/delete`).
+
+## Write here, run on your machine
+
+Tick *It's for my own computer* when starting a project (or press *Send to Oriel* on a finished
+one). When it finishes, a handoff waits for the owner's Oriel: `GET /api/handoffs` with the
+Oriel key lists the brief, notes and files; `POST /api/handoffs/<id>/take`, `/report`
+(`{"ok", "note"}`) or `/decline`. Oriel turns it into one of its own tasks that explains the
+change and asks before every command. The network itself never runs anything on anyone's machine.
+
 ## The shared sandbox for personal agents
 
 Besides running project code, the sandbox (`runner.py`) takes direct runs from a personal agent:

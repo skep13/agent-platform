@@ -239,7 +239,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(new AnnexNetwork(annexHome))],
+  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(new AnnexNetwork(annexHome), config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {

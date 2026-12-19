@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
-import { AnnexError, type AnnexNetwork } from "./annex-network.js";
+import { AnnexError, handoffPrompt, type AnnexNetwork } from "./annex-network.js";
 import type { Env, RouteMount } from "./server.js";
 
 const limitBody = bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ error: "request body is too large" }, 413) });
@@ -24,8 +24,11 @@ async function bodyOf(c: Context): Promise<Record<string, unknown>> {
   return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
 }
 
-/** The Global tab: link Oriel to Annex and use the shared sandbox. Owner only. */
-export function annexRoutes(network: AnnexNetwork): RouteMount {
+/** Starts an Oriel task that asks the owner before every action; returns its id. */
+export type StartAskingTask = (prompt: string) => string;
+
+/** The Global tab: link Oriel to Annex, use the shared sandbox, run fixes written there. Owner only. */
+export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask): RouteMount {
   return (app) => {
     app.get("/api/annex", ownerOnly((c) => answer(c, () => network.status())));
     app.post("/api/annex/link", limitBody, ownerOnly(async (c) => {
@@ -37,6 +40,26 @@ export function annexRoutes(network: AnnexNetwork): RouteMount {
       const body = await bodyOf(c);
       return answer(c, () => network.sandboxRun(body.files as never, String(body.title ?? "")));
     }));
+    app.get("/api/annex/handoffs", ownerOnly((c) => answer(c, async () => ({ handoffs: await network.handoffs() }))));
+    app.post("/api/annex/handoffs/:id/run", ownerOnly((c) => answer(c, async () => {
+      if (!startTask) throw new AnnexError("Oriel needs tasks.workspace set to run fixes", 409);
+      const id = Number(c.req.param("id"));
+      const h = (await network.handoffs()).find((x) => x.id === id);
+      if (!h) throw new AnnexError("no such handoff waiting", 404);
+      if (h.status === "waiting") await network.handoffStep(id, "take");
+      return { task: startTask(handoffPrompt(h)) };
+    })));
+    app.post("/api/annex/handoffs/:id/report", limitBody, ownerOnly(async (c) => {
+      const body = await bodyOf(c);
+      return answer(c, async () => {
+        await network.handoffStep(Number(c.req.param("id")), "report", { ok: body.ok === true, note: String(body.note ?? "").slice(0, 4000) });
+        return { ok: true };
+      });
+    }));
+    app.post("/api/annex/handoffs/:id/decline", ownerOnly((c) => answer(c, async () => {
+      await network.handoffStep(Number(c.req.param("id")), "decline");
+      return { ok: true };
+    })));
     app.get("/api/annex/sandbox/:id", ownerOnly((c) => answer(c, () => network.sandboxResult(Number(c.req.param("id"))))));
   };
 }

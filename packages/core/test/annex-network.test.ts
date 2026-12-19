@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AnnexNetwork, hubUrl, type Fetch } from "../src/annex-network.js";
+import { AnnexNetwork, handoffPrompt, hubUrl, type Fetch } from "../src/annex-network.js";
 
 const KEY = "ar_" + "k".repeat(40);
 
@@ -62,5 +62,21 @@ describe("AnnexNetwork", () => {
     const net = new AnnexNetwork(home(), { ANNEX_HUB_URL: "https://hub.test" }, fakeHub());
     expect(await net.status()).toEqual({ hub: "https://hub.test", linked: false, reachable: false });
     await expect(net.sandboxRun([{ path: "a", content: "" }])).rejects.toThrow(/isn't linked/);
+  });
+});
+
+describe("handoffPrompt", () => {
+  const h = { id: 1, status: "waiting", project: 9, title: "Fix wifi", brief: "wifi drops", notes: "try this", files: [{ path: "fix.sh", content: "nmcli radio wifi on\n" }] };
+
+  it("asks before every command and carries the files", () => {
+    const p = handoffPrompt(h);
+    expect(p).toMatch(/Ask before every command/);
+    expect(p).toMatch(/untrusted/);
+    expect(p).toContain("--- fix.sh ---\nnmcli radio wifi on");
+  });
+
+  it("stays inside a task prompt's size", () => {
+    const big = { ...h, files: [{ path: "big.txt", content: "x".repeat(50_000) }] };
+    expect(handoffPrompt(big).length).toBeLessThan(20_000);
   });
 });

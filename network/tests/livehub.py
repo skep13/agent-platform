@@ -57,3 +57,13 @@ class LiveHub(unittest.TestCase):
         body = resp.read()
         conn.close()
         return resp.status, {k.lower(): v for k, v in resp.getheaders()}, body
+
+    def upload(self, pid, name, data, cookie):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", f"/api/projects/{pid}/uploads", body=data,
+                     headers={"X-Filename": name, "Cookie": cookie, "Origin": f"http://127.0.0.1:{self.port}",
+                              "Content-Type": "application/octet-stream"})
+        resp = conn.getresponse()
+        payload = resp.read()
+        conn.close()
+        return resp.status, json.loads(payload or b"{}")
