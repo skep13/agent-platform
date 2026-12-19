@@ -251,7 +251,50 @@ function post<T>(path: string): Promise<T> {
   return fetch(path, { method: "POST" }).then(json<T>);
 }
 
+export interface AnnexStatus {
+  hub: string;
+  linked: boolean;
+  reachable: boolean;
+  name?: string;
+  owner?: string | null;
+  emailOk?: boolean;
+  sandbox?: boolean;
+  error?: string;
+}
+
+export interface AnnexRun {
+  id: number;
+  status: string;
+  exit_code: number | null;
+  ms: number;
+  output: string;
+  command: string;
+  note: string;
+}
+
+export interface AnnexHandoff {
+  id: number;
+  status: string;
+  project: number;
+  title: string;
+  brief: string;
+  files: { path: string; content: string }[];
+}
+
+function postJson<T>(path: string, body: unknown): Promise<T> {
+  return fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(json<T>);
+}
+
 export const api = {
+  annex: () => fetch("/api/annex").then(json<AnnexStatus>),
+  annexLink: (token: string) => postJson<AnnexStatus>("/api/annex/link", { token }),
+  annexUnlink: () => post<{ ok: true }>("/api/annex/unlink"),
+  annexSandbox: (files: { path: string; content: string }[], title: string) => postJson<{ run: number }>("/api/annex/sandbox", { files, title }),
+  annexHandoffs: () => fetch("/api/annex/handoffs").then(json<{ handoffs: AnnexHandoff[] }>),
+  annexHandoffRun: (id: number) => post<{ task: string }>(`/api/annex/handoffs/${id}/run`),
+  annexHandoffReport: (id: number, ok: boolean, note: string) => postJson<{ ok: true }>(`/api/annex/handoffs/${id}/report`, { ok, note }),
+  annexHandoffDecline: (id: number) => post<{ ok: true }>(`/api/annex/handoffs/${id}/decline`),
+  annexRun: (id: number) => fetch(`/api/annex/sandbox/${id}`).then(json<AnnexRun>),
   login: (token: string) =>
     fetch("/api/login", {
       method: "POST",

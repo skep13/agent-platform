@@ -11,7 +11,8 @@ import { installSystemService, uninstallSystemService } from "./system-service.j
 import { printable } from "./printable.js";
 import { runCommand } from "./runs-view.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderProject, renderProjects, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
-import { clearTokenWarning, readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
+import { spawn } from "node:child_process";
+import { clearTokenWarning, isLoopbackServer, readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
 import type { Task, TaskEvent } from "./types.js";
 import { watchTask, type WatchOptions } from "./watch.js";
 
@@ -38,6 +39,23 @@ export interface Io {
   /** Writes text with no newline added. */
   write?: (text: string) => void;
   serviceHost?: ServiceHost;
+  /** Opens an address in the person's browser (annex open). */
+  openUrl?: (url: string) => void;
+}
+
+/** The app's address, signed in when the token can travel in the fragment (never sent over the network). */
+export function openAddress(server: string, token: string | undefined): string {
+  const url = new URL(server);
+  url.pathname = "/";
+  url.search = "";
+  url.hash = token !== undefined && isLoopbackServer(server) ? `login=${encodeURIComponent(token)}` : "";
+  return url.toString();
+}
+
+function openInBrowser(url: string): void {
+  const [cmd, args] =
+    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
+  spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
 }
 
 type Print = (text: string) => void;
@@ -389,6 +407,12 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.err(printable(clearTokenWarning(server)));
     }
     const out = json ? io.out : (text: string) => io.out(printable(text));
+    if (command.name === "open") {
+      const signedIn = token !== undefined && isLoopbackServer(server);
+      (io.openUrl ?? openInBrowser)(openAddress(server, token));
+      out(signedIn ? `Opened ${new URL(server).origin} in your browser, signed in.` : `Opened ${new URL(server).origin} in your browser. It is not on this machine, so sign in there with a token.`);
+      return EXIT_OK;
+    }
     if (command.name === "setup") {
       const client = new Client(server, io.fetch, token);
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());

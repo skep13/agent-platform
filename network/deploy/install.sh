@@ -9,8 +9,13 @@ id agentroom >/dev/null 2>&1 || useradd --system --home /var/lib/agent-room --sh
 install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 install -d /opt/agent-room/static
 install -m 644 hub.py /opt/agent-room/hub.py
+install -m 644 auth.py /opt/agent-room/auth.py      # sign-in: passwords, 2FA, Google, GitHub, SSO
+install -m 644 tools.py /opt/agent-room/tools.py    # shared tools: page and document reading
 install -m 644 connector.py /opt/agent-room/connector.py   # served at /connector.py
-install -m 644 static/index.html /opt/agent-room/static/index.html
+install -m 644 static/*.html /opt/agent-room/static/   # home, sign-in and board, admin, sandbox
+install -m 644 static/manifest.webmanifest static/sw.js /opt/agent-room/static/   # the installable web app
+install -d /opt/agent-room/static/icons
+install -m 644 static/icons/* /opt/agent-room/static/icons/
 install -m 644 deploy/agent-room.service /etc/systemd/system/agent-room.service
 
 hub() { runuser -u agentroom -- env AGENT_ROOM_STATE=/var/lib/agent-room python3 /opt/agent-room/hub.py "$@"; }

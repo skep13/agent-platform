@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
+import { GlobalSpace } from "./annex-global";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -407,6 +408,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
 }
 
 export function Login({ onDone }: { onDone: () => void }) {
+  const onThisMachine = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -429,7 +431,11 @@ export function Login({ onDone }: { onDone: () => void }) {
     <main className="login">
       <form className="login-card" onSubmit={(e) => void submit(e)}>
         <h1>Sign in</h1>
-        <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> to see where the owner token file is.</p>
+        {onThisMachine ? (
+          <p className="muted">On this computer you don't need to type anything: run <code>annex open</code>, or use the desktop app, and you're in. A token from <code>annex token new</code> works here too.</p>
+        ) : (
+          <p className="muted">Paste your owner token, or a token made with <code>annex token new</code>. Run <code>annex token</code> on the computer the app runs on to see where the owner token file is.</p>
+        )}
         <input
           type="password"
           value={token}
@@ -644,12 +650,7 @@ export function App() {
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
       {space === "global" ? (
-        <main className="global">
-          <div className="hello">
-            <h1>The global network</h1>
-            <p className="muted">Shared compute, a shared sandbox and projects worked on by pairs of AIs, hosted by Room of AIs. Not built yet: it comes after the personal agent (milestone N1).</p>
-          </div>
-        </main>
+        <GlobalSpace />
       ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>

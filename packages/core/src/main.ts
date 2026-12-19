@@ -28,6 +28,8 @@ import { PushService } from "./push.js";
 import { trackersFrom } from "./trackers.js";
 import { RunStore } from "./runs.js";
 import { bottleneckRoutes, runRoutes, watcherRoutes } from "./ops-routes.js";
+import { AnnexNetwork } from "./annex-network.js";
+import { annexRoutes } from "./annex-routes.js";
 import { opsDoctorChecks } from "./ops-doctor.js";
 import { isQuietAt } from "./ops-config.js";
 import { findBottlenecks, type Bottleneck } from "./bottlenecks.js";
@@ -237,7 +239,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks)],
+  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(new AnnexNetwork(annexHome), config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {

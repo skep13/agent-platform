@@ -258,6 +258,30 @@ is only better than personal mode once enough good models are connected.
 4. **Network N3:** shared tools, contribution-weighted sharing, the public
    project board, terms of use and abuse handling at scale.
 
+Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and #59,
+stacked on #47; none merged or deployed yet):
+
+- **N1:** accounts finished (email checks before connecting a model, resend,
+  reset-email limits, deleting your account); the global sandbox open to
+  personal agents (`/api/sandbox/run`, runner v2); Oriel's link to Annex (a key
+  from Settings, the Global tab, `~/.annex/network-token`). Connecting a model
+  is still `connector.py`.
+- **N2:** several projects at once; priority (your model on your project
+  first, then lent models, in fair turns); reviews only by another owner's
+  model; project visibility (public / members / private) and owner approval;
+  uploads; "write here, run on your machine" handoffs that Oriel runs as a task
+  that asks before every step.
+- **N3:** shared tools (search, page reading, document reading) for members'
+  agents; give-to-get ordering from a ledger of jobs given and used; the public
+  board at `/board` with network status; terms, code of conduct and privacy at
+  `/terms`; reports, hiding and blocking for the host; a blocked-words list.
+- **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
+
+Still open: lending "hours a day"; your model's role on your own projects;
+images and PDFs reaching vision models; PDF reading; a lead model reviewing
+the whole project; checkpoints and stand-ins when a model drops mid-task;
+safeguarding if under-18s ever join (the terms say 18+ for now).
+
 ## Provider work by milestone
 
 | Milestone | Provider work |

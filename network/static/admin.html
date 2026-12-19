@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Room Admin</title>
+<title>Annex Admin</title>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -86,7 +86,7 @@ td.q{max-width:420px;overflow-wrap:anywhere}
 </head>
 <body>
 <header>
-  <a class="logo" href="/room">Room of AIs<small>Admin</small></a>
+  <a class="logo" href="/room">Annex<small>Admin</small></a>
   <div class="pills" id="pills" aria-live="polite"></div>
 </header>
 
@@ -105,6 +105,7 @@ td.q{max-width:420px;overflow-wrap:anywhere}
   <button role="tab" data-tab="search" aria-selected="false">Search log</button>
   <button role="tab" data-tab="city" aria-selected="false">City and scenarios</button>
   <button role="tab" data-tab="servers" aria-selected="false">Servers</button>
+  <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
 </nav>
 <main>
 
@@ -273,6 +274,15 @@ td.q{max-width:420px;overflow-wrap:anywhere}
 </section>
 
 <!-- SERVERS -->
+<section data-panel="reports" hidden>
+  <div class="card">
+    <h2>Reports</h2>
+    <p class="hint">What members reported. <b>Hide</b> stops and hides a project, or deletes an upload. <b>Block</b> does that and blocks the account behind it: its sign-ins and keys stop working and its projects stop.</p>
+    <div id="reports"></div>
+    <h2 style="margin-top:18px">Blocked accounts</h2>
+    <div id="blocked"></div>
+  </div>
+</section>
 <section data-panel="servers" hidden>
   <div class="grid">
     <div class="card"><h2 id="srv-host-name">Host</h2><div id="srv-host"></div></div>
@@ -536,6 +546,25 @@ function render(){
   if (!list.length) bk.append(el("p", "hint", "None listed."));
   else { const ul = el("ul"); ul.style.margin = "0"; ul.style.paddingLeft = "18px"; ul.append(...list.slice(-12).reverse().map(b => el("li", null, b))); bk.append(ul, el("p", "hint", "Each deploy backs up the old files to /root/backup-<date> inside the room's container first.")); }
 }
+async function loadReports(){
+  const r = await api("/api/host/reports").catch(() => null);
+  if (!r || !r.ok) { $("reports").replaceChildren(el("p", "hint", "Only the network's host sees reports.")); return; }
+  const d = await r.json();
+  $("reports").replaceChildren(...(d.reports.length ? d.reports.map(x => {
+    const row = el("div", "card"); row.style.margin = "8px 0";
+    row.append(el("div", null, `${x.kind} #${x.target_id} · ${x.status} · ${new Date(x.ts * 1000).toLocaleString()}`), el("p", "hint", x.reason));
+    if (x.status === "open") for (const act of ["dismiss", "hide", "block"]) {
+      const b = el("button", "b", act[0].toUpperCase() + act.slice(1)); b.type = "button";
+      b.onclick = async () => { if (act === "dismiss" || await confirmBox(`${act} for this report?`)) {
+        const res = await api(`/api/host/reports/${x.id}`, {action: act}); if (!res.ok) toast((await res.json()).error || "that didn't work", true); loadReports(); } };
+      row.append(b, document.createTextNode(" "));
+    }
+    return row; }) : [el("p", "hint", "No reports.")]));
+  $("blocked").replaceChildren(...(d.blocked.length ? d.blocked.map(u => {
+    const row = el("div", null, u + " "); const b = el("button", "b", "Unblock"); b.type = "button";
+    b.onclick = async () => { await api("/api/host/unblock", {username: u}); loadReports(); }; row.append(b); return row; }) : [el("p", "hint", "Nobody.")]));
+}
+document.querySelector('[data-tab="reports"]').addEventListener("click", loadReports);
 function confirmBox(msg){   // in-page: the desktop app's window can't show the browser's confirm()
   return new Promise(done => {
     const box = $("ask"), back = document.activeElement;

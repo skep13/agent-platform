@@ -5,3 +5,15 @@ export const INSTALL = `${GITHUB}#readme`;
 export const ISSUES = `${GITHUB}/issues`;
 export const SECURITY = `${GITHUB}/blob/main/SECURITY.md`;
 export const PARTNERS = `${GITHUB}/blob/main/docs/PARTNERS.md`;
+
+/**
+ * Where the sites live in public. The company site is the front page of roomofais.xyz (the old
+ * Room of AIs network keeps its other pages there) and also answers at about.roomofais.xyz.
+ */
+export const HOSTS = {
+  roa: "roomofais.xyz",
+  annexSite: "annex.roomofais.xyz",
+  oriel: "oriel.roomofais.xyz",
+} as const;
+/** The Annex network's sign-in (accounts and shared projects live there). */
+export const NETWORK = "https://network.roomofais.xyz/room";

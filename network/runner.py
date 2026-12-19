@@ -28,7 +28,7 @@ code). Standard library only (Python 3.9+), plus git and the sandbox tool.
 import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.request
 
-VERSION = "1"
+VERSION = "2"   # 2: direct runs from personal agents, each in a folder of its own
 OUTPUT_KEEP = 12000           # characters of output handed back to the hub
 LOG_EVERY = 0.5               # seconds between live output batches
 STATS_EVERY = 10
@@ -376,11 +376,16 @@ def do_run(cfg, hub, job):
     rid = job["run"]
     live = LiveLog(hub, rid)
     result = {"run": rid, "exit_code": None, "ms": 0, "status": "error", "command": "", "commit": ""}
-    scratch = None
+    scratch = scratch_repo = None
     try:
         live.stage("committing")
-        repo = os.path.join(cfg["work"], "repos", f"project-{int(job['project'])}")
-        msg = f"task {job['task_seq']}: {job.get('title', '')}".strip()[:200]
+        if job.get("direct"):                         # a personal agent's own run: a fresh folder, removed after
+            repo = os.path.join(cfg["work"], "repos", f"direct-{int(rid)}")
+            scratch_repo = repo
+            msg = (job.get("title") or "direct run")[:200]
+        else:
+            repo = os.path.join(cfg["work"], "repos", f"project-{int(job['project'])}")
+            msg = f"task {job['task_seq']}: {job.get('title', '')}".strip()[:200]
         if job.get("round", 1) > 1:
             msg += f" (round {job['round']})"
         sha = commit(repo, job["files"], job.get("author", ""), msg)
@@ -415,6 +420,8 @@ def do_run(cfg, hub, job):
         result["output"] = live.tail
         if scratch:
             shutil.rmtree(scratch, ignore_errors=True)
+        if scratch_repo:
+            shutil.rmtree(scratch_repo, ignore_errors=True)
 
 
 # ---------------------------------------------------------------- main loop

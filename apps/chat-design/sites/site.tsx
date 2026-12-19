@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/fraunces";
 import "../src/styles.css";
-import { INSTALL } from "../src/links";
+import { HOSTS, INSTALL } from "../src/links";
 import { Global } from "../src/Global";
 import { AnnexSite, PersonalSite, RoomOfAIs, type Page } from "../src/Sites";
 import { DesignContext, applyDesign, decided, type Design } from "../src/theme";
@@ -11,20 +11,33 @@ import { DesignContext, applyDesign, decided, type Design } from "../src/theme";
 /*
  * The real websites, built from the same pages as the design lab with the chosen look
  * (docs/DECISIONS.md). Each site is its own folder (roomofais/, annex/, oriel/), so links
- * between them are relative and the sites work under any path, such as /dev/.
+ * between them are relative and the sites work under any path, such as /dev/. On their own
+ * public subdomains (links.ts HOSTS) the links go between those addresses instead.
  */
 const site = document.body.dataset.site as "roa" | "annex-site" | "personal-site" | "annex-app";
 /** Links are written for a site's top folder; the Annex preview sits one folder deeper. */
 const up = site === "annex-app" ? "../../" : "../";
 
-const where: Record<Page, string> = {
-  roa: `${up}roomofais/`,
-  "annex-site": `${up}annex/`,
-  "personal-site": `${up}oriel/`,
-  annex: `${up}annex/preview/`, // Annex is planned: the preview runs on sample data
-  personal: INSTALL, // Oriel installs from the repository
-  logos: `${up}roomofais/`,
-};
+const live = [...Object.values(HOSTS), "www.roomofais.xyz", "about.roomofais.xyz"].includes(location.hostname);
+const at = (host: string, path = "") => `https://${host}/${path}`;
+
+const where: Record<Page, string> = live
+  ? {
+      roa: at(HOSTS.roa),
+      "annex-site": at(HOSTS.annexSite),
+      "personal-site": at(HOSTS.oriel),
+      annex: at(HOSTS.annexSite, "preview/"),
+      personal: INSTALL,
+      logos: at(HOSTS.roa),
+    }
+  : {
+      roa: `${up}roomofais/`,
+      "annex-site": `${up}annex/`,
+      "personal-site": `${up}oriel/`,
+      annex: `${up}annex/preview/`, // Annex is planned: the preview runs on sample data
+      personal: INSTALL, // Oriel installs from the repository
+      logos: `${up}roomofais/`,
+    };
 
 const go = (p: Page, section?: string) => {
   if (p === site) {
