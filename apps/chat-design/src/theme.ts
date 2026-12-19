@@ -63,12 +63,12 @@ export const companyLogos = [
   { id: "annexed", name: "Annexed", note: "New: a room with Annex's corner square built on" },
 ];
 export const personalLogos = [
-  { id: "oriole", name: "Oriole", note: "New, animal: a songbird on a branch; Oriel sounds like oriole" },
+  { id: "oriole", name: "Oriole", note: "Chosen · a songbird on a branch; Oriel sounds like oriole" },
   { id: "owl", name: "Owl", note: "New, animal: watchful, teal eyes that see what you show it" },
   { id: "cat", name: "Window cat", note: "New, animal: a cat sitting in a lit window" },
   { id: "fox", name: "Fox", note: "New, animal: quick and clever, teal inside the ears" },
   { id: "lit", name: "Window", note: "A lit window, for Oriel" },
-  { id: "prompt", name: "Prompt", note: "Chosen · terminal-first" },
+  { id: "prompt", name: "Prompt", note: "Previous pick · terminal-first, vector only" },
   { id: "corner", name: "Corner", note: "Echoes Annex's square" },
   { id: "ring", name: "Ring", note: "Plain and quiet" },
   { id: "bay", name: "Bay window", note: "New, pixel: an oriel window with the centre pane lit; doubles as terminal art" },
@@ -107,7 +107,7 @@ type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "m
 export const decided: Design = {
   accent: "teal", surface: "terminal", font: "system", heading: "fraunces", mono: "jetbrains",
   messages: "bubbles", density: "comfortable", motion: "full", detail: "full", textSize: "large",
-  companyLogo: "windows", personalLogo: "prompt", annexLogo: "teal-light",
+  companyLogo: "windows", personalLogo: "oriole", annexLogo: "teal-light",
   roaHero: "windows",
 };
 
