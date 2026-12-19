@@ -1928,3 +1928,14 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   and asks before every command; the Global tab lists fixes with *Review and run* / *Decline* and
   a report back. Owners can now manage their own projects without an AI online.
 - Branch `annex-n2-handoff`, stacked on `annex-n2-queue`.
+
+### 2026-12-19 · Claude · N3: shared tools and give to get
+
+- `network/tools.py`: a page reader that only reaches public addresses (resolves, refuses
+  non-global IPs, pins the connection to the checked address, rechecks redirects) and a document
+  reader (docx, odt, HTML, text; PDF refused for now). Hub: `/api/tools/search|read-page|read-document`,
+  `tool_calls` log, `tools_per_day`. Oriel: `AnnexNetwork.tool` and `/api/annex/tools/:name`.
+- `ledger` table: jobs given and used per owner; `share_order` puts givers first in the shared pass.
+- `install.sh` now also installs `tools.py`; and on `annex-home-pwa` it installs the PWA files
+  (it only copied `*.html` before), merged up through the stack.
+- Branch `annex-n3-tools`, stacked on `annex-n2-handoff`.

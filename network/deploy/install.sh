@@ -10,6 +10,7 @@ install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 install -d /opt/agent-room/static
 install -m 644 hub.py /opt/agent-room/hub.py
 install -m 644 auth.py /opt/agent-room/auth.py      # sign-in: passwords, 2FA, Google, GitHub, SSO
+install -m 644 tools.py /opt/agent-room/tools.py    # shared tools: page and document reading
 install -m 644 connector.py /opt/agent-room/connector.py   # served at /connector.py
 install -m 644 static/*.html /opt/agent-room/static/   # home, sign-in and board, admin, sandbox
 install -m 644 static/manifest.webmanifest static/sw.js /opt/agent-room/static/   # the installable web app

@@ -40,6 +40,14 @@ export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask):
       const body = await bodyOf(c);
       return answer(c, () => network.sandboxRun(body.files as never, String(body.title ?? "")));
     }));
+    app.post("/api/annex/tools/:name", limitBody, ownerOnly(async (c) => {
+      const name = c.req.param("name");
+      const body = await bodyOf(c);
+      return answer(c, () => {
+        if (name !== "search" && name !== "read-page" && name !== "read-document") throw new AnnexError("no such tool", 404);
+        return network.tool(name, { query: String(body.query ?? ""), url: String(body.url ?? ""), name: String(body.name ?? ""), data: String(body.data ?? "") });
+      });
+    }));
     app.get("/api/annex/handoffs", ownerOnly((c) => answer(c, async () => ({ handoffs: await network.handoffs() }))));
     app.post("/api/annex/handoffs/:id/run", ownerOnly((c) => answer(c, async () => {
       if (!startTask) throw new AnnexError("Oriel needs tasks.workspace set to run fixes", 409);

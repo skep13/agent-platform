@@ -80,3 +80,15 @@ describe("handoffPrompt", () => {
     expect(handoffPrompt(big).length).toBeLessThan(20_000);
   });
 });
+
+describe("shared tools", () => {
+  it("passes the request to the network's tool", async () => {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    const base = fakeHub(seen);
+    const hub: Fetch = async (url, init) => (url.endsWith("/api/tools/read-page") ? Response.json({ title: "Hi", text: "body" }) : base(url, init));
+    const net = new AnnexNetwork(home(), { ANNEX_HUB_URL: "https://hub.test" }, (u, i) => { seen.push({ url: u, ...(i ? { init: i } : {}) }); return hub(u, i); });
+    await net.link(KEY);
+    expect(await net.tool("read-page", { url: "https://example.com" })).toEqual({ title: "Hi", text: "body" });
+    expect(JSON.parse(String(seen.at(-1)!.init!.body))).toEqual({ url: "https://example.com" });
+  });
+});

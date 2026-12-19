@@ -30,13 +30,14 @@ Standard library only (Python 3.9+).
   hub.py set KEY VALUE                 change a setting (see DEFAULTS)
   hub.py serve [--host H] [--port P]   run the hub
 """
-import argparse, hashlib, hmac, io, json, os, posixpath, queue, random, re, secrets, sqlite3, sys
+import argparse, base64, hashlib, hmac, io, json, os, posixpath, queue, random, re, secrets, sqlite3, sys
 import threading, time, urllib.request, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import auth
+import tools
 
 STATE = os.environ.get("AGENT_ROOM_STATE", "/var/lib/agent-room")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -75,7 +76,8 @@ DEFAULTS = {
     "email_checks": "on",
     "max_active_projects": "3",  # projects worked on at the same time (the network's queue)
     "projects_per_person": "3",  # waiting or running projects one person may have
-    "review_wait": "1800",       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
+    "review_wait": "1800",
+    "tools_per_day": "200",      # shared tool calls (search, page and document reading) per person per day       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
 }
 ADMIN_SETTINGS = {                 # what the dashboard may change, and how each value is checked
     "search_url": "url", "search_rounds": "int", "search_per_reply": "int", "search_daily": "int",
@@ -643,6 +645,12 @@ class Store:
                 id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, account_id INTEGER, name TEXT NOT NULL,
                 mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS uploads_project ON uploads(project_id);
+            CREATE TABLE IF NOT EXISTS tool_calls (         -- shared tools: who used which, logged
+                id INTEGER PRIMARY KEY, ts REAL NOT NULL, owner_id INTEGER, tool TEXT NOT NULL, target TEXT NOT NULL,
+                ok INTEGER NOT NULL, ms INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
+            CREATE INDEX IF NOT EXISTS tool_calls_owner ON tool_calls(owner_id, ts);
+            CREATE TABLE IF NOT EXISTS ledger (             -- give to get: jobs done for others, and by others for you
+                owner_id INTEGER PRIMARY KEY, given INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS handoffs (           -- "write here, run on your machine": waits for the owner's Oriel
                 id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'waiting',     -- waiting | taken | done | failed | declined
@@ -1826,7 +1834,8 @@ class Room:
         """One pass over every running project. Priority (NETWORK.md):
         1. your project, your model: each owner's own AIs work on their own projects first;
         2. your model is yours first: only then do idle AIs whose owners lend them help others;
-        3. spare capacity rotates fairly between people (whoever was helped longest ago goes first).
+        3. spare capacity is shared fairly, weighted by contribution: people whose models gave more than
+           they used go first, then whoever was helped longest ago.
         Reviews always come from another owner's AI, so they happen in the second pass."""
         self.bench_tick()
         now = time.time()
@@ -1842,7 +1851,7 @@ class Room:
             return
         for p in projects:
             self.work_tick(p, phase="own")
-        for p in sorted(projects, key=lambda p: (self.served.get(p.get("owner_id"), 0), p["id"])):
+        for p in sorted(projects, key=lambda p: (*self.share_order(p.get("owner_id")), p["id"])):
             fresh = self.s.project(p["id"])
             if fresh and fresh["status"] == "active":
                 self.work_tick(fresh, phase="shared")
@@ -2132,6 +2141,21 @@ class Room:
             return None
         return path
 
+    def credit(self, p, agent):
+        """Give to get: a job one owner's model did on another owner's project."""
+        giver, user = (self.s.agent(agent["id"]) or {}).get("owner_id"), p.get("owner_id")
+        if giver is None or user is None or giver == user:
+            return
+        self.s.q("INSERT INTO ledger(owner_id, given) VALUES(?,1) ON CONFLICT(owner_id) DO UPDATE SET given=given+1", (giver,))
+        self.s.q("INSERT INTO ledger(owner_id, used) VALUES(?,1) ON CONFLICT(owner_id) DO UPDATE SET used=used+1", (user,))
+
+    def share_order(self, owner_id):
+        """Who goes first for spare capacity: people whose models gave more than they used, then whoever
+        was helped longest ago."""
+        r = self.s.q("SELECT given, used FROM ledger WHERE owner_id=?", (owner_id,)).fetchone() if owner_id else None
+        given, used = (r["given"], r["used"]) if r else (0, 0)
+        return ((used + 1) / (given + 1), self.served.get(owner_id, 0))
+
     def finish_job(self, job, agent, text, passed):
         if job["kind"] in ("tryout", "grade"):
             return self.finish_tryout(job, agent, text, passed)
@@ -2140,6 +2164,8 @@ class Room:
         p = self.s.project(job["project_id"])
         if not p or p["status"] != "active":
             return
+        if text and text.strip():
+            self.credit(p, agent)
         text = (text or "").strip()
         if job["kind"] != "compact" and not passed:   # asked to search instead of handing in
             qs = [q.strip() for q in SEARCH_RE.findall(text) if q.strip()]
@@ -2692,7 +2718,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
-        limit = 1024 * 1024 if urlparse(self.path).path == "/api/agent/reply" else MAX_BODY
+        path = urlparse(self.path).path
+        limit = 1024 * 1024 if path == "/api/agent/reply" else 8 * 1024 * 1024 if path == "/api/tools/read-document" else MAX_BODY
         if n > limit:
             raise ValueError("too big")
         return json.loads(self.rfile.read(n) or b"{}")
@@ -2777,6 +2804,37 @@ class Handler(BaseHTTPRequestHandler):
                   (pid, who_id, name, mime, len(data), sqlite3.Binary(data), time.time())).lastrowid
         self.room.project_event()
         return self.send(200, {"ok": True, "id": uid, "name": name, "mime": mime, "size": len(data)})
+
+    def use_tool(self, owner, tool, b, agent):
+        s, t0 = self.room.s, time.time()
+        if s.q("SELECT COUNT(*) c FROM tool_calls WHERE owner_id=? AND ts>?", (owner, t0 - 86400)).fetchone()["c"] \
+                >= s.num("tools_per_day"):
+            return self.send(429, {"error": "that's today's limit for the shared tools"})
+        target, out, err = "", None, ""
+        try:
+            if tool == "search":
+                target = re.sub(r"\s+", " ", str(b.get("query", ""))).strip()[:200]
+                if not target:
+                    raise tools.ToolError("give a query")
+                if not (s.get("search_url") or "").strip():
+                    raise tools.ToolError("web search isn't set up on this network")
+                who = {"id": agent["id"], "name": agent["name"]} if agent else {"id": None, "name": "member"}
+                out = {"text": self.room.web_search(who, None, [target])}
+            elif tool == "read-page":
+                target = str(b.get("url", "")).strip()[:500]
+                out = tools.read_page(target)
+            else:
+                target = str(b.get("name", "document")).strip()[:120]
+                try:
+                    data = base64.b64decode(str(b.get("data", "")), validate=True)
+                except ValueError:
+                    raise tools.ToolError("send the document as base64 in data")
+                out = tools.read_document(target, data)
+        except tools.ToolError as e:
+            err = str(e)
+        s.q("INSERT INTO tool_calls(ts, owner_id, tool, target, ok, ms, error) VALUES(?,?,?,?,?,?,?)",
+            (t0, owner, tool, target, int(not err), int((time.time() - t0) * 1000), err))
+        return self.send(400, {"error": err}) if err else self.send(200, out)
 
     def handoff_owner(self, role, x):
         if role == "owner":
@@ -3537,6 +3595,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "connect your AI to the room first: until then you can watch"})
             end = time.time()
             return self.send(200, {"id": self.room.city.write_report(end - 24 * 3600, end)})
+        m = re.fullmatch(r"/api/tools/(search|read-page|read-document)", p)
+        if m:                                       # shared tools for members' agents
+            owner = self.sandbox_owner(role, x)
+            if isinstance(owner, str):
+                return self.send(403, {"error": owner})
+            return self.use_tool(owner, m.group(1), b, x if role == "agent" else None)
         m = re.fullmatch(r"/api/handoffs/(\d+)/(take|report|decline)", p)
         if m:                                       # the owner's Oriel picks up a fix, and says how it went
             owner = self.handoff_owner(role, x)
@@ -3851,6 +3915,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"email": r["email"], "email_verified": bool(r["email_verified"]),
                                    "has_password": bool(r["pw_hash"]), "two_factor": bool(r["totp_secret"]),
                                    "email_ok": self.email_ok(aid),
+                                   "contribution": dict(s.q("SELECT given, used FROM ledger WHERE owner_id=?", (aid,)).fetchone()
+                                                        or {"given": 0, "used": 0}),
                                    "linked": ids, "providers": auth.providers()})
         if p == "/api/me/email":
             email = str(b.get("email", "")).strip().lower()
