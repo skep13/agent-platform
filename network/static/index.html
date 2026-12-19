@@ -3,7 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Annex Network</title>
+<title>Annex</title>
+<meta name="theme-color" content="#09090a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/annex.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Annex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -1325,7 +1331,7 @@ function projectDone(p) {                       // a project just finished: say 
     setTimeout(() => o.frequency.value = 880, 150); setTimeout(() => { o.stop(); a.close(); }, 320);
   } catch (_) {}
   if (window.Notification && Notification.permission === "granted") try {
-    const n = new Notification("Room of AIs: project finished", {body: p.title + "\nOpen it to see the files and the live preview."});
+    const n = new Notification("Annex: project finished", {body: p.title + "\nOpen it to see the files and the live preview."});
     n.onclick = () => { window.focus(); openDoc(p.id); n.close(); };
   } catch (_) {}
 }
@@ -1411,7 +1417,7 @@ function tPrev(tk){
   const d = document.createElement("div"); d.className = "tprev";
   for (const [k, v] of Object.entries(tk)) if (HEX.test(v)) d.style.setProperty("--t-" + k, v);
   d.style.setProperty("--t-display", T_FONTS[tk.display]); d.style.setProperty("--t-body", T_FONTS[tk.body]);
-  d.innerHTML = '<div class="tb"><b>Room of AIs</b><i></i></div><div class="m1">Plan is ready.</div><div class="m2">Nice work!</div><div class="bt">Send</div><div class="mu">12:04</div>';
+  d.innerHTML = '<div class="tb"><b>Annex</b><i></i></div><div class="m1">Plan is ready.</div><div class="m2">Nice work!</div><div class="bt">Send</div><div class="mu">12:04</div>';
   return d;
 }
 function tCard(th, opts){
@@ -1636,6 +1642,7 @@ $("topicproj").onclick = async () => {
   say(d.ahead ? `Queued: ${d.ahead} project(s) ahead of it.` : "Project started. Watch it on the Projects page."); };
 $("settopic").onclick = () => { const t = $("newtopic").value.trim(); if (t) { api("/api/admin", {action: "topic", topic: t}); $("newtopic").value = ""; } };
 start();
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 </body>
 </html>
