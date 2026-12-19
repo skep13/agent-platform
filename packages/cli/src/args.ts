@@ -15,6 +15,10 @@ Commands:
                                 --all (refused over 10 models unless --max allows it).
                                 Prints the models and request count, then asks before
                                 starting unless --yes; shows progress and scores
+  code [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>] [--project <id>]
+                                With no request: work with the agent on the folder you are
+                                in, in the terminal. Changes go to a working copy first;
+                                /apply or leaving brings them into your folder
   code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>] [--file <path>]...
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
@@ -145,7 +149,7 @@ export type Command =
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
   | { name: "reviews"; id: string }
-  | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean; project?: string }
+  | { name: "chat"; repo?: string; model?: string; resume?: string; plan: boolean; project?: string; coding?: boolean }
   | { name: "acp"; repo?: string }
   | { name: "repos" }
   | { name: "list"; project?: string }
@@ -230,6 +234,20 @@ const OPTIONS = {
   goal: { type: "string" },
   help: { type: "boolean", short: "h" },
 } as const;
+
+/** The words of a command line that are not options or option values: the command and its arguments. */
+export function words(argv: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === "--") return [...out, ...argv.slice(i + 1)];
+    const long = a.startsWith("--") ? a.slice(2) : "";
+    const option = (OPTIONS as Record<string, { type: string }>)[long];
+    if (option?.type === "string") i++;
+    else if (!a.startsWith("-")) out.push(a);
+  }
+  return out;
+}
 
 export function normalizeServer(value: string): string {
   let url: URL;
@@ -471,8 +489,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--data", flags.data === undefined || name === "project", name);
   const inProject = flags.project === undefined ? {} : { project: nonBlank(flags.project, "project id") };
   onlyFor("--model", flags.model === undefined || name === "code" || name === "chat", name);
-  onlyFor("--continue/--resume", flags.resume === undefined || name === "chat", name);
-  onlyFor("--plan", !flags.plan || name === "chat", name);
+  onlyFor("--continue/--resume", flags.resume === undefined || name === "chat" || name === "code", name);
+  onlyFor("--plan", !flags.plan || name === "chat" || name === "code", name);
   onlyFor("--print", !flags.print || name === "install" || name === "setup" || (name === "uninstall" && flags.system), name);
   onlyFor("--system", !flags.system || name === "install" || name === "uninstall", name);
   onlyFor("--purge", !flags.purge || (name === "uninstall" && flags.system), name);
@@ -505,6 +523,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name, request: nonBlank(request!, "request"), watch: flags.watch, ...idle, ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "code": {
+      if (positionals.length === 0) {
+        // No request: an interactive session in this folder, through the same chats the app shows.
+        for (const [flag, given] of [["--container", flags.container], ["--tier", flags.tier !== undefined], ["--priority", flags.priority !== undefined], ["--file", Boolean(flags.files?.length)]] as const) {
+          if (given) throw new UsageError(`${flag} is for a code request, not the interactive session`);
+        }
+        return { name: "chat", coding: true, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true, ...inProject };
+      }
+      if (flags.resume !== undefined || flags.plan) throw new UsageError("--continue, --resume and --plan are for the interactive session (annex code with no request)");
       const [request] = exactly(positionals, ["request"], name);
       return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }

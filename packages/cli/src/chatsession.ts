@@ -20,6 +20,7 @@ export const CHAT_HELP = `Type a request. Commands:
   /discard            throw the changes away      /compact   summarise older messages
   /clear              forget this conversation    /stop      stop what it is doing
   /chats              chats on the server (resume one with: annex chat --resume <id>)
+  /exit               leave; with changes not applied yet, asks what to do with them
   /job [request]      hand this off to a queued job (your last message if no request)
   /job code [request] the same, as a coding job on this repository
   /todo  /help  /exit`;
@@ -35,11 +36,13 @@ export async function findChat(client: Client, given: string): Promise<ChatSumma
 }
 
 /**
- * `annex chat`: an interactive chat with the agent on the server. The conversation, its working
- * copy and every approval live on the server, so the desktop app shows and can continue the same chat.
+ * `annex chat`, and `annex code` with no request: an interactive chat with the agent on the server.
+ * The conversation, its working copy and every approval live on the server, so the desktop app shows
+ * and can continue the same chat. On a server on this machine it works on the folder it was started in.
  */
-export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string; project?: string }, print: (t: string) => void, io: ChatIo): Promise<void> {
-  if (!io.ask) throw new RequestError("annex chat needs a terminal to talk in.");
+export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string; project?: string; coding?: boolean }, print: (t: string) => void, io: ChatIo): Promise<void> {
+  const label = opts.coding ? "annex code" : "annex chat";
+  if (!io.ask) throw new RequestError(`${label} needs a terminal to talk in.${opts.coding ? ' To hand over a request instead, use: annex code "<request>"' : ""}`);
   const ask = io.ask;
   const where = opts.repo ?? (opts.project === undefined ? opts.folder : undefined);
   const inProject = opts.project === undefined ? {} : { project: opts.project };
@@ -57,13 +60,14 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   }
   const view = await client.chat(chat.id);
   chat = view.chat;
-  print(`annex chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
-  print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only)`);
+  const agent = await client.agentName().catch(() => "agent");
+  print(`${label}  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
+  print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only${opts.coding ? ". Run git init there to let it edit" : ""})`);
   print(chat.branch ? "Type /help for commands. Your files are not changed until you /apply.\n" : "Type /help for commands.\n");
   if (view.messages.length) {
     const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
     print(`Resumed "${chat.title}". Last messages:`);
-    for (const m of last) print(`  ${m.role === "user" ? "you" : "annex"}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
+    for (const m of last) print(`  ${m.role === "user" ? "you" : agent}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
     print("");
   }
 
@@ -165,7 +169,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         return false;
       case "apply": {
         const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
-        print(r.merged ? "Applied. The changes were merged into the repository on the server." : "Nothing to apply.");
+        print(r.merged ? `Applied. The changes were merged into ${chat.repo}.` : "Nothing to apply.");
         return false;
       }
       case "discard":
@@ -207,6 +211,26 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
     }
   };
 
+  /** Changes not applied yet are not left behind unseen: apply them, keep them for later, or discard them. */
+  const leave = async (): Promise<void> => {
+    if (!chat.branch) return;
+    const d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET").catch(() => null);
+    if (!d?.files.length) return;
+    print(`Changes not applied yet:\n${d.files.map((f) => `  ${f}`).join("\n")}`);
+    const a = ((await ask(`[a]pply them to ${chat.repo}, [k]eep them for later, or [x] discard? `)) ?? "k").trim().toLowerCase();
+    try {
+      if (a === "a" || a === "apply") {
+        const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
+        print(r.merged ? `Applied to ${chat.repo}.` : "Nothing to apply.");
+      } else if (a === "x" || a === "discard") {
+        await client.chatAction(chat.id, "discard");
+        print("Discarded.");
+      } else print(`Kept on ${chat.branch}. /apply them when you come back.`);
+    } catch (e) {
+      print(`${e instanceof Error ? e.message : String(e)}\nKept on ${chat.branch}.`);
+    }
+  };
+
   for (;;) {
     const line = await ask("you> ");
     if (line === null) break;
@@ -220,5 +244,6 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       print(e instanceof RequestError ? e.message : `error: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: annex chat --resume ${short(chat.id)}`);
+  await leave();
+  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: ${label} --resume ${short(chat.id)}`);
 }

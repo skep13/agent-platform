@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
@@ -197,7 +197,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
-      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
+      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q) => io.ask!(q).catch(() => null) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
     case "runList":
     case "runStart":
@@ -383,6 +383,16 @@ function runServiceCommand(host: ServiceHost, command: Extract<Command, { name: 
   return command.system ? uninstallSystemService(host, command) : uninstallService(host);
 }
 
+/** The folder with links resolved, as the server names it (on macOS /tmp is /private/tmp). */
+function realFolder(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    return realpathSync(dir);
+  } catch {
+    return dir;
+  }
+}
+
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
@@ -404,7 +414,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
       return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

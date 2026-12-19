@@ -345,6 +345,12 @@ export class Client {
     return this.call("POST", "/api/import/hermes", from ? { from } : {});
   }
 
+  /** The agent's name from the server's brand.name. */
+  async agentName(): Promise<string> {
+    const name = (await this.call<{ name?: unknown }>("GET", "/api/info")).name;
+    return typeof name === "string" && name.trim() ? name.trim() : "agent";
+  }
+
   async authMode(): Promise<"token" | "off"> {
     return (await this.call<{ auth: "token" | "off" }>("GET", "/api/info")).auth;
   }
