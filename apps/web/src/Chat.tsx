@@ -342,7 +342,13 @@ export function Chat() {
       >
         <img src="/mark.svg" alt="" />
         <Wordmark name={name} />
-        <p>Paste your owner token to sign in.</p>
+        {["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? (
+          <p>
+            No need to type anything on this computer: run <code>annex open</code> in a terminal, or use the desktop app. Or paste your owner token.
+          </p>
+        ) : (
+          <p>Paste your owner token to sign in.</p>
+        )}
         <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
         <button type="submit" className="primary">Sign in</button>
         {notice && <p className="notice">{notice}</p>}

@@ -2830,7 +2830,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True})
         if p == "/api/auth/providers":              # which sign-in buttons to show
             return self.send(200, {"providers": auth.providers(), "all": auth.ALL})
-        m = re.fullmatch(r"/auth/(google|github|apple|sso)/(start|callback)", p)
+        m = re.fullmatch(r"/auth/(google|github|sso)/(start|callback)", p)
         if m:
             return self.oauth(m.group(1), m.group(2), parse_qs(urlparse(self.path).query))
         if p == "/auth/handoff":
@@ -2997,11 +2997,6 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
-        if p == "/auth/apple/callback":             # Apple sends its answer as a form post
-            n = int(self.headers.get("Content-Length") or 0)
-            if n > 64 * 1024:
-                return self.send(413, {"error": "too big"})
-            return self.oauth("apple", "callback", parse_qs(self.rfile.read(n).decode("utf-8", "replace")))
         if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
             return self.send(404, {"error": "not here"})
         if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
@@ -3276,7 +3271,7 @@ class Handler(BaseHTTPRequestHandler):
                          f"marked done by {who}" if act == "done" else f"cancelled by {who}")
         return self.send(200, {"ok": True})
 
-    # ---- sign-in: 2FA step, email links, Google / GitHub / Apple / SSO, linked logins
+    # ---- sign-in: 2FA step, email links, Google / GitHub / SSO, linked logins
     tickets = {}                     # 2FA step: ticket -> (account id, expires)
     oauth_saved = {}                 # state -> (saved, link account id or None, expires)
     auth_lock = threading.Lock()
@@ -3436,8 +3431,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.send(404, {"error": "not found"})
 
     def oauth_cookie(self, state, max_age):
-        same = "None" if self.https() else "Lax"     # Apple's form post is cross-site
-        return f"ar_oauth={state}; Path=/auth/; HttpOnly; SameSite={same}; Max-Age={max_age}" + ("; Secure" if self.https() else "")
+        return f"ar_oauth={state}; Path=/auth/; HttpOnly; SameSite=Lax; Max-Age={max_age}" + ("; Secure" if self.https() else "")
 
     def oauth(self, prov, step, q):
         if prov not in auth.providers():
@@ -3470,7 +3464,7 @@ class Handler(BaseHTTPRequestHandler):
         if (q.get("error") or [""])[0]:
             return fail("sign-in was cancelled")
         try:
-            who_ = auth.finish(hit[0], (q.get("code") or [""])[0], redirect_uri, (q.get("user") or [None])[0])
+            who_ = auth.finish(hit[0], (q.get("code") or [""])[0], redirect_uri)
         except Exception as e:
             print(f"{prov} sign-in failed:", repr(e), file=sys.stderr, flush=True)
             self.limiter.fail(self.ip())
@@ -3511,7 +3505,7 @@ class Handler(BaseHTTPRequestHandler):
         return name
 
     def new_account(self, who_):
-        """A first sign-in with Google, GitHub, Apple or SSO: a new account with no password.
+        """A first sign-in with Google, GitHub or SSO: a new account with no password.
         Returns the account id, or a message saying why not."""
         s = self.room.s
         if (s.get("signups") or "open") == "closed":
