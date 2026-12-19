@@ -1,0 +1,222 @@
+@import "tailwindcss";
+/* The real sites build from sites/, outside this folder, so name where the classes live. */
+@source "./";
+
+/* Colours, radius and fonts are CSS variables set by theme.ts, so every
+   Tailwind utility below follows whatever the design lab picks. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-text: var(--accent-text);
+  --color-danger: var(--danger);
+  --font-sans: var(--font);
+  --font-mono: var(--font-mono);
+  --font-head: var(--font-head);
+  --radius-ui: var(--r);
+  --radius-ui-sm: calc(var(--r) * 0.6);
+  --radius-ui-lg: calc(var(--r) * 1.4);
+}
+
+/* Type scale. Every size is in rem, so the Text size setting, the density
+   setting and the browser's own font-size preference all scale the whole UI
+   together. 11px is the smallest step. */
+@theme {
+  --text-micro: 0.6875rem;   /* 11px: badges, keyboard hints */
+  --text-caption: 0.75rem;   /* 12px: meta lines, section labels */
+  --text-small: 0.8125rem;   /* 13px: secondary UI */
+  --text-ui: 0.875rem;       /* 14px: lists, controls */
+  --text-body: 0.9375rem;    /* 15px: messages, the composer */
+  --text-lead: 1.0625rem;    /* 17px */
+  --text-title: 1.75rem;     /* 28px: empty-state headings */
+}
+
+@theme {
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
+
+  --animate-msg-in: msg-in calc(var(--m) * 420ms) var(--ease-out-soft) both;
+  --animate-fade-in: fade-in calc(var(--m) * 260ms) ease-out both;
+  --animate-pop-in: pop-in calc(var(--m) * 220ms) var(--ease-spring) both;
+  --animate-rise: rise calc(var(--m) * 520ms) var(--ease-out-soft) both;
+  --animate-drawer: drawer calc(var(--m) * 380ms) var(--ease-out-soft) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-caret: caret 1s steps(1) infinite;
+  --animate-flicker: flicker calc(var(--m) * 900ms) linear both;
+  --animate-word: word calc(var(--m) * 640ms) var(--ease-out-soft) both;
+  --animate-dot: dot 1.2s ease-in-out infinite;
+  --animate-ping-soft: ping-soft 2s var(--ease-out-soft) infinite;
+  --animate-progress: progress 2.4s ease-in-out infinite;
+  --animate-marquee: marquee 40s linear infinite;
+
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(2px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pop-in {
+    from { opacity: 0; transform: scale(0.94) translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes drawer {
+    from { opacity: 0; transform: translateX(24px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes caret { 50% { opacity: 0; } }
+  /* A light switching on: dark, a stutter, then on. */
+  @keyframes flicker {
+    0% { opacity: 0.12; } 30% { opacity: 0.12; } 36% { opacity: 1; } 42% { opacity: 0.3; }
+    50% { opacity: 1; } 56% { opacity: 0.55; } 64%, 100% { opacity: 1; }
+  }
+  @keyframes word {
+    from { opacity: 0; transform: translateY(0.45em); filter: blur(6px); }
+    to { opacity: 1; transform: none; filter: none; }
+  }
+  @keyframes dot {
+    0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
+    40% { opacity: 1; transform: translateY(-3px); }
+  }
+  @keyframes ping-soft {
+    0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 45%, transparent); }
+    100% { box-shadow: 0 0 0 7px transparent; }
+  }
+  @keyframes marquee { to { transform: translateX(-50%); } }
+  @keyframes progress {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(250%); }
+  }
+}
+
+:root {
+  --m: 1; /* motion multiplier */
+  --gap: 1;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+:root[data-motion="subtle"] { --m: 0.55; }
+/* Percentages keep the user's browser font size as the base. */
+:root { font-size: 100%; }
+:root[data-text="large"] { font-size: 112.5%; }
+:root[data-density="compact"] { --gap: 0.72; font-size: 90.625%; }
+:root[data-density="compact"][data-text="large"] { font-size: 103%; }
+
+/* "Off" also honours the OS setting. */
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; overflow: hidden; }
+button { cursor: pointer; }
+::selection { background: color-mix(in oklab, var(--accent) 40%, transparent); }
+
+* { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+
+@layer components {
+  .skip-link {
+    position: fixed; left: 0.75rem; top: -4rem; z-index: 100;
+    background: var(--accent-strong); color: var(--accent-ink);
+    padding: 0.5rem 0.75rem; border-radius: var(--radius-ui-sm); font-size: var(--text-ui);
+  }
+  .skip-link:focus { top: 0.75rem; }
+
+  .shimmer-text {
+    background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: var(--animate-shimmer);
+  }
+
+  .focus-ring { outline: none; }
+  .focus-ring:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+
+  /* Message looks. "open" is a document like Claude/ChatGPT; "bubbles" puts
+     both sides in bubbles. Terminal turns both into a log with a rule. */
+  .msg-user {
+    margin-left: auto;
+    max-width: 78%;
+    padding: calc(0.6rem * var(--gap)) 0.95rem;
+    border-radius: var(--radius-ui-lg);
+    background: var(--raised);
+  }
+  .msg-agent { max-width: 100%; }
+  :root[data-messages="bubbles"] .msg-agent {
+    max-width: 86%;
+    padding: calc(0.7rem * var(--gap)) 1rem;
+    border-radius: var(--radius-ui-lg);
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+  :root[data-messages="bubbles"] .msg-user {
+    background: color-mix(in oklab, var(--accent) 22%, var(--panel));
+    border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--line));
+  }
+  :root[data-surface="terminal"][data-messages="open"] .msg-user,
+  :root[data-surface="terminal"][data-messages="open"] .msg-agent {
+    margin-left: 0;
+    max-width: 100%;
+    background: transparent;
+    border: 0;
+    border-left: 2px solid var(--line);
+    border-radius: 0;
+    padding: 0.15rem 0 0.15rem 0.9rem;
+  }
+  :root[data-surface="terminal"][data-messages="open"] .msg-user { border-left-color: var(--accent); }
+
+  /* Soft surface gets gentle depth; the decided matte look stays flat. */
+  :root[data-surface="soft"] .card,
+  :root[data-surface="paper"] .card {
+    box-shadow: 0 1px 0 color-mix(in oklab, white 4%, transparent) inset, 0 6px 24px -12px rgb(0 0 0 / 0.45);
+  }
+  :root[data-light="true"] .card { box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -16px rgb(0 0 0 / 0.18); }
+
+  .md p + p, .md p + pre, .md pre + p, .md ul + p, .md p + ul { margin-top: calc(0.75rem * var(--gap)); }
+  .md code:not(pre code) {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    padding: 0.1em 0.35em;
+    border-radius: 0.35em;
+    background: var(--raised);
+    border: 1px solid var(--line);
+  }
+  .md pre {
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    line-height: 1.6;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-ui);
+    padding: 0.8rem 1rem;
+    overflow-x: auto;
+  }
+  .md ul { list-style: disc; padding-left: 1.2rem; }
+  .md li + li { margin-top: 0.25rem; }
+  .md strong { font-weight: 600; }
+}
+
+/* A soft accent glow that follows the pointer over a card (set by spot() in Sites.tsx). */
+.spot { background-image: radial-gradient(260px circle at var(--x, -999px) var(--y, -999px), color-mix(in oklab, var(--accent) 11%, transparent), transparent 70%); }

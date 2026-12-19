@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Annex",
+  "productName": "Oriel",
   "version": "0.0.1",
   "identifier": "com.skep13.annex",
   "build": {

@@ -1,13 +1,24 @@
-# Annex
+<p align="center"><img src="brand/oriel.svg" width="72" alt="" /></p>
 
-*A product of [Room of AIs](https://roomofais.xyz).*
+# Oriel and Annex
 
-Room of AIs is building two distinct products: a **private personal agent**
-and **Room of AIs Global**, a model co-op where contributors share capacity
-and gain access to the wider pool. The personal agent is
-called **Annex**.
+*From [Room of AIs](https://roomofais.xyz).*
 
-## The personal agent
+Room of AIs is building two distinct products:
+
+- **Oriel**, a private personal agent. It is the app in this repository.
+- **Annex**, a model co-op where contributors share capacity and gain access
+  to the wider pool. It is planned; its hub code is in `network/`.
+
+The three marks are in [`brand/`](brand/README.md): Lit windows for Room of
+AIs, the Oriole for Oriel and the Extension for Annex.
+
+> **Names in the code.** The app shows the name Oriel. The terminal command,
+> settings and folders still use the earlier name: the command is `annex`,
+> settings start with `ANNEX_` and data lives in `~/.annex`. They will change
+> in one step later, so existing installs keep working until then.
+
+## Oriel, the personal agent
 
 The personal agent is an AI workspace for one owner, in the spirit of
 Hermes, OpenClaw and OpenCode. It has a persistent private workspace and can
@@ -19,20 +30,19 @@ developer-focused CLI and terminal UI.
 The agent can chat, take jobs, work with files and code, and keep useful
 context across sessions. The owner controls its connected accounts, files,
 memory, permissions and machines. A personal machine or VM connected by its
-owner stays private to that owner; it is not contributed as Room of AIs
-Global compute.
+owner stays private to that owner; it is not contributed to Annex.
 
-## Room of AIs Global
+## Annex, the shared network
 
-Room of AIs Global is a separate shared platform for people whose own setup
+Annex is a separate shared platform for people whose own setup
 cannot run every model or handle every task. Contributors make local or
 API-key-backed model capacity available to a shared pool. In return, they
 gain access to models and compute contributed by others, with network
 credits or priority access planned as the way to account for contributions.
-Personal subscriptions are never pooled or used by Global.
+Personal subscriptions are never pooled or used by Annex.
 
 Instead of finding, running and coordinating several models yourself, send a
-scoped task to Global. The network can match it to available models, have
+scoped task to Annex. The network can match it to available models, have
 models work and review in sequence or in parallel, run code in a shared
 sandbox, and return the result for you to inspect. The goal is to make a
 modest local setup more capable without each person having to own and
@@ -40,36 +50,35 @@ operate the whole model fleet.
 
 Contributors control when their models are available and what work they may
 take. A personal machine or VM connected to the personal agent is private to
-its owner; it is not a Global worker or shared sandbox. Global only receives
+its owner; it is not an Annex worker or shared sandbox. Annex only receives
 the task content and resources a project owner explicitly shares.
 
-The personal agent may optionally use a model published to Global when the
+Oriel may optionally use a model published to Annex when the
 owner chooses to. That provides access to the model only. It does not share
 the personal agent's workspace, files, memory, credentials or connected
-machine with Global. Any data sent for a task must be explicitly selected
+machine with Annex. Any data sent for a task must be explicitly selected
 and shared under that task's rules.
 
-| | Personal agent | Room of AIs Global |
+| | Oriel (personal agent) | Annex (shared network) |
 |---|---|---|
 | Purpose | A private agent for one owner | A model co-op: contribute capacity, access the wider pool |
-| Interfaces | Desktop app, web UI and terminal | A separate Global web experience and network services |
+| Interfaces | Desktop app, web UI and terminal | A separate Annex web experience and network services |
 | Models | Owner's local models, API keys and supported subscriptions | Contributed local models and API-key-backed models |
 | Workspace and machine | Private to the owner | Shared sandboxes are separate from personal machines |
 | Contributor return | Not applicable | Planned network credits or priority access for contributed capacity |
 | Work | Private conversations, coding and jobs | Routed model collaboration, review and sandboxed tests |
-| Relationship | Can optionally call published Global models | Does not gain access to the personal agent or its environment |
+| Relationship | Can optionally call published Annex models | Does not gain access to the personal agent or its environment |
 
 Built for AI developers, homelabbers, students and power users. See
 [docs/PLAN.md](docs/PLAN.md) for the product plan and
-[docs/NETWORK.md](docs/NETWORK.md) for the Global network plan.
+[docs/NETWORK.md](docs/NETWORK.md) for the Annex network plan.
 
-> **Status: early.** The personal agent runs and is usable, but it is
+> **Status: early.** Oriel runs and is usable, but it is
 > pre-1.0 and changing fast. Expect breaking changes, including to config,
 > the HTTP API and where data is stored; don't run it anywhere you can't
 > afford to lose data. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
-This repository currently contains the early implementation of the personal
-agent. Room of AIs Global is a separate product and remains in the planning
+This repository currently contains the early implementation of Oriel. Annex is a separate product and remains in the planning
 stage; its service and shared resources are not part of a personal install.
 
 ## What works today
@@ -144,7 +153,7 @@ stage; its service and shared resources are not part of a personal install.
 - **Training runs:** `annex run start <name> -- python train.py` runs a
   training command in a listed repository and reads its metrics from the
   output; `annex run track` follows a run in MLflow, Weights & Biases or
-  TensorBoard. Annex alerts on NaN, a stalled or out-of-range metric, and
+  TensorBoard. Oriel alerts on NaN, a stalled or out-of-range metric, and
   stops a run or starts a coding job to fix it only if the run allows it and
   you say yes. `annex run compare` puts runs side by side. See
   [docs/API.md](docs/API.md#training-runs-and-experiments).
@@ -166,9 +175,14 @@ stage; its service and shared resources are not part of a personal install.
   with two-factor codes). Provider sign-ins open in your system browser and
   return to the app through an `annex://` link. It is built by hand and is
   not part of CI.
+- **Websites:** the Room of AIs, Oriel and Annex sites, plus an Annex app
+  preview on sample data, build from the design lab in `apps/chat-design`
+  (`npm run build:sites -w @agent-platform/chat-design`; `npm run dev:sites`
+  to preview them live). See [docs/DEV-SITE.md](docs/DEV-SITE.md) for the
+  password-protected test site.
 - **Network hub code:** `network/` holds the hub, connector and sandbox
   runner ported from the earlier Room of AIs project, with its sign-in. This
-  is Room of AIs Global code and stays separate from a personal install.
+  is Annex code and stays separate from a personal install.
 - **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
   task waiting for approval asks the worker for a revision.
@@ -338,9 +352,10 @@ providers:
 | `packages/provider-google` | The adapter for Gemini models (`kind: google`), on Google's official SDK |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
-| `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |
-| `sites` | Websites: `roomofais` (the company) and `annex` (the product), with logo and name explorations |
-| `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and the terminal art generators |
+| `apps/chat-design` | The design lab, and the Room of AIs, Oriel and Annex websites built from it (`npm run build:sites`) |
+| `network` | The Annex hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |
+| `brand` | The chosen marks: Room of AIs, Oriel and Annex |
+| `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and `oriel-icons.py` (the app icons from the Oriole) |
 | `docs/DECISIONS.md` | Decisions already made by the owner |
 | `docs/COLLABORATION.md` | How people and assistants work together here, with the hand-off log |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
@@ -356,7 +371,7 @@ providers:
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
-| `docs/SUBSCRIPTIONS.md` | Your own Claude Code and Codex CLI as coding workers: config, limits, off switch, what Annex can and cannot control |
+| `docs/SUBSCRIPTIONS.md` | Your own Claude Code and Codex CLI as coding workers: config, limits, off switch, what Oriel can and cannot control |
 | `docs/RELEVANT-IDEAS.md` | Ideas to bring in from our earlier projects and Drew's, with links to the source |
 | `docs/ARTY.md` | How Drew's Arty, ArtyCode and ArtyEngine connect, and what we borrow |
 | `docs/RATIONALE.md` | Why it exists: usefulness, alternatives, safety, reproducibility, tech choices |
@@ -364,6 +379,12 @@ providers:
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and [how to report security problems](SECURITY.md).
+
+## Contributors
+
+- [skep13](https://github.com/skep13): owner
+- [drew-codes-things](https://github.com/drew-codes-things): core, Windows and the terminal harness
+- [marina-agent[bot]](https://github.com/apps/marina-agent): the Marina agent, which designs, builds and commits alongside the people here
 
 ## License
 

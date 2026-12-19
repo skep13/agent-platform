@@ -56,7 +56,7 @@ export const CHAT_HELP = `Type a request. Useful extras:
   /sessions           saved chats for this repository (resume: annex-chat --continue)
   /todo  /tools  /compact  /clear  /help  /exit`;
 
-export const CHAT_SYSTEM = `You are Annex, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
+export const CHAT_SYSTEM = `You are Oriel, a careful senior engineer working with the owner in a copy (git worktree) of their repository. The owner reads each step as it happens.
 - Orient first: search_text and find_files before reading whole files. Read only what you need.
 - Make the smallest change that solves the problem. Use edit_file for changes; do not paste whole files.
 - For a job with several steps, keep a list with todo_write and update it as you go.

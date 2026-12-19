@@ -25,11 +25,11 @@ SKIP_NAMES = {"__pycache__", ".DS_Store", "node_modules"}
 SKIP_SUFFIXES = (".py", ".pyc")
 
 PAGES = [
-    ("annex/index.html", "Annex website", "The product site: home, features, network, plans, docs."),
-    ("roomofais/index.html", "Room of AIs website", "The company site."),
-    ("docs/app-preview.html", "App walkthrough", "Click-through of the Annex app, Personal and Global. Sample data."),
-    ("annex/terminal.html", "Terminal art", "Start-up screens for the Extension icon."),
-    ("annex/fit.html", "Icons that fit Annex", "The icon options, with the Extension chosen."),
+    ("roomofais/", "Room of AIs website", "The company site."),
+    ("oriel/", "Oriel website", "The personal agent, self-hosted."),
+    ("annex/", "Annex website", "The global network. Planned."),
+    ("annex/preview/", "Annex preview", "The Annex app on sample data, as the site's Try the preview opens it."),
+    ("docs/app-preview.html", "App walkthrough", "Click-through of the app. Sample data, older labels."),
 ]
 
 
@@ -49,8 +49,9 @@ def build(out: str) -> None:
     if os.path.exists(out):
         shutil.rmtree(out)
     os.makedirs(out)
-    for site in ("annex", "roomofais"):
-        shutil.copytree(os.path.join(ROOT, "sites", site), os.path.join(out, site), ignore=ignore)
+    # The sites are built from the design lab's pages (apps/chat-design, npm run build:sites).
+    subprocess.run(["npm", "run", "build:sites", "-w", "@agent-platform/chat-design"], cwd=ROOT, check=True)
+    shutil.copytree(os.path.join(ROOT, "apps", "chat-design", "dist-sites"), out, ignore=ignore, dirs_exist_ok=True)
     os.makedirs(os.path.join(out, "docs"))
     shutil.copy(os.path.join(ROOT, "docs", "app-preview.html"), os.path.join(out, "docs", "app-preview.html"))
     items = "".join(

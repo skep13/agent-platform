@@ -1754,3 +1754,87 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 ### annex code from another machine (done)
 
 Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.
+
+### 2026-12-18 · Claude · Chat design lab (Personal and Global)
+
+`apps/chat-design` is a Vite + React + Tailwind 4 prototype of the Personal and Global chat screens with a live Design lab panel (accent, surface, typeface, message style, density, motion; four complete looks on keys 1–4). Look A is what DECISIONS.md settles; the others are suggestions for the owner to judge, so nothing in DECISIONS.md changes until the owner picks one. Sample data only. Run with `npm -w @agent-platform/chat-design run dev` (port 5180).
+
+### 2026-12-18 · Claude · Design lab covers every site and app
+
+New naming in DECISIONS.md (2026-12-18): Room of AIs is the parent company, Annex is the global product, and the personal self-hosted agent needs a new name and probably its own repo. Do not rename code until the owner decides. `apps/chat-design` now has five pages (Room of AIs, Annex and Personal sites; Annex and Personal apps), logo candidates, heading fonts, Simple/Full detail (Simple is the default, to keep the apps uncluttered), large text and a live WCAG contrast check. Orange, teal and moss button tones and Paper's muted grey were darkened to pass AA. Names live in `src/brand.ts`.
+
+### 2026-12-18 · Claude · Oriel split started
+
+The personal agent is named **Oriel** and now has its own private repository, `skep13/oriel`, seeded with this repo's full `main` history. Its `docs/SPLIT.md` lists the order: remove the Annex and website parts there, rename `annex` → `oriel` in code (command, `ANNEX_*`, `~/.annex` with a one-time move, `annex://`), new icons and look, then remove the moved parts here. Until then, keep working here as before; nothing has been taken out of agent-platform.
+
+### 2026-12-19 · Claude · Oriel split stopped
+
+The owner wants one repository, so the split stops before step 5; see DECISIONS.md. Nothing was removed here. `skep13/oriel` (private) holds the trial work: the `annex` → `oriel` rename with compatibility for old setups, and the chosen look and Prompt icons in the web and desktop apps. Keep working here as before.
+
+### 2026-12-19 · Claude · Room of AIs logo options
+
+The owner wants a better Room of AIs mark than Orbit. The design lab has a new Brand → Logos page (`apps/chat-design/src/Logos.tsx`) showing every company mark at 64, 32, 24 and 16 px, beside the Annex and Oriel marks and as a Fraunces wordmark, on the dark Terminal surface and on Paper, with a button to use it. Five new marks in `CompanyMark` (`parts.tsx`): Floor plan, Lit windows, Doorway, Corner room and Annexed. Orbit stays the pick until the owner chooses.
+
+### 2026-12-19 · Claude · Room of AIs page, first pass
+
+In the design lab's Room of AIs page (`Sites.tsx`): the hero picture is now the Lit windows mark as four rooms (Annex, Oriel lit, your hardware, the next room), with the old three cards kept behind a lab switch (Room of AIs site → Hero picture). The empty status dashboard is replaced by an honest "Where things are" list, there is an About section with the story and GitHub, Partners and Security cards, the extra Agent Room and Infrastructure UI cards are gone, and the nav links scroll to their sections. Checked at desktop and phone width. `sites/roomofais` is not rebuilt yet.
+
+### 2026-12-19 · Claude · Oriel pixel marks, terminal art and more motion
+
+The owner wants Oriel to have its own logo that can also be terminal art. `apps/chat-design/src/pixel.tsx` holds three pixel marks (Bay window, Pixel prompt, Arch) as bitmaps; the same bitmap draws the SVG icon and the splash a terminal would print, two pixel rows per line of half-block characters (▀ ▄ █), with ORIEL in 3×5 block letters beside it. The Logos page now has an Oriel section showing each mark at real sizes and its terminal splash, animated (lines appear, then the teal pixels flicker on like a light; Replay button). Prompt stays the pick until the owner chooses. The site pages gained word-by-word headlines, a pointer glow on cards and the lit room switching on. All of it follows the lab's motion setting and reduced-motion.
+
+### 2026-12-19 · Claude · Oriel animal marks
+
+The owner wants an animal for Oriel. Four pixel animals are on the Logos page, first in the Oriel section, each also shown as terminal art: Oriole (a songbird on a branch, the name's near-namesake), Owl (teal eyes), Window cat (a cat in a lit window) and Fox (teal inside the ears). Bitmaps gained "b", the background colour, for eyes and noses. Prompt stays the pick until the owner chooses.
+### 2026-12-19 · Claude · Prompt icons and the chosen look in the apps
+
+Brought over from the Oriel trial, without the rename: the Prompt mark (`apps/web/public/mark.svg`, also the favicon, phone and desktop icons; the old orb is gone) and the look chosen on 2026-12-18. Tokens live at the top of `apps/web/src/styles.css`: teal accent, Terminal surface (Paper in light mode), SF Pro, Fraunces headings, JetBrains Mono, 3px corners. Every font size is in rem with the root at 112.5% (large text). Messages are bubbles on both sides, things animate in, and `prefers-reduced-motion` turns motion off. `chat.css` now uses those tokens instead of its own blues; red is kept for real problems. The block-letter ANNEX is text colour over teal, and `apps/web/test/wordmark.test.ts` checks every letter of the name has a glyph. If you rename the app (the `cteno` branches), add the new letters to `FONT` in `chat-lib.tsx` or that test fails.
+
+### 2026-12-19 · Claude · The three websites, and the Oriole in the apps
+
+- **Websites.** Room of AIs, Oriel and Annex are now built from the design lab's own pages
+  (`apps/chat-design/sites/`, `npm run build:sites -w @agent-platform/chat-design`), in the chosen
+  look, switching to Paper when the visitor's system is in light mode. Links between the sites are
+  relative, so they work under `/dev/`. Code, docs, issues, security and partners link to GitHub.
+  `scripts/deploy-dev.py` builds them; the old hand-written pages in `sites/` are no longer
+  copied to the test site, but are still in the repo.
+- **Oriole in the apps.** Web mark, favicon, phone icons and desktop icons are the Oriole, made
+  from the same bitmap as the lab. The terminal start-up art is the Oriole beside the name.
+- **Still open.** The app is still called Annex in code (the splash says ANNEX, the box says
+  "Welcome to Annex"), so the Oriole sits next to the wrong name until the rename is decided.
+
+### 2026-12-19 · Claude · The personal app now shows the name Oriel
+
+Two apps, two logos: this repository's app is Oriel (the bird); Annex, the global app, is planned
+and keeps the Extension. Only what people see changed: browser and window titles, the desktop
+app's name, menu bar items and shortcut message, the sidebar, the ORIEL wordmark, notifications,
+the message box, the terminal welcome, and the agent's own name in its instructions. Settings and
+folders (`ANNEX_*` variables, `~/.annex`, the `com.skep13.annex` app id), the git committer and the
+core's error messages still say Annex, so nothing breaks for existing installs or Drew's branches.
+
+### 2026-12-19 · Claude · Every button on the sites does something
+
+- Annex's "Try the preview" now opens the Annex app from the design lab on sample data
+  (`annex/preview/`), not the older walkthrough. Its last idle buttons answer: Pause/Resume,
+  Save to Oriel, attach opens the share sheet, add reaction, and a short note for what only
+  comes with the launch (new project, threads, open result, message tools).
+- Footer About and Status open those sections of the Room of AIs site from any site. Oriel's
+  "Open the app" buttons became "Get Oriel" (to the install section) and "Install Oriel".
+- `npm run dev:sites -w @agent-platform/chat-design` serves all of it live on port 5181, with a
+  start page listing the sites.
+
+### 2026-12-19 · Claude · Sample data uses made-up people
+
+The sites, the Annex preview and the lab's app screens now use made-up people (Alex, Robin, Noor,
+Kai) with no roles, and say "home server" or "your computer" instead of real machine names.
+
+### 2026-12-19 · Claude · Repo tidy after the new sites
+
+- Removed `sites/`: the old hand-written pages and the name and logo explorations (all in git
+  history). The sites now live in `apps/chat-design`.
+- The three chosen marks are in `brand/`, with a README. `scripts/oriel-icons.py` remakes Oriel's
+  web, phone and desktop icons from the Oriole bitmap.
+- Removed `scripts/terminal-art.py`, `terminal-logos.py` and `terminal-logos.json`: they drew the
+  old Annex start-up options into `sites/annex`. The real start-up art is `packages/core/src/splash.ts`.
+- README, DECISIONS and DEV-SITE point at the new places. `docs/app-preview.html` and
+  `docs/APP-DESIGN.md` stay for now: they describe app flows and still use the old labels.

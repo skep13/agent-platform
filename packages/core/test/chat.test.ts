@@ -197,13 +197,13 @@ describe("annex chat banner", () => {
     const colour = session(["hello", "/exit"], [say("hi")], { banner: true });
     await colour.run();
     const text = colour.out().replace(/\x1b\[[0-9;]*m/g, "");
-    expect(text).toContain("Welcome to Annex");
+    expect(text).toContain("Welcome to Oriel");
     expect(text).toMatch(/build · fake\/m1 · context \d+% · 0 files changed/);
     expect(text).toContain("────");
     expect(text).toContain("❯ ");
     const plain = session(["hello", "/exit"], [say("hi")]);
     await plain.run();
-    expect(plain.out()).not.toContain("Welcome to Annex");
+    expect(plain.out()).not.toContain("Welcome to Oriel");
     expect(plain.out()).not.toContain("context ");
   });
 });

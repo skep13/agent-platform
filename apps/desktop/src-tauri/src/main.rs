@@ -154,10 +154,10 @@ fn main() {
             let hub = hub_url();
             let nav_hub = hub.clone();
             let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
-                .title("Annex")
+                .title("Oriel")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
-                .background_color(Color(10, 11, 13, 255))
+                .background_color(Color(9, 9, 10, 255))
                 .on_navigation(move |url| {
                     if is_provider_start(&nav_hub, url) {
                         let mut out = url.clone();
@@ -171,12 +171,12 @@ fn main() {
             fit(&win);
 
             // The menu bar icon: Annex keeps running when its window is closed.
-            let open = MenuItem::with_id(app, "show", "Open Annex", true, Some("CmdOrCtrl+Shift+Space"))?;
+            let open = MenuItem::with_id(app, "show", "Open Oriel", true, Some("CmdOrCtrl+Shift+Space"))?;
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit Annex", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit Oriel", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
             let reload_core = core.clone();
-            let mut tray = TrayIconBuilder::with_id("annex").tooltip("Annex").menu(&menu).show_menu_on_left_click(true);
+            let mut tray = TrayIconBuilder::with_id("annex").tooltip("Oriel").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
@@ -196,7 +196,7 @@ fn main() {
             // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Annex up from anywhere, or hides it.
             let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
             if let Err(e) = app.global_shortcut().register(shortcut) {
-                eprintln!("The Annex shortcut is taken by another app: {e}");
+                eprintln!("The Oriel shortcut is taken by another app: {e}");
             }
 
             let handle = app.handle().clone();
@@ -230,7 +230,7 @@ fn main() {
             _ => {}
         })
         .build(tauri::generate_context!())
-        .expect("Annex could not start");
+        .expect("Oriel could not start");
     app.run(|app, event| {
         // Clicking the Dock icon brings the window back.
         #[cfg(target_os = "macos")]

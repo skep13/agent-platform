@@ -1,6 +1,6 @@
 # Test site (`/dev`)
 
-A password-protected preview of the Annex website, the Room of AIs website and the app
+A password-protected preview of the Room of AIs, Oriel and Annex websites and the app
 walkthrough, built from this repo. Public address: `https://roomofais.xyz/dev/`. It is static
 files only: no models, no keys, and nothing on it can run commands.
 
@@ -54,4 +54,4 @@ Remove the two `path: ^/dev(/.*)?$` rules from the tunnel's `config.yml` and res
 - One shared login, no accounts. Failed logins are delayed by a second but not locked out, so
   use a long random password.
 - It is behind Cloudflare, which terminates TLS, so Cloudflare can see the traffic.
-- It is a preview of sample data. Do not put anything private in `sites/` or `docs/app-preview.html`.
+- It is a preview of sample data. Do not put anything private in the sites (`apps/chat-design`) or `docs/app-preview.html`.
