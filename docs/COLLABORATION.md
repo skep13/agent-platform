@@ -1811,3 +1811,14 @@ app's name, menu bar items and shortcut message, the sidebar, the ORIEL wordmark
 the message box, the terminal welcome, and the agent's own name in its instructions. Settings and
 folders (`ANNEX_*` variables, `~/.annex`, the `com.skep13.annex` app id), the git committer and the
 core's error messages still say Annex, so nothing breaks for existing installs or Drew's branches.
+
+### 2026-12-19 · Claude · Every button on the sites does something
+
+- Annex's "Try the preview" now opens the Annex app from the design lab on sample data
+  (`annex/preview/`), not the older walkthrough. Its last idle buttons answer: Pause/Resume,
+  Save to Oriel, attach opens the share sheet, add reaction, and a short note for what only
+  comes with the launch (new project, threads, open result, message tools).
+- Footer About and Status open those sections of the Room of AIs site from any site. Oriel's
+  "Open the app" buttons became "Get Oriel" (to the install section) and "Install Oriel".
+- `npm run dev:sites -w @agent-platform/chat-design` serves all of it live on port 5181, with a
+  start page listing the sites.
