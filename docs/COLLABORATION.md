@@ -1849,3 +1849,12 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · Hermes support removed
+
+The project will not use Hermes Agent; it was only ever there for testing. Oriel is the personal
+agent and Annex the global network, so there is nothing to bring over from Hermes. Removed
+`annex import hermes` (`import-hermes.ts`, `POST /api/import/hermes`, the CLI command and client
+call), the Hermes check in `/api/doctor`, their tests, `docs/HERMES-TEARDOWN.md`, and the Hermes
+mentions in README, RATIONALE, ROADMAP and API. The older entries above are left as they were.
+`network/hub.py` still matches "hermes" in model names: that is the Nous Hermes model family.

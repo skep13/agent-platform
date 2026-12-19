@@ -17,8 +17,6 @@ import { DiscordError } from "./discord.js";
 import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
-import { homedir } from "node:os";
-import { importHermes } from "./import-hermes.js";
 import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
@@ -1127,12 +1125,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
       const dc = discord.status();
       add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
-      const hermes = join(homedir(), ".hermes");
-      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
       checks.push(...((await extras.doctorChecks?.()) ?? []));
       return { checks };
     }));
-    app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
 
     app.get("/api/schedules", owned((c) => {
       const project = c.req.query("project");
