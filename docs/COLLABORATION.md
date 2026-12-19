@@ -1871,3 +1871,12 @@ app was hidden, a core on another machine gets notifications for its own address
 capability), and an https core is opened instead of being reported unreachable. Tray Reload finds
 the core again like start-up does. The notification banner could not be checked from the test tools.
 
+### 2026-12-19 · Claude · Signed, notarised macOS build
+
+`.github/workflows/desktop-release.yml` (by hand, or a tag `oriel-v*`) builds Oriel.app with its core
+for both architectures, signs with the hardened runtime and `src-tauri/Entitlements.plist` (Node needs
+JIT), notarises with an App Store Connect API key, staples, checks with `codesign`/`stapler`/`spctl`,
+starts the bundled core once, and uploads disk images; a tag drafts a release. The owner's account
+steps and the six secrets are in docs/RELEASE-MACOS.md. Without secrets it signs ad hoc. Only the ad hoc
+build was tried locally (core starts under the hardened runtime); the workflow has not run yet.
+

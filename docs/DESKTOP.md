@@ -83,7 +83,9 @@ these inside the app:
   Homebrew's libraries and would not start on another Mac, so the script refuses it. On
   macOS a universal binary is thinned to the target's architecture.
 
-`src-tauri/tauri.bundle.conf.json` adds both to the bundle. Without it
+`src-tauri/tauri.bundle.conf.json` adds both to the bundle, with the hardened runtime and
+the entitlements Node needs. `npm -w @agent-platform/desktop run build:release` also makes
+a disk image; signing and notarising it is in [RELEASE-MACOS.md](RELEASE-MACOS.md). Without it
 (`npm -w @agent-platform/desktop run build:bare`, `tauri dev`, `cargo test`) the app
 carries no core. Such a build opens a running core, or, for development, starts one from
 `ANNEX_CORE_DIR` (a folder laid out like the repository, such as the repository itself)
