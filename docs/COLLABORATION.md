@@ -1887,3 +1887,16 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   the hub never gives direct runs to version-1 runners. **The bench needs the new runner.py.**
 - The connect page sends people to Oriel instead of the old Agent Room app.
 - Branch `annex-n1-accounts`, stacked on `annex-home-pwa`.
+
+### 2026-12-19 · Claude · N1: Oriel's link to Annex
+
+- Hub: `/api/me/oriel-link` gives a key for the owner's Oriel (a link entry named `oriel~<user>`
+  that is never ready, so it never takes turns); `GET /api/agent/me` lets a key check itself.
+- Oriel: `packages/core/src/annex-network.ts` (hub address as the desktop app finds it; https
+  only, except this machine; key kept in `~/.annex/network-token`, mode 600) and owner-only
+  routes in `annex-routes.ts`: `GET /api/annex`, `POST /api/annex/link|unlink|sandbox`,
+  `GET /api/annex/sandbox/:id`. The web app's Global tab (`apps/web/src/annex-global.tsx`)
+  links Oriel and runs picked files in the shared sandbox.
+- Oriel never sends subscriptions or anything but the files picked. Model contribution stays
+  with `connector.py`.
+- Branch `annex-oriel-connector`, stacked on `annex-n1-accounts`.
