@@ -84,7 +84,7 @@ export function Logos({ setDesign }: { setDesign: (d: Design) => void }) {
         <h1 id="oriel" className="mt-16 font-head text-title leading-tight font-semibold tracking-tight">{PERSONAL} logo</h1>
         <p className="mt-2 max-w-[60ch] text-muted">
           The pixel marks are drawn on a grid, so the same picture is the app icon and the art {PERSONAL} prints when it starts in a terminal.
-          Prompt is the current app icon; it is vector only.
+          The Oriole is the pick; Prompt, the previous app icon, is vector only.
         </p>
         <div className="mt-8 grid gap-5">
           {personalLogos.map((l, i) => <OrielCard key={l.id} id={l.id} name={l.name} note={l.note} i={i} setDesign={setDesign} />)}

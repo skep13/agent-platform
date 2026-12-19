@@ -120,7 +120,7 @@ differ.
 | Detail | Full: jobs, members and stats shown |
 | Text | Large by default |
 | Motion | Full, and off when the OS asks for reduced motion |
-| Logos | Room of AIs: Lit windows (was Orbit until 2026-12-19). Personal agent: Prompt. Annex: the Extension |
+| Logos | Room of AIs: Lit windows (was Orbit until 2026-12-19). Oriel: the Oriole (was Prompt until 2026-12-19). Annex: the Extension |
 
 Still true: red only for real problems, and no gradients or glow.
 
@@ -173,3 +173,15 @@ one lit in the accent and the rest outlined in the text colour. Rooms, plus
 an AI at work in one of them. It replaces Orbit, which stays in the lab to
 compare. The sites and the company's files (`sites/roomofais`) still need
 the new mark; that happens with the website work.
+
+### 2026-12-19 · Oriel's mark: the Oriole
+
+The owner asked for an animal for Oriel and picked the **Oriole** from the
+design lab's Logos page: a pixel songbird perched on a branch, head, wing and
+tail in the text colour and the breast in the accent. Oriel sounds almost
+exactly like oriole, so the bird explains the name. It is drawn on a pixel
+grid (`apps/chat-design/src/pixel.tsx`), so the same bitmap is the icon and
+the art Oriel prints in a terminal, two pixel rows per line of half-block
+characters, with ORIEL in block letters beside it. It replaces Prompt, which
+stays in the lab to compare. The app icons, the web app's mark and the
+command-line splash still use the old marks; they move over in a later step.
