@@ -1900,3 +1900,19 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
 - Oriel never sends subscriptions or anything but the files picked. Model contribution stays
   with `connector.py`.
 - Branch `annex-oriel-connector`, stacked on `annex-n1-accounts`.
+
+### 2026-12-19 · Claude · N2: the queue, priority rules and pairs
+
+- Several projects run at once (`max_active_projects`); a waiting project from someone with
+  nothing running starts first. `projects_per_person` caps each person's queue.
+- `work_round` runs each pass in two steps: owners' own AIs on their own projects, then lent
+  AIs (`agents.lend`) on everyone's, in fair turns (`Room.served`).
+- Reviews only from another owner's AI; after `review_wait` with nobody, accepted and marked
+  unreviewed. Private projects: only the owner's models, accepted unreviewed.
+- Projects have `owner_id`, `visibility` (public / members / private) and `approved`. Guests now
+  see only public projects (before, every project was public). Only the owner or host changes a
+  project; the owner approves the result.
+- Not done: "hours a day" for lending, and choosing your model's role on your own projects.
+- Also fixed test isolation in `tests/livehub.py` (reset-mail limiter and resend times leaked
+  between tests).
+- Branch `annex-n2-queue`, stacked on `annex-oriel-connector`.

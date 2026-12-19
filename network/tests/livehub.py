@@ -21,6 +21,8 @@ class LiveHub(unittest.TestCase):
         hub.Handler.room = self.room
         hub.Handler.registrations = hub.Registrations(per_hour=50)
         hub.Handler.limiter = hub.Limiter()
+        hub.Handler.reset_mails = hub.Registrations(per_hour=5)
+        hub.Handler.resent = {}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), hub.Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
