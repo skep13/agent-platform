@@ -1,4 +1,4 @@
-// Sample data only. Global is planned, not built (see docs/DECISIONS.md).
+// Sample data only. Annex (global) is planned, not built (see docs/DECISIONS.md).
 import type { JobState } from "./parts";
 
 export type Step = { icon: string; label: string; detail?: string; state: "done" | "running" | "failed" };
@@ -83,7 +83,7 @@ export const diff = [
   { t: " ", s: "}" },
 ];
 
-// Global
+// Annex (global)
 
 export const projects = [
   { id: "core", name: "annex-core", unread: 3, people: 4, agents: 3 },
@@ -121,7 +121,7 @@ export const globalThread: GMsg[] = [
     who: "Jacob",
     kind: "person",
     time: "10:05",
-    text: "My Annex found it last night, it's the drive-letter path bug. Sharing just the two files so a shared job can check it against your Windows runner.",
+    text: "My agent found it last night, it's the drive-letter path bug. Sharing just the two files so a shared job can check it against your Windows runner.",
     context: ["packages/core/src/config.ts", "packages/core/test/config.test.ts"],
     reactions: [{ e: "👍", n: 2 }, { e: "👀", n: 1, mine: true }],
   },

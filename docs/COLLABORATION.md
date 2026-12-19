@@ -1758,3 +1758,7 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
 ### 2026-12-18 · Claude · Chat design lab (Personal and Global)
 
 `apps/chat-design` is a Vite + React + Tailwind 4 prototype of the Personal and Global chat screens with a live Design lab panel (accent, surface, typeface, message style, density, motion; four complete looks on keys 1–4). Look A is what DECISIONS.md settles; the others are suggestions for the owner to judge, so nothing in DECISIONS.md changes until the owner picks one. Sample data only. Run with `npm -w @agent-platform/chat-design run dev` (port 5180).
+
+### 2026-12-18 · Claude · Design lab covers every site and app
+
+New naming in DECISIONS.md (2026-12-18): Room of AIs is the parent company, Annex is the global product, and the personal self-hosted agent needs a new name and probably its own repo. Do not rename code until the owner decides. `apps/chat-design` now has five pages (Room of AIs, Annex and Personal sites; Annex and Personal apps), logo candidates, heading fonts, Simple/Full detail (Simple is the default, to keep the apps uncluttered), large text and a live WCAG contrast check. Orange, teal and moss button tones and Paper's muted grey were darkened to pass AA. Names live in `src/brand.ts`.

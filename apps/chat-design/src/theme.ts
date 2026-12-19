@@ -1,5 +1,8 @@
+import { createContext, useContext } from "react";
+
 // Every option the design lab offers. "Decided" marks what docs/DECISIONS.md
-// already settles; the rest are suggestions to judge against it.
+// already settles; the rest are suggestions to judge against it. Button tones
+// ("strong") are chosen so white text on them passes WCAG AA (4.5:1).
 
 export type Accent = { id: string; name: string; note: string; base: string; strong: string; text: string; ink: string };
 export type Surface = {
@@ -14,10 +17,10 @@ export type Font = { id: string; name: string; stack: string; note: string };
 
 export const accents: Accent[] = [
   { id: "blue", name: "Marina blue", note: "Decided · from Marina's eye", base: "#3a67e0", strong: "#2f5bd3", text: "#7aa2ff", ink: "#ffffff" },
-  { id: "orange", name: "Marina orange", note: "Her other eye", base: "#e0773a", strong: "#cf6a2f", text: "#ffa36e", ink: "#ffffff" },
+  { id: "orange", name: "Marina orange", note: "Her other eye", base: "#e0773a", strong: "#b4561f", text: "#ffa36e", ink: "#ffffff" },
   { id: "indigo", name: "Indigo", note: "Cooler, more 'developer tool'", base: "#5b5fe0", strong: "#5054d1", text: "#a3a6ff", ink: "#ffffff" },
-  { id: "teal", name: "Teal", note: "Calm, reads as 'healthy'", base: "#14a39a", strong: "#0f8f87", text: "#5fd6cc", ink: "#ffffff" },
-  { id: "green", name: "Moss", note: "Terminal-ish without neon", base: "#3c9b5f", strong: "#328a53", text: "#7cd39b", ink: "#ffffff" },
+  { id: "teal", name: "Teal", note: "Calm, reads as 'healthy'", base: "#14a39a", strong: "#0b7a73", text: "#5fd6cc", ink: "#ffffff" },
+  { id: "green", name: "Moss", note: "Terminal-ish without neon", base: "#3c9b5f", strong: "#2a7746", text: "#7cd39b", ink: "#ffffff" },
   { id: "mono", name: "Graphite", note: "No colour at all; white is the accent", base: "#e8e9ec", strong: "#e8e9ec", text: "#ffffff", ink: "#0e0f12" },
 ];
 
@@ -26,7 +29,7 @@ export const surfaces: Surface[] = [
   { id: "soft", name: "Soft", note: "Rounder, layered, a little warmer", bg: "#111214", panel: "#18191d", raised: "#212329", line: "#2b2e35", text: "#ecedf0", muted: "#9297a2", radius: 18 },
   { id: "midnight", name: "Midnight", note: "Blue-black, pairs with blue/indigo", bg: "#0b0d14", panel: "#10131c", raised: "#171b27", line: "#212638", text: "#e6e8f0", muted: "#8790a6", radius: 12 },
   { id: "terminal", name: "Terminal", note: "Square, dense, log-like", bg: "#09090a", panel: "#0e0f10", raised: "#151617", line: "#222325", text: "#e4e4e4", muted: "#86888c", radius: 3 },
-  { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#6a6e77", radius: 12 },
+  { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#5c6069", radius: 12 },
 ];
 
 export const fonts: Font[] = [
@@ -37,69 +40,140 @@ export const fonts: Font[] = [
   { id: "system", name: "SF Pro", stack: "-apple-system, BlinkMacSystemFont, system-ui, sans-serif", note: "Native on macOS" },
 ];
 
+export const headings: Font[] = [
+  { id: "match", name: "Same as body", stack: "", note: "One typeface everywhere" },
+  { id: "fraunces", name: "Fraunces", stack: "'Fraunces Variable', Georgia, serif", note: "Serif, warm, editorial" },
+  { id: "instrument", name: "Instrument Serif", stack: "'Instrument Serif', Georgia, serif", note: "Serif, elegant, high contrast" },
+];
+
 export const monos: Font[] = [
   { id: "jetbrains", name: "JetBrains Mono", stack: "'JetBrains Mono Variable', ui-monospace, monospace", note: "" },
   { id: "geistmono", name: "Geist Mono", stack: "'Geist Mono Variable', ui-monospace, monospace", note: "" },
   { id: "sfmono", name: "SF Mono", stack: "ui-monospace, 'SF Mono', Menlo, monospace", note: "" },
 ];
 
+export const companyLogos = [
+  { id: "dots", name: "Three dots", note: "Current company mark" },
+  { id: "orbit", name: "Orbit", note: "From the 13 Dec site redesign" },
+  { id: "rooms", name: "Three rooms", note: "New: the rooms, one lit" },
+];
+export const personalLogos = [
+  { id: "lit", name: "Lit room", note: "A room with a light on" },
+  { id: "prompt", name: "Prompt", note: "Terminal-first" },
+  { id: "corner", name: "Corner", note: "Echoes Annex's square" },
+  { id: "ring", name: "Ring", note: "Plain and quiet" },
+];
+
 export type Design = {
   accent: string;
   surface: string;
   font: string;
+  heading: string;
   mono: string;
   messages: "open" | "bubbles";
   density: "comfortable" | "compact";
   motion: "full" | "subtle" | "off";
+  detail: "simple" | "full";
+  textSize: "default" | "large";
+  companyLogo: string;
+  personalLogo: string;
 };
 
-export const decided: Design = { accent: "blue", surface: "matte", font: "inter", mono: "jetbrains", messages: "open", density: "comfortable", motion: "full" };
+export const decided: Design = {
+  accent: "blue", surface: "matte", font: "inter", heading: "match", mono: "jetbrains",
+  messages: "open", density: "comfortable", motion: "full", detail: "simple", textSize: "default",
+  companyLogo: "dots", personalLogo: "lit",
+};
 
-// Four complete looks to flip between with keys 1–4.
-export const presets: { key: string; name: string; design: Design }[] = [
-  { key: "1", name: "A · Decided", design: decided },
-  { key: "2", name: "B · Soft studio", design: { accent: "teal", surface: "soft", font: "geist", mono: "geistmono", messages: "bubbles", density: "comfortable", motion: "full" } },
-  { key: "3", name: "C · Operator", design: { accent: "mono", surface: "terminal", font: "plex", mono: "jetbrains", messages: "open", density: "compact", motion: "subtle" } },
-  { key: "4", name: "D · Daylight", design: { accent: "blue", surface: "paper", font: "manrope", mono: "sfmono", messages: "bubbles", density: "comfortable", motion: "full" } },
+// Four complete looks to flip between with keys 1–4. Logos, text size and
+// detail level stay as you set them.
+type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "messages" | "density" | "motion">;
+export const presets: { key: string; name: string; look: Look }[] = [
+  { key: "1", name: "A · Decided", look: decided },
+  { key: "2", name: "B · Soft studio", look: { accent: "teal", surface: "soft", font: "geist", heading: "match", mono: "geistmono", messages: "bubbles", density: "comfortable", motion: "full" } },
+  { key: "3", name: "C · Operator", look: { accent: "mono", surface: "terminal", font: "plex", heading: "match", mono: "jetbrains", messages: "open", density: "compact", motion: "subtle" } },
+  { key: "4", name: "D · Editorial", look: { accent: "blue", surface: "paper", font: "inter", heading: "instrument", mono: "sfmono", messages: "bubbles", density: "comfortable", motion: "full" } },
 ];
+
+export const isLook = (d: Design, l: Look) => (Object.keys(l) as (keyof Look)[]).every((k) => d[k] === l[k]);
 
 const find = <T extends { id: string }>(list: T[], id: string) => list.find((x) => x.id === id) ?? list[0];
 
-export function applyDesign(d: Design) {
+/** The concrete colours a design resolves to. */
+export function resolve(d: Design) {
   const a = find(accents, d.accent);
   const s = find(surfaces, d.surface);
+  const mono = a.id === "mono";
+  return {
+    bg: s.bg, panel: s.panel, raised: s.raised, line: s.line, text: s.text, muted: s.muted,
+    accent: a.base,
+    strong: mono && s.light ? "#17181b" : a.strong,
+    ink: mono && s.light ? "#ffffff" : a.ink,
+    // On a light page the pale link tint is unreadable, so use the strong tone.
+    link: s.light ? (mono ? "#17181b" : a.strong) : a.text,
+    danger: s.light ? "#b01c37" : "#e0445f",
+    light: !!s.light,
+    radius: s.radius,
+  };
+}
+
+function luminance(hex: string) {
+  const h = hex.replace("#", "");
+  const c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+/** WCAG contrast ratio between two hex colours. */
+export function contrast(a: string, b: string) {
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+}
+
+export function applyDesign(d: Design) {
+  const c = resolve(d);
   const root = document.documentElement;
   const set = (k: string, v: string) => root.style.setProperty(k, v);
-  set("--bg", s.bg);
-  set("--panel", s.panel);
-  set("--raised", s.raised);
-  set("--line", s.line);
-  set("--text", s.text);
-  set("--muted", s.muted);
-  set("--accent", a.base);
-  set("--accent-strong", a.id === "mono" && s.light ? "#17181b" : a.strong);
-  set("--accent-ink", a.id === "mono" && s.light ? "#ffffff" : a.ink);
-  // On a light page the pale link tint is unreadable, so use the strong tone.
-  set("--accent-text", s.light ? (a.id === "mono" ? "#17181b" : a.strong) : a.text);
-  set("--danger", s.light ? "#b01c37" : "#e0445f");
-  set("--r", `${s.radius}px`);
-  set("--font", find(fonts, d.font).stack);
+  set("--bg", c.bg);
+  set("--panel", c.panel);
+  set("--raised", c.raised);
+  set("--line", c.line);
+  set("--text", c.text);
+  set("--muted", c.muted);
+  set("--accent", c.accent);
+  set("--accent-strong", c.strong);
+  set("--accent-ink", c.ink);
+  set("--accent-text", c.link);
+  set("--danger", c.danger);
+  set("--r", `${c.radius}px`);
+  const body = find(fonts, d.font).stack;
+  set("--font", body);
+  set("--font-head", find(headings, d.heading).stack || body);
   set("--font-mono", find(monos, d.mono).stack);
-  root.dataset.surface = s.id;
-  root.dataset.light = s.light ? "true" : "false";
-  root.dataset.messages = d.messages;
-  root.dataset.density = d.density;
-  root.dataset.motion = d.motion;
-  root.style.colorScheme = s.light ? "light" : "dark";
+  Object.assign(root.dataset, {
+    surface: d.surface,
+    light: String(c.light),
+    messages: d.messages,
+    density: d.density,
+    motion: d.motion,
+    detail: d.detail,
+    text: d.textSize,
+  });
+  root.style.colorScheme = c.light ? "light" : "dark";
 }
 
 export function describe(d: Design) {
   return [
     `Accent: ${find(accents, d.accent).name}`,
     `Surface: ${find(surfaces, d.surface).name}`,
-    `Font: ${find(fonts, d.font).name} + ${find(monos, d.mono).name}`,
+    `Font: ${find(fonts, d.font).name}, headings ${find(headings, d.heading).name}, code ${find(monos, d.mono).name}`,
     `Messages: ${d.messages}`,
     `Density: ${d.density}`,
+    `Detail: ${d.detail}`,
     `Motion: ${d.motion}`,
+    `Text: ${d.textSize}`,
+    `Company logo: ${find(companyLogos, d.companyLogo).name}`,
+    `Personal logo: ${find(personalLogos, d.personalLogo).name}`,
   ].join(" · ");
 }
+
+export const DesignContext = createContext<Design>(decided);
+export const useDesign = () => useContext(DesignContext);

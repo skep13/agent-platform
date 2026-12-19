@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { useDesign } from "./theme";
 
 const paths: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
@@ -48,21 +49,36 @@ export function Icon({ name, className = "size-4", stroke = 1.75 }: { name: keyo
 /** The Extension mark from DECISIONS.md: blue square, red square at its corner. */
 export function ExtensionMark({ className = "size-6" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Annex logo">
       <rect x="6.4" y="19.2" width="35.8" height="35.8" rx="5" fill="#3a67e0" />
       <rect x="37.1" y="9" width="19.2" height="19.2" rx="3.8" fill="#c8203e" stroke="var(--bg)" strokeWidth="3.2" />
     </svg>
   );
 }
 
-/** Global's own mark: three linked Extension squares, so it reads as "shared Annex". */
-export function GlobalMark({ className = "size-6" }: { className?: string }) {
+/** Personal app mark. Several candidates until the app has a name. */
+export function PersonalMark({ className = "size-6", variant }: { className?: string; variant?: string }) {
+  const d = useDesign();
+  const v = variant ?? d.personalLogo;
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <rect x="4" y="22" width="24" height="24" rx="4" fill="var(--accent)" />
-      <rect x="36" y="22" width="24" height="24" rx="4" fill="none" stroke="var(--accent)" strokeWidth="3" />
-      <rect x="22" y="6" width="20" height="20" rx="4" fill="var(--text)" stroke="var(--bg)" strokeWidth="3.2" />
-      <rect x="22" y="40" width="20" height="20" rx="4" fill="none" stroke="var(--muted)" strokeWidth="3" />
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Personal agent logo">
+      {v === "lit" && (<><rect x="8" y="8" width="48" height="48" rx="12" fill="none" stroke="var(--text)" strokeWidth="5" /><circle cx="32" cy="32" r="9" fill="var(--accent)" /></>)}
+      {v === "prompt" && (<><rect x="6" y="6" width="52" height="52" rx="12" fill="var(--text)" /><path d="m19 23 10 9-10 9" fill="none" stroke="var(--bg)" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" /><rect x="33" y="38" width="13" height="5.5" rx="2.5" fill="var(--accent)" /></>)}
+      {v === "corner" && (<><rect x="6" y="19" width="39" height="39" rx="7" fill="var(--accent)" /><rect x="35" y="6" width="23" height="23" rx="6" fill="none" stroke="var(--text)" strokeWidth="4.5" /></>)}
+      {v === "ring" && (<><circle cx="32" cy="32" r="23" fill="none" stroke="var(--text)" strokeWidth="6" /><circle cx="32" cy="32" r="8" fill="var(--accent)" /></>)}
+    </svg>
+  );
+}
+
+/** Room of AIs company mark. */
+export function CompanyMark({ className = "size-6", variant }: { className?: string; variant?: string }) {
+  const d = useDesign();
+  const v = variant ?? d.companyLogo;
+  return (
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Room of AIs logo">
+      {v === "dots" && (<><rect x="7" y="7" width="50" height="50" rx="12" fill="none" stroke="var(--text)" strokeWidth="4.5" /><circle cx="20" cy="32" r="5.5" fill="#c8203e" /><circle cx="32" cy="32" r="5.5" fill="#3a67e0" /><circle cx="44" cy="32" r="5.5" fill="var(--text)" /></>)}
+      {v === "orbit" && (<><circle cx="32" cy="32" r="24" fill="none" stroke="var(--accent-text)" strokeWidth="3" /><path d="M32 15 49 32 32 49 15 32Z" fill="none" stroke="var(--accent-text)" strokeWidth="3" /><circle cx="32" cy="32" r="5.5" fill="var(--accent-text)" /></>)}
+      {v === "rooms" && (<><rect x="4" y="18" width="16" height="28" rx="3" fill="none" stroke="var(--muted)" strokeWidth="3.5" /><rect x="24" y="10" width="16" height="44" rx="3" fill="var(--text)" /><rect x="44" y="18" width="16" height="28" rx="3" fill="none" stroke="var(--muted)" strokeWidth="3.5" /></>)}
     </svg>
   );
 }
@@ -166,22 +182,22 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
 }
 
 /** Personal / Global switch with a sliding pill. */
-export function SpaceSwitch({ value, onChange }: { value: "personal" | "global"; onChange: (v: "personal" | "global") => void }) {
+export function SpaceSwitch({ value, onChange, labels }: { value: "personal" | "global"; onChange: (v: "personal" | "global") => void; labels: [string, string] }) {
   return (
     <div role="tablist" aria-label="Personal or Global" className="relative grid shrink-0 grid-cols-2 rounded-full border border-line bg-panel p-0.5 text-[13px] whitespace-nowrap">
       <span
         className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-raised shadow-sm transition-transform duration-[calc(var(--m)*380ms)] ease-out-soft"
         style={{ transform: value === "global" ? "translateX(100%)" : "none" }}
       />
-      {(["personal", "global"] as const).map((v) => (
+      {(["personal", "global"] as const).map((v, i) => (
         <button
           key={v}
           role="tab"
           aria-selected={value === v}
           onClick={() => onChange(v)}
-          className={`focus-ring relative z-10 rounded-full px-4 py-1 font-medium capitalize transition-colors ${value === v ? "text-fg" : "text-muted hover:text-fg"}`}
+          className={`focus-ring relative z-10 rounded-full px-4 py-1 font-medium transition-colors ${value === v ? "text-fg" : "text-muted hover:text-fg"}`}
         >
-          {v}
+          {labels[i]}
         </button>
       ))}
     </div>
