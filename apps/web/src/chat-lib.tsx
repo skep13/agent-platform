@@ -38,25 +38,65 @@ export function dayOf(at: string): string {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : d.toLocaleDateString([], { month: "long", year: "numeric" });
 }
 
-/** The block-letter ORIEL from the terminal: text colour on top, teal below. */
-export const FONT: Record<string, string[]> = {
-  O: ["111", "101", "101", "101", "111"],
-  R: ["110", "101", "110", "101", "101"],
-  I: ["1", "1", "1", "1", "1"],
-  E: ["111", "100", "110", "100", "111"],
-  L: ["100", "100", "100", "100", "111"],
+/** The name used until /api/info answers: the same default as brand.name in the core. */
+export const DEFAULT_NAME = "Oriel";
+
+/**
+ * Block letters for the name, the same as the terminal's (packages/core/src/letters.ts; a test
+ * keeps the two equal). "#" filled, "." empty. Characters without a glyph become a space.
+ */
+export const LETTERS: Record<string, string[]> = {
+  A: [".#.", "#.#", "###", "#.#", "#.#"],
+  B: ["##.", "#.#", "##.", "#.#", "##."],
+  C: [".##", "#..", "#..", "#..", ".##"],
+  D: ["##.", "#.#", "#.#", "#.#", "##."],
+  E: ["###", "#..", "##.", "#..", "###"],
+  F: ["###", "#..", "##.", "#..", "#.."],
+  G: [".##", "#..", "#.#", "#.#", ".##"],
+  H: ["#.#", "#.#", "###", "#.#", "#.#"],
+  I: ["#", "#", "#", "#", "#"],
+  J: ["..#", "..#", "..#", "#.#", ".#."],
+  K: ["#.#", "#.#", "##.", "#.#", "#.#"],
+  L: ["#..", "#..", "#..", "#..", "###"],
+  M: ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
+  N: ["#..#", "##.#", "#.##", "#..#", "#..#"],
+  O: ["###", "#.#", "#.#", "#.#", "###"],
+  P: ["##.", "#.#", "##.", "#..", "#.."],
+  Q: ["###", "#.#", "#.#", "##.", ".##"],
+  R: ["##.", "#.#", "##.", "#.#", "#.#"],
+  S: [".##", "#..", ".#.", "..#", "##."],
+  T: ["###", ".#.", ".#.", ".#.", ".#."],
+  U: ["#.#", "#.#", "#.#", "#.#", "###"],
+  V: ["#.#", "#.#", "#.#", "#.#", ".#."],
+  W: ["#...#", "#...#", "#.#.#", "##.##", "#...#"],
+  X: ["#.#", "#.#", ".#.", "#.#", "#.#"],
+  Y: ["#.#", "#.#", ".#.", ".#.", ".#."],
+  Z: ["###", "..#", ".#.", "#..", "###"],
+  "0": ["###", "#.#", "#.#", "#.#", "###"],
+  "1": [".#", "##", ".#", ".#", ".#"],
+  "2": ["##.", "..#", ".#.", "#..", "###"],
+  "3": ["##.", "..#", ".#.", "..#", "##."],
+  "4": ["#.#", "#.#", "###", "..#", "..#"],
+  "5": ["###", "#..", "##.", "..#", "##."],
+  "6": [".##", "#..", "###", "#.#", "###"],
+  "7": ["###", "..#", ".#.", ".#.", ".#."],
+  "8": ["###", "#.#", "###", "#.#", "###"],
+  "9": ["###", "#.#", "###", "..#", "##."],
+  "-": ["...", "...", "###", "...", "..."],
+  " ": ["..", "..", "..", "..", ".."],
 };
 const BANDS = ["var(--ink)", "var(--ink)", "var(--ink)", "var(--accent-base)", "var(--accent-base)"];
 const LETTER_GAP = 1;
-export const NAME = [..."ORIEL"];
-const LEFT_EDGES = NAME.map((_, i) => NAME.slice(0, i).reduce((edge, letter) => edge + FONT[letter]![0]!.length + LETTER_GAP, 0));
-const NAME_WIDTH = NAME.reduce((width, letter) => width + FONT[letter]![0]!.length + LETTER_GAP, -LETTER_GAP);
 
-export function Wordmark() {
+/** The app's name in block letters: text colour on top, teal below. */
+export function Wordmark({ name = DEFAULT_NAME }: { name?: string }) {
+  const glyphs = [...name.toUpperCase()].map((ch) => LETTERS[ch] ?? LETTERS[" "]!);
+  const edges = glyphs.map((_, i) => glyphs.slice(0, i).reduce((edge, g) => edge + g[0]!.length + LETTER_GAP, 0));
+  const width = Math.max(1, glyphs.reduce((w, g) => w + g[0]!.length + LETTER_GAP, -LETTER_GAP));
   return (
-    <svg className="wordmark" viewBox={`0 0 ${NAME_WIDTH} 5`} role="img" aria-label="Oriel">
-      {NAME.map((letter, i) =>
-        FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={LEFT_EDGES[i]! + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
+    <svg className="wordmark" viewBox={`0 0 ${width} 5`} role="img" aria-label={name}>
+      {glyphs.map((g, i) =>
+        g.map((row, y) => [...row].map((cell, x) => cell === "#" && <rect key={`${i}-${x}-${y}`} x={edges[i]! + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
       )}
     </svg>
   );

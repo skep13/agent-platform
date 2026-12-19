@@ -1,8 +1,8 @@
 # Roadmap
 
 The one place for what gets built, in what order, and what is still open.
-The design behind it is in [PLAN.md](PLAN.md) (personal agent) and
-[NETWORK.md](NETWORK.md) (global network).
+The design behind it is in [PLAN.md](PLAN.md) (Oriel, the personal agent) and
+[NETWORK.md](NETWORK.md) (Annex, the global network).
 
 ## Personal agent
 
@@ -160,7 +160,7 @@ Some later pieces were built first, to make it usable every day.
   ([PHONE.md](PHONE.md)).
 - Optional phone and remote client: `annex acp`, a command that speaks ACP
   (Agent Client Protocol) and passes messages to the core's HTTP API, so
-  [T3 Code](https://github.com/pingdotgg/t3code) can drive Annex from its
+  [T3 Code](https://github.com/pingdotgg/t3code) can drive Oriel from its
   desktop, web, iOS and Android apps. Needs the M1 harness first (an ACP agent
   must read and edit files and run commands). It complements our own
   approvals inbox and does not replace it. Prove it with a throwaway ACP
@@ -175,7 +175,7 @@ Some later pieces were built first, to make it usable every day.
   projects with their own memory, approval rules (apply, pull requests,
   command questions), data level, budget and token grants
   ([API.md](API.md#projects)).
-- Connectors framework, with Slack, Arty and the Annex Network first (simple
+- Connectors framework, with Slack, Arty and the old Room of AIs network first (simple
   Telegram and Discord links are built). **Built:** the framework and a Slack
   connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). The other
   connectors listed are not built yet.
@@ -285,4 +285,4 @@ is only better than personal mode once enough good models are connected.
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- Whether the packages are renamed to match Annex, and what happens to the old Room of AIs repo (skep13/agent-room); its hub now lives in `network/`.
+- When the code takes Oriel's name too (the `annex` command, `ANNEX_*` settings, `~/.annex`, the package names), and how existing installs move over; and what happens to the old Room of AIs repo (skep13/agent-room), whose hub now lives in `network/`.

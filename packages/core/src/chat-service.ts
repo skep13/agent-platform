@@ -108,6 +108,8 @@ export interface ChatMessageView {
 
 export interface ChatServiceDeps {
   registry: Registry;
+  /** The app's name (brand.name), which the agent uses for itself. */
+  name?: string;
   turn: TurnFn;
   /** Folder for saved chats (the same one the terminal uses, ~/.annex). */
   home: string;
@@ -542,7 +544,7 @@ export class ChatService {
         turn: this.guard.turnFn(this.deps.turn, job),
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo))}${known ? `\n\n${known}` : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${known ? `\n\n${known}` : ""}`,
         history: l.history,
         tools,
         signal,

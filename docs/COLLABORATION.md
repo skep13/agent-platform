@@ -1838,3 +1838,14 @@ Kai) with no roles, and say "home server" or "your computer" instead of real mac
   old Annex start-up options into `sites/annex`. The real start-up art is `packages/core/src/splash.ts`.
 - README, DECISIONS and DEV-SITE point at the new places. `docs/app-preview.html` and
   `docs/APP-DESIGN.md` stay for now: they describe app flows and still use the old labels.
+
+### 2026-12-19 · Claude · The app's name comes from brand.name again
+
+The Oriel rename had typed "Oriel" into the web app, the terminal start-up screen and the agent's
+instructions, against PLAN.md's rule that everything user-facing reads `brand.name`. Now
+`brand.name` defaults to `Oriel`, the web app takes the name from `/api/info` (title, sidebar,
+wordmark, message box, notifications), the start-up screen and welcome box draw it, and the agent
+calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0–9 and `-`, in
+`packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
+exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
+in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.

@@ -340,6 +340,14 @@ describe("banner", () => {
     expect(plain[2]).toMatch(/[▀▄█] {3}[▀▄█ ]+$/);
     expect(splashLines(true)[0]).toContain("\x1b[38;2;");
   });
+
+  it("spells whatever brand.name is, not a fixed name", async () => {
+    const { splashLines } = await import("../src/splash.js");
+    const oriel = splashLines(false).join("\n");
+    const other = splashLines(false, "Kestrel").join("\n");
+    expect(other).not.toBe(oriel);
+    expect(splashLines(false, "Kestrel")).toHaveLength(6);
+  });
 });
 
 describe("welcome box and status line", () => {

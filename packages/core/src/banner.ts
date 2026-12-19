@@ -1,4 +1,4 @@
-// The start-up banner: the Oriole and ORIEL in block letters, with live status below. Plain lines when the output is
+// The start-up banner: the Oriole and the name (brand.name) in block letters, with live status below. Plain lines when the output is
 // not a terminal or NO_COLOR is set, so logs stay readable.
 
 import { splashLines } from "./splash.js";
@@ -63,7 +63,7 @@ export function banner(info: BannerInfo, opts: { tty?: boolean; env?: NodeJS.Pro
   const tty = opts.tty ?? process.stdout.isTTY === true;
   if (!tty || env.NO_COLOR || env.TERM === "dumb") return plain(info);
   const out: string[] = [""];
-  for (const l of splashLines(true)) out.push(`  ${l}`);
+  for (const l of splashLines(true, info.name)) out.push(`  ${l}`);
   out.push("");
   for (const r of statusLines(info)) out.push(`  ${paint(r)}`.trimEnd());
   out.push("");

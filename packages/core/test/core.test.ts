@@ -247,7 +247,7 @@ describe("http api", () => {
     const list = (await (await app.request("/api/tasks")).json()) as { tasks: { id: string }[] };
     expect(list.tasks[0]!.id).toBe(id);
     const info = (await (await app.request("/api/info")).json()) as { name: string };
-    expect(info.name).toBe("agent-platform");
+    expect(info.name).toBe("Oriel");
   });
 });
 
