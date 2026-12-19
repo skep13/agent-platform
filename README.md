@@ -384,7 +384,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md
 
 - [skep13](https://github.com/skep13): owner
 - [drew-codes-things](https://github.com/drew-codes-things): core, Windows and the terminal harness
-- [marina-agent[bot]](https://github.com/apps/marina-agent): the Marina agent, which designs, builds and commits alongside the people here
+- [marina-agent](https://github.com/marina-agent): the Marina agent, which designs, builds and commits alongside the people here (earlier commits are under its bot account, marina-agent[bot])
 
 ## License
 
