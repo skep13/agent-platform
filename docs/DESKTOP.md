@@ -17,6 +17,10 @@ this machine or on another one.
      127.0.0.1 at the port of the address above, sign-in by token, a local Ollama at
      `127.0.0.1:11434` as the first model server (picked up whenever it runs), and
      `~/annex-files` as the folder chats work in. An existing file is never changed.
+   - Chats work in a git working copy of that folder, so when the folder is new or empty
+     the app runs `git init` and makes one empty commit. A folder that already holds files
+     is left alone. On a Mac without the command line tools there is no git, and chats say
+     the folder is not a repository until `xcode-select --install` and `git init` are run.
    - The core's output goes to `~/.annex/logs/desktop-core.log`.
    - The core runs with a pipe on its stdin and `ANNEX_EXIT_WITH_PARENT=1`, and prints
      `annex-ready <url>` once it listens. The app waits for that line (up to 45 seconds).

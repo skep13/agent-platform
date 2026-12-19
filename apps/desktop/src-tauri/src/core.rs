@@ -107,10 +107,45 @@ pub fn ensure_config(home: &Path, port: u16) -> std::io::Result<(PathBuf, bool)>
         return Ok((path, false));
     }
     let workspace = home.join("annex-files");
+    let fresh = fs::read_dir(&workspace).map(|mut d| d.next().is_none()).unwrap_or(true);
     fs::create_dir_all(&workspace)?;
+    // Chats work in a git working copy of the workspace, so a new, empty folder becomes a
+    // repository with one empty commit. A folder that already holds files is left as it is.
+    if fresh {
+        make_repository(&workspace);
+    }
     fs::create_dir_all(path.parent().unwrap())?;
     write_private(&path, &default_config(port, &workspace))?;
     Ok((path, true))
+}
+
+/// Whether git can run here without setting anything off. On a Mac without the command line
+/// tools, /usr/bin/git only opens Apple's installer, so that case counts as no git.
+pub fn git_available() -> bool {
+    #[cfg(target_os = "macos")]
+    if !Command::new("xcode-select").arg("-p").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+        return false;
+    }
+    Command::new("git").arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
+}
+
+/// `git init` and one empty commit, made as the core makes its own commits. Without git the
+/// folder stays plain and chats say how to fix it.
+fn make_repository(folder: &Path) -> bool {
+    if !git_available() {
+        return false;
+    }
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(folder)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    git(&["init", "-q"]) && git(&["commit", "-q", "--allow-empty", "-m", "Start"])
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
@@ -303,6 +338,7 @@ mod tests {
         assert!(written);
         assert_eq!(path, home.join(".annex/config.yaml"));
         assert!(home.join("annex-files").is_dir());
+        assert_eq!(home.join("annex-files/.git").is_dir(), git_available());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -312,6 +348,19 @@ mod tests {
         let (again, written) = ensure_config(&home, 4472).unwrap();
         assert!(!written);
         assert_eq!(fs::read_to_string(again).unwrap(), "server:\n  port: 5000\n");
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_folder_with_files_is_not_made_a_repository() {
+        if std::env::var_os("AGENT_PLATFORM_CONFIG").is_some() {
+            return;
+        }
+        let home = scratch("files");
+        fs::create_dir_all(home.join("annex-files")).unwrap();
+        fs::write(home.join("annex-files/notes.txt"), "mine").unwrap();
+        ensure_config(&home, 4472).unwrap();
+        assert!(!home.join("annex-files/.git").exists());
         let _ = fs::remove_dir_all(home);
     }
 
