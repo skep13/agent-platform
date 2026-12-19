@@ -123,8 +123,12 @@ differ.
 | Motion | Full, and off when the OS asks for reduced motion |
 | Logos | Room of AIs: Orbit. Personal agent: Prompt. Annex: the Extension |
 
-Still true: red only for real problems, and no gradients or glow. Open: the
-Extension icon's colours. Its shape stays; the design lab offers five
-colourings (accent + light, accent + red, two tones, inverse, original blue
-and red). Accent + light is the lab's default until the owner picks.
-`apps/web/public/icon.svg` and the site icons keep the original until then.
+Still true: red only for real problems, and no gradients or glow.
+
+**Annex icon (owner's pick, 2026-12-18): Accent + light.** The Extension
+keeps its shape: a teal square `#14a39a` with the smaller corner square in
+light `#e4e4e4`, cut out of the background. There is no red in it any more,
+so red is now used only for real problems. Source: `sites/annex/icon.svg`.
+The current web and desktop app icons (`apps/web/public`, `apps/desktop`)
+belong to the personal agent, so they keep the old icon until its name and
+its Prompt logo are settled.
