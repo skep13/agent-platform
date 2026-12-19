@@ -1849,3 +1849,15 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · `annex code` in the terminal, on your folder
+
+- `annex code` with no request opens the interactive session on the current folder, through the
+  core on this machine (the same chats the app shows). `--continue`, `--resume` and `--plan`
+  work as for `annex chat`; the task options (`--container`, `--tier`, `--priority`, `--file`)
+  stay with `annex code "<request>"`.
+- Leaving with changes not applied lists them and asks: apply to the folder, keep them on their
+  branch, or discard. Ctrl-D keeps them. Resumed messages name the agent from `brand.name`.
+- Fixes found while trying it: `--continue` could not find a chat started under a linked folder
+  (macOS `/tmp` is `/private/tmp`), and every open chat reported "now" as its last change, so
+  `--continue` and the chat list could pick any of them. Live chats now keep their own time.

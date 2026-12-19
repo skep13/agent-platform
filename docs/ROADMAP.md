@@ -225,7 +225,10 @@ Some later pieces were built first, to make it usable every day.
   Weights & Biases or TensorBoard.
 
 ### M4 – Coding-agent mode, previews and the desktop app
-- Interactive coding-agent mode in the terminal against a local folder.
+- Interactive coding-agent mode in the terminal against a local folder (built
+  2026-12-19: `annex code` with no request works on the folder it is started
+  in, through the core on this machine, so the app shows the same session;
+  leaving asks whether to apply, keep or discard the changes).
 - opencode and ArtyCode as workers too.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.

@@ -129,7 +129,10 @@ up in the other (`~/.annex/sessions`, same format as standalone `annex-chat`).
 
 Web page: the core's front page is a chat with drag-and-drop into the shared folder (`/api/files`); tasks are at `#tasks`.
 
-Terminal client: `annex chat [--repo] [--model] [--plan] [--continue | --resume <id>]`.
+Terminal client: `annex chat [--repo] [--model] [--plan] [--continue | --resume <id>]`, and `annex code` with
+no request for the same session as a coding session. Leaving with changes not applied asks whether to apply
+them to the folder, keep them on their branch for later, or discard them. Ctrl-C stops the turn; Ctrl-D leaves
+and keeps the changes.
 
 `annex` with no arguments chats about the current folder (owner, same machine only; the home folder and its
 hidden folders are refused). In a git repository, edits happen in a copy until `/apply`; plan mode reads the real
