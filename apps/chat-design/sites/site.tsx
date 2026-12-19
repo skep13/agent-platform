@@ -18,7 +18,7 @@ const site = document.body.dataset.site as "roa" | "annex-site" | "personal-site
 /** Links are written for a site's top folder; the Annex preview sits one folder deeper. */
 const up = site === "annex-app" ? "../../" : "../";
 
-const live = (Object.values(HOSTS) as string[]).includes(location.hostname);
+const live = [...Object.values(HOSTS), "www.roomofais.xyz", "about.roomofais.xyz"].includes(location.hostname);
 const at = (host: string, path = "") => `https://${host}/${path}`;
 
 const where: Record<Page, string> = live

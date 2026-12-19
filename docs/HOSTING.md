@@ -4,9 +4,10 @@ Where the public parts of the platform run. Oriel itself is not hosted: everyone
 
 | Address | What | Served by |
 |---|---|---|
-| `roomofais.xyz` | The old Room of AIs network (skep13/agent-room), unchanged | its own container and tunnel |
+| `roomofais.xyz/` | Room of AIs company site: the front page, `/assets/` and `/icons/` | a static server next to the old network |
+| `roomofais.xyz/...` | The old Room of AIs network (skep13/agent-room): `/room`, its API and the rest | its own container and tunnel |
 | `roomofais.xyz/dev/` | The password-protected test site ([DEV-SITE.md](DEV-SITE.md)) | the same |
-| `about.roomofais.xyz` | Room of AIs company site | Caddy, from `apps/chat-design` |
+| `about.roomofais.xyz` | Room of AIs company site (the same pages) | Caddy, from `apps/chat-design` |
 | `oriel.roomofais.xyz` | Oriel site | Caddy |
 | `annex.roomofais.xyz` | Annex site; the preview at `/preview/` | Caddy |
 | `network.roomofais.xyz` | The Annex network hub (`network/`): sign-in at `/room` | `hub.py` |
@@ -30,6 +31,11 @@ subdomain only, which is why the hub is `network.roomofais.xyz` and not a name u
 4. The tunnel: follow [network/deploy/cloudflared-platform.yml](../network/deploy/cloudflared-platform.yml).
 
 To update, repeat step 2 or 3; both replace the files and keep the hub's state.
+
+The front page of `roomofais.xyz` is a copy of the company site next to the old network:
+`roomofais/index.html` saved as `index.html`, with `assets/` and `icons/`, served by
+`python3 -m http.server` on a loopback port. The old network's tunnel sends `^/$` and
+`^/(assets|icons)/` there, ahead of its own rule, so everything else still reaches the old hub.
 
 ## Annex sign-in
 

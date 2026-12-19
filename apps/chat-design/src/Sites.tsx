@@ -78,7 +78,7 @@ function Nav({ mark, name, links, cta, go, home }: { mark: ReactNode; name: Reac
 
 /** A link to another site (GitHub and the like) opens in a new tab. */
 /** Other websites open in a new tab; our own sites and sign-in stay in this one. */
-const outside = (href: string) => (/^https?:/.test(href) && !/^https:\/\/[a-z-]+\.roomofais\.xyz\//.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
+const outside = (href: string) => (/^https?:/.test(href) && !/^https:\/\/([a-z-]+\.)?roomofais\.xyz\//.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
 
 function Btn({ children, primary, onClick, href }: { children: ReactNode; primary?: boolean; onClick?: () => void; href?: string }) {
   const className = `focus-ring inline-flex items-center gap-2 rounded-ui-sm px-4 py-2 text-sm font-medium transition duration-[calc(var(--m)*200ms)] hover:-translate-y-0.5 active:translate-y-0 ${primary ? "bg-accent-strong text-accent-ink hover:brightness-110" : "border border-line hover:bg-raised"}`;
