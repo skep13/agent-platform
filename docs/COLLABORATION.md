@@ -1774,3 +1774,7 @@ The owner wants one repository, so the split stops before step 5; see DECISIONS.
 ### 2026-12-19 · Claude · Room of AIs logo options
 
 The owner wants a better Room of AIs mark than Orbit. The design lab has a new Brand → Logos page (`apps/chat-design/src/Logos.tsx`) showing every company mark at 64, 32, 24 and 16 px, beside the Annex and Oriel marks and as a Fraunces wordmark, on the dark Terminal surface and on Paper, with a button to use it. Five new marks in `CompanyMark` (`parts.tsx`): Floor plan, Lit windows, Doorway, Corner room and Annexed. Orbit stays the pick until the owner chooses.
+
+### 2026-12-19 · Claude · Room of AIs page, first pass
+
+In the design lab's Room of AIs page (`Sites.tsx`): the hero picture is now the Lit windows mark as four rooms (Annex, Oriel lit, your hardware, the next room), with the old three cards kept behind a lab switch (Room of AIs site → Hero picture). The empty status dashboard is replaced by an honest "Where things are" list, there is an About section with the story and GitHub, Partners and Security cards, the extra Agent Room and Infrastructure UI cards are gone, and the nav links scroll to their sections. Checked at desktop and phone width. `sites/roomofais` is not rebuilt yet.

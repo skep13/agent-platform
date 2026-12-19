@@ -91,6 +91,7 @@ export type Design = {
   companyLogo: string;
   personalLogo: string;
   annexLogo: string;
+  roaHero: "windows" | "rooms";
 };
 
 type Look = Pick<Design, "accent" | "surface" | "font" | "heading" | "mono" | "messages" | "density" | "motion">;
@@ -100,6 +101,7 @@ export const decided: Design = {
   accent: "teal", surface: "terminal", font: "system", heading: "fraunces", mono: "jetbrains",
   messages: "bubbles", density: "comfortable", motion: "full", detail: "full", textSize: "large",
   companyLogo: "windows", personalLogo: "prompt", annexLogo: "teal-light",
+  roaHero: "windows",
 };
 
 /** Only the look settings, leaving logos, detail and text size alone. */
