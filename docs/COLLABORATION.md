@@ -1766,3 +1766,7 @@ New naming in DECISIONS.md (2026-12-18): Room of AIs is the parent company, Anne
 ### 2026-12-18 · Claude · Oriel split started
 
 The personal agent is named **Oriel** and now has its own private repository, `skep13/oriel`, seeded with this repo's full `main` history. Its `docs/SPLIT.md` lists the order: remove the Annex and website parts there, rename `annex` → `oriel` in code (command, `ANNEX_*`, `~/.annex` with a one-time move, `annex://`), new icons and look, then remove the moved parts here. Until then, keep working here as before; nothing has been taken out of agent-platform.
+
+### 2026-12-19 · Claude · Oriel split stopped
+
+The owner wants one repository, so the split stops before step 5; see DECISIONS.md. Nothing was removed here. `skep13/oriel` (private) holds the trial work: the `annex` → `oriel` rename with compatibility for old setups, and the chosen look and Prompt icons in the web and desktop apps. Keep working here as before.
