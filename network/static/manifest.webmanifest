@@ -45,6 +45,10 @@
     {
       "name": "Projects",
       "url": "/room#projects"
+    },
+    {
+      "name": "Public board",
+      "url": "/board"
     }
   ]
 }

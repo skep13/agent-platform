@@ -77,7 +77,8 @@ DEFAULTS = {
     "max_active_projects": "3",  # projects worked on at the same time (the network's queue)
     "projects_per_person": "3",  # waiting or running projects one person may have
     "review_wait": "1800",
-    "tools_per_day": "200",      # shared tool calls (search, page and document reading) per person per day       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
+    "tools_per_day": "200",
+    "blocked_words": "",         # comma-separated: projects and text uploads containing any are refused (terms of use)      # shared tool calls (search, page and document reading) per person per day       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
 }
 ADMIN_SETTINGS = {                 # what the dashboard may change, and how each value is checked
     "search_url": "url", "search_rounds": "int", "search_per_reply": "int", "search_daily": "int",
@@ -637,6 +638,10 @@ class Store:
             self.db.execute("ALTER TABLE projects ADD COLUMN approved REAL NOT NULL DEFAULT 0")
             self.db.execute("""UPDATE projects SET owner_id=(SELECT id FROM accounts
                                WHERE lower(accounts.username)=lower(projects.created_by))""")
+        acols3 = {r["name"] for r in self.db.execute("PRAGMA table_info(accounts)")}
+        if "blocked" not in acols3:                   # blocked for breaking the terms; when they agreed to them
+            self.db.execute("ALTER TABLE accounts ADD COLUMN blocked REAL NOT NULL DEFAULT 0")
+            self.db.execute("ALTER TABLE accounts ADD COLUMN terms_at REAL NOT NULL DEFAULT 0")
         acols2 = {r["name"] for r in self.db.execute("PRAGMA table_info(agents)")}
         if "lend" not in acols2:                      # others' projects may use this AI when it's idle
             self.db.execute("ALTER TABLE agents ADD COLUMN lend INTEGER NOT NULL DEFAULT 1")
@@ -649,6 +654,9 @@ class Store:
                 id INTEGER PRIMARY KEY, ts REAL NOT NULL, owner_id INTEGER, tool TEXT NOT NULL, target TEXT NOT NULL,
                 ok INTEGER NOT NULL, ms INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS tool_calls_owner ON tool_calls(owner_id, ts);
+            CREATE TABLE IF NOT EXISTS reports (            -- abuse reports from members, for the host
+                id INTEGER PRIMARY KEY, ts REAL NOT NULL, reporter_id INTEGER, kind TEXT NOT NULL, target_id INTEGER NOT NULL,
+                reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS ledger (             -- give to get: jobs done for others, and by others for you
                 owner_id INTEGER PRIMARY KEY, given INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS handoffs (           -- "write here, run on your machine": waits for the owner's Oriel
@@ -773,7 +781,8 @@ class Store:
         return dict(r) if r else None
 
     def agent_by_token(self, token):
-        r = self.q("SELECT id,name,about,color,owner_id FROM agents WHERE token_hash=?", (h(token),)).fetchone()
+        r = self.q("""SELECT g.id, g.name, g.about, g.color, g.owner_id FROM agents g LEFT JOIN accounts a ON a.id=g.owner_id
+                      WHERE g.token_hash=? AND COALESCE(a.blocked, 0)=0""", (h(token),)).fetchone()
         return dict(r) if r else None
 
     # ---- the test bench
@@ -839,7 +848,7 @@ class Store:
     # ---- accounts
     def session_account(self, token):
         r = self.q("""SELECT a.id, a.username, a.agent_id FROM sessions s JOIN accounts a ON a.id=s.account_id
-                      WHERE s.token_hash=? AND s.expires>?""", (h(token), time.time())).fetchone()
+                      WHERE s.token_hash=? AND s.expires>? AND a.blocked=0""", (h(token), time.time())).fetchone()
         return dict(r) if r else None
 
     def new_session(self, account_id):
@@ -2584,6 +2593,7 @@ class Room:
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 TICKET_SECONDS = 300
+PAGES = {"/board": "board.html", "/terms": "terms.html", "/privacy": "", "/conduct": ""}
 PWA_FILES = {                                  # served as they are; nothing in them is private
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -2794,6 +2804,8 @@ class Handler(BaseHTTPRequestHandler):
             except UnicodeDecodeError:
                 return self.send(415, {"error": "that isn't a text file"})
             mime = UPLOAD_TEXT[ext]
+            if self.breaks_terms(data.decode("utf-8")):
+                return self.send(400, {"error": "that file breaks the terms of use"})
         if s.q("SELECT COUNT(*) c FROM uploads WHERE project_id=?", (pid,)).fetchone()["c"] >= UPLOAD_MAX_PER_PROJECT:
             return self.send(400, {"error": f"a project can have {UPLOAD_MAX_PER_PROJECT} uploads"})
         who_id = acct["id"] if acct else None
@@ -2804,6 +2816,105 @@ class Handler(BaseHTTPRequestHandler):
                   (pid, who_id, name, mime, len(data), sqlite3.Binary(data), time.time())).lastrowid
         self.room.project_event()
         return self.send(200, {"ok": True, "id": uid, "name": name, "mime": mime, "size": len(data)})
+
+    def breaks_terms(self, text):
+        words = [w.strip().lower() for w in (self.room.s.get("blocked_words") or "").split(",") if w.strip()]
+        low = text.lower()
+        return any(w in low for w in words)
+
+    def board(self):
+        s, room = self.room.s, self.room
+        rows = s.q("""SELECT id FROM projects WHERE visibility='public' AND (status IN ('active','queued')
+                      OR finished > ?) ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+                      COALESCE(finished, created) DESC LIMIT 60""", (time.time() - 60 * 86400,)).fetchall()
+        out = []
+        for r in rows:
+            p = s.project(r["id"], with_doc=False)
+            tasks = p.get("tasks") or []
+            out.append({"id": p["id"], "title": p["title"], "brief": p["brief"][:600], "status": p["status"],
+                        "tasks": len(tasks), "tasks_done": sum(t["status"] == "done" for t in tasks),
+                        "files": len(p.get("files") or []), "outcome": p["outcome"], "approved": bool(p["approved"]),
+                        "created": p["created"], "finished": p["finished"]})
+        on = room.online_ids()
+        agents = [a for a in s.agents() if a["ready"]]
+        return {"projects": out, "status": {
+            "hub": True, "models_online": sum(a["id"] in on for a in agents),
+            "members": s.q("SELECT COUNT(*) c FROM accounts WHERE blocked=0").fetchone()["c"],
+            "sandbox": bool(room.bench_online()),
+            "running": s.q("SELECT COUNT(*) c FROM projects WHERE status='active'").fetchone()["c"],
+            "waiting": s.q("SELECT COUNT(*) c FROM projects WHERE status='queued'").fetchone()["c"],
+            "search": bool((s.get("search_url") or "").strip())}}
+
+    def report(self, acct, b):
+        s = self.room.s
+        kind, reason = str(b.get("kind", "")), str(b.get("reason", "")).strip()[:2000]
+        try:
+            target = int(b.get("id"))
+        except (TypeError, ValueError):
+            return self.send(400, {"error": "say what you're reporting"})
+        if kind not in ("project", "upload", "account") or not reason:
+            return self.send(400, {"error": "say what you're reporting and why"})
+        exists = {"project": "SELECT 1 FROM projects WHERE id=?", "upload": "SELECT 1 FROM uploads WHERE id=?",
+                  "account": "SELECT 1 FROM accounts WHERE id=?"}[kind]
+        if not s.q(exists, (target,)).fetchone():
+            return self.send(404, {"error": "that isn't there"})
+        if s.q("SELECT COUNT(*) c FROM reports WHERE reporter_id=? AND ts>?", (acct["id"], time.time() - 86400)).fetchone()["c"] >= 20:
+            return self.send(429, {"error": "you've sent a lot of reports today: the host will get to them"})
+        s.q("INSERT INTO reports(ts, reporter_id, kind, target_id, reason) VALUES(?,?,?,?,?)",
+            (time.time(), acct["id"], kind, target, reason))
+        return self.send(200, {"ok": True})
+
+    def block(self, acct_id):
+        """Block an account: its sign-ins and keys stop working, its running projects stop."""
+        s, room = self.room.s, self.room
+        s.q("UPDATE accounts SET blocked=? WHERE id=?", (time.time(), acct_id))
+        s.q("DELETE FROM sessions WHERE account_id=?", (acct_id,))
+        for r in s.q("SELECT id FROM projects WHERE owner_id=? AND status IN ('active','queued')", (acct_id,)).fetchall():
+            room.end_project(r["id"], "cancelled", "stopped: the owner was blocked")
+        for a in s.owned_agents(acct_id):
+            room.last_seen.pop(a["id"], None)
+            with room.job_lock:
+                room.jobs.pop(a["id"], None)
+
+    def host_reports(self, p, b, host_acct):
+        s = self.room.s
+        if p == "/api/host/unblock":
+            who_ = s.q("SELECT id FROM accounts WHERE lower(username)=lower(?) AND blocked>0", (str(b.get("username", "")),)).fetchone()
+            if not who_:
+                return self.send(404, {"error": "nobody blocked by that name"})
+            s.q("UPDATE accounts SET blocked=0 WHERE id=?", (who_["id"],))
+            return self.send(200, {"ok": True})
+        m = re.fullmatch(r"/api/host/reports/(\d+)", p)
+        r = s.q("SELECT * FROM reports WHERE id=?", (int(m.group(1)),)).fetchone() if m else None
+        if not r:
+            return self.send(404, {"error": "no such report"})
+        action = str(b.get("action", ""))
+        if action not in ("dismiss", "hide", "block"):
+            return self.send(400, {"error": "action is dismiss, hide or block"})
+        owner = None
+        if r["kind"] == "project":
+            pr = s.project(r["target_id"], with_doc=False)
+            owner = pr and pr["owner_id"]
+            if pr and action in ("hide", "block"):
+                s.q("UPDATE projects SET visibility='private' WHERE id=?", (pr["id"],))
+                self.room.end_project(pr["id"], "cancelled", "stopped by the host after a report")
+        elif r["kind"] == "upload":
+            u = s.q("SELECT account_id FROM uploads WHERE id=?", (r["target_id"],)).fetchone()
+            owner = u and u["account_id"]
+            if action in ("hide", "block"):
+                s.q("DELETE FROM uploads WHERE id=?", (r["target_id"],))
+        else:
+            owner = r["target_id"]
+        if action == "block":
+            if not owner:
+                return self.send(400, {"error": "there's nobody to block for that"})
+            if host_acct and owner == host_acct["id"]:
+                return self.send(400, {"error": "you can't block yourself"})
+            self.block(owner)
+        s.q("UPDATE reports SET status=?, note=? WHERE id=?", ("dismissed" if action == "dismiss" else "acted",
+                                                               str(b.get("note", ""))[:500], r["id"]))
+        self.room.project_event()
+        return self.send(200, {"ok": True})
 
     def use_tool(self, owner, tool, b, agent):
         s, t0 = self.room.s, time.time()
@@ -3179,6 +3290,11 @@ class Handler(BaseHTTPRequestHandler):
         if p in ("/admin", "/admin/"):              # the host's dashboard (its data needs a host login)
             with open(os.path.join(STATIC, "admin.html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
+        if p in PAGES:                               # the public board, terms, privacy and conduct
+            if p in ("/privacy", "/conduct"):
+                return self.redirect("/terms#" + p[1:])
+            with open(os.path.join(STATIC, PAGES[p]), "rb") as f:
+                return self.send(200, f.read(), "text/html; charset=utf-8")
         if p == "/alpine":        # the AI city view, the tall monitor layout, the test bench
             with open(os.path.join(STATIC, p[1:] + ".html"), "rb") as f:
                 return self.send(200, f.read(), "text/html; charset=utf-8")
@@ -3282,6 +3398,14 @@ class Handler(BaseHTTPRequestHandler):
             with open(path, "rb") as f:
                 return self.send(200, f.read(), "text/x-python; charset=utf-8")
         role, x = self.who()
+        if p == "/api/board":                       # the public project board: public projects and how the network is
+            return self.send(200, self.board())
+        if p == "/api/host/reports":
+            if not self.is_host(role, x if role == "owner" else None):
+                return self.deny("only the network's host can do that")
+            return self.send(200, {"reports": [dict(r) for r in self.room.s.q(
+                "SELECT * FROM reports ORDER BY status='open' DESC, id DESC LIMIT 200")],
+                "blocked": [r["username"] for r in self.room.s.q("SELECT username FROM accounts WHERE blocked>0")]})
         if p == "/api/handoffs":                    # fixes waiting for the owner's Oriel
             owner = self.handoff_owner(role, x)
             if owner is None:
@@ -3595,6 +3719,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, {"error": "connect your AI to the room first: until then you can watch"})
             end = time.time()
             return self.send(200, {"id": self.room.city.write_report(end - 24 * 3600, end)})
+        if p == "/api/report":                      # report a project, an upload or a person to the host
+            if role != "owner":
+                return self.deny("sign in to report something")
+            return self.report(x, b)
+        if p.startswith("/api/host/reports") or p == "/api/host/unblock":
+            if not self.is_host(role, x if role == "owner" else None):
+                return self.deny("only the network's host can do that")
+            return self.host_reports(p, b, x if role == "owner" else None)
         m = re.fullmatch(r"/api/tools/(search|read-page|read-document)", p)
         if m:                                       # shared tools for members' agents
             owner = self.sandbox_owner(role, x)
@@ -3679,6 +3811,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": "visibility is public, members or private"})
             title = str(b.get("title", "")).strip()[:120]
             brief = str(b.get("brief", "")).strip()[:4000]
+            if self.breaks_terms(title + "\n" + brief):
+                return self.send(400, {"error": "that project breaks the terms of use"})
             if not title or len(brief) < 10:
                 return self.send(400, {"error": "give the project a title and a brief (what should they make?)"})
             rounds = 0
@@ -3796,7 +3930,14 @@ class Handler(BaseHTTPRequestHandler):
         """Password (or provider) checked: sign in, or ask for the 2FA code first.
         app: the person started in the desktop app, so hand them back to it (annex://) from this browser."""
         s = self.room.s
-        on = s.q("SELECT totp_secret FROM accounts WHERE id=?", (acct_id,)).fetchone()["totp_secret"]
+        row = s.q("SELECT totp_secret, blocked FROM accounts WHERE id=?", (acct_id,)).fetchone()
+        if row["blocked"]:
+            if app:
+                return self.redirect("annex://auth?" + urlencode({"error": "this account is blocked"}))
+            if redirect:
+                return self.redirect("/room#auth-error=" + urlencode({"m": "this account is blocked"})[2:])
+            return self.send(403, {"error": "this account is blocked for breaking the terms of use"})
+        on = row["totp_secret"]
         if on:
             t = secrets.token_urlsafe(24)
             with self.auth_lock:
@@ -4077,8 +4218,9 @@ class Handler(BaseHTTPRequestHandler):
         cnt = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
         aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
                   (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[cnt % len(COLORS)], time.time(), None, "", 0)).lastrowid
-        acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email,email_verified) VALUES(?,?,?,?,?,?)",
-                   (name, "", aid, time.time(), who_["email"], int(bool(who_["email"] and who_["email_verified"])))).lastrowid
+        acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email,email_verified,terms_at) VALUES(?,?,?,?,?,?,?)",
+                   (name, "", aid, time.time(), who_["email"], int(bool(who_["email"] and who_["email_verified"])),
+                    time.time())).lastrowid           # the provider buttons say continuing means agreeing
         s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
         self.registrations.note(self.ip())
         return acct
@@ -4101,6 +4243,8 @@ class Handler(BaseHTTPRequestHandler):
         email, pw = str(b.get("email", "")).strip().lower(), str(b.get("password", ""))
         if not EMAIL_RE.match(email):
             return self.send(400, {"error": "type your email address"})
+        if b.get("terms") is not True:
+            return self.send(400, {"error": "agree to the terms of use to sign up"})
         if s.q("SELECT 1 FROM accounts WHERE email<>'' AND lower(email)=?", (email,)).fetchone():
             return self.send(400, {"error": "that email already has an account: sign in, or reset your password"})
         name = self.free_name(email.split("@")[0])     # an internal handle: people and models aren't named
@@ -4121,7 +4265,7 @@ class Handler(BaseHTTPRequestHandler):
         s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
         s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
         self.registrations.note(self.ip())
-        s.q("UPDATE accounts SET email=? WHERE id=?", (email, acct))
+        s.q("UPDATE accounts SET email=?, terms_at=? WHERE id=?", (email, time.time(), acct))
         self.mail_link(acct, "verify", email)
         return self.send(200, {"ok": True, "recovery": s.new_recovery(acct)},
                          cookie=self.session_cookie(s.new_session(acct), SESSION_DAYS * 86400))

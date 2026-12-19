@@ -45,7 +45,8 @@ class LiveHub(unittest.TestCase):
         return resp.status, json.loads(payload or b"{}"), resp.getheader("Set-Cookie") or ""
 
     def join(self, name):
-        status, _, cookie = self.request("POST", "/api/join", {"email": f"{name}@example.com", "password": "a-long-password"})
+        status, _, cookie = self.request("POST", "/api/join", {"email": f"{name}@example.com", "password": "a-long-password",
+                                                          "terms": True})
         self.assertEqual(status, 200)
         return cookie.split(";")[0]
 

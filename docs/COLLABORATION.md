@@ -1939,3 +1939,14 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
 - `install.sh` now also installs `tools.py`; and on `annex-home-pwa` it installs the PWA files
   (it only copied `*.html` before), merged up through the stack.
 - Branch `annex-n3-tools`, stacked on `annex-n2-handoff`.
+
+### 2026-12-19 · Claude · N3: public board, terms, reports and blocking; ROADMAP status
+
+- `/board` (`board.html`, `/api/board`): public projects and network status. `/terms`
+  (`terms.html`): terms of use, code of conduct, privacy. Sign-up needs the terms (`terms_at`).
+  **The owner should read `terms.html` before it goes live; it says 18+ for now.**
+- `reports` table, `/api/report`, host-only `/api/host/reports`, `/api/host/unblock`, admin
+  *Reports* tab. `accounts.blocked` shuts sessions, logins, Oriel keys and connector tokens.
+  `blocked_words` setting refuses matching projects and text uploads.
+- ROADMAP's Global network section now lists what's built and what's still open.
+- Branch `annex-n3-board`, stacked on `annex-n3-tools`.
