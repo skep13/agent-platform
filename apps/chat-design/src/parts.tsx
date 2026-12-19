@@ -135,15 +135,40 @@ export function TypingDots() {
 
 export type JobState = "queued" | "running" | "review" | "approved" | "failed";
 
+/** Job state as a small glyph. Each state has its own shape as well as its
+ *  own colour, so they stay apart in any accent and for colour-blind users:
+ *  queued = hollow ring, running = spinning arc, needs review = solid amber
+ *  dot, approved = check, failed = cross. */
 export function StatusDot({ state }: { state: JobState }) {
-  const tone: Record<JobState, string> = {
-    queued: "bg-muted text-muted",
-    running: "bg-accent text-accent animate-ping-soft",
-    review: "bg-amber-400 text-amber-400",
-    approved: "bg-emerald-500 text-emerald-500",
-    failed: "bg-danger text-danger",
-  };
-  return <span className={`inline-block size-2 shrink-0 rounded-full ${tone[state]}`} />;
+  const label = stateLabel[state];
+  const glyph = {
+    queued: <circle cx="8" cy="8" r="5" fill="none" stroke="var(--muted)" strokeWidth="1.75" />,
+    running: (
+      <>
+        <circle cx="8" cy="8" r="5" fill="none" stroke="var(--line)" strokeWidth="2" />
+        <path d="M8 3a5 5 0 0 1 5 5" fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" className="origin-center animate-spin [animation-duration:1.1s]" />
+      </>
+    ),
+    review: <circle cx="8" cy="8" r="5" fill="#f5b83d" stroke="#a8721a" strokeWidth="1" />, // the edge keeps it visible on Paper
+    approved: (
+      <>
+        <circle cx="8" cy="8" r="6.5" fill="#22a065" />
+        <path d="m5.2 8.2 1.9 1.9 3.7-4" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </>
+    ),
+    failed: (
+      <>
+        <circle cx="8" cy="8" r="6.5" fill="var(--danger)" />
+        <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+      </>
+    ),
+  }[state];
+  return (
+    <svg viewBox="0 0 16 16" className="size-3.5 shrink-0" role="img" aria-label={label}>
+      <title>{label}</title>
+      {glyph}
+    </svg>
+  );
 }
 
 export const stateLabel: Record<JobState, string> = {
