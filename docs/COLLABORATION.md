@@ -1827,3 +1827,14 @@ core's error messages still say Annex, so nothing breaks for existing installs o
 
 The sites, the Annex preview and the lab's app screens now use made-up people (Alex, Robin, Noor,
 Kai) with no roles, and say "home server" or "your computer" instead of real machine names.
+
+### 2026-12-19 · Claude · Repo tidy after the new sites
+
+- Removed `sites/`: the old hand-written pages and the name and logo explorations (all in git
+  history). The sites now live in `apps/chat-design`.
+- The three chosen marks are in `brand/`, with a README. `scripts/oriel-icons.py` remakes Oriel's
+  web, phone and desktop icons from the Oriole bitmap.
+- Removed `scripts/terminal-art.py`, `terminal-logos.py` and `terminal-logos.json`: they drew the
+  old Annex start-up options into `sites/annex`. The real start-up art is `packages/core/src/splash.ts`.
+- README, DECISIONS and DEV-SITE point at the new places. `docs/app-preview.html` and
+  `docs/APP-DESIGN.md` stay for now: they describe app flows and still use the old labels.
