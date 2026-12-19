@@ -211,29 +211,35 @@ watchers.start();
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 void assistant?.discord.start();
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    evals.stopAll();
-    runs.stopAll();
-    watchers.stop();
-    alerts.stop();
-    connectorController.abort();
-    connectorService.stop();
-    connectors.stop();
-    assistant?.scheduler.stop();
-    chats?.browser?.stop();
-    assistant?.telegram.stop();
-    assistant?.discord.stop();
-    chats?.stopAll();
-    mcp?.stop();
-    try {
-      tasks.close();
-    } catch (e) {
-      console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
-    } finally {
-      process.exit(0);
-    }
-  });
+function shutdown(): void {
+  evals.stopAll();
+  runs.stopAll();
+  watchers.stop();
+  alerts.stop();
+  connectorController.abort();
+  connectorService.stop();
+  connectors.stop();
+  assistant?.scheduler.stop();
+  chats?.browser?.stop();
+  assistant?.telegram.stop();
+  assistant?.discord.stop();
+  chats?.stopAll();
+  mcp?.stop();
+  try {
+    tasks.close();
+  } catch (e) {
+    console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+  } finally {
+    process.exit(0);
+  }
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
+// The desktop app starts the core with a pipe on stdin and sets ANNEX_EXIT_WITH_PARENT: when the
+// app goes away, even by a crash, the pipe closes and the core shuts down instead of lingering.
+if (process.env.ANNEX_EXIT_WITH_PARENT === "1") {
+  process.stdin.on("end", shutdown);
+  process.stdin.on("error", shutdown);
+  process.stdin.resume();
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
@@ -250,4 +256,6 @@ serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port
       slots,
     }),
   );
+  // One plain line a program that started the core (the desktop app) can wait for.
+  if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready http://${config.server.host}:${info.port}`);
 });

@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{fs, process::Command};
+mod core;
+
+use std::{fs, process::Command, sync::Mutex, thread};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
@@ -23,14 +25,110 @@ fn core_url() -> Url {
     raw.and_then(|r| Url::parse(r.lines().next().unwrap_or("").trim()).ok()).unwrap_or_else(|| Url::parse(DEFAULT_CORE).unwrap())
 }
 
-/// A token to sign in with, from the same places the annex command looks.
+/// A token to sign in with, from the same places the annex command looks: ANNEX_TOKEN, the copy
+/// `annex install` leaves for its owner, and the data folder of the config the app writes.
 fn token() -> Option<String> {
     std::env::var("ANNEX_TOKEN")
         .ok()
         .filter(|s| !s.trim().is_empty())
+        .or_else(|| home_file(".config/annex/owner-token"))
         .or_else(|| home_file(".config/annex/token"))
+        .or_else(|| home_file(".annex/data/owner-token"))
         .or_else(|| home_file(".annex/token"))
         .or_else(|| home_file("agent-platform/data/owner-token"))
+}
+
+/// The core this app started, if it started one; stopped when the app quits.
+#[derive(Default)]
+struct Started(Mutex<Option<core::LocalCore>>);
+
+/// Tells the starting page what is happening. Text goes in as JSON, so it cannot break out.
+fn tell(app: &AppHandle, kind: &str, text: &str) {
+    if let Some(win) = app.get_webview_window("main") {
+        let text = serde_json::to_string(text).unwrap_or_default();
+        let _ = win.eval(&format!("window.say && window.say({}, {text})", serde_json::to_string(kind).unwrap_or_default()));
+    }
+}
+
+fn go(app: &AppHandle, url: Url) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.navigate(url);
+    }
+}
+
+/// Finds a core and opens the chat page on it. A core that already answers stays in charge.
+/// Otherwise, for this machine, the bundled core is started (with a default config on first
+/// launch). A core on another machine is never started from here.
+fn connect(app: &AppHandle) {
+    let target = core_url();
+    let state = app.state::<Started>();
+    {
+        let mut started = state.0.lock().unwrap();
+        if let Some(local) = started.as_mut() {
+            if local.running() {
+                let url = start_page(&local.url, local.token().or_else(token));
+                drop(started);
+                return go(app, url);
+            }
+            *started = None;
+        }
+    }
+    if core::core_answers(&target) {
+        return go(app, start_page(&target, token()));
+    }
+    if !is_this_machine(&target) {
+        return tell(app, "problem", &format!("No core answers at {target}. Check that it is running and that this computer can reach it."));
+    }
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let resources = app.path().resource_dir().ok();
+    let Some(bundle) = core::find_bundle(exe_dir.as_deref(), resources.as_deref()) else {
+        return tell(app, "problem", &format!("No core is running at {target}, and this build has no core inside it. Start one with npm start in the repository, then reload."));
+    };
+    let Some(home) = core::home() else {
+        return tell(app, "problem", "Your home folder could not be found, so there is nowhere to keep the core's settings.");
+    };
+    let port = target.port_or_known_default().unwrap_or(4400);
+    let config = match core::ensure_config(&home, port) {
+        Ok((path, _)) => path,
+        Err(e) => return tell(app, "problem", &format!("The settings file could not be written: {e}")),
+    };
+    tell(app, "status", "Starting the core on this computer…");
+    let log = home.join(".annex").join("logs").join("desktop-core.log");
+    match core::LocalCore::start(&bundle, &config, &home, log.clone()) {
+        Ok(local) => {
+            let url = start_page(&local.url, local.token().or_else(token));
+            *state.0.lock().unwrap() = Some(local);
+            go(app, url);
+        }
+        Err(e) => {
+            let why = match e {
+                core::StartError::Spawn(e) => format!("it could not be started ({e})"),
+                core::StartError::Exited(code) => format!("it stopped while starting (exit code {})", code.map_or("none".into(), |c| c.to_string())),
+                core::StartError::Timeout => "it did not start listening in time".into(),
+            };
+            tell(app, "problem", &format!("The core on this computer did not start: {why}. Its output is in {}.", log.display()));
+        }
+    }
+}
+
+fn connect_in_background(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || connect(&app));
+}
+
+/// The Retry button on the starting page.
+#[tauri::command]
+fn retry(app: AppHandle) {
+    connect_in_background(&app);
+}
+
+/// Stops the core this app started. A core that was already running is left alone.
+fn stop_started(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Started>() {
+        if let Some(local) = state.0.lock().unwrap().take() {
+            local.stop();
+        }
+    }
 }
 
 /// Only Annex on this machine gets the token read from this machine's files.
@@ -138,6 +236,8 @@ fn landing(hub: &Url, link: &Url) -> Option<Url> {
 
 fn main() {
     let app = tauri::Builder::default()
+        .manage(Started::default())
+        .invoke_handler(tauri::generate_handler![retry])
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(
@@ -150,10 +250,10 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
-            let core = core_url();
             let hub = hub_url();
             let nav_hub = hub.clone();
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
+            // The starting page shows until a core answers; connect() then opens the chat page.
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Oriel")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
@@ -175,7 +275,6 @@ fn main() {
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Oriel", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
-            let reload_core = core.clone();
             let mut tray = TrayIconBuilder::with_id("annex").tooltip("Oriel").menu(&menu).show_menu_on_left_click(true);
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
@@ -183,10 +282,8 @@ fn main() {
             tray.on_menu_event(move |app, event| match event.id.as_ref() {
                 "show" => show(app),
                 "reload" => {
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.navigate(start_page(&reload_core, token()));
-                        show(app);
-                    }
+                    connect_in_background(app);
+                    show(app);
                 }
                 "quit" => app.exit(0),
                 _ => {}
@@ -198,6 +295,8 @@ fn main() {
             if let Err(e) = app.global_shortcut().register(shortcut) {
                 eprintln!("The Oriel shortcut is taken by another app: {e}");
             }
+
+            connect_in_background(app.handle());
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -237,7 +336,10 @@ fn main() {
         if let RunEvent::Reopen { .. } = event {
             show(app);
         }
-        let _ = (app, event);
+        // Quitting (the menu, ⌘Q, logging out) stops the core this app started.
+        if let RunEvent::Exit = event {
+            stop_started(app);
+        }
     });
 }
 

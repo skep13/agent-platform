@@ -230,8 +230,12 @@ Some later pieces were built first, to make it usable every day.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
 - Tauri desktop app: built, and opens the chat page signed in with this machine's
-  owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
-  tray, the global shortcut, notifications and a core on another machine.
+  owner token (tried on macOS 2026-12-19 against a local core). **Starts its own
+  core (2026-12-19):** the app carries the core and a Node.js runtime; on first
+  launch it writes `~/.annex/config.yaml`, starts the core, opens the chat page
+  signed in, and stops that core when it quits or crashes. A core already running
+  stays in charge ([DESKTOP.md](DESKTOP.md)). Still to try: the tray, the global
+  shortcut, notifications and a core on another machine.
 - One-command Docker install.
 
 ### M5 – Launch
