@@ -1754,3 +1754,7 @@ Owner wants the terminal harness built on the CachyOS laptop, then run on the Ma
 ### annex code from another machine (done)
 
 Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tasks`; approval events and `POST /api/tasks/:id/approvals/:aid`; `POST /api/tasks/:id/apply`; `GET /api/repos`. CLI: `annex code`, `repos`, `apply`, `reject`. See `docs/REMOTE-CODE.md`. Worktrees now live in `~/.annex/sandboxes`.
+
+### 2026-12-19 · Claude · Prompt icons and the chosen look in the apps
+
+Brought over from the Oriel trial, without the rename: the Prompt mark (`apps/web/public/mark.svg`, also the favicon, phone and desktop icons; the old orb is gone) and the look chosen on 2026-12-18. Tokens live at the top of `apps/web/src/styles.css`: teal accent, Terminal surface (Paper in light mode), SF Pro, Fraunces headings, JetBrains Mono, 3px corners. Every font size is in rem with the root at 112.5% (large text). Messages are bubbles on both sides, things animate in, and `prefers-reduced-motion` turns motion off. `chat.css` now uses those tokens instead of its own blues; red is kept for real problems. The block-letter ANNEX is text colour over teal, and `apps/web/test/wordmark.test.ts` checks every letter of the name has a glyph. If you rename the app (the `cteno` branches), add the new letters to `FONT` in `chat-lib.tsx` or that test fails.

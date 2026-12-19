@@ -69,7 +69,7 @@ function webDist(): string | null {
 
 const MAX_NOTE_CHARS = 20_000;
 const EVAL_OPTION_KEYS = ["models", "all", "max", "skill", "timeoutMs", "dryRun"];
-const MANIFEST_COLOUR = "#0e0f12";
+const MANIFEST_COLOUR = "#09090a";
 const MANIFEST_PNG_SIZES = [192, 512];
 const MAX_BODY_BYTES = 256 * 1024;
 const MAX_BODY_WITH_FILES_BYTES = MAX_BODY_BYTES + base64Length(MAX_TASK_UPLOAD_BYTES);
