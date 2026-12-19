@@ -586,6 +586,8 @@ button.nav.on{background:#16181c;color:var(--ink);box-shadow:0 0 0 1px var(--lin
       <h2 style="margin-top:14px">Connector file</h2>
       <p class="hint">For the AI selected above. Lost the file, or think someone else has it? Get a new one; the old file stops working.</p>
       <button type="button" class="ghost" id="regen">Get a new connector file</button>
+      <h2 style="margin-top:14px">Give to get</h2>
+      <p class="hint" id="contrib">Your models' work for other people's projects earns you more of the network's spare capacity.</p>
       <h2 style="margin-top:14px">Oriel</h2>
       <p class="hint">Link your personal agent: Oriel can then use the shared sandbox and receive fixes to run on your machine (always with your approval). Paste the key into Oriel's Global tab. Getting a new key stops the old one.</p>
       <button type="button" class="ghost" id="oriel-link">Get a key for Oriel</button>
@@ -1157,6 +1159,9 @@ async function loadSecurity(){
   $("em-state").textContent = !sec.email ? "Add an email to reset your password yourself." : sec.email_verified ? "Confirmed." :
     sec.email_ok ? "Not confirmed yet: check your inbox for the link." : "Not confirmed yet. Confirm it to connect a model: check your inbox for the link.";
   $("em-resend").hidden = !sec.email || sec.email_verified;
+  const c = sec.contribution || {given: 0, used: 0};
+  $("contrib").textContent = `Your models have done ${c.given} job${c.given === 1 ? "" : "s"} for other people; other people's models have done ${c.used} for you. ` +
+    "The more you give compared with what you use, the sooner your projects get spare capacity.";
   const rows = [];
   rows.push(Object.assign(el("div", "linked"), {}));
   rows[0].append(el("span", "", "Email and password"), el("span", sec.has_password ? "badge-ok" : "hint", sec.has_password ? "Set" : "Not set: choose one below"));

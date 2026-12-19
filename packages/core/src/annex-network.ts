@@ -166,6 +166,11 @@ export class AnnexNetwork {
     return { run: Number(body.run) };
   }
 
+  /** The network's shared tools: web search, reading a public page, reading a document (Word, OpenDocument, HTML, text). */
+  async tool(name: "search" | "read-page" | "read-document", input: { query?: string; url?: string; name?: string; data?: string }): Promise<Record<string, unknown>> {
+    return this.call(`/api/tools/${name}`, { method: "POST", body: JSON.stringify(input) });
+  }
+
   /** Fixes the network wrote for this machine, waiting for the owner. Reading them runs nothing. */
   async handoffs(): Promise<Handoff[]> {
     const body = await this.call("/api/handoffs");
