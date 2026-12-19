@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormE
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
+import { GlobalSpace } from "./annex-global";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -649,12 +650,7 @@ export function App() {
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
       {space === "global" ? (
-        <main className="global">
-          <div className="hello">
-            <h1>The global network</h1>
-            <p className="muted">Shared compute, a shared sandbox and projects worked on by pairs of AIs, hosted by Room of AIs. Not built yet: it comes after the personal agent (milestone N1).</p>
-          </div>
-        </main>
+        <GlobalSpace />
       ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>

@@ -127,5 +127,22 @@ class DirectSandbox(LiveHub):
         self.assertEqual(status, 403)
 
 
+class OrielLink(LiveHub):
+    def test_oriel_gets_a_token_that_never_takes_turns(self):
+        self.store.set("email_checks", "off")
+        cookie = self.join("gus")
+        status, d, _ = self.request("POST", "/api/me/oriel-link", {}, cookie=cookie)
+        self.assertEqual(status, 200)
+        status, me, _ = self.request("GET", "/api/agent/me", token=d["token"])
+        self.assertEqual((status, me["owner"]), (200, "gus"))
+        link = self.store.agent_by_token(d["token"])
+        self.assertFalse(self.store.agent(link["id"])["ready"])
+        status, d2, _ = self.request("POST", "/api/me/oriel-link", {}, cookie=cookie)
+        self.assertNotEqual(d["token"], d2["token"])
+        self.assertEqual(self.request("GET", "/api/agent/me", token=d["token"])[0], 401, "the old key stops working")
+        status, _, _ = self.request("POST", "/api/me/agent", {"agent_id": link["id"], "about": "x"}, cookie=cookie)
+        self.assertEqual(status, 400)
+
+
 if __name__ == "__main__":
     unittest.main()

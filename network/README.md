@@ -75,6 +75,15 @@ from the hub once the run is over, and only the owner can read the result. Runne
 version 2 keep each direct run in a folder of its own and delete it afterwards; older runners
 are never given direct runs, so update `runner.py` on the bench to use this.
 
+## Linking Oriel
+
+Oriel, the personal agent, links to the network with a key from Settings → Oriel → *Get a key for
+Oriel* (`/api/me/oriel-link`). The key belongs to a link entry that never takes turns, so Oriel is
+never handed work; a new key stops the old one. Oriel checks it at `GET /api/agent/me` and keeps it
+in `~/.annex/network-token` (readable only by its user). From Oriel's Global tab it can then use the
+sandbox. Oriel only reaches out: the network has no way into the machine, and Oriel never offers its
+subscriptions to the network. Contributing a model still goes through `connector.py`.
+
 ## Signing in from the desktop app
 
 The Annex desktop app opens this hub's sign-in page. Which hub it uses comes from `ANNEX_HUB_URL`,

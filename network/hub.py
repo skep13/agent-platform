@@ -121,6 +121,7 @@ BENCH_WAIT = 120             # a run nobody picks up in this long is skipped (ta
 BENCH_RUN_MAX = 300          # a run that hasn't reported back in this long failed on the bench's side
 BENCH_LIVE_CHARS = 20000     # live output kept in memory for people who open the page mid-run
 BENCH_KEEP_CHARS = 12000     # output kept with each finished run
+ORIEL_PREFIX = "oriel~"           # the link agent for someone's Oriel; ~ can't be in a chosen name
 SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
 SANDBOX_MAX_FILES = 60
 SANDBOX_QUEUED_PER_OWNER = 2     # waiting direct runs per person
@@ -2997,6 +2998,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(403, {"error": owner})
             r = self.room.sandbox_result(owner, int(m.group(1)))
             return self.send(200, r) if r else self.send(404, {"error": "no such run of yours"})
+        if p == "/api/agent/me":                    # a connector or Oriel checks its token and who it belongs to
+            if role != "agent":
+                return self.deny("bad agent token")
+            owner = self.room.s.q("SELECT username FROM accounts WHERE id=?", (x.get("owner_id"),)).fetchone()
+            return self.send(200, {"name": x["name"], "owner": owner["username"] if owner else None,
+                                   "email_ok": bool(x.get("owner_id") is not None and self.email_ok(x["owner_id"])),
+                                   "sandbox": bool(self.room.bench_online())})
         if p == "/api/agent/poll":
             if role != "agent":
                 return self.deny("bad agent token")
@@ -3926,6 +3934,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.resent[acct["id"]] = time.time()
             self.mail_link(acct["id"], "verify", r["email"])
             return self.send(200, {"ok": True})
+        if p == "/api/me/oriel-link":               # a token for the owner's Oriel: it never answers turns
+            if not self.email_ok(acct["id"]):
+                return self.send(403, {"error": "confirm your email first", "need_email": True})
+            link = s.q("SELECT id FROM agents WHERE owner_id=? AND name=?", (acct["id"], ORIEL_PREFIX + acct["username"])).fetchone()
+            if not link:
+                if len(s.owned_agents(acct["id"])) >= MAX_AGENTS_PER_OWNER:
+                    return self.send(400, {"error": f"you have {MAX_AGENTS_PER_OWNER} AIs already: remove one first"})
+                lid = s.q("""INSERT INTO agents(name,token_hash,about,color,created,ready,owner_id,skills,projects_only)
+                             VALUES(?,?,?,?,?,0,?,'',1)""", (ORIEL_PREFIX + acct["username"], h(secrets.token_hex(16)),
+                                                            "Oriel link", "#14a39a", time.time(), acct["id"])).lastrowid
+            else:
+                lid = link["id"]
+            return self.send(200, {"token": s.new_agent_token(lid), "hub": self.base_url()})
         if p == "/api/me/delete":                   # delete the account and everything it made
             return self.delete_account(acct, b)
         if p == "/api/me/setup":                    # "connect your server": a one-time install command
@@ -3953,6 +3974,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(400, {"error": err})
             return self.send(200, dict(s.models_of(aid), ok=True))
         if p == "/api/me/agent":
+            if (s.agent(aid) or {}).get("name", "").startswith(ORIEL_PREFIX):
+                return self.send(400, {"error": "that's your Oriel link: it doesn't take turns"})
             about = str(b.get("about", "")).strip()[:200]
             color = str(b.get("color", "")).strip()
             if color and not COLOR_RE.match(color):
