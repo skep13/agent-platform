@@ -68,12 +68,12 @@ export function ExtensionMark({ className = "size-6", variant }: { className?: s
   );
 }
 
-/** Personal app mark. Several candidates until the app has a name. */
+/** Oriel's mark (the personal agent). Prompt is the chosen one; the rest stay to compare. */
 export function PersonalMark({ className = "size-6", variant }: { className?: string; variant?: string }) {
   const d = useDesign();
   const v = variant ?? d.personalLogo;
   return (
-    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Personal agent logo">
+    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Oriel logo">
       {v === "lit" && (<><rect x="8" y="8" width="48" height="48" rx="12" fill="none" stroke="var(--text)" strokeWidth="5" /><circle cx="32" cy="32" r="9" fill="var(--accent)" /></>)}
       {v === "prompt" && (<><rect x="6" y="6" width="52" height="52" rx="12" fill="var(--text)" /><path d="m19 23 10 9-10 9" fill="none" stroke="var(--bg)" strokeWidth="5.5" strokeLinecap="round" strokeLinejoin="round" /><rect x="33" y="38" width="13" height="5.5" rx="2.5" fill="var(--accent)" /></>)}
       {v === "corner" && (<><rect x="6" y="19" width="39" height="39" rx="7" fill="var(--accent)" /><rect x="35" y="6" width="23" height="23" rx="6" fill="none" stroke="var(--text)" strokeWidth="4.5" /></>)}

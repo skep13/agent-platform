@@ -99,9 +99,8 @@ Owner's call. It replaces the **Names** section above where they differ.
 - **Annex** is the global version: the shared space the app mock-ups called
   **Global** (Annex Network). Inside the app it is labelled Annex.
 - The **personal**, self-hosted agent (what this repo's core and `annex`
-  command are today) is a separate product. It needs a new name and probably
-  its own repository. The name is open; until it is chosen the prototype says
-  "Personal". Do not rename code, commands or `~/.annex` until both are decided.
+  command are today) is a separate product. It is named **Oriel** (see the
+  entry below) and probably gets its own repository. Do not rename code, commands or `~/.annex` until both are decided.
 - **Tether** is not a candidate: it was an earlier name for Annex. Remove it
   from the Room of AIs site's project list.
 
@@ -132,3 +131,17 @@ so red is now used only for real problems. Source: `sites/annex/icon.svg`.
 The current web and desktop app icons (`apps/web/public`, `apps/desktop`)
 belong to the personal agent, so they keep the old icon until its name and
 its Prompt logo are settled.
+
+### 2026-12-18 · The personal agent is Oriel
+
+The owner asked Claude to name it. **Oriel** is the personal, self-hosted
+agent. An oriel is a window that projects from a building: your own view
+out, beside the Annex wing of the Room of AIs. Short, says well, and fine as
+a command (`oriel`). A web search found no AI agent, CLI or npm package
+using the name (checked 2026-12-18; not a trademark search).
+
+- Logo: Prompt (see the look direction above).
+- The design lab uses the name. The code, the `annex` command, `ANNEX_*`
+  settings, `~/.annex` and the app icons are **not** renamed yet. That
+  happens together with moving Oriel into its own repository, which the
+  owner has not approved yet.

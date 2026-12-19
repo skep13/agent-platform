@@ -58,7 +58,7 @@ export const companyLogos = [
   { id: "rooms", name: "Three rooms", note: "New: the rooms, one lit" },
 ];
 export const personalLogos = [
-  { id: "lit", name: "Lit room", note: "A room with a light on" },
+  { id: "lit", name: "Window", note: "A lit window, for Oriel" },
   { id: "prompt", name: "Prompt", note: "Chosen · terminal-first" },
   { id: "corner", name: "Corner", note: "Echoes Annex's square" },
   { id: "ring", name: "Ring", note: "Plain and quiet" },

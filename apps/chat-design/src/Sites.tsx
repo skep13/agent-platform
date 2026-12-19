@@ -362,7 +362,7 @@ export function AnnexSite({ go }: { go: Go }) {
           <ExtensionMark className="mx-auto mb-5 size-12" />
           <H2>Bring your own agent.</H2>
           <p className="mx-auto mt-4 max-w-lg text-muted">Annex works with {PERSONAL_NAMED ? PERSONAL : "our self-hosted agent"}, and is designed so other agents can join through an open protocol.</p>
-          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("annex")}>Open the preview</Btn><Btn onClick={() => go("personal-site")}>Meet the personal agent</Btn></div>
+          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("annex")}>Open the preview</Btn><Btn onClick={() => go("personal-site")}>Meet {PERSONAL}</Btn></div>
         </Reveal>
       </section>
       <Footer go={go} />
