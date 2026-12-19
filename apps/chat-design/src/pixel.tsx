@@ -4,8 +4,65 @@ import type { CSSProperties } from "react";
  * Oriel's pixel marks. Each is a bitmap: "#" is the text colour, "t" the accent,
  * "." empty. The same bitmap draws the SVG icon and the terminal art, where two
  * pixel rows share one line of half-block characters (▀ ▄ █), so a pixel is square.
+ * "b" is the background colour, for eyes and cut-outs inside a filled shape.
  */
 export const bitmaps: Record<string, string[]> = {
+  oriole: [
+    "........###...",
+    ".......#####..",
+    ".......##b####",
+    ".......#####..",
+    "..##..#tttt#..",
+    "..####ttttt#..",
+    "...###tttttt..",
+    "....##tttttt..",
+    ".....##tttt...",
+    ".......#..#...",
+    ".....########.",
+    "..............",
+  ],
+  owl: [
+    ".#........#.",
+    ".##......##.",
+    ".##########.",
+    "#tttt##tttt#",
+    "#tbbt##tbbt#",
+    "#tttt##tttt#",
+    "#####bb#####",
+    "############",
+    "##b######b##",
+    ".##b####b##.",
+    "..########..",
+    "...#....#...",
+  ],
+  cat: [
+    "tttttttttttt",
+    "ttt#ttt#tttt",
+    "ttt##t##tttt",
+    "ttt#####tttt",
+    "ttt#b#b#tttt",
+    "ttt#####tttt",
+    "tt#######ttt",
+    "tt########tt",
+    "t#########tt",
+    "t##########t",
+    "t##########t",
+    "############",
+  ],
+  fox: [
+    "#..........#",
+    "##........##",
+    "#t#......#t#",
+    "#tt######tt#",
+    "############",
+    "##bb####bb##",
+    "############",
+    ".##########.",
+    "..###bb###..",
+    "...######...",
+    "....####....",
+    ".....##.....",
+  ],
   bay: [
     "...########...",
     "..##########..",
@@ -52,7 +109,7 @@ export const bitmaps: Record<string, string[]> = {
   ],
 };
 
-const fill = (c: string) => (c === "#" ? "var(--text)" : c === "t" ? "var(--accent)" : null);
+const fill = (c: string) => (c === "#" ? "var(--text)" : c === "t" ? "var(--accent)" : c === "b" ? "var(--bg)" : null);
 
 /** A bitmap as an SVG icon, centred in a square. */
 export function PixelMark({ id, className = "size-6", label = "Oriel logo" }: { id: string; className?: string; label?: string }) {
@@ -73,8 +130,8 @@ export function PixelMark({ id, className = "size-6", label = "Oriel logo" }: { 
 }
 
 /* The terminal's own colours: a terminal stays dark whatever the page does. */
-const TERM = { text: "#e4e4e4", accent: "#14a39a", dim: "#86888c" };
-const termColour = (c: string | undefined) => (c === "#" ? TERM.text : c === "t" ? TERM.accent : null);
+const TERM = { text: "#e4e4e4", accent: "#14a39a", dim: "#86888c", bg: "#09090a" };
+const termColour = (c: string | undefined) => (c === "#" ? TERM.text : c === "t" ? TERM.accent : c === "b" ? TERM.bg : null);
 
 /** ORIEL in 3×5 block letters, padded to six rows so it fits three half-block lines. */
 const LETTERS: Record<string, string[]> = {
