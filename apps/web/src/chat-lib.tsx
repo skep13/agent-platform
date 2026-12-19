@@ -38,22 +38,23 @@ export function dayOf(at: string): string {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : days < 7 ? "This week" : d.toLocaleDateString([], { month: "long", year: "numeric" });
 }
 
-/** The block-letter ANNEX from the terminal: text colour on top, teal below. */
+/** The block-letter ORIEL from the terminal: text colour on top, teal below. */
 export const FONT: Record<string, string[]> = {
-  A: ["010", "101", "111", "101", "101"],
-  N: ["1001", "1101", "1011", "1001", "1001"],
-  X: ["101", "101", "010", "101", "101"],
-  E: ["111", "100", "111", "100", "111"],
+  O: ["111", "101", "101", "101", "111"],
+  R: ["110", "101", "110", "101", "101"],
+  I: ["1", "1", "1", "1", "1"],
+  E: ["111", "100", "110", "100", "111"],
+  L: ["100", "100", "100", "100", "111"],
 };
 const BANDS = ["var(--ink)", "var(--ink)", "var(--ink)", "var(--accent-base)", "var(--accent-base)"];
 const LETTER_GAP = 1;
-export const NAME = [..."ANNEX"];
+export const NAME = [..."ORIEL"];
 const LEFT_EDGES = NAME.map((_, i) => NAME.slice(0, i).reduce((edge, letter) => edge + FONT[letter]![0]!.length + LETTER_GAP, 0));
 const NAME_WIDTH = NAME.reduce((width, letter) => width + FONT[letter]![0]!.length + LETTER_GAP, -LETTER_GAP);
 
 export function Wordmark() {
   return (
-    <svg className="wordmark" viewBox={`0 0 ${NAME_WIDTH} 5`} role="img" aria-label="Annex">
+    <svg className="wordmark" viewBox={`0 0 ${NAME_WIDTH} 5`} role="img" aria-label="Oriel">
       {NAME.map((letter, i) =>
         FONT[letter]!.map((row, y) => [...row].map((bit, x) => bit === "1" && <rect key={`${i}-${x}-${y}`} x={LEFT_EDGES[i]! + x} y={y} width="0.94" height="0.94" fill={BANDS[y]} />)),
       )}

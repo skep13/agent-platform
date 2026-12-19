@@ -120,7 +120,7 @@ export function RunsView({ skin, fail }: { skin: Skin; fail: (e: unknown) => voi
   if (open) return <RunOpen skin={skin} run={open} fail={fail} back={() => (setOpen(null), void reload())} />;
   return (
     <>
-      <p className={c.dim}>Training runs Annex started or follows. Open one for its log and metrics, pick two to compare them. Stopping asks you first and works like <code>annex run stop</code>.</p>
+      <p className={c.dim}>Training runs Oriel started or follows. Open one for its log and metrics, pick two to compare them. Stopping asks you first and works like <code>annex run stop</code>.</p>
       <div className={c.actions}>
         <button onClick={() => void reload()}>Refresh</button>
         <button disabled={picked.length !== 2} onClick={() => void compare()}>Compare the two picked</button>

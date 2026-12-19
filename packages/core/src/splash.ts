@@ -19,12 +19,13 @@ const ORIOLE = [
   "............",
 ];
 const FONT: Record<string, string[]> = {
-  A: [".#.", "#.#", "###", "#.#", "#.#"],
-  N: ["#..#", "##.#", "#.##", "#..#", "#..#"],
-  X: ["#.#", "#.#", ".#.", "#.#", "#.#"],
+  O: ["###", "#.#", "#.#", "#.#", "###"],
+  R: ["##.", "#.#", "##.", "#.#", "#.#"],
+  I: ["#", "#", "#", "#", "#"],
   E: ["###", "#..", "##.", "#..", "###"],
+  L: ["#..", "#..", "#..", "#..", "###"],
 };
-const NAME = "ANNEX";
+const NAME = "ORIEL";
 const COLOURS: Record<string, string> = { "#": "#e4e4e4", t: "#14a39a", b: "#09090a" };
 
 const fg = (hex: string, text: string): string => {
@@ -91,7 +92,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
   const paint = (hex: string, text: string) => (colour ? fg(hex, text) : text);
   const dim = (t: string) => paint("#86888c", t);
   const rows = [
-    `${paint("#e4e4e4", "Welcome to Annex")}  ${dim("your own AI agent")}`,
+    `${paint("#e4e4e4", "Welcome to Oriel")}  ${dim("your own AI agent")}`,
     "",
     `${dim("model   ")}${paint("#5fd6cc", info.model)}  ${dim(`mode ${info.mode}`)}`,
     `${dim("repo    ")}${info.repo}`,
@@ -100,7 +101,7 @@ export function welcomeBox(info: WelcomeInfo, colour: boolean, width = 76): stri
     "",
     `${paint("#5fd6cc", "Tips")}  ${dim("/help  ·  @file  ·  /mode plan  ·  /undo  ·  /apply")}`,
   ];
-  const title = ` Annex v${info.version} `;
+  const title = ` Oriel v${info.version} `;
   const inner = width - 2;
   const top = `╭─${title}${"─".repeat(Math.max(0, inner - title.length - 1))}╮`;
   const body = rows.map((r) => {
