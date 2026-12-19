@@ -24,7 +24,7 @@ Some later pieces were built first, to make it usable every day.
   with `ANNEX_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
   webhook; web search and chosen sites for jobs; `annex doctor`;
-  `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
+  the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
 - **Built on `m1-complete-cteno`:** `annex diff` and apply modes; containers
   as an optional runner per coding job (Docker or Podman; on a host with no

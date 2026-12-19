@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createAssistant } from "../src/assistant.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
-import { importHermes } from "../src/import-hermes.js";
-import { listPending, readMemory, writeMemory } from "../src/knowledge.js";
+import { readMemory, writeMemory } from "../src/knowledge.js";
 import type { TurnFn } from "../src/llm.js";
 import { forgetTool, scheduleTools } from "../src/owner-tools.js";
 import { Registry } from "../src/registry.js";
@@ -191,54 +190,5 @@ describe("webhook jobs", () => {
     const { checks } = (await (await app.request("/api/doctor")).json()) as { checks: { name: string; ok: boolean | null }[] };
     expect(checks.map((c) => c.name)).toEqual(expect.arrayContaining(["Models", "Worker", "Sandbox", "Memory", "Skills", "Jobs", "Telegram", "Discord"]));
     expect(checks.find((c) => c.name === "Models")!.ok).toBe(true);
-  });
-});
-
-describe("importing Hermes", () => {
-  function hermes() {
-    const src = tmp();
-    mkdirSync(join(src, "memories"));
-    writeFileSync(join(src, "memories", "MEMORY.md"), "Uses lab3 for models\n§\nPrefers short answers\nwith examples\n§\n");
-    writeFileSync(join(src, "memories", "USER.md"), "Name is Sam");
-    for (const [cat, name, body] of [
-      ["software", "tdd", "---\nname: tdd\ndescription: shipped\n---\nsteps"],
-      ["mine", "deploy-site", "---\nname: Deploy Site\ndescription: How I deploy\n---\n1. build"],
-      ["mine", "backup", "---\ndescription: back up\n---\nsteps"],
-    ]) {
-      mkdirSync(join(src, "skills", cat!, name!), { recursive: true });
-      writeFileSync(join(src, "skills", cat!, name!, "SKILL.md"), body!);
-    }
-    writeFileSync(join(src, "skills", ".bundled_manifest"), "tdd:abc123\n");
-    mkdirSync(join(src, "cron"));
-    writeFileSync(join(src, "cron", "jobs.json"), JSON.stringify({ jobs: [{ name: "morning", schedule: "0 8 * * *", prompt: "news" }] }));
-    return src;
-  }
-
-  it("brings memories over as notes, own skills for approval, and lists jobs", () => {
-    const home = tmp();
-    const r = importHermes(hermes(), home);
-    expect(r.notes).toBe(3);
-    expect(readMemory(home)).toBe("- About the owner: Name is Sam\n- Uses lab3 for models\n- Prefers short answers with examples\n");
-    expect(r.skills.sort()).toEqual(["backup", "deploy-site"]);
-    expect(listPending(home).map((s) => s.name)).toEqual(["backup", "deploy-site"]);
-    expect(r.jobs).toEqual(["morning: 0 8 * * * - news"]);
-  });
-
-  it("does not bring anything over twice", () => {
-    const home = tmp();
-    const src = hermes();
-    importHermes(src, home);
-    const again = importHermes(src, home);
-    expect(again.notes).toBe(0);
-    expect(again.skills).toEqual([]);
-    expect(again.skillsSkipped.sort()).toEqual(["backup", "deploy-site"]);
-  });
-
-  it("refuses a folder that is not there, and leaves Hermes as it was", () => {
-    expect(() => importHermes(join(tmp(), "nope"), tmp())).toThrow(/No Hermes folder/);
-    const src = hermes();
-    importHermes(src, tmp());
-    expect(readFileSync(join(src, "memories", "USER.md"), "utf8")).toBe("Name is Sam");
-    expect(existsSync(join(src, "skills", "mine", "backup", "SKILL.md"))).toBe(true);
   });
 });

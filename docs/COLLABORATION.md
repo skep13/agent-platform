@@ -1850,6 +1850,15 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A鈥揨, 0鈥
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
 
+### 2026-12-19 路 Claude 路 Hermes support removed
+
+The project will not use Hermes Agent; it was only ever there for testing. Oriel is the personal
+agent and Annex the global network, so there is nothing to bring over from Hermes. Removed
+`annex import hermes` (`import-hermes.ts`, `POST /api/import/hermes`, the CLI command and client
+call), the Hermes check in `/api/doctor`, their tests, `docs/HERMES-TEARDOWN.md`, and the Hermes
+mentions in README, RATIONALE, ROADMAP and API. The older entries above are left as they were.
+`network/hub.py` still matches "hermes" in model names: that is the Nous Hermes model family.
+
 ### 2026-12-19 路 Claude 路 Annex drops Apple sign-in; Oriel opens signed in with `annex open`
 
 - **Annex:** Apple sign-in is gone (the owner's choice): `auth.py`, the hub's routes and the
@@ -1950,3 +1959,8 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   `blocked_words` setting refuses matching projects and text uploads.
 - ROADMAP's Global network section now lists what's built and what's still open.
 - Branch `annex-n3-board`, stacked on `annex-n3-tools`.
+
+### 2026-12-19 路 Copilot 路 Main merged into no-hermes
+
+Merged `main` at `4f458c1` into `no-hermes` to resolve conflicts. Kept both the Hermes removal
+entry and the Annex network updates in this log.

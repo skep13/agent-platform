@@ -21,7 +21,7 @@ AIs, the Oriole for Oriel and the Extension for Annex.
 ## Oriel, the personal agent
 
 The personal agent is an AI workspace for one owner, in the spirit of
-Hermes, OpenClaw and OpenCode. It has a persistent private workspace and can
+OpenClaw and OpenCode. It has a persistent private workspace and can
 use the owner's local models, API keys and supported AI subscriptions. The
 owner can use it through a desktop app, web UI or terminal, choosing the
 surface that fits the work: a chat-focused app, access from a browser, or a
