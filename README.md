@@ -338,9 +338,10 @@ providers:
 | `packages/provider-google` | The adapter for Gemini models (`kind: google`), on Google's official SDK |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
+| `apps/chat-design` | The design lab, and the Room of AIs, Oriel and Annex websites built from it (`npm run build:sites`) |
 | `network` | The Room of AIs Global hub, connector and sandbox, with the sign-in (ported from the original Room of AIs; Python) |
-| `sites` | Websites: `roomofais` (the company) and `annex` (the product), with logo and name explorations |
-| `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and the terminal art generators |
+| `brand` | The chosen marks: Room of AIs, Oriel and Annex |
+| `scripts` | Helpers: `move-core-to-agent.sh` (run the core as its own macOS user), `deploy-dev.py` and `devsite.py` (the test site), `set-lab3-key.sh`, and `oriel-icons.py` (the app icons from the Oriole) |
 | `docs/DECISIONS.md` | Decisions already made by the owner |
 | `docs/COLLABORATION.md` | How people and assistants work together here, with the hand-off log |
 | `docs/PLAN.md` | Decisions, architecture and milestones |
