@@ -1,0 +1,93 @@
+name: Desktop release (macOS)
+# Builds Oriel.app with its own core, signs it with the owner's Developer ID, notarises and
+# staples it, and uploads the disk images. Started by hand, or by pushing a tag like
+# oriel-v0.1.0 (which also makes a draft GitHub release). See docs/RELEASE-MACOS.md for the
+# secrets it needs. Without them it still builds, signed ad hoc, and says so.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["oriel-v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: aarch64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      # setup-node installs the official, self-contained Node.js build, which is what goes in the app.
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run build
+      # Only secrets that are set are passed on, so the bundler never sees an empty one.
+      - name: Signing and notarisation
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -z "$CERTIFICATE" ] || [ -z "$SIGNING_IDENTITY" ]; then
+            echo "::warning::No Developer ID secrets: this build is signed ad hoc and will not open on other Macs without a warning."
+            { echo "APPLE_SIGNING_IDENTITY=-"; echo "SIGNED=adhoc"; } >> "$GITHUB_ENV"
+            exit 0
+          fi
+          { echo "APPLE_CERTIFICATE=$CERTIFICATE"; echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"; echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY"; echo "SIGNED=developer-id"; } >> "$GITHUB_ENV"
+          if [ -n "$API_KEY_P8" ] && [ -n "$API_KEY" ] && [ -n "$API_ISSUER" ]; then
+            key="$RUNNER_TEMP/AuthKey_${API_KEY}.p8"
+            printf '%s\n' "$API_KEY_P8" > "$key"
+            { echo "APPLE_API_KEY=$API_KEY"; echo "APPLE_API_ISSUER=$API_ISSUER"; echo "APPLE_API_KEY_PATH=$key"; echo "NOTARISED=yes"; } >> "$GITHUB_ENV"
+          else
+            echo "::warning::No App Store Connect API key: the build is signed but not notarised."
+          fi
+      - run: npm -w @agent-platform/desktop run build:release -- -- --locked
+      - name: Check the signature
+        run: |
+          app=apps/desktop/src-tauri/target/release/bundle/macos/Oriel.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -d --entitlements - "$app/Contents/MacOS/node"
+          if [ "${NOTARISED:-}" = yes ]; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          fi
+      - name: Start the bundled core
+        run: |
+          home="$RUNNER_TEMP/home"; mkdir -p "$home"
+          app=apps/desktop/src-tauri/target/release/bundle/macos/Oriel.app
+          printf 'server:\n  port: 4472\n  auth: token\ndataDir: ./data\n' > "$home/config.yaml"
+          HOME="$home" AGENT_PLATFORM_CONFIG="$home/config.yaml" ANNEX_EXIT_WITH_PARENT=1 \
+            "$app/Contents/MacOS/node" "$app/Contents/Resources/core/packages/core/dist/main.js" < <(sleep 20) > "$home/core.log" 2>&1 &
+          for i in $(seq 1 30); do grep -q '^annex-ready ' "$home/core.log" && break; sleep 1; done
+          cat "$home/core.log"
+          grep -q '^annex-ready ' "$home/core.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oriel-macos-${{ matrix.arch }}-${{ env.SIGNED }}
+          path: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+  release:
+    if: startsWith(github.ref, 'refs/tags/oriel-v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dmg, pattern: "oriel-macos-*-developer-id", merge-multiple: true }
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls dmg/*.dmg >/dev/null 2>&1 || { echo "::error::No Developer ID builds to release; add the signing secrets first."; exit 1; }
+          gh release create "$GITHUB_REF_NAME" dmg/*.dmg --repo "$GITHUB_REPOSITORY" --draft --title "Oriel ${GITHUB_REF_NAME#oriel-v}" --notes "Oriel for macOS. Open the disk image and drag Oriel to Applications."
