@@ -258,8 +258,8 @@ is only better than personal mode once enough good models are connected.
 4. **Network N3:** shared tools, contribution-weighted sharing, the public
    project board, terms of use and abuse handling at scale.
 
-Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and the
-board/terms one, stacked on #47; none merged or deployed yet):
+Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and #59,
+stacked on #47; none merged or deployed yet):
 
 - **N1:** accounts finished (email checks before connecting a model, resend,
   reset-email limits, deleting your account); the global sandbox open to
