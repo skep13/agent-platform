@@ -1849,3 +1849,16 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · The desktop app starts its own core
+
+`apps/desktop` now carries a core: `scripts/bundle-core.mjs` copies the built core, web app,
+skill store, both adapters and their locked production packages into `src-tauri/core/`, and a
+self-contained Node.js into `src-tauri/binaries/` (both gitignored; `tauri.bundle.conf.json`
+adds them to the bundle). On launch the app opens a core that already answers, else starts its
+own with `~/.annex/config.yaml` (written on first launch if missing), waits for the core's
+`annex-ready` line, and opens the chat page signed in. Quitting closes the core's stdin
+(`ANNEX_EXIT_WITH_PARENT=1` in `packages/core/src/main.ts`), so a crash also takes it down.
+Tried in the built app with a scratch HOME on port 4472: first launch, quit, `kill -9`, an
+already-running core left alone, and the starting page's Try again. See docs/DESKTOP.md.
+

@@ -1,0 +1,73 @@
+# The desktop app
+
+`apps/desktop` is a Tauri app around the chat page. It carries its own core, so on a Mac
+with nothing else installed it starts one, and it can also open a core that already runs on
+this machine or on another one.
+
+## What happens when it starts
+
+1. It shows a starting page and looks for a core at `ANNEX_SERVER`, else the first line of
+   `~/.annex/server-url`, else `http://127.0.0.1:4400`.
+2. **A core already answers there** (`/api/info` replies): the app opens it. It did not
+   start that core, so it never stops it.
+3. **Nothing answers, and the address is on this machine:** the app starts the core it
+   carries.
+   - The config is `AGENT_PLATFORM_CONFIG` if set, else `~/.annex/config.yaml`. When that
+     file is missing the app writes a default one (owner-only permissions): the core on
+     127.0.0.1 at the port of the address above, sign-in by token, a local Ollama at
+     `127.0.0.1:11434` as the first model server (picked up whenever it runs), and
+     `~/annex-files` as the folder chats work in. An existing file is never changed.
+   - The core's output goes to `~/.annex/logs/desktop-core.log`.
+   - The core runs with a pipe on its stdin and `ANNEX_EXIT_WITH_PARENT=1`, and prints
+     `annex-ready <url>` once it listens. The app waits for that line (up to 45 seconds).
+4. **Nothing answers, and the address is another machine:** the app says so, with a Try
+   again button. It never starts a core for another machine.
+5. The chat page opens signed in. The owner token rides in the URL fragment, which is
+   never sent over the network; the page trades it for a session cookie and removes it.
+   A core on another machine gets no token from this machine's files and shows its own
+   sign-in page.
+
+Quitting the app (the menu, ⌘Q, the tray's Quit, logging out) stops the core it started:
+the app closes the core's stdin, the core shuts down cleanly, and after 8 seconds it is
+killed. If the app is killed or crashes, the pipe closes anyway and the core shuts down
+by itself. Closing the window only hides it; the tray icon and the Dock bring it back.
+
+Owner rights still come only from the token. Being on 127.0.0.1 grants nothing.
+
+## Building
+
+Needs Rust, the Tauri prerequisites for your system, and Node 22 or later.
+
+```bash
+npm install
+npm run build                                   # core, adapters, cli and web
+npm -w @agent-platform/desktop run build         # bundles the core, then builds Oriel.app
+```
+
+`scripts/bundle-core.mjs` (also `npm -w @agent-platform/desktop run bundle-core`) puts
+these inside the app:
+
+- `src-tauri/core/`: `packages/core/dist`, `apps/web/dist` and `skill-store` in the same
+  layout as the repository, the Anthropic and Google adapters, and only the production
+  packages they need, copied from `node_modules` at the versions in `package-lock.json`.
+- `src-tauri/binaries/node-<target>`: the Node.js runtime, taken from `--node <path>`, else
+  `ORIEL_NODE`, else the node running the script. It must be self-contained, like the
+  official build from nodejs.org or `actions/setup-node`. A Homebrew node links to
+  Homebrew's libraries and would not start on another Mac, so the script refuses it. On
+  macOS a universal binary is thinned to the target's architecture.
+
+`src-tauri/tauri.bundle.conf.json` adds both to the bundle. Without it
+(`npm -w @agent-platform/desktop run build:bare`, `tauri dev`, `cargo test`) the app
+carries no core. Such a build opens a running core, or, for development, starts one from
+`ANNEX_CORE_DIR` (a folder laid out like the repository, such as the repository itself)
+with the node in `ANNEX_NODE`.
+
+## Trying it without touching your own setup
+
+```bash
+S=$(mktemp -d)
+HOME=$S ANNEX_SERVER=http://127.0.0.1:4472 \
+  apps/desktop/src-tauri/target/release/bundle/macos/Oriel.app/Contents/MacOS/annex-desktop
+```
+
+This writes `$S/.annex/config.yaml`, starts the core on port 4472 and opens the chat page.
