@@ -621,6 +621,37 @@ folder, and never skips the ownership and link checks.
   file inside it, and that check runs only after the elevated CLI has
   already started from it (see above).
 
+## Install script
+
+`scripts/install.sh` installs the core and the `annex` command for your own
+user on Linux and macOS, from source:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh -s -- --service
+```
+
+- It needs git and Node 22 or newer with npm, refuses to run as root, and
+  never uses sudo.
+- The code goes in `~/.local/share/agent-platform` (`--dir`, or `ORIEL_DIR`),
+  at the branch or tag given by `--ref` (`ORIEL_REF`, default `main`). It runs
+  `npm ci` and `npm run build` there.
+- It writes two commands to `~/.local/bin` (`--bin`, or `ORIEL_BIN`): `annex`,
+  and `annex-core`, which starts the core in the terminal. Both default
+  `AGENT_PLATFORM_CONFIG` to `~/.annex/config.yaml`; `annex` also defaults
+  `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
+  folder.
+- It writes `~/.annex/config.yaml` only when it is missing and
+  `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400
+  (`ORIEL_PORT`), an Ollama on this machine, and `~/annex-files` as the folder
+  chats work in (made a git repository with one empty commit if new or empty).
+  The desktop app reads and writes the same file, so the two share one core.
+- `--service` runs `annex install` at the end, so the core starts on login.
+- Run it again to update: it fetches `--ref` and builds again. It only
+  changes a folder it made (it leaves a marker file there), refuses one with
+  changes of its own, and never overwrites a command in `--bin` it did not
+  write.
+
 ## Docker
 
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
