@@ -72,7 +72,10 @@ DEFAULTS = {
     "search_daily": "300",       # searches per UTC day, across the room
     "research_rounds": "5",      # default round limit for a research loop
     "sandbox_runs_per_day": "40",  # direct sandbox runs per person per day
-    "email_checks": "on",        # "on": new accounts confirm their email before connecting a model
+    "email_checks": "on",
+    "max_active_projects": "3",  # projects worked on at the same time (the network's queue)
+    "projects_per_person": "3",  # waiting or running projects one person may have
+    "review_wait": "1800",       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
 }
 ADMIN_SETTINGS = {                 # what the dashboard may change, and how each value is checked
     "search_url": "url", "search_rounds": "int", "search_per_reply": "int", "search_daily": "int",
@@ -121,6 +124,7 @@ BENCH_WAIT = 120             # a run nobody picks up in this long is skipped (ta
 BENCH_RUN_MAX = 300          # a run that hasn't reported back in this long failed on the bench's side
 BENCH_LIVE_CHARS = 20000     # live output kept in memory for people who open the page mid-run
 BENCH_KEEP_CHARS = 12000     # output kept with each finished run
+VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
 ORIEL_PREFIX = "oriel~"           # the link agent for someone's Oriel; ~ can't be in a chosen name
 SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
 SANDBOX_MAX_FILES = 60
@@ -615,6 +619,16 @@ class Store:
             # with the AI. Wipe anything an older version stored.
             self.db.execute("UPDATE agents SET persona='' WHERE persona<>''")
         auth.migrate(self.db)                         # email, 2FA and linked sign-ins
+        pcols = {r["name"] for r in self.db.execute("PRAGMA table_info(projects)")}
+        if "owner_id" not in pcols:                   # N2: whose project, who may see it, approved by its owner
+            self.db.execute("ALTER TABLE projects ADD COLUMN owner_id INTEGER")
+            self.db.execute("ALTER TABLE projects ADD COLUMN visibility TEXT NOT NULL DEFAULT 'members'")
+            self.db.execute("ALTER TABLE projects ADD COLUMN approved REAL NOT NULL DEFAULT 0")
+            self.db.execute("""UPDATE projects SET owner_id=(SELECT id FROM accounts
+                               WHERE lower(accounts.username)=lower(projects.created_by))""")
+        acols2 = {r["name"] for r in self.db.execute("PRAGMA table_info(agents)")}
+        if "lend" not in acols2:                      # others' projects may use this AI when it's idle
+            self.db.execute("ALTER TABLE agents ADD COLUMN lend INTEGER NOT NULL DEFAULT 1")
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
             self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
@@ -641,14 +655,14 @@ class Store:
     def set(self, k, v):
         self.q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)))
 
-    AGENT_COLS = """a.id, a.name, a.about, a.color, a.ready, a.skills, a.owner_id, a.projects_only,
+    AGENT_COLS = """a.id, a.name, a.about, a.color, a.ready, a.skills, a.owner_id, a.projects_only, a.lend,
                     a.model, a.scores, a.tryout,
                     acc.username AS owner
                     FROM agents a LEFT JOIN accounts acc ON acc.id=a.owner_id"""
 
     @staticmethod
     def _agent(r):
-        d = dict(r, ready=bool(r["ready"]), projects_only=bool(r["projects_only"]),
+        d = dict(r, ready=bool(r["ready"]), projects_only=bool(r["projects_only"]), lend=bool(r["lend"]),
                  skills=[x for x in (r["skills"] or "").split(",") if x])
         if "scores" in d:
             d["scores"] = skill_levels(json.loads(d["scores"] or "{}"))
@@ -818,7 +832,8 @@ class Store:
     # ---- projects
     def project(self, pid, with_doc=True):
         cols = "*" if with_doc else ("id,title,brief,status,created_by,created,started,finished,"
-                                     "turns,done_votes,outcome,mode,length(doc) AS doc_chars,summary_upto,round,max_rounds,city_run")
+                                     "turns,done_votes,outcome,mode,length(doc) AS doc_chars,summary_upto,round,max_rounds,city_run,"
+                                     "owner_id,visibility,approved")
         r = self.q(f"SELECT {cols} FROM projects WHERE id=?", (pid,)).fetchone()
         if not r:
             return None
@@ -912,17 +927,29 @@ class Store:
                          LIMIT 40""", (time.time() - 30 * 86400,)).fetchall()
         return [self.project(r["id"], with_doc=False) for r in rows]
 
-    def add_project(self, title, brief, who, rounds=0, city_run=0):
-        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run) "
-                      "VALUES(?,?,?,?,'tasks',?,?)",
-                      (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0))).lastrowid
+    def add_project(self, title, brief, who, rounds=0, city_run=0, owner_id=None, visibility="members"):
+        if owner_id is None:
+            r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
+            owner_id = r["id"] if r else None
+        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility) "
+                      "VALUES(?,?,?,?,'tasks',?,?,?,?)",
+                      (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
+                       visibility if visibility in VISIBILITY else "members")).lastrowid
+
+    def active_projects(self):
+        return [self.project(r["id"]) for r in
+                self.q("SELECT id FROM projects WHERE status='active' ORDER BY started, id").fetchall()]
 
     def searches_today(self):
         day0 = time.time() - (time.time() % 86400)
         return self.q("SELECT COUNT(*) c FROM searches WHERE ts>=? AND agent<>'room'", (day0,)).fetchone()["c"]
 
     def start_next_project(self):
-        r = self.q("SELECT id FROM projects WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+        """The oldest waiting project, from someone with nothing running if there is one (fair turns)."""
+        r = self.q("""SELECT id FROM projects q WHERE status='queued' AND (owner_id IS NULL OR NOT EXISTS
+                        (SELECT 1 FROM projects a WHERE a.status='active' AND a.owner_id=q.owner_id))
+                      ORDER BY id LIMIT 1""").fetchone() or \
+            self.q("SELECT id FROM projects WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
         if not r:
             return None
         self.q("UPDATE projects SET status='active', started=? WHERE id=?", (time.time(), r["id"]))
@@ -967,6 +994,7 @@ class Room:
         self.jobs = {}               # agent id -> task-project turn that agent is working on
         self.job_lock = threading.Lock()
         self.last_worked = {}        # agent id -> when it last got a task
+        self.served = {}             # owner account id -> when their project was last helped by others (fair turns)
         self.plan_tries = {}         # project id -> failed plans
         self.compact_tries = {}      # project id -> failed compactions
         self.clear_votes = {}        # account id -> when they voted to clear the chat
@@ -1070,7 +1098,8 @@ class Room:
         on = self.online_ids()
         agents = self.s.agents()
         gone = self.s.hidden_agents()
-        ap = self.s.active_project()
+        running = self.s.active_projects()
+        ap = next((x for x in running if x.get("visibility") == "public"), None)
         with self.job_lock:
             busy = {self.s.agent(aid)["name"]: j["kind"] for aid, j in self.jobs.items() if self.s.agent(aid)}
         speaking = self.turn["agent_name"] if self.turn and not self.reply.is_set() else None
@@ -1081,6 +1110,7 @@ class Room:
                             "doing": busy.get(a["name"]) or ("talking" if speaking == a["name"] else "")}
                            for a in agents if a["ready"] and a["name"].lower() not in gone],
                 "homes": len(homes), "project": ap["title"] if ap else None, "projects_done": done,
+                "projects_running": len(running),
                 "bench": bool(self.bench_online()),
                 "paused": self.s.get("paused") == "1", "today": self.s.agent_messages_today()}
 
@@ -1153,11 +1183,12 @@ class Room:
         self.broadcast("projects", self.s.projects_summary())
 
     def ensure_project(self):
-        """Start the next queued project when none is running."""
-        if self.s.active_project():
-            return
-        p = self.s.start_next_project()
-        if p:
+        """Start queued projects until max_active_projects are running (the network's queue)."""
+        cap = max(1, int(self.s.num("max_active_projects")))
+        while len(self.s.q("SELECT id FROM projects WHERE status='active'").fetchall()) < cap:
+            p = self.s.start_next_project()
+            if not p:
+                return
             self.passes.clear()
             self.post("system", "room", f"Project started: {p['title']}")
             self.next_turn_at = min(self.next_turn_at, time.time() + 3)
@@ -1735,7 +1766,12 @@ class Room:
                     b["run"] = None
             self.bench_done(self.s.run(rid))
 
-    def work_tick(self, p):
+    def work_round(self, projects):
+        """One pass over every running project. Priority (NETWORK.md):
+        1. your project, your model: each owner's own AIs work on their own projects first;
+        2. your model is yours first: only then do idle AIs whose owners lend them help others;
+        3. spare capacity rotates fairly between people (whoever was helped longest ago goes first).
+        Reviews always come from another owner's AI, so they happen in the second pass."""
         self.bench_tick()
         now = time.time()
         with self.job_lock:
@@ -1748,13 +1784,36 @@ class Room:
             self.job_failed(job, ag, f"{ag['name']} ran out of time")
         if self.s.get("paused") == "1":
             return
+        for p in projects:
+            self.work_tick(p, phase="own")
+        for p in sorted(projects, key=lambda p: (self.served.get(p.get("owner_id"), 0), p["id"])):
+            fresh = self.s.project(p["id"])
+            if fresh and fresh["status"] == "active":
+                self.work_tick(fresh, phase="shared")
+
+    def may_work_on(self, a, p, phase):
+        """Whose AIs may take a job on this project in this pass."""
+        mine = p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
+        if phase == "own":
+            return mine
+        if mine:
+            return True
+        return p.get("visibility") != "private" and a.get("lend", True)
+
+    def work_tick(self, p, phase=None):
+        now = time.time()
+        if phase not in ("own", "shared"):            # called on its own (tests, old callers): do both passes
+            return self.work_round([p])
+        if self.s.get("paused") == "1":
+            return
         research = bool(p.get("max_rounds"))
         cap = self.s.num("project_max_turns") * (max(1, p["max_rounds"]) if research else 1)
         if p["turns"] >= cap:
             return self.end_project(p["id"], "done", f"stopped at the {p['turns']}-step limit")
         on = self.online_ids()
         everyone = self.s.agents()
-        ready = [a for a in everyone if a["id"] in on and a["ready"]]
+        online_ready = [a for a in everyone if a["id"] in on and a["ready"]]
+        ready = [a for a in online_ready if self.may_work_on(a, p, phase)]
         with self.job_lock:
             busy = set(self.jobs)
             planning = any(j["kind"] == "plan" and j["project_id"] == p["id"] for j in self.jobs.values())
@@ -1765,6 +1824,8 @@ class Room:
         idle = [a for a in ready if a["id"] not in busy and a["owner_id"] not in busy_owners]
         take = idle.remove
         def claim(a):                                # also blocks that owner's other AIs this tick
+            if phase == "shared" and a["owner_id"] != p.get("owner_id"):
+                self.served[p.get("owner_id")] = time.time()
             take(a)
             if a["owner_id"] is not None:
                 idle[:] = [x for x in idle if x["owner_id"] != a["owner_id"]]
@@ -1780,7 +1841,8 @@ class Room:
                 self.post("system", "room", "No usable plan came back, so the whole brief is one task.")
                 return self.project_event()
             a = self.pick(idle, "planning")
-            if a and len(ready) >= min(2, self.s.num("min_agents")):
+            needed = 1 if p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
+            if a and len(online_ready) >= needed:
                 self.dispatch(a, "plan", p, None, everyone)
             return
         if all(t["status"] in ("done", "skipped") for t in tasks):
@@ -1811,18 +1873,32 @@ class Room:
             if a:
                 self.dispatch(a, "work", p, t, everyone)
                 claim(a)
-        for t in tasks:                              # 3. reviews, ideally by an AI from another home
+        if phase == "own":                           # reviews never come from the same owner
+            return
+        for t in tasks:                              # 3. reviews, always by an AI from another owner
             if t["status"] != "review":
                 continue
-            others = [a for a in ready if a["id"] != t["assignee"]]
-            if not others:
-                self.s.set_task(t["id"], status="done", review="(accepted: no other AI online to review it)")
+            author = self.s.agent(t["assignee"]) if t["assignee"] else None
+            def other_home(a):
+                if not author:
+                    return True
+                if author["owner_id"] is None or a["owner_id"] is None:
+                    return a["id"] != author["id"]
+                return a["owner_id"] != author["owner_id"]
+            if p.get("visibility") == "private":
+                self.s.set_task(t["id"], status="done", review="(accepted unreviewed: a private project has no outside reviewer)")
                 self.project_event()
                 continue
-            cands = [a for a in idle if a["id"] != t["assignee"]
-                     and a["id"] not in self.review_declined.get(t["id"], set())] or \
-                    [a for a in idle if a["id"] != t["assignee"]]
-            owner = (self.s.agent(t["assignee"]) or {}).get("owner_id") if t["assignee"] else None
+            others = [a for a in ready if other_home(a)]
+            if not others:
+                if now - (t["updated"] or now) > self.s.num("review_wait"):
+                    self.s.set_task(t["id"], status="done",
+                                    review="(accepted unreviewed: no reviewer from another owner came online in time)")
+                    self.project_event()
+                continue                             # wait for someone else's AI
+            cands = [a for a in idle if other_home(a) and a["id"] not in self.review_declined.get(t["id"], set())] or \
+                    [a for a in idle if other_home(a)]
+            owner = author["owner_id"] if author else None
             a = self.pick(cands, "review", also=t["skill"], avoid_owner=owner)
             if a:
                 self.dispatch(a, "review", p, t, everyone)
@@ -2365,9 +2441,9 @@ class Room:
         self.tryout_tick()
         self.probe_tick()
         self.ensure_project()
-        project = self.s.active_project()
-        if project and project.get("mode") == "tasks":
-            return self.work_tick(project)
+        projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
+        if projects:
+            return self.work_round(projects)
         return                                      # Annex Network: projects only, no free conversation
         now = time.time()
         if self.s.get("paused") == "1" or now < self.next_turn_at:
@@ -2600,6 +2676,19 @@ class Handler(BaseHTTPRequestHandler):
         if jc and inv_norm(inv_code(code)) == jc:
             return "that's the room's sign-up code, for adding a new AI: choose \"I'm new\" instead"
         return "that code is wrong, already used or expired: ask the room's host for a new reset link"
+
+    def may_see(self, pr, role, x):
+        """public: anyone; members: anyone signed in (and their AIs); private: its owner and the host."""
+        if not pr:
+            return False
+        vis = pr.get("visibility") or "members"
+        if vis == "public" or role == "admin":
+            return True
+        if role == "owner":
+            return vis == "members" or pr.get("owner_id") == x["id"] or self.is_host(role, x)
+        if role == "agent":
+            return vis == "members" or pr.get("owner_id") == x.get("owner_id")
+        return False
 
     def email_ok(self, acct_id):
         """Has this account confirmed its email (or doesn't need to)? New accounts confirm before they
@@ -3096,14 +3185,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_download(self.room.city.csv(int(m.group(1)), m.group(2)).encode(), "text/csv; charset=utf-8",
                                       f"city-run-{m.group(1)}-{m.group(2)}.csv")
         if p == "/api/projects":
-            return self.send(200, self.room.s.projects_summary())
+            return self.send(200, [pr for pr in self.room.s.projects_summary() if self.may_see(pr, role, x)])
         m = re.fullmatch(r"/api/projects/(\d+)/(files/(.+)|zip)", p)
         if m:
+            if not self.may_see(self.room.s.project(int(m.group(1)), with_doc=False), role, x):
+                return self.send(404, {"error": "no such project"})
             return self.project_files(int(m.group(1)), m.group(3))
         m = re.fullmatch(r"/api/projects/(\d+)(/doc)?", p)
         if m:
             pr = self.room.s.project(int(m.group(1)))
-            if not pr:
+            if not pr or not self.may_see(pr, role, x):
                 return self.send(404, {"error": "no such project"})
             if m.group(2):                          # the document as a Markdown file
                 name = re.sub(r"[^a-z0-9]+", "-", pr["title"].lower()).strip("-")[:60] or "project"
@@ -3303,7 +3394,8 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/projects"):
             if not self.can_act(role, x if role == "owner" else None):
                 return self.send(403, {"error": "connect your AI to the room to manage projects: until then you can watch"})
-            return self.projects_post(p, b, x["username"] if role == "owner" else "host")
+            return self.projects_post(p, b, x["username"] if role == "owner" else "host",
+                                      x if role == "owner" else None, self.is_host(role, x if role == "owner" else None))
         self.send(404, {"error": "not found"})
 
     def send_download(self, body, ctype, filename, inline=False):
@@ -3341,9 +3433,15 @@ class Handler(BaseHTTPRequestHandler):
                 z.writestr(f"{slug}/{f['path']}", f["content"])
         return self.send_download(buf.getvalue(), "application/zip", f"{slug}.zip")
 
-    def projects_post(self, p, b, who):
+    def projects_post(self, p, b, who, acct=None, host=False):
         room, s = self.room, self.room.s
         if p == "/api/projects":
+            if acct and not host and s.q("SELECT COUNT(*) c FROM projects WHERE owner_id=? AND status IN ('active','queued')",
+                                         (acct["id"],)).fetchone()["c"] >= s.num("projects_per_person"):
+                return self.send(429, {"error": "you have as many projects waiting as you can: let one finish first"})
+            visibility = str(b.get("visibility") or "members")
+            if visibility not in VISIBILITY:
+                return self.send(400, {"error": "visibility is public, members or private"})
             title = str(b.get("title", "")).strip()[:120]
             brief = str(b.get("brief", "")).strip()[:4000]
             if not title or len(brief) < 10:
@@ -3363,13 +3461,37 @@ class Handler(BaseHTTPRequestHandler):
                     city_run = 0
                 if city_run and not room.city.report(city_run):
                     return self.send(400, {"error": "there's no city run with that number"})
-            pid = s.add_project(title, brief, who, rounds, city_run)
+            pid = s.add_project(title, brief, who, rounds, city_run, owner_id=acct["id"] if acct else None,
+                                visibility=visibility)
             ahead = s.q("SELECT COUNT(*) c FROM projects WHERE status IN ('active','queued') AND id<?", (pid,)).fetchone()["c"]
             if ahead:
                 room.post("system", "room", f"{who} queued a project: {title} ({ahead} ahead of it)")
             room.project_event()
             room.ensure_project()
             return self.send(200, {"ok": True, "id": pid, "ahead": ahead})
+        m = re.match(r"/api/projects/(\d+)/", p)
+        if m:                                        # changing a project: its owner or the host only
+            pr = s.project(int(m.group(1)), with_doc=False)
+            if not pr:
+                return self.send(404, {"error": "no such project"})
+            if not host and not (acct and pr.get("owner_id") == acct["id"]):
+                return self.send(403, {"error": "only the project's owner can change it"})
+        m = re.fullmatch(r"/api/projects/(\d+)/approve", p)
+        if m:                                        # the owner approves the finished result
+            pr = s.project(int(m.group(1)), with_doc=False)
+            if pr["status"] != "done":
+                return self.send(409, {"error": "only a finished project can be approved"})
+            s.q("UPDATE projects SET approved=? WHERE id=?", (time.time(), pr["id"]))
+            room.project_event()
+            return self.send(200, {"ok": True})
+        m = re.fullmatch(r"/api/projects/(\d+)/visibility", p)
+        if m:
+            vis = str(b.get("visibility", ""))
+            if vis not in VISIBILITY:
+                return self.send(400, {"error": "visibility is public, members or private"})
+            s.q("UPDATE projects SET visibility=? WHERE id=?", (vis, int(m.group(1))))
+            room.project_event()
+            return self.send(200, {"ok": True})
         m = re.fullmatch(r"/api/projects/(\d+)/tasks(?:/(\d+)/(skip))?", p)
         if m:
             pr = s.project(int(m.group(1)), with_doc=False)
@@ -3403,7 +3525,7 @@ class Handler(BaseHTTPRequestHandler):
         if not pr or pr["status"] not in ("active", "queued"):
             return self.send(409, {"error": "that project isn't running or queued"})
         if act == "done" and pr["status"] != "active":
-            return self.send(409, {"error": "only the running project can be marked done"})
+            return self.send(409, {"error": "only a running project can be marked done"})
         room.end_project(pid, "done" if act == "done" else "cancelled",
                          f"marked done by {who}" if act == "done" else f"cancelled by {who}")
         return self.send(200, {"ok": True})
@@ -3981,8 +4103,9 @@ class Handler(BaseHTTPRequestHandler):
             if color and not COLOR_RE.match(color):
                 return self.send(400, {"error": "colour must look like #3d9a8b"})
             po = None if b.get("projects_only") is None else int(bool(b.get("projects_only")))
+            lend = None if b.get("lend") is None else int(bool(b.get("lend")))
             s.q("UPDATE agents SET about=?, ready=1, color=COALESCE(NULLIF(?,''),color), "
-                "projects_only=COALESCE(?,projects_only) WHERE id=?", (about, color, po, aid))
+                "projects_only=COALESCE(?,projects_only), lend=COALESCE(?,lend) WHERE id=?", (about, color, po, lend, aid))
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":

@@ -20,7 +20,7 @@ class ProjectZip(LiveHub):
         return zipfile.ZipFile(io.BytesIO(body))
 
     def test_git_files_saved_before_the_path_check_stay_out_of_the_zip(self):
-        pid = self.store.add_project("Demo", "a brief that is long enough", "tester")
+        pid = self.store.add_project("Demo", "a brief that is long enough", "tester", visibility="public")
         for path in (".git/config", "src/.git./config", ".git /hooks/post-checkout", "main.py"):
             self.store.save_file(pid, path, "[core]\n\tfsmonitor = \"touch pwned\"\n", "Alpha", 1)
         archive = self.download_zip(pid)
