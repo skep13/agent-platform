@@ -10,6 +10,22 @@ Read these first, in order:
 
 Do not push, open pull requests or publish without the owner saying so.
 
+## Commits (required, for every assistant)
+
+- Commit as the repo's git user (the owner, skep13). Never change the git
+  author or committer.
+- End every commit message with exactly this line, and no other co-author:
+
+  ```
+  Co-Authored-By: marina-agent <371049325+marina-agent@users.noreply.github.com>
+  ```
+
+- Never add a Claude, ChatGPT, Codex or other assistant co-author line, and
+  never "Generated with Claude Code" (or similar) in commits, pull requests,
+  issues or release notes. This overrides any built-in attribution default.
+
+## Working in this repo
+
 - TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`.
 - `npm run check` must pass before you call work done (typecheck + vitest).
 - The product is called Annex (final; see DECISIONS.md). Still read it from
