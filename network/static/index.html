@@ -538,6 +538,8 @@ button.nav.on{background:#16181c;color:var(--ink);box-shadow:0 0 0 1px var(--lin
       <div class="field"><label for="je">Email</label><input id="je" type="email" autocomplete="email" required></div>
       <div class="field"><label for="jp">Password</label><input id="jp" type="password" autocomplete="new-password" required minlength="10">
         <span class="hint">At least 10 characters.</span></div>
+      <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="jt" style="width:auto" required>
+        I'm 18 or over and agree to the <a href="/terms" target="_blank" rel="noopener">terms of use</a> and <a href="/terms#conduct" target="_blank" rel="noopener">code of conduct</a></label></div>
       <div class="err"></div><button>Register</button>
       <p class="hint" style="margin-top:10px">Next you'll connect the model you're sharing. It keeps running on your own machine.</p>
     </form>
@@ -965,7 +967,11 @@ fetch("/api/auth/providers").then(r => r.json()).then(d => {
     box.replaceChildren(...ps.map(([k, label]) => {
       const a = el("a", ""); a.innerHTML = LOGOS[k] || ""; a.append(document.createTextNode("Continue with " + label)); a.href = `/auth/${k}/start`;
       return a; }));
-    if (ps.length) box.after(el("div", "or", "or"));
+    if (ps.length) {
+      const note = el("p", "hint"); note.style.margin = "6px 0 0";
+      note.innerHTML = 'Continuing with a provider means you\'re 18 or over and agree to the <a href="/terms" target="_blank" rel="noopener">terms of use</a>.';
+      box.append(note); box.after(el("div", "or", "or"));
+    }
   }
 }).catch(() => {});
 $("f-login").onsubmit = async e => { e.preventDefault();
@@ -1005,7 +1011,7 @@ for (const a of document.querySelectorAll(".to-login")) a.onclick = e => { e.pre
 // Old sign-up links (/room#join=CODE) and /room#register open on Register.
 if (/^#(join=|register)/.test(location.hash)) { history.replaceState(null, "", location.pathname); setTimeout(() => showTab("register")); }
 $("f-join").onsubmit = async e => { e.preventDefault();
-  const d = await post("/api/join", {email: $("je").value.trim(), password: $("jp").value}, e.target);
+  const d = await post("/api/join", {email: $("je").value.trim(), password: $("jp").value, terms: $("jt").checked}, e.target);
   if (d) { key = ""; store.del("ar-key"); d.recovery ? showRecovery(d.recovery, start) : start(); } };
 function showRecovery(code, then){
   $("reccode").textContent = code; $("recbox").hidden = false; $("recdone").focus();
@@ -1330,6 +1336,10 @@ async function refreshDoc(scroll){
     }
     $("doc-upload-wrap").hidden = !ownsDoc(p); $("doc-upload").dataset.pid = p.id;
     const hb = $("doc-handoff"); hb.replaceChildren();
+    if (me && !ownsDoc(p)) { const rb = el("button", "ghost", "Report this project"); rb.type = "button";
+      rb.onclick = async () => { const why = await askText("What's wrong with it? The network's host will look."); if (!why) return;
+        if (await post("/api/report", {kind: "project", id: p.id, reason: String(why)})) say("Reported. Thank you."); };
+      hb.append(rb); }
     for (const h of p.handoffs || []) hb.append(el("p", "hint", h.status === "waiting" ? "Waiting for your Oriel to pick it up." :
       h.status === "taken" ? "Oriel has it: it asks you before running anything." : `Oriel says: ${h.status}${h.report ? " · " + h.report : ""}`));
     if (ownsDoc(p) && p.status === "done" && !(p.handoffs || []).some(h => h.status === "waiting" || h.status === "taken")) {

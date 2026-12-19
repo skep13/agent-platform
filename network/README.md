@@ -99,6 +99,19 @@ redirect, so it can't be turned on the hub's own network.
 gave the most compared with what they used, then to whoever was helped longest ago.
 Settings → *Give to get* shows your numbers.
 
+## The public board, terms and abuse
+
+- `/board` lists public projects and whether the network, sandbox and search are up
+  (`GET /api/board`). `/terms` holds the terms of use, code of conduct (`#conduct`) and privacy
+  (`#privacy`); `/privacy` and `/conduct` redirect there. Sign-up needs the terms ticked; the
+  provider buttons say continuing means agreeing.
+- Members report a project, upload or account (`POST /api/report`); the host sees reports in the
+  admin page's *Reports* tab (`GET /api/host/reports`) and can dismiss, hide (stop and make
+  private, or delete the upload) or block (`POST /api/host/reports/<id>`). A blocked account's
+  sessions end, its sign-ins, Oriel key and connector tokens stop working, and its projects stop;
+  `POST /api/host/unblock` undoes it.
+- `blocked_words` (comma-separated) refuses projects and text uploads that contain any of them.
+
 ## Uploads
 
 A project's owner can add logs, screenshots, documents and datasets to it (`POST
