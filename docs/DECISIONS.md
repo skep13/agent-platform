@@ -153,3 +153,14 @@ The owner approved it. [`skep13/oriel`](https://github.com/skep13/oriel)
 history, at `d73a216`. The plan, including what moves and what stays here
 with Annex, is in that repository's `docs/SPLIT.md`. Nothing has been removed
 from this repository yet; that comes last, once the owner says so.
+
+### 2026-12-19 · One repository after all
+
+The owner decided to keep everything together in this repository: the
+personal agent (Oriel), Annex, the websites and the design lab. Nothing is
+removed from here. Drew is building the core here every day and the Mac's
+service runs it from here, so splitting would have moved Drew's work out from
+under them. `skep13/oriel` stays private and frozen as a record of the trial
+split (its rename, compatibility code, icons and look, and a fix for the
+start page's block-letter name). Any of that can be brought over here when
+the owner asks.
