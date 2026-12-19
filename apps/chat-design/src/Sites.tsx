@@ -547,9 +547,9 @@ export function PersonalSite({ go }: { go: Go }) {
       <section className="border-t border-line">
         <Reveal className="mx-auto max-w-3xl px-6 py-20 text-center">
           <PersonalMark className="mx-auto mb-5 size-12" />
-          <H2>Self-hosted. Apache-2.0. Yours.</H2>
-          <p className="mx-auto mt-4 max-w-lg text-muted">Runs as a background service on a Mac, Linux box or Windows machine. No account with us needed.</p>
-          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("personal")}>Open the app</Btn><Btn>View on GitHub</Btn></div>
+          <H2>Your AI, on your computer.</H2>
+          <p className="mx-auto mt-4 max-w-lg text-muted">{PERSONAL} runs quietly on your Mac, Linux or Windows machine. No sign-up, nothing sent to us, and the code is free and open.</p>
+          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("personal")}>Get {PERSONAL}</Btn><Btn>See the code</Btn></div>
         </Reveal>
       </section>
       <Footer go={go} />
