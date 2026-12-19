@@ -146,8 +146,8 @@ button { cursor: pointer; }
     background: color-mix(in oklab, var(--accent) 22%, var(--panel));
     border: 1px solid color-mix(in oklab, var(--accent) 35%, var(--line));
   }
-  :root[data-surface="terminal"] .msg-user,
-  :root[data-surface="terminal"] .msg-agent {
+  :root[data-surface="terminal"][data-messages="open"] .msg-user,
+  :root[data-surface="terminal"][data-messages="open"] .msg-agent {
     margin-left: 0;
     max-width: 100%;
     background: transparent;
@@ -156,7 +156,7 @@ button { cursor: pointer; }
     border-radius: 0;
     padding: 0.15rem 0 0.15rem 0.9rem;
   }
-  :root[data-surface="terminal"] .msg-user { border-left-color: var(--accent); }
+  :root[data-surface="terminal"][data-messages="open"] .msg-user { border-left-color: var(--accent); }
 
   /* Soft surface gets gentle depth; the decided matte look stays flat. */
   :root[data-surface="soft"] .card,

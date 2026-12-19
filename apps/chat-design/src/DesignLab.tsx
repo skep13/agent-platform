@@ -133,7 +133,7 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
       </div>
 
       <div className="flex-1 overflow-y-auto">
-        <Section title="Complete looks" hint="keys 1–4">
+        <Section title="Complete looks" hint="keys 1–5">
           <div className="grid grid-cols-2 gap-1.5">
             {presets.map((p) => (
               <button
@@ -259,7 +259,7 @@ export function DesignLab({ design, setDesign, open, setOpen, page, setPage }: {
       <footer className="space-y-2 border-t border-line p-3">
         <p className="line-clamp-3 text-[11.5px] leading-snug text-muted" title={describe(design)}>{describe(design)}</p>
         <div className="flex gap-1.5">
-          <button onClick={() => setDesign(decided)} title="Back to the decided look" aria-label="Reset to the decided look" className="focus-ring grid size-8 place-items-center rounded-ui-sm border border-line text-muted hover:text-fg"><Icon name="reset" /></button>
+          <button onClick={() => setDesign(decided)} title="Back to the chosen look" aria-label="Reset to the chosen look" className="focus-ring grid size-8 place-items-center rounded-ui-sm border border-line text-muted hover:text-fg"><Icon name="reset" /></button>
           <button onClick={shuffle} title="Shuffle colours and fonts" aria-label="Shuffle colours and fonts" className="focus-ring grid size-8 place-items-center rounded-ui-sm border border-line text-muted hover:text-fg"><Icon name="shuffle" /></button>
           <button onClick={copy} className="focus-ring flex flex-1 items-center justify-center gap-1.5 rounded-ui-sm bg-accent-strong text-[13px] font-medium text-accent-ink transition hover:brightness-110 active:scale-[0.98]">
             <Icon name={copied ? "check" : "copy"} /> {copied ? "Copied" : "Copy my choice"}

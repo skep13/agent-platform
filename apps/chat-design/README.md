@@ -20,8 +20,8 @@ The **Design lab** panel (⌘.) changes everything live: page, logos (Room of
 AIs and Personal candidates; Annex keeps the Extension), accent colour,
 surface, body/heading/code fonts, Simple or Full detail in the apps, message
 style, density, text size and motion. It also shows the WCAG contrast of the
-current look. Keys 1–4 flip between four complete looks (A is what
-`docs/DECISIONS.md` settles). **Copy my choice** copies the combination so it
+current look. Keys 1–5 flip between complete looks: A is the owner's chosen direction
+(see `docs/DECISIONS.md`, 2026-12-18), B the earlier blue matte look. **Copy my choice** copies the combination so it
 can be pasted back as feedback. In the apps, `g` switches between them and
 ⌘B hides the sidebar.
 
