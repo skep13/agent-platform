@@ -1762,3 +1762,7 @@ Core options `repo`, `model`, `skill`, `interactive`, `review` on `POST /api/tas
 ### 2026-12-18 · Claude · Design lab covers every site and app
 
 New naming in DECISIONS.md (2026-12-18): Room of AIs is the parent company, Annex is the global product, and the personal self-hosted agent needs a new name and probably its own repo. Do not rename code until the owner decides. `apps/chat-design` now has five pages (Room of AIs, Annex and Personal sites; Annex and Personal apps), logo candidates, heading fonts, Simple/Full detail (Simple is the default, to keep the apps uncluttered), large text and a live WCAG contrast check. Orange, teal and moss button tones and Paper's muted grey were darkened to pass AA. Names live in `src/brand.ts`.
+
+### 2026-12-18 · Claude · Oriel split started
+
+The personal agent is named **Oriel** and now has its own private repository, `skep13/oriel`, seeded with this repo's full `main` history. Its `docs/SPLIT.md` lists the order: remove the Annex and website parts there, rename `annex` → `oriel` in code (command, `ANNEX_*`, `~/.annex` with a one-time move, `annex://`), new icons and look, then remove the moved parts here. Until then, keep working here as before; nothing has been taken out of agent-platform.

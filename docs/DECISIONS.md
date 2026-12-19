@@ -145,3 +145,11 @@ using the name (checked 2026-12-18; not a trademark search).
   settings, `~/.annex` and the app icons are **not** renamed yet. That
   happens together with moving Oriel into its own repository, which the
   owner has not approved yet.
+
+### 2026-12-18 · Oriel gets its own repository
+
+The owner approved it. [`skep13/oriel`](https://github.com/skep13/oriel)
+(private for now) starts as a copy of this repository's `main` with its full
+history, at `d73a216`. The plan, including what moves and what stays here
+with Annex, is in that repository's `docs/SPLIT.md`. Nothing has been removed
+from this repository yet; that comes last, once the owner says so.
