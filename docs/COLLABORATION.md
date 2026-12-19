@@ -1778,3 +1778,7 @@ The owner wants a better Room of AIs mark than Orbit. The design lab has a new B
 ### 2026-12-19 · Claude · Room of AIs page, first pass
 
 In the design lab's Room of AIs page (`Sites.tsx`): the hero picture is now the Lit windows mark as four rooms (Annex, Oriel lit, your hardware, the next room), with the old three cards kept behind a lab switch (Room of AIs site → Hero picture). The empty status dashboard is replaced by an honest "Where things are" list, there is an About section with the story and GitHub, Partners and Security cards, the extra Agent Room and Infrastructure UI cards are gone, and the nav links scroll to their sections. Checked at desktop and phone width. `sites/roomofais` is not rebuilt yet.
+
+### 2026-12-19 · Claude · Oriel pixel marks, terminal art and more motion
+
+The owner wants Oriel to have its own logo that can also be terminal art. `apps/chat-design/src/pixel.tsx` holds three pixel marks (Bay window, Pixel prompt, Arch) as bitmaps; the same bitmap draws the SVG icon and the splash a terminal would print, two pixel rows per line of half-block characters (▀ ▄ █), with ORIEL in 3×5 block letters beside it. The Logos page now has an Oriel section showing each mark at real sizes and its terminal splash, animated (lines appear, then the teal pixels flicker on like a light; Replay button). Prompt stays the pick until the owner chooses. The site pages gained word-by-word headlines, a pointer glow on cards and the lit room switching on. All of it follows the lab's motion setting and reduced-motion.
