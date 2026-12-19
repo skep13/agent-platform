@@ -328,7 +328,7 @@ export function Chat() {
           api.login(token.trim()).then(refresh).catch(fail);
         }}
       >
-        <img src="/orb.svg" alt="" />
+        <img src="/mark.svg" alt="" />
         <Wordmark />
         <p>Paste your owner token to sign in.</p>
         <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
@@ -353,7 +353,7 @@ export function Chat() {
     >
       <aside className="rail">
         <div className="rail-brand">
-          <img src="/orb.svg" alt="" /> Annex
+          <img src="/mark.svg" alt="" /> Annex
         </div>
         <button className="primary" onClick={blank}>＋ New chat</button>
         <input className="search" placeholder="Search chats" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search chats" />
@@ -415,7 +415,7 @@ export function Chat() {
           <div className="column">
             {!lines.length && (
               <div className="tc-hello">
-                <img src="/orb.svg" alt="" />
+                <img src="/mark.svg" alt="" />
                 <Wordmark />
                 <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
                 <div className="ideas">
@@ -433,7 +433,7 @@ export function Chat() {
                 <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} running={l.running} />
               ) : l.kind === "agent" ? (
                 <div key={i} className="agent">
-                  <img src="/orb.svg" alt="" />
+                  <img src="/mark.svg" alt="" />
                   <Answer text={l.text} />
                 </div>
               ) : (

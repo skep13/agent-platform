@@ -157,7 +157,7 @@ fn main() {
                 .title("Annex")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
-                .background_color(Color(10, 11, 13, 255))
+                .background_color(Color(9, 9, 10, 255))
                 .on_navigation(move |url| {
                     if is_provider_start(&nav_hub, url) {
                         let mut out = url.clone();
