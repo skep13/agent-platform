@@ -1,0 +1,285 @@
+import { randomBytes } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fail, ok, str, type Tool } from "./tools.js";
+
+/**
+ * Previews: a site, document, report or design the agent made, shown in the app's preview pane.
+ * The agent writes the file in its working copy and calls show_preview; the core keeps a copy
+ * under ~/.annex/previews/<id>, so the preview stays as it was shown even after the working copy
+ * changes, is applied or is thrown away. A preview is served from an address with an unguessable
+ * id and a sandboxing policy, so its pages can't reach the app, its cookies or the API.
+ */
+
+export type PreviewKind = "site" | "document" | "report" | "design";
+export const PREVIEW_KINDS: PreviewKind[] = ["site", "document", "report", "design"];
+
+export interface PreviewSource {
+  title: string;
+  url: string;
+  /** The agent read this page in the chat (web_fetch), rather than only naming it. */
+  read: boolean;
+}
+
+export interface Preview {
+  id: string;
+  chat: string;
+  kind: PreviewKind;
+  title: string;
+  /** The shown file, relative to the preview's own folder. */
+  entry: string;
+  /** Where it came from in the working copy, for the owner's reference. */
+  from: string;
+  created: string;
+  sources?: PreviewSource[];
+}
+
+const KIND_FILES: Record<PreviewKind, string[]> = {
+  site: [".html", ".htm"],
+  document: [".md", ".markdown", ".txt", ".html", ".htm"],
+  report: [".md", ".markdown", ".html", ".htm"],
+  design: [".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".html", ".htm"],
+};
+
+export const PREVIEW_TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".htm": "text/html; charset=utf-8",
+  ".md": "text/markdown; charset=utf-8",
+  ".markdown": "text/markdown; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".json": "application/json",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+};
+
+/** Limits on what one preview copies. A site is its entry file's folder. */
+export const PREVIEW_LIMITS = { files: 400, bytes: 25 * 1024 * 1024, sources: 50 };
+const SKIPPED = new Set([".git", "node_modules"]);
+const ID = /^[A-Za-z0-9_-]{22}$/;
+const MAX_TITLE = 120;
+
+/**
+ * Pages served from a preview run as their own opaque origin: scripts may run, but they can't
+ * read the app's cookies or storage, call the API with the owner's session, or reach the
+ * network beyond images, styles and fonts. Only the app may frame them. A sandboxed page's
+ * 'self' matches nothing, so the preview's own files are allowed by the address they come from.
+ */
+export function previewPolicy(host: string): string {
+  // The host the browser asked for (already checked against server.allowedHosts), by either
+  // scheme, so it also holds behind a proxy that ends TLS.
+  const own = /^[A-Za-z0-9.-]+(:\d+)?$|^\[[0-9A-Fa-f:.]+\](:\d+)?$/.test(host) ? `http://${host} https://${host}` : "'none'";
+  return [
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms",
+    `default-src ${own} data: blob:`,
+    `script-src ${own} 'unsafe-inline'`,
+    `style-src ${own} 'unsafe-inline' https:`,
+    `img-src ${own} data: blob: https:`,
+    `font-src ${own} data: https:`,
+    `media-src ${own} data: blob:`,
+    "connect-src 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'self'",
+  ].join("; ");
+}
+
+export class PreviewError extends Error {}
+
+const isInside = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+
+function clean(text: unknown, max: number): string {
+  return typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, max) : "";
+}
+
+/** The URL as written by the agent, if it is an http(s) address; fragments do not count. */
+function sourceUrl(given: unknown): string | null {
+  if (typeof given !== "string") return null;
+  try {
+    const url = new URL(given.trim());
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    url.hash = "";
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The sources a report shows: the ones the agent named, each marked read if the chat fetched
+ * it, and if it named none, every page the chat read.
+ */
+export function reportSources(named: unknown, fetched: Map<string, string>): PreviewSource[] {
+  const out = new Map<string, PreviewSource>();
+  const list = Array.isArray(named) ? named : [];
+  for (const item of list) {
+    const raw: Record<string, unknown> = item && typeof item === "object" ? (item as Record<string, unknown>) : { url: item };
+    const url = sourceUrl(raw.url);
+    if (!url || out.has(url)) continue;
+    out.set(url, { url, title: clean(raw.title, 200) || fetched.get(url) || new URL(url).host, read: fetched.has(url) });
+  }
+  if (!list.length) for (const [url, title] of fetched) out.set(url, { url, title: title || new URL(url).host, read: true });
+  return [...out.values()].slice(0, PREVIEW_LIMITS.sources);
+}
+
+/** Copies `from` (a file, or a site's folder) into `to`, within the limits, skipping links. */
+function copyLimited(from: string, to: string, folder: boolean): void {
+  let files = 0;
+  let bytes = 0;
+  const count = (path: string) => {
+    const s = lstatSync(path);
+    if (s.isSymbolicLink()) return;
+    if (s.isDirectory()) {
+      for (const name of readdirSync(path)) if (!SKIPPED.has(name) && !name.startsWith(".")) count(join(path, name));
+      return;
+    }
+    files++;
+    bytes += s.size;
+    if (files > PREVIEW_LIMITS.files || bytes > PREVIEW_LIMITS.bytes) {
+      throw new PreviewError(`That folder is too big to preview (over ${PREVIEW_LIMITS.files} files or ${PREVIEW_LIMITS.bytes / 1024 / 1024} MB). Put the site in a folder of its own.`);
+    }
+  };
+  count(from);
+  mkdirSync(to, { recursive: true });
+  if (!folder) {
+    cpSync(from, join(to, basename(from)));
+    return;
+  }
+  cpSync(from, to, {
+    recursive: true,
+    filter: (src) => {
+      const name = basename(src);
+      return src === from || (!SKIPPED.has(name) && !name.startsWith(".") && !lstatSync(src).isSymbolicLink());
+    },
+  });
+}
+
+export class PreviewStore {
+  constructor(readonly dir: string) {}
+
+  /** Copies the file (or a site's folder) at `path` in `root` and records the preview. */
+  add(chat: string, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[] }): Preview {
+    if (!PREVIEW_KINDS.includes(given.kind)) throw new PreviewError(`kind must be one of ${PREVIEW_KINDS.join(", ")}.`);
+    if (!given.path || isAbsolute(given.path)) throw new PreviewError("Give the file's path inside the working copy, such as site/index.html.");
+    const top = realpathSync(root);
+    const wanted = resolve(top, given.path);
+    if (!isInside(wanted, top) || !existsSync(wanted)) throw new PreviewError(`There is no file ${given.path} in the working copy. Write it first.`);
+    const file = realpathSync(wanted);
+    if (!isInside(file, top) || !statSync(file).isFile()) throw new PreviewError(`${given.path} is not a file in the working copy.`);
+    const ext = extname(file).toLowerCase();
+    if (!KIND_FILES[given.kind].includes(ext)) throw new PreviewError(`A ${given.kind} preview shows ${KIND_FILES[given.kind].join(", ")} files, not ${ext || "files without an extension"}.`);
+    const site = ext === ".html" || ext === ".htm";
+    const id = randomBytes(16).toString("base64url");
+    const home = join(this.dir, id);
+    try {
+      copyLimited(site ? dirname(file) : file, join(home, "files"), site);
+    } catch (e) {
+      rmSync(home, { recursive: true, force: true });
+      throw e;
+    }
+    const preview: Preview = {
+      id,
+      chat,
+      kind: given.kind,
+      title: clean(given.title, MAX_TITLE) || basename(file),
+      entry: site ? relative(dirname(file), file).split(sep).join("/") : basename(file),
+      from: relative(top, file).split(sep).join("/"),
+      created: new Date().toISOString(),
+      ...(given.sources ? { sources: given.sources } : {}),
+    };
+    writeFileSync(join(home, "preview.json"), `${JSON.stringify(preview, null, 2)}\n`, { mode: 0o600 });
+    return preview;
+  }
+
+  get(id: string): Preview | null {
+    if (!ID.test(id)) return null;
+    try {
+      return JSON.parse(readFileSync(join(this.dir, id, "preview.json"), "utf8")) as Preview;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The file to serve for `rest` (the path after the id), or null. Never leaves the copy. */
+  file(id: string, rest: string): { path: string; type: string } | null {
+    const preview = this.get(id);
+    if (!preview) return null;
+    const folder = join(this.dir, id, "files");
+    let wanted: string;
+    try {
+      wanted = resolve(folder, decodeURIComponent(rest || preview.entry));
+    } catch {
+      return null;
+    }
+    if (!isInside(wanted, folder) || wanted === folder || !existsSync(wanted)) return null;
+    const real = realpathSync(wanted);
+    if (!isInside(real, realpathSync(folder)) || !statSync(real).isFile()) return null;
+    return { path: real, type: PREVIEW_TYPES[extname(real).toLowerCase()] ?? "application/octet-stream" };
+  }
+
+  forChat(chat: string): Preview[] {
+    if (!existsSync(this.dir)) return [];
+    return readdirSync(this.dir)
+      .map((id) => this.get(id))
+      .filter((p): p is Preview => p !== null && p.chat === chat)
+      .sort((a, b) => a.created.localeCompare(b.created));
+  }
+
+  removeChat(chat: string): void {
+    for (const p of this.forChat(chat)) rmSync(join(this.dir, p.id), { recursive: true, force: true });
+  }
+}
+
+/**
+ * The show_preview tool. `fetched` is every page the chat has read so far (URL to title), used
+ * to mark which of a report's sources were actually read.
+ */
+export function createPreviewTool(store: PreviewStore, chat: string, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void): Tool {
+  return {
+    spec: {
+      name: "show_preview",
+      description:
+        "Show the owner something you made, in the app's preview pane: a site (an .html file; its folder is shown with it), a document (.md or .html), a report (.md or .html, with its sources) or a design (.svg, an image or .html). Write the file in the working copy first. For a report, list every source you cite as {title, url}; read them with web_fetch first, because sources you did not read are marked so.",
+      parameters: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: PREVIEW_KINDS },
+          title: { type: "string" },
+          path: { type: "string", description: "The file in the working copy, such as site/index.html or reports/heat-pumps.md" },
+          sources: { type: "array", items: { type: "object", properties: { title: { type: "string" }, url: { type: "string" } }, required: ["url"] } },
+        },
+        required: ["kind", "title", "path"],
+      },
+    },
+    async run(args) {
+      const kind = str(args, "kind") as PreviewKind;
+      const read = fetched();
+      let sources: PreviewSource[] | undefined;
+      if (kind === "report") {
+        sources = reportSources(args.sources, read);
+        if (!sources.length) return fail("A report needs sources. Read the pages it rests on with web_fetch and list them, or show it as a document instead.");
+      }
+      try {
+        const preview = store.add(chat, root(), { kind, title: str(args, "title", false), path: str(args, "path"), ...(sources ? { sources } : {}) });
+        onShow(preview);
+        const unread = sources?.filter((s) => !s.read).length ?? 0;
+        return ok(`Shown to the owner as a ${kind}: ${preview.title}.${unread ? ` ${unread} of its sources were not read in this chat and are marked so.` : ""}`);
+      } catch (e) {
+        if (e instanceof PreviewError) return fail(e.message);
+        throw e;
+      }
+    },
+  };
+}
+
+/** Added to the chat's instructions when previews are on. */
+export const PREVIEW_NOTE =
+  "\n\nPreviews: when you make a site, a document, a report or a design for the owner, write it as a file in the working copy (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so it opens in the owner's preview pane. For research, search, read the pages with web_fetch, then write a markdown report that cites them by number, like [1], and show it as a report with those sources. Never cite a page you did not read.";

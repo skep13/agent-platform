@@ -8,6 +8,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { previewPolicy } from "./previews.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Registry } from "./registry.js";
@@ -239,6 +240,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (PUBLIC_ROUTES.some((r) => r.method === c.req.method && r.path === c.req.path)) return next();
     // A webhook proves itself with the secret in its address, which the route checks.
     if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
+    // So does a preview: its id is unguessable, and its pages run sandboxed with no cookies.
+    if (c.req.method === "GET" && c.req.path.startsWith("/api/previews/")) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
@@ -937,6 +940,25 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder, ...policy }), 201);
     });
     app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));
+    const previews = chats.previewStore;
+    if (previews) {
+      const servePreview = (c: Context) => {
+        const pid = c.req.param("pid") ?? "";
+        const rest = c.req.path.slice(`/api/previews/${pid}/`.length);
+        const found = previews.file(pid, rest);
+        if (!found) return c.json({ error: "No such preview." }, 404);
+        return c.body(readFileSync(found.path), 200, {
+          "content-type": found.type,
+          "content-security-policy": previewPolicy(c.req.header("host") ?? new URL(c.req.url).host),
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+          "cache-control": "no-store",
+        });
+      };
+      // Without a trailing slash a site's relative links would point one folder up.
+      app.get("/api/previews/:pid", (c) => (previews.get(c.req.param("pid")) ? c.redirect(`/api/previews/${c.req.param("pid")}/`, 301) : c.json({ error: "No such preview." }, 404)));
+      app.get("/api/previews/:pid/*", servePreview);
+    }
     app.delete("/api/chats/:id", (c) => chatCall(c, () => chats.remove(id(c))));
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);

@@ -1849,3 +1849,17 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · Previews and reports with sources
+
+- A chat's agent has a `show_preview` tool: a site, document, report or design is copied under
+  `~/.annex/previews/<id>/` and opens in the web app's new Preview pane (also `/preview`, and a
+  Preview chip in the chat header). Code in `packages/core/src/previews.ts` and
+  `apps/web/src/preview-pane.tsx`.
+- Reports must list their sources; the pane marks the ones the chat never fetched with
+  `web_fetch` as "not read". Fetched pages are saved with the chat's session.
+- `/api/previews/:id/*` needs no token (the random id is the proof) but keeps the host checks.
+  Pages are served under a sandbox CSP with no origin of their own and `connect-src 'none'`.
+  Tried in the desktop app: a site with its stylesheet and script, a report, an SVG design.
+- Not done: previews from queued tasks and handed-off jobs. The browser pane used for testing
+  blocks sandboxed frames, so try previews in a normal browser or the desktop app.
