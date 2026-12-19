@@ -4,11 +4,13 @@
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
-  "description": "Design lab for Annex's Personal and Global chat screens",
+  "description": "Design lab for the Room of AIs, Annex and Oriel sites and apps; also builds the real sites",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "build:sites": "vite build --config vite.sites.config.ts",
+    "dev:sites": "vite --config vite.sites.config.ts"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

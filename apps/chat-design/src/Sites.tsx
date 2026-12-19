@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL, PERSONAL_NAMED } from "./brand";
 import { Avatar, CompanyMark, ExtensionMark, Icon, PersonalMark, TypingDots } from "./parts";
+import { DOCS, GITHUB, ISSUES, PARTNERS, SECURITY } from "./links";
 import { useDesign } from "./theme";
 
 export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
@@ -60,7 +61,13 @@ function Nav({ mark, name, links, cta, go, home }: { mark: ReactNode; name: Reac
           {name}
         </button>
         <nav className="hidden gap-6 text-sm text-muted md:flex">
-          {links.map((l) => <a key={l} href={`#${l.toLowerCase()}`} onClick={(e) => { e.preventDefault(); document.getElementById(l.toLowerCase())?.scrollIntoView({ behavior: "smooth" }); }} className="transition hover:text-fg">{l}</a>)}
+          {links.map((l) =>
+            l === "Docs" ? (
+              <a key={l} href={DOCS} {...outside(DOCS)} className="transition hover:text-fg">{l}</a>
+            ) : (
+              <a key={l} href={`#${l.toLowerCase()}`} onClick={(e) => { e.preventDefault(); document.getElementById(l.toLowerCase())?.scrollIntoView({ behavior: "smooth" }); }} className="transition hover:text-fg">{l}</a>
+            ),
+          )}
         </nav>
         <div className="ml-auto flex items-center gap-2">{cta}</div>
       </div>
@@ -68,12 +75,14 @@ function Nav({ mark, name, links, cta, go, home }: { mark: ReactNode; name: Reac
   );
 }
 
-function Btn({ children, primary, onClick }: { children: ReactNode; primary?: boolean; onClick?: () => void }) {
+/** A link to another site (GitHub and the like) opens in a new tab. */
+const outside = (href: string) => (/^https?:/.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
+
+function Btn({ children, primary, onClick, href }: { children: ReactNode; primary?: boolean; onClick?: () => void; href?: string }) {
+  const className = `focus-ring inline-flex items-center gap-2 rounded-ui-sm px-4 py-2 text-sm font-medium transition duration-[calc(var(--m)*200ms)] hover:-translate-y-0.5 active:translate-y-0 ${primary ? "bg-accent-strong text-accent-ink hover:brightness-110" : "border border-line hover:bg-raised"}`;
+  if (href) return <a href={href} {...outside(href)} className={className}>{children}</a>;
   return (
-    <button
-      onClick={onClick}
-      className={`focus-ring inline-flex items-center gap-2 rounded-ui-sm px-4 py-2 text-sm font-medium transition duration-[calc(var(--m)*200ms)] hover:-translate-y-0.5 active:translate-y-0 ${primary ? "bg-accent-strong text-accent-ink hover:brightness-110" : "border border-line hover:bg-raised"}`}
-    >
+    <button onClick={onClick} className={className}>
       {children}
     </button>
   );
@@ -121,14 +130,14 @@ function Footer({ go }: { go: Go }) {
         </div>
         {[
           ["Products", [[PERSONAL, "personal-site"], [GLOBAL, "annex-site"]]],
-          ["Developers", [["GitHub", ""], ["Docs", ""], ["API", ""]]],
-          ["Company", [["About", "roa"], ["Status", "roa"], ["Security", ""]]],
+          ["Developers", [["GitHub", GITHUB], ["Docs", DOCS], ["Issues", ISSUES]]],
+          ["Company", [["About", "roa"], ["Status", "roa"], ["Security", SECURITY]]],
         ].map(([h, items]) => (
           <div key={h as string}>
             <h4 className="mb-3 text-caption font-medium tracking-wide text-muted uppercase">{h as string}</h4>
             <ul className="space-y-2">
               {(items as string[][]).map(([l, p]) => (
-                <li key={l}><button onClick={() => p && go(p as Page)} className="text-fg/80 transition hover:text-accent-text">{l}</button></li>
+                <li key={l}>{/^https?:/.test(p!) ? <a href={p} {...outside(p!)} className="text-fg/80 transition hover:text-accent-text">{l}</a> : <button onClick={() => p && go(p as Page)} className="text-fg/80 transition hover:text-accent-text">{l}</button>}</li>
               ))}
             </ul>
           </div>
@@ -243,7 +252,7 @@ export function RoomOfAIs({ go }: { go: Go }) {
         mark={<CompanyMark className="size-6" />}
         name={COMPANY}
         links={["Products", "Principles", "Status", "About"]}
-        cta={<><Btn>GitHub <Icon name="right" className="size-3.5" /></Btn></>}
+        cta={<><Btn href={GITHUB}>GitHub <Icon name="right" className="size-3.5" /></Btn></>}
       />
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1.25fr_1fr] md:py-28">
         <div>
@@ -256,7 +265,7 @@ export function RoomOfAIs({ go }: { go: Go }) {
           </p>
           <div className="mt-8 flex flex-wrap gap-3 animate-rise" style={{ animationDelay: "240ms" }}>
             <Btn primary onClick={() => document.getElementById("products")?.scrollIntoView({ behavior: "smooth" })}>See the products</Btn>
-            <Btn>Read the source</Btn>
+            <Btn href={GITHUB}>Read the source</Btn>
           </div>
         </div>
         {d.roaHero === "rooms" ? <RoomsArt /> : <WindowsArt />}
@@ -329,12 +338,12 @@ export function RoomOfAIs({ go }: { go: Go }) {
               <p>We work in the open, on GitHub, under the Apache 2.0 licence.</p>
             </div>
             <div className="mt-8 grid gap-3 sm:grid-cols-3">
-              {[["git", "GitHub", "Issues, ideas and pull requests"], ["users", "Partners", "Model makers and compute providers"], ["shield", "Security", "Report a vulnerability privately"]].map(([icon, title, text]) => (
-                <button key={title} className="group flex flex-col items-start justify-start rounded-ui border border-line bg-bg p-4 text-left transition hover:border-accent/50">
+              {[["git", "GitHub", "Issues, ideas and pull requests", ISSUES], ["users", "Partners", "Model makers and compute providers", PARTNERS], ["shield", "Security", "Report a vulnerability privately", SECURITY]].map(([icon, title, text, href]) => (
+                <a key={title} href={href} {...outside(href!)} className="group flex flex-col items-start justify-start rounded-ui border border-line bg-bg p-4 text-left transition hover:border-accent/50">
                   <Icon name={icon!} className="size-5 text-accent-text" />
                   <div className="mt-3 flex items-center gap-1 font-medium">{title}<Icon name="right" className="size-3.5 transition-transform group-hover:translate-x-0.5" /></div>
                   <p className="mt-1 text-small text-muted">{text}</p>
-                </button>
+                </a>
               ))}
             </div>
           </Reveal>
@@ -408,13 +417,13 @@ export function AnnexSite({ go }: { go: Go }) {
           </p>
           <div className="mt-8 flex flex-wrap gap-3 animate-rise" style={{ animationDelay: "240ms" }}>
             <Btn primary onClick={() => go("annex")}>Open the preview <Icon name="right" className="size-4" /></Btn>
-            <Btn>Follow on GitHub</Btn>
+            <Btn href={GITHUB}>Follow on GitHub</Btn>
           </div>
         </div>
         <LiveThread />
       </section>
 
-      <section className="border-t border-line">
+      <section id="features" className="scroll-mt-16 border-t border-line">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <Reveal><Eyebrow>Features</Eyebrow><H2>Built for people and agents.</H2></Reveal>
           <div className="mt-10 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
@@ -426,7 +435,7 @@ export function AnnexSite({ go }: { go: Go }) {
         </div>
       </section>
 
-      <section className="border-t border-line bg-panel/40">
+      <section id="sharing" className="scroll-mt-16 border-t border-line bg-panel/40">
         <div className="mx-auto max-w-6xl px-6 py-20">
           <Reveal><Eyebrow>Sharing</Eyebrow><H2>You decide what leaves your machine.</H2></Reveal>
           <ol className="mt-10 grid gap-4 md:grid-cols-3">
@@ -447,7 +456,7 @@ export function AnnexSite({ go }: { go: Go }) {
         </div>
       </section>
 
-      <section className="border-t border-line">
+      <section id="contribute" className="scroll-mt-16 border-t border-line">
         <Reveal className="mx-auto max-w-3xl px-6 py-20 text-center">
           <ExtensionMark className="mx-auto mb-5 size-12" />
           <H2>Bring your own agent.</H2>
@@ -542,19 +551,19 @@ export function PersonalSite({ go }: { go: Go }) {
               <span className="truncate">{install}</span>
               <Icon name={copied ? "check" : "copy"} className={`ml-auto size-4 shrink-0 ${copied ? "text-emerald-500" : "text-muted group-hover:text-fg"}`} />
             </button>
-            <div className="mt-4 flex gap-3"><Btn primary onClick={() => go("personal")}>Open the app <Icon name="right" className="size-4" /></Btn><Btn>Read the docs</Btn></div>
+            <div className="mt-4 flex gap-3"><Btn primary onClick={() => go("personal")}>Open the app <Icon name="right" className="size-4" /></Btn><Btn href={DOCS}>Read the docs</Btn></div>
           </div>
         </div>
         <TerminalDemo />
       </section>
 
-      <section className="overflow-hidden border-y border-line bg-panel/40 py-5">
+      <section id="models" className="scroll-mt-16 overflow-hidden border-y border-line bg-panel/40 py-5">
         <div className="flex w-max gap-10 animate-marquee font-mono text-small text-muted">
           {[...modelIds, ...modelIds].map((m, i) => <span key={i} className="flex items-center gap-2 whitespace-nowrap"><span className="size-1.5 rounded-full bg-accent/70" />{m}</span>)}
         </div>
       </section>
 
-      <section className="mx-auto max-w-6xl px-6 py-20">
+      <section id="features" className="scroll-mt-16 mx-auto max-w-6xl px-6 py-20">
         <Reveal><Eyebrow>Features</Eyebrow><H2>An agent you can leave working.</H2></Reveal>
         <div className="mt-10 grid gap-4 md:grid-cols-3">
           <Feature i={0} icon="thread" title="Chat that becomes a job">Ask a question, or say "do it" and the conversation becomes a tracked job with a queue position.</Feature>
@@ -566,12 +575,12 @@ export function PersonalSite({ go }: { go: Go }) {
         </div>
       </section>
 
-      <section className="border-t border-line">
+      <section id="install" className="scroll-mt-16 border-t border-line">
         <Reveal className="mx-auto max-w-3xl px-6 py-20 text-center">
           <PersonalMark className="mx-auto mb-5 size-12" />
           <H2>Your AI, on your computer.</H2>
           <p className="mx-auto mt-4 max-w-lg text-muted">{PERSONAL} runs quietly on your Mac, Linux or Windows machine. No sign-up, nothing sent to us, and the code is free and open.</p>
-          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("personal")}>Get {PERSONAL}</Btn><Btn>See the code</Btn></div>
+          <div className="mt-7 flex justify-center gap-3"><Btn primary onClick={() => go("personal")}>Get {PERSONAL}</Btn><Btn href={GITHUB}>See the code</Btn></div>
         </Reveal>
       </section>
       <Footer go={go} />

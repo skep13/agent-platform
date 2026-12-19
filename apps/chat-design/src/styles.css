@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The real sites build from sites/, outside this folder, so name where the classes live. */
+@source "./";
 
 /* Colours, radius and fonts are CSS variables set by theme.ts, so every
    Tailwind utility below follows whatever the design lab picks. */
