@@ -31,6 +31,8 @@ export interface SavedSession {
   onSharedFolder?: boolean;
   tokenTouched?: boolean;
   ownerTurns?: OwnerTurn[];
+  /** Pages the chat read with web_fetch, for a report's sources. */
+  fetched?: string[];
 }
 
 const KEEP_DAYS = 60;

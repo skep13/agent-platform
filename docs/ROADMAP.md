@@ -227,8 +227,13 @@ Some later pieces were built first, to make it usable every day.
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
 - opencode and ArtyCode as workers too.
-- Previews: sites, documents, reports and designs in the app's preview pane.
-- Research + docs jobs: reports with sources, as previews.
+- Previews: sites, documents, reports and designs in the app's preview pane
+  (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
+  tried in the desktop app). Still to do: previews from queued tasks and
+  handed-off jobs, which have no preview pane yet.
+- Research + docs jobs: reports with sources, as previews (built 2026-12-19: a
+  report must list its sources, and the pane marks the ones the chat never read;
+  scheduled jobs get the tool since they run as chats).
 - Tauri desktop app: built, and opens the chat page signed in with this machine's
   owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
   tray, the global shortcut, notifications and a core on another machine.

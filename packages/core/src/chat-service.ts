@@ -36,6 +36,7 @@ import { startRunTool, type RunRequest } from "./run-tool.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
+import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import type { DataLevel, DataView } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
@@ -62,6 +63,7 @@ export type ChatEvent =
   | { type: "mode"; mode: Mode }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
+  | { type: "preview"; preview: Preview }
   | ({ type: "budget" } & BudgetNotice);
 
 export type ChatStatus = "idle" | "running" | "waiting";
@@ -132,6 +134,8 @@ export interface ChatServiceDeps {
   projects?: ProjectStore;
   startJob?: JobStarter;
   startRun?: RunStarter;
+  /** Where previews the agent shows are kept. Unset: no show_preview tool. */
+  previews?: PreviewStore;
 }
 
 interface Pending {
@@ -176,6 +180,8 @@ interface Live {
   project?: string;
   onSharedFolder?: boolean;
   ownerTurns: OwnerTurn[];
+  /** Pages this chat read with web_fetch (URL to title), for a report's sources. */
+  fetched: Map<string, string>;
 }
 
 type ProjectAccess = "none" | "full" | "locked";
@@ -253,6 +259,10 @@ export class ChatService {
   private store: SessionStore;
   private guard: Guard;
 
+  get previewStore(): PreviewStore | undefined {
+    return this.deps.previews;
+  }
+
   constructor(private deps: ChatServiceDeps) {
     this.store = new SessionStore(deps.home);
     this.guard = deps.guard ?? new Guard(() => deps.registry.list());
@@ -308,9 +318,28 @@ export class ChatService {
   }
 
   /** `since` is where to start following: the messages cover everything before it. */
-  async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number }> {
+  async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number; previews: Preview[] }> {
     const l = await this.open(id);
-    return { chat: this.summary(l), messages: viewOf(l.history), since: l.status === "idle" ? l.seq : l.turnSeq };
+    return { chat: this.summary(l), messages: viewOf(l.history), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
+  }
+
+  private recordingFetches(l: Live, tool: Tool): Tool {
+    return {
+      spec: tool.spec,
+      run: async (args, ctx) => {
+        const result = await tool.run(args, ctx);
+        if (result.ok && typeof args.url === "string") {
+          try {
+            const url = new URL(args.url);
+            url.hash = "";
+            l.fetched.set(url.href, "");
+          } catch {
+            /* the tool already refused it */
+          }
+        }
+        return result;
+      },
+    };
   }
 
   private summary(l: Live): ChatSummary {
@@ -348,6 +377,7 @@ export class ChatService {
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
+    l.fetched = new Map((saved.fetched ?? []).filter((u): u is string => typeof u === "string").map((u) => [u, ""]));
     l.todos = saved.todos ?? [];
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
@@ -364,7 +394,7 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [] };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -433,6 +463,7 @@ export class ChatService {
     if (!readOnlyFolder(l.sandbox)) await removeSandbox(l.sandbox);
     this.live.delete(id);
     this.store.remove(id);
+    this.deps.previews?.removeChat(id);
   }
 
   // ---- events
@@ -520,7 +551,10 @@ export class ChatService {
     });
     const byToken = this.causedByToken(l, job.by);
     const mcpTools = !byToken ? (this.deps.extraTools?.() ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
-    const all: Tool[] = [...defaultTools(), todoTool, ...mcpTools];
+    // Pages read here become a report's sources; the fetch tool itself is unchanged.
+    const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t));
+    const all: Tool[] = [...reading, todoTool, ...mcpTools];
+    const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }))] : [];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level);
     const access = this.projectAccess(l, job.by);
@@ -533,7 +567,7 @@ export class ChatService {
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
       const jailed = l.unattended || byToken;
@@ -544,7 +578,7 @@ export class ChatService {
         turn: this.guard.turnFn(this.deps.turn, job),
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${known ? `\n\n${known}` : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${previewing.length ? PREVIEW_NOTE : ""}${known ? `\n\n${known}` : ""}`,
         history: l.history,
         tools,
         signal,
@@ -842,6 +876,7 @@ export class ChatService {
       ...(l.onSharedFolder === undefined ? {} : { onSharedFolder: l.onSharedFolder }),
       ...(l.tokenTouched ? { tokenTouched: true } : {}),
       ...(l.ownerTurns.length ? { ownerTurns: l.ownerTurns } : {}),
+      ...(l.fetched.size ? { fetched: [...l.fetched.keys()] } : {}),
     });
   }
 
