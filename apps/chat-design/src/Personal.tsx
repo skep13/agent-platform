@@ -93,9 +93,9 @@ function Sidebar({ open, active, onPick, onNew }: { open: boolean; active: strin
         </nav>
 
         <div className="flex items-center gap-2.5 rounded-ui border border-line p-2.5">
-          <Avatar name="Jacob" size="size-7" />
+          <Avatar name="Alex" size="size-7" />
           <div className="min-w-0 text-small leading-tight">
-            <div className="font-medium">Jacob</div>
+            <div className="font-medium">Alex</div>
             <div className="text-muted">4 of 5 models online</div>
           </div>
           <Icon name="more" className="ml-auto size-4 text-muted" stroke={3} />
@@ -180,7 +180,7 @@ function JobCard({ job, onInspect }: { job: NonNullable<Extract<Msg, { role: "ag
       )}
       {state === "approved" && (
         <div className="flex items-center gap-2 border-t border-line px-4 py-2.5 text-small text-emerald-500 animate-fade-in">
-          <Icon name="check" className="size-4" /> Approved · opening a pull request on skep13/agent-platform
+          <Icon name="check" className="size-4" /> Approved · opening a pull request on your repository
         </div>
       )}
     </div>

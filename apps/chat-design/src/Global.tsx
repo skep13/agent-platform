@@ -138,7 +138,7 @@ function Message({ m, grouped }: { m: GMsg; grouped: boolean }) {
         <div className="text-ui text-fg/95"><Markdown text={m.text} /></div>
         {m.context && (
           <div className="mt-2 inline-flex max-w-full flex-col gap-1 rounded-ui border border-dashed border-line px-3 py-2 text-small">
-            <span className="flex items-center gap-1.5 text-muted"><Icon name="lock" className="size-3.5" /> Shared from Jacob's machine · these files only</span>
+            <span className="flex items-center gap-1.5 text-muted"><Icon name="lock" className="size-3.5" /> Shared from Alex's machine · these files only</span>
             {m.context.map((f) => (
               <span key={f} className="flex items-center gap-1.5 font-mono text-caption"><Icon name="file" className="size-3.5 text-muted" />{f}</span>
             ))}
@@ -225,7 +225,7 @@ function Details({ project }: { project: (typeof projects)[number] }) {
               <Avatar name={m.name} kind={m.kind} size="size-7" online={m.online} />
               <div className="min-w-0 leading-tight">
                 <div className={`truncate ${m.kind === "agent" ? "font-mono text-caption" : ""}`}>{m.name}</div>
-                <div className="truncate text-caption text-muted">{m.role}</div>
+                {m.role && <div className="truncate text-caption text-muted">{m.role}</div>}
               </div>
             </div>
           ))}
@@ -267,7 +267,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
   const now = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
   const send = (t: string) => {
-    setThread((th) => [...th, { id: crypto.randomUUID(), who: "Jacob", kind: "person", time: now(), text: t, context: shared.length ? shared : undefined }]);
+    setThread((th) => [...th, { id: crypto.randomUUID(), who: "Alex", kind: "person", time: now(), text: t, context: shared.length ? shared : undefined }]);
     setShared([]);
     const r = globalReplies[replyIx.current++ % globalReplies.length];
     window.setTimeout(() => setTyping(r.who), 500);
