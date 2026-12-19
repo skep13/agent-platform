@@ -232,7 +232,9 @@ Some later pieces were built first, to make it usable every day.
 - Tauri desktop app: built, and opens the chat page signed in with this machine's
   owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
   tray, the global shortcut, notifications and a core on another machine.
-- One-command Docker install.
+- One-command install (built 2026-12-19: `scripts/install.sh` installs the
+  core and `annex` for your own user on Linux and macOS, with `--service` to
+  start on login; Docker through the existing `compose.yaml`).
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.

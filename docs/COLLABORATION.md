@@ -1950,3 +1950,12 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   `blocked_words` setting refuses matching projects and text uploads.
 - ROADMAP's Global network section now lists what's built and what's still open.
 - Branch `annex-n3-board`, stacked on `annex-n3-tools`.
+
+### 2026-12-19 · Claude · One-command install for people hosting their own
+
+- `scripts/install.sh` (Linux and macOS, POSIX sh, shellcheck clean) installs from source for the
+  current user: code in `~/.local/share/agent-platform`, `annex` and `annex-core` in `~/.local/bin`,
+  and `~/.annex/config.yaml` when missing (the same file and `~/annex-files` folder the desktop
+  app uses). `--service` runs `annex install`. No sudo, refuses root, only changes what it made.
+- Docker stays as it is (`compose.yaml`, `scripts/check-docker.sh`); the README points to both.
+- The README one-liner reads `main`, so it works once this is merged.
