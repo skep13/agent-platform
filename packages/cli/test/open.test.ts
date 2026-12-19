@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseInvocation } from "../src/args.js";
 import { openAddress, run } from "../src/cli.js";
@@ -23,7 +24,7 @@ describe("annex open", () => {
     const code = await run(["open"], {
       env: { HOME: "/home/alice" },
       cwd: "/work",
-      readTextFile: files({ "/work/data/owner-token": "secret-owner\n" }),
+      readTextFile: files({ [join("/work", "data", "owner-token")]: "secret-owner\n" }),
       out: (t) => out.push(t),
       err: (t) => out.push(t),
       openUrl: (u) => opened.push(u),
