@@ -229,8 +229,10 @@ Some later pieces were built first, to make it usable every day.
 - opencode and ArtyCode as workers too.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
-- Tauri desktop app (a first window is built; it opens the hub's sign-in
-  by default, and has not been tried with the new chat page); one-command Docker install.
+- Tauri desktop app: built, and opens the chat page signed in with this machine's
+  owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
+  tray, the global shortcut, notifications and a core on another machine.
+- One-command Docker install.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.
