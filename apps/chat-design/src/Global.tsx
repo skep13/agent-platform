@@ -1,12 +1,17 @@
-import { useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { globalReplies, globalThread, members, projects, type GMsg } from "./data";
 import { GLOBAL, PERSONAL } from "./brand";
 import { useDesign } from "./theme";
 import { Avatar, ExtensionMark, Icon, Kbd, Markdown, StatusDot, TypingDots, stateLabel } from "./parts";
 import { Composer, useAutoScroll } from "./Personal";
 
+/** A short note at the bottom of the screen, for actions the preview can only describe. */
+const Say = createContext<(text: string) => void>(() => {});
+
 function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPick: (id: string) => void }) {
   const simple = useDesign().detail === "simple";
+  const say = useContext(Say);
+  const [paused, setPaused] = useState(false);
   return (
     <aside className={`flex shrink-0 flex-col overflow-hidden border-r border-line bg-panel transition-[width,opacity] duration-[calc(var(--m)*360ms)] ease-out-soft ${open ? "w-[16.75rem] opacity-100" : "w-0 opacity-0"}`}>
       <div className="flex w-[16.75rem] flex-1 flex-col gap-[calc(0.75rem*var(--gap))] p-3">
@@ -24,7 +29,7 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
         <nav className="-mx-1 flex-1 overflow-y-auto px-1">
           <h3 className="flex items-center px-2 pb-1 text-micro font-medium tracking-wide text-muted uppercase">
             Projects
-            <button title="New project" className="ml-auto grid size-5 place-items-center rounded text-muted hover:bg-raised hover:text-fg"><Icon name="plus" className="size-3.5" /></button>
+            <button title="New project" onClick={() => say("New projects open once Annex launches. This preview has three to try.")} className="ml-auto grid size-5 place-items-center rounded text-muted hover:bg-raised hover:text-fg"><Icon name="plus" className="size-3.5" /></button>
           </h3>
           {projects.map((p, i) => (
             <button
@@ -56,9 +61,9 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
             <span className="ml-auto text-muted">qwen4</span>
           </div>
           <div className="h-1.5 overflow-hidden rounded-full bg-raised">
-            <div className="h-full w-[38%] rounded-full bg-accent transition-[width] duration-700" />
+            <div className={`h-full w-[38%] rounded-full transition-[width,background-color] duration-700 ${paused ? "bg-muted/50" : "bg-accent"}`} />
           </div>
-          <div className="mt-1.5 flex justify-between text-muted"><span>38% of today's limit</span><button className="text-accent-text hover:underline">Pause</button></div>
+          <div className="mt-1.5 flex justify-between text-muted"><span>{paused ? "Paused · nothing shared" : "38% of today's limit"}</span><button onClick={() => setPaused(!paused)} aria-pressed={paused} className="text-accent-text hover:underline">{paused ? "Resume" : "Pause"}</button></div>
         </div>}
       </div>
     </aside>
@@ -66,6 +71,8 @@ function Sidebar({ open, active, onPick }: { open: boolean; active: string; onPi
 }
 
 function JobBlock({ job }: { job: NonNullable<GMsg["job"]> }) {
+  const say = useContext(Say);
+  const [saved, setSaved] = useState(false);
   return (
     <div className="card mt-2.5 max-w-xl rounded-ui border border-line bg-panel p-3.5 text-small animate-pop-in">
       <div className="mb-2 flex items-center gap-2">
@@ -80,8 +87,8 @@ function JobBlock({ job }: { job: NonNullable<GMsg["job"]> }) {
         <dt className="text-muted">Checks</dt><dd>{job.checks}</dd>
       </dl>
       <div className="mt-3 flex gap-2">
-        <button className="focus-ring rounded-ui-sm border border-line px-3 py-1.5 transition hover:bg-raised">Save to {PERSONAL}</button>
-        <button className="focus-ring rounded-ui-sm px-3 py-1.5 text-muted transition hover:bg-raised hover:text-fg">Open result</button>
+        <button onClick={() => { setSaved(true); say(`Saved to ${PERSONAL}: the result is in your own files now.`); }} disabled={saved} className="focus-ring rounded-ui-sm border border-line px-3 py-1.5 transition hover:bg-raised disabled:opacity-60">{saved ? `Saved to ${PERSONAL}` : `Save to ${PERSONAL}`}</button>
+        <button onClick={() => say("The result opens beside the thread once Annex launches. The summary above is the real shape of it.")} className="focus-ring rounded-ui-sm px-3 py-1.5 text-muted transition hover:bg-raised hover:text-fg">Open result</button>
       </div>
     </div>
   );
@@ -89,6 +96,7 @@ function JobBlock({ job }: { job: NonNullable<GMsg["job"]> }) {
 
 function Reactions({ list }: { list: NonNullable<GMsg["reactions"]> }) {
   const [state, setState] = useState(list);
+  const add = () => setState((s) => (s.some((r) => r.e === "👍") ? s.map((r) => (r.e === "👍" && !r.mine ? { ...r, mine: true, n: r.n + 1 } : r)) : [...s, { e: "👍", n: 1, mine: true }]));
   return (
     <div className="mt-1.5 flex gap-1.5">
       {state.map((r, i) => (
@@ -101,7 +109,7 @@ function Reactions({ list }: { list: NonNullable<GMsg["reactions"]> }) {
           <span key={r.n} className="tabular-nums animate-pop-in">{r.n}</span>
         </button>
       ))}
-      <button className="grid size-6 place-items-center rounded-full border border-transparent text-muted opacity-0 transition group-hover:opacity-100 hover:border-line" title="Add reaction">
+      <button onClick={add} className="grid size-6 place-items-center rounded-full border border-transparent text-muted opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:border-line" title="Add reaction">
         <Icon name="smile" className="size-3.5" />
       </button>
     </div>
@@ -109,6 +117,13 @@ function Reactions({ list }: { list: NonNullable<GMsg["reactions"]> }) {
 }
 
 function Message({ m, grouped }: { m: GMsg; grouped: boolean }) {
+  const say = useContext(Say);
+  const tools: Record<string, [string, string]> = {
+    smile: ["React", "Reactions: use the ones under a message, or the smile beside them."],
+    thread: ["Reply in thread", "Threads open beside the conversation once Annex launches."],
+    pin: ["Pin", "Pinned to the project's details."],
+    more: ["More", "Copy link, edit and delete come with the launch."],
+  };
   return (
     <div className={`group relative flex gap-3 rounded-ui px-3 transition hover:bg-panel/70 ${grouped ? "py-0.5" : "pt-2.5 pb-1"} animate-msg-in`}>
       <div className="w-8 shrink-0">{!grouped && <Avatar name={m.who} kind={m.kind} />}</div>
@@ -132,14 +147,14 @@ function Message({ m, grouped }: { m: GMsg; grouped: boolean }) {
         {m.job && <JobBlock job={m.job} />}
         {m.reactions && <Reactions list={m.reactions} />}
         {m.replies && (
-          <button className="mt-1.5 flex items-center gap-1.5 text-small text-accent-text hover:underline">
+          <button onClick={() => say("Threads open beside the conversation once Annex launches.")} className="mt-1.5 flex items-center gap-1.5 text-small text-accent-text hover:underline">
             <Icon name="thread" className="size-3.5" /> {m.replies} replies
           </button>
         )}
       </div>
       <div className="absolute -top-3 right-3 hidden items-center rounded-ui-sm border border-line bg-panel shadow-sm group-hover:flex animate-pop-in">
         {["smile", "thread", "pin", "more"].map((n) => (
-          <button key={n} className="grid size-7 place-items-center text-muted hover:text-fg"><Icon name={n} className="size-3.5" stroke={n === "more" ? 3 : 1.75} /></button>
+          <button key={n} title={tools[n]![0]} aria-label={tools[n]![0]} onClick={() => say(tools[n]![1])} className="grid size-7 place-items-center text-muted hover:text-fg"><Icon name={n} className="size-3.5" stroke={n === "more" ? 3 : 1.75} /></button>
         ))}
       </div>
     </div>
@@ -239,6 +254,13 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
   const replyIx = useRef(0);
   const simple = useDesign().detail === "simple";
   const [details, setDetails] = useState(false);
+  const [note, setNote] = useState<{ text: string; at: number } | null>(null);
+  const noteTimer = useRef(0);
+  const say = (text: string) => {
+    setNote({ text, at: Date.now() });
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(null), 3200);
+  };
   const showDetails = simple ? details : details || window.innerWidth >= 1280;
   const scroller = useAutoScroll(`${thread.length}${typing}`);
   const project = projects.find((p) => p.id === active)!;
@@ -256,6 +278,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
   };
 
   return (
+    <Say.Provider value={say}>
     <div className="flex h-full">
       <Sidebar open={sidebarOpen} active={active} onPick={(id) => { setActive(id); setThread(id === "core" ? globalThread : []); }} />
       <main className="flex min-w-0 flex-1 flex-col">
@@ -303,6 +326,7 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
                 placeholder={`Message #${project.name}`}
                 busy={false}
                 onSend={send}
+                onAttach={() => setSheet(true)}
                 left={
                   <button type="button" onClick={() => setSheet(true)} className={`focus-ring flex items-center gap-1.5 rounded-ui-sm px-2 py-1 text-small transition ${shared.length ? "bg-accent/15 text-accent-text" : "text-muted hover:bg-raised hover:text-fg"}`}>
                     <Icon name="lock" className="size-3.5" />
@@ -316,6 +340,12 @@ export function Global({ switcher, sidebarOpen, toggleSidebar }: { switcher: Rea
         </div>
       </main>
       {sheet && <ShareSheet onClose={() => setSheet(false)} onConfirm={(f) => { setShared(f); setSheet(false); }} />}
+      {note && (
+        <div key={note.at} role="status" className="fixed bottom-6 left-1/2 z-[70] max-w-md -translate-x-1/2 rounded-ui border border-line bg-raised px-4 py-2.5 text-small shadow-lg animate-pop-in">
+          {note.text}
+        </div>
+      )}
     </div>
+    </Say.Provider>
   );
 }

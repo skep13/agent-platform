@@ -248,7 +248,7 @@ function ModelMenu({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
-export function Composer({ placeholder, busy, onSend, onStop, left, footer }: { placeholder: string; busy: boolean; onSend: (t: string) => void; onStop?: () => void; left?: ReactNode; footer?: ReactNode }) {
+export function Composer({ placeholder, busy, onSend, onStop, onAttach, left, footer }: { placeholder: string; busy: boolean; onSend: (t: string) => void; onStop?: () => void; onAttach?: () => void; left?: ReactNode; footer?: ReactNode }) {
   const [text, setText] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -277,7 +277,7 @@ export function Composer({ placeholder, busy, onSend, onStop, left, footer }: { 
         className="block max-h-[13.75rem] w-full resize-none overflow-y-auto bg-transparent px-2.5 pt-1.5 pb-2 text-body leading-relaxed outline-none placeholder:text-muted"
       />
       <div className="flex items-center gap-1">
-        <button type="button" title="Attach files" className="focus-ring grid size-8 place-items-center rounded-ui-sm text-muted transition hover:bg-raised hover:text-fg">
+        <button type="button" title="Attach files" onClick={onAttach} className="focus-ring grid size-8 place-items-center rounded-ui-sm text-muted transition hover:bg-raised hover:text-fg">
           <Icon name="plus" />
         </button>
         {left}

@@ -5,7 +5,8 @@ import { DOCS, GITHUB, ISSUES, PARTNERS, SECURITY } from "./links";
 import { useDesign } from "./theme";
 
 export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
-type Go = (p: Page) => void;
+/** Open a page; section is the id of a part of it to scroll to. */
+type Go = (p: Page, section?: string) => void;
 
 /* ---------- shared pieces ---------- */
 
@@ -131,13 +132,13 @@ function Footer({ go }: { go: Go }) {
         {[
           ["Products", [[PERSONAL, "personal-site"], [GLOBAL, "annex-site"]]],
           ["Developers", [["GitHub", GITHUB], ["Docs", DOCS], ["Issues", ISSUES]]],
-          ["Company", [["About", "roa"], ["Status", "roa"], ["Security", SECURITY]]],
+          ["Company", [["About", "roa#about"], ["Status", "roa#status"], ["Security", SECURITY]]],
         ].map(([h, items]) => (
           <div key={h as string}>
             <h4 className="mb-3 text-caption font-medium tracking-wide text-muted uppercase">{h as string}</h4>
             <ul className="space-y-2">
               {(items as string[][]).map(([l, p]) => (
-                <li key={l}>{/^https?:/.test(p!) ? <a href={p} {...outside(p!)} className="text-fg/80 transition hover:text-accent-text">{l}</a> : <button onClick={() => p && go(p as Page)} className="text-fg/80 transition hover:text-accent-text">{l}</button>}</li>
+                <li key={l}>{/^https?:/.test(p!) ? <a href={p} {...outside(p!)} className="text-fg/80 transition hover:text-accent-text">{l}</a> : <button onClick={() => { const [page, section] = p!.split("#"); go(page as Page, section); }} className="text-fg/80 transition hover:text-accent-text">{l}</button>}</li>
               ))}
             </ul>
           </div>
@@ -531,7 +532,7 @@ export function PersonalSite({ go }: { go: Go }) {
         mark={<PersonalMark className="size-6" />}
         name={<>{PERSONAL}{!PERSONAL_NAMED && <span className="ml-1 rounded-full border border-line px-1.5 text-micro font-normal text-muted">name TBD</span>}</>}
         links={["Features", "Models", "Install", "Docs"]}
-        cta={<><span className="hidden text-small text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("personal")}>Open the app</Btn></>}
+        cta={<><span className="hidden text-small text-muted sm:inline">by {COMPANY}</span><Btn primary onClick={() => go("personal-site", "install")}>Get {PERSONAL}</Btn></>}
       />
       <section className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-20 md:grid-cols-[1fr_1.05fr] md:py-24">
         <div>
@@ -551,7 +552,7 @@ export function PersonalSite({ go }: { go: Go }) {
               <span className="truncate">{install}</span>
               <Icon name={copied ? "check" : "copy"} className={`ml-auto size-4 shrink-0 ${copied ? "text-emerald-500" : "text-muted group-hover:text-fg"}`} />
             </button>
-            <div className="mt-4 flex gap-3"><Btn primary onClick={() => go("personal")}>Open the app <Icon name="right" className="size-4" /></Btn><Btn href={DOCS}>Read the docs</Btn></div>
+            <div className="mt-4 flex gap-3"><Btn primary onClick={() => go("personal")}>Install {PERSONAL} <Icon name="right" className="size-4" /></Btn><Btn href={DOCS}>Read the docs</Btn></div>
           </div>
         </div>
         <TerminalDemo />

@@ -60,7 +60,10 @@ export function App() {
     <SpaceSwitch value={page === "annex" ? "global" : "personal"} onChange={(v) => setPage(v === "global" ? "annex" : "personal")} labels={[PERSONAL, GLOBAL]} />
   );
   const props = { switcher, sidebarOpen: sidebar, toggleSidebar: () => setSidebar((s) => !s) };
-  const go = (p: Page) => setPage(p);
+  const go = (p: Page, section?: string) => {
+    setPage(p);
+    if (section) window.setTimeout(() => document.getElementById(section)?.scrollIntoView({ behavior: "smooth" }), 50);
+  };
 
   return (
     <DesignContext.Provider value={design}>
