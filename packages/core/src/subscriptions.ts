@@ -13,7 +13,8 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const SWITCH_POLL_MS = 25;
 const CLOCK_SKEW_MS = 5 * 60_000;
-const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"] };
+/** Files a repository could plant to change a CLI's permissions, hooks, plugins or MCP servers. */
+const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"], opencode: ["opencode.json", "opencode.jsonc", ".opencode"], artycode: [".arty"] };
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
@@ -82,7 +83,7 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 function emptyRuns(): Record<SubscriptionId, number[]> {
-  return { "claude-code": [], "codex-cli": [] };
+  return { "claude-code": [], "codex-cli": [], opencode: [], artycode: [] };
 }
 
 function plantedProjectConfig(id: SubscriptionId, root: string): string | undefined {
@@ -113,6 +114,7 @@ export class SubscriptionWorkers {
     const latest = this.now() + CLOCK_SKEW_MS;
     for (const id of SUBSCRIPTION_IDS) {
       const entries = (parsed as Record<string, unknown>)[id];
+      if (entries === undefined) continue; // a route added since the file was written has no runs yet
       if (!Array.isArray(entries) || entries.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error(`its ${id} runs are not a list of times`);
       if (entries.some((at: number) => at > latest)) throw new Error(`its ${id} runs include a time in the future`);
       runs[id] = entries;
@@ -160,7 +162,7 @@ export class SubscriptionWorkers {
     if (!status.available) throw new SubscriptionRefusedError(status.reason!);
     const settings = this.settings[id];
     const planted = plantedProjectConfig(id, options.root);
-    if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted} folder, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
+    if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted}, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));

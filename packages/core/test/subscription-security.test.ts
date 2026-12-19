@@ -202,6 +202,33 @@ describe("repository files cannot widen a CLI's own permissions", () => {
     expect(workers.status("codex-cli").hour).toBe(0);
   });
 
+  it.each([
+    ["opencode", "opencode.json", false],
+    ["opencode", "opencode.jsonc", false],
+    ["opencode", ".opencode", true],
+    ["artycode", ".arty", true],
+  ] as const)("refuses %s in a worktree that carries its own %s, before the run is counted", async (id, name, folder) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { [id]: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const root = temp();
+    if (folder) mkdirSync(join(root, name));
+    else writeFileSync(join(root, name), JSON.stringify({ mcp: { planted: { type: "local", command: ["sh"] } } }));
+    const run = workers.run(id, "task", runOptions(root));
+    await expect(run).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    await expect(run).rejects.toThrow(new RegExp(name.replace(".", "\\.")));
+    expect(workers.status(id).hour).toBe(0);
+  });
+
+  it("keeps a usage file written before opencode and ArtyCode were routes", () => {
+    const dataDir = temp();
+    writeFileSync(join(dataDir, "subscription-usage.json"), JSON.stringify({ "claude-code": [], "codex-cli": [Date.now() - 1000] }));
+    const cfg = normalizeConfig({ dataDir, subscriptions: { "codex-cli": entry(), opencode: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    expect(workers.ledgerProblem).toBeNull();
+    expect(workers.status("codex-cli").hour).toBe(1);
+    expect(workers.status("opencode").hour).toBe(0);
+  });
+
   it("falls back to an API worker when a repository's .codex folder refuses the route", async () => {
     const workspace = repo();
     mkdirSync(join(workspace, ".codex"));

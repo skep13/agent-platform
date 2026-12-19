@@ -226,7 +226,10 @@ Some later pieces were built first, to make it usable every day.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.
-- opencode and ArtyCode as workers too.
+- opencode and ArtyCode as workers too (built 2026-12-19 as the
+  `subscription/opencode` and `subscription/artycode` routes, off by default,
+  refused when the repository carries its own opencode or `.arty` settings;
+  flags from their docs, not yet run against either CLI).
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
 - Tauri desktop app: built, and opens the chat page signed in with this machine's

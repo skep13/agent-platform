@@ -371,7 +371,7 @@ providers:
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
-| `docs/SUBSCRIPTIONS.md` | Your own Claude Code and Codex CLI as coding workers: config, limits, off switch, what Oriel can and cannot control |
+| `docs/SUBSCRIPTIONS.md` | Your own Claude Code, Codex CLI, opencode and ArtyCode as coding workers: config, limits, off switch, what Oriel can and cannot control |
 | `docs/RELEVANT-IDEAS.md` | Ideas to bring in from our earlier projects and Drew's, with links to the source |
 | `docs/ARTY.md` | How Drew's Arty, ArtyCode and ArtyEngine connect, and what we borrow |
 | `docs/RATIONALE.md` | Why it exists: usefulness, alternatives, safety, reproducibility, tech choices |
