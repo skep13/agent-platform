@@ -124,5 +124,7 @@ differ.
 | Logos | Room of AIs: Orbit. Personal agent: Prompt. Annex: the Extension |
 
 Still true: red only for real problems, and no gradients or glow. Open: the
-Extension icon is blue and red, so whether it stays as it is, or is
-recoloured to teal, against a teal interface.
+Extension icon's colours. Its shape stays; the design lab offers five
+colourings (accent + light, accent + red, two tones, inverse, original blue
+and red). Accent + light is the lab's default until the owner picks.
+`apps/web/public/icon.svg` and the site icons keep the original until then.
