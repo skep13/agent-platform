@@ -120,7 +120,7 @@ differ.
 | Detail | Full: jobs, members and stats shown |
 | Text | Large by default |
 | Motion | Full, and off when the OS asks for reduced motion |
-| Logos | Room of AIs: Orbit. Personal agent: Prompt. Annex: the Extension |
+| Logos | Room of AIs: Lit windows (was Orbit until 2026-12-19). Personal agent: Prompt. Annex: the Extension |
 
 Still true: red only for real problems, and no gradients or glow.
 
@@ -164,3 +164,12 @@ under them. `skep13/oriel` stays private and frozen as a record of the trial
 split (its rename, compatibility code, icons and look, and a fix for the
 start page's block-letter name). Any of that can be brought over here when
 the owner asks.
+
+### 2026-12-19 · Room of AIs mark: Lit windows
+
+The owner picked **Lit windows** from the design lab's Logos page: four
+rounded rooms in a two-by-two grid, seen from outside, with the top-right
+one lit in the accent and the rest outlined in the text colour. Rooms, plus
+an AI at work in one of them. It replaces Orbit, which stays in the lab to
+compare. The sites and the company's files (`sites/roomofais`) still need
+the new mark; that happens with the website work.
