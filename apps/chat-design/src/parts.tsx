@@ -120,7 +120,7 @@ export function Avatar({ name, kind = "person", size = "size-8", online }: { nam
 }
 
 export function Kbd({ children }: { children: ReactNode }) {
-  return <kbd className="rounded border border-line bg-raised px-1.5 py-px font-mono text-[10.5px] text-muted">{children}</kbd>;
+  return <kbd className="rounded border border-line bg-raised px-1.5 py-px font-mono text-micro text-muted">{children}</kbd>;
 }
 
 export function TypingDots() {
@@ -221,7 +221,7 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
 /** Personal / Global switch with a sliding pill. */
 export function SpaceSwitch({ value, onChange, labels }: { value: "personal" | "global"; onChange: (v: "personal" | "global") => void; labels: [string, string] }) {
   return (
-    <div role="tablist" aria-label="Personal or Global" className="relative grid shrink-0 grid-cols-2 rounded-full border border-line bg-panel p-0.5 text-[13px] whitespace-nowrap">
+    <div role="tablist" aria-label="Personal or Global" className="relative grid shrink-0 grid-cols-2 rounded-full border border-line bg-panel p-0.5 text-small whitespace-nowrap">
       <span
         className="absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full bg-raised shadow-sm transition-transform duration-[calc(var(--m)*380ms)] ease-out-soft"
         style={{ transform: value === "global" ? "translateX(100%)" : "none" }}

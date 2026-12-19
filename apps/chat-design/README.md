@@ -25,8 +25,10 @@ current look. Keys 1–5 flip between complete looks: A is the owner's chosen di
 can be pasted back as feedback. In the apps, `g` switches between them and
 ⌘B hides the sidebar.
 
-Accessibility: every button tone passes 4.5:1 with its label, there is a
-skip link, visible focus rings, labelled icon buttons and radio groups, a
+Accessibility: text uses a seven-step type scale in rem (11px smallest), so
+large text and the browser's own font-size setting scale the whole UI. Every
+button tone passes 4.5:1 with its label, job states differ by shape as well
+as colour, and there is a skip link, visible focus rings, labelled icon buttons and radio groups, a
 large-text mode, and motion follows both the lab setting and the OS
 reduced-motion setting.
 

@@ -22,6 +22,19 @@
   --radius-ui-lg: calc(var(--r) * 1.4);
 }
 
+/* Type scale. Every size is in rem, so the Text size setting, the density
+   setting and the browser's own font-size preference all scale the whole UI
+   together. 11px is the smallest step. */
+@theme {
+  --text-micro: 0.6875rem;   /* 11px: badges, keyboard hints */
+  --text-caption: 0.75rem;   /* 12px: meta lines, section labels */
+  --text-small: 0.8125rem;   /* 13px: secondary UI */
+  --text-ui: 0.875rem;       /* 14px: lists, controls */
+  --text-body: 0.9375rem;    /* 15px: messages, the composer */
+  --text-lead: 1.0625rem;    /* 17px */
+  --text-title: 1.75rem;     /* 28px: empty-state headings */
+}
+
 @theme {
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
@@ -84,8 +97,11 @@
   -webkit-font-smoothing: antialiased;
 }
 :root[data-motion="subtle"] { --m: 0.55; }
-:root[data-density="compact"] { --gap: 0.72; font-size: 14.5px; }
-:root[data-text="large"] { zoom: 1.125; } /* sizes here are in px, so scale the page like browser zoom */
+/* Percentages keep the user's browser font size as the base. */
+:root { font-size: 100%; }
+:root[data-text="large"] { font-size: 112.5%; }
+:root[data-density="compact"] { --gap: 0.72; font-size: 90.625%; }
+:root[data-density="compact"][data-text="large"] { font-size: 103%; }
 
 /* "Off" also honours the OS setting. */
 :root[data-motion="off"] *,
@@ -107,11 +123,11 @@ button { cursor: pointer; }
 
 @layer components {
   .skip-link {
-    position: fixed; left: 12px; top: -60px; z-index: 100;
+    position: fixed; left: 0.75rem; top: -4rem; z-index: 100;
     background: var(--accent-strong); color: var(--accent-ink);
-    padding: 8px 12px; border-radius: var(--radius-ui-sm); font-size: 14px;
+    padding: 0.5rem 0.75rem; border-radius: var(--radius-ui-sm); font-size: var(--text-ui);
   }
-  .skip-link:focus { top: 12px; }
+  .skip-link:focus { top: 0.75rem; }
 
   .shimmer-text {
     background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);

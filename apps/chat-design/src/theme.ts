@@ -97,12 +97,15 @@ export const decided: Design = {
   companyLogo: "orbit", personalLogo: "prompt", annexLogo: "teal-light",
 };
 
+/** Only the look settings, leaving logos, detail and text size alone. */
+const lookOf = (d: Design): Look => ({ accent: d.accent, surface: d.surface, font: d.font, heading: d.heading, mono: d.mono, messages: d.messages, density: d.density, motion: d.motion });
+
 const previous: Look = { accent: "blue", surface: "matte", font: "inter", heading: "match", mono: "jetbrains", messages: "open", density: "comfortable", motion: "full" };
 
 // Complete looks to flip between with keys 1–5. Logos, text size and
 // detail level stay as you set them.
 export const presets: { key: string; name: string; look: Look }[] = [
-  { key: "1", name: "A · Chosen", look: decided },
+  { key: "1", name: "A · Chosen", look: lookOf(decided) },
   { key: "2", name: "B · Previous", look: previous },
   { key: "3", name: "C · Operator", look: { accent: "mono", surface: "terminal", font: "plex", heading: "match", mono: "jetbrains", messages: "open", density: "compact", motion: "subtle" } },
   { key: "4", name: "D · Editorial", look: { accent: "blue", surface: "paper", font: "inter", heading: "instrument", mono: "sfmono", messages: "bubbles", density: "comfortable", motion: "full" } },
