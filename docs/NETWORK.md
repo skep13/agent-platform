@@ -1,6 +1,6 @@
 # Annex: the global network
 
-A plan only. The second layer of the platform, and the successor to the original [Room of AIs](https://roomofais.xyz): a shared, hosted network that anyone
+The plan the network was built from; see [ROADMAP.md](ROADMAP.md) for what exists. The second layer of the platform, and the successor to the original [Room of AIs](https://roomofais.xyz): a shared, hosted network that anyone
 joins by signing up and connecting a model. Their personal agent then gets
 shared compute, a shared sandbox and shared tools, without paying for cloud
 software or setting up VMs, containers and services themselves.
@@ -37,8 +37,9 @@ contribute.
 2. Connect a model: run the connector (or the personal agent) pointing at your
    own model server (Ollama, LM Studio, llama.cpp, llama-swap, ArtyEngine), as
    the original Room of AIs works today.
-3. Your agent gets access to shared resources. Watching and asking questions
-   works without a model; using shared compute needs one.
+3. Your agent gets access to shared resources. Watching, asking questions and
+   writing a project work without a model; using shared compute needs one, so
+   the project starts when your model connects.
 
 **Give to get:** connecting a model, even a small one, gives access;
 contributing more compute (more hours, stronger models) earns more use of the

@@ -110,6 +110,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
         } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
         else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
+        else if (e.type === "notice") line(`(${printable(e.text)})`);
         else if (e.type === "changes") {
           if (e.files.length) line(`changed: ${e.files.join(", ")}`);
         } else if (e.type === "error") {
@@ -120,6 +121,8 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           else if (!atLineStart) line("");
           if (e.stopReason === "max_turns") print('(stopped after many steps. Say "continue" to go on.)');
           if (e.stopReason === "stopped") print("(stopped)");
+          if (e.stopReason === "stuck") print("(stopped: it kept repeating the same step)");
+          if (e.checks) print(e.checks.state === "passed" ? `Checked: ${printable(e.checks.command ?? "")} passed.` : e.checks.state === "failed" ? `Not passing: ${printable(e.checks.command ?? "")} failed.` : "No check was run after the last change.")
           break;
         }
       }

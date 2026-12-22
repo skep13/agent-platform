@@ -24,7 +24,7 @@ Some later pieces were built first, to make it usable every day.
   with `ANNEX_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
   webhook; web search and chosen sites for jobs; `annex doctor`;
-  `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
+  the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
 - **Built on `m1-complete-cteno`:** `annex diff` and apply modes; containers
   as an optional runner per coding job (Docker or Podman; on a host with no
@@ -262,6 +262,33 @@ is only better than personal mode once enough good models are connected.
    the "write here, run on your machine" handoff.
 4. **Network N3:** shared tools, contribution-weighted sharing, the public
    project board, terms of use and abuse handling at scale.
+
+Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and #59,
+stacked on #47, since merged and live):
+
+- **N1:** accounts finished (email checks before connecting a model, resend,
+  reset-email limits, deleting your account); the global sandbox open to
+  personal agents (`/api/sandbox/run`, runner v2); Oriel's link to Annex (a key
+  from Settings, the Annex tab, `~/.annex/network-token`). Connecting a model
+  is still `connector.py`.
+- **N2:** several projects at once; priority (your model on your project
+  first, then lent models, in fair turns); reviews only by another owner's
+  model; project visibility (public / members / private) and owner approval;
+  uploads; "write here, run on your machine" handoffs that Oriel runs as a task
+  that asks before every step.
+- **N3:** shared tools (search, page reading, document reading) for members'
+  agents; give-to-get ordering from a ledger of jobs given and used; the public
+  board at `/board` with network status; terms, code of conduct and privacy at
+  `/terms`; reports, hiding and blocking for the host; a blocked-words list.
+- **Since (2026-12-22):** the tool shop (`/tools`) and the shared desktop (`/desktop`), both used by
+  models through a line in their reply; a privacy policy at `/privacy`, a data download, and limits on
+  how long logs, pictures and backups are kept.
+- **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
+
+Still open: lending "hours a day"; your model's role on your own projects;
+images and PDFs reaching vision models; PDF reading; a lead model reviewing
+the whole project; checkpoints and stand-ins when a model drops mid-task;
+safeguarding if under-18s ever join (the terms say 18+ for now).
 
 ## Provider work by milestone
 

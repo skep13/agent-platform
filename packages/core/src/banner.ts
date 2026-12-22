@@ -3,11 +3,11 @@
 
 import { splashLines } from "./splash.js";
 
-const BLUE = "#3a67e0";
-const RED = "#c8203e";
+const TEAL = "#14a39a"; // Oriel's one accent (docs/DECISIONS.md)
+const RED = "#c8203e"; // real problems only
 const INK = "#e8e9ec";
 const DIM = "#8a8f99";
-const SKY = "#7aa2ff";
+const LINK = "#5fd6cc";
 const OK = "#4fc58c";
 
 type Piece = [text: string, fg?: string];
@@ -31,18 +31,19 @@ function paint(pieces: Piece[]): string {
 function statusLines(info: BannerInfo): Piece[][] {
   const online = info.providers.filter((p) => p.online);
   const models = online.reduce((n, p) => n + p.models, 0);
-  const square = (good: boolean): Piece => ["■ ", good ? BLUE : RED];
-  const row = (good: boolean, label: string, value: Piece[]): Piece[] => [square(good), [label.padEnd(9), DIM], ...value];
+  // true: working, false: a problem, null: simply not set.
+  const square = (good: boolean | null): Piece => ["■ ", good === null ? DIM : good ? TEAL : RED];
+  const row = (good: boolean | null, label: string, value: Piece[]): Piece[] => [square(good), [label.padEnd(9), DIM], ...value];
   const rows: Piece[][] = [
     [[info.name.toLowerCase(), INK], [`  v${info.version}`, DIM]],
     [["your own AI agent", DIM]],
     [],
-    row(true, "core", [[info.url, SKY]]),
+    row(true, "core", [[info.url, LINK]]),
     row(models > 0, "models", models > 0
       ? [[`${models} online`, OK], [online.length ? ` · ${online.map((p) => p.id).join(", ")}` : "", DIM]]
       : [["none online", DIM]]),
-    row(!!info.slots.router, "router", [[info.slots.router ?? "not set", info.slots.router ? INK : DIM]]),
-    row(!!info.slots.worker, "worker", [[info.slots.worker ?? "not set", info.slots.worker ? INK : DIM]]),
+    row(info.slots.router ? true : null, "router", [[info.slots.router ?? "not set", info.slots.router ? INK : DIM]]),
+    row(info.slots.worker ? true : null, "worker", [[info.slots.worker ?? "not set", info.slots.worker ? INK : DIM]]),
   ];
   for (const p of info.providers.filter((p) => !p.online)) {
     rows.push(row(false, p.id, [[`offline${p.error ? ` (${p.error})` : ""}`, DIM]]));

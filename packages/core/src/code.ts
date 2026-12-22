@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { runAgent, type AgentStep } from "./agent.js";
+import { describeChecks } from "./harness.js";
 import { loadConfig, DEFAULT_CONFIG, type ProviderConfig } from "./config.js";
 import { chatTurn, type TurnFn } from "./llm.js";
 import { Registry } from "./registry.js";
@@ -184,6 +185,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
       });
       io.out("");
       io.out(`finished: ${result.stopReason}, ${result.turns} turns, ${result.steps} tool calls`);
+      if (result.checks) io.out(describeChecks(result.checks));
       if (result.summary) io.out(`\nThe model says:\n${indent(result.summary, 2)}`);
 
       const diff = await diffSandbox(sandbox, io.signal);

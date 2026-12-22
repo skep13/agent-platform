@@ -1,0 +1,23 @@
+/* The colours, corners and type decided in docs/DECISIONS.md: dark is Terminal, light is Paper.
+   Oriel's web app and every page of the Annex hub take them from here. The websites take the same
+   values from apps/chat-design/src/theme.ts; `npm run check` fails if the two ever differ. */
+:root {
+  color-scheme: dark;
+  --bg: #09090a; --panel: #121314; --raised: #1c1d20; --line: #27292d;
+  --text: #e4e4e4; --muted: #8f9196;
+  --accent-base: #14a39a; --accent-strong: #0b7a73; --accent-text: #5fd6cc; --accent-ink: #ffffff;
+  --ok: #4fc58c; --warn: #e0a83e; --bad: #ef6b6b; /* red is for real problems only */
+  --r-sm: 8px; --r: 12px; --r-lg: 20px; /* small bits inside a control, fields and rows, cards; buttons are fully round */
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
+  --heading: "Fraunces", Georgia, serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-dark]) {
+    color-scheme: light;
+    --bg: #f5f4f1; --panel: #ffffff; --raised: #eeede8; --line: #e0ded8;
+    --text: #17181b; --muted: #5c6069;
+    --accent-text: #0b7a73;
+    --ok: #1b7a4b; --warn: #855800; --bad: #b3322c;
+  }
+}

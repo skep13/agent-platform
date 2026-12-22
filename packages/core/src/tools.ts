@@ -394,13 +394,72 @@ const writeFile: Tool = {
   },
 };
 
+type Found = { start: number; end: number; newText: string; note: string } | { problem: string };
+
+const indentOf = (line: string): string => /^[ \t]*/.exec(line)![0];
+
+/** The lines most like the ones asked for, with their numbers, so a model can copy them right the next time. */
+function nearest(lines: string[], wanted: string[]): string {
+  const key = [...wanted].sort((a, b) => b.trim().length - a.trim().length)[0]?.trim() ?? "";
+  const words = new Set(key.split(/\W+/).filter((w) => w.length > 2));
+  let best = -1;
+  let score = 0;
+  lines.forEach((line, i) => {
+    const hits = line.split(/\W+/).filter((w) => words.has(w)).length;
+    if (hits > score) [best, score] = [i, hits];
+  });
+  const from = best === -1 ? 0 : Math.max(0, best - 5);
+  const part = lines.slice(from, from + Math.max(12, wanted.length + 10)).join("\n");
+  return `${best === -1 ? "The file begins" : `The closest part of the file starts at line ${from + 1}`}:\n${clip(part, 1600)}`;
+}
+
+/** Finds old_text line by line when it is not there exactly: copied line numbers, spaces at line ends, Windows line ends, or the whole block indented differently. */
+function findLoosely(text: string, oldText: string, newText: string): Found {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const lines = text.split(/\r?\n/);
+  const split = (t: string) => t.replace(/\r?\n$/, "").split(/\r?\n/);
+  let wanted = split(oldText);
+  let next = split(newText);
+  const numbered = /^\s*\d+\t/;
+  if (wanted.every((l) => numbered.test(l))) {
+    wanted = wanted.map((l) => l.replace(numbered, ""));
+    if (next.every((l) => numbered.test(l))) next = next.map((l) => l.replace(numbered, ""));
+  }
+  const notFound: Found = { problem: `old_text was not found. Copy the lines exactly, including spaces. ${nearest(lines, wanted)}` };
+  if (!wanted.some((l) => l.trim())) return notFound;
+  const startsWhere = (same: (a: string, b: string) => boolean) => lines.flatMap((_, i) => (i + wanted.length <= lines.length && wanted.every((w, j) => same(lines[i + j]!, w)) ? [i] : []));
+  let note = "Matched ignoring line numbers and spaces at line ends.";
+  let at = startsWhere((a, b) => a.trimEnd() === b.trimEnd());
+  if (!at.length) {
+    at = startsWhere((a, b) => a.trim() === b.trim());
+    const first = wanted.findIndex((l) => l.trim());
+    if (at.length === 1) {
+      const have = indentOf(lines[at[0]! + first]!);
+      const gave = indentOf(wanted[first]!);
+      const shifted = (line: string): string | null => (!line.trim() ? "" : line.startsWith(gave) ? have + line.slice(gave.length) : null);
+      const moved = next.map(shifted);
+      const uniform = wanted.every((l, j) => !l.trim() || shifted(l)?.trimEnd() === lines[at[0]! + j]!.trimEnd());
+      if (!uniform || moved.includes(null)) return notFound;
+      next = moved as string[];
+      note = "Matched with different indentation; the new text was indented to fit.";
+    }
+  }
+  if (!at.length) return notFound;
+  if (at.length > 1) return { problem: "old_text appears more than once. Add surrounding lines so it matches once." };
+  const offsets = [0];
+  for (const m of text.matchAll(/\r?\n/g)) offsets.push(m.index + m[0].length);
+  const last = at[0]! + wanted.length - 1;
+  const start = offsets[at[0]!]!;
+  return { start, end: offsets[last]! + lines[last]!.length, newText: next.join(eol), note };
+}
+
 const editFile: Tool = {
   spec: {
     name: "edit_file",
-    description: "Change part of an existing file: replace old_text, which must appear exactly once, with new_text. Include enough surrounding lines to make old_text unique.",
+    description: "Change part of an existing file: replace old_text, which must appear exactly once, with new_text. Include enough surrounding lines to make old_text unique, or set replace_all to change every place.",
     parameters: {
       type: "object",
-      properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" } },
+      properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, replace_all: { type: "boolean", description: "Replace every exact match instead of one." } },
       required: ["path", "old_text", "new_text"],
     },
   },
@@ -412,12 +471,24 @@ const editFile: Tool = {
     if (!existsSync(file) || !statSync(file).isFile()) return fail("That file does not exist. To create it use write_file.");
     const text = readFileSync(file, "utf8");
     const first = text.indexOf(oldText);
-    if (first === -1) return fail(`old_text was not found. Copy the lines exactly, including spaces. The file begins:\n${clip(text, 1200)}`);
-    if (text.indexOf(oldText, first + 1) !== -1) return fail("old_text appears more than once. Add surrounding lines so it matches once.");
-    const next = text.slice(0, first) + newText + text.slice(first + oldText.length);
+    let next: string;
+    let note = "";
+    if (first === -1) {
+      const found = findLoosely(text, oldText, newText);
+      if ("problem" in found) return fail(found.problem);
+      next = text.slice(0, found.start) + found.newText + text.slice(found.end);
+      note = ` ${found.note}`;
+    } else if (args.replace_all === true) {
+      const parts = text.split(oldText);
+      next = parts.join(newText);
+      note = ` ${parts.length - 1} ${parts.length === 2 ? "place" : "places"}.`;
+    } else {
+      if (text.indexOf(oldText, first + 1) !== -1) return fail("old_text appears more than once. Add surrounding lines so it matches once, or set replace_all.");
+      next = text.slice(0, first) + newText + text.slice(first + oldText.length);
+    }
     if (next.length > WRITE_CHARS) return fail(`The file would be longer than ${WRITE_CHARS} characters.`);
     writeFileSync(file, next);
-    return ok(`Edited ${shown(ctx.root, file)}.`);
+    return ok(`Edited ${shown(ctx.root, file)}.${note}`);
   },
 };
 

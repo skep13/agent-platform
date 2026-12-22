@@ -1,4 +1,4 @@
-// Sample data only. Annex (global) is planned, not built (see docs/DECISIONS.md).
+// Sample data only: an early design of the Annex app. The real one is network/static/index.html.
 import type { JobState } from "./parts";
 
 export type Step = { icon: string; label: string; detail?: string; state: "done" | "running" | "failed" };

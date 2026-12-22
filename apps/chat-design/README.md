@@ -2,7 +2,8 @@
 
 A clickable prototype of every Room of AIs surface, for choosing the look
 together before the real sites and apps are restyled. Sample data only:
-nothing talks to the core, and Annex (global) is planned, not built.
+nothing talks to the core. The Annex app page is an early design; the real app is
+served by the hub (`network/static/`).
 
 ```bash
 npm -w @agent-platform/chat-design run dev   # http://localhost:5180
@@ -11,8 +12,8 @@ npm -w @agent-platform/chat-design run dev   # http://localhost:5180
 | Page | What it shows |
 |---|---|
 | Room of AIs site | The parent company: both products, principles, the homelab status band |
-| Annex site | The global product (planned): a live shared thread, features, how sharing works |
-| Oriel site | The personal, self-hosted agent: an animated terminal job, the model list, features |
+| Annex site | The shared network: an example project, how one runs, what stays with you, connecting a model |
+| Oriel site | The personal, self-hosted agent: a terminal job, the web app, levels of control, models, install steps |
 | Annex app | A shared project: people and agents in one thread, file-by-file sharing, shared job results |
 | Oriel app | Your own agent: run activity, a job card with approval, the review drawer, streamed replies |
 
@@ -31,6 +32,11 @@ button tone passes 4.5:1 with its label, job states differ by shape as well
 as colour, and there is a skip link, visible focus rings, labelled icon buttons and radio groups, a
 large-text mode, and motion follows both the lab setting and the OS
 reduced-motion setting.
+
+The real websites are built from the same pages: `npm run build:sites -w @agent-platform/chat-design`
+writes them to `dist-sites/` as finished HTML (`sites/prerender.tsx`), so they show at once and without
+scripts, and `sites/site.tsx` takes over in the browser. Product screenshots are in
+`sites/public/shots/`, link-preview cards in `sites/public/cards/`.
 
 Product names live in `src/brand.ts`, so naming the personal app is a
 one-line change. Colours, radius and fonts are CSS variables (`src/theme.ts`)

@@ -267,7 +267,7 @@ export function createTodoTool(onChange: (items: TodoItem[]) => void): Tool {
 }
 
 /** Tools that only look: safe in plan mode. */
-export const READ_ONLY = new Set(["list_files", "read_file", "search_text", "find_files", "web_fetch", "web_search", "todo_write"]);
+export const READ_ONLY = new Set(["list_files", "read_file", "search_text", "find_files", "web_fetch", "web_search", "todo_write", "read_guide", "explore"]);
 
 /** The built-in tools plus search, find and fetch. The todo tool is added by the session that owns the list. */
 // ---- web_search ----------------------------------------------------------------------------
