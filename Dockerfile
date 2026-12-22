@@ -13,8 +13,9 @@ RUN npm ci --ignore-scripts
 COPY packages/core packages/core
 COPY packages/provider-anthropic packages/provider-anthropic
 COPY packages/provider-google packages/provider-google
+RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build
 COPY apps/web apps/web
-RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build && npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
+RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
 
 FROM node-base AS dependencies
 WORKDIR /src
