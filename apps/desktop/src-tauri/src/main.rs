@@ -2,7 +2,7 @@
 
 mod core;
 
-use std::{fs, process::Command, sync::Mutex, thread};
+use std::{fs, process::Command, sync::{Mutex, MutexGuard, TryLockError}, thread};
 use tauri::{
     image::Image,
     ipc::CapabilityBuilder,
@@ -43,6 +43,19 @@ fn token() -> Option<String> {
 /// The core this app started, if it started one; stopped when the app quits.
 #[derive(Default)]
 struct Started(Mutex<Option<core::LocalCore>>);
+
+/// Held while the app looks for or starts a core, so that two clicks never start two.
+#[derive(Default)]
+struct Connecting(Mutex<()>);
+
+/// The place of the one search that may run at a time; None while another holds it.
+fn only_one(place: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match place.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
 
 /// Origins of cores on other machines that were given notifications this run.
 #[derive(Default)]
@@ -93,7 +106,9 @@ fn go(app: &AppHandle, url: Url) {
 /// Otherwise, for this machine, the bundled core is started (with a default config on first
 /// launch). A core on another machine is never started from here.
 fn connect(app: &AppHandle) {
-    let target = core_url();
+    let connecting = app.state::<Connecting>();
+    let Some(_place) = only_one(&connecting.0) else { return };
+    let target = core::numeric_loopback(&core_url());
     let state = app.state::<Started>();
     {
         let mut started = state.0.lock().unwrap();
@@ -106,16 +121,20 @@ fn connect(app: &AppHandle) {
             *started = None;
         }
     }
-    if !is_this_machine(&target) {
-        // An https core can't be checked without TLS here; the page itself shows whether it loads.
+    // An https core can't be checked without TLS here; the page itself shows whether it loads.
+    if !is_this_machine(&target) || target.scheme() != "http" {
         if target.scheme() == "http" && !core::core_answers(&target) {
             return tell(app, "problem", &format!("No core answers at {target}. Check that it is running and that this computer can reach it."));
         }
         allow_notifications_from(app, &target);
         return go(app, start_page(&target, None));
     }
-    if core::core_answers(&target) {
-        return go(app, start_page(&target, token()));
+    match core::look_at(&target) {
+        core::Found::Core => return go(app, start_page(&target, token())),
+        core::Found::Other => {
+            return tell(app, "problem", &format!("Something else is using {target}, or the core there is too busy to answer. Close it and try again, or put another address, such as http://127.0.0.1:4401, in .annex/server-url in your home folder."));
+        }
+        core::Found::Nothing => {}
     }
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
     let resources = app.path().resource_dir().ok();
@@ -286,6 +305,7 @@ fn main() {
     let app = tauri::Builder::default()
         .manage(Started::default())
         .manage(Trusted::default())
+        .manage(Connecting::default())
         .invoke_handler(tauri::generate_handler![retry])
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
@@ -438,6 +458,16 @@ mod tests {
         assert_eq!(origin_pattern(&Url::parse("http://192.168.3.7:4400/").unwrap()).as_deref(), Some("http://192.168.3.7:4400/*"));
         assert_eq!(origin_pattern(&Url::parse("https://oriel.example.com/chat").unwrap()).as_deref(), Some("https://oriel.example.com/*"));
         assert_eq!(origin_pattern(&Url::parse("file:///etc/passwd").unwrap()), None);
+    }
+
+    #[test]
+    fn only_one_search_for_a_core_runs_at_a_time() {
+        let place = Mutex::new(());
+        let first = only_one(&place);
+        assert!(first.is_some());
+        assert!(only_one(&place).is_none());
+        drop(first);
+        assert!(only_one(&place).is_some());
     }
 
     #[test]

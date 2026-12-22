@@ -18,20 +18,32 @@ const START_TIMEOUT: Duration = Duration::from_secs(45);
 /// How long a core gets to shut down cleanly before it is killed.
 const STOP_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// The status code a GET of `path` on `base` answers with, or None if nothing answers.
-pub fn http_status(base: &Url, path: &str) -> Option<u16> {
+/// Connects to the server at `base`, trying every address its name has.
+fn dial(base: &Url) -> Option<TcpStream> {
     let host = base.host_str()?.trim_start_matches('[').trim_end_matches(']').to_string();
     let port = base.port_or_known_default()?;
     if base.scheme() != "http" {
         return None; // https cores are someone else's; the app only probes plain local ones.
     }
-    let addr = (host.as_str(), port).to_socket_addrs().ok()?.next()?;
-    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_millis(800)).ok()?;
+    let stream = (host.as_str(), port).to_socket_addrs().ok()?.find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(800)).ok())?;
     stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     stream.set_write_timeout(Some(Duration::from_secs(3))).ok()?;
+    Some(stream)
+}
+
+/// Sends a GET of `path` to `base`; the answer is read from the stream.
+fn request(base: &Url, path: &str) -> Option<TcpStream> {
+    let mut stream = dial(base)?;
     let host_header = base.host_str()?;
+    let port = base.port_or_known_default()?;
     let request = format!("GET {path} HTTP/1.1\r\nHost: {host_header}:{port}\r\nConnection: close\r\n\r\n");
     stream.write_all(request.as_bytes()).ok()?;
+    Some(stream)
+}
+
+/// The status code a GET of `path` on `base` answers with, or None if nothing answers.
+pub fn http_status(base: &Url, path: &str) -> Option<u16> {
+    let mut stream = request(base, path)?;
     let mut head = [0u8; 64];
     let n = stream.read(&mut head).ok()?;
     parse_status(&String::from_utf8_lossy(&head[..n]))
@@ -49,6 +61,37 @@ fn parse_status(head: &str) -> Option<u16> {
 /// token (401). Anything else on that port is not a core.
 pub fn core_answers(base: &Url) -> bool {
     matches!(http_status(base, "/api/info"), Some(200) | Some(401))
+}
+
+/// What is at an address on this machine.
+#[derive(Debug, PartialEq)]
+pub enum Found {
+    Core,
+    /// Something holds the port but does not answer as a core, so a core can't be started there.
+    Other,
+    Nothing,
+}
+
+pub fn look_at(base: &Url) -> Found {
+    if core_answers(base) {
+        return Found::Core;
+    }
+    if dial(base).is_some() { Found::Other } else { Found::Nothing }
+}
+
+/// `localhost` as the numeric address something listens on (127.0.0.1 if nothing does), so the
+/// page is opened on the same listener that was checked.
+pub fn numeric_loopback(base: &Url) -> Url {
+    if base.host_str() != Some("localhost") {
+        return base.clone();
+    }
+    let at = |ip: &str| {
+        let mut url = base.clone();
+        let _ = url.set_host(Some(ip));
+        url
+    };
+    let (v4, v6) = (at("127.0.0.1"), at("[::1]"));
+    if dial(&v4).is_none() && dial(&v6).is_some() { v6 } else { v4 }
 }
 
 /// The bundled pieces: the Node.js runtime and the core's entry file.
@@ -317,6 +360,20 @@ mod tests {
     }
 
     #[test]
+    fn localhost_finds_a_core_that_only_listens_on_127_0_0_1() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut s = stream.unwrap();
+                let _ = s.read(&mut [0u8; 512]);
+                let _ = s.write_all(b"HTTP/1.1 401 Unauthorized\r\n\r\n");
+            }
+        });
+        assert!(core_answers(&Url::parse(&format!("http://localhost:{port}")).unwrap()));
+    }
+
+    #[test]
     fn picks_out_the_lines_it_needs() {
         assert_eq!(read_core_line("annex-ready http://127.0.0.1:4472"), Some(CoreLine::Ready(Url::parse("http://127.0.0.1:4472").unwrap())));
         assert_eq!(read_core_line("auth: token (owner token in /h/.annex/data/owner-token)"), Some(CoreLine::OwnerToken("/h/.annex/data/owner-token".into())));
@@ -367,6 +424,24 @@ mod tests {
         ensure_config(&home, 4472).unwrap();
         assert!(!home.join("annex-files/.git").exists());
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn a_port_held_by_something_else_is_not_free() {
+        let quiet = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://127.0.0.1:{}", quiet.local_addr().unwrap().port())).unwrap();
+        assert_eq!(look_at(&url), Found::Other);
+        drop(quiet);
+        assert_eq!(look_at(&url), Found::Nothing);
+    }
+
+    #[test]
+    fn localhost_becomes_the_address_that_answers() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        assert_eq!(numeric_loopback(&Url::parse(&format!("http://localhost:{port}")).unwrap()).as_str(), format!("http://127.0.0.1:{port}/"));
+        let named = Url::parse("http://192.168.3.7:4400/").unwrap();
+        assert_eq!(numeric_loopback(&named), named);
     }
 
     #[cfg(unix)]
