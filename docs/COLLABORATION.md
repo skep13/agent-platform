@@ -38,6 +38,37 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · drew-codes-things · M2 and M3: the parts that were left out (branch `m2-m3-gaps-22dec`)
+
+- Usage of the Anthropic and Google adapters is in the spend ledger (`onUsage`,
+  cache tokens too); it costs nothing in the ledger until a `price` is set. Both
+  adapters are in `annex install --system` and the Docker image.
+- `providers: { allow, forbid }` on tasks, chats, scheduled jobs and projects
+  (`data-policy.ts`), and `budget: { spend, tokens }` on one task
+  (`budgets.ts`). Both are checked in `Guard` before every model call.
+- `cloud-consent.ts`: a local-only task or chat with no local model asks the
+  owner about one named model, at the `publish` tier. The yes is
+  `Job.cloudModel`: it exempts that one id from the data level and nothing else.
+  Unattended chats and pinned models are refused as before.
+- `tasks.queue.overflow`: a waiting task may move to a listed model with a free
+  slot (`JobQueue.takeOrMove`, event `moved`). Off by default. Being on the list
+  is the permission, so it does not ask, unlike the older plan text.
+- PDF uploads (`pdf-text.ts`): text only, kept as a `.txt` upload. New
+  dependency `unpdf` (MIT, none of its own). The worker thread bounds time and
+  memory; it is not a sandbox.
+- A switch per kind of alert push: `GET`/`PUT /api/push/alerts`, shown in the
+  Watchers view.
+- MLflow 3.19 and TensorBoard 2.22 were tried as real local servers. One fault
+  found and fixed: MLflow keeps infinity as the largest double, so the NaN rule
+  did not fire.
+- The question about stopping or fixing a run now escapes its name.
+- Not tried: a real Anthropic or Google key, a real Docker build, the system
+  install on Windows and macOS, a real phone, a real Weights & Biases account,
+  and the new switches in a browser.
+- Still left: a jail or container that lets a signed-in subscription CLI
+  through, thinking blocks between tool turns, raw arguments in the chat's
+  tool-call step line, watchers from chat (on purpose).
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
