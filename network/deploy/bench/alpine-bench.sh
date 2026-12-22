@@ -33,15 +33,17 @@ install() {
   apk update -q
   apk add -q python3 py3-pytest nodejs npm git bubblewrap nftables su-exec chrony
   id bench >/dev/null 2>&1 || adduser -D -H -h /var/lib/bench -s /sbin/nologin bench
+  umask 022                                  # the bench user has to read these, whatever the caller's umask
   mkdir -p /opt/bench /etc/bench /var/lib/bench
+  chmod 755 /opt/bench /etc/bench
   chown bench:bench /var/lib/bench
-  cp "$HERE/../../runner.py" /opt/bench/runner.py
+  command install -m 644 "$HERE/../../runner.py" /opt/bench/runner.py
   EXTRA=
   if [ "${DESKTOP:-}" = 1 ]; then
     apk add -q xvfb xsetroot openbox chromium chromium-chromedriver xdotool xterm imagemagick imagemagick-jpeg \
       font-dejavu font-noto font-noto-emoji fontconfig python3-tkinter
     fc-cache -s
-    cp "$HERE/../../desk.py" /opt/bench/desk.py
+    command install -m 644 "$HERE/../../desk.py" /opt/bench/desk.py
     EXTRA=', "can": ["desktop"], "desk": "/opt/bench/desk.py", "pids": 600'
   fi
   cat > /etc/bench/bench.json <<EOF
