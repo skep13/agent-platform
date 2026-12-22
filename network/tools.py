@@ -103,7 +103,7 @@ class _Text(html.parser.HTMLParser):
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
-        self.out, self.skip, self.title, self.in_title = [], 0, "", False
+        self.out, self.skip, self.title, self.in_title = [], 0, [], False
 
     def handle_starttag(self, tag, attrs):
         if tag in self.SKIP:
@@ -125,7 +125,7 @@ class _Text(html.parser.HTMLParser):
 
     def handle_data(self, data):
         if self.in_title:
-            self.title += data
+            self.title.append(data)
         elif not self.skip:
             self.out.append(data)
 
@@ -135,7 +135,7 @@ def html_text(raw):
     p.feed(raw)
     text = re.sub(r"[ \t\r\f\v]+", " ", "".join(p.out))
     text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
-    return re.sub(r"\s+", " ", p.title).strip(), text
+    return re.sub(r"\s+", " ", "".join(p.title)).strip(), text
 
 
 def decode(body):
@@ -160,9 +160,9 @@ def read_page(url, resolve=public_ip):
 
 
 def _xml_text(xml, para_tags):
-    xml = re.sub(r"<(?:%s)\b[^>]*/?>" % "|".join(para_tags), "\n", xml)
+    xml = re.sub(r"<(?:%s)\b[^<>]*>" % "|".join(para_tags), "\n", xml)
     xml = re.sub(r"<w:tab/>|<text:tab/>", "\t", xml)
-    text = re.sub(r"<[^>]+>", "", xml)
+    text = re.sub(r"<[^<>]+>", "", xml)
     import html as _h
     return re.sub(r"\n\s*\n+", "\n\n", _h.unescape(text)).strip()
 
