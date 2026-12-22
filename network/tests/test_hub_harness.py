@@ -114,6 +114,16 @@ class Working(LiveHub):
         self.say("[file path=notes.md]\n[read]app.py[/read]\n[/file]")
         self.assertEqual(self.task()["status"], "review")
 
+    def test_a_file_keeps_words_that_look_like_a_mark(self):
+        guide = "See [edit this page](x) and [file a bug](y).\n[edit path=a.py][old]1[/old][new]2[/new][/edit]\nThe end.\n"
+        self.say(f"[file path=app.py]\n{guide}[/file]")
+        self.assertEqual(self.file(), guide)
+
+    def test_a_file_left_open_ends_at_the_next_block(self):
+        self.say("[file path=new.py]\npass\n[edit path=app.py][old]w + h[/old][new]w * h[/new][/edit]")
+        self.assertEqual({f["path"]: f["content"] for f in self.store.file_contents(self.pid)},
+                         {"app.py": APP.replace("w + h", "w * h"), "new.py": "pass\n"})
+
     def test_an_edit_that_does_not_fit_saves_nothing_and_gets_one_more_try(self):
         bad = "[edit path=app.py][old]return w - h[/old][new]x[/new][/edit][file path=new.py]\npass\n[/file]"
         self.say(bad)

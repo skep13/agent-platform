@@ -265,12 +265,16 @@ def _with_path(tag, text, end_of):
 
 
 def _files(text):
-    """[file path=...]...[/file]. One left open ends where the next block starts."""
-    stop = _ahead(r"\[/file\]|\[(?:file|edit)\s|\Z", text)
+    """[file path=...]...[/file]. One left open ends where the next block starts. The words in a file may look like a mark."""
+    stop, edit = _ahead(r"\[/file\]|\[file\s+path\s*=", text), _ahead(r"\[edit\s+path\s*=", text)
 
     def end_of(place):
         m = stop(place)
-        return m.start(), m.end() if m.group().startswith("[/") else m.start()
+        if m and m.group()[1] == "/":
+            return m.start(), m.end()
+        end, e = m.start() if m else len(text), edit(place)
+        end = min(end, e.start()) if e else end
+        return end, end
     for start, end, path, body in _with_path("file", text, end_of):
         yield start, end, path, body.removeprefix("\n")
 
