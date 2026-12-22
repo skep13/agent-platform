@@ -180,8 +180,8 @@ and its service and shared resources are not part of a personal install.
   (`npm run build:sites -w @agent-platform/chat-design`; `npm run dev:sites`
   to preview them live). See [docs/DEV-SITE.md](docs/DEV-SITE.md) for the
   password-protected test site.
-- **Network hub code:** `network/` holds the hub, connector and sandbox
-  runner ported from the earlier Room of AIs project, with its sign-in. This
+- **Network hub code:** `network/` holds the hub, connector, sandbox runner,
+  tool shop and shared desktop, ported from the earlier Room of AIs project. This
   is Annex code and stays separate from a personal install.
 - **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
@@ -379,6 +379,12 @@ providers:
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and [how to report security problems](SECURITY.md).
+
+## Taking part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) to send a change, [SUPPORT.md](SUPPORT.md) for help,
+[GOVERNANCE.md](GOVERNANCE.md) for how decisions are made, [SECURITY.md](SECURITY.md) to report a
+vulnerability privately, and [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Contributors
 

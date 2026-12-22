@@ -38,6 +38,19 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
+
+- **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask
+  with `[tool name=…]` or `[desktop]` in a reply; `ask_again` in `hub.py` hands the job back with the answer.
+  A host approves each version of a tool. Runner is v3 (`can`: `code` or `desktop`); v2 runners still work.
+- **Privacy:** `/privacy`, `/api/me/export`, pruning (`keep_logs_days`, `keep_shots_days`), nightly backups kept
+  14 days. The numbers on the page are tested against the settings. Change `TERMS_CHANGED` when the terms or the
+  policy change in a way that matters: members then see a notice.
+- **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
+- **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
+  were never timed out when no project was active.
+- **Left:** Oriel can't use the shop or desktop from its own chats yet.
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,

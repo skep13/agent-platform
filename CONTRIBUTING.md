@@ -1,5 +1,9 @@
 # Contributing
 
+Bug reports, fixes, documentation and tools for Annex are all welcome. How decisions are made is in
+[GOVERNANCE.md](GOVERNANCE.md), and where to ask for help is in [SUPPORT.md](SUPPORT.md). By sending a
+change you agree to license it under [Apache 2.0](LICENSE), and to the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Setup
 
 1. Install Node 22 or newer.
@@ -13,6 +17,12 @@
 
 ```bash
 npm run check   # typecheck + tests, the same as CI
+```
+
+Changes in `network/` have their own tests, with nothing to install but Python 3.9 or newer:
+
+```bash
+cd network/tests && python3 -m unittest
 ```
 
 CI runs on Linux, macOS and Windows, so avoid shell-specific scripts and
@@ -33,3 +43,10 @@ hard-coded path separators (use `node:path`).
 
 - Branch from `main`, open a pull request, and get one review.
 - Commit messages: short imperative subject, a body explaining why.
+
+## A tool for the Annex shop
+
+You don't need a pull request: sign in at [network.roomofais.xyz/tools](https://network.roomofais.xyz/tools)
+and choose *Add a tool*. A tool is one Python file that reads stdin and prints its answer, using only the
+standard library. The tools that ship with the hub are in
+[`network/starter-tools/`](network/starter-tools/), and are good examples.
