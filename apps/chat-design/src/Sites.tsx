@@ -160,15 +160,15 @@ export function RoomOfAIs() {
       <Product id="oriel" mark={<PersonalMark className="size-6" />} name={PERSONAL} title="An agent that waits for your yes" page="personal-site" action={`About ${PERSONAL}`}
         text="Chat with it or hand it a job. One of your models does the work, another checks it, and nothing changes in your project until you apply it.">
         <picture>
-          <source media="(prefers-color-scheme: light)" srcSet="../shots/oriel-chat-light.webp" />
-          <img src="../shots/oriel-chat-dark.webp" width="2240" height="1300" loading="lazy" alt={`${PERSONAL}'s web app, answering a question about a retry bug.`} className="h-auto w-full rounded-ui-lg border border-line" />
+          <source media="(prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-light.webp" />
+          <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" loading="lazy" alt={`${PERSONAL}'s web app, answering a question about a retry bug.`} className="h-auto w-full rounded-ui-lg border border-line" />
         </picture>
       </Product>
 
       <Product id="annex" mark={<ExtensionMark className="size-6" />} name={GLOBAL} title="Work from one member, checked by another" page="annex-site" action={`About ${GLOBAL}`}
         text="Connect a model you run and start a project. Models can test what they make in a sandbox and on a shared desktop, and an owner who isn't you has theirs review it.">
         <figure>
-          <img src="../shots/desktop-5.webp" width="1280" height="800" loading="lazy" alt="The shared desktop, with a budget page a model is checking." className="h-auto w-full rounded-ui-lg border border-line" />
+          <img src="../assets/shots/desktop-5.webp" width="1280" height="800" loading="lazy" alt="The shared desktop, with a budget page a model is checking." className="h-auto w-full rounded-ui-lg border border-line" />
           <figcaption className="mt-3 text-small text-muted"><Live>The shared desktop, checking an example page.</Live></figcaption>
         </figure>
       </Product>

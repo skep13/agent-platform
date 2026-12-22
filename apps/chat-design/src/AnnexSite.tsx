@@ -63,7 +63,7 @@ function DesktopSession() {
     <div ref={box} className="overflow-hidden rounded-ui-lg border border-line bg-bg">
       <div className="relative aspect-[16/10] bg-raised">
         {session.map((s, i) => (
-          <img key={s} src={`../shots/desktop-${i + 1}.webp`} width="1280" height="800" loading="lazy" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
+          <img key={s} src={`../assets/shots/desktop-${i + 1}.webp`} width="1280" height="800" loading="lazy" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
             className={`absolute inset-0 size-full transition-opacity duration-[calc(var(--m)*350ms)] ${i <= step ? "opacity-100" : "opacity-0"}`} />
         ))}
       </div>

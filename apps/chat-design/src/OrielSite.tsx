@@ -5,7 +5,7 @@ import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Spl
 
 /*
  * Oriel's page. The terminal shows what `annex start --watch` really prints (packages/cli), and the
- * picture is the web app itself (sites/public/shots). The command keeps the name annex until the
+ * picture is the web app itself (sites/public/assets/shots). The command keeps the name annex until the
  * code is renamed (docs/DECISIONS.md), so the page says so instead of showing one that doesn't exist.
  */
 
@@ -102,10 +102,10 @@ export function PersonalSite() {
       <section aria-label="The web app" className="border-t border-line bg-panel">
         <figure className="mx-auto max-w-6xl px-5 py-12 sm:px-6 md:py-16">
           <Reveal><picture>
-            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../shots/oriel-chat-phone-light.webp" width="780" height="1400" />
-            <source media="(max-width: 700px)" srcSet="../shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
-            <source media="(prefers-color-scheme: light)" srcSet="../shots/oriel-chat-light.webp" />
-            <img src="../shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
+            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-phone-light.webp" width="780" height="1400" />
+            <source media="(max-width: 700px)" srcSet="../assets/shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
+            <source media="(prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-light.webp" />
+            <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
           </picture></Reveal>
           <figcaption className="mt-4 text-small text-muted">The web app, with an example chat. The same chats open in the terminal and the desktop app.</figcaption>
         </figure>
