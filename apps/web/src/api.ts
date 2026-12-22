@@ -23,7 +23,7 @@ export interface UploadBody {
   data: string;
 }
 
-export const UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.log,.json,.csv";
+export const UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.log,.json,.csv,.pdf";
 
 const BASE64_CHUNK = 0x8000;
 

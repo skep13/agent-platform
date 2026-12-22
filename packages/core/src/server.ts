@@ -26,6 +26,7 @@ import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, UNSETTLED, uploadsOf, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
+import { withPdfText } from "./pdf-text.js";
 import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploadFiles, UploadError, wellFormed, type CheckedUpload, type Upload } from "./uploads.js";
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
@@ -107,8 +108,9 @@ function fileDataLength(files: unknown): number {
   }, 0);
 }
 
-function uploadsFrom(raw: unknown, already: Upload[] = []): CheckedUpload[] {
-  return checkUploads(readUploadFiles(raw), already);
+async function uploadsFrom(raw: unknown, task?: Task): Promise<CheckedUpload[]> {
+  const files = await withPdfText(readUploadFiles(raw));
+  return checkUploads(files, task ? uploadsOf(task) : []);
 }
 
 const STATUS_OF_UPLOAD_REFUSAL = { invalid: 400, too_large: 413, no_room: 507 } as const;
@@ -615,7 +617,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
     let files: CheckedUpload[];
     try {
-      files = uploadsFrom(body.files);
+      files = await uploadsFrom(body.files);
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);
@@ -789,7 +791,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const task = tasks.get(c.req.param("id"));
     let files: CheckedUpload[];
     try {
-      files = uploadsFrom(body.files, task ? uploadsOf(task) : []);
+      files = await uploadsFrom(body.files, task);
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);

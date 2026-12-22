@@ -1181,9 +1181,15 @@ A task can carry files: screenshots, logs and documents. Send them with
   `VP8 `/`VP8L`/`ANMF` inside `VP8X`), taking the largest, and it may be at
   most 40 megapixels. One whose size cannot be read is refused, and so is a
   JPEG with more than one frame header or an image with more than 4096
-  frames. PDF is refused (no PDF reader comes with
-  the core; send the text as `.txt`), and so are SVG, HTML and every other
-  type.
+  frames. SVG, HTML and every other type are refused.
+- PDF: `.pdf` is taken for its text only. The text is read out page by page,
+  each marked `[page N]`, and kept as a text file named after the PDF
+  (`report.pdf.txt`), so it is fenced and cut like any other; the PDF itself is
+  not kept. At most 200 pages and 1,000,000 characters. The reader runs in a
+  worker thread of its own, one PDF at a time, and is stopped after 20 seconds
+  or when it needs more than 512 MB. A PDF with a password, one that cannot be
+  read and one with no text in it (a scan: send its pages as images) are
+  refused with 400, and one over a limit with 413.
 - Limits: 5 files per task, 4 MB per file, 12 MB per task in all, counting
   files sent with messages. The rest of the body (everything but the files'
   `data`) must still fit in 256 KB.

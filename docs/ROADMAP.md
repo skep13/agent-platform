@@ -171,7 +171,7 @@ Some later pieces were built first, to make it usable every day.
   to models the task allows. **Built:** base64 `files` on new tasks and
   messages, type read from the bytes, images only to `vision: true` models,
   every file kept at the task's data level; `annex start --file` and an
-  Attach button on the web page. PDF waits for a PDF reader (see
+  Attach button on the web page. PDFs are read for their text (see
   [API.md](API.md#uploads)).
 - Projects with memory and approval rules. **Built:** `annex project` makes
   projects with their own memory, approval rules (apply, pull requests,
