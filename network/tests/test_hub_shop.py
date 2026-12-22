@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import tempfile
@@ -242,18 +243,36 @@ class Shop(LiveHub):
         self.project("ann", "private")
         self.project("bob", "private")
         self.as_("ann", "POST", "/api/shop/save", TOOL)
+        pid, aid = self.project("ann"), self.acct["ann"]["agent_id"]
+        self.store.add_evidence(aid, {"coding": 0.9}, 1)
+        self.store.q("INSERT INTO themes(name, account_id, author) VALUES('Dusk', ?, 'ann')", (self.acct["ann"]["id"],))
+        self.room.post("system", "room", "The test bench ran it", about=pid)
+        self.room.post("system", "room", "ann added a new AI: ann2")
+        self.room.post("system", "room", "annabel added a new AI: other")
         st, headers, _ = self.fetch("/api/me/export")
         self.assertEqual(st, 401)
         d = self.as_("ann", "GET", "/api/me/export")[1]
-        self.assertEqual((d["account"]["username"], len(d["projects"]), d["tools_you_published"][0]["name"]), ("ann", 1, "word-count"))
+        self.assertIn("coding", d["models"][0]["ratings"])
+        self.assertEqual([t["name"] for t in d["themes_you_published"]], ["Dusk"])
+        said = [n["text"] for n in d["notices"]]
+        self.assertIn("The test bench ran it", said)
+        self.assertIn("ann added a new AI: ann2", said)
+        self.assertNotIn("annabel added a new AI: other", said)
+        self.assertEqual((d["account"]["username"], len(d["projects"]), d["tools_you_published"][0]["name"]), ("ann", 2, "word-count"))
         text = json.dumps(d)
         self.assertNotIn("bob", text)
         for secret in ("pw_hash", "token_hash", "recovery_hash", "totp_secret"):
             self.assertNotIn(secret, text)
 
     def test_deleting_an_account_leaves_nothing_of_it(self):
-        ann = self.acct["ann"]
-        self.project("ann")
+        ann, bobs = self.acct["ann"], self.project("bob")
+        pid = self.project("ann")
+        self.store.q("INSERT INTO probes(agent_id, label, spec, created) VALUES(?,'speed','{}',1)", (ann["agent_id"],))
+        self.store.q("INSERT INTO searches(ts, agent_id, agent, project_id, query) VALUES(1,?,'bob',?,'zebra budgets')", (self.acct["bob"]["agent_id"], pid))
+        self.room.post("system", "room", "bob searched the web: zebra budgets", about=pid)       # another's model, on this project
+        self.room.post("system", "room", "ann searched the web: zebra stripes", about=bobs)       # this one's model, on another's
+        self.room.post("system", "room", "The test bench is running task 1 (ann's code)", about=bobs)
+        self.room.post("system", "room", "bob searched the web: lions", about=bobs)
         self.as_("ann", "POST", "/api/shop/save", TOOL)
         self.room.log_tool(ann["id"], "calc", "1+1", time.time())
         self.as_("ann", "POST", "/api/report", {"kind": "privacy", "reason": "what do you hold?"})
@@ -261,10 +280,61 @@ class Shop(LiveHub):
         left = []
         for t in [r["name"] for r in self.store.q("SELECT name FROM sqlite_master WHERE type='table'")]:
             cols = [r["name"] for r in self.store.q(f"PRAGMA table_info({t})")]
-            for c in ("owner_id", "account_id", "reporter_id"):
-                if c in cols and self.store.q(f"SELECT 1 FROM {t} WHERE {c}=?", (ann["id"],)).fetchone():
+            for c, gone in (("owner_id", ann["id"]), ("account_id", ann["id"]), ("reporter_id", ann["id"]),
+                            ("agent_id", ann["agent_id"]), ("project_id", pid)):
+                if c in cols and self.store.q(f"SELECT 1 FROM {t} WHERE {c}=?", (gone,)).fetchone():
                     left.append(f"{t}.{c}")
+            left += [f"{t}: {dict(r)}" for r in self.store.q(f"SELECT * FROM {t}") if re.search(r"\bann\b|zebra", str(dict(r)))]
         self.assertEqual(left, [])
+        self.assertTrue(self.store.q("SELECT 1 FROM messages WHERE text LIKE '%lions'").fetchone(), "another's own notices stay")
+
+    def test_notices_are_found_by_name_only_where_they_name_someone(self):
+        of = lambda name: [m["text"] for m in self.store.notices_of([name], [])]
+        mine = ["{} is working on task 1: Add", "{} searched the web: lions", "{} ran out of time on the plan; someone else will pick it up.",
+                "{}'s model ran out of room before it answered", "bob is marking {}'s tryout", "The test bench is running task 1 ({}'s code)",
+                "Tryout for {}: ran out of time; trying again later.", "bob's tryout is marked by x and {}: good at chat", "{} added a new AI: x"]
+        others = ["The test bench (pi) is online: code handed in for projects gets run.", "Project started: Budget", "Project finished: Budget (done)",
+                  "New topic: tea", "No usable plan came back, so the whole brief is one task.", "Room settings changed: topic"]
+        for line in mine + others:
+            self.room.post("system", "room", line.format("qwen"))
+        self.assertEqual(of("qwen"), [x.format("qwen") for x in mine])
+        for name in ("room", "The", "The test bench", "Project", "New", "No", "Room", "qwe", "wen"):
+            self.assertEqual(of(name), [], name)
+
+    def test_the_bench_removes_its_copy_of_a_deleted_project(self):
+        kept, gone = self.project("bob"), self.project("ann")
+        self.runner("pi", ["code"])
+        self.assertEqual(self.as_("ann", "POST", "/api/me/delete", {"password": "a-long-password"})[0], 200)
+        with tempfile.TemporaryDirectory() as work:
+            repos = os.path.join(work, "repos")
+            for name in (f"project-{kept}", f"project-{gone}", "direct-9", "project-x"):
+                os.makedirs(os.path.join(repos, name, ".git"))
+            cfg = {"work": work, "hub": f"http://127.0.0.1:{self.port}", "token": self.runners["pi"]}
+            with open(os.path.join(work, "bench.json"), "w") as f:
+                json.dump(cfg, f)
+            with mock.patch.object(sys, "argv", ["runner.py", f.name, "--once"]), mock.patch.object(runner, "log"):
+                runner.main()
+            self.assertEqual(sorted(os.listdir(repos)), sorted([f"project-{kept}", "direct-9", "project-x"]))
+
+    def test_a_project_with_a_reused_number_starts_a_new_copy(self):
+        pid = self.project("ann")
+        for round_, first in ((1, True), (2, False)):
+            self.store.q("INSERT INTO runs(project_id, task_id, task_seq, round, created) VALUES(?,1,1,?,1)", (pid, round_))
+            job = self.runner("pi", ["code"])
+            self.assertEqual((job["project"], job["first"]), (pid, first))
+        with tempfile.TemporaryDirectory() as work:
+            old = os.path.join(work, "repos", f"project-{pid}")
+            os.makedirs(os.path.join(work, "scratch"))
+            runner.commit(old, [{"path": "secret.md", "content": "theirs"}], "qwen", "a deleted project")
+            with mock.patch.object(runner, "execute", return_value=(0, 5, None)):
+                runner.do_run({"work": work}, mock.Mock(), dict(job, first=True, files=[{"path": "main.py", "content": "\n"}]))
+            self.assertNotIn("a deleted project", runner.git(old, "log").stdout)
+
+    def test_an_address_is_forgotten_after_the_hour_without_another_visitor(self):
+        limiter, joins = hub.Handler.limiter, hub.Handler.registrations
+        joins.made, limiter.fails = {"192.0.2.1": [time.time() - 3601], "192.0.2.2": [time.time()]}, {"192.0.2.1": [time.time() - 901]}
+        self.room.tick()
+        self.assertEqual((list(joins.made), list(limiter.fails)), (["192.0.2.2"], []))
 
     def test_old_logs_and_pictures_go_when_the_policy_says(self):
         old, new = time.time() - 91 * 86400, time.time()
