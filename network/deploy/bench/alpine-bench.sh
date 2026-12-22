@@ -9,6 +9,10 @@
 # bench.env is the same file the Pi uses (../pi-boot/bench.env.example); PI_IP, ZRAM_MB and
 # TAILSCALE_* are ignored here.
 #
+# With DESKTOP=1 in bench.env the machine becomes the shared desktop instead (../../desk.py): it gets a
+# virtual screen, a window manager and Chromium, and takes desktop sessions rather than test runs. Give
+# it 2 GB or more, and MEMORY_MB=1500 TIMEOUT=90.
+#
 # In a Proxmox container: unprivileged, with nesting=1 (bubblewrap needs it to mount /proc).
 set -eu
 
@@ -32,9 +36,17 @@ install() {
   mkdir -p /opt/bench /etc/bench /var/lib/bench
   chown bench:bench /var/lib/bench
   cp "$HERE/../../runner.py" /opt/bench/runner.py
+  EXTRA=
+  if [ "${DESKTOP:-}" = 1 ]; then
+    apk add -q xvfb xsetroot openbox chromium chromium-chromedriver xdotool xterm imagemagick imagemagick-jpeg \
+      font-dejavu font-noto font-noto-emoji fontconfig python3-tkinter
+    fc-cache -s
+    cp "$HERE/../../desk.py" /opt/bench/desk.py
+    EXTRA=', "can": ["desktop"], "desk": "/opt/bench/desk.py", "pids": 600'
+  fi
   cat > /etc/bench/bench.json <<EOF
 {"hub": "$HUB", "token": "$RUNNER_TOKEN", "name": "$NAME", "work": "/var/lib/bench",
- "sandbox": "bwrap", "timeout": ${TIMEOUT:-60}, "memory_mb": ${MEMORY_MB:-400}, "cgroup": "/sys/fs/cgroup/bench"}
+ "sandbox": "bwrap", "timeout": ${TIMEOUT:-60}, "memory_mb": ${MEMORY_MB:-400}, "cgroup": "/sys/fs/cgroup/bench"$EXTRA}
 EOF
   chown root:bench /etc/bench/bench.json; chmod 640 /etc/bench/bench.json
 
@@ -71,7 +83,7 @@ EOF
   printf 'rules_file="/etc/nftables.nft"\n' > /etc/conf.d/nftables
 
   # As root, before the runner starts: a cgroup the runner owns, so each run gets a memory cap.
-  install -m 755 "$HERE/start.sh" /opt/bench/start.sh
+  command install -m 755 "$HERE/start.sh" /opt/bench/start.sh
 
   # The runner, as a service (start.sh checks the sandbox first).
   cat > /etc/init.d/bench-runner <<'EOF'

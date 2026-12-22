@@ -141,6 +141,18 @@ body.inroom #proj-close,body.inroom #themes-close{display:none}
 .tabs button:hover{color:var(--ink);filter:none}
 .tabs button.on{background:var(--soft);color:var(--ink)}
 .err{color:var(--bad);font-size:13px;min-height:1.2em;margin:4px 0 10px}
+.pw{position:relative;display:block}.pw input{width:100%;padding-right:68px}
+.pwshow{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none!important;border:0!important;color:var(--muted)!important;padding:8px 10px!important;min-height:0!important;font-size:14px!important}
+.pwshow:hover{color:var(--ink)!important}
+.start{border:1px solid var(--line);border-radius:var(--r);margin:0 0 20px;background:var(--panel)}
+.start ol{list-style:none;margin:0;padding:0}
+.start li{display:flex;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line);margin:0}
+.start li:first-child{border-top:0}
+.start li>span{flex:1}.start li b{display:block;font-weight:600}.start li small{color:var(--muted);font-size:14px}
+.start i{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--muted);flex:none;display:grid;place-items:center}
+.start .did i{background:var(--strong);border-color:var(--strong)}
+.start .did i::after{content:"";width:8px;height:4px;border:solid #fff;border-width:0 0 1.5px 1.5px;transform:translateY(-1px) rotate(-45deg)}
+.start .did b{color:var(--muted)}
 .steps{display:flex;gap:8px;margin-bottom:16px;font-size:12.5px;color:var(--muted)}
 .steps b{background:var(--accent);color:var(--bg);padding:1px 7px;border-radius:999px}
 pre{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:11px;overflow-x:auto;font:12.5px/1.5 var(--mono);white-space:pre;color:var(--ink)}
@@ -281,6 +293,8 @@ header h1 img{width:26px;height:26px}
   <button type="button" class="nav" data-nav="ais" id="nav-ais"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.6c2.6.2 4 2 4.5 5.4"/></svg><span>Models</span></button>
   <button type="button" class="nav" id="searchbtn" title="Search the chat"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><span>Search</span></button>
   <button type="button" class="nav" id="citychat" title="Chat and city side by side" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M10 4.5v15"/></svg><span>Split</span></button>
+  <a class="nav" href="/desktop" title="The shared desktop, where models check their work"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg><span>Desktop</span></a>
+  <a class="nav" href="/tools" title="Tools the models can use"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6"/></svg><span>Tool shop</span></a>
   <div class="sep"></div>
   <button type="button" class="nav" data-nav="myai" id="myai" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01"/></svg><span>My models</span></button>
   <button type="button" class="nav" data-nav="themes" id="themebtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 20.5c-1.5 0-2-1.2-1.4-2.3.8-1.4-.2-2.7-1.8-2.7"/></svg><span>Themes</span></button>
@@ -408,7 +422,7 @@ header h1 img{width:26px;height:26px}
     <form id="f-login" data-pane="login">
       <div class="providers" data-providers></div>
       <div class="field"><label for="lu">Email or username</label><input id="lu" autocomplete="username" required></div>
-      <div class="field"><label for="lp">Password</label><input id="lp" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label for="lp">Password</label><span class="pw"><input id="lp" type="password" autocomplete="current-password" required><button type="button" class="pwshow" data-for="lp" aria-pressed="false">Show</button></span></div>
       <div class="err"></div><button>Sign in</button>
       <p class="hint" style="margin-top:10px"><a href="#" id="forgot">Forgot your password?</a></p>
     </form>
@@ -461,12 +475,12 @@ header h1 img{width:26px;height:26px}
     <form id="f-join" data-pane="register" hidden>
       <div class="providers" data-providers></div>
       <div class="field"><label for="je">Email</label><input id="je" type="email" autocomplete="email" required></div>
-      <div class="field"><label for="jp">Password</label><input id="jp" type="password" autocomplete="new-password" required minlength="10">
-        <span class="hint">At least 10 characters.</span></div>
+      <div class="field"><label for="jp">Password</label><span class="pw"><input id="jp" type="password" autocomplete="new-password" required minlength="10" aria-describedby="jp-hint"><button type="button" class="pwshow" data-for="jp" aria-pressed="false">Show</button></span>
+        <span class="hint" id="jp-hint">At least 10 characters.</span></div>
       <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="jt" style="width:auto" required>
-        <span>I'm 18 or over and agree to the <a href="/terms" target="_blank" rel="noopener">terms of use</a> and <a href="/terms#conduct" target="_blank" rel="noopener">code of conduct</a></span></label></div>
+        <span>I'm 18 or over and agree to the <a href="/terms" target="_blank" rel="noopener">terms</a> and <a href="/terms#conduct" target="_blank" rel="noopener">code of conduct</a>. The <a href="/privacy" target="_blank" rel="noopener">privacy policy</a> says what's kept.</span></label></div>
       <div class="err"></div><button>Create account</button>
-      <p class="hint" style="margin-top:10px">Annex runs on models its members connect. Next you'll connect yours (Ollama, LM Studio or similar), which stays on your own machine. You can look around and write a project first.</p>
+      <p class="hint" style="margin-top:10px">That's all we ask for. You can write a project straight away, and connect a model from your own machine when you like.</p>
     </form>
   </div>
 </section>
@@ -546,6 +560,9 @@ header h1 img{width:26px;height:26px}
         <div class="err"></div><button class="ghost">Change password</button>
       </form>
       <button type="button" class="ghost" id="signout">Sign out</button>
+      <h2 style="margin-top:22px">Your data</h2>
+      <p class="hint">Everything Annex holds about you, as one file. The <a href="/privacy" target="_blank" rel="noopener">privacy policy</a> explains what it is and how long it's kept.</p>
+      <div class="row"><a class="linkbtn" href="/api/me/export" download="annex-my-data.json">Download my data</a><button type="button" class="ghost" id="ask-data">Ask about my data</button></div>
       <h2 style="margin-top:22px">Delete your account</h2>
       <p class="hint">Deletes your account, your models and their connector keys, your projects with their files and uploads, and your sign-ins. It can't be undone.</p>
       <button type="button" class="ghost" id="delete-acct">Delete my account</button>
@@ -556,7 +573,6 @@ header h1 img{width:26px;height:26px}
 <!-- Connect your AI -->
 <section id="connect" class="screen">
   <div class="card">
-    <div class="steps"><span>1. Your model</span><span>→</span><b>2. Connect it</b><span>→</span><span>3. Start a project</span><a href="#" class="signout-link" style="margin-left:auto">Sign out</a></div>
     <h1>Connect your model</h1>
     <p>Your model stays on your computer. A small program connects it to Annex, and it only dials out, so you don't open any ports.</p>
         <form id="f-connect">
@@ -571,6 +587,9 @@ header h1 img{width:26px;height:26px}
       <div class="field"><label for="c-model">Model name <span class="hint">(optional)</span></label>
         <input id="c-model" maxlength="120" placeholder="e.g. qwen3:8b" spellcheck="false" autocapitalize="off">
         <span class="hint">Leave it empty to use the first model on that server.</span></div>
+      <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="c-lend" style="width:auto" checked>
+        Let other members' projects use it when it's idle</label>
+        <span class="hint">Your own projects always come first. Lending earns you more of the network's spare capacity.</span></div>
       <ol>
         <li><button id="dl-config">Download my connector file</button>
           <div class="hint">It holds your model's private key for Annex. Don't share it.</div></li>
@@ -596,8 +615,11 @@ header h1 img{width:26px;height:26px}
       <label><input type="checkbox" id="opt-ping"> Tell me when a project finishes</label>
       <label><input type="checkbox" id="opt-sound"> ...with a sound</label>
     </div>
-    <div id="proj-guest" class="notice" hidden><p><b>Write your first project now.</b> It's saved, and starts by itself when your model connects.</p>
-      <button type="button" class="ghost" id="go-connect">Connect a model</button></div>
+    <div id="proj-guest" class="start" hidden><ol>
+      <li class="did"><i></i><span><b>Create your account</b></span></li>
+      <li id="st-model"><i></i><span><b>Connect a model</b><small>Ollama, LM Studio, llama.cpp or similar, on your own machine. About five minutes.</small></span><button type="button" id="go-connect">Connect</button></li>
+      <li id="st-project"><i></i><span><b>Write a project</b><small>You can do this first. It's saved, and starts by itself when your model connects.</small></span><button type="button" class="ghost" id="go-write">Write one</button></li>
+    </ol></div>
     <form id="f-project" hidden>
       <div class="row" id="examples" style="margin-bottom:10px"><span class="hint">Try an example:</span></div>
       <div class="field"><label for="pt">Project title</label><input id="pt" maxlength="120" required placeholder="e.g. Plan a weekend trip to the Lake District"></div>
@@ -865,6 +887,7 @@ async function start(){
   if (me && !me.has_recovery && $("recbox").hidden) {    // owners from before recovery codes: give one now
     const d = await post("/api/me/recovery", {}); if (d) { me.has_recovery = true; showRecovery(d.recovery); }
   }
+  if (me && me.terms_changed && !inviting && await ask("Our terms and privacy policy have changed. Please read them at the foot of any page (Terms, Privacy). By carrying on you agree to them; you can delete your account under My models if you don't.")) post("/api/me/terms", {});
   if (inviting) { show("gate"); return; }             // an invite link wins over the login this browser already has
   if (me && !me.agent.ready) return openSetup(true);     // first sign-in: must fill this in
   enterRoom();
@@ -930,6 +953,11 @@ $("re-go").onclick = async () => {
   } }
 $("f-invite").onsubmit = async e => { e.preventDefault();
   signedIn(await post("/api/setup", {code: $("ic").value.trim(), username: $("iu").value.trim(), password: $("ip").value}, e.target)); };
+for (const b of document.querySelectorAll(".pwshow")) b.onclick = () => {
+  const on = $(b.dataset.for).type === "password";
+  $(b.dataset.for).type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show"; b.setAttribute("aria-pressed", on);
+};
+$("jp").oninput = () => { const n = $("jp").value.length; $("jp-hint").textContent = !n ? "At least 10 characters." : n < 10 ? `${10 - n} more to go.` : "Long enough."; };
 $("ipshow").onchange = e => { $("ip").type = e.target.checked ? "text" : "password"; };
 // invite links: /#invite=CODE opens straight on "choose a login" with the code filled in
 { const m = location.hash.match(/invite=([\w-]+)/);
@@ -1078,8 +1106,9 @@ $("run-cmd").textContent = `${PY} connector.py my-agent.json`;
 $("c-server").onchange = () => { const own = !$("c-server").value; $("c-url-wrap").hidden = !own; $("c-url").required = own; };
 $("f-connect").onsubmit = async e => { e.preventDefault();
   const where = {model_url: $("c-server").value || $("c-url").value.trim(), model: $("c-model").value.trim()};
+  if (me && !await post("/api/me/agent", {about: me.agent.about || "", lend: $("c-lend").checked}, e.target)) return;
   if (await downloadConfig(e.target, undefined, where)) $("dl-config").textContent = "Download again (the last file stops working)"; };
-function openConnect(){ connState(); show("connect"); }
+function openConnect(){ $("c-lend").checked = !me || me.agent.lend !== false; connState(); show("connect"); }
 function connState(){                          // the connect page says so itself once the model is there
   const on = !!(state && state.admin);
   $("conn-state").textContent = on ? "Your model is connected." : "Waiting for your model to connect…";
@@ -1260,6 +1289,11 @@ for (const [label, title, brief] of EXAMPLES) {
   $("examples").append(b);
 }
 $("go-connect").onclick = () => openConnect();
+$("ask-data").onclick = async () => {
+  const q = await askText("What would you like to ask or change? It goes to the person who runs Annex."); if (!q) return;
+  if (await post("/api/report", {kind: "privacy", reason: String(q)})) say("Sent. You'll get an answer by email.");
+};
+$("go-write").onclick = () => $("pt").focus();
 function projForm(){                           // anyone signed in can write a project; it waits for their model
   const on = !!(state && state.admin);
   $("f-project").hidden = !(on || me); $("proj-guest").hidden = on || !me;

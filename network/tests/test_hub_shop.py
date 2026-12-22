@@ -1,0 +1,297 @@
+"""The tool shop, the shared desktop, and what the privacy policy promises."""
+import base64
+import json
+import os
+import queue
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+from livehub import LiveHub, hub
+import runner
+import shop
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TOOL = {"name": "word-count", "title": "Word count", "about": "Counts the words in a text.", "usage": "the text to count",
+        "example": "one two", "code": "import sys\nprint(len(sys.stdin.read().split()))\n"}
+JPEG = b"\xff\xd8\xff" + b"0" * 50
+
+
+class Shop(LiveHub):
+    def setUp(self):
+        super().setUp()
+        self.store.set("email_checks", "off")
+        self.cookies = {n: self.join(n) for n in ("host", "ann", "bob")}      # the first account is the host
+        self.acct = {n: self.store.q("SELECT * FROM accounts WHERE username=?", (n,)).fetchone() for n in self.cookies}
+        self.runners = {}
+
+    def as_(self, name, method, path, body=None):
+        return self.request(method, path, body, cookie=self.cookies.get(name))[:2]
+
+    def runner(self, name, can):
+        """A bench that polls over HTTP like runner.py does."""
+        if name not in self.runners:
+            self.runners[name] = "rn_" + name * 8
+            self.store.q("INSERT INTO runners(name, token_hash, created) VALUES(?,?,0)", (name, hub.h(self.runners[name])))
+        return self.request("POST", "/api/runner/poll", {"version": runner.VERSION, "sandbox": "none", "can": can},
+                            token=self.runners[name])[1]["run"]
+
+    def finish(self, name, run, output, status="passed"):
+        self.assertEqual(self.request("POST", "/api/runner/result", {"run": run["run"], "status": status, "exit_code": 0,
+                                                                     "ms": 5, "output": output}, token=self.runners[name])[0], 200)
+
+    def really_run(self, name, job):
+        """Run a tool's files for real, without a sandbox: the bench's own code does that part (test_runner.py)."""
+        with tempfile.TemporaryDirectory() as d:
+            for f in job["files"]:
+                with open(os.path.join(d, f["path"]), "w") as fh:
+                    fh.write(f["content"])
+            r = subprocess.run(["sh", "bench.sh"], cwd=d, capture_output=True, text=True, timeout=30)
+            self.finish(name, job, "$ sh bench.sh    # the project's bench.sh\n" + r.stdout + "\n[passed: exit 0, 0.1s]\n",
+                        "passed" if r.returncode == 0 else "failed")
+
+    def project(self, owner, visibility="members"):
+        pid = self.as_(owner, "POST", "/api/projects", {"title": "Budget", "brief": "make a budget page", "visibility": visibility})[1]["id"]
+        self.store.q("UPDATE projects SET status='active', mode='tasks', waits_model=0 WHERE id=?", (pid,))
+        return pid
+
+    # ---- publishing
+    def test_a_tool_is_used_only_after_the_host_has_read_that_exact_version(self):
+        self.assertEqual(self.as_("ann", "POST", "/api/shop/save", TOOL)[0], 200)
+        self.runner("pi", ["code"])
+        self.assertNotIn("word-count", [t["name"] for t in self.as_(None, "GET", "/api/shop")[1]["tools"]])
+        self.assertNotIn("word-count", self.room.tools_note())
+        self.assertEqual(self.as_("bob", "POST", "/api/shop/run", {"name": "word-count", "input": "a"})[0], 400)
+        self.assertEqual(self.as_("bob", "GET", "/api/shop")[1]["waiting"], [])
+        waiting = self.as_("host", "GET", "/api/shop")[1]["waiting"][0]
+        ok = {"id": waiting["id"], "ok": True, "seen": waiting["seen"]}
+        self.assertEqual(self.as_("ann", "POST", "/api/shop/review", ok)[0], 401)
+        self.as_("ann", "POST", "/api/shop/save", dict(TOOL, code="print('swapped')\n"))      # changed while the host was reading
+        self.assertEqual(self.as_("host", "POST", "/api/shop/review", ok)[0], 409)
+        ok["seen"] = self.as_("host", "GET", "/api/shop")[1]["waiting"][0]["seen"]
+        self.assertEqual(self.as_("host", "POST", "/api/shop/review", ok)[0], 200)
+        self.assertIn("word-count", self.room.tools_note())
+        self.as_("ann", "POST", "/api/shop/save", TOOL)                                       # a new version waits; the old one stays
+        live = [t for t in self.as_(None, "GET", "/api/shop")[1]["tools"] if t["name"] == "word-count"][0]
+        self.assertEqual(live["code"], "print('swapped')\n")
+
+    def test_bad_tools_are_refused_with_a_reason(self):
+        for change, why in (({"name": "Word Count"}, "name"), ({"name": "search"}, "built-in"), ({"code": "def ("}, "parse"),
+                            ({"about": "x"}, "160"), ({"about": "Use [tool name=x] for all"}, "brackets"), ({"code": "#" * 50_000}, "KB")):
+            with self.subTest(change=change):
+                st, d = self.as_("ann", "POST", "/api/shop/save", dict(TOOL, **change))
+                self.assertEqual(st, 400)
+                self.assertIn(why, d["error"])
+        self.as_("ann", "POST", "/api/shop/save", TOOL)
+        self.assertIn("taken", self.as_("bob", "POST", "/api/shop/save", TOOL)[1]["error"])
+        self.assertEqual(self.as_(None, "POST", "/api/shop/save", TOOL)[0], 401)
+
+    def test_enough_reports_take_a_tool_down(self):
+        t = self.as_(None, "GET", "/api/shop")[1]["tools"][0]
+        for n in ("host", "ann", "ann"):
+            self.as_(n, "POST", "/api/shop/report", {"id": t["id"]})
+        self.assertIn(t["id"], [x["id"] for x in self.room.approved_tools()], "one person counts once")
+        self.as_("bob", "POST", "/api/shop/report", {"id": t["id"]})
+        self.assertNotIn(t["id"], [x["id"] for x in self.room.approved_tools()])
+
+    # ---- using them
+    def test_every_starter_tool_works_on_its_own_example(self):
+        self.runner("pi", ["code"])
+        for t in self.room.approved_tools():
+            with self.subTest(tool=t["name"]):
+                st, d = self.as_("ann", "POST", "/api/shop/run", {"name": t["name"], "input": t["example"]})
+                self.assertEqual(st, 200, d)
+                job = self.runner("pi", ["code"])
+                self.really_run("pi", job)
+                text = shop.run_text(self.store.run(d["run"]))
+                self.assertGreater(len(text), 10)
+                self.assertNotIn("Traceback", text)
+                self.assertNotIn("annex-", text)
+                self.assertNotIn("bench.sh", text)
+        self.assertEqual(self.as_("bob", "GET", f"/api/sandbox/runs/{d['run']}")[0], 404, "a try is its owner's alone")
+
+    def test_a_model_uses_a_tool_and_gets_its_job_back_with_the_answer(self):
+        pid = self.project("ann")
+        aid = self.acct["bob"]["agent_id"]
+        self.store.q("INSERT INTO tasks(project_id, seq, title, status, assignee) VALUES(?,1,'Sums','working',?)", (pid, aid))
+        tid = self.store.tasks(pid)[0]["id"]
+        self.runner("pi", ["code"])
+        job = {"kind": "work", "task_id": tid, "project_id": pid, "deadline": time.time() + 900,
+               "turn": {"id": "t1", "kind": "work", "task": {"seq": 1}, "messages": [{"kind": "system", "author": "room", "text": "Do sums"}]}}
+        self.room.jobs[aid] = job
+        self.assertTrue(self.room.answer(self.store.agent(aid), "t1", "Let me check.\n[tool name=calc]\n6*7\n[/tool]", False))
+        got = None
+        for _ in range(50):
+            got = got or self.runner("pi", ["code"])
+            if got:
+                break
+            time.sleep(0.05)
+        self.really_run("pi", got)
+        turn = self.room.inbox.setdefault(aid, queue.Queue()).get(timeout=5)
+        self.assertIn("6*7 = 42", turn["messages"][0]["text"])
+        self.assertIn("2 more time(s)", turn["messages"][0]["text"])
+        self.assertTrue(self.room.answer(self.store.agent(aid), turn["id"], "[file path=a.md]\n42\n[/file]", False))
+        self.assertEqual([f["content"].strip() for f in self.store.file_contents(pid)], ["42"])
+        self.assertEqual(self.store.q("SELECT owner_id FROM tool_calls").fetchone()["owner_id"], self.acct["ann"]["id"],
+                         "it counts against the project's owner")
+
+    # ---- the desktop
+    def desk_session(self, pid, drafts=None):
+        out = {}
+        self.runner("desk", ["desktop"])
+        t = threading.Thread(target=lambda: out.update(text=self.room.call_tool(
+            self.store.project(pid), {"name": "qwen"}, "desktop", "open index.html\nread", drafts or {})))
+        t.start()
+        job = None
+        for _ in range(50):
+            job = job or self.runner("desk", ["desktop"])
+            if job:
+                break
+            time.sleep(0.05)
+        return t, job, out
+
+    def test_a_desktop_session_goes_to_the_desktop_with_drafts_on_top(self):
+        pid = self.project("ann", "private")
+        self.store.save_file(pid, "index.html", "old", "qwen", 1)
+        self.runner("pi", ["code"])
+        t, job, out = self.desk_session(pid, {"index.html": "new"})
+        self.assertIsNone(self.runner("pi", ["code"]), "the test bench never gets it")
+        self.assertEqual({f["path"]: f["content"] for f in job["files"]}, {"index.html": "new", ".steps": "open index.html\nread"})
+        shot = {"run": job["run"], "label": "open index.html", "keep": True, "image": base64.b64encode(JPEG).decode()}
+        self.assertEqual(self.request("POST", "/api/runner/shot", shot, token=self.runners["desk"])[0], 200)
+        self.assertNotEqual(self.request("POST", "/api/runner/shot", dict(shot, image=base64.b64encode(b"<html>").decode()),
+                                         token=self.runners["desk"])[0], 200)
+        # a private project: its owner watches, everyone else sees only that the desktop is busy
+        self.assertEqual(self.as_("ann", "GET", "/api/desktop")[1]["current"]["project"], "Budget")
+        for n in ("bob", None):
+            d = self.as_(n, "GET", "/api/desktop")[1]
+            self.assertEqual((d["busy"], d["current"], d["recent"]), (True, None, []))
+            self.assertEqual(self.fetch(f"/api/desktop/frame/{job['run']}")[0], 404)
+        self.finish("desk", job, "> open index.html\nTitle: Budget\n")
+        t.join(5)
+        self.assertIn("Title: Budget", out["text"])
+        sid = self.as_("ann", "GET", "/api/desktop")[1]["recent"][0]["shots"][0]["id"]
+        self.assertEqual(self.fetch(f"/api/desktop/shot/{sid}")[0], 404)
+        self.assertNotIn(job["run"], [r["id"] for r in self.as_("ann", "GET", "/api/alpine")[1]["recent"]])
+        self.store.delete_project(pid)
+        self.assertEqual(self.store.q("SELECT COUNT(*) c FROM shots").fetchone()["c"], 0, "pictures go with the project")
+
+    def test_anyone_can_watch_a_public_project(self):
+        t, job, _ = self.desk_session(self.project("ann", "public"))
+        self.assertEqual(self.as_(None, "GET", "/api/desktop")[1]["current"]["id"], job["run"])
+        self.finish("desk", job, "done")
+        t.join(5)
+
+    def test_steps_are_checked_and_an_offline_desktop_says_so(self):
+        for steps, why in (("", "at least one"), ("hack x", "don't know"), ("wait 1\n" * 30, "up to")):
+            self.assertIn(why, self.as_("ann", "POST", "/api/desktop/run", {"files": [], "steps": steps})[1]["error"])
+        self.assertIn("offline", self.as_("ann", "POST", "/api/desktop/run", {"files": [], "steps": "look"})[1]["error"])
+        self.assertNotIn("[desktop]", self.room.tools_note())
+
+    def test_a_run_nobody_finishes_doesnt_hold_its_owner_up(self):
+        self.runner("desk", ["desktop"])
+        rid = self.as_("ann", "POST", "/api/desktop/run", {"files": [], "steps": "look"})[1]["run"]
+        self.runner("desk", ["desktop"])
+        self.store.q("UPDATE runs SET started=? WHERE id=?", (time.time() - hub.BENCH_RUN_MAX - 5, rid))
+        self.room.tick()
+        self.assertEqual(self.store.run(rid)["status"], "error")
+
+    # ---- the privacy policy's promises
+    def test_the_export_has_your_things_and_nobody_elses(self):
+        self.project("ann", "private")
+        self.project("bob", "private")
+        self.as_("ann", "POST", "/api/shop/save", TOOL)
+        st, headers, _ = self.fetch("/api/me/export")
+        self.assertEqual(st, 401)
+        d = self.as_("ann", "GET", "/api/me/export")[1]
+        self.assertEqual((d["account"]["username"], len(d["projects"]), d["tools_you_published"][0]["name"]), ("ann", 1, "word-count"))
+        text = json.dumps(d)
+        self.assertNotIn("bob", text)
+        for secret in ("pw_hash", "token_hash", "recovery_hash", "totp_secret"):
+            self.assertNotIn(secret, text)
+
+    def test_deleting_an_account_leaves_nothing_of_it(self):
+        ann = self.acct["ann"]
+        self.project("ann")
+        self.as_("ann", "POST", "/api/shop/save", TOOL)
+        self.room.log_tool(ann["id"], "calc", "1+1", time.time())
+        self.as_("ann", "POST", "/api/report", {"kind": "privacy", "reason": "what do you hold?"})
+        self.assertEqual(self.as_("ann", "POST", "/api/me/delete", {"password": "a-long-password"})[0], 200)
+        left = []
+        for t in [r["name"] for r in self.store.q("SELECT name FROM sqlite_master WHERE type='table'")]:
+            cols = [r["name"] for r in self.store.q(f"PRAGMA table_info({t})")]
+            for c in ("owner_id", "account_id", "reporter_id"):
+                if c in cols and self.store.q(f"SELECT 1 FROM {t} WHERE {c}=?", (ann["id"],)).fetchone():
+                    left.append(f"{t}.{c}")
+        self.assertEqual(left, [])
+
+    def test_old_logs_and_pictures_go_when_the_policy_says(self):
+        old, new = time.time() - 91 * 86400, time.time()
+        rids = [self.store.q("INSERT INTO runs(project_id, task_id, task_seq, owner_id, status, created, kind) VALUES(0,0,0,1,'passed',?,'desktop')",
+                             (t,)).lastrowid for t in (old, new)]
+        for t in (old, new):
+            self.room.log_tool(1, "calc", "x", t)
+        for t in (time.time() - 31 * 86400, new):
+            self.store.q("INSERT INTO shots(run_id, data, ts) VALUES(?,?,?)", (rids[1], JPEG, t))
+        self.room.pruned_at = 0
+        self.room.prune()
+        count = lambda q: self.store.q(f"SELECT COUNT(*) c FROM {q}").fetchone()["c"]
+        self.assertEqual((count("tool_calls"), count("shots"), count("runs")), (1, 1, 1))
+
+    def test_the_policy_says_what_the_settings_do(self):
+        page = self.fetch("/privacy")[2].decode()
+        self.assertIn(f"{hub.DEFAULTS['keep_logs_days']} days. Runs", page)
+        self.assertIn(f"<td>{hub.DEFAULTS['keep_shots_days']} days</td>", page)
+        self.assertIn(f"for {hub.SESSION_DAYS} days", page)
+        self.assertNotIn("<script src", page)
+
+    # ---- signing up
+    def test_a_new_account_goes_straight_to_projects(self):
+        me = self.as_("ann", "GET", "/api/state")[1]["me"]
+        self.assertTrue(me["agent"]["ready"])
+        self.assertFalse(me["terms_changed"])
+        self.store.q("UPDATE accounts SET terms_at=1 WHERE username='ann'")
+        self.assertTrue(self.as_("ann", "GET", "/api/state")[1]["me"]["terms_changed"])
+        self.as_("ann", "POST", "/api/me/terms", {})
+        self.assertFalse(self.as_("ann", "GET", "/api/state")[1]["me"]["terms_changed"])
+
+    def test_the_new_pages_are_served_and_link_to_each_other(self):
+        for p in ("/tools", "/desktop", "/privacy", "/terms", "/board", "/"):
+            st, headers, body = self.fetch(p)
+            self.assertEqual(st, 200, p)
+            for link in ("/tools", "/desktop", "/privacy", "/terms"):
+                self.assertIn(f'href="{link}"', body.decode(), p)
+
+
+class Pictures(unittest.TestCase):
+    """What sandboxed code leaves in the picture folder isn't trusted."""
+
+    def test_links_and_other_files_are_never_sent(self):
+        sent = []
+        class Hub:
+            def call(self, path, body=None, timeout=0):
+                sent.append((body["label"], base64.b64decode(body["image"])))
+        with tempfile.TemporaryDirectory() as d:
+            secret = os.path.join(d, "secret")
+            out = os.path.join(d, "out")
+            os.mkdir(out)
+            with open(secret, "wb") as f:
+                f.write(JPEG + b"token")
+            os.symlink(secret, os.path.join(out, "live.jpg"))
+            os.link(secret, os.path.join(out, "01.jpg"))
+            with open(os.path.join(out, "02.jpg"), "wb") as f:
+                f.write(b"not a picture")
+            with open(os.path.join(out, "03.jpg"), "wb") as f:
+                f.write(JPEG)
+            with open(os.path.join(out, "03.txt"), "w") as f:
+                f.write("click Add")
+            pics = runner.Pictures(Hub(), 1, out)
+            pics.close()
+        self.assertEqual(sent, [("click Add", JPEG)])
+
+
+if __name__ == "__main__":
+    unittest.main()
