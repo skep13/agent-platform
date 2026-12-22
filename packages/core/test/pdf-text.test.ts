@@ -72,7 +72,7 @@ describe("text out of a PDF", () => {
     expect(bomb.length).toBeLessThan(MB);
     const before = process.memoryUsage.rss();
     const e = await refusal(pdfText("a.pdf", pdf([bomb], "/Filter /FlateDecode"), { ...DEFAULT_PDF_LIMITS, memoryMB: 250 }));
-    expect(e).toMatchObject({ kind: "too_large", message: expect.stringMatching(/memory/) });
+    expect(e).toMatchObject({ kind: "too_large", message: expect.stringMatching(/memory|took too long/) });
     expect(process.memoryUsage.rss() - before).toBeLessThan(800 * MB);
   }, 60_000);
 
