@@ -114,6 +114,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           line(`approval needed: ${printable(e.command)}\n  ${printable(e.reason)}`);
           const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ", signal)) ?? "n").trim().toLowerCase();
           const decision = a === "a" || a === "always" ? "always" : a === "y" || a === "yes" ? "once" : "deny";
+          if (signal.aborted) continue;
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
         } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
         else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
@@ -220,8 +221,14 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   /** Changes not applied yet are not left behind unseen: apply them, keep them for later, or discard them. */
   const leave = async (): Promise<void> => {
     if (!chat.branch) return;
-    const d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET").catch(() => null);
-    if (!d?.files.length) return;
+    let d: { files: string[] };
+    try {
+      d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET");
+      chat = (await client.chat(chat.id)).chat;
+    } catch (e) {
+      return print(`Could not check for changes not applied yet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!d.files.length) return;
     print(`Changes not applied yet:\n${d.files.map((f) => `  ${f}`).join("\n")}`);
     const a = ((await ask(`[a]pply them to ${chat.repo}, [k]eep them for later, or [x] discard? `)) ?? "k").trim().toLowerCase();
     try {

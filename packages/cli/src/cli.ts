@@ -393,7 +393,7 @@ function runServiceCommand(host: ServiceHost, command: Extract<Command, { name: 
   return command.system ? uninstallSystemService(host, command) : uninstallService(host);
 }
 
-/** The folder with links resolved, as the server names it (on macOS /tmp is /private/tmp). */
+/** The folder with links resolved, as the server names it (on macOS /tmp is /private/tmp, and Windows has short names such as RUNNER~1). */
 function realFolder(dir: string | undefined): string | undefined {
   if (dir === undefined) return undefined;
   try {

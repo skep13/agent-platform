@@ -161,6 +161,13 @@ describe("annex code with no request", () => {
     expect((await session(project(), ["/exit"], ["--continue"])).out).toContain("No earlier chat found");
   });
 
+  it("names the branch the changes are really on after an earlier /apply", async () => {
+    const dir = project();
+    const r = await session(dir, ["add a greeting", "/apply", "add a farewell", "/exit", "k"]);
+    const kept = /Kept on (annex\/\w+)/.exec(r.out)![1]!;
+    expect(git(dir, "ls-tree", "--name-only", kept)).toContain("bye.txt");
+  });
+
   it("does not apply over uncommitted changes, and keeps both", async () => {
     const dir = project();
     writeFileSync(join(dir, "README.md"), "# mine\n");
