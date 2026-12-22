@@ -9,11 +9,12 @@ import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
 import { consentTo } from "../src/cloud-consent.js";
 import { writeMemory } from "../src/knowledge.js";
-import type { ChatFn, TurnRequest } from "../src/llm.js";
+import type { ChatFn, ToolCall, TurnRequest } from "../src/llm.js";
 import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task, type TaskOptions } from "../src/tasks.js";
+import { OTHER_WORK_LEFT_OUT } from "../src/outgoing.js";
 import { checkUpload } from "../src/uploads.js";
 
 const PROVIDERS = [
@@ -215,11 +216,13 @@ describe("a local-only chat with no local model", () => {
     git(folder, "commit", "-q", "-m", "start");
     writeMemory(s.home, "- [local-only] the door code is 4711\n");
     const turns: TurnRequest[] = [];
+    const calls: ToolCall[] = [];
     const open = () => new ChatService({
       registry: s.registry,
       turn: async (req) => {
-        turns.push(req);
-        return { content: "hi", toolCalls: [] };
+        turns.push({ ...req, messages: [...req.messages] });
+        const call = calls.shift();
+        return call ? { content: "", toolCalls: [call] } : { content: "hi", toolCalls: [] };
       },
       home: s.home,
       sandboxDir: join(s.home, "sbx"),
@@ -238,7 +241,7 @@ describe("a local-only chat with no local model", () => {
       });
       return { events, question };
     };
-    return { ...s, chats, open, turns, follow };
+    return { ...s, chats, open, turns, calls, follow };
   }
 
   it("asks at the first message, sends nothing before a yes, and does not ask again in that chat", async () => {
@@ -299,6 +302,30 @@ describe("a local-only chat with no local model", () => {
     s.chats.answerApproval(id, (await question(2)).id, "once");
     expect(await second).toBe("hi");
     expect(s.turns).toHaveLength(1);
+  });
+
+  it("leaves out what the agent found in other chats, says so in the question, and sends the rest", async () => {
+    const s = await chatSetup([]);
+    const other = await s.chats.create({ data: "local-only" });
+    await s.chats.ask(other.id, "my parsnip recipe needs a pinch of mace");
+    const { id } = await s.chats.create({ data: "local-only" });
+    s.calls.push({ id: "call_0", name: "search_chats", arguments: '{"query":"parsnip"}' }, { id: "call_0", name: "read_file", arguments: '{"path":"a.txt"}' });
+    await s.chats.ask(id, "which one was it");
+    expect(JSON.stringify(s.turns.at(-1)!.messages)).toContain("pinch of mace");
+    const later = await chatSetup(["home"], {}, s);
+    const { question } = await later.follow(id);
+    const answered = later.chats.ask(id, "say it again");
+    const asked = await question();
+    expect(asked.reason).toMatch(/A yes sends what was said in it.*What the agent looked up in your other chats, notes and scheduled jobs stays here/);
+    later.chats.answerApproval(id, asked.id, "once");
+    await answered;
+    const sent = later.turns[0]!;
+    expect(`${sent.provider.id}/${sent.model}`).toBe("private/mid");
+    const text = JSON.stringify(sent.messages);
+    expect(text).not.toContain("pinch of mace");
+    expect(text).toContain("which one was it");
+    expect(sent.messages.filter((m) => m.role === "tool").map((m) => m.content)).toEqual([OTHER_WORK_LEFT_OUT, "a\n"]);
+    expect(JSON.stringify((await later.chats.get(id)).messages)).toContain("pinch of mace");
   });
 
   it("is refused at once when nobody is watching", async () => {

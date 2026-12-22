@@ -309,7 +309,7 @@ export class Guard {
       const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: outgoingMessages(model, req.messages), onUsage }), () => undefined);
+      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: outgoingMessages(model, job.data, req.messages), onUsage }), () => undefined);
     };
   }
 
@@ -318,7 +318,7 @@ export class Guard {
       const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: outgoingMessages(model, req.messages), onUsage }), (result) => result.usage);
+      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: outgoingMessages(model, job.data, req.messages), onUsage }), (result) => result.usage);
     };
   }
 

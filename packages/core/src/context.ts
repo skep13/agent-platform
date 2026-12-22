@@ -1,4 +1,5 @@
 import type { AgentMessage } from "./llm.js";
+import { withoutOtherWork } from "./outgoing.js";
 
 /** A rough token count: about 3.5 characters a token for English and code. Good enough to decide when to compact. */
 export function estimateTokens(messages: AgentMessage[]): number {
@@ -44,7 +45,7 @@ export async function compactMessages(
   while (cut > 1 && messages[cut]?.role === "tool") cut--;
   if (cut <= 1) return null;
   const middle = messages.slice(1, cut);
-  const summary = (await summarize(transcript(middle))).trim();
+  const summary = (await summarize(transcript(withoutOtherWork(middle)))).trim();
   if (!summary) return null;
   return [messages[0]!, { role: "user", content: `${SUMMARY_PREFIX}${summary}${pinned ? `\n\n${pinned}` : ""}` }, ...messages.slice(cut)];
 }

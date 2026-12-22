@@ -1375,11 +1375,17 @@ the budget, the provider rule and the files allow.
   is marked `allow` now, or cannot be read, the yes no longer counts and the
   owner is asked again (a message to a finished task is refused instead). A yes
   saved by an earlier version, which held only the model's id, counts as a no.
-  The level stays `local-only`, so every other
-  cloud model stays barred, and what comes of it is kept as local-only. The
-  model gets what the job itself holds, but not the notes and other chats that
-  a local model would see, and a chat loses its `remember`, `search_chats`,
-  job, handoff and training-run tools.
+  The level stays `local-only`, so every other cloud model stays barred, and what
+  comes of it is kept as local-only.
+- What goes and what stays is in the question. The model gets what the job itself
+  holds: the request, its files, what was said and what the agent read. It does
+  not get notes, and in a chat each earlier result of `search_chats`,
+  `list_jobs` or `forget` is replaced by a line that says it was left out. An
+  answer in which the agent repeated some of that is part of the chat and goes
+  along. For the same reason the summary of a long chat, at any level, is
+  written without those results.
+- A chat with such a yes has no `remember`, `search_chats`, job, handoff and
+  training-run tools.
 - Nothing is asked, and the job is refused as before, when it names its own
   `model`, when nobody is watching the chat (a schedule, a webhook, Telegram),
   when its project was removed, and for a message to a finished task.

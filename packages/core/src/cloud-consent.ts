@@ -10,7 +10,12 @@ export type Asked = "task" | "chat";
 
 const SENT_AFTER_A_YES: Record<Asked, string[]> = {
   task: ["the request and the answers to it", "its files", "what the worker reads"],
-  chat: ["what was said in it", "what the agent reads"],
+  chat: ["what was said in it (the agent's answers too)", "what the agent reads in files, commands and web pages"],
+};
+
+const KEPT_HERE: Record<Asked, string> = {
+  task: "The notes of its project stay here.",
+  chat: "What the agent looked up in your other chats, notes and scheduled jobs stays here, and so do your notes, but an answer that repeats some of it goes along.",
 };
 
 export interface CloudConsent {
@@ -49,7 +54,7 @@ export function cloudOffer(guard: Guard, registry: Registry, job: Job, pick: (ba
 export function cloudQuestion(model: Model, what: Asked): { command: string; reason: string; tier: Tier } {
   return {
     command: `send this ${what} to ${model.id}`,
-    reason: `This ${what} is local-only and no local model can take it. A yes sends ${inWords(SENT_AFTER_A_YES[what])} to ${model.id} (marked ${model.data}) until the ${what} ends. A no stops it here and nothing is sent.`,
+    reason: `This ${what} is local-only and no local model can take it. A yes sends ${inWords(SENT_AFTER_A_YES[what])} to ${model.id} (marked ${model.data}) until the ${what} ends. ${KEPT_HERE[what]} A no stops it here and nothing is sent.`,
     tier: OWNER_ONLY_TIER,
   };
 }
