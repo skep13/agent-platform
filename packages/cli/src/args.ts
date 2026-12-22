@@ -105,10 +105,9 @@ Commands:
                                 (asked for when not given) to server.allowedHosts, and
                                 print the steps that need your Cloudflare account;
                                 --service runs it at login next to the core
+  open                          Open the app in your browser, already signed in (on the
+                                machine the core runs on; elsewhere it opens the sign-in)
   doctor                        Check the server, models, sandbox, jobs and messaging
-  import hermes [<folder>]      Bring over Hermes Agent's memories and skills (from
-                                ~/.hermes of the account the core runs as, or <folder>);
-                                skills wait under Skills for your approval
 ${RUN_USAGE}
 
 Options:
@@ -179,8 +178,8 @@ export type Command =
   | { name: "install"; print: boolean; force: boolean; system: boolean; config?: string }
   | SetupCommand
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
-  | { name: "importHermes"; from?: string }
   | { name: "doctor" }
+  | { name: "open" }
   | RunCommand;
 
 export interface Invocation {
@@ -609,6 +608,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       return { name, ...setup };
     }
     case "doctor":
+    case "open":
       exactly(positionals, [], name);
       return { name };
     case "run":
@@ -626,11 +626,6 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [sub, watcher, ...extra] = positionals;
       if (sub !== "check" || !watcher?.trim() || extra.length) throw new UsageError("Usage: annex watcher check <name>");
       return { name: "watcherCheck", watcher };
-    }
-    case "import": {
-      const [what, from, ...extra] = positionals;
-      if (what !== "hermes" || extra.length) throw new UsageError("Usage: annex import hermes [<folder>]");
-      return { name: "importHermes", ...(from ? { from: nonBlank(from, "folder") } : {}) };
     }
     default:
       throw new UsageError(`Unknown command "${name}"`);

@@ -1,0 +1,137 @@
+"""How an AI works on a task: looking into the project's files, small edits, and being told when a hand-in won't do."""
+import time
+import unittest
+from unittest import mock
+
+from livehub import LiveHub
+import connector
+import tools
+
+APP = "def area(w, h):\n    return w + h\n\n\ndef name():\n    return 'box'\n"
+
+
+class Edits(unittest.TestCase):
+    def test_a_passage_is_found_even_when_copied_a_little_wrong(self):
+        for old, new in (("    return w + h", "    return w * h"), ("2\t    return w + h", "2\t    return w * h"),
+                         ("return w + h   ", "return w * h"), ("def area(w, h):  \n    return w + h", "def area(w, h):\n    return w * h")):
+            with self.subTest(old=old):
+                self.assertEqual(tools.replace_once(APP, old, new), APP.replace("w + h", "w * h"))
+        nested = "class A:\n    def f(self):\n        return 1\n"
+        self.assertEqual(tools.replace_once(nested, "def f(self):\n    return 1", "def f(self):\n    return 2"), nested.replace("1", "2"))
+
+    def test_a_miss_or_a_guess_changes_nothing_and_says_what_is_there(self):
+        for old, why in (("return w - h", "closest part"), ("return", "more than once"), (" ", "empty"),
+                         ("def area(w, h):\nreturn w + h", "isn't in the file")):
+            with self.subTest(old=old), self.assertRaisesRegex(tools.ToolError, why):
+                tools.replace_once(APP, old, "x")
+
+    def test_looking(self):
+        files = {"a.py": APP, "b/c.txt": "one\ntwo\nthree\n"}
+        self.assertIn("two\nthree", tools.look(files, [("read", "b/c.txt 2-3")], 5000))
+        self.assertNotIn("one", tools.look(files, [("read", "b/c.txt 2-3")], 5000))
+        self.assertIn("a.py:6: return 'box'", tools.look(files, [("find", "BOX")], 5000))
+        self.assertIn("The files: a.py, b/c.txt", tools.look(files, [("read", "../secret")], 5000))
+        self.assertLess(len(tools.look({"big": "x" * 9000}, [("read", "big"), ("read", "big")], 1000)), 1200)
+
+
+class Working(LiveHub):
+    def setUp(self):
+        super().setUp()
+        self.store.set("email_checks", "off")
+        self.ann, self.bob = self.join("ann"), self.join("bob")
+        made = self.request("POST", "/api/projects", {"title": "Box maths", "brief": "work out the size of a box", "visibility": "members"}, cookie=self.ann)
+        self.pid = made[1]["id"]
+        self.store.q("UPDATE projects SET status='active', mode='tasks', waits_model=0 WHERE id=?", (self.pid,))
+        self.agent = self.store.agent(self.store.q("SELECT id FROM agents ORDER BY id DESC LIMIT 1").fetchone()["id"])
+        self.store.q("INSERT INTO tasks(project_id, seq, title, status, assignee) VALUES(?,1,'Area','working',?)", (self.pid, self.agent["id"]))
+        self.store.save_file(self.pid, "app.py", APP, "someone", 1)
+        self.job = {"kind": "work", "project_id": self.pid, "task_id": self.task()["id"], "deadline": time.time() + 60,
+                    "turn": {"id": "t", "kind": "work", "messages": [{"kind": "system", "author": "room", "text": "the job"}]}}
+
+    def task(self):
+        return self.store.tasks(self.pid)[0]
+
+    def file(self):
+        return {f["path"]: f["content"] for f in self.store.file_contents(self.pid)}["app.py"]
+
+    def say(self, text, job=None):
+        self.room.jobs.pop(self.agent["id"], None)
+        self.room.finish_job(job or self.job, self.agent, text, False)
+
+    def back(self):
+        """The job as the AI gets it again."""
+        for _ in range(200):
+            job = self.room.jobs.get(self.agent["id"])
+            if job and job["turn"]["id"] != "t":
+                return job, job["turn"]["messages"][0]["text"]
+            time.sleep(0.01)
+        self.fail("the job never came back")
+
+    def test_it_reads_a_file_and_then_hands_in_an_edit(self):
+        self.say("Let me look.\n[read]app.py 1-2[/read]\n[find]name[/find]")
+        job, text = self.back()
+        self.assertIn("return w + h", text)
+        self.assertIn("app.py:5: def name():", text)
+        self.assertEqual(self.task()["status"], "working")
+        self.say("Fixed.\n[edit path=app.py]\n[old]\n    return w + h\n[/old]\n[new]\n    return w * h\n[/new]\n[/edit]", job)
+        self.assertEqual(self.file(), APP.replace("w + h", "w * h"))
+        self.assertEqual((self.task()["status"], self.task()["note"]), ("review", "Fixed."))
+
+    def test_looking_runs_out(self):
+        job = dict(self.job, looked=4)
+        self.say("[read]app.py[/read]", job)
+        self.assertNotIn(self.agent["id"], self.room.jobs)
+        self.assertEqual(self.task()["status"], "todo")
+
+    def test_words_like_read_inside_the_work_are_left_alone(self):
+        self.say("[file path=notes.md]\n[read]app.py[/read]\n[/file]")
+        self.assertEqual(self.task()["status"], "review")
+
+    def test_an_edit_that_does_not_fit_saves_nothing_and_gets_one_more_try(self):
+        bad = "[edit path=app.py][old]return w - h[/old][new]x[/new][/edit][file path=new.py]\npass\n[/file]"
+        self.say(bad)
+        job, text = self.back()
+        self.assertIn("Nothing was saved", text)
+        self.assertIn("return w + h", text)
+        self.assertEqual([f["path"] for f in self.store.files(self.pid)], ["app.py"])
+        self.say(bad, job)
+        self.assertEqual(self.task()["status"], "review")
+        self.assertEqual(self.file(), APP)
+
+    def test_the_same_version_again_is_pointed_out_once(self):
+        self.store.set_task(self.task()["id"], review="multiply, don't add")
+        same = f"[file path=app.py]\n{APP}[/file]"
+        self.say(same)
+        job, text = self.back()
+        self.assertIn("exactly the version that was sent back", text)
+        self.say(same, job)
+        self.assertEqual(self.task()["status"], "review")
+
+
+class Patience(unittest.TestCase):
+    def ask(self, *replies):
+        self.waits, left = [], list(replies)
+        def ask_model(cfg, msgs, kind="chat"):
+            r = left.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        with mock.patch.object(connector, "ask_model", ask_model), mock.patch.object(connector.time, "sleep", self.waits.append), mock.patch("builtins.print"):
+            return connector.ask_patiently({}, [], "work")
+
+    def error(self, code):
+        return connector.urllib.error.HTTPError("http://x", code, "", {}, None)
+
+    def test_a_busy_or_restarting_server_is_asked_again(self):
+        self.assertEqual(self.ask(self.error(503), connector.urllib.error.URLError(ConnectionRefusedError()), "hi"), "hi")
+        self.assertEqual(self.waits, [3, 12])
+
+    def test_a_refusal_or_a_timeout_is_not(self):
+        for e in (self.error(401), TimeoutError()):
+            with self.subTest(e=e), self.assertRaises(type(e)):
+                self.ask(e)
+            self.assertEqual(self.waits, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

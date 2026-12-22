@@ -105,6 +105,29 @@ Later: knowledge packs, publishing tools, `annex acp`, more packs.
 - Sandbox on macOS for community tools (container vs `sandbox-exec`).
 - Registry: hosted by us, or only a git repo.
 
+## The agent loop
+
+One loop (`packages/core/src/agent.ts`) runs chats, coding jobs, `annex-chat` and `annex-code`. Its rules are in
+`harness.ts`, apart from the plumbing, so each can be tested alone.
+
+- **Failures.** Dropped connections, 408, 425, 429 and 5xx are tried again after 1, 4 and 12 s, or as long as the
+  server asks up to a minute. Refusals and spending limits are not. Chats keep the work done before a failure.
+- **Half replies.** An empty reply is asked for again, up to twice. One cut off at the length limit is continued with
+  more room. Tool calls a server leaves in the text (`<tool_call>`, `<function=…>`) are still run.
+- **Circles.** The same call with the same result gets a warning the third time and ends the work the fifth. A changed
+  file starts the count again. Out of steps or stuck, the model gets one last message to say where things stand.
+- **Checks.** The harness records which test, lint or build command ran after the last change to code. That is what
+  the owner and the reviewer see. A model that finishes with none, or a failing one, is sent back once.
+- **Room.** Near the context limit, old tool output goes first, then older turns are summarised. The request and the
+  to-do list are carried over word for word. One result can take at most a quarter of the context.
+- **Explore.** `explore` answers one question with a read-only conversation of its own on the same model, under the same
+  spending and data rules. It can list, search and read, and nothing else.
+- **Messages the harness adds** start with `[From the harness, not the owner]` and are left out of the chat view.
+
+Annex's models have no tool calls of their own, so the hub gives them the same help in text: `[read]`, `[find]` and
+`[edit]` blocks, one more try for an edit that does not fit, and a note when a version that was sent back returns
+unchanged.
+
 ## Saved sessions
 
 `annex-chat` saves each chat after every turn to `~/.annex/sessions/<id>.json` (owner-only file permissions): the conversation, the model, the mode, the todo list and where its working copy is.

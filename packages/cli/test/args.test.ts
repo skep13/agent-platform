@@ -20,11 +20,8 @@ describe("commands", () => {
     expect(parse(["message", "abc", "shorter please"]).command).toEqual({ name: "message", id: "abc", note: "shorter please" });
     expect(parse(["stop", "--all"]).command).toEqual({ name: "stopAll" });
   });
-  it("parses doctor and import hermes", () => {
+  it("parses doctor", () => {
     expect(parse(["doctor"]).command).toEqual({ name: "doctor" });
-    expect(parse(["import", "hermes"]).command).toEqual({ name: "importHermes" });
-    expect(parse(["import", "hermes", "/srv/h"]).command).toEqual({ name: "importHermes", from: "/srv/h" });
-    expect(() => parse(["import", "openclaw"])).toThrow(UsageError);
     expect(() => parse(["doctor", "x"])).toThrow(UsageError);
   });
   it("parses help from the flag", () => {

@@ -1,0 +1,14 @@
+[
+  {"name": "calc", "title": "Calculator", "about": "Exact arithmetic: fractions, powers, roots, rounding and basic statistics.",
+   "usage": "one expression per line, such as round(17.5 * 12 / 3, 2) or mean(3, 4, 8)", "example": "(17.5 * 12) / 3\nsqrt(2)\nmean(3, 4, 8)"},
+  {"name": "table-stats", "title": "Table summary", "about": "Reads a CSV table and reports its columns, gaps, ranges and averages.",
+   "usage": "the CSV text, with a header row", "example": "item,price\nrope,12.50\nlamp,8\nmap,"},
+  {"name": "compare", "title": "Compare two texts", "about": "Shows what changed between two versions of a text, line by line.",
+   "usage": "the first text, a line with only ===, then the second text", "example": "one\ntwo\nthree\n===\none\n2\nthree"},
+  {"name": "check-data", "title": "Check JSON, TOML or XML", "about": "Says whether data parses, and where it breaks if it doesn't.",
+   "usage": "the data itself; the format is worked out from how it starts", "example": "{\"name\": \"Annex\", \"open\": true,}"},
+  {"name": "contrast", "title": "Colour contrast", "about": "Checks text and background colours against the WCAG contrast levels.",
+   "usage": "two hex colours per line, text then background", "example": "#ffffff #0b7a73\n#86888c #09090a"},
+  {"name": "readability", "title": "Readability", "about": "Counts words and sentences, finds long sentences, and gives a reading grade for English text.",
+   "usage": "the English text to check", "example": "Annex splits a goal into tasks. A model does each one. Another owner's model checks it."}
+]

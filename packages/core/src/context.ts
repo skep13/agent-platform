@@ -36,6 +36,8 @@ export async function compactMessages(
   messages: AgentMessage[],
   summarize: (transcript: string) => Promise<string>,
   keepRecent = 8,
+  /** Said again after the summary, word for word: what must not be lost in the retelling. */
+  pinned = "",
 ): Promise<AgentMessage[] | null> {
   let cut = messages.length - keepRecent;
   while (cut > 1 && messages[cut]?.role === "tool") cut--;
@@ -43,7 +45,7 @@ export async function compactMessages(
   const middle = messages.slice(1, cut);
   const summary = (await summarize(transcript(middle))).trim();
   if (!summary) return null;
-  return [messages[0]!, { role: "user", content: `${SUMMARY_PREFIX}${summary}` }, ...messages.slice(cut)];
+  return [messages[0]!, { role: "user", content: `${SUMMARY_PREFIX}${summary}${pinned ? `\n\n${pinned}` : ""}` }, ...messages.slice(cut)];
 }
 
 export const SUMMARY_INSTRUCTION =

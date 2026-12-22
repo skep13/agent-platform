@@ -163,7 +163,8 @@ describe("helpers", () => {
   });
   it("parses reviews", () => {
     expect(parseReview('{"verdict":"revise","notes":"add tests"}')).toEqual({ verdict: "revise", notes: "add tests" });
-    expect(parseReview("garbage").verdict).toBe("approve");
+    expect(parseReview("garbage")).toEqual({ verdict: "approve", notes: "", unread: true });
+    expect(parseReview('{"verdict":"approve"}').unread).toBeUndefined();
   });
 });
 

@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Your test copy of Annex, from this computer. Nothing here can touch the live one.
+
+  annex-test open          open it in the browser (starts the tunnel if it's down)
+  annex-test password [NAME]  copy a tester's password (tester, the host, or reviewer) to the clipboard
+  annex-test models on|off connect your own model to both testers, or stop
+  annex-test link          print a key that links a test Oriel to the tester
+  annex-test status        what is running (starts the tunnel if it's down)
+  annex-test down          stop the models and the tunnel
+
+The first run makes the two accounts with random passwords, kept in ~/.annex/test (only you can read it).
+Settings come from ~/.annex/ship.env (see ../ship.sh), plus:
+  TEST_TUNNEL        the command that makes TEST_URL reach the test hub, if it needs one
+  TEST_MODEL_URL, TEST_MODEL, TEST_MODEL_KEY_FILE    the model the testers use
+"""
+import json
+import os
+import secrets
+import shlex
+import signal
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+HOME = os.path.expanduser("~/.annex/test")
+NETWORK = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+
+
+def settings():
+    path = os.environ.get("ANNEX_SHIP_ENV") or os.path.expanduser("~/.annex/ship.env")
+    out = subprocess.run(["bash", "-c", 'set -a; . "$1"; env -0', "-", path], capture_output=True, check=True).stdout
+    return dict(kv.split("=", 1) for kv in out.decode().split("\0") if "=" in kv)
+
+
+ENV = settings()
+URL = ENV["TEST_URL"].rstrip("/")
+if urllib.parse.urlparse(URL).hostname not in ("127.0.0.1", "localhost", "::1"):
+    sys.exit("TEST_URL must be on this computer (127.0.0.1): the test copy is reached through a tunnel")
+
+
+def call(method, path, body=None, cookie=""):
+    r = urllib.request.Request(URL + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                               headers={"Content-Type": "application/json", "Origin": URL, "Cookie": cookie})
+    try:
+        with urllib.request.urlopen(r, timeout=20) as x:
+            return json.loads(x.read() or b"{}"), (x.headers.get("Set-Cookie") or "").split(";")[0]
+    except urllib.error.HTTPError as e:
+        sys.exit(f"{path}: {json.loads(e.read() or b'{}').get('error', e.code)}")
+
+
+def alive():
+    try:
+        d, _ = call("GET", "/api/public")
+    except (OSError, ValueError):
+        return None
+    if not d.get("test"):
+        sys.exit(f"{URL} is not a test copy, so this stops here")
+    return d
+
+
+def keep(name, data):
+    os.makedirs(HOME, mode=0o700, exist_ok=True)
+    path = os.path.join(HOME, name)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(data)
+    return path
+
+
+def pid(name):
+    try:
+        with open(os.path.join(HOME, name + ".pid")) as f:
+            n = int(f.read())
+        os.kill(n, 0)
+        return n
+    except (OSError, ValueError):
+        return None
+
+
+def start(name, cmd):
+    if not pid(name):
+        with open(keep(name + ".log", ""), "a") as log:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+        keep(name + ".pid", str(p.pid))
+
+
+def stop(name):
+    n = pid(name)
+    if n:
+        os.killpg(n, signal.SIGTERM)
+    path = os.path.join(HOME, name + ".pid")
+    if os.path.exists(path):
+        os.remove(path)
+
+
+def up():
+    d = alive()
+    if not d and ENV.get("TEST_TUNNEL"):
+        stop("tunnel")
+        start("tunnel", shlex.split(ENV["TEST_TUNNEL"]))
+        for _ in range(25):
+            time.sleep(0.6)
+            d = alive()
+            if d:
+                break
+    return d or sys.exit(f"the test copy doesn't answer at {URL}")
+
+
+def accounts():
+    path = os.path.join(HOME, "accounts.json")
+    if os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    acc = {n: {"email": f"{n}@example.com", "password": secrets.token_urlsafe(15)} for n in ("tester", "reviewer")}
+    keep("accounts.json", json.dumps(acc, indent=1))
+    for a in acc.values():
+        call("POST", "/api/join", {**a, "terms": True})
+    print("made the accounts tester (the host) and reviewer")
+    return acc
+
+
+def sign_in(name):
+    a = accounts()[name]
+    return call("POST", "/api/login", {"username": a["email"], "password": a["password"]})[1]
+
+
+def models(on):
+    for name in ("tester", "reviewer"):
+        stop(name)
+        if on:
+            path = os.path.join(HOME, name + ".json")
+            if not os.path.exists(path):
+                cfg = call("POST", "/api/me/token", {}, sign_in(name))[0]["config"]
+                keep(name + ".json", json.dumps({**cfg, "hub": URL, "model_url": ENV["TEST_MODEL_URL"], "model": ENV["TEST_MODEL"],
+                                                 "model_key_file": ENV.get("TEST_MODEL_KEY_FILE", "")}))
+            start(name, [sys.executable, "-u", os.path.join(NETWORK, "connector.py"), path])
+    print("both testers are connected to " + ENV["TEST_MODEL"] if on else "models stopped")
+
+
+def main():
+    cmd, rest = (sys.argv[1:] or ["help"])[0], sys.argv[2:]
+    if cmd == "open":
+        up(); accounts()
+        subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", URL + "/room"])
+        print(f"{URL}/room   sign in as tester, then: annex-test password")
+    elif cmd == "password":
+        up(); a = accounts().get((rest or ["tester"])[0]) or sys.exit("tester or reviewer?")
+        subprocess.run(["pbcopy"] if sys.platform == "darwin" else ["xclip", "-selection", "clipboard"], input=a["password"].encode(), check=True)
+        print(f"copied. The email is {a['email']}")
+    elif cmd == "models" and rest and rest[0] in ("on", "off"):
+        if rest[0] == "on":
+            up()
+        models(rest[0] == "on")
+    elif cmd == "link":
+        up(); print(call("POST", "/api/me/oriel-link", {}, sign_in("tester"))[0]["token"])
+    elif cmd == "status":
+        d = up()
+        print(f"test copy at {URL}: version {d['version'] or 'unknown'}")
+        print(f"sandbox {'up' if d['bench'] else 'down'}, desktop {'up' if d['desktop'] else 'down'}, models: "
+              + (", ".join(a["name"] for a in d["agents"] if a["online"]) or "none"))
+    elif cmd == "down":
+        for n in ("tester", "reviewer", "tunnel"):
+            stop(n)
+        print("stopped")
+    else:
+        print(__doc__)
+
+
+main()

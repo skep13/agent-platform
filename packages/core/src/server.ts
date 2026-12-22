@@ -8,6 +8,7 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { previewPolicy } from "./previews.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Registry } from "./registry.js";
@@ -17,8 +18,6 @@ import { DiscordError } from "./discord.js";
 import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
-import { homedir } from "node:os";
-import { importHermes } from "./import-hermes.js";
 import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
@@ -239,6 +238,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (PUBLIC_ROUTES.some((r) => r.method === c.req.method && r.path === c.req.path)) return next();
     // A webhook proves itself with the secret in its address, which the route checks.
     if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
+    // So does a preview: its id is unguessable, and its pages run sandboxed with no cookies.
+    if (c.req.method === "GET" && c.req.path.startsWith("/api/previews/")) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
@@ -421,7 +422,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   }));
 
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
+    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
   app.use("/api/evals/*", async (c, next) => {
@@ -937,11 +938,30 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return chatCall(c, () => chats.create({ repo: b.repo as string | undefined, model: b.model as string | undefined, mode: b.mode as Mode | undefined, anyFolder, ...policy }), 201);
     });
     app.get("/api/chats/:id", (c) => chatCall(c, () => chats.get(id(c))));
+    const previews = chats.previewStore;
+    if (previews) {
+      const servePreview = (c: Context) => {
+        const pid = c.req.param("pid") ?? "";
+        const rest = c.req.path.slice(`/api/previews/${pid}/`.length);
+        const found = previews.file(pid, rest);
+        if (!found) return c.json({ error: "No such preview." }, 404);
+        return c.body(readFileSync(found.path), 200, {
+          "content-type": found.type,
+          "content-security-policy": previewPolicy(c.req.header("host") ?? new URL(c.req.url).host, found.offline),
+          "x-content-type-options": "nosniff",
+          "referrer-policy": "no-referrer",
+          "cache-control": "no-store",
+        });
+      };
+      // Without a trailing slash a site's relative links would point one folder up.
+      app.get("/api/previews/:pid", (c) => (previews.get(c.req.param("pid")) ? c.redirect(`/api/previews/${c.req.param("pid")}/`, 301) : c.json({ error: "No such preview." }, 404)));
+      app.get("/api/previews/:pid/*", servePreview);
+    }
     app.delete("/api/chats/:id", (c) => chatCall(c, () => chats.remove(id(c))));
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
-      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal"))), 202);
+      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal")), b.during === true), 202);
     });
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);
@@ -1127,12 +1147,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
       const dc = discord.status();
       add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
-      const hermes = join(homedir(), ".hermes");
-      if (existsSync(hermes)) add("Hermes", null, `Found at ${hermes}. Bring its memories and skills over with: annex import hermes`);
       checks.push(...((await extras.doctorChecks?.()) ?? []));
       return { checks };
     }));
-    app.post("/api/import/hermes", limitBody, owned((_, b) => importHermes(text(b.from).trim() || join(homedir(), ".hermes"), home)));
 
     app.get("/api/schedules", owned((c) => {
       const project = c.req.query("project");
