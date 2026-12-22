@@ -1,10 +1,21 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AnnexNetwork, runText, type Fetch } from "../src/annex-network.js";
 import { annexTools } from "../src/annex-tools.js";
 import { DEFAULT_COMMAND_POLICY, type ApproveFn, type ToolContext } from "../src/tools.js";
+
+const beforeOpening = vi.hoisted(() => ({ once: undefined as (() => void) | undefined }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  return { ...fs, openSync: (...args: Parameters<typeof fs.openSync>) => {
+    const hook = beforeOpening.once;
+    beforeOpening.once = undefined;
+    hook?.();
+    return fs.openSync(...args);
+  } };
+});
 
 const KEY = "ar_" + "k".repeat(40);
 const MARK = "annex-0123456789ab";
@@ -33,7 +44,7 @@ async function setup(linked = true, status = "passed") {
   const asked: Parameters<ApproveFn>[0][] = [];
   const context = (answer: boolean): ToolContext => ({ root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 1000, approve: async (q) => (asked.push(q), answer) });
   const tool = (name: string) => annexTools(network, 1).find((t) => t.spec.name === name)!;
-  return { network, sent, asked, context, tool };
+  return { network, sent, asked, context, tool, root };
 }
 
 describe("annexTools", () => {
@@ -78,6 +89,46 @@ describe("annexTools", () => {
   it.each([".env", ".private/a.txt", "../outside.txt", "missing.txt"])("never sends %s", async (path) => {
     const { tool, context, sent, asked } = await setup();
     expect((await tool("annex_sandbox").run({ files: [path] }, context(true))).ok).toBe(false);
+    expect(asked).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it.skipIf(process.platform === "win32")("judges and shows where a link leads, not what it is called", async () => {
+    const { tool, context, sent, asked, root } = await setup();
+    symlinkSync(".env", join(root, "notes.txt"));
+    symlinkSync(".private", join(root, "docs"));
+    symlinkSync("index.html", join(root, "page.html"));
+    for (const path of ["notes.txt", "docs/a.txt"]) {
+      expect(await tool("annex_sandbox").run({ files: [path] }, context(true)), path).toMatchObject({ ok: false, output: expect.stringContaining("hidden files are never sent") });
+    }
+    expect(asked).toEqual([]);
+    await tool("annex_sandbox").run({ files: ["page.html"] }, context(true));
+    expect(asked[0]!.command).toBe("annex:sandbox page.html (really index.html, 11 bytes)");
+    expect(sent).toEqual([{ path: "/api/sandbox/run", body: { files: [{ path: "page.html", content: "<h1>hi</h1>" }], title: "page.html" } }]);
+  });
+
+  it.skipIf(process.platform === "win32")("sends what the owner was shown, even when the file is swapped", async () => {
+    const { tool, context, sent, root } = await setup();
+    const swap = () => {
+      rmSync(join(root, "index.html"));
+      symlinkSync(".env", join(root, "index.html"));
+    };
+    await tool("annex_sandbox").run({ files: ["index.html"] }, { ...context(true), approve: async () => (swap(), true) });
+    expect(JSON.stringify(sent)).toContain("<h1>hi</h1>");
+    expect(JSON.stringify(sent)).not.toContain("SECRET");
+  });
+
+  it.skipIf(process.platform === "win32").each(["the file", "its folder"])("reads nothing when %s is swapped for a link just before it is opened", async (what) => {
+    const { tool, context, sent, asked, root } = await setup();
+    mkdirSync(join(root, "src"));
+    writeFileSync(join(root, "src", "a.txt"), "plain");
+    beforeOpening.once = () => {
+      if (what === "the file") rmSync(join(root, "src", "a.txt"));
+      else renameSync(join(root, "src"), join(root, "old"));
+      symlinkSync(what === "the file" ? "../.private/a.txt" : ".private", join(root, "src", ...(what === "the file" ? ["a.txt"] : [])));
+    };
+    expect((await tool("annex_sandbox").run({ files: ["src/a.txt"] }, context(true))).ok).toBe(false);
+    expect(beforeOpening.once).toBeUndefined();
     expect(asked).toEqual([]);
     expect(sent).toEqual([]);
   });
