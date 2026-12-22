@@ -197,3 +197,89 @@ def read_document(name, data):
             raise ToolError("that isn't a document this can read")
         text = decode(data)
     return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
+
+
+# ---- working on files: small edits, and looking things up in a project ----
+LINE_NO = re.compile(r"^\s*\d+\t")
+
+
+def _indent(line):
+    return line[:len(line) - len(line.lstrip(" \t"))]
+
+
+def nearest(content, old):
+    """The lines most like the ones asked for, so a model can copy them right the next time."""
+    lines = content.splitlines()
+    key = max((x.strip() for x in old.splitlines()), key=len, default="")
+    words = {w for w in re.split(r"\W+", key) if len(w) > 2}
+    score = [sum(w in words for w in re.split(r"\W+", x)) for x in lines]
+    best = max(range(len(lines)), key=score.__getitem__, default=0)
+    start = max(0, best - 5) if lines and score[best] else 0
+    return f"from line {start + 1}:\n" + "\n".join(lines[start:start + max(12, len(old.splitlines()) + 10)])[:1500]
+
+
+def replace_once(content, old, new):
+    """Swap one passage of a file. The passage may differ in line-end spaces, copied line numbers, or by being
+    indented differently as a whole block. Returns the new text; ToolError says why not."""
+    if not old.strip():
+        raise ToolError("the [old] part is empty")
+    hits = content.count(old)
+    if hits == 1:
+        return content.replace(old, new)
+    if hits > 1:
+        raise ToolError("the [old] part is there more than once: add the lines around it")
+    lines, want, put = content.split("\n"), old.strip("\n").split("\n"), new.strip("\n").split("\n")
+    if all(LINE_NO.match(x) for x in want):
+        want = [LINE_NO.sub("", x) for x in want]
+        if all(LINE_NO.match(x) for x in put):
+            put = [LINE_NO.sub("", x) for x in put]
+
+    def places(same):
+        return [i for i in range(len(lines) - len(want) + 1) if all(same(lines[i + j], w) for j, w in enumerate(want))]
+    at = places(lambda a, b: a.rstrip() == b.rstrip())
+    if not at:
+        at = places(lambda a, b: a.strip() == b.strip())
+        if len(at) == 1:
+            first = next(j for j, w in enumerate(want) if w.strip())
+            have, gave = _indent(lines[at[0] + first]), _indent(want[first])
+
+            def moved(x):
+                return "" if not x.strip() else have + x[len(gave):] if x.startswith(gave) else None
+            put = [moved(x) for x in put]
+            if None in put or any((moved(w) or "").rstrip() != lines[at[0] + j].rstrip() for j, w in enumerate(want)):
+                at = []
+    if len(at) > 1:
+        raise ToolError("the [old] part is there more than once: add the lines around it")
+    if not at:
+        raise ToolError("the [old] part isn't in the file. The closest part of it, " + nearest(content, "\n".join(want)))
+    return "\n".join(lines[:at[0]] + put + lines[at[0] + len(want):])
+
+
+def look(files, asked, budget):
+    """Answer an AI's [read] and [find] lines from a project's own files: {path: content}, [(what, text)]."""
+    out = []
+    for what, text in asked:
+        text = text.strip()
+        if what == "find":
+            hits = [f"{p}:{i}: {line.strip()[:200]}" for p, c in sorted(files.items())
+                    for i, line in enumerate(c.splitlines(), 1) if text.lower() in line.lower()] if text else []
+            got = f'Lines with "{text[:100]}":\n' + ("\n".join(hits[:60]) or "(none)")
+            if len(hits) > 60:
+                got += f"\n({len(hits) - 60} more)"
+        else:
+            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text)
+            path = (m.group(1) if m else text).strip(" \"'")
+            if path not in files:
+                got = f"There's no file called {path[:200]}. The files: " + (", ".join(sorted(files))[:1500] or "(none yet)")
+            else:
+                lines = files[path].splitlines()
+                a, b = (int(m.group(2)), int(m.group(3))) if m and m.group(2) else (1, len(lines))
+                a = max(1, a)
+                got = f"{path}, lines {a}-{min(b, len(lines))} of {len(lines)}:\n" + "\n".join(lines[a - 1:b])
+        if len(got) > budget:
+            got = got[:max(0, budget)] + "\n(cut: ask for fewer lines, like [read]path 40-120[/read])"
+        budget -= len(got)
+        out.append(got)
+        if budget <= 0:
+            break
+    return "\n\n".join(out)

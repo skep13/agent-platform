@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { api, type AnnexHandoff, type AnnexRun, type AnnexStatus } from "./api";
+import { api, type AnnexHandoff, type AnnexRun, type AnnexStatus, type AnnexTool } from "./api";
 
 const MAX_FILE_BYTES = 128 * 1024;
 
-/** The Global tab: Oriel's link to Annex. Only the files you pick go to the shared sandbox. */
+/** The Annex tab: Oriel's link to Annex. Only the files you pick go to the shared sandbox. */
 export function GlobalSpace() {
   const [st, setSt] = useState<AnnexStatus | null>(null);
   const [key, setKey] = useState("");
@@ -14,9 +14,11 @@ export function GlobalSpace() {
 
   const [handoffs, setHandoffs] = useState<AnnexHandoff[]>([]);
   const [started, setStarted] = useState<Record<number, string>>({});
+  const [tools, setTools] = useState<AnnexTool[]>([]);
   const load = () => api.annex().then((s) => {
     setSt(s);
     if (s.linked && s.reachable) void api.annexHandoffs().then((d) => setHandoffs(d.handoffs), () => setHandoffs([]));
+    if (s.linked && s.reachable) void api.annexShop().then((d) => setTools(d.tools), () => setTools([]));
   }, (e: Error) => setErr(e.message));
   useEffect(() => { void load(); }, []);
 
@@ -57,7 +59,7 @@ export function GlobalSpace() {
         {err && <p role="alert" className="banner">{err}</p>}
         {!st ? <p className="muted">Checking…</p> : !st.linked ? (
           <form onSubmit={(e) => { e.preventDefault(); void act(async () => { setSt(await api.annexLink(key)); setKey(""); }); }}>
-            <p>Link Oriel to your Annex account. In Annex, open Settings → Oriel → <b>Get a key for Oriel</b>, then paste it here.</p>
+            <p>Link Oriel to your Annex account. In Annex, open <b>My models</b> and choose <b>Get a key for Oriel</b>, then paste it here.</p>
             <p className="muted">Network: {st.hub || "not set"}</p>
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ar_…" autoComplete="off" aria-label="Key from Annex" />
             <button type="submit" disabled={busy || !key.trim()}>Link</button>
@@ -66,6 +68,13 @@ export function GlobalSpace() {
           <>
             <p>{st.reachable ? <>Linked as <b>{st.owner}</b> on {st.hub}.</> : <>Linked, but Annex can't be reached: {st.error}</>}</p>
             {st.reachable && !st.emailOk && <p className="muted">Confirm your email in Annex to use the shared sandbox.</p>}
+            <h2>In your chats</h2>
+            <p className="muted">When you're in a chat, Oriel can use these. It shows you what it will send and asks every time. Chats marked local-only never can.</p>
+            <ul className="annex-list">
+              <li><b>Sandbox</b> <span className="muted">{st.sandbox ? "Up." : "Down right now."} Runs code away from this computer.</span></li>
+              <li><b>Desktop</b> <span className="muted">{st.desktop ? "Up." : "Down right now."} Opens a page or program on a real screen and clicks through it. {st.hub && <a href={`${st.hub}/desktop`} target="_blank" rel="noopener noreferrer">Watch it</a>}</span></li>
+              {tools.map((t) => <li key={t.name}><b>{t.title}</b> <span className="muted">{t.about}</span></li>)}
+            </ul>
             <h2>Fixes for this computer</h2>
             <p className="muted">Projects you marked "for my own computer" come here when they finish. Oriel shows you what each will do and asks before every step.</p>
             {handoffs.length === 0 ? <p className="muted">Nothing waiting.</p> : handoffs.map((h) => (

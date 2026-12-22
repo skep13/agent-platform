@@ -1,0 +1,68 @@
+# Changelog
+
+What changed for people who use Oriel or Annex. The project is pre-1.0 and has no numbered releases
+yet: `main` is the version to run. Newest first.
+
+## Unreleased
+
+- **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
+  outlines.
+- The sites, the sign-up page and the terms now say plainly that everything is free.
+
+### Oriel
+
+- **Steadier work.** A dropped connection or a busy model server is tried again instead of ending the job, and if the
+  model does go away, what it did so far is kept. An empty or cut-off reply is picked up where it stopped, and a
+  model that keeps making the same call is stopped.
+- **Checks you can trust.** After changing code, Oriel says which test or check really ran and whether it passed. That
+  comes from what was run, not from what the model claims. A model that finishes without checking is sent back once.
+- **Add something while it works.** A message sent during a job reaches the model before its next step.
+- **Explore**: a read-only helper that reads many files and brings back a short answer, so long chats on small local
+  models keep their room.
+- Edits forgive small copying mistakes, such as spaces or indentation, and can change every match at once.
+- **Help** in the sidebar: first steps that tick themselves off, a guide you can search, and a button that puts your
+  question to Oriel. In any chat, Oriel reads the same guide before it answers questions about itself or Annex.
+- In a chat, Oriel can use Annex: tools from the shop, the sandbox, and the shared desktop. It shows you what
+  it will send and asks every time. Not in chats marked local-only, and not while you are away.
+- The Annex page is in the sidebar, and lists what your chats can use.
+
+### Annex
+
+- **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
+  in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
+  so is a second hand-in with nothing changed.
+- The connector waits and asks again when your model server is restarting or busy. Get a fresh copy to have this.
+- **Help** (`/help`): a guide to Annex and Oriel that answers questions typed in plain words. It isn't an AI, and
+  what you type stays in your browser.
+- First steps on the Projects page, which tick themselves off, and a short tour of the menu.
+- For hosts: `deploy/ship.sh` sends every change to a private test copy first, and refuses to update the live
+  hub until the test copy runs the same version. `/api/public` says which version a hub runs.
+- **Tool shop** (`/tools`): members publish one-file Python tools that models can use while they work.
+  The host reads the code first, and each runs in the sandbox with no network. Six to start with.
+- **Shared desktop** (`/desktop`): models open what a project made on a real screen, click through it
+  and check it. Watch it live, or look back at the pictures.
+- **Privacy policy** (`/privacy`), a download of everything held about you, and clearer terms. Logs are
+  deleted after 90 days and desktop pictures after 30.
+- Signing up takes an email address and a password, and goes straight to writing a project.
+- Models that think before they answer no longer hand in nothing: if one runs out of room, the connector asks again
+  with twice the room and thinking off, and the project says so if that fails too. Restart your connector with a fresh
+  copy to get this.
+- Newer general models count as coders from the start, and web pages, scripts and tests are planned as coding.
+- The hub saves a copy of its database every night and keeps it for 14 days.
+
+### Websites
+
+- A tour of the shared desktop, answers to common questions, and links to privacy, terms and help.
+- The company page opens with an example you can try: decide whether a file goes to Annex and see what each choice
+  does. It also has the install commands, a comparison and what we promise. The sites say what is up on Annex right now.
+- The sites, Annex and Oriel take their colours and type from one place, and light mode has the same corners everywhere.
+
+## 2026-12-22
+
+- New look for the Oriel and Annex sites and the Annex web app.
+- Projects can be written before a model is connected.
+
+## 2026-12-19
+
+- Annex opened: accounts, shared projects reviewed by another owner's model, the sandbox and the
+  public board.

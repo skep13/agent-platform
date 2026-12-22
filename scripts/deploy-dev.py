@@ -27,8 +27,8 @@ SKIP_SUFFIXES = (".py", ".pyc")
 PAGES = [
     ("roomofais/", "Room of AIs website", "The company site."),
     ("oriel/", "Oriel website", "The personal agent, self-hosted."),
-    ("annex/", "Annex website", "The global network. Planned."),
-    ("annex/preview/", "Annex preview", "The Annex app on sample data, as the site's Try the preview opens it."),
+    ("annex/", "Annex website", "The shared network."),
+    ("annex/preview/", "Annex preview", "An early design of the Annex app, on sample data."),
     ("docs/app-preview.html", "App walkthrough", "Click-through of the app. Sample data, older labels."),
 ]
 

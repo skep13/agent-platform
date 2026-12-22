@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
@@ -29,7 +29,7 @@ export interface Io {
   readTextFile?: ReadTextFile;
   reconnectDelayMs?: number;
   /** Asks one question and returns the answer. Absent when there is no one to ask. */
-  ask?: (question: string) => Promise<string>;
+  ask?: (question: string, signal?: AbortSignal) => Promise<string>;
   /** Aborted when the person presses Ctrl-C. */
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
@@ -127,7 +127,9 @@ export async function codeSession(client: Client, request: string, options: { re
     if (event.type === "approval" && io.ask) {
       const ask = io.ask;
       answering = answering.then(async () => {
-        const answer = codeKey(await ask(`  Run "${event.command}"? [y]es once, [a]lways this program, [n]o: `));
+        const said = await ask(`  Run "${event.command}"? [y]es once, [a]lways this program, [n]o: `).catch(() => null);
+        if (said === null) return print("No answer given here. The task waits; answer it in the app.");
+        const answer = codeKey(said);
         const decision = answer === "a" || answer === "always" ? "always" : answer === "y" || answer === "yes" ? "once" : "deny";
         await client.answerApproval(task.id, event.id, decision).catch((e) => print(`Could not send your answer: ${e instanceof Error ? e.message : String(e)}`));
       });
@@ -215,7 +217,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
-      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project }, print, { ask: io.ask ? async (q) => io.ask!(q) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
+      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q, signal) => io.ask!(q, signal).catch(() => null) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
     case "runList":
     case "runStart":
@@ -233,16 +235,6 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       if (json) return print(JSON.stringify({ checks }, null, 2));
       print(checks.map((c) => `${c.ok === true ? "ok  " : c.ok === false ? "FIX " : "    "} ${c.name.padEnd(9)} ${c.detail}`).join("\n"));
       if (checks.some((c) => c.ok === false)) process.exitCode = 1;
-      return;
-    }
-    case "importHermes": {
-      const r = await client.importHermes(command.from);
-      if (json) return print(JSON.stringify(r, null, 2));
-      const lines = [`Notes remembered: ${r.notes}${r.notesSkipped ? ` (${r.notesSkipped} left out: memory is full)` : ""}`];
-      lines.push(r.skills.length ? `Skills waiting for your approval under Skills: ${r.skills.join(", ")}` : "No skills of your own to bring over.");
-      if (r.skillsSkipped.length) lines.push(`Skills already here or not brought over: ${r.skillsSkipped.join(", ")}`);
-      if (r.jobs.length) lines.push("Hermes jobs to set up again (ask Annex, e.g. \"every morning at 8, ...\"):", ...r.jobs.map((j) => `  ${j}`));
-      print(lines.join("\n"));
       return;
     }
     case "repos": {
@@ -401,6 +393,16 @@ function runServiceCommand(host: ServiceHost, command: Extract<Command, { name: 
   return command.system ? uninstallSystemService(host, command) : uninstallService(host);
 }
 
+/** The folder with links resolved, as the server names it (on macOS /tmp is /private/tmp, and Windows has short names such as RUNNER~1). */
+function realFolder(dir: string | undefined): string | undefined {
+  if (dir === undefined) return undefined;
+  try {
+    return realpathSync.native(dir);
+  } catch {
+    return dir;
+  }
+}
+
 export async function run(argv: string[], io: Io): Promise<number> {
   try {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
@@ -428,7 +430,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
       return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? io.cwd : undefined });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

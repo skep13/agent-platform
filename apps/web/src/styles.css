@@ -1,29 +1,18 @@
+@import "../../../brand/tokens.css";
 /* Annex's look, chosen 2026-12-18 (docs/DECISIONS.md): teal accent on the
    Terminal surface, SF Pro body, Fraunces headings, JetBrains Mono, large text.
    Button tones (--accent-strong) keep white text at WCAG AA. Red is for real problems only. */
 :root {
-  --bg: #09090a; --panel: #0e0f10; --raised: #151617; --line: #222325;
-  --text: #e4e4e4; --muted: #8b8d91;
-  --accent: #5fd6cc; --accent-base: #14a39a; --accent-strong: #0b7a73;
+  --accent: var(--accent-text);
   --accent-soft: rgba(20, 163, 154, 0.16);
-  --ok: #4fc58c; --warn: #e7b04a; --bad: #ef6b6b; --red: #d8304f;
-  --r: 3px; --r-sm: 2px; --r-lg: 5px; --radius: var(--r);
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", Roboto, sans-serif;
-  --heading: "Fraunces", Georgia, serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --red: #d8304f;
+  --radius: var(--r-lg);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.34, 1.4, 0.5, 1);
   font-size: 112.5%; /* large text: every size below is in rem, so this scales the whole app */
-  color-scheme: dark;
 }
 @media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f5f4f1; --panel: #ffffff; --raised: #eeede8; --line: #e0ded8;
-    --text: #17181b; --muted: #5c6069;
-    --accent: #0b7a73; --accent-base: #14a39a; --accent-strong: #0b7a73; --accent-soft: rgba(20, 163, 154, 0.12);
-    --ok: #1f8a55; --warn: #a86b00; --bad: #c8203e; --red: #c8203e;
-    color-scheme: light;
-  }
+  :root { --accent-soft: rgba(20, 163, 154, 0.12); --red: #c8203e; }
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
@@ -40,7 +29,7 @@ code, pre { font-family: var(--mono); font-size: 0.7812rem; }
 }
 
 .topbar { grid-area: top; display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.01em; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.01em; color: inherit; text-decoration: none; }
 .mark { width: 22px; height: 22px; background: url(/icon.svg) center / contain no-repeat; }
 .top-status { margin-left: auto; font-size: 0.8125rem; display: flex; align-items: center; gap: 12px; }
 .waiting { color: var(--warn); }
@@ -48,7 +37,7 @@ code, pre { font-family: var(--mono); font-size: 0.7812rem; }
 .task-tags .ghost { margin-left: 0; }
 .approval { display: flex; gap: 8px; margin-top: 16px; }
 .approval .ghost { margin-left: 0; }
-.approve { border: 0; border-radius: var(--r-sm); padding: 6px 16px; background: var(--ok); color: #08130e; font-weight: 600; }
+.approve { border: 0; border-radius: var(--r-sm); padding: 6px 16px; background: var(--accent-strong); color: #fff; font-weight: 600; }
 .live { display: inline-flex; align-items: center; gap: 8px; color: var(--accent); }
 .tabs { display: none; gap: 4px; }
 .tabs button { background: none; border: 0; padding: 6px 10px; border-radius: var(--r); color: var(--muted); }
@@ -190,7 +179,7 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .prose th { background: var(--raised); font-weight: 600; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 
-/* Personal / Global switch */
+/* Personal / Annex switch */
 .space-switch { display: flex; gap: 2px; padding: 3px; border-radius: var(--r); background: var(--raised); border: 1px solid var(--line); }
 .space-switch button { background: none; border: 0; padding: 5px 12px; border-radius: var(--r-sm); color: var(--muted); font-weight: 500; }
 .space-switch button.on { color: #fff; background: var(--accent); }
@@ -198,39 +187,40 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .global .hello { max-width: 640px; margin: 80px auto; padding: 0 24px; }
 
 .login { min-height: 100%; display: grid; place-items: center; padding: 16px; }
-.login-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px; }
+.login-card { width: min(420px, 100%); display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 28px; padding: 32px; }
 .login-card h1 { font-size: 1.25rem; font-weight: 600; margin: 0; }
 .login-card p { margin: 0; }
 .login-card input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; font: inherit; outline: none; }
 .login-card input:focus { border-color: var(--accent); }
-.login-card button { border: 0; border-radius: var(--r); padding: 9px 14px; background: var(--accent-strong); color: #fff; font-weight: 600; }
+.login-card button { border: 0; border-radius: 999px; padding: 11px 18px; background: var(--accent-strong); color: #fff; font-weight: 600; }
 .login-card button:disabled { opacity: 0.5; cursor: default; }
 .login-error { color: var(--bad); font-size: 0.8125rem; }
-/* ---- finish: flat and square, like a terminal */
+/* ---- finish: rounded and quiet. Fills carry the layout, not outlines. */
 body { letter-spacing: -0.006em; }
 .topbar { background: var(--panel); padding: 10px 18px; }
 .brand { font-weight: 650; letter-spacing: -0.02em; }
-.space-switch { background: var(--bg); border-color: var(--line); border-radius: var(--r-lg); padding: 3px; }
-.space-switch button { border-radius: var(--r); padding: 6px 14px; }
-.space-switch button.on { background: var(--accent-strong); box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 1px 2px rgba(0,0,0,.35); }
-.tabs button.on { box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
-.new { margin: 14px; padding: 10px 14px; border-radius: var(--r); background: var(--accent-strong); border: 0; color: #fff; font-weight: 550;
-  box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 -1px 0 rgba(0,0,0,.25) inset; }
+.space-switch { background: var(--bg); border: 0; border-radius: 999px; padding: 3px; }
+.space-switch button { border-radius: 999px; padding: 6px 14px; }
+.space-switch button.on { background: var(--accent-strong); }
+.new { margin: 14px; padding: 11px 18px; border-radius: 999px; background: var(--accent-strong); border: 0; color: #fff; font-weight: 550; }
 .new:hover { background: var(--accent-base); border: 0; }
 .tasklist button { border-radius: var(--r); padding: 9px 11px; }
-.tasklist button.on { background: var(--raised); box-shadow: 0 0 0 1px var(--line) inset; }
+.tasklist button.on { background: var(--raised); }
 .hello h1 { letter-spacing: -0.03em; font-weight: 650; }
-.composer { background: linear-gradient(180deg, transparent, var(--bg) 30%); border-top: 0; }
-.composer textarea { background: var(--panel); border-color: var(--line); border-radius: var(--r-lg); padding: 13px 16px;
-  box-shadow: 0 1px 0 rgba(255,255,255,.02) inset, 0 12px 30px -18px rgba(0,0,0,.6); }
+.app { background: var(--panel); }
+.topbar, .sidebar, .panel { border: 0; }
+.main { background: var(--bg); border-radius: var(--r-lg); margin: 0 0 8px; overflow: hidden; }
+.composer { border-top: 0; align-items: flex-end; }
+.composer button, .composer .attach { height: 44px; }
+.composer .attach { border-radius: 999px; border: 0; background: var(--raised); padding: 0 18px; }
+.composer textarea { background: var(--panel); border-color: var(--line); border-radius: var(--r-lg); padding: 13px 18px; }
 .composer textarea:focus { border-color: var(--accent-strong); box-shadow: 0 0 0 3px var(--accent-soft); }
-.composer button { border-radius: var(--r-lg); background: var(--accent-strong); font-weight: 550;
-  box-shadow: 0 1px 0 rgba(255,255,255,.12) inset, 0 -1px 0 rgba(0,0,0,.25) inset; }
+.composer button { border-radius: 999px; background: var(--accent-strong); font-weight: 550; }
 .composer button:hover:not(:disabled) { background: var(--accent-base); }
-.ghost { border-radius: var(--r); background: var(--raised); border-color: var(--line); }
+.ghost { border-radius: 999px; background: var(--raised); border-color: transparent; padding: 5px 14px; }
 .panel h3 { letter-spacing: .06em; font-weight: 500; }
 .step, .subtask, .result { border-radius: var(--r-lg); }
-.approve { border-radius: var(--r); box-shadow: 0 1px 0 rgba(255,255,255,.15) inset; }
+.approve { border-radius: 999px; padding: 8px 20px; }
 .global .hello h1 { font-size: 1.75rem; }
 
 /* ---- coding agent: tool output and diffs on the timeline */
@@ -259,7 +249,23 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-/* Global tab: Oriel's link to Annex */
+/* Annex tab: Oriel's link to the network */
 .global form input[type="password"] { width: 100%; max-width: 28em; margin: 8px 8px 8px 0; }
 .global h2 { margin-top: 24px; }
 .annex-run pre { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; }
+.annex-list { list-style: none; padding: 0; margin: 0 0 1.5rem; border-top: 1px solid var(--line); }
+.annex-list li { padding: 0.65rem 0; border-bottom: 1px solid var(--line); }
+
+/* The Annex page reads as a page: left-aligned, with the app's own link colour. */
+.global a { color: var(--accent-text); text-underline-offset: 3px; }
+.global .hello { max-width: 46rem; margin: 3rem auto; text-align: left; }
+.global .hello > p { max-width: 40rem; }
+.global .hello h2 { margin: 2.5rem 0 0.5rem; }
+.global .annex-list li { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 0 1rem; }
+.space-global .tabs { display: none; }
+@media (max-width: 700px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; height: auto; min-height: 52px; padding-block: 8px; }
+  .global { grid-row: auto; }
+  .global .hello { margin: 1.5rem auto; padding: 0 16px; }
+  .global .annex-list li { grid-template-columns: minmax(0, 1fr); }
+}

@@ -6,6 +6,7 @@ import { Logos } from "./Logos";
 import { Personal } from "./Personal";
 import { SpaceSwitch } from "./parts";
 import { AnnexSite, PersonalSite, RoomOfAIs, type Page } from "./Sites";
+import { Links } from "./site-parts";
 import { DesignContext, applyDesign, decided, presets, type Design } from "./theme";
 
 const KEY = "annex-chat-design";
@@ -67,18 +68,20 @@ export function App() {
 
   return (
     <DesignContext.Provider value={design}>
+      <Links.Provider value={{ href: (p, section) => (p === page && section ? `#${section}` : `#${p}`), go }}>
       <a href="#main" className="skip-link">Skip to content</a>
       <div className={`h-full bg-bg font-sans text-fg transition-[padding] duration-[calc(var(--m)*380ms)] ease-out-soft ${lab ? "pr-[20.75rem]" : ""}`}>
         <div id="main" key={page} className="h-full animate-fade-in" tabIndex={-1}>
-          {page === "roa" && <RoomOfAIs go={go} />}
-          {page === "annex-site" && <AnnexSite go={go} />}
-          {page === "personal-site" && <PersonalSite go={go} />}
+          {page === "roa" && <RoomOfAIs />}
+          {page === "annex-site" && <AnnexSite />}
+          {page === "personal-site" && <PersonalSite />}
           {page === "personal" && <Personal {...props} />}
           {page === "annex" && <Global {...props} />}
           {page === "logos" && <Logos setDesign={setDesign} />}
         </div>
         <DesignLab design={design} setDesign={setDesign} open={lab} setOpen={setLab} page={page} setPage={setPage} />
       </div>
+      </Links.Provider>
     </DesignContext.Provider>
   );
 }

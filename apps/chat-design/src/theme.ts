@@ -28,7 +28,7 @@ export const surfaces: Surface[] = [
   { id: "matte", name: "Matte", note: "Previous default · flat dark panels", bg: "#0e0f12", panel: "#15171b", raised: "#1b1d22", line: "#24272d", text: "#e8e9ec", muted: "#8a8f99", radius: 10 },
   { id: "soft", name: "Soft", note: "Rounder, layered, a little warmer", bg: "#111214", panel: "#18191d", raised: "#212329", line: "#2b2e35", text: "#ecedf0", muted: "#9297a2", radius: 18 },
   { id: "midnight", name: "Midnight", note: "Blue-black, pairs with blue/indigo", bg: "#0b0d14", panel: "#10131c", raised: "#171b27", line: "#212638", text: "#e6e8f0", muted: "#8790a6", radius: 12 },
-  { id: "terminal", name: "Terminal", note: "Chosen · square, near-black", bg: "#09090a", panel: "#0e0f10", raised: "#151617", line: "#222325", text: "#e4e4e4", muted: "#86888c", radius: 3 },
+  { id: "terminal", name: "Terminal", note: "Chosen · near-black, rounded", bg: "#09090a", panel: "#121314", raised: "#1c1d20", line: "#27292d", text: "#e4e4e4", muted: "#8f9196", radius: 12 },
   { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#5c6069", radius: 12 },
 ];
 
@@ -159,36 +159,36 @@ export function contrast(a: string, b: string) {
   return (x + 0.05) / (y + 0.05);
 }
 
-export function applyDesign(d: Design) {
+/** Every CSS variable a design sets, and the data attributes its rules look for. */
+export function designVars(d: Design): { vars: Record<string, string>; data: Record<string, string> } {
   const c = resolve(d);
-  const root = document.documentElement;
-  const set = (k: string, v: string) => root.style.setProperty(k, v);
-  set("--bg", c.bg);
-  set("--panel", c.panel);
-  set("--raised", c.raised);
-  set("--line", c.line);
-  set("--text", c.text);
-  set("--muted", c.muted);
-  set("--accent", c.accent);
-  set("--accent-strong", c.strong);
-  set("--accent-ink", c.ink);
-  set("--accent-text", c.link);
-  set("--danger", c.danger);
-  set("--r", `${c.radius}px`);
   const body = find(fonts, d.font).stack;
-  set("--font", body);
-  set("--font-head", find(headings, d.heading).stack || body);
-  set("--font-mono", find(monos, d.mono).stack);
-  Object.assign(root.dataset, {
-    surface: d.surface,
-    light: String(c.light),
-    messages: d.messages,
-    density: d.density,
-    motion: d.motion,
-    detail: d.detail,
-    text: d.textSize,
-  });
-  root.style.colorScheme = c.light ? "light" : "dark";
+  return {
+    vars: {
+      "--bg": c.bg, "--panel": c.panel, "--raised": c.raised, "--line": c.line, "--text": c.text, "--muted": c.muted,
+      "--accent": c.accent, "--accent-strong": c.strong, "--accent-ink": c.ink, "--accent-text": c.link, "--danger": c.danger,
+      "--r": `${c.radius}px`,
+      "--font": body, "--font-head": find(headings, d.heading).stack || body, "--font-mono": find(monos, d.mono).stack,
+    },
+    data: { surface: d.surface, light: String(c.light), messages: d.messages, density: d.density, motion: d.motion, detail: d.detail, text: d.textSize },
+  };
+}
+
+export function applyDesign(d: Design) {
+  const { vars, data } = designVars(d);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  Object.assign(root.dataset, data);
+  root.style.colorScheme = data.light === "true" ? "light" : "dark";
+}
+
+/** The sites' look: Terminal, or Paper when the visitor's system is in light mode. */
+export const siteDesign = (light: boolean): Design => ({ ...decided, surface: light ? "paper" : decided.surface, detail: "full" });
+
+/** The same look as plain CSS, written into the built pages. */
+export function siteCss(): string {
+  const block = (light: boolean) => `:root{${Object.entries(designVars(siteDesign(light)).vars).map(([k, v]) => `${k}:${v}`).join(";")};color-scheme:${light ? "light" : "dark"}}`;
+  return `${block(false)}@media (prefers-color-scheme: light){${block(true)}}`;
 }
 
 export function describe(d: Design) {

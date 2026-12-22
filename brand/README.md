@@ -8,7 +8,7 @@ that were not picked.
 | --- | --- | --- |
 | `room-of-ais.svg` | **Lit windows**: four rounded rooms, the top-right one lit in teal | The company and its site |
 | `oriel.svg` | **The Oriole**: a pixel songbird with a teal breast | Oriel, the personal agent: the app in this repo |
-| `annex.svg` | **The Extension**: a teal square with a light corner square | Annex, the global app (planned) and its site |
+| `annex.svg` | **The Extension**: a teal square with a light corner square | Annex, the shared network and its site |
 
 Colours: teal `#14a39a`, text `#e4e4e4`, background `#09090a`; on light backgrounds the text
 colour is `#17181b`. Red is kept for real problems only.

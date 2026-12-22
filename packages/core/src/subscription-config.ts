@@ -1,6 +1,6 @@
 import { posix, win32 } from "node:path";
 
-export const SUBSCRIPTION_IDS = ["claude-code", "codex-cli"] as const;
+export const SUBSCRIPTION_IDS = ["claude-code", "codex-cli", "opencode", "artycode"] as const;
 export const TASK_PLACEHOLDER = "{task}";
 const END_OF_OPTIONS = "--";
 const SETTING_SOURCES = "--setting-sources";
@@ -27,6 +27,11 @@ const COMMON = { enabled: false, runsPerHour: 4, runsPerDay: 20, maxRunTimeMs: 1
 export const DEFAULT_SUBSCRIPTIONS: SubscriptionConfig = {
   "claude-code": { ...COMMON, command: "claude", args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", SETTING_SOURCES, USER_SETTINGS_ONLY, STRICT_MCP_CONFIG, "--output-format", "text"], routeLabel: "Claude subscription via Claude Code" },
   "codex-cli": { ...COMMON, command: "codex", args: ["-a", "never", "exec", "--color", "never", "--sandbox", "workspace-write", "-"], routeLabel: "ChatGPT subscription via Codex CLI" },
+  // opencode's documented one-shot form is `opencode run "<prompt>"`; reading the prompt from stdin is not documented.
+  opencode: { ...COMMON, command: "opencode", args: ["run", "--", TASK_PLACEHOLDER], routeLabel: "opencode with your own sign-ins" },
+  // ArtyCode's `-p` takes the prompt as its value; joined to the flag, a task that starts with "-" stays the prompt.
+  // auto-edit lets it edit without asking but not run commands, since a -p run cannot answer a question.
+  artycode: { ...COMMON, command: "arty", args: ["--permission-mode", "auto-edit", `-p${TASK_PLACEHOLDER}`], routeLabel: "ArtyCode on your Arty brain" },
 };
 
 function taskArgumentFollowsEndOfOptions(args: string[]): boolean {

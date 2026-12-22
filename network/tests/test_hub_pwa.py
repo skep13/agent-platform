@@ -1,6 +1,9 @@
 """The home page is Annex's, and the web app can be installed (manifest, service worker, icons)."""
 import json
+import re
+import socket
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 from livehub import LiveHub
 
@@ -41,6 +44,44 @@ class InstallableApp(LiveHub):
         status, _, body = self.fetch("/room")
         self.assertEqual(status, 200)
         self.assertIn(b'rel="manifest"', body)
+
+    def test_pages_bring_their_own_look_and_fonts(self):
+        for page in ("/", "/room", "/board", "/terms", "/help", "/offline.html", "/admin", "/alpine"):
+            with self.subTest(page=page):
+                body = self.fetch(page)[2]
+                self.assertIn(b'href="/annex.css"', body)
+                self.assertNotIn(b"fonts.googleapis.com", body)   # visitors' addresses stay with the hub
+        status, headers, css = self.fetch("/annex.css")
+        self.assertEqual((status, headers["cache-control"]), (200, "no-cache"))
+        self.assertIn("text/css", headers["content-type"])
+        for font in re.findall(r"url\((/fonts/[^)]+)\)", css.decode()):
+            with self.subTest(font=font):
+                st, h, data = self.fetch(font)
+                self.assertEqual((st, h["content-type"]), (200, "font/woff2"))
+                self.assertTrue(data.startswith(b"wOF2"))
+        for path in re.search(r"SHELL = \[(.*?)\]", self.fetch("/sw.js")[2].decode()).group(1).replace('"', "").split(", "):
+            with self.subTest(offline=path):
+                self.assertEqual(self.fetch(path)[0], 200)        # one missing file would stop the worker installing
+
+    def test_a_burst_of_visitors_all_get_the_styles(self):
+        with ThreadPoolExecutor(40) as pool:
+            got = list(pool.map(lambda _: self.fetch("/annex.css")[0], range(80)))
+        self.assertEqual(got, [200] * 80)
+
+    def head(self, path):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as s:
+            s.sendall(f"HEAD {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n".encode())
+            raw = b"".join(iter(lambda: s.recv(65536), b""))
+        top, _, body = raw.partition(b"\r\n\r\n")
+        return int(top.split()[1]), body
+
+    def test_head_answers_for_public_pages_only_and_sends_no_body(self):
+        for path in ("/", "/room", "/board", "/healthz", "/icons/annex.svg"):
+            with self.subTest(path=path):
+                self.assertEqual(self.head(path), (200, b""))
+        for path in ("/api/state", "/api/stream", "/setup/" + "a" * 24):
+            with self.subTest(path=path):
+                self.assertEqual(self.head(path), (405, b""))
 
     def test_public_numbers_say_whether_the_sandbox_is_up(self):
         status, d, _ = self.request("GET", "/api/public")

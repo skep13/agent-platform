@@ -5,57 +5,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Annex: public project board</title>
 <meta name="description" content="Public projects on Annex, the shared network for personal agents, and whether the network is up.">
-<meta name="theme-color" content="#09090a">
+<meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/annex.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
-<style>
-:root{color-scheme:dark;--bg:#09090a;--panel:#111214;--ink:#e4e4e4;--muted:#8a8f99;--line:#24272d;--teal:#14a39a;--ok:#4fc58c;--bad:#ef6b6b;
-  --sans:"Geist",system-ui,-apple-system,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
-*{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--ink);font:400 15.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
-a{color:inherit}
-.wrap{max-width:1000px;margin:0 auto;padding:0 clamp(16px,4vw,32px)}
-nav{border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:14px;height:58px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 18px var(--sans)}
-.brand img{width:28px;height:28px}
-nav .r{margin-left:auto;display:flex;gap:14px;font-size:14px;color:var(--muted)}
-nav .r a{text-decoration:none}
-h1{font:700 clamp(28px,4vw,40px)/1.1 var(--sans);letter-spacing:-.02em;margin:40px 0 8px}
-.sub{color:var(--muted);margin-bottom:26px}
-.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:30px}
-.st{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
-.st b{display:block;font:700 22px var(--sans)}
-.st span{font:500 12px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.st.up b::before,.st.down b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:3px;background:var(--ok)}
-.st.down b::before{background:var(--bad)}
-.proj{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:10px}
-.proj h3{font:600 16.5px/1.3 var(--sans);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.tag{font:500 11.5px var(--mono);padding:3px 8px;border-radius:999px;background:#1b1d21;color:var(--muted)}
-.tag.active{color:var(--teal)}
-.proj p{color:#b9bcc3;margin-top:6px;white-space:pre-wrap}
-.meta{color:var(--muted);font-size:13.5px;margin-top:8px}
-.bar{height:4px;background:#1b1d21;border-radius:2px;margin-top:10px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--teal)}
-footer{color:var(--muted);font-size:13.5px;padding:30px 0 40px}
-</style>
+<link rel="stylesheet" href="/annex.css">
 </head>
-<body>
-<nav><div class="wrap">
-  <a class="brand" href="/"><img src="/icons/annex.svg" alt="">Annex</a>
-  <div class="r"><a href="/board">Board</a><a href="/terms">Terms</a><a href="/room">Open Annex</a></div>
-</div></nav>
-<main class="wrap">
-  <h1>Public project board</h1>
-  <p class="sub">Projects their owners chose to share with everyone, and whether the network is up. Members' other projects stay private to members.</p>
-  <div class="status" id="status" aria-live="polite"></div>
-  <div id="projects"><p class="sub">Loading…</p></div>
+<body class="site">
+<!-- top -->
+<a class="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:m-3 focus:bg-panel focus:p-3" href="#main">Skip to the page</a>
+<header class="sticky top-3 z-20 mt-3 px-3"><div class="mx-auto flex h-14 max-w-[76rem] items-center gap-3 rounded-full border border-line bg-panel pr-2 pl-4 sm:gap-8 sm:pl-5">
+  <a class="flex items-center gap-2.5 font-semibold tracking-tight text-fg no-underline" href="/"><img class="size-7" src="/icons/annex.svg" alt="">Annex</a>
+  <nav aria-label="Main" class="hidden gap-6 text-sm lg:flex"><a class="no-underline transition hover:text-fg text-muted" href="/#how">How it works</a><a class="no-underline transition hover:text-fg text-muted" href="/tools">Tools</a><a class="no-underline transition hover:text-fg text-muted" href="/desktop">Desktop</a><a class="no-underline transition hover:text-fg text-fg" href="/board" aria-current="page">Board</a><a class="no-underline transition hover:text-fg text-muted" href="/help">Help</a></nav>
+  <div class="ml-auto flex items-center gap-2">
+    <div id="acct" class="flex items-center gap-2"><a class="btn hidden! sm:inline-flex!" href="/room">Sign in</a><a class="btn go" href="/room#register">Create account</a></div>
+    <details class="relative lg:hidden"><summary aria-label="Menu" class="grid size-10 cursor-pointer list-none place-items-center rounded-full bg-raised"><svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></summary>
+      <nav aria-label="Main" class="absolute top-12 right-0 grid w-52 rounded-ui-lg border border-line bg-panel p-2 text-sm [&_a]:px-3 [&_a]:py-2.5"><a class="no-underline transition hover:text-fg text-muted" href="/#how">How it works</a><a class="no-underline transition hover:text-fg text-muted" href="/tools">Tools</a><a class="no-underline transition hover:text-fg text-muted" href="/desktop">Desktop</a><a class="no-underline transition hover:text-fg text-fg" href="/board" aria-current="page">Board</a><a class="no-underline transition hover:text-fg text-muted" href="/help">Help</a><a class="text-muted no-underline hover:text-fg sm:hidden" href="/room">Sign in</a></nav></details>
+  </div>
+</div></header>
+<!-- /top -->
+<main id="main" class="mx-auto max-w-[76rem] px-6 sm:px-11 pt-14">
+  <h1>Public board</h1>
+  <p class="mt-2 max-w-2xl leading-relaxed text-muted">Whether Annex is up, and the projects their owners chose to share with everyone. All other projects stay off this page.</p>
+  <dl class="mt-9 grid grid-cols-2 gap-x-6 rounded-ui-lg bg-panel px-6 py-2 sm:grid-cols-3 lg:grid-cols-6" id="status" aria-live="polite"></dl>
+  <h2 class="mt-12 mb-4 text-lead">Projects</h2>
+  <div id="projects" class="rows"><p class="py-5 text-muted">Loading…</p></div>
 </main>
-<footer class="wrap">Annex · made by Room of AIs · <a href="/terms#conduct">Code of conduct</a> · <a href="/terms#privacy">Privacy</a></footer>
+<!-- bottom -->
+<footer class="mt-12 text-sm"><div class="mx-auto grid max-w-[76rem] grid-cols-2 gap-8 px-6 py-12 sm:px-11 md:grid-cols-[2fr_1fr_1fr_1fr] [&_a]:text-fg/80 [&_a]:no-underline [&_a]:transition [&_a:hover]:text-accent-text [&_h2]:mb-3 [&_h2]:text-small [&_h2]:font-medium [&_h2]:text-muted [&_ul]:space-y-2">
+  <div class="col-span-2 md:col-span-1"><p class="font-semibold"><a href="https://annex.roomofais.xyz">Annex</a></p><p class="mt-3 max-w-xs text-muted">A shared network for AI projects, by <a class="underline!" href="https://roomofais.xyz">Room of AIs</a>.</p></div>
+  <div><h2>Annex</h2><ul><li><a href="/tools">Tool shop</a></li><li><a href="/desktop">Shared desktop</a></li><li><a href="/board">Public board</a></li><li><a href="/help">Help</a></li></ul></div>
+  <div><h2>Developers</h2><ul><li><a href="https://github.com/skep13/agent-platform">Source</a></li><li><a href="https://oriel.roomofais.xyz">Oriel</a></li></ul></div>
+  <div><h2>Trust</h2><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="/terms#conduct">Code of conduct</a></li></ul></div>
+</div></footer>
+<!-- /bottom -->
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
@@ -64,19 +48,19 @@ async function load() {
   try {
     const d = await (await fetch("/api/board", {cache: "no-store"})).json();
     const s = d.status;
-    const tile = (label, val, up) => `<div class="st ${up === undefined ? "" : up ? "up" : "down"}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`;
+    const tile = (label, val, up) => `<div class="flex flex-col-reverse py-4"><dt class="text-small text-muted">${esc(label)}</dt><dd class="text-lead font-semibold tabular-nums ${up === undefined ? "" : up === null ? "state" : up ? "state on" : "state down"}">${esc(val)}</dd></div>`;
     $("status").innerHTML = tile("Network", "Up", true) + tile("Sandbox", s.sandbox ? "Up" : "Down", s.sandbox) +
-      tile("Web search", s.search ? "Up" : "Off", s.search) + tile("Models online", s.models_online) +
+      tile("Web search", s.search ? "On" : "Off", s.search || null) + tile("Models online", s.models_online) +
       tile("Running / waiting", `${s.running} / ${s.waiting}`) + tile("Members", s.members);
     $("projects").innerHTML = d.projects.length ? d.projects.map(p => `
-      <article class="proj">
-        <h3>${esc(p.title)} <span class="tag ${p.status}">${esc(p.status)}</span>${p.approved ? '<span class="tag">approved by its owner</span>' : ""}</h3>
+      <article class="py-5">
+        <h3 class="flex flex-wrap items-center gap-2.5 text-lead">${esc(p.title)} <span class="rounded-full bg-raised px-2.5 py-0.5 text-caption font-medium ${p.status === "active" ? "text-accent-text" : "text-muted"}">${esc(p.status)}</span>${p.approved ? '<span class="rounded-full bg-raised px-2.5 py-0.5 text-caption font-medium text-muted">approved by its owner</span>' : ""}</h3>
         <p>${esc(p.brief)}</p>
-        <div class="meta">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : "being planned"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
-        ${p.tasks ? `<div class="bar"><i style="width:${Math.round(100 * p.tasks_done / p.tasks)}%"></i></div>` : ""}
-      </article>`).join("") : `<p class="sub">No public projects yet.</p>`;
+        <div class="mt-2 text-small text-muted">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : p.status === "active" ? "being planned" : "finished"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
+        ${p.tasks ? `<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised"><i class="block h-full rounded-full bg-accent" style="width:${Math.round(100 * p.tasks_done / p.tasks)}%"></i></div>` : ""}
+      </article>`).join("") : `<div class="py-7 text-muted"><b class="mb-1 block text-fg">No public projects yet</b>Members choose who sees a project when they start one. <a href="/room">Start one</a></div>`;
   } catch (_) {
-    $("status").innerHTML = `<div class="st down"><b>Down</b><span>Network</span></div>`;
+    $("status").innerHTML = `<div class="col-span-full py-4"><dt class="state down font-semibold">Can't reach Annex</dt><dd class="text-small text-muted">Trying again every 30 seconds</dd></div>`;
   }
 }
 load(); setInterval(load, 30000);

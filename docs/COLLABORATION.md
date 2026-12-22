@@ -38,6 +38,59 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude Code · The agent loop, Oriel first
+
+- `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
+  half replies, repeat detection, checks from what really ran, room, messages while it works. How it behaves is in
+  [HARNESS-FEATURES.md](HARNESS-FEATURES.md#the-agent-loop).
+- Anything that calls `runAgent` gets it. New stop reasons are `stuck` and `model_error`; `result.checks` is null when no
+  code changed.
+- The terminal chat and ACP cannot send a message while the agent works yet. The web app can.
+- Annex: `[read]`, `[find]` and `[edit]` in `network/hub.py`, helpers in `network/tools.py`. The connector retries.
+
+### 2026-12-22 · Claude · Rounder look, and plainly free
+
+- The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in
+  DECISIONS.md. Corner sizes live in `brand/tokens.css`; the websites work them out from `radius` in `theme.ts`.
+- `.rows` is a group of rows in one rounded card, and `.band` a section set into a rounded panel. The websites and the
+  hub's pages both have them.
+- The web app's changes are in `styles.css` and `chat.css` only, so open branches that touch `Chat.tsx` are unaffected.
+
+### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
+
+- **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in
+  `network/static/help.html` and `packages/core/src/guide-text.ts`; `npm run check` fails if they are out of date.
+  `packages/core/src/guide.ts` finds the answers for both. When you change how something works, change its entry.
+- **Oriel:** `#help` page (`apps/web/src/Help.tsx`), `GET /api/guide`, and a `read_guide` tool in the owner's chats.
+- **Annex:** `/help`; first steps and a tour in `index.html`, from `me.steps` in `/api/state`.
+- **Test before live:** `network/deploy/ship.sh test`, try it, then `ship.sh live`. See docs/HOSTING.md. Don't
+  copy files onto the live hub by hand any more.
+- No AI answers visitors on `/help`: that would put someone's model server behind a public page.
+
+### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
+
+- **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask
+  with `[tool name=…]` or `[desktop]` in a reply; `ask_again` in `hub.py` hands the job back with the answer.
+  A host approves each version of a tool. Runner is v3 (`can`: `code` or `desktop`); v2 runners still work.
+- **Privacy:** `/privacy`, `/api/me/export`, pruning (`keep_logs_days`, `keep_shots_days`), nightly backups kept
+  14 days. The numbers on the page are tested against the settings. Change `TERMS_CHANGED` when the terms or the
+  policy change in a way that matters: members then see a notice.
+- **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
+- **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
+  were never timed out when no project was active.
+- **One design:** `brand/tokens.css` holds the colours and type for Oriel's web app and the hub. The hub's stylesheet,
+  and the bar and footer of its public pages, are built with Tailwind from `apps/chat-design/hub/` into `network/static/`
+  and committed, so running a hub still needs only Python. After changing a hub page, its bar or its colours run
+  `npm run build:hub -w @agent-platform/chat-design`; `npm run check` fails if you forget.
+- **Oriel to Annex:** `packages/core/src/annex-tools.ts` (`annex_tool`, `annex_sandbox`, `annex_desktop`). Each asks the
+  owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
+  that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
+- **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted.
+- **Then with a real model** (Qwen4 35B): it spent its whole answer limit thinking and handed in nothing. `connector.ask`
+  now asks again with twice the room and thinking off, remembers that for the rest of the task, and tells the hub
+  (`cut` in `/api/agent/reply`) if there is still no answer. Members get it when they fetch `connector.py` again.
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
@@ -1850,6 +1903,54 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
 
+### 2026-12-19 · Claude · Previews and reports with sources
+
+- A chat's agent has a `show_preview` tool: a site, document, report or design is copied under
+  `~/.annex/previews/<id>/` and opens in the web app's new Preview pane (also `/preview`, and a
+  Preview chip in the chat header). Code in `packages/core/src/previews.ts` and
+  `apps/web/src/preview-pane.tsx`.
+- Reports must list their sources; the pane marks the ones the chat never fetched with
+  `web_fetch` as "not read". Fetched pages are saved with the chat's session.
+- `/api/previews/:id/*` needs no token (the random id is the proof) but keeps the host checks.
+  Pages are served under a sandbox CSP with no origin of their own and `connect-src 'none'`.
+  Tried in the desktop app: a site with its stylesheet and script, a report, an SVG design.
+- Not done: previews from queued tasks and handed-off jobs. The browser pane used for testing
+  blocks sandboxed frames, so try previews in a normal browser or the desktop app.
+
+### 2026-12-19 · Claude · `annex code` in the terminal, on your folder
+
+- `annex code` with no request opens the interactive session on the current folder, through the
+  core on this machine (the same chats the app shows). `--continue`, `--resume` and `--plan`
+  work as for `annex chat`; the task options (`--container`, `--tier`, `--priority`, `--file`)
+  stay with `annex code "<request>"`.
+- Leaving with changes not applied lists them and asks: apply to the folder, keep them on their
+  branch, or discard. Ctrl-D keeps them. Resumed messages name the agent from `brand.name`.
+- Fixes found while trying it: `--continue` could not find a chat started under a linked folder
+  (macOS `/tmp` is `/private/tmp`), and every open chat reported "now" as its last change, so
+  `--continue` and the chat list could pick any of them. Live chats now keep their own time.
+
+### 2026-12-19 · Claude · opencode and ArtyCode as workers
+
+- Two more routes next to Claude Code and Codex: `subscription/opencode` (`opencode run -- {task}`)
+  and `subscription/artycode` (`arty --permission-mode auto-edit -p{task}`). Off by default, with
+  the same limits, off switch and owner-only rule.
+- A run is refused before it is counted when the worktree has `opencode.json`, `opencode.jsonc`,
+  `.opencode` or `.arty` at its top: those can add MCP servers, plugins, hooks or permissions.
+- A `subscription-usage.json` written before these routes existed still loads (missing routes
+  count as no runs); before, any missing route turned every worker off.
+- Neither CLI was installed here: the flags come from their docs and were not run. Drew, a check
+  of `arty -p` against a real brain (and whether a `-p` run in an untrusted folder reads `.arty`)
+  would be welcome.
+
+### 2026-12-19 · Claude · Hermes support removed
+
+The project will not use Hermes Agent; it was only ever there for testing. Oriel is the personal
+agent and Annex the global network, so there is nothing to bring over from Hermes. Removed
+`annex import hermes` (`import-hermes.ts`, `POST /api/import/hermes`, the CLI command and client
+call), the Hermes check in `/api/doctor`, their tests, `docs/HERMES-TEARDOWN.md`, and the Hermes
+mentions in README, RATIONALE, ROADMAP and API. The older entries above are left as they were.
+`network/hub.py` still matches "hermes" in model names: that is the Nous Hermes model family.
+
 ### 2026-12-19 · Claude · Annex drops Apple sign-in; Oriel opens signed in with `annex open`
 
 - **Annex:** Apple sign-in is gone (the owner's choice): `auth.py`, the hub's routes and the
@@ -1959,3 +2060,41 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   app uses). `--service` runs `annex install`. No sudo, refuses root, only changes what it made.
 - Docker stays as it is (`compose.yaml`, `scripts/check-docker.sh`); the README points to both.
 - The README one-liner reads `main`, so it works once this is merged.
+
+### 2026-12-19 · Copilot · Main merged into no-hermes
+
+Merged `main` at `4f458c1` into `no-hermes` to resolve conflicts. Kept both the Hermes removal
+entry and the Annex network updates in this log.
+
+### 2026-12-22 · Claude · Annex and Oriel: sites, pages and fixes
+
+- Sites: new Annex and Oriel pages (`apps/chat-design/src/AnnexSite.tsx`, `OrielSite.tsx`, shared
+  parts in `site-parts.tsx`), built as finished HTML so they work without scripts. The copy says what
+  runs today; nothing calls Annex planned any more. The old chat-style Annex preview stays at
+  `/annex/preview/`, marked as an early design, with no link to it from the site.
+- Hub pages: one shared `network/static/annex.css` with the decided look, light and dark, in place of
+  three stacked themes. Fonts are served by the hub, not Google. `install.sh` copies the new files.
+- Hub fixes: `HEAD` works on public pages (was 501), and the server no longer drops connections when
+  more than a handful arrive at once. Themes saved in a browser long ago are ignored.
+- Oriel: a first-run screen when no project folder is set (it said "not found" and showed no models),
+  tool steps show the path or command instead of raw JSON, a shorter sidebar, "Annex" instead of
+  "Global", and the terminal banner in teal.
+- **Private projects were not private.** Their titles, briefs and tasks went to everyone through the
+  live stream (signed out too), into the shared log, and onto the sandbox page. Now the stream is
+  filtered per person, private projects write nothing to the log, and other people's private runs show
+  only as "Private run". Runs sent from a personal agent are seen by their owner and the host.
+- First hour on Annex: a member can write a project before connecting a model (`projects.waits_model`);
+  only they and the host see it, and it queues when their model connects. Using other people's models
+  still needs one of your own. Your own model now starts your project even when nobody else is online
+  (it waited for a second model for ever), and `review_wait` is 5 minutes, not 30.
+- Connecting: pick Ollama, LM Studio, llama.cpp or an address, and the file is ready to run. The address
+  is filled in by the browser and never sent to the hub. With no model named, `connector.py` uses the
+  server's first chat model. The page says when the model is connected.
+- With no SMTP host, the sign-in page stops offering emailed links. Pausing the network and setting the
+  topic are the host's alone; any member with a model could do both.
+- While `hosts` is empty the first account to sign up is the host: `network/README.md` says how to claim
+  a hub before sharing its address.
+- An overseer reply that can't be read is shown as "not reviewed", not as an approval.
+- The *Honest status* section of DECISIONS.md still says Annex is not built; that wording is the
+  owner's to update.
+- Branch `sites-and-apps-polish`.

@@ -20,6 +20,8 @@ import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
+import { annexTools } from "./annex-tools.js";
+import { guideRoutes, guideTool } from "./guide-tool.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
@@ -46,6 +48,7 @@ import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
 import type { ProjectMemory } from "./knowledge.js";
 import { ProjectStore } from "./projects.js";
+import { previewsFolder, PreviewStore } from "./previews.js";
 
 adoptLegacy();
 
@@ -119,6 +122,7 @@ for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) co
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
+const annex = new AnnexNetwork(annexHome);
 const chats = agent
   ? new ChatService({
       registry,
@@ -129,7 +133,8 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
-      extraTools: () => mcp?.tools ?? [],
+      // Annex is other people's machines: not for local-only work, and not while the owner is away.
+      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(config.brand.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
@@ -139,6 +144,7 @@ const chats = agent
       guard,
       projects,
       startJob: (prompt, options) => tasks.create(prompt, options),
+      previews: new PreviewStore(previewsFolder(annexHome)),
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
@@ -239,7 +245,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(new AnnexNetwork(annexHome), config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {

@@ -135,6 +135,7 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
         </Step>
       );
     case "review":
+      if (e.unread) return <Step icon="–" title="Not reviewed" meta={time(e.at)}><p className="muted">The overseer's reply couldn't be read, so the draft went ahead without a review.</p></Step>;
       return (
         <Step icon={e.verdict === "approve" ? "✓" : "↺"} tone={e.verdict} title={e.verdict === "approve" ? "Approved by overseer" : "Overseer asked for changes"} meta={time(e.at)}>
           {e.notes && <p className="muted">{e.notes}</p>}
@@ -467,7 +468,7 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "task" | "models">("task");
-  const [space, setSpace] = useState<"personal" | "global">("personal");
+  const [space, setSpace] = useState<"personal" | "global">(location.hash === "#annex" ? "global" : "personal");
   const selectedId = useRef<string | null>(null);
   selectedId.current = selected?.id ?? null;
 
@@ -626,13 +627,13 @@ export function App() {
   return (
     <div className={`app view-${view} space-${space}`}>
       <header className="topbar">
-        <div className="brand">
+        <a className="brand" href="#" title="Back to chat">
           <span className="mark" aria-hidden />
           <span>{info?.name ?? "…"}</span>
-        </div>
-        <div className="space-switch" role="tablist" aria-label="Personal or global">
+        </a>
+        <div className="space-switch" role="tablist" aria-label="This computer or Annex">
           <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => setSpace("personal")}>Personal</button>
-          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => setSpace("global")}>Global</button>
+          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => setSpace("global")}>Annex</button>
         </div>
         <div className="top-status">
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}

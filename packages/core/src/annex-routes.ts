@@ -27,7 +27,7 @@ async function bodyOf(c: Context): Promise<Record<string, unknown>> {
 /** Starts an Oriel task that asks the owner before every action; returns its id. */
 export type StartAskingTask = (prompt: string) => string;
 
-/** The Global tab: link Oriel to Annex, use the shared sandbox, run fixes written there. Owner only. */
+/** The Annex tab: link Oriel to Annex, use the shared sandbox, run fixes written there. Owner only. */
 export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask): RouteMount {
   return (app) => {
     app.get("/api/annex", ownerOnly((c) => answer(c, () => network.status())));
@@ -48,6 +48,7 @@ export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask):
         return network.tool(name, { query: String(body.query ?? ""), url: String(body.url ?? ""), name: String(body.name ?? ""), data: String(body.data ?? "") });
       });
     }));
+    app.get("/api/annex/shop", ownerOnly((c) => answer(c, async () => ({ tools: await network.shop() }))));
     app.get("/api/annex/handoffs", ownerOnly((c) => answer(c, async () => ({ handoffs: await network.handoffs() }))));
     app.post("/api/annex/handoffs/:id/run", ownerOnly((c) => answer(c, async () => {
       if (!startTask) throw new AnnexError("Oriel needs tasks.workspace set to run fixes", 409);

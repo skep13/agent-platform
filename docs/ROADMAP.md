@@ -24,7 +24,7 @@ Some later pieces were built first, to make it usable every day.
   with `ANNEX_SEARCH_URL`); jobs and memory managed from chat (`schedule_job`,
   `list_jobs`, `cancel_job`, `forget`, owner chats only); jobs started by a
   webhook; web search and chosen sites for jobs; `annex doctor`;
-  `annex import hermes`; the sandbox for unattended commands (macOS, and Linux
+  the sandbox for unattended commands (macOS, and Linux
   with bubblewrap); the skills store.
 - **Built on `m1-complete-cteno`:** `annex diff` and apply modes; containers
   as an optional runner per coding job (Docker or Podman; on a host with no
@@ -225,10 +225,21 @@ Some later pieces were built first, to make it usable every day.
   Weights & Biases or TensorBoard.
 
 ### M4 – Coding-agent mode, previews and the desktop app
-- Interactive coding-agent mode in the terminal against a local folder.
-- opencode and ArtyCode as workers too.
-- Previews: sites, documents, reports and designs in the app's preview pane.
-- Research + docs jobs: reports with sources, as previews.
+- Interactive coding-agent mode in the terminal against a local folder (built
+  2026-12-19: `annex code` with no request works on the folder it is started
+  in, through the core on this machine, so the app shows the same session;
+  leaving asks whether to apply, keep or discard the changes).
+- opencode and ArtyCode as workers too (built 2026-12-19 as the
+  `subscription/opencode` and `subscription/artycode` routes, off by default,
+  refused when the repository carries its own opencode or `.arty` settings;
+  flags from their docs, not yet run against either CLI).
+- Previews: sites, documents, reports and designs in the app's preview pane
+  (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
+  tried in the desktop app). Still to do: previews from queued tasks and
+  handed-off jobs, which have no preview pane yet.
+- Research + docs jobs: reports with sources, as previews (built 2026-12-19: a
+  report must list its sources, and the pane marks the ones the chat never read;
+  scheduled jobs get the tool since they run as chats).
 - Tauri desktop app: built, and opens the chat page signed in with this machine's
   owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
   tray, the global shortcut, notifications and a core on another machine.
@@ -261,12 +272,12 @@ is only better than personal mode once enough good models are connected.
    project board, terms of use and abuse handling at scale.
 
 Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and #59,
-stacked on #47; none merged or deployed yet):
+stacked on #47, since merged and live):
 
 - **N1:** accounts finished (email checks before connecting a model, resend,
   reset-email limits, deleting your account); the global sandbox open to
   personal agents (`/api/sandbox/run`, runner v2); Oriel's link to Annex (a key
-  from Settings, the Global tab, `~/.annex/network-token`). Connecting a model
+  from Settings, the Annex tab, `~/.annex/network-token`). Connecting a model
   is still `connector.py`.
 - **N2:** several projects at once; priority (your model on your project
   first, then lent models, in fair turns); reviews only by another owner's
@@ -277,6 +288,9 @@ stacked on #47; none merged or deployed yet):
   agents; give-to-get ordering from a ledger of jobs given and used; the public
   board at `/board` with network status; terms, code of conduct and privacy at
   `/terms`; reports, hiding and blocking for the host; a blocked-words list.
+- **Since (2026-12-22):** the tool shop (`/tools`) and the shared desktop (`/desktop`), both used by
+  models through a line in their reply; a privacy policy at `/privacy`, a data download, and limits on
+  how long logs, pictures and backups are kept.
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
 
 Still open: lending "hours a day"; your model's role on your own projects;
