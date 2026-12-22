@@ -69,6 +69,25 @@ describe("preview store", () => {
     expect(() => store.add("c", root, { kind: "site", title: "x", path: "link.html" })).toThrow(/not a file in the working copy/);
   });
 
+  it("refuses a hidden file, or one in a hidden folder, however the path is written", () => {
+    const root = workCopy();
+    mkdirSync(join(root, ".private"));
+    writeFileSync(join(root, ".private/notes.txt"), "secret");
+    writeFileSync(join(root, "site/.draft.html"), "<p>secret</p>");
+    const store = new PreviewStore(tmp("store"));
+    for (const path of [".private/notes.txt", "site/../.private/notes.txt", "site/.draft.html"]) {
+      expect(() => store.add("c", root, { kind: "document", title: "x", path }), path).toThrow(/[Hh]idden/);
+    }
+    symlinkSync(join(root, ".private"), join(root, "open"), "junction");
+    expect(() => store.add("c", root, { kind: "document", title: "x", path: "open/notes.txt" })).toThrow(/[Hh]idden/);
+  });
+
+  it("serves nothing for device names, drives, network shares and Windows separators", () => {
+    const store = new PreviewStore(tmp("store"));
+    const p = store.add("c", workCopy(), { kind: "site", title: "x", path: "site/index.html" });
+    for (const rest of ["NUL", "CON", "COM1", "nul.txt", "..\\preview.json", "..%5Cpreview.json", "C:/Windows/win.ini", "//127.0.0.1/c$/x", "\\\\?\\C:\\Windows\\win.ini", "%00", "%"]) expect(store.file(p.id, rest), rest).toBeNull();
+  });
+
   it("refuses a site whose folder is too big", () => {
     const root = tmp("big");
     writeFileSync(join(root, "index.html"), "<p>hi</p>");

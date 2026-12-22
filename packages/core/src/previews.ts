@@ -94,6 +94,8 @@ export function previewPolicy(host: string): string {
 
 export class PreviewError extends Error {}
 
+const realPath = realpathSync.native;
+const isHidden = (path: string): boolean => path.split(/[\\/]/).some((part) => part.startsWith("."));
 const isInside = (path: string, folder: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
 
 function clean(text: unknown, max: number): string {
@@ -169,11 +171,12 @@ export class PreviewStore {
   add(chat: string, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[] }): Preview {
     if (!PREVIEW_KINDS.includes(given.kind)) throw new PreviewError(`kind must be one of ${PREVIEW_KINDS.join(", ")}.`);
     if (!given.path || isAbsolute(given.path)) throw new PreviewError("Give the file's path inside the working copy, such as site/index.html.");
-    const top = realpathSync(root);
+    const top = realPath(root);
     const wanted = resolve(top, given.path);
     if (!isInside(wanted, top) || !existsSync(wanted)) throw new PreviewError(`There is no file ${given.path} in the working copy. Write it first.`);
-    const file = realpathSync(wanted);
+    const file = realPath(wanted);
     if (!isInside(file, top) || !statSync(file).isFile()) throw new PreviewError(`${given.path} is not a file in the working copy.`);
+    if (isHidden(relative(top, wanted)) || isHidden(relative(top, file))) throw new PreviewError("Hidden files and folders are never shown in a preview.");
     const ext = extname(file).toLowerCase();
     if (!KIND_FILES[given.kind].includes(ext)) throw new PreviewError(`A ${given.kind} preview shows ${KIND_FILES[given.kind].join(", ")} files, not ${ext || "files without an extension"}.`);
     const site = ext === ".html" || ext === ".htm";
