@@ -4,7 +4,11 @@ import { dirname } from "node:path";
 export interface Price {
   input: number;
   output: number;
+  cacheRead?: number;
+  cacheWrite?: number;
 }
+
+const PRICE_KEYS = ["input", "output", "cacheRead", "cacheWrite"];
 
 export const LIMIT_KEYS = ["monthly", "daily", "monthlyTokens", "dailyTokens"] as const;
 
@@ -90,17 +94,25 @@ export function readPrice(raw: unknown, name: string): Price | undefined {
   if (raw === undefined || raw === null) return undefined;
   const given = settingsMap(raw, name);
   const isAmount = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
-  if (Object.keys(given).some((key) => key !== "input" && key !== "output") || !isAmount(given.input) || !isAmount(given.output)) {
-    throw new Error(`${name} must be { input, output }: the price per million input and output tokens, 0 or more`);
+  const isOptionalAmount = (value: unknown) => value === undefined || isAmount(value);
+  if (Object.keys(given).some((key) => !PRICE_KEYS.includes(key)) || !isAmount(given.input) || !isAmount(given.output) || !isOptionalAmount(given.cacheRead) || !isOptionalAmount(given.cacheWrite)) {
+    throw new Error(`${name} must be { input, output }: the price per million input and output tokens, 0 or more, with cacheRead and cacheWrite when cached input has its own price`);
   }
-  return { input: given.input as number, output: given.output as number };
+  return { ...given } as unknown as Price;
 }
 
-export const isFreePrice = (price: Price | undefined): boolean => price !== undefined && price.input === 0 && price.output === 0;
+export const isFreePrice = (price: Price | undefined): boolean => price !== undefined && [price.input, price.output, price.cacheRead ?? 0, price.cacheWrite ?? 0].every((amount) => amount === 0);
 
-export function pricedCost(price: Price | undefined, inputTokens: number | null, outputTokens: number | null): number | null {
+export interface CachedInput {
+  read: number;
+  write: number;
+}
+
+export function pricedCost(price: Price | undefined, inputTokens: number | null, outputTokens: number | null, cached: CachedInput = { read: 0, write: 0 }): number | null {
   if (!price || inputTokens === null || outputTokens === null) return null;
-  return (inputTokens * price.input + outputTokens * price.output) / TOKENS_PER_PRICE_UNIT;
+  const uncached = Math.max(0, inputTokens - cached.read - cached.write);
+  const input = uncached * price.input + cached.read * (price.cacheRead ?? price.input) + cached.write * (price.cacheWrite ?? price.input);
+  return (input + outputTokens * price.output) / TOKENS_PER_PRICE_UNIT;
 }
 
 export type CostSource = "provider" | "price" | "free";

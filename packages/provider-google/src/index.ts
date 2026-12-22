@@ -21,7 +21,14 @@ export interface ChatMessage {
   images?: ImageInput[];
 }
 
+export interface Usage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+}
+
 export interface ChatRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderInfo;
   model: string;
   messages: ChatMessage[];
@@ -51,6 +58,7 @@ export type AgentMessage =
   | { role: "tool"; toolCallId: string; content: string };
 
 export interface TurnRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderInfo;
   model: string;
   messages: AgentMessage[];
@@ -63,6 +71,7 @@ export interface TurnRequest {
 }
 
 export interface Turn {
+  usage?: Usage;
   content: string;
   toolCalls: ToolCall[];
 }
@@ -409,14 +418,38 @@ function toTurn(where: string, parts: Part[], messages: AgentMessage[], hitToken
   return { content, toolCalls };
 }
 
+function sumOfKnown(...counts: (number | undefined)[]): number | undefined {
+  const known = counts.filter((count) => count !== undefined);
+  return known.length ? known.reduce((sum, count) => sum + count, 0) : undefined;
+}
+
+function usageOf(response: GenerateContentResponse): Usage | undefined {
+  const reported = response.usageMetadata;
+  const inputTokens = sumOfKnown(reported?.promptTokenCount, reported?.toolUsePromptTokenCount);
+  if (inputTokens === undefined) return undefined;
+  const outputTokens = sumOfKnown(reported?.candidatesTokenCount, reported?.thoughtsTokenCount) ?? (reported?.totalTokenCount === undefined ? undefined : reported.totalTokenCount - inputTokens);
+  const cacheReadTokens = reported?.cachedContentTokenCount;
+  return { inputTokens, ...(outputTokens === undefined ? {} : { outputTokens }), ...(cacheReadTokens ? { cacheReadTokens } : {}) };
+}
+
 async function generate(call: Call, req: ChatRequest | TurnRequest, settings: GenerationSettings, onText: ((delta: string) => void) | undefined): Promise<Turn> {
   const params = { model: req.model, contents: toContents(call.where, req.messages), config: generationConfig(req, call.signal, settings) };
+  let usage: Usage | undefined;
+  const noteUsage = (response: GenerateContentResponse) => {
+    const reported = usageOf(response);
+    if (!reported) return;
+    usage = { ...usage, ...reported };
+    req.onUsage?.(usage);
+  };
+  const withUsage = (turn: Turn): Turn => ({ ...turn, ...(usage ? { usage } : {}) });
   if (!onText) {
-    const chunk = readChunk(call.where, await call.client.models.generateContent(params));
+    const response = await call.client.models.generateContent(params);
+    noteUsage(response);
+    const chunk = readChunk(call.where, response);
     if (!chunk) throw new KnownFailure(`${call.where}: Gemini sent a reply with no candidates`);
     if (chunk.continuationToken) throw new KnownFailure(`${call.where}: Gemini sent a reply that needs continuing, which is not supported`);
     if (!chunk.finishReason) throw new KnownFailure(missingFinishReason(call.where));
-    return toTurn(call.where, chunk.parts, req.messages, chunk.finishReason === "MAX_TOKENS");
+    return withUsage(toTurn(call.where, chunk.parts, req.messages, chunk.finishReason === "MAX_TOKENS"));
   }
   const stream = await call.client.models.generateContentStream(params);
   const parts: Part[] = [];
@@ -424,6 +457,7 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
   let finished = false;
   for await (const response of stream) {
     call.signal.throwIfAborted();
+    noteUsage(response);
     const chunk = readChunk(call.where, response);
     if (!chunk) continue;
     hitTokenLimit ||= chunk.finishReason === "MAX_TOKENS";
@@ -434,7 +468,7 @@ async function generate(call: Call, req: ChatRequest | TurnRequest, settings: Ge
     }
   }
   if (!finished) throw new KnownFailure(missingFinishReason(call.where));
-  return toTurn(call.where, parts, req.messages, hitTokenLimit);
+  return withUsage(toTurn(call.where, parts, req.messages, hitTokenLimit));
 }
 
 function canGenerateContent(model: Model): boolean {

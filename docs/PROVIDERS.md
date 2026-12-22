@@ -150,8 +150,9 @@ Built so far (M2): a usage ledger from the providers' own usage figures
 (unknown cost stays unknown), monthly and daily spend and token limits
 overall, per provider and per named token, warnings and hard stops that fall
 back to free models or refuse, and a budget per project. No limits are set by
-default. Not built yet: budgets per task, and usage from the Anthropic and
-Google adapters. See [API.md](API.md#budgets-and-spend).
+default. The Anthropic and Google adapters report tokens but no cost, so set a
+`price` on them. Not built yet: budgets per task. See
+[API.md](API.md#budgets-and-spend).
 
 ## In the app
 

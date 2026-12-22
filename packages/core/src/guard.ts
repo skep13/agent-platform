@@ -1,7 +1,7 @@
 import { dayStart, isFreePrice, isMonthlyLimit, isSpendLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type Totals, type UsageEntry } from "./budgets.js";
 import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, type DataLevel, type DataView } from "./data-policy.js";
 import type { ChatFn, TurnFn, Usage } from "./llm.js";
-import type { ProviderConfig, Role } from "./config.js";
+import type { ModelSettings, ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
 
 export const OWNER_NAME = "owner";
@@ -84,12 +84,13 @@ export function isFree(model: Destination): boolean {
   return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only";
 }
 
-const ADAPTERS_WITHOUT_USAGE: ProviderConfig["kind"][] = ["anthropic", "google"];
+const ADAPTERS_WITHOUT_COST: ProviderConfig["kind"][] = ["anthropic", "google"];
 
-export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings): string[] {
-  const unmetered = providers.filter((p) => ADAPTERS_WITHOUT_USAGE.includes(p.kind));
+export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings, models: Record<string, ModelSettings> = {}): string[] {
+  const hasPricedModel = (p: ProviderConfig) => Object.entries(models).some(([id, settings]) => id.startsWith(`${p.id}/`) && settings?.price !== undefined);
+  const unmetered = providers.filter((p) => ADAPTERS_WITHOUT_COST.includes(p.kind) && p.price === undefined && !hasPricedModel(p));
   const hasSpendLimit = (limits: Limits | undefined) => limits !== undefined && LIMIT_KEYS.some((key) => isSpendLimit(key) && limits[key] !== undefined);
-  const notice = (p: ProviderConfig, where: string) => `budgets: ${where} cannot count the spend of provider ${p.id}: its ${p.kind} adapter reports no usage, so its calls count as unknown cost and a spend limit does not stop them`;
+  const notice = (p: ProviderConfig, where: string) => `budgets: ${where} cannot count the spend of provider ${p.id}: its ${p.kind} adapter reports tokens but no cost and no price is set, so its calls count as unknown cost and a spend limit does not stop them. Set price on the provider or its models`;
   return unmetered.flatMap((p) => [
     ...(hasSpendLimit(budgets.providers[p.id]) ? [notice(p, `the spend limit on providers.${p.id}`)] : []),
     ...(hasSpendLimit(budgets) ? [notice(p, "the overall spend limit")] : []),
@@ -102,7 +103,7 @@ function costOf(model: Destination, usage: Usage | undefined, inputTokens: numbe
   const reported = usage?.cost;
   if (typeof reported === "number" && Number.isFinite(reported) && reported >= 0) return { cost: reported, costFrom: "provider" };
   if (isFree(model)) return { cost: 0, costFrom: "free" };
-  const priced = pricedCost(model.price, inputTokens, outputTokens);
+  const priced = pricedCost(model.price, inputTokens, outputTokens, { read: tokenCount(usage?.cacheReadTokens) ?? 0, write: tokenCount(usage?.cacheWriteTokens) ?? 0 });
   return priced === null ? { cost: null, costFrom: null } : { cost: priced, costFrom: "price" };
 }
 
@@ -226,20 +227,27 @@ export class Guard {
     });
   }
 
+  private async metered<T>(model: Destination, job: Job, tellCaller: ((usage: Usage) => void) | undefined, call: (onUsage: (usage: Usage) => void) => Promise<T>, usageIn: (result: T) => Usage | undefined): Promise<T> {
+    let reported: Usage | undefined;
+    let result: T;
+    try {
+      result = await call((usage) => {
+        reported = usage;
+        tellCaller?.(usage);
+      });
+    } catch (e) {
+      if (reported) this.record(model, job, reported);
+      throw e;
+    }
+    this.record(model, job, usageIn(result) ?? reported);
+    return result;
+  }
+
   chatFn(chat: ChatFn, job: Job): ChatFn {
     return async (req) => {
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      let usage: Usage | undefined;
-      const reply = await chat({
-        ...req,
-        onUsage: (reported) => {
-          usage = reported;
-          req.onUsage?.(reported);
-        },
-      });
-      this.record(model, job, usage);
-      return reply;
+      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, onUsage }), () => undefined);
     };
   }
 
@@ -247,9 +255,7 @@ export class Guard {
     return async (req) => {
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      const result = await turn(req);
-      this.record(model, job, result.usage);
-      return result;
+      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, onUsage }), (result) => result.usage);
     };
   }
 

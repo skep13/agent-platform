@@ -121,6 +121,31 @@ describe("spend tracking", () => {
     expect(guard.ledger.since(0)[0]).toMatchObject({ cost: 3, costFrom: "price" });
   });
 
+  it("prices cached input apart when the owner gives those prices, and at the input price when not", async () => {
+    const usage = { "cloud/big": { inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 600_000, cacheWriteTokens: 200_000 } };
+    const priced = async (price: Record<string, number>) => {
+      const { guard, run } = await setup({ providers: [PROVIDERS[0], { ...PROVIDERS[1], price }, PROVIDERS[2]] }, usage);
+      await run();
+      return guard.ledger.since(0)[0]!.cost;
+    };
+    expect(await priced({ input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 })).toBeCloseTo(2 + 0.6 + 2.5);
+    expect(await priced({ input: 10, output: 50 })).toBe(10);
+    expect(() => normalizeConfig({ providers: [{ ...PROVIDERS[1], price: { input: 1, output: 1, cacheRead: -1 } }] })).toThrow(/price must be/);
+  });
+
+  it("records the tokens of a call that fails after the model was paid for them", async () => {
+    const { guard } = await setup();
+    const paidThenFailed: TurnFn = async (req) => {
+      req.onUsage?.({ inputTokens: 40, outputTokens: 2, cost: 0.1 });
+      throw new Error("the model refused this request");
+    };
+    const job = { data: "allow", by: "owner", ref: "job" } as const;
+    const provider = { id: "cloud", baseUrl: "http://cloud.test/v1" };
+    await expect(guard.turnFn(paidThenFailed, job)({ provider, model: "big", messages: [] })).rejects.toThrow(/refused/);
+    await expect(guard.turnFn(async () => Promise.reject(new Error("offline")), job)({ provider, model: "big", messages: [] })).rejects.toThrow(/offline/);
+    expect(guard.ledger.since(0)).toEqual([expect.objectContaining({ inputTokens: 40, outputTokens: 2, cost: 0.1 })]);
+  });
+
   it("counts local-only models as free", async () => {
     const { guard, run } = await setup({}, {});
     await run({ data: "local-only" });
@@ -513,12 +538,16 @@ describe("evals and budgets", () => {
 });
 
 describe("start-up warnings", () => {
-  it("names spend limits that cannot count a provider whose adapter reports no usage", () => {
+  it("names spend limits that cannot count a provider whose adapter reports no cost, until a price is set", () => {
     const providers = [{ id: "claude", kind: "anthropic", apiKeyEnv: "K" }, { id: "gem", kind: "google", apiKeyEnv: "K" }, { id: "open", baseUrl: "http://open.test/v1" }];
-    const config = normalizeConfig({ providers, budgets: { providers: { claude: { daily: 1 }, open: { daily: 1 }, gem: { dailyTokens: 5 } } } });
-    expect(unmeteredSpendLimits(config.providers, config.budgets)).toEqual([expect.stringMatching(/^budgets: the spend limit on providers\.claude cannot count the spend of provider claude: its anthropic adapter reports no usage/)]);
-    const overall = normalizeConfig({ providers, budgets: { monthly: 5 } });
-    expect(unmeteredSpendLimits(overall.providers, overall.budgets)).toHaveLength(2);
-    expect(unmeteredSpendLimits(normalizeConfig({ providers }).providers, normalizeConfig({ providers }).budgets)).toEqual([]);
+    const warnings = (raw: Record<string, unknown>) => {
+      const config = normalizeConfig(raw);
+      return unmeteredSpendLimits(config.providers, config.budgets, config.models);
+    };
+    expect(warnings({ providers, budgets: { providers: { claude: { daily: 1 }, open: { daily: 1 }, gem: { dailyTokens: 5 } } } })).toEqual([expect.stringMatching(/^budgets: the spend limit on providers\.claude cannot count the spend of provider claude: its anthropic adapter reports tokens but no cost and no price is set/)]);
+    expect(warnings({ providers, budgets: { monthly: 5 } })).toHaveLength(2);
+    expect(warnings({ providers })).toEqual([]);
+    const price = { input: 1, output: 2 };
+    expect(warnings({ providers: [{ ...providers[0], price }, providers[1]], models: { "gem/pro": { price } }, budgets: { monthly: 5 } })).toEqual([]);
   });
 });

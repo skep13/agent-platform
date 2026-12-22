@@ -1326,10 +1326,18 @@ guessed:
 
 The OpenAI-compatible client reads `usage` from plain replies and from the
 chunks of a streamed reply when the server sends it; a later chunk only
-replaces the fields it gives. The Anthropic and Google adapters do not report
-usage yet, so their calls count as unknown, and the core logs a warning at
-start-up for every spend limit that covers such a provider. Each finished
+replaces the fields it gives. The Anthropic and Google adapters report tokens
+(cached input is part of the input, thinking is part of the output) but those
+services send no cost, so it needs a `price`; without one the calls count as
+unknown, and the core logs a warning at start-up for every spend limit that
+covers such a provider. A reply the adapter refuses to pass on (a refusal, a
+cut-off tool call) is still written, since it is billed. Each finished
 subscription CLI run is written as one free call with unknown tokens.
+
+`price` may also give `cacheRead` and `cacheWrite`, per million tokens, for a
+service that bills cached input apart (look them up on its price page).
+Without them cached input counts at the `input` price, which is more than a
+cache read costs and, on Anthropic, less than a cache write costs.
 
 ```yaml
 providers:
@@ -1339,6 +1347,10 @@ providers:
   - id: lab
     baseUrl: http://my-model-server:8080/v1
     price: { input: 0, output: 0 }
+  - id: anthropic
+    kind: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+    price: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } # example figures
 budgets:
   monthly: 50
   daily: 5

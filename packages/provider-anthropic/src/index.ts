@@ -20,7 +20,15 @@ export interface ChatMessage {
   images?: ImageInput[];
 }
 
+export interface Usage {
+  inputTokens?: number;
+  outputTokens?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
+}
+
 export interface ChatRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderInfo;
   model: string;
   messages: ChatMessage[];
@@ -49,6 +57,7 @@ export type AgentMessage =
   | { role: "tool"; toolCallId: string; content: string };
 
 export interface TurnRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderInfo;
   model: string;
   messages: AgentMessage[];
@@ -61,6 +70,7 @@ export interface TurnRequest {
 }
 
 export interface Turn {
+  usage?: Usage;
   content: string;
   toolCalls: ToolCall[];
 }
@@ -263,6 +273,24 @@ function toAnthropicTools(tools: ToolSpec[]): Anthropic.Tool[] {
   return tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
 }
 
+function usageOf(message: Anthropic.Message): Usage | undefined {
+  const reported = message.usage as Partial<Anthropic.Usage> | undefined;
+  if (typeof reported?.input_tokens !== "number" || typeof reported.output_tokens !== "number") return undefined;
+  const cacheReadTokens = reported.cache_read_input_tokens ?? 0;
+  const cacheWriteTokens = reported.cache_creation_input_tokens ?? 0;
+  return {
+    inputTokens: reported.input_tokens + cacheReadTokens + cacheWriteTokens,
+    outputTokens: reported.output_tokens,
+    ...(cacheReadTokens ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens ? { cacheWriteTokens } : {}),
+  };
+}
+
+function reportUsage(message: Anthropic.Message, onUsage: ((usage: Usage) => void) | undefined): void {
+  const usage = usageOf(message);
+  if (usage) onUsage?.(usage);
+}
+
 function readTurn(where: string, message: Anthropic.Message): Turn {
   if (message.stop_reason === "refusal") throw new RefusalError(where);
   const content = message.content
@@ -276,7 +304,8 @@ function readTurn(where: string, message: Anthropic.Message): Turn {
   if (toolCallWasCutOff) {
     throw new Error(`${where}: the reply reached max_tokens while writing a tool call, so the call is incomplete and was not passed on.`);
   }
-  return { content, toolCalls };
+  const usage = usageOf(message);
+  return { content, toolCalls, ...(usage ? { usage } : {}) };
 }
 
 export const adapter = {
@@ -296,6 +325,7 @@ export const adapter = {
         call.options,
       ),
     );
+    reportUsage(message, req.onUsage);
     return readTurn(where, message).content;
   },
 
@@ -318,8 +348,12 @@ export const adapter = {
       stream.on("text", (delta) => {
         if (!call.options.signal.aborted) onText(delta);
       });
+      stream.on("streamEvent", (_event, soFar) => {
+        if (!call.options.signal.aborted) reportUsage(soFar, req.onUsage);
+      });
       return stream.finalMessage();
     });
+    reportUsage(message, req.onUsage);
     return readTurn(where, message);
   },
 

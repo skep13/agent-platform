@@ -27,6 +27,8 @@ export interface Usage {
   inputTokens?: number;
   outputTokens?: number;
   cost?: number;
+  cacheReadTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 function reportedUsage(raw: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | undefined): Usage | undefined {
@@ -168,6 +170,7 @@ export type AgentMessage =
   | { role: "tool"; toolCallId: string; content: string };
 
 export interface TurnRequest {
+  onUsage?: (usage: Usage) => void;
   provider: ProviderConfig;
   model: string;
   messages: AgentMessage[];

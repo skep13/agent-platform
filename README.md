@@ -293,10 +293,9 @@ providers:
   through this adapter.
 - Not yet: the adapter is not copied by `annex install --system` or into the
   Docker image, so those installs report that it is not installed; thinking
-  blocks are not passed back between tool turns; the adapter reports no
-  usage figures, so its spend is not in the ledger and spend limits cannot
-  count it (data levels apply to its models as to any provider's; see
-  docs/PROVIDERS.md).
+  blocks are not passed back between tool turns.
+- The service reports tokens but no cost: set a `price` on the provider, or a
+  spend limit cannot count it (see [docs/API.md](docs/API.md#budgets-and-spend)).
 
 ### Gemini models with an API key
 
@@ -339,8 +338,9 @@ providers:
 - API keys only: no subscription sign-in and no Vertex AI.
 - Not yet: like the Anthropic adapter, it is not copied by
   `annex install --system` or into the Docker image, so those installs offer
-  no Gemini models through `GEMINI_API_KEY` discovery; like the Anthropic
-  adapter, it reports no usage figures, so spend limits cannot count it.
+  no Gemini models through `GEMINI_API_KEY` discovery.
+- Like the Anthropic adapter, it needs a `price` before a spend limit can
+  count it.
 
 ## Layout
 

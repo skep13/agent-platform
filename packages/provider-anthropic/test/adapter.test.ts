@@ -212,7 +212,7 @@ describe("turns with tools", () => {
       },
       { apiKey: FAKE_KEY },
     );
-    expect(turn).toEqual({ content: "Reading it.", toolCalls: [{ id: "toolu_2", name: "read_file", arguments: '{"path":"b.ts"}' }] });
+    expect(turn).toEqual({ content: "Reading it.", toolCalls: [{ id: "toolu_2", name: "read_file", arguments: '{"path":"b.ts"}' }], usage: { inputTokens: 10, outputTokens: 5 } });
     const body = seen[0]!.body!;
     expect(body.max_tokens).toBe(4096);
     expect(body.system).toBe("You edit code.");
@@ -256,7 +256,7 @@ describe("turns with tools", () => {
     const pieces: string[] = [];
     const turn = await adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "list src" }], onText: (d) => pieces.push(d) }, { apiKey: FAKE_KEY });
     expect(pieces.join("")).toBe("Let me check.");
-    expect(turn).toEqual({ content: "Let me check.", toolCalls: [{ id: "toolu_9", name: "list_files", arguments: '{"dir":"src"}' }] });
+    expect(turn).toEqual({ content: "Let me check.", toolCalls: [{ id: "toolu_9", name: "list_files", arguments: '{"dir":"src"}' }], usage: { inputTokens: 10, outputTokens: 12 } });
     expect(seen[0]!.body!.stream).toBe(true);
   });
 
@@ -454,5 +454,45 @@ describe("time limits beyond what a timer can hold", () => {
   it("treats a huge timeoutMs as the longest timer, not as one millisecond", async () => {
     replies.push(json(200, message([{ type: "text", text: "in time" }])));
     expect(await adapter.chat({ provider, model: MODEL, timeoutMs: 2 ** 32, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).toBe("in time");
+  });
+});
+
+describe("usage figures", () => {
+  const CACHED = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 200, cache_creation_input_tokens: 30 };
+  const TOTALS = { inputTokens: 240, outputTokens: 5, cacheReadTokens: 200, cacheWriteTokens: 30 };
+  const user = [{ role: "user" as const, content: "Hi" }];
+
+  it("reports a chat's tokens, with cached input counted in the total", async () => {
+    replies.push(json(200, { ...message([{ type: "text", text: "Hello" }]), usage: CACHED }));
+    const seenUsage: unknown[] = [];
+    await adapter.chat({ provider, model: MODEL, messages: user, onUsage: (usage) => seenUsage.push(usage) }, { apiKey: FAKE_KEY });
+    expect(seenUsage).toEqual([TOTALS]);
+  });
+
+  it("puts a turn's tokens on the turn, plain and streamed", async () => {
+    replies.push(json(200, { ...message([{ type: "text", text: "Hello" }]), usage: CACHED }));
+    expect((await adapter.turn({ provider, model: MODEL, messages: user }, { apiKey: FAKE_KEY })).usage).toEqual(TOTALS);
+    replies.push(sse([
+      { type: "message_start", message: { ...message([]), stop_reason: null, usage: { ...CACHED, output_tokens: 1 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+      { type: "message_stop" },
+    ]));
+    expect((await adapter.turn({ provider, model: MODEL, messages: user, onText: () => undefined }, { apiKey: FAKE_KEY })).usage).toEqual(TOTALS);
+  });
+
+  it("reports the tokens of a reply it refuses to pass on, since they are billed", async () => {
+    replies.push(json(200, message([], "refusal")));
+    const seenUsage: unknown[] = [];
+    await expect(adapter.turn({ provider, model: MODEL, messages: user, onUsage: (usage) => seenUsage.push(usage) }, { apiKey: FAKE_KEY })).rejects.toThrow(/refused/);
+    expect(seenUsage).toEqual([{ inputTokens: 10, outputTokens: 5 }]);
+  });
+
+  it("leaves usage out when the reply has none", async () => {
+    const { usage: _usage, ...bare } = message([{ type: "text", text: "Hello" }]);
+    replies.push(json(200, bare));
+    expect(await adapter.turn({ provider, model: MODEL, messages: user }, { apiKey: FAKE_KEY })).toEqual({ content: "Hello", toolCalls: [] });
   });
 });

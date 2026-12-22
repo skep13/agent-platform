@@ -115,7 +115,7 @@ guard.useProjectBudgets((id) => projects.budgetOf(id));
 const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
 const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
-for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) console.warn(warning);
+for (const warning of unmeteredSpendLimits(config.providers, config.budgets, config.models)) console.warn(warning);
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
