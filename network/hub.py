@@ -1059,6 +1059,7 @@ class Store:
         return self.q("SELECT COUNT(*) c FROM messages WHERE kind='agent' AND ts>=?", (day0,)).fetchone()["c"]
 
 
+EDITS_PER_HAND_IN = 200
 PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400}>")
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
@@ -1621,9 +1622,15 @@ class Room(shop.RoomShop):
         """The [edit] blocks of a hand-in, tried on the files as they'll be: ({path: new content}, [what went wrong])."""
         now = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
         now.update(whole)
-        out, wrong = {}, []
+        out, wrong, left = {}, [], EDITS_PER_HAND_IN
         for path, body in tools.EDITS.findall(tools.FILES.sub("", text)):
             clean, swaps = self.clean_path(path), tools.SWAPS.findall(body)
+            left -= len(swaps)
+            if left < 0:
+                wrong.append(f"{path[:200]}: a hand-in can hold up to {EDITS_PER_HAND_IN} edits; hand in the whole file instead")
+                out.pop(clean, None)
+                now.pop(clean, None)
+                continue
             if not clean or clean not in now:
                 wrong.append(f"{path[:200]}: there's no such file to edit")
                 continue

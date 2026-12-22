@@ -125,6 +125,15 @@ class Working(LiveHub):
         self.assertEqual(self.task()["status"], "review")
         self.assertEqual(self.file(), APP)
 
+    def test_a_hand_in_with_too_many_edits_is_sent_back(self):
+        there_and_back = "[old]w + h[/old][new]w * h[/new][old]w * h[/old][new]w + h[/new]" * (hub.EDITS_PER_HAND_IN // 2)
+        room, project = self.room, self.store.project(self.pid)
+        self.assertEqual(room.apply_edits(project, f"[edit path=app.py]{there_and_back}[/edit]", {}), ({"app.py": APP}, []))
+        one_more = "[edit path=app.py][old]w + h[/old][new]w * h[/new][/edit]"
+        done, wrong = room.apply_edits(project, f"[edit path=app.py]{there_and_back}[/edit]{one_more}", {})
+        self.assertEqual(done, {})
+        self.assertIn(f"up to {hub.EDITS_PER_HAND_IN} edits", wrong[0])
+
     def test_the_same_version_again_is_pointed_out_once(self):
         self.store.set_task(self.task()["id"], review="multiply, don't add")
         same = f"[file path=app.py]\n{APP}[/file]"
@@ -152,6 +161,16 @@ class Patience(unittest.TestCase):
     def test_a_busy_or_restarting_server_is_asked_again(self):
         self.assertEqual(self.ask(self.error(503), connector.urllib.error.URLError(ConnectionRefusedError()), "hi"), "hi")
         self.assertEqual(self.waits, [3, 12])
+
+    def test_the_thinking_is_cut_off_in_one_pass(self):
+        for text, left in (("<think>a</think>hi", "hi"), ("a</think>hi", "hi"), ("x<think>a</think>y<think>b</think>z", "xyz"),
+                           ("<think>a<think>b</think>c</think>d", "d"), ("hi <think>left open", "hi <think>left open"), (None, "")):
+            with self.subTest(text=text):
+                self.assertEqual(connector.clean(text, "Ann"), left)
+        began = time.thread_time()
+        connector.clean("<think>" * 100_000, "Ann")
+        connector.clean("<think></think>" * 100_000, "Ann")
+        self.assertLess(time.thread_time() - began, 1)
 
     def test_a_refusal_or_a_timeout_is_not(self):
         for e in (self.error(401), TimeoutError()):
