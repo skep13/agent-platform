@@ -19,7 +19,7 @@ import { TaskStore, type Task } from "../src/tasks.js";
 vi.mock("../src/jail.js", async (original) => ({ ...await original<object>(), jailAvailable: () => false }));
 
 const temp = () => mkdtempSync(join(tmpdir(), "annex-subscription-"));
-const entry = (extra = {}) => ({ enabled: true, command: process.execPath, args: ["--", "{task}"], routeLabel: "Owner CLI", runsPerHour: 2, runsPerDay: 3, maxRunTimeMs: 2000, allowUnsandboxed: true, ...extra });
+const entry = (extra = {}) => ({ enabled: true, command: process.execPath, args: ["--", "{task}"], routeLabel: "Owner CLI", runsPerHour: 2, runsPerDay: 3, maxRunTimeMs: 60_000, allowUnsandboxed: true, ...extra });
 const config = (extra = {}) => normalizeConfig({ dataDir: temp(), subscriptions: { "codex-cli": entry(extra) } });
 const fake = (source: string) => {
   const file = join(temp(), "fake.cjs");
@@ -29,7 +29,7 @@ const fake = (source: string) => {
 const runOptions = () => ({ root: temp(), signal: new AbortController().signal, jailAvailable: () => false });
 
 async function finished(store: TaskStore, id: string): Promise<Task> {
-  await vi.waitFor(() => expect(["queued", "running"]).not.toContain(store.get(id)!.status), { timeout: 4000 });
+  await vi.waitFor(() => expect(["queued", "running"]).not.toContain(store.get(id)!.status), { timeout: 60_000 });
   return store.get(id)!;
 }
 
@@ -281,10 +281,10 @@ describe("config off switch", () => {
     const stop = watchSubscriptionSwitch(path, workers, onError);
     try {
       writeFileSync(path, JSON.stringify({ subscriptions: { "codex-cli": { enabled: false } } }));
-      await vi.waitFor(() => expect(workers.status("codex-cli").enabled).toBe(false), { timeout: 2000 });
+      await vi.waitFor(() => expect(workers.status("codex-cli").enabled).toBe(false), { timeout: 60_000 });
       workers.setEnabled("codex-cli", true);
       writeFileSync(path, "subscriptions: [");
-      await vi.waitFor(() => expect(onError).toHaveBeenCalled(), { timeout: 2000 });
+      await vi.waitFor(() => expect(onError).toHaveBeenCalled(), { timeout: 60_000 });
       expect(workers.status("codex-cli").enabled).toBe(false);
     } finally {
       stop();

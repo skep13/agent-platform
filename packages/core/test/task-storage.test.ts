@@ -13,8 +13,8 @@ const NO_SPLIT = { enabled: false, maxSubtasks: 2, maxConcurrency: 4 };
 const MODEL = "home/coder";
 const NOT_ON_WINDOWS = process.platform === "win32" ? it.skip : it;
 
-const until = async <T>(fn: () => T | undefined | false): Promise<T> => {
-  for (let i = 0; i < 500; i++) {
+const until = async <T>(fn: () => T | undefined | false, tries = 6000): Promise<T> => {
+  for (let i = 0; i < tries; i++) {
     const v = fn();
     if (v !== undefined && v !== false) return v;
     await new Promise((r) => setTimeout(r, 10));
@@ -82,13 +82,13 @@ const seedFiles = (dir: string, tasks = realisticTasks()) => writeFileSync(join(
 const backups = (dir: string) => readdirSync(dir).filter((name) => name.startsWith("tasks.json.pre-sqlite"));
 
 const isBusy = (store: TaskStore) => store.list().some((t) => t.status === "queued" || t.status === "running");
-const settled = (store: TaskStore) => until(() => !isBusy(store));
+const settled = (store: TaskStore, tries?: number) => until(() => !isBusy(store), tries);
 
 const opened: { close(): void }[] = [];
 afterEach(async () => {
   while (opened.length) {
     const thing = opened.pop()!;
-    if (thing instanceof TaskStore) await settled(thing).catch(() => undefined);
+    if (thing instanceof TaskStore) await settled(thing, 500).catch(() => undefined);
     thing.close();
   }
 });

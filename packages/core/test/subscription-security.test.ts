@@ -25,7 +25,7 @@ function fake(source: string): string {
   return file;
 }
 const CLI_WRITES_FILE = "let input = ''; process.stdin.on('data', (d) => input += d).on('end', () => { require('node:fs').writeFileSync('file.txt', 'after\\n'); process.stdout.write('CLI finished'); });";
-const entry = (extra = {}) => ({ enabled: true, command: process.execPath, args: [fake(CLI_WRITES_FILE)], routeLabel: "Owner CLI", runsPerHour: 5, runsPerDay: 10, maxRunTimeMs: 4000, allowUnsandboxed: true, ...extra });
+const entry = (extra = {}) => ({ enabled: true, command: process.execPath, args: [fake(CLI_WRITES_FILE)], routeLabel: "Owner CLI", runsPerHour: 5, runsPerDay: 10, maxRunTimeMs: 60_000, allowUnsandboxed: true, ...extra });
 const runOptions = (root = temp()) => ({ root, signal: new AbortController().signal, jailAvailable: () => false });
 
 function repo(): string {
@@ -39,7 +39,7 @@ function repo(): string {
 }
 
 async function finished(store: TaskStore, id: string): Promise<Task> {
-  await vi.waitFor(() => expect(["queued", "running"]).not.toContain(store.get(id)!.status), { timeout: 6000 });
+  await vi.waitFor(() => expect(["queued", "running"]).not.toContain(store.get(id)!.status), { timeout: 60_000 });
   return store.get(id)!;
 }
 

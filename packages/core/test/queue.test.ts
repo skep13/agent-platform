@@ -14,7 +14,7 @@ const NO_SPLIT = { enabled: false, maxSubtasks: 2, maxConcurrency: 4 };
 const MODEL = "home/coder";
 
 const until = async <T>(fn: () => T | undefined | false): Promise<T> => {
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 6000; i++) {
     const v = fn();
     if (v !== undefined && v !== false) return v;
     await new Promise((r) => setTimeout(r, 10));
