@@ -50,6 +50,7 @@
 [hidden] { display: none !important; }
 
 @layer components {
+  .testbar { @apply m-0 bg-warn px-4 py-1.5 text-center text-small font-semibold text-bg; }
   .h2 { @apply font-head text-[clamp(1.6rem,3vw,2.2rem)] leading-[1.12] font-semibold tracking-tight text-balance; }
   .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-ui-sm border border-line px-4 py-2 text-sm leading-tight font-medium whitespace-nowrap text-fg no-underline transition duration-200 hover:border-muted hover:bg-raised; }
   .btn.go { @apply border-accent-strong bg-accent-strong text-accent-ink hover:border-accent-strong hover:brightness-110; }

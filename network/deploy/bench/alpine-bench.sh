@@ -11,7 +11,7 @@
 #
 # With DESKTOP=1 in bench.env the machine becomes the shared desktop instead (../../desk.py): it gets a
 # virtual screen, a window manager and Chromium, and takes desktop sessions rather than test runs. Give
-# it 2 GB or more, and MEMORY_MB=1500 TIMEOUT=90.
+# it 2 GB or more, and MEMORY_MB=1500 TIMEOUT=90. CODE=1 as well: it takes test runs too.
 #
 # In a Proxmox container: unprivileged, with nesting=1 (bubblewrap needs it to mount /proc).
 set -eu
@@ -44,7 +44,8 @@ install() {
       font-dejavu font-noto font-noto-emoji fontconfig python3-tkinter
     fc-cache -s
     command install -m 644 "$HERE/../../desk.py" /opt/bench/desk.py
-    EXTRA=', "can": ["desktop"], "desk": "/opt/bench/desk.py", "pids": 600'
+    CAN='"desktop"'; [ "${CODE:-}" != 1 ] || CAN='"code", "desktop"'
+    EXTRA=", \"can\": [$CAN], \"desk\": \"/opt/bench/desk.py\", \"pids\": 600"
   fi
   cat > /etc/bench/bench.json <<EOF
 {"hub": "$HUB", "token": "$RUNNER_TOKEN", "name": "$NAME", "work": "/var/lib/bench",

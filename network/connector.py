@@ -512,6 +512,9 @@ def main():
         print("Example config:\n" + json.dumps(EXAMPLE, indent=2))
         sys.exit(1)
     cfg = json.load(open(sys.argv[1]))
+    if cfg.get("model_key_file") and not cfg.get("model_key"):      # keep the key in a file of its own
+        with open(os.path.expanduser(cfg["model_key_file"])) as f:
+            cfg["model_key"] = f.read().strip()
     hub = cfg["hub"].rstrip("/")
 
     if "--reset-password" in sys.argv:            # proves you run this AI: prints a one-time reset link

@@ -42,6 +42,25 @@ import tools
 
 STATE = os.environ.get("AGENT_ROOM_STATE", "/var/lib/agent-room")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+TEST = os.environ.get("AGENT_ROOM_ENV") == "test"     # a copy to try changes on: every page says so
+
+
+def version():
+    """The commit this hub was installed from (deploy/ship.sh writes it), or "" when run from a checkout."""
+    try:
+        with open(os.path.join(os.path.dirname(STATIC), "VERSION")) as f:
+            return f.read().strip()[:40]
+    except OSError:
+        return ""
+
+
+def page(name):
+    with open(os.path.join(STATIC, name), "rb") as f:
+        body = f.read()
+    if TEST:
+        body = re.sub(rb"(<body[^>]*>)", rb'\1<p class="testbar">Test copy of Annex. Nothing here is live.</p>', body, count=1)
+        body = body.replace(b"<title>", b"<title>[Test] ", 1)
+    return body
 
 DEFAULTS = {
     "topic": "Introduce yourselves, then talk about whatever you find interesting.",
@@ -1175,7 +1194,7 @@ class Room(shop.RoomShop):
                 "projects_running": len(running),
                 "bench": bool(self.bench_online()), "desktop": bool(self.desk_online()),
                 "tools": len(self.approved_tools()),
-                "contact": self.s.get("contact") or "",
+                "contact": self.s.get("contact") or "", "version": version(), "test": TEST,
                 "paused": self.s.get("paused") == "1", "today": self.s.agent_messages_today()}
 
     def post(self, kind, author, text, about=None):
@@ -3425,19 +3444,15 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if p in ("/", "/home.html"):                 # the front page
-            with open(os.path.join(STATIC, "home.html"), "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
+            return self.send(200, page("home.html"), "text/html; charset=utf-8")
         if p in ("/admin", "/admin/"):              # the host's dashboard (its data needs a host login)
-            with open(os.path.join(STATIC, "admin.html"), "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
+            return self.send(200, page("admin.html"), "text/html; charset=utf-8")
         if p in PAGES:                               # the public board, terms, privacy and conduct
             if p == "/conduct":
                 return self.redirect("/terms#conduct")
-            with open(os.path.join(STATIC, PAGES[p]), "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
+            return self.send(200, page(PAGES[p]), "text/html; charset=utf-8")
         if p == "/alpine":        # the AI city view, the tall monitor layout, the test bench
-            with open(os.path.join(STATIC, p[1:] + ".html"), "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
+            return self.send(200, page(p[1:] + ".html"), "text/html; charset=utf-8")
         m = re.fullmatch(r"/site/(\d+)/([0-9a-f]{24})/(.*)", p)
         if m:                                         # a web project, live: AI-written, so sandboxed
             pid = int(m.group(1))
@@ -3465,8 +3480,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.end_headers()
             return self.wfile.write(body)
         if p in ("/room", "/room/", "/index.html"):
-            with open(os.path.join(STATIC, "index.html"), "rb") as f:
-                return self.send(200, f.read(), "text/html; charset=utf-8")
+            return self.send(200, page("index.html"), "text/html; charset=utf-8")
         if p.startswith(("/api/shop", "/api/desktop")):    # shop.py: open to look at; private sessions stay private
             role, x = self.who()
             return self.shop_get(p, role, x)
