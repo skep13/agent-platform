@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
-import { loadConfig } from "./config.js";
+import { loadConfig, pageUrl } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
 import { EvalRunner } from "./evals.js";
@@ -263,5 +263,5 @@ serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port
     }),
   );
   // One plain line a program that started the core (the desktop app) can wait for.
-  if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready http://${config.server.host}:${info.port}`);
+  if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready ${pageUrl(config.server.host, info.port)}`);
 });

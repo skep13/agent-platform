@@ -238,6 +238,13 @@ export function isLoopbackHost(host: string): boolean {
   return bare === "localhost" || bare === "::1" || bare === "::ffff:127.0.0.1" || /^127(\.\d{1,3}){3}$/.test(bare);
 }
 
+/** The address to open for a core on this machine: one that listens everywhere is reached on 127.0.0.1. */
+export function pageUrl(host: string, port: number): string {
+  const bare = host.trim().replace(/^\[|\]$/g, "");
+  if (bare === "0.0.0.0" || bare === "::") return `http://127.0.0.1:${port}`;
+  return `http://${bare.includes(":") ? `[${bare}]` : bare}:${port}`;
+}
+
 function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): AuthMode {
   const auth = raw ?? DEFAULT_CONFIG.server.auth;
   if (auth !== "token" && auth !== "off") {

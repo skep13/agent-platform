@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Auth, OWNER_TOKEN_FILE, SESSION_COOKIE, TOKENS_FILE } from "../src/auth.js";
-import { isLoopbackHost, normalizeConfig } from "../src/config.js";
+import { isLoopbackHost, normalizeConfig, pageUrl } from "../src/config.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
@@ -370,5 +370,13 @@ describe("single-user mode config", () => {
   it("knows loopback names", () => {
     expect(isLoopbackHost("0.0.0.0")).toBe(false);
     expect(isLoopbackHost("127.0.0.1")).toBe(true);
+  });
+
+  it("gives an address that can be opened whatever the core listens on", () => {
+    expect(pageUrl("127.0.0.1", 4400)).toBe("http://127.0.0.1:4400");
+    expect(pageUrl("192.168.3.7", 4400)).toBe("http://192.168.3.7:4400");
+    expect(pageUrl("0.0.0.0", 4400)).toBe("http://127.0.0.1:4400");
+    expect(pageUrl("::", 4400)).toBe("http://127.0.0.1:4400");
+    expect(pageUrl("::1", 4400)).toBe("http://[::1]:4400");
   });
 });
