@@ -414,7 +414,11 @@ class Pictures:
                 log("picture:", e)
 
     def once(self):
-        for name in sorted(n for n in os.listdir(self.folder) if re.fullmatch(r"\d\d\.jpg", n)):
+        try:
+            names = os.listdir(self.folder)
+        except OSError:                              # the sandboxed code locked its folder: no more pictures
+            return
+        for name in sorted(n for n in names if re.fullmatch(r"\d\d\.jpg", n)):
             if name not in self.sent and len(self.sent) < 30:
                 self.sent.add(name)
                 label, _ = self.read(name[:2] + ".txt", 1000)
@@ -432,6 +436,18 @@ class Pictures:
         self.stop.set()
         self.t.join(timeout=15)
         self.once()
+
+
+def wipe(folder):
+    """Remove a run's folder, whatever its code did to the permissions inside."""
+    for root, dirs, _ in os.walk(folder):
+        for d in dirs:
+            if not os.path.islink(os.path.join(root, d)):
+                try:
+                    os.chmod(os.path.join(root, d), 0o700)
+                except OSError:
+                    pass
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def scrub(text):
@@ -469,7 +485,7 @@ def do_desktop(cfg, hub, job):
             pics.close()
         live.close()
         result["output"] = live.tail
-        shutil.rmtree(scratch, ignore_errors=True)
+        wipe(scratch)
     return result
 
 
@@ -522,7 +538,7 @@ def do_run(cfg, hub, job):
         live.close()
         result["output"] = live.tail
         if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+            wipe(scratch)
         if scratch_repo:
             shutil.rmtree(scratch_repo, ignore_errors=True)
 

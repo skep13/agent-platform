@@ -81,6 +81,30 @@ class DirectRunsLeaveNothingBehind(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "direct-7")))
         self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "project-0")))
 
+    def test_locked_folders_dont_break_the_bench_or_stay_behind(self):
+        """Code in the sandbox may take away the rights to any folder it can write to."""
+        def lock(cfg, tree, cmd, on_output, out=None):
+            os.makedirs(os.path.join(tree, "a", "b"))
+            os.symlink(outside, os.path.join(tree, "link"))
+            on_output("said\n")
+            for d in filter(None, (os.path.join(tree, "a", "b"), os.path.join(tree, "a"), out)):
+                os.chmod(d, 0)
+            return 0, 5, None
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        outside, scratch = os.path.join(tmp.name, "outside"), os.path.join(tmp.name, "scratch")
+        os.mkdir(outside, 0o755)
+        os.mkdir(scratch)
+        hub = mock.Mock()
+        for kind in ("desktop", "tool"):
+            job = {"run": 7, "project": 0, "direct": True, "kind": kind, "files": [{"path": "main.py", "content": "\n"}]}
+            with self.subTest(kind=kind), mock.patch.object(runner, "execute", lock):
+                result = runner.do_run({"work": tmp.name}, hub, job)
+                self.assertEqual(result["status"], "passed")
+                self.assertIn("said", result["output"])
+                self.assertEqual(os.listdir(scratch), [])
+                self.assertEqual(os.stat(outside).st_mode & 0o777, 0o755, "a link is never followed")
+
 
 if __name__ == "__main__":
     unittest.main()
