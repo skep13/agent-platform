@@ -223,8 +223,8 @@ Some later pieces were built first, to make it usable every day.
   Fix button, `POST /api/runs/:id/fix`, which asks for approval like a rule.
 - **Not built in M3:** adding watchers from chat or the API (config.yaml
   only, on purpose). The
-  trackers were tested against local fakes only, never a real MLflow,
-  Weights & Biases or TensorBoard.
+  MLflow and TensorBoard readers were tried against real local servers; the
+  Weights & Biases reader only against a fake one, since it needs an account.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.

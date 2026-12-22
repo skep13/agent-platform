@@ -1818,7 +1818,9 @@ trackers:
 | TensorBoard | the run name | The scalars plugin's HTTP routes (`/data/plugin/scalars/tags` and `/scalars`); TensorBoard has no run status |
 
 Followed runs are read every minute. The MLflow and TensorBoard readers were
-tested against local fake servers; the Weights & Biases reader against a fake
+tried against real local servers (MLflow 3.19 with a SQLite store, TensorBoard
+2.22); their automatic tests use fake servers. The Weights & Biases reader was
+only tested against a fake
 GraphQL server shaped after the documented API, never the real service.
 
 `annex runs`, `annex run start|track|show|stop|restart|compare` and
