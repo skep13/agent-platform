@@ -248,6 +248,17 @@ fn private_file() -> fs::OpenOptions {
     options
 }
 
+/// The same for a file that was there before, such as the log of an older app.
+fn keep_private(file: &fs::File) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    let _ = file;
+}
+
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     private_file().write(true).create_new(true).open(path)?.write_all(text.as_bytes())
 }
@@ -289,6 +300,7 @@ impl LocalCore {
             let _ = fs::create_dir_all(dir);
         }
         let file = private_file().create(true).append(true).open(&log).map_err(StartError::Spawn)?;
+        keep_private(&file);
         let err_file = file.try_clone().map_err(StartError::Spawn)?;
         let mut child = Command::new(&bundle.node)
             .arg(&bundle.main)
@@ -578,6 +590,9 @@ mod tests {
         let main = home.join("core.sh");
         fs::write(&main, "echo 'auth: token (owner token in /h/owner-token)'\necho 'annex-ready http://127.0.0.1:4472'\ncat > /dev/null\necho stopped\n").unwrap();
         let log = home.join(".annex/logs/desktop-core.log");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(&log, "from an older app\n").unwrap();
+        fs::set_permissions(&log, fs::Permissions::from_mode(0o644)).unwrap();
         let mut core = LocalCore::start(&Bundle { node: "/bin/sh".into(), main }, &home.join("config.yaml"), &home, log.clone()).unwrap();
         assert_eq!(core.token_file, Some("/h/owner-token".into()));
         assert!(core.running());
