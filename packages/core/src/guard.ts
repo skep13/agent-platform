@@ -72,6 +72,8 @@ interface Scope {
   job?: string;
 }
 
+const SMALLEST_SHOWN_SPEND = 0.01;
+
 const THIS_TASK = "this task";
 
 const SUBSCRIPTION_PROVIDER = "subscription";
@@ -270,6 +272,14 @@ export class Guard {
         if (phase) job.onBudget!({ scope: scope.name, limit: key, phase, used: now, of: limit });
       });
     });
+  }
+
+  likelyCost(model: Destination, job: Job): string {
+    if (isFree(model)) return "none, this model is free";
+    const earlier = this.ledger.averageCostOfJobs((e) => e.model === model.id && e.by === job.by && e.job !== job.ref);
+    if (earlier) return `${earlier.cost < SMALLEST_SHOWN_SPEND ? `under ${SMALLEST_SHOWN_SPEND}` : `about ${amount("monthly", earlier.cost)}`}, the average of ${earlier.jobs} earlier job${earlier.jobs === 1 ? "" : "s"} on it this month, in the provider's billing currency`;
+    if (model.price) return `no earlier job on it this month to go by; the price is ${model.price.input} per million input tokens and ${model.price.output} per million output tokens, in the provider's billing currency`;
+    return "unknown, this model has no price set";
   }
 
   private async metered<T>(model: Destination, job: Job, tellCaller: ((usage: Usage) => void) | undefined, call: (onUsage: (usage: Usage) => void) => Promise<T>, usageIn: (result: T) => Usage | undefined): Promise<T> {

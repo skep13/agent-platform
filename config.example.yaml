@@ -64,7 +64,7 @@ tasks:
     perModel: 2
     models: {}
     agingMinutes: 30
-    # overflow: { afterMinutes: 15, models: [lab/coder] }  # where a task that waited this long may go
+    # overflow: { afterMinutes: 15, models: [lab/coder] }  # a task that waited this long may go there, after asking you
   uploads:
     maxStoredMB: 1024   # all task uploads together; rejecting a task frees its files
     perTokenMB: 256     # each named token's own uploads; the owner has only the cap above

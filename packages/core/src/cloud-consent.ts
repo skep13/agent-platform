@@ -26,4 +26,14 @@ export function cloudQuestion(model: Model, what: "task" | "chat"): { command: s
   };
 }
 
+export const moveCommand = (model: string): string => `move this task to ${model}`;
+
+export function moveQuestion(model: Model, move: { task: string; from: string; waitedMinutes: number; data: DataLevel; cost: string }): { command: string; reason: string; tier: Tier } {
+  return {
+    command: moveCommand(model.id),
+    reason: `Task ${move.task} has waited ${move.waitedMinutes} min for ${move.from}, and ${model.id} is free. The task's data level is ${move.data} and ${model.id} is marked ${model.data}: a yes sends it the task, its files and what the worker reads. Likely cost: ${move.cost}. A no, or no answer, leaves the task in its place in the line, and it is not asked again for this model.`,
+    tier: OWNER_ONLY_TIER,
+  };
+}
+
 export const cloudRefused = (explained: string, model: Model): string => `${explained} ${model.id} was not allowed for it.`;

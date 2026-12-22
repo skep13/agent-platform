@@ -22,7 +22,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
-import { cloudOffer, cloudQuestion, cloudRefused } from "./cloud-consent.js";
+import { cloudOffer, cloudQuestion, cloudRefused, moveCommand, moveQuestion } from "./cloud-consent.js";
 import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
@@ -136,6 +136,8 @@ export interface RemoteApprover {
 }
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
+const MS_PER_MINUTE = 60_000;
+const SHORT_ID_CHARS = 8;
 const OWNER = "owner";
 
 const FOLD_CASE = process.platform === "win32";
@@ -303,14 +305,28 @@ const agentOwnerRequest = (note: string) =>
 
 const now = () => new Date().toISOString();
 
-function approvalWaitMs(events: TaskEvent[]): number {
+export function approvalWaitMs(events: TaskEvent[], startedAt: number): number {
   const asked = new Map<string, number>();
   let waited = 0;
   for (const e of events) {
+    if (Date.parse(e.at) < startedAt) continue;
     if (e.type === "approval") asked.set(e.id, Date.parse(e.at));
     if (e.type === "approval_answer" && asked.has(e.id)) waited += Date.parse(e.at) - asked.get(e.id)!;
   }
   return waited;
+}
+
+type MoveAnswer = "yes" | "no";
+
+const unansweredApprovals = (events: TaskEvent[]) => {
+  const answered = new Set(events.flatMap((e) => (e.type === "approval_answer" ? [e.id] : [])));
+  return events.flatMap((e) => (e.type === "approval" && !answered.has(e.id) ? [e] : []));
+};
+
+function moveAnswer(events: TaskEvent[], model: string): MoveAnswer | undefined {
+  const asked = events.findLast((e) => e.type === "approval" && e.command === moveCommand(model));
+  if (asked?.type !== "approval") return undefined;
+  return events.some((e) => e.type === "approval_answer" && e.id === asked.id && e.decision !== "deny") ? "yes" : "no";
 }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
@@ -517,6 +533,7 @@ export class TaskStore extends EventEmitter {
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
   private remote?: RemoteApprover;
+  private isQuiet: () => boolean = () => false;
   private projects?: ProjectStore;
   readonly guard: Guard;
   private uploads: UploadStore;
@@ -554,6 +571,7 @@ export class TaskStore extends EventEmitter {
         t.status = "awaiting_approval";
         t.events.push({ type: "failed", at: now(), error: RESTART_DURING_REVISION });
       } else if (t.status === "queued" && !t.started) {
+        t.events.push(...unansweredApprovals(t.events).map((e) => ({ type: "approval_answer" as const, at: now(), id: e.id, decision: "deny" as const, by: "nobody (the service restarted)" })));
         t.events.push({ type: "requeued", at: now() });
         this.resumable.push(t);
       } else if (t.status === "running" || t.status === "queued") {
@@ -574,7 +592,7 @@ export class TaskStore extends EventEmitter {
   private recordDuration(task: Task): void {
     const finished = task.events.find((e) => e.type === "done" || e.type === "failed");
     if (!task.started || !finished) return;
-    this.queue.recordDuration(task.started.model, Date.parse(finished.at) - Date.parse(task.started.at) - approvalWaitMs(task.events));
+    this.queue.recordDuration(task.started.model, Date.parse(finished.at) - Date.parse(task.started.at) - approvalWaitMs(task.events, Date.parse(task.started.at)));
   }
 
   withQueue(task: Task): QueuedTask {
@@ -606,11 +624,23 @@ export class TaskStore extends EventEmitter {
     return this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred);
   }
 
-  private freeOverflowModel(task: Task, skill: Skill): string | undefined {
+  private freeOverflowModel(task: Task, skill: Skill, isWanted: (model: string) => boolean): Model | undefined {
     if (task.options?.model) return undefined;
-    const allowed = this.queue.overflowModels;
+    const allowed = this.queue.overflowModels.filter(isWanted);
     const unfit = this.registry.list().filter((m) => !allowed.includes(m.id) || !m.skills.includes(skill) || !this.queue.canStartNow(m.id));
-    return this.workerAmong(task, skill, [...unfit.map((m) => m.id), ...this.barredForUploads(task)])?.id;
+    return this.workerAmong(task, skill, [...unfit.map((m) => m.id), ...this.barredForUploads(task)]);
+  }
+
+  private async modelToMoveTo(task: Task, skill: Skill, from: string, waitedMs: number, signal: AbortSignal, waiting: AbortSignal): Promise<string | undefined> {
+    const approved = () => this.freeOverflowModel(task, skill, (id) => moveAnswer(task.events, id) === "yes")?.id;
+    const ready = approved();
+    if (ready || this.isQuiet()) return ready;
+    const offer = this.freeOverflowModel(task, skill, (id) => moveAnswer(task.events, id) === undefined);
+    if (!offer) return undefined;
+    const job = this.jobOf(task);
+    const question = moveQuestion(offer, { task: task.id.slice(0, SHORT_ID_CHARS), from, waitedMinutes: Math.round(waitedMs / MS_PER_MINUTE), data: job.data, cost: this.guard.likelyCost(offer, job) });
+    await this.askOwner(task, signal, question, "service", false, waiting);
+    return approved();
   }
 
   private movedWorker(task: Task, barred: string[]): Model | undefined {
@@ -1020,6 +1050,10 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
+  setQuietHours(isQuiet: () => boolean): void {
+    this.isQuiet = isQuiet;
+  }
+
   approvalTier(taskId: string, approvalId: string): Tier | null {
     return this.pending.get(`${taskId}:${approvalId}`)?.tier ?? null;
   }
@@ -1054,7 +1088,7 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
-  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean): Promise<boolean> {
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean, waiting?: AbortSignal): Promise<boolean> {
     const tier = req.tier ?? "outside";
     const everyTime = asksEveryTime(tier);
     const program = approvalKey(req.command);
@@ -1080,12 +1114,15 @@ export class TaskStore extends EventEmitter {
         stopAskingRemote();
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
+        waiting?.removeEventListener("abort", onTurn);
         this.pending.delete(key);
         resolve({ decision, by, note });
       };
       const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
       const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
+      const onTurn = () => finish("deny", "nobody (it got its own turn)");
+      waiting?.addEventListener("abort", onTurn, { once: true });
       this.pending.set(key, { taskId: task.id, tier, resolve: finish });
       stopAskingRemote = this.askRemote(task, { ...req, tier }, finish);
     });
@@ -1222,7 +1259,7 @@ export class TaskStore extends EventEmitter {
       await this.askBeforeCloud(task, r.skill, signal);
       if (signal.aborted) return;
       let slot = this.slotFor(task, r.skill);
-      const taken = await this.queue.takeOrMove(task.id, slot, task.options?.priority ?? "normal", signal, () => this.freeOverflowModel(task, r.skill));
+      const taken = await this.queue.takeOrMove(task.id, slot, task.options?.priority ?? "normal", signal, (waitedMs, waiting) => this.modelToMoveTo(task, r.skill, slot, waitedMs, signal, waiting));
       release = taken.release;
       if (signal.aborted) return;
       if (taken.movedFrom !== undefined) {

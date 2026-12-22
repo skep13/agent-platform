@@ -1,7 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { Auth } from "../src/auth.js";
 import { normalizeConfig } from "../src/config.js";
 import { StoppedError } from "../src/gate.js";
 import { Guard } from "../src/guard.js";
@@ -9,7 +10,7 @@ import type { ChatFn } from "../src/llm.js";
 import { DEFAULT_QUEUE, JobQueue, type QueueSettings } from "../src/queue.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
-import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
+import { approvalWaitMs, DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
 
 const NO_SPLIT = { enabled: false, maxSubtasks: 2, maxConcurrency: 4 };
 const MODEL = "home/coder";
@@ -228,67 +229,186 @@ describe("tasks in the queue", () => {
     const SPARE = "spare/helper";
     const SOON = 0.0005;
 
-    async function twoModels(overflow: QueueSettings["overflow"], extra: { spare?: Record<string, unknown>; budgets?: unknown } = {}) {
+    async function twoModels(overflow: QueueSettings["overflow"], extra: { spare?: Record<string, unknown>; budgets?: unknown; dir?: string } = {}) {
       const { chat, release } = heldChat();
-      const asked: string[] = [];
+      const sent: string[] = [];
+      const dir = extra.dir ?? mkdtempSync(join(tmpdir(), "annex-overflow-"));
       const cfg = normalizeConfig({
-        server: { auth: "off" },
+        dataDir: dir,
         providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }, { id: "spare", baseUrl: "http://spare.test/v1", data: "local-only", ...extra.spare }],
         models: { [FULL]: { roles: ["worker", "overseer"], skills: ["code"], score: 0.9 }, [SPARE]: { roles: ["worker"], skills: ["code"], score: 0.4 } },
         ...(extra.budgets ? { budgets: extra.budgets } : {}),
       });
       const reg = new Registry(cfg, async (p) => [p.id === "home" ? "coder" : "helper"]);
       await reg.refresh();
-      const tasks = new TaskStore(reg, (req) => (asked.push(`${req.provider.id}/${req.model}`), chat(req)), null, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, { perModel: 1, models: {}, agingMinutes: 0, overflow }, new Guard(() => reg.list(), cfg, null));
+      const guard = new Guard(() => reg.list(), cfg, null);
+      const tasks = new TaskStore(reg, (req) => (sent.push(`${req.provider.id}/${req.model}`), chat(req)), dir, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, { perModel: 1, models: {}, agingMinutes: 0, overflow }, guard, "files");
       const first = tasks.create("first", CODE);
-      await until(() => statusOf(tasks, first.id) === "running");
+      if (!extra.dir) await until(() => statusOf(tasks, first.id) === "running");
       const movedOf = (id: string) => tasks.get(id)!.events.find((e) => e.type === "moved");
-      const staysWaiting = async (id: string) => {
+      const questions = (id: string) => tasks.get(id)!.events.flatMap((e) => (e.type === "approval" ? [e] : []));
+      const answers = (id: string) => tasks.get(id)!.events.flatMap((e) => (e.type === "approval_answer" ? [e] : []));
+      const question = (id: string) => until(() => questions(id)[0]);
+      const staysWaiting = async (id: string, asked: number) => {
         await new Promise((r) => setTimeout(r, 150));
         expect(movedOf(id)).toBeUndefined();
         expect(statusOf(tasks, id)).toBe("queued");
+        expect(questions(id)).toHaveLength(asked);
       };
-      return { tasks, release, asked, movedOf, staysWaiting };
+      const moveAfterYes = async (id: string) => {
+        tasks.answerApproval(id, (await question(id)).id, "once");
+        return until(() => movedOf(id));
+      };
+      return { cfg, reg, guard, dir, tasks, release, sent, movedOf, questions, answers, question, staysWaiting, moveAfterYes };
     }
+    const TO_SPARE = { afterMinutes: SOON, models: [SPARE] };
+    const PRICED = { data: "allow", price: { input: 3, output: 15 } };
 
-    it("moves it to a listed model with a free slot, says so on the timeline, and works there", async () => {
-      const s = await twoModels({ afterMinutes: SOON, models: [SPARE] });
+    it("asks the owner first, naming the job, the model, the data level and the cost, and moves it after a yes", async () => {
+      const s = await twoModels(TO_SPARE, { spare: PRICED });
       const second = s.tasks.create("second", CODE);
+      const asked = await s.question(second.id);
+      expect(asked).toMatchObject({ tier: "publish", command: `move this task to ${SPARE}` });
+      for (const part of [second.id.slice(0, 8), FULL, SPARE, "data level is allow", "marked allow", "3 per million input tokens and 15 per million output tokens"]) expect(asked.reason).toContain(part);
+      await s.staysWaiting(second.id, 1);
+      expect(s.tasks.withQueue(s.tasks.get(second.id)!).queue).toMatchObject({ model: FULL, position: 1 });
+      expect(s.sent).toEqual([FULL]);
+      s.tasks.answerApproval(second.id, asked.id, "always");
       await until(() => statusOf(s.tasks, second.id) === "running");
       expect(s.movedOf(second.id)).toMatchObject({ from: FULL, to: SPARE, waitedSeconds: expect.any(Number) });
       expect(s.tasks.get(second.id)!.started?.model).toBe(SPARE);
       await s.release("second");
       await until(() => statusOf(s.tasks, second.id) === "awaiting_approval");
       expect(s.tasks.get(second.id)!.events).toContainEqual(expect.objectContaining({ type: "assigned", role: "worker", model: SPARE }));
-      const third = s.tasks.create("third", CODE);
-      await until(() => s.movedOf(third.id));
-      const fourth = s.tasks.create("fourth", CODE);
-      await s.staysWaiting(fourth.id);
+    });
+
+    it("leaves it in its place after a no, does not ask again, and starts it there when its turn comes", async () => {
+      const s = await twoModels(TO_SPARE);
+      const second = s.tasks.create("second", CODE);
+      s.tasks.answerApproval(second.id, (await s.question(second.id)).id, "deny");
+      await s.staysWaiting(second.id, 1);
       await s.release("first");
-      await until(() => statusOf(s.tasks, fourth.id) === "running");
-      expect(s.tasks.get(fourth.id)!.started?.model).toBe(FULL);
+      await until(() => statusOf(s.tasks, second.id) === "running");
+      expect(s.tasks.get(second.id)!.started?.model).toBe(FULL);
+      expect(s.sent).not.toContain(SPARE);
+    });
+
+    it("takes the question back when the task gets its own turn first", async () => {
+      const s = await twoModels(TO_SPARE);
+      const second = s.tasks.create("second", CODE);
+      const asked = await s.question(second.id);
+      await s.release("first");
+      await until(() => statusOf(s.tasks, second.id) === "running");
+      expect((await until(() => s.answers(second.id)[0]))).toMatchObject({ id: asked.id, decision: "deny", by: "nobody (it got its own turn)" });
+      expect(() => s.tasks.answerApproval(second.id, asked.id, "once")).toThrow(/No approval/);
+      expect(s.tasks.get(second.id)!.started?.model).toBe(FULL);
+      expect(s.movedOf(second.id)).toBeUndefined();
+      expect(s.tasks.queueSnapshot().slots).toEqual([{ model: FULL, limit: 1, running: [second.id] }]);
+    });
+
+    it("waits for a free slot after a yes, without a second question", async () => {
+      const s = await twoModels(TO_SPARE);
+      const [second, third] = [s.tasks.create("second", CODE), s.tasks.create("third", CODE)];
+      const asked = [await s.question(second.id), await s.question(third.id)];
+      s.tasks.answerApproval(second.id, asked[0]!.id, "once");
+      await until(() => s.movedOf(second.id));
+      s.tasks.answerApproval(third.id, asked[1]!.id, "once");
+      await s.staysWaiting(third.id, 1);
+      await s.release("second");
+      await until(() => s.movedOf(third.id));
+      expect(s.questions(third.id)).toHaveLength(1);
       expect(s.tasks.queueSnapshot().waiting).toEqual([]);
     });
 
-    it("stays off unless it is set, and never moves a task that names its model", async () => {
-      const off = await twoModels(undefined);
-      await off.staysWaiting(off.tasks.create("second", CODE).id);
-      const on = await twoModels({ afterMinutes: SOON, models: [SPARE] });
-      await on.staysWaiting(on.tasks.create("second", { ...CODE, model: FULL }).id);
-      const unlisted = await twoModels({ afterMinutes: SOON, models: ["other/one"] });
-      await unlisted.staysWaiting(unlisted.tasks.create("second", CODE).id);
+    it("holds the question during quiet hours", async () => {
+      const s = await twoModels(TO_SPARE);
+      let quiet = true;
+      s.tasks.setQuietHours(() => quiet);
+      const second = s.tasks.create("second", CODE);
+      await s.staysWaiting(second.id, 0);
+      quiet = false;
+      await s.moveAfterYes(second.id);
     });
 
-    it("never moves it past its data level, provider rule or budget", async () => {
+    it("takes the owner's answer only, never a named token's", async () => {
+      const s = await twoModels(TO_SPARE);
+      const auth = new Auth(s.dir);
+      const token = auth.createToken("phone").token;
+      const app = createApp(s.cfg, s.reg, s.tasks, auth);
+      const second = s.tasks.create("second", CODE, { kind: "named", name: "phone" });
+      const asked = await s.question(second.id);
+      const answer = (held: string) => app.request(`/api/tasks/${second.id}/approvals/${asked.id}`, { method: "POST", headers: { authorization: `Bearer ${held}`, "content-type": "application/json" }, body: '{"decision":"once"}' });
+      expect((await answer(token)).status).toBe(403);
+      await s.staysWaiting(second.id, 1);
+      expect((await answer(readFileSync(auth.ownerTokenPath, "utf8").trim())).status).toBe(200);
+      await until(() => s.movedOf(second.id));
+    });
+
+    it("does not ask again after a restart, and closes the question that was open", async () => {
+      const s = await twoModels(TO_SPARE);
+      const second = s.tasks.create("second", CODE);
+      const asked = await s.question(second.id);
+      const saved = JSON.parse(readFileSync(join(s.dir, "tasks.json"), "utf8")) as Task[];
+      const dir = mkdtempSync(join(tmpdir(), "annex-overflow-again-"));
+      const kept = saved.filter((t) => t.id === second.id);
+      writeFileSync(join(dir, "tasks.json"), JSON.stringify([{ ...kept[0]!, id: "aaaaaaaa-0000-0000-0000-000000000001", events: kept[0]!.events.filter((e) => e.type !== "approval") }, ...kept]));
+      const later = await twoModels(TO_SPARE, { dir });
+      expect(later.answers(second.id)).toEqual([expect.objectContaining({ id: asked.id, decision: "deny", by: "nobody (the service restarted)" })]);
+      await later.staysWaiting(second.id, 1);
+    });
+
+    it("says what earlier work on the model cost, from the same person's work only", async () => {
+      const s = await twoModels(TO_SPARE, { spare: PRICED });
+      const model = s.reg.list().find((m) => m.id === SPARE)!;
+      const spend = (by: string, ref: string, cost?: number) => s.guard.record(model, { data: "allow", by, ref }, cost === undefined ? undefined : { inputTokens: 1, outputTokens: 1, cost });
+      spend("phone", "p", 90);
+      spend("owner", "a", 0.5);
+      spend("owner", "a", 0.5);
+      spend("owner", "b", 2);
+      spend("owner", "c");
+      const second = s.tasks.create("second", CODE);
+      expect((await s.question(second.id)).reason).toContain("about 1.50, the average of 2 earlier jobs");
+    });
+
+    it("does not count the wait for that answer as work time", () => {
+      const at = (s: number) => new Date(Date.UTC(2026, 11, 11, 10, 0, s)).toISOString();
+      const waits: Task["events"] = [
+        { type: "approval", at: at(0), id: "q1", command: "move this task to x/y", reason: "r", tier: "publish" },
+        { type: "approval_answer", at: at(50), id: "q1", decision: "once", by: "owner" },
+        { type: "approval", at: at(70), id: "q2", command: "git push", reason: "r", tier: "publish" },
+        { type: "approval_answer", at: at(80), id: "q2", decision: "once", by: "owner" },
+      ];
+      expect(approvalWaitMs(waits, Date.parse(at(60)))).toBe(10_000);
+    });
+
+    it("stays off unless it is set, and never moves or asks about a task that names its model", async () => {
+      const off = await twoModels(undefined);
+      await off.staysWaiting(off.tasks.create("second", CODE).id, 0);
+      const on = await twoModels(TO_SPARE);
+      await on.staysWaiting(on.tasks.create("second", { ...CODE, model: FULL }).id, 0);
+      const unlisted = await twoModels({ afterMinutes: SOON, models: ["other/one"] });
+      await unlisted.staysWaiting(unlisted.tasks.create("second", CODE).id, 0);
+    });
+
+    it("never offers a model past its data level, provider rule or budget", async () => {
       const cloud = { spare: { data: "allow" } };
-      const overflow = { afterMinutes: SOON, models: [SPARE] };
-      const level = await twoModels(overflow, cloud);
-      await level.staysWaiting(level.tasks.create("second", { ...CODE, data: "local-only" }).id);
-      const rule = await twoModels(overflow, cloud);
-      await rule.staysWaiting(rule.tasks.create("second", { ...CODE, providers: { forbid: ["spare"] } }).id);
-      const budget = await twoModels(overflow, { ...cloud, budgets: { providers: { spare: { monthly: 0 } } } });
-      await budget.staysWaiting(budget.tasks.create("second", CODE).id);
-      expect([...level.asked, ...rule.asked, ...budget.asked]).not.toContain(SPARE);
+      const level = await twoModels(TO_SPARE, cloud);
+      await level.staysWaiting(level.tasks.create("second", { ...CODE, data: "local-only" }).id, 0);
+      const rule = await twoModels(TO_SPARE, cloud);
+      await rule.staysWaiting(rule.tasks.create("second", { ...CODE, providers: { forbid: ["spare"] } }).id, 0);
+      const budget = await twoModels(TO_SPARE, { ...cloud, budgets: { providers: { spare: { monthly: 0 } } } });
+      await budget.staysWaiting(budget.tasks.create("second", CODE).id, 0);
+      expect([...level.sent, ...rule.sent, ...budget.sent]).not.toContain(SPARE);
+    });
+
+    it("stays after a yes when the budget ran out before the answer", async () => {
+      const s = await twoModels(TO_SPARE, { spare: PRICED, budgets: { providers: { spare: { monthly: 1 } } } });
+      const second = s.tasks.create("second", CODE);
+      const asked = await s.question(second.id);
+      s.guard.record(s.reg.list().find((m) => m.id === SPARE)!, { data: "allow", by: "owner", ref: "other" }, { cost: 5 });
+      s.tasks.answerApproval(second.id, asked.id, "once");
+      await s.staysWaiting(second.id, 1);
+      expect(s.sent).not.toContain(SPARE);
     });
 
     it("lets a waiting task be cancelled", async () => {

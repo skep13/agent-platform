@@ -117,27 +117,45 @@ export class JobQueue {
     return this.hasRoom(slot) && !this.waiting.some((w) => w.slot === slot);
   }
 
-  async takeOrMove(id: string, slot: string, priority: Priority, signal: AbortSignal, freeModel: () => string | undefined): Promise<TakenSlot> {
+  async takeOrMove(id: string, slot: string, priority: Priority, signal: AbortSignal, nextModel: (waitedMs: number, waiting: AbortSignal) => Promise<string | undefined>): Promise<TakenSlot> {
     const overflow = this.settings.overflow;
     if (!overflow || this.canStartNow(slot)) return { slot, release: await this.take(id, slot, priority, signal) };
     const startedWaiting = this.now();
     const afterMs = overflow.afterMinutes * MS_PER_MINUTE;
-    const moving = new AbortController();
-    let target: string | undefined;
-    const timer = setInterval(() => {
-      if (this.now() - startedWaiting < afterMs) return;
-      target = freeModel();
-      if (target !== undefined) moving.abort();
-    }, Math.min(afterMs, OVERFLOW_CHECK_MS));
+    const leaving = new AbortController();
+    const waiting = new AbortController();
+    let moved: TakenSlot | undefined;
+    let problem: unknown;
+    let isLooking = false;
+    const look = async () => {
+      const waitedMs = this.now() - startedWaiting;
+      if (isLooking || waitedMs < afterMs) return;
+      isLooking = true;
+      try {
+        const target = await nextModel(waitedMs, waiting.signal);
+        if (target === undefined || waiting.signal.aborted || signal.aborted || !this.canStartNow(target)) return;
+        moved = { slot: target, release: this.occupy(id, target), movedFrom: slot, waitedSeconds: Math.round((this.now() - startedWaiting) / MS_PER_SECOND) };
+        leaving.abort();
+      } catch (e) {
+        problem = e;
+        leaving.abort();
+      } finally {
+        isLooking = false;
+      }
+    };
+    const timer = setInterval(() => void look(), Math.min(afterMs, OVERFLOW_CHECK_MS));
     try {
-      return { slot, release: await this.take(id, slot, priority, AbortSignal.any([signal, moving.signal])) };
+      const release = await this.take(id, slot, priority, AbortSignal.any([signal, leaving.signal]));
+      moved?.release();
+      return { slot, release };
     } catch (e) {
-      if (signal.aborted || target === undefined) throw e;
+      if (moved && !signal.aborted) return moved;
+      moved?.release();
+      throw signal.aborted ? e : (problem ?? e);
     } finally {
       clearInterval(timer);
+      waiting.abort();
     }
-    const waitedSeconds = Math.round((this.now() - startedWaiting) / MS_PER_SECOND);
-    return { slot: target, release: await this.take(id, target, priority, signal), movedFrom: slot, waitedSeconds };
   }
 
   recordDuration(slot: string, ms: number): void {

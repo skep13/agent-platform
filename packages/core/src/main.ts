@@ -159,6 +159,7 @@ const remoteApprover: RemoteApprover = {
 tasks.setRemoteApprover(remoteApprover);
 const slackChannel = config.connectors.slack?.channelId ?? null;
 const quietNow = () => isQuietAt(config.quietHours, new Date());
+tasks.setQuietHours(quietNow);
 const push = new PushService(join(config.dataDir, "push"));
 const pushSubject = () => `https://${config.server.allowedHosts[0] ?? "localhost"}`;
 const alerts = new Alerts(() => [

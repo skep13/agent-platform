@@ -279,6 +279,13 @@ export class UsageLedger {
     }
   }
 
+  averageCostOfJobs(match: (entry: UsageEntry) => boolean): { cost: number; jobs: number } | null {
+    const byJob = new Map<string, Totals>();
+    for (const e of this.since(monthStart(this.now()), match)) byJob.set(e.job, count(byJob.get(e.job) ?? noTotals(), e));
+    const known = [...byJob.values()].filter((t) => t.unknownCost === 0);
+    return known.length ? { cost: known.reduce((sum, t) => sum + t.spend, 0) / known.length, jobs: known.length } : null;
+  }
+
   since(at: number, match: (entry: UsageEntry) => boolean = () => true): UsageEntry[] {
     return this.entries.filter((e) => Date.parse(e.at) >= at && match(e));
   }

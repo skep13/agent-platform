@@ -309,7 +309,7 @@ event; nothing happens off the timeline.
 |---|---|---|
 | `created` | `prompt`, `uploads?` | The task is created. `uploads` lists the files sent with it (see [uploads](#uploads)) |
 | `requeued` | | The service restarted while the task waited for a slot; it is back in the queue and will run |
-| `moved` | `from`, `to`, `waitedSeconds` | The task waited too long for a slot on `from` and starts on `to` instead (see [the queue](#the-queue)) |
+| `moved` | `from`, `to`, `waitedSeconds` | The task waited too long for a slot on `from`, the owner said yes, and it starts on `to` instead (see [the queue](#the-queue)) |
 | `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
 | `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
 | `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
@@ -575,9 +575,8 @@ one for that model starts (`running`) and gets
 straight to work without queueing again; model calls inside a job are still
 limited per model by `tasks.split.maxConcurrency` as before.
 
-A task that waits too long can move to another model. This is off until
-`tasks.queue.overflow` lists the models that waiting tasks may move to, and
-being on that list is the owner's permission, so nothing is asked:
+A task that waits too long can move to another model, after asking. This is off
+until `tasks.queue.overflow` lists the models that may be offered:
 
 ```yaml
 tasks:
@@ -585,13 +584,27 @@ tasks:
     overflow: { afterMinutes: 15, models: ["anthropic/some-model"] }
 ```
 
-After `afterMinutes` (1 to 1440) the task goes to the best model on the list
+After `afterMinutes` (1 to 1440) the core looks for the best model on the list
 that has the skill, has a free slot at that moment and is allowed by the
-task's data level, provider rule, budget and files; the timeline gets a `moved`
-event. While there is none, it keeps its place and looks again every ten
-seconds. A task that names its `model` never moves. The wait starts again after
-a restart. A listed model that costs money is used without a question, so give
-its provider a [budget](#budgets-and-spend).
+task's data level, provider rule, budget and files. It asks the owner with an
+`approval` event (`command`: `move this task to <model>`, tier `publish`, so no
+named token can answer it). The `reason` names the task, how long it waited,
+both data levels and the likely cost: the average of the same person's earlier
+jobs on that model this month, or else its `price`. The task stays `queued` and
+keeps its place while the question is open.
+
+- After a yes it starts on that model and the timeline gets a `moved` event. If
+  the model has no free slot any more, it moves when one is free; if the budget
+  ran out meanwhile, it stays.
+- After a no, or no answer in ten minutes, it stays in its place and is not
+  asked again for that model, also not after a restart. Another listed model
+  may still be offered.
+- If its own turn comes first, it starts there and the question is closed.
+- During [quiet hours](#quiet-hours-and-bottlenecks) it does not ask; it asks
+  when they end if the task still waits.
+
+It looks again every ten seconds. A task that names its `model` is never asked
+about. The wait starts again after a restart.
 
 A waiting task, wherever it is returned (`GET /api/tasks`,
 `GET /api/tasks/:id`, `POST /api/tasks`), has:
@@ -1918,8 +1931,9 @@ older ones were dropped. If no channel takes the message, they stay held and
 are tried again each minute. Runs and watchers do not ask to stop, fix or
 rerun anything during quiet hours. A watcher asks at its first check after
 they end if the problem is still there; a run notes that it did not ask, and
-`annex run stop` still works. Task approvals, Telegram and Discord chats are
-not affected.
+`annex run stop` still works. A task that [waits too long](#the-queue) is not
+offered another model until they end. Other task approvals, Telegram and
+Discord chats are not affected.
 
 Held alerts also include the Web Push alert (see
 [Push notifications](#push-notifications)); they go out as one push.
