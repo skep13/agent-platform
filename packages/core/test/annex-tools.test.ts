@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { AnnexNetwork, runText, type Fetch } from "../src/annex-network.js";
 import { annexTools } from "../src/annex-tools.js";
@@ -36,7 +36,10 @@ async function setup(linked = true, status = "passed") {
   };
   const network = new AnnexNetwork(mkdtempSync(join(tmpdir(), "annex-home-")), { ANNEX_HUB_URL: "https://hub.test" }, hub);
   if (linked) await network.link(KEY);
-  const root = mkdtempSync(join(tmpdir(), "annex-job-"));
+  const around = mkdtempSync(join(tmpdir(), "annex-job-"));
+  const root = join(around, "job");
+  mkdirSync(root);
+  writeFileSync(join(around, "outside.txt"), "not this project's");
   writeFileSync(join(root, "index.html"), "<h1>hi</h1>");
   writeFileSync(join(root, ".env"), "SECRET=1");
   mkdirSync(join(root, ".private"));
@@ -86,9 +89,12 @@ describe("annexTools", () => {
     expect(r.output).toContain("https://hub.test/desktop");
   });
 
-  it.each([".env", ".private/a.txt", "../outside.txt", "missing.txt"])("never sends %s", async (path) => {
-    const { tool, context, sent, asked } = await setup();
-    expect((await tool("annex_sandbox").run({ files: [path] }, context(true))).ok).toBe(false);
+  it.each([".env", ".private/a.txt", "../outside.txt", "<root>/../outside.txt", "missing.txt"])("never sends %s", async (given) => {
+    const { tool, context, sent, asked, root } = await setup();
+    const path = given.replace("<root>/..", dirname(root));
+    const r = await tool("annex_sandbox").run({ files: [path] }, context(true));
+    expect(r.ok).toBe(false);
+    if (given.startsWith("<root>")) expect(r.output).toContain("outside the job's folder");
     expect(asked).toEqual([]);
     expect(sent).toEqual([]);
   });

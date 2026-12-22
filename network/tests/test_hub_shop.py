@@ -120,8 +120,32 @@ class Shop(LiveHub):
         self.assertIn(t["id"], [x["id"] for x in self.room.approved_tools()], "one person counts once")
         self.as_("bob", "POST", "/api/shop/report", {"id": t["id"]})
         self.assertNotIn(t["id"], [x["id"] for x in self.room.approved_tools()])
+        self.runner("pi", ["code"])
+        self.assertIn("no tool called", self.as_("ann", "POST", "/api/shop/run", {"name": t["name"], "input": "1"})[1]["error"])
+
+    def test_only_its_author_or_the_host_deletes_a_tool(self):
+        there = lambda: self.store.q("SELECT id FROM shop_tools WHERE name='word-count'").fetchone()
+        for who in ("ann", "host"):
+            self.as_("ann", "POST", "/api/shop/save", TOOL)
+            tid = there()["id"]
+            self.assertEqual(self.as_("bob", "POST", "/api/shop/delete", {"id": tid})[0], 403)
+            self.assertTrue(there())
+            self.assertEqual(self.as_(who, "POST", "/api/shop/delete", {"id": tid})[0], 200)
+            self.assertIsNone(there())
 
     # ---- using them
+    def test_a_day_has_a_limit_and_so_has_the_input(self):
+        self.runner("pi", ["code"])
+        run = lambda text: self.as_("ann", "POST", "/api/shop/run", {"name": "calc", "input": text})
+        st, d = run("1" * (shop.INPUT_MAX + 1))
+        self.assertEqual(st, 400)
+        self.assertIn("too much input", d["error"])
+        self.store.set("tools_per_day", 1)
+        self.assertEqual(run("1+1")[0], 200)
+        self.assertEqual(run("1+1")[0], 429)
+        said = self.room.call_tool(self.store.project(self.project("ann")), {"name": "qwen"}, "calc", "1+1", {})
+        self.assertIn("today's limit", said)
+
     def test_every_starter_tool_works_on_its_own_example(self):
         self.runner("pi", ["code"])
         for t in self.room.approved_tools():
@@ -203,6 +227,8 @@ class Shop(LiveHub):
         self.assertEqual(self.request("POST", "/api/runner/shot", shot, token=self.runners["desk"])[0], 200)
         self.assertNotEqual(self.request("POST", "/api/runner/shot", dict(shot, image=base64.b64encode(b"<html>").decode()),
                                          token=self.runners["desk"])[0], 200)
+        big = base64.b64encode(JPEG + b"0" * shop.SHOT_MAX).decode()
+        self.assertNotEqual(self.request("POST", "/api/runner/shot", dict(shot, image=big), token=self.runners["desk"])[0], 200)
         # a private project: its owner watches, everyone else sees only that the desktop is busy
         self.assertEqual(self.as_("ann", "GET", "/api/desktop")[1]["current"]["project"], "Budget")
         for n in ("bob", None):
@@ -212,6 +238,8 @@ class Shop(LiveHub):
         self.finish("desk", job, "> open index.html\nTitle: Budget\n")
         t.join(5)
         self.assertIn("Title: Budget", out["text"])
+        for n in ("bob", None):
+            self.assertEqual(self.as_(n, "GET", "/api/desktop")[1]["recent"], [], "nor do they see it afterwards")
         sid = self.as_("ann", "GET", "/api/desktop")[1]["recent"][0]["shots"][0]["id"]
         self.assertEqual(self.fetch(f"/api/desktop/shot/{sid}")[0], 404)
         self.assertNotIn(job["run"], [r["id"] for r in self.as_("ann", "GET", "/api/alpine")[1]["recent"]])
@@ -388,8 +416,12 @@ class Pictures(unittest.TestCase):
             os.mkdir(out)
             with open(secret, "wb") as f:
                 f.write(JPEG + b"token")
-            os.symlink(secret, os.path.join(out, "live.jpg"))
-            os.link(secret, os.path.join(out, "01.jpg"))
+            os.symlink(secret, os.path.join(out, "04.jpg"))
+            with open(os.path.join(d, "other"), "wb") as f:
+                f.write(JPEG)
+            os.link(os.path.join(d, "other"), os.path.join(out, "01.jpg"))
+            with open(os.path.join(out, "05.jpg"), "wb") as f:
+                f.write(JPEG + b"0" * runner.SHOT_MAX)
             with open(os.path.join(out, "02.jpg"), "wb") as f:
                 f.write(b"not a picture")
             with open(os.path.join(out, "03.jpg"), "wb") as f:
