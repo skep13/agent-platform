@@ -7,7 +7,7 @@ import { Auth } from "../src/auth.js";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
-import { consentTo } from "../src/cloud-consent.js";
+import { consentCovers, consentTo } from "../src/cloud-consent.js";
 import { writeMemory } from "../src/knowledge.js";
 import type { ChatFn, ToolCall, TurnRequest } from "../src/llm.js";
 import { ProjectStore } from "../src/projects.js";
@@ -78,7 +78,7 @@ async function setup(offline: string[] = ["home"], extra: Record<string, unknown
     return task.status !== "queued" && task.status !== "running" ? task : undefined;
   });
   const start = (options: TaskOptions = { data: "local-only" }, by?: Parameters<TaskStore["create"]>[2], files?: Parameters<TaskStore["create"]>[3]) => tasks.create("Say hello", options, by, files).id;
-  return { config, registry, guard, tasks, projects, home, dir, sent, question, settled, start };
+  return { config, registry, guard, tasks, open, projects, home, dir, sent, question, settled, start };
 }
 
 const failure = (task: Task) => (task.events.at(-1) as { error?: string }).error;
@@ -246,17 +246,19 @@ describe("a local-only task with no local model", () => {
     ids.forEach((id) => s.tasks.stop(id));
   });
 
-  it("does so for a text task that was already running, but not for a coding job with a worktree", async () => {
+  it("does so for a text task that was already running, but not for a coding job with a worktree or a split task", async () => {
     const kept = { dir: tmp("data"), home: tmp("home") };
     const at = new Date().toISOString();
     const saved = (id: string, extra: object[]) => ({
       id, prompt: "Say hello", status: "running", skill: "answer", createdAt: at, updatedAt: at, result: null, options: { data: "local-only" }, createdBy: { kind: "owner" }, started: { at, model: "home/small" },
       events: [{ type: "created", at, prompt: "Say hello" }, { type: "routed", at, skill: "answer", reason: "test", by: null }, ...extra, { type: "approval", at, id: "q", command: "send this task to private/mid", reason: "", tier: "publish" }],
     });
-    writeFileSync(join(kept.dir, "tasks.json"), JSON.stringify([saved("text", []), saved("code", [{ type: "sandbox", at, repo: "r", path: "p", branch: "b" }])]));
+    writeFileSync(join(kept.dir, "tasks.json"), JSON.stringify([saved("text", []), saved("code", [{ type: "sandbox", at, repo: "r", path: "p", branch: "b" }]), saved("split", [{ type: "plan", at, by: null, split: true, reason: "two parts", subtasks: [] }])]));
     const s = await setup(["home"], {}, kept);
+    expect(s.tasks.get("text")!.started).toBeUndefined();
     expect((await s.question("text")).id).not.toBe("q");
     expect(s.tasks.get("code")).toMatchObject({ status: "failed" });
+    expect(s.tasks.get("split")).toMatchObject({ status: "failed" });
     expect(s.sent).toEqual([]);
   });
 
@@ -268,6 +270,37 @@ describe("a local-only task with no local model", () => {
     s.tasks.setRemoteApprover({ reachable: () => true, channel: () => "phone", confirm: async (question) => (heard.push(question), { yes: true, who: "me" }) });
     expect((await s.settled(id)).status).toBe("awaiting_approval");
     expect(heard).toEqual([expect.stringContaining("send this task to private/mid")]);
+  });
+
+  it("puts it to the phone when the connection comes up later, once", async () => {
+    const s = await setup();
+    const heard: string[] = [];
+    let isConnected = false;
+    s.tasks.setRemoteApprover({ reachable: () => isConnected, channel: () => "phone", confirm: (question) => (heard.push(question), new Promise(() => undefined)) });
+    const [waiting, answered] = [s.start(), s.start()];
+    s.tasks.answerApproval(answered, (await s.question(answered)).id, "deny");
+    await s.question(waiting);
+    await s.settled(answered);
+    expect(heard).toEqual([]);
+    isConnected = true;
+    await until(() => heard.length > 0);
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(heard).toEqual([expect.stringContaining("send this task to private/mid")]);
+    s.tasks.stop(waiting);
+  });
+
+  it("takes the question back from the phone when another connection takes over or the owner answers at the desk", async () => {
+    const s = await setup();
+    const signals: AbortSignal[] = [];
+    const connect = () => s.tasks.setRemoteApprover({ reachable: () => true, channel: () => "phone", confirm: (_question, settled) => (signals.push(settled), new Promise(() => undefined)) });
+    connect();
+    const id = s.start();
+    const asked = await s.question(id);
+    connect();
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
+    s.tasks.answerApproval(id, asked.id, "deny");
+    await s.settled(id);
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
   });
 
   it("goes to a local model after such a restart when there is one again", async () => {
@@ -289,6 +322,28 @@ describe("a local-only task with no local model", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(again.tasks.get(id)!.status).toBe("stopped");
     expect(again.tasks.get(id)!.events.at(-1)!.type).toBe("stopped");
+  });
+
+  it("does not start a restored task that is cancelled right after the restart", async () => {
+    const kept = { dir: tmp("data"), home: tmp("home") };
+    const s = await setup(["home"], {}, kept);
+    const id = s.start();
+    await s.question(id);
+    const again = await setup(["home"], {}, { dir: tmp("data"), home: tmp("home") });
+    writeFileSync(join(again.dir, "tasks.json"), JSON.stringify([s.tasks.get(id)]));
+    const restored = again.open();
+    expect(restored.get(id)!.status).toBe("queued");
+    restored.cancel(id);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(restored.get(id)!.status).toBe("stopped");
+    expect(restored.get(id)!.events.at(-1)!.type).toBe("stopped");
+    s.tasks.stop(id);
+  });
+
+  it("covers the model that was named and no other of the same provider", () => {
+    const MID = { id: "private/mid", provider: "private", data: "no-training" } as const;
+    expect(consentCovers(consentTo(MID, "task"), MID)).toBe(true);
+    expect(consentCovers(consentTo(MID, "task"), { ...MID, id: "private/other" })).toBe(false);
   });
 
   it("stops when the task is stopped while it asks", async () => {
@@ -367,6 +422,7 @@ describe("a local-only chat with no local model", () => {
   it.each<[string, Record<string, unknown>, (saved: string) => string]>([
     ["the provider may train on the text now", levelOfPrivate("allow"), (saved) => saved],
     ["the yes is from before it said what it covers", {}, (saved) => saved.replace(/"cloudModel":\{[^}]*\}/, '"cloudModel":"private/mid"')],
+    ["the yes was for other kinds of text", {}, (saved) => saved.replace(/("cloudModel":\{[^}]*"sends":)\[[^\]]*\]/, '$1["what was said in it"]')],
   ])("asks again after a restart when %s", async (_why, extra, rewrite) => {
     const s = await chatSetup();
     const { id } = await s.chats.create({ data: "local-only" });

@@ -141,6 +141,7 @@ export interface RemoteApprover {
 }
 
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
+const REMOTE_CHECK_MS = 1_000;
 const MS_PER_MINUTE = 60_000;
 const SHORT_ID_CHARS = 8;
 const OWNER = "owner";
@@ -1137,7 +1138,8 @@ export class TaskStore extends EventEmitter {
 
   private askRemote(task: Task, req: { command: string; reason: string; tier: Tier }, finish: (d: ApprovalDecision, by: string) => void): () => void {
     const remote = this.remote;
-    if (!remote || task.options?.interactive || !remote.reachable()) return () => undefined;
+    if (!remote || task.options?.interactive) return () => undefined;
+    if (!remote.reachable()) return this.askRemoteOnceReachable(remote, task, req, finish);
     const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
     const settled = new AbortController();
     const channel = remote.channel();
@@ -1149,6 +1151,17 @@ export class TaskStore extends EventEmitter {
       (e) => this.record(task, "service", null, "ask by phone", req.command, `failed: ${errorText(e)}`),
     );
     return () => settled.abort();
+  }
+
+  private askRemoteOnceReachable(remote: RemoteApprover, ...asked: Parameters<TaskStore["askRemote"]>): () => void {
+    let stop = () => clearInterval(timer);
+    const timer = setInterval(() => {
+      if (!remote.reachable()) return;
+      clearInterval(timer);
+      stop = this.askRemote(...asked);
+    }, REMOTE_CHECK_MS);
+    timer.unref();
+    return () => stop();
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
