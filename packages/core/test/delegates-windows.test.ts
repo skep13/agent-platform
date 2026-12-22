@@ -136,7 +136,7 @@ describe.skipIf(!onWindows)("delegates installed as shims on Windows", () => {
     mkdirSync(join(bin, "node_modules", "pkg", "bin"), { recursive: true });
     writeFileSync(join(bin, "node_modules", "pkg", "bin", "cli.js"), ECHO_ARGV);
     writeFileSync(join(bin, "npmstyle.cmd"), '@ECHO off\r\nSETLOCAL\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\pkg\\bin\\cli.js" %*\r\n');
-    writeFileSync(join(bin, "viaps.ps1"), "[Console]::Out.Write((ConvertTo-Json -Compress -InputObject @($args)))\r\n");
+    writeFileSync(join(bin, "viaps.ps1"), `& "${process.execPath}" "$PSScriptRoot\\echo-argv.js" @args\r\n`);
     return bin;
   }
 
@@ -181,5 +181,5 @@ describe.skipIf(!onWindows)("delegates installed as shims on Windows", () => {
   it("runs a .ps1 delegate", async () => {
     const bin = installFake();
     expect(JSON.parse(await runFake("viaps.ps1", ["one", "two words"], bin))).toEqual(["one", "two words"]);
-  }, 60_000);
+  }, 120_000);
 });

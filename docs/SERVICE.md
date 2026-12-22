@@ -57,6 +57,13 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+## One core per data directory
+
+A core locks its data directory (`core.lock`, which the system frees when the process ends,
+also after a crash) and takes its port before it reads anything there. If another core has
+the directory, or the port is in use, it says so and stops, and no stored job changes. To
+run two cores, give each its own `dataDir` and `server.port`.
+
 ## Task storage: files or SQLite
 
 By default the task list is kept in `tasks.json` in the data directory. Set

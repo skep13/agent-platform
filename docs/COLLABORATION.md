@@ -52,6 +52,23 @@ changes that touch the same files should be done one at a time, not in parallel.
   `NAMED_IN` finds the ones that name somebody: add the wording of a new notice there. A new table with something of a
   person in it also belongs in `delete_account` and `export_account`.
 
+### 2026-12-22 · drew-codes-things · Review of the desktop app and its macOS release
+
+- Merged the sites and look work into the desktop branches (#51, #56, #58).
+- The owner token goes only to a core that proves it knows it (`GET /api/core-proof`): with no core
+  running, any program on the port got it. A core older than this shows its sign-in page in the app.
+- The app starts a core only where nothing listens, one search at a time; `localhost` tries every
+  address. Its log is private, the first commit works for people who sign commits, a core at an IPv6
+  address no longer hangs the starting page, and a core on `0.0.0.0` or `::` opens signed in.
+- One core per data folder: a core locks it (`core.lock`) and takes its port before it reads a stored
+  job, so a second start changes nothing. See SERVICE.md.
+- Release workflow: the app is compiled before the secrets are there, they stay in the signing step,
+  actions are at commits, and Node.js is a fixed version with a checksum. It still has never run:
+  that needs the owner's Apple account.
+- The Windows `.ps1` test had been close to its time limit on every run; it is quicker now.
+- Left as they are: opening the app twice on Windows or Linux gives two windows, and the second uses
+  the core of the first; a signed build without the notarisation key still drafts a release.
+
 ### 2026-12-22 · Claude Code · The agent loop, Oriel first
 
 - `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
@@ -1916,6 +1933,36 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · The desktop app starts its own core
+
+`apps/desktop` now carries a core: `scripts/bundle-core.mjs` copies the built core, web app,
+skill store, both adapters and their locked production packages into `src-tauri/core/`, and a
+self-contained Node.js into `src-tauri/binaries/` (both gitignored; `tauri.bundle.conf.json`
+adds them to the bundle). On launch the app opens a core that already answers, else starts its
+own with `~/.annex/config.yaml` (written on first launch if missing), waits for the core's
+`annex-ready` line, and opens the chat page signed in. Quitting closes the core's stdin
+(`ANNEX_EXIT_WITH_PARENT=1` in `packages/core/src/main.ts`), so a crash also takes it down.
+Tried in the built app with a scratch HOME on port 4472: first launch, quit, `kill -9`, an
+already-running core left alone, and the starting page's Try again. See docs/DESKTOP.md.
+
+### 2026-12-19 · Claude · Desktop tray, shortcut, notifications and a remote core
+
+Tried in the built app and fixed what was off: the tray now has a template icon
+(`icons/tray.png`, made by `scripts/oriel-icons.py --tray`), the global shortcut was Win+Shift+Space
+on Windows and Linux while the menu said Ctrl (now Ctrl), the window comes back when the whole
+app was hidden, a core on another machine gets notifications for its own address only (a runtime
+capability), and an https core is opened instead of being reported unreachable. Tray Reload finds
+the core again like start-up does. The notification banner could not be checked from the test tools.
+
+### 2026-12-19 · Claude · Signed, notarised macOS build
+
+`.github/workflows/desktop-release.yml` (by hand, or a tag `oriel-v*`) builds Oriel.app with its core
+for both architectures, signs with the hardened runtime and `src-tauri/Entitlements.plist` (Node needs
+JIT), notarises with an App Store Connect API key, staples, checks with `codesign`/`stapler`/`spctl`,
+starts the bundled core once, and uploads disk images; a tag drafts a release. The owner's account
+steps and the six secrets are in docs/RELEASE-MACOS.md. Without secrets it signs ad hoc. Only the ad hoc
+build was tried locally (core starts under the hardened runtime); the workflow has not run yet.
 
 ### 2026-12-19 · Claude · Hermes support removed
 

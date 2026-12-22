@@ -5,7 +5,9 @@
 
 Writes brand/oriel.svg and the web app's mark.svg and icon.svg (the bird alone, light or dark to
 match the system), icon-192.png and icon-512.png (the bird on a full near-black square, for
-phones), and the desktop app's icons (the bird on a rounded tile, through `tauri icon`).
+phones), the desktop app's icons (the bird on a rounded tile, through `tauri icon`) and its
+menu bar icon (`tray.png`: the bird as a black shape with its eye cut out, which macOS tints
+to match the menu bar). `--tray` writes only the menu bar icon.
 Needs rsvg-convert (Homebrew: librsvg) and the repo's npm install.
 """
 from __future__ import annotations
@@ -67,6 +69,19 @@ def tile(rows: list[str], size: int, full: bool) -> str:
     )
 
 
+def tray(rows: list[str]) -> str:
+    """The bird in one colour on a clear background, for the menu bar."""
+    w, h = len(rows[0]), len(rows)
+    side = max(w, h) + 2
+    cells = "".join(
+        f'<rect x="{(side - w) / 2 + x:g}" y="{(side - h) / 2 + y:g}" width="1.02" height="1.02"/>'
+        for y, r in enumerate(rows)
+        for x, c in enumerate(r)
+        if c in "#t"
+    )
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">{cells}</svg>\n'
+
+
 def png(svg: str, size: int, out: str) -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".svg", delete=False) as f:
         f.write(svg)
@@ -81,6 +96,10 @@ def main() -> int:
         print("rsvg-convert is missing (Homebrew: brew install librsvg)", file=sys.stderr)
         return 1
     rows = bitmap()
+    png(tray(rows), 44, os.path.join(ROOT, "apps/desktop/src-tauri/icons/tray.png"))
+    if "--tray" in sys.argv:
+        print("wrote apps/desktop/src-tauri/icons/tray.png")
+        return 0
     svg = mark(rows)
     for path in ("brand/oriel.svg", "apps/web/public/mark.svg", "apps/web/public/icon.svg"):
         with open(os.path.join(ROOT, path), "w", encoding="utf8") as f:

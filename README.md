@@ -170,11 +170,14 @@ and its service and shared resources are not part of a personal install.
   a LaunchAgent (macOS); `annex uninstall` removes it. Windows is not
   supported yet. See [docs/SERVICE.md](docs/SERVICE.md). `annex install
   --system` runs the core under its own account on Linux and macOS.
-- **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
-  sign-in page (email and password, Google, GitHub or company SSO,
-  with two-factor codes). Provider sign-ins open in your system browser and
-  return to the app through an `annex://` link. It is built by hand and is
-  not part of CI.
+- **Desktop app:** `apps/desktop` is a Tauri app around the chat page. It
+  carries its own core: on first launch it writes a default config under
+  `~/.annex`, starts the core and opens the chat page signed in, and quitting
+  it stops that core. A core that is already running stays in charge. The
+  network hub's provider sign-ins (Google, GitHub or company SSO) open in your
+  system browser and return to the app through an `annex://` link. See
+  [docs/DESKTOP.md](docs/DESKTOP.md). CI builds it without a core;
+  [docs/RELEASE-MACOS.md](docs/RELEASE-MACOS.md) covers the signed macOS build.
 - **Websites:** the Room of AIs, Oriel and Annex sites, plus an Annex app
   preview on sample data, build from the design lab in `apps/chat-design`
   (`npm run build:sites -w @agent-platform/chat-design`; `npm run dev:sites`
@@ -239,12 +242,13 @@ annex code --repo myapp "fix the failing test"
 annex apply <id>                             # merge a finished task's branch
 ```
 
-The desktop app needs Rust and the Tauri prerequisites for your system. The
-bundle build (`tauri build --bundles app`) makes a macOS app bundle:
+The desktop app needs Rust and the Tauri prerequisites for your system. Its
+build puts the core and a Node.js runtime inside the app bundle
+([docs/DESKTOP.md](docs/DESKTOP.md)):
 
 ```bash
-npm -w @agent-platform/desktop run dev       # run it
-npm -w @agent-platform/desktop run build     # build the app bundle
+npm -w @agent-platform/desktop run dev       # run it (opens a running core)
+npm -w @agent-platform/desktop run build     # build Oriel.app with its own core
 ```
 
 To run the checks CI runs (type checks and tests for core, the Anthropic

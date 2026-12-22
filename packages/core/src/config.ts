@@ -233,9 +233,26 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
   };
 }
 
+/** A host as a socket wants it: an IPv6 address without the brackets it has in a URL. */
+export const bareHost = (host: string): string => host.trim().replace(/^\[|\]$/g, "");
+
 export function isLoopbackHost(host: string): boolean {
-  const bare = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const bare = bareHost(host).toLowerCase();
   return bare === "localhost" || bare === "::1" || bare === "::ffff:127.0.0.1" || /^127(\.\d{1,3}){3}$/.test(bare);
+}
+
+const REACHED_ON_127 = ["0.0.0.0", "[::]", "[::ffff:0:0]", "[::ffff:7f00:1]"];
+
+/**
+ * The address to open for a core on this machine: one that listens everywhere is reached on
+ * 127.0.0.1. Null for an address no page can be opened at, such as fe80::1%eth0.
+ */
+export function pageUrl(host: string, port: number): string | null {
+  const bare = bareHost(host);
+  const address = `http://${bare.includes(":") ? `[${bare}]` : bare}`;
+  if (!URL.canParse(address)) return null;
+  const { hostname } = new URL(address);
+  return `http://${REACHED_ON_127.includes(hostname) ? "127.0.0.1" : hostname}:${port}`;
 }
 
 function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): AuthMode {

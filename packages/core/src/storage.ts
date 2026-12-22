@@ -4,7 +4,10 @@ import { join, resolve } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 export const DATABASE_FILE = "annex.db";
+export const LOCK_FILE = "core.lock";
 export const BUSY_TIMEOUT_MS = 5_000;
+/** Long enough for a core that is just stopping, as in a restart. */
+const LOCK_WAIT_MS = 2_000;
 const PRIVATE_FILE_MODE = 0o600;
 const SQLITE_BUSY = 5;
 const DAMAGED_CODES = [11, 26];
@@ -65,6 +68,17 @@ function loadSqlite(): Sqlite {
   }
 }
 
+/** The same without Node's note that its SQLite is new, for a core that keeps its tasks in files. */
+function loadSqliteQuietly(): Sqlite {
+  const warn = process.emitWarning;
+  process.emitWarning = () => undefined;
+  try {
+    return loadSqlite();
+  } finally {
+    process.emitWarning = warn;
+  }
+}
+
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const isBusy = (e: unknown): boolean => (e as { errcode?: number }).errcode === SQLITE_BUSY || /database is locked/i.test(errorText(e));
@@ -120,6 +134,31 @@ function connect(path: string, migrations: Migration[]): Shared {
     if (isDamaged(e)) throw damaged(path, errorText(e));
     throw e;
   }
+}
+
+const heldFolders: DatabaseSync[] = [];
+
+/**
+ * Keeps every other core off this data folder for as long as this process lives. The lock is
+ * SQLite's on an empty file, so the system drops it even when the core is killed. Throws a
+ * StorageError "locked" when another core holds it, "unsupported" when this Node has no SQLite.
+ */
+export function holdDataFolder(dataDir: string): void {
+  const { DatabaseSync } = loadSqliteQuietly();
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const path = resolve(join(dataDir, LOCK_FILE));
+  preparePrivateFile(path);
+  const db = new DatabaseSync(path);
+  try {
+    db.exec(`PRAGMA busy_timeout = ${LOCK_WAIT_MS}`);
+    db.exec("PRAGMA journal_mode = MEMORY");
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (e) {
+    db.close();
+    if (isBusy(e)) throw new StorageError(`Another core is using ${resolve(dataDir)}. Open that one, or stop it first.`, "locked");
+    throw e;
+  }
+  heldFolders.push(db);
 }
 
 const damaged = (path: string, detail: string): StorageError =>

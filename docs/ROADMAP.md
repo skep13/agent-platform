@@ -230,8 +230,18 @@ Some later pieces were built first, to make it usable every day.
 - Previews: sites, documents, reports and designs in the app's preview pane.
 - Research + docs jobs: reports with sources, as previews.
 - Tauri desktop app: built, and opens the chat page signed in with this machine's
-  owner token (tried on macOS 2026-12-19 against a local core). Still to try: the
-  tray, the global shortcut, notifications and a core on another machine.
+  owner token (tried on macOS 2026-12-19 against a local core). **Starts its own
+  core (2026-12-19):** the app carries the core and a Node.js runtime; on first
+  launch it writes `~/.annex/config.yaml`, starts the core, opens the chat page
+  signed in, and stops that core when it quits or crashes. A core already running
+  stays in charge ([DESKTOP.md](DESKTOP.md)). **Tray, shortcut, notifications and a
+  core on another machine tried (2026-12-19):** the tray has its own menu bar icon,
+  the shortcut is Ctrl+Shift+Space off macOS to match its menu, and a core on another
+  machine may notify too. Not seen: the notification banner itself. **A signed,
+  notarised macOS build (2026-12-19):** `desktop-release.yml` builds disk images for
+  Apple silicon and Intel, signs, notarises and checks them, and drafts a release
+  for an `oriel-v*` tag ([RELEASE-MACOS.md](RELEASE-MACOS.md)). It needs the owner's
+  Developer ID and API key as secrets; only an ad hoc signed build was tried.
 - One-command Docker install.
 
 ### M5 – Launch
