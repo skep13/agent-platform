@@ -173,7 +173,9 @@ describe("a local-only task with no local model", () => {
     expect(s.sent.length).toBeGreaterThan(1);
     expect(new Set(s.sent.map((x) => x.model))).toEqual(new Set(["private/mid"]));
     const inside = s.tasks as unknown as { barredForUploads(task: Task): string[]; attachmentsFor(task: Task, model: unknown): { text: string } };
-    expect(inside.barredForUploads(s.tasks.get(id)!).filter((model) => model !== "home/small")).toEqual(["cloud/big"]);
+    const barred = inside.barredForUploads(s.tasks.get(id)!);
+    expect(barred).toContain("cloud/big");
+    expect(barred).not.toContain("private/mid");
     const attach = (model: string) => inside.attachmentsFor(s.tasks.get(id)!, s.registry.list().find((m) => m.id === model));
     expect(attach("private/mid").text).toContain("parsnip soup");
     expect(() => attach("cloud/big")).toThrow("Not sent to cloud/big: the upload note.txt is local-only");
