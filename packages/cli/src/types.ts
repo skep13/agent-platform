@@ -47,6 +47,7 @@ export type TaskEvent =
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }
+  | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }

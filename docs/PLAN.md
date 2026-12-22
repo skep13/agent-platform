@@ -215,8 +215,8 @@ When your models are busy, work waits its turn. Nothing is dropped.
 - **The router never queues.** Every request is acknowledged within a second.
 - **Priorities:** urgent, normal and background, with urgent jobs first.
 - **Overflow (opt-in):** a job that has waited too long can move to another
-  model you've allowed (a subscription or a key), within your budget, after
-  asking.
+  model you've allowed (a subscription or a key), within your budget. You
+  allow a model by listing it in the config.
 - **Durable:** the queue is stored on disk; a restart or crash resumes it. A
   failed step is retried once, then reported.
 - **Quiet hours:** long jobs such as training runs can be held for the night,

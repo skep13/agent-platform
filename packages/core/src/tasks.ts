@@ -57,6 +57,7 @@ export class TaskStateError extends Error {
 type BaseEvent =
   | { type: "created"; at: string; prompt: string; uploads?: Upload[] }
   | { type: "requeued"; at: string }
+  | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
@@ -503,6 +504,7 @@ function stepTier(step: AgentStep): Tier {
 export class TaskStore extends EventEmitter {
   private tasks = new Map<string, Task>();
   private running = new Map<string, AbortController>();
+  private movedTo = new Map<string, string>();
   private revisedBy = new Map<string, { name: string }>();
   private persistence: TaskPersistence | null;
   private gate: ModelGate;
@@ -602,6 +604,18 @@ export class TaskStore extends EventEmitter {
 
   private workerAmong(task: Task, skill: Skill, barred: string[]): Model | undefined {
     return this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred);
+  }
+
+  private freeOverflowModel(task: Task, skill: Skill): string | undefined {
+    if (task.options?.model) return undefined;
+    const allowed = this.queue.overflowModels;
+    const unfit = this.registry.list().filter((m) => !allowed.includes(m.id) || !m.skills.includes(skill) || !this.queue.canStartNow(m.id));
+    return this.workerAmong(task, skill, [...unfit.map((m) => m.id), ...this.barredForUploads(task)])?.id;
+  }
+
+  private movedWorker(task: Task, barred: string[]): Model | undefined {
+    const id = this.movedTo.get(task.id);
+    return id === undefined || barred.includes(id) ? undefined : this.registry.list().find((m) => m.online && m.id === id);
   }
 
   private async askBeforeCloud(task: Task, skill: Skill, signal: AbortSignal): Promise<void> {
@@ -1208,8 +1222,14 @@ export class TaskStore extends EventEmitter {
       await this.askBeforeCloud(task, r.skill, signal);
       if (signal.aborted) return;
       let slot = this.slotFor(task, r.skill);
-      release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
+      const taken = await this.queue.takeOrMove(task.id, slot, task.options?.priority ?? "normal", signal, () => this.freeOverflowModel(task, r.skill));
+      release = taken.release;
       if (signal.aborted) return;
+      if (taken.movedFrom !== undefined) {
+        slot = taken.slot;
+        this.movedTo.set(task.id, slot);
+        this.push(task, { type: "moved", at: now(), from: taken.movedFrom, to: slot, waitedSeconds: taken.waitedSeconds ?? 0 });
+      }
       task.status = "running";
       task.started = { at: now(), model: slot };
       this.save(task);
@@ -1245,6 +1265,7 @@ export class TaskStore extends EventEmitter {
       this.push(task, { type: "failed", at: now(), error: errorText(e) });
     } finally {
       release?.();
+      this.movedTo.delete(task.id);
       if (this.running.get(task.id) === controller) this.running.delete(task.id);
     }
   }
@@ -1267,7 +1288,8 @@ export class TaskStore extends EventEmitter {
   }
 
   private async runSingle(task: Task, skill: Skill, signal: AbortSignal): Promise<string> {
-    const worker = this.registry.pick("worker", skill, this.barredForUploads(task));
+    const barred = this.barredForUploads(task);
+    const worker = this.movedWorker(task, barred) ?? this.registry.pick("worker", skill, barred);
     if (!worker) throw this.noModelForUploads(task, "worker");
     const lane = this.lane(task, signal);
     lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
@@ -1288,7 +1310,8 @@ export class TaskStore extends EventEmitter {
 
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
-    let worker = task.options?.model ? this.findModel(task.options.model) : this.registry.pickTaskWorker("code", this.ownersOwn(task), this.barredForUploads(task));
+    const barred = this.barredForUploads(task);
+    let worker = task.options?.model ? this.findModel(task.options.model) : (this.movedWorker(task, barred) ?? this.registry.pickTaskWorker("code", this.ownersOwn(task), barred));
     if (!worker) throw this.noModelForUploads(task, "worker");
     this.guard.check(worker, this.jobOf(task));
     const lane = this.lane(task, signal);
@@ -1624,7 +1647,7 @@ export class TaskStore extends EventEmitter {
 
   private pickWorker(task: Task, skill: Skill, full: string[]): Model | undefined {
     const barred = this.barred(task);
-    const pinned = this.registry.pinned("worker");
+    const pinned = this.movedWorker(task, barred) ?? this.registry.pinned("worker");
     if (pinned && !barred.includes(pinned.id)) return full.includes(pinned.id) ? undefined : pinned;
     const model = this.registry.pick("worker", skill, [...full, ...barred]);
     if (model) return model;

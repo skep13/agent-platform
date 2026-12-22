@@ -14,6 +14,10 @@ describe("budget events in the terminal client", () => {
     expect(renderEvent({ type: "budget", at, scope: "this task", limit: "taskTokens", phase: "warning", used: 900, of: 1000 })).toContain("the token budget for this task: 900 of 1000 used");
   });
 
+  it("shows a task that moved to another model after a long wait", () => {
+    expect(renderEvent({ type: "moved", at, from: "home/big", to: "cloud/mid", waitedSeconds: 1810 })).toContain("Waited 30 min for home/big, so it moved to cloud/mid");
+  });
+
   it("shows a review or rework skipped by the budget or data policy", () => {
     const reason = "Not sent to cloud/big: the monthly budget for overall (1.00) is used up (1.20 used). The review is skipped, and the answer waits for your approval without it.";
     expect(renderEvent({ type: "skipped", at, role: "overseer", model: "cloud/big", reason })).toContain(`Overseer cloud/big skipped: ${reason}`);

@@ -98,6 +98,8 @@ function describe(e: TaskEvent): string {
       return describeApplied(e);
     case "requeued":
       return "The service restarted; the task is back in the queue";
+    case "moved":
+      return `Waited ${Math.max(1, Math.round(e.waitedSeconds / 60))} min for ${e.from}, so it moved to ${e.to}`;
     case "pull_request":
       return e.updated ? `Pushed ${e.branch} again to pull request #${e.number}: ${e.url}` : `Opened pull request #${e.number} on ${e.repo} (${e.branch} into ${e.base}): ${e.url}`;
     case "review_comments":

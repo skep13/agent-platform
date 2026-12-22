@@ -76,6 +76,7 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "requeued"; at: string }
+  | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }

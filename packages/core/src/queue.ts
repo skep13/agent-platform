@@ -8,6 +8,12 @@ export interface QueueSettings {
   perModel: number;
   models: Record<string, number>;
   agingMinutes: number;
+  overflow?: OverflowSettings;
+}
+
+export interface OverflowSettings {
+  afterMinutes: number;
+  models: string[];
 }
 
 export const DEFAULT_QUEUE: QueueSettings = { perModel: 2, models: {}, agingMinutes: 30 };
@@ -15,6 +21,8 @@ export const DEFAULT_QUEUE: QueueSettings = { perModel: 2, models: {}, agingMinu
 export const SLOT_LIMITS = { min: 1, max: 64 };
 
 export const AGING_LIMITS = { min: 0, max: 24 * 60 };
+
+export const OVERFLOW_LIMITS = { min: 1, max: 24 * 60 };
 
 export const ANY_MODEL = "any";
 
@@ -47,6 +55,14 @@ interface Clock {
   pausedAt: number | null;
 }
 
+export interface TakenSlot {
+  slot: string;
+  release: () => void;
+  movedFrom?: string;
+  waitedSeconds?: number;
+}
+
+const OVERFLOW_CHECK_MS = 10_000;
 const RANK: Record<Priority, number> = { high: 0, normal: 1, low: 2 };
 const DURATIONS_KEPT = 20;
 const MS_PER_SECOND = 1000;
@@ -69,7 +85,7 @@ export class JobQueue {
 
   async take(id: string, slot: string, priority: Priority, signal: AbortSignal, { ages = true }: { ages?: boolean } = {}): Promise<() => void> {
     if (signal.aborted) throw new StoppedError();
-    if (this.hasRoom(slot) && !this.waiting.some((w) => w.slot === slot)) return this.occupy(id, slot);
+    if (this.canStartNow(slot)) return this.occupy(id, slot);
     const waiter = await new Promise<Waiter>((resolve, reject) => {
       const entry: Waiter = {
         id,
@@ -91,6 +107,37 @@ export class JobQueue {
       signal.addEventListener("abort", onAbort, { once: true });
     });
     return waiter.release!;
+  }
+
+  get overflowModels(): string[] {
+    return this.settings.overflow?.models ?? [];
+  }
+
+  canStartNow(slot: string): boolean {
+    return this.hasRoom(slot) && !this.waiting.some((w) => w.slot === slot);
+  }
+
+  async takeOrMove(id: string, slot: string, priority: Priority, signal: AbortSignal, freeModel: () => string | undefined): Promise<TakenSlot> {
+    const overflow = this.settings.overflow;
+    if (!overflow || this.canStartNow(slot)) return { slot, release: await this.take(id, slot, priority, signal) };
+    const startedWaiting = this.now();
+    const afterMs = overflow.afterMinutes * MS_PER_MINUTE;
+    const moving = new AbortController();
+    let target: string | undefined;
+    const timer = setInterval(() => {
+      if (this.now() - startedWaiting < afterMs) return;
+      target = freeModel();
+      if (target !== undefined) moving.abort();
+    }, Math.min(afterMs, OVERFLOW_CHECK_MS));
+    try {
+      return { slot, release: await this.take(id, slot, priority, AbortSignal.any([signal, moving.signal])) };
+    } catch (e) {
+      if (signal.aborted || target === undefined) throw e;
+    } finally {
+      clearInterval(timer);
+    }
+    const waitedSeconds = Math.round((this.now() - startedWaiting) / MS_PER_SECOND);
+    return { slot: target, release: await this.take(id, target, priority, signal), movedFrom: slot, waitedSeconds };
   }
 
   recordDuration(slot: string, ms: number): void {

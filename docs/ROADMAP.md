@@ -151,8 +151,8 @@ Some later pieces were built first, to make it usable every day.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
   A local-only job that no local model can take asks the owner before it goes to
-  a named cloud model.
-  Not built: moving a job that waited too long to another model ([PROVIDERS.md](PROVIDERS.md)).
+  a named cloud model, and a job that waited too long may move to another model
+  the owner listed (`tasks.queue.overflow`), within its data level and budget.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
   **Built:** `annex eval` with six fixed tasks per skill, graded by rules with
   no model judge; a score fills only a skill the owner left unscored. Cost and

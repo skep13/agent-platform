@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { StoppedError } from "../src/gate.js";
+import { Guard } from "../src/guard.js";
 import type { ChatFn } from "../src/llm.js";
 import { DEFAULT_QUEUE, JobQueue, type QueueSettings } from "../src/queue.js";
 import { Registry } from "../src/registry.js";
@@ -220,6 +221,93 @@ describe("tasks in the queue", () => {
     const wait = await until(() => tasks.withQueue(tasks.get(b.id)!).queue?.estimatedWaitSeconds ?? undefined);
     expect(wait).toBeGreaterThan(35);
     expect(wait).toBeLessThanOrEqual(40);
+  });
+
+  describe("moving a task that waited too long", () => {
+    const FULL = "home/coder";
+    const SPARE = "spare/helper";
+    const SOON = 0.0005;
+
+    async function twoModels(overflow: QueueSettings["overflow"], extra: { spare?: Record<string, unknown>; budgets?: unknown } = {}) {
+      const { chat, release } = heldChat();
+      const asked: string[] = [];
+      const cfg = normalizeConfig({
+        server: { auth: "off" },
+        providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }, { id: "spare", baseUrl: "http://spare.test/v1", data: "local-only", ...extra.spare }],
+        models: { [FULL]: { roles: ["worker", "overseer"], skills: ["code"], score: 0.9 }, [SPARE]: { roles: ["worker"], skills: ["code"], score: 0.4 } },
+        ...(extra.budgets ? { budgets: extra.budgets } : {}),
+      });
+      const reg = new Registry(cfg, async (p) => [p.id === "home" ? "coder" : "helper"]);
+      await reg.refresh();
+      const tasks = new TaskStore(reg, (req) => (asked.push(`${req.provider.id}/${req.model}`), chat(req)), null, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, { perModel: 1, models: {}, agingMinutes: 0, overflow }, new Guard(() => reg.list(), cfg, null));
+      const first = tasks.create("first", CODE);
+      await until(() => statusOf(tasks, first.id) === "running");
+      const movedOf = (id: string) => tasks.get(id)!.events.find((e) => e.type === "moved");
+      const staysWaiting = async (id: string) => {
+        await new Promise((r) => setTimeout(r, 150));
+        expect(movedOf(id)).toBeUndefined();
+        expect(statusOf(tasks, id)).toBe("queued");
+      };
+      return { tasks, release, asked, movedOf, staysWaiting };
+    }
+
+    it("moves it to a listed model with a free slot, says so on the timeline, and works there", async () => {
+      const s = await twoModels({ afterMinutes: SOON, models: [SPARE] });
+      const second = s.tasks.create("second", CODE);
+      await until(() => statusOf(s.tasks, second.id) === "running");
+      expect(s.movedOf(second.id)).toMatchObject({ from: FULL, to: SPARE, waitedSeconds: expect.any(Number) });
+      expect(s.tasks.get(second.id)!.started?.model).toBe(SPARE);
+      await s.release("second");
+      await until(() => statusOf(s.tasks, second.id) === "awaiting_approval");
+      expect(s.tasks.get(second.id)!.events).toContainEqual(expect.objectContaining({ type: "assigned", role: "worker", model: SPARE }));
+      const third = s.tasks.create("third", CODE);
+      await until(() => s.movedOf(third.id));
+      const fourth = s.tasks.create("fourth", CODE);
+      await s.staysWaiting(fourth.id);
+      await s.release("first");
+      await until(() => statusOf(s.tasks, fourth.id) === "running");
+      expect(s.tasks.get(fourth.id)!.started?.model).toBe(FULL);
+      expect(s.tasks.queueSnapshot().waiting).toEqual([]);
+    });
+
+    it("stays off unless it is set, and never moves a task that names its model", async () => {
+      const off = await twoModels(undefined);
+      await off.staysWaiting(off.tasks.create("second", CODE).id);
+      const on = await twoModels({ afterMinutes: SOON, models: [SPARE] });
+      await on.staysWaiting(on.tasks.create("second", { ...CODE, model: FULL }).id);
+      const unlisted = await twoModels({ afterMinutes: SOON, models: ["other/one"] });
+      await unlisted.staysWaiting(unlisted.tasks.create("second", CODE).id);
+    });
+
+    it("never moves it past its data level, provider rule or budget", async () => {
+      const cloud = { spare: { data: "allow" } };
+      const overflow = { afterMinutes: SOON, models: [SPARE] };
+      const level = await twoModels(overflow, cloud);
+      await level.staysWaiting(level.tasks.create("second", { ...CODE, data: "local-only" }).id);
+      const rule = await twoModels(overflow, cloud);
+      await rule.staysWaiting(rule.tasks.create("second", { ...CODE, providers: { forbid: ["spare"] } }).id);
+      const budget = await twoModels(overflow, { ...cloud, budgets: { providers: { spare: { monthly: 0 } } } });
+      await budget.staysWaiting(budget.tasks.create("second", CODE).id);
+      expect([...level.asked, ...rule.asked, ...budget.asked]).not.toContain(SPARE);
+    });
+
+    it("lets a waiting task be cancelled", async () => {
+      const s = await twoModels({ afterMinutes: 1, models: [SPARE] });
+      const second = s.tasks.create("second", CODE);
+      await until(() => s.tasks.queueSnapshot().waiting.length === 1);
+      s.tasks.cancel(second.id);
+      expect(statusOf(s.tasks, second.id)).toBe("stopped");
+      await until(() => s.tasks.queueSnapshot().waiting.length === 0);
+    });
+
+    it("is checked in the config", () => {
+      const overflowOf = (overflow: unknown) => normalizeConfig({ tasks: { queue: { overflow } } }).tasks.queue.overflow;
+      expect(overflowOf({ afterMinutes: 15, models: [SPARE] })).toEqual({ afterMinutes: 15, models: [SPARE] });
+      expect(overflowOf(undefined)).toBeUndefined();
+      for (const bad of [{}, { afterMinutes: 0, models: [SPARE] }, { afterMinutes: 1.5, models: [SPARE] }, { afterMinutes: 5, models: [] }, { afterMinutes: 5, models: ["helper"] }, { afterMinutes: 5 }, { afterMinutes: 5, models: [SPARE], ask: true }, 5]) {
+        expect(() => overflowOf(bad)).toThrow(/tasks\.queue\.overflow/);
+      }
+    });
   });
 
   it("checks tasks.queue in config", () => {
