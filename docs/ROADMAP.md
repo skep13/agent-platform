@@ -152,6 +152,7 @@ Some later pieces were built first, to make it usable every day.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
   Secrets it recognises are masked before a message goes to a cloud model.
+  A task whose provider is down goes on with the next model it may use.
   A local-only job that no local model can take asks the owner before it goes to
   a named cloud model, and a job that waited too long may move to another model
   the owner listed (`tasks.queue.overflow`), after asking, within its data level

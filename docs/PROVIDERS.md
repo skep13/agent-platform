@@ -118,6 +118,12 @@ Rules, in order:
 5. If a provider is down or rate-limited, fall back to the next model in the
    slot and note it on the timeline.
 
+Built so far (M2): rule 5 for tasks. When a worker's or overseer's provider
+cannot be reached, is rate-limited or answers with a server error, the task
+goes on with the next model it may use, and asks first when only a cloud model
+is left for a local-only task ([API.md](API.md#when-a-provider-is-down)). A
+chat keeps its model and shows the error.
+
 The eval suite scores cloud models on the same tasks as local ones and also
 records cost and time, so slot choices can weigh quality against price.
 

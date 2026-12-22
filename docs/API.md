@@ -330,7 +330,7 @@ event; nothing happens off the timeline.
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 | `budget` | `scope`, `limit`, `phase` (`warning` or `reached`), `used`, `of` | A call made for this task took a budget past its warning line or its limit (see [budgets](#budgets-and-spend)) |
-| `skipped` | `role` (`worker` or `overseer`), `model`, `reason` | The budget or data policy stopped a review or the rework a reviewer asked for. The latest answer is kept and the task carries on to `awaiting_approval`; `reason` says which limit and what was kept |
+| `skipped` | `role` (`worker` or `overseer`), `model`, `reason` | A model did not answer, so another one is looked for (see [when a provider is down](#when-a-provider-is-down)). Or the budget or data policy stopped a review or the rework a reviewer asked for. The latest answer is kept and the task carries on to `awaiting_approval`; `reason` says which limit and what was kept |
 
 ## Start a task
 
@@ -1378,6 +1378,25 @@ the budget, the provider rule and the files allow.
 - Nothing is asked, and the job is refused as before, when it names its own
   `model`, when nobody is watching the chat (a schedule, a webhook, Telegram),
   when its project was removed, and for a message to a finished task.
+
+### When a provider is down
+
+A connection that fails, a reply that does not come in time, or HTTP 408, 425,
+429 or 5xx counts as down; any other error fails the task as before. The model
+is left out for the rest of that run (all models of the provider, when it could
+not be reached), the timeline gets a `skipped` event with the reason, and the
+next model for the slot takes over.
+
+- Only a model that the task's level, provider rule, budget and files allow. A
+  task that names its `model` is not moved.
+- When only a cloud model is left for a `local-only` task, the owner is asked as
+  above, once for all sub-tasks.
+- A coding job goes on in the same worktree, and the new worker is told so.
+- The review goes to another overseer. With none left the task fails with the
+  error, or, when the worker's outage already showed that provider to be down,
+  the review is skipped and the timeline says so.
+- An outage while a text answer is being revised, or during a revision you asked
+  for, ends as before: the task fails, or keeps its earlier answer.
 
 ### Secrets are masked
 
