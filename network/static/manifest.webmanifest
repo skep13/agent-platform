@@ -1,0 +1,54 @@
+{
+  "name": "Annex",
+  "short_name": "Annex",
+  "description": "The shared network for personal agents: shared compute, a shared sandbox and shared tools.",
+  "id": "/room",
+  "start_url": "/room?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#09090a",
+  "theme_color": "#09090a",
+  "categories": [
+    "productivity",
+    "developer"
+  ],
+  "icons": [
+    {
+      "src": "/icons/annex.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/icons/annex-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/annex-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icons/annex-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icons/annex-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Projects",
+      "url": "/room#projects"
+    },
+    {
+      "name": "Public board",
+      "url": "/board"
+    }
+  ]
+}

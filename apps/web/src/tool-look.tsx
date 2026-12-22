@@ -43,8 +43,23 @@ const host = (url: string) => {
 
 type Look = { icon: string; doing: string; done: string };
 
+/** The part of a step's input worth reading: the path in {"path":"src/queue.ts"}. The input may be cut short. */
+export function plainArg(arg: string): string {
+  if (!arg.trimStart().startsWith("{")) return arg;
+  const keys = ["path", "command", "query", "url", "name", "pattern", "text", "file"];
+  try {
+    const input = JSON.parse(arg) as Record<string, unknown>;
+    const value = keys.map((k) => input[k]).find((v) => typeof v === "string" && v) ?? Object.values(input).find((v) => typeof v === "string" && v);
+    return typeof value === "string" ? value : "";
+  } catch {
+    const cut = new RegExp(`"(?:${keys.join("|")})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(arg);
+    return cut?.[1]?.replace(/\\(["\\/])/g, "$1") ?? "";
+  }
+}
+
 /** How a step reads in the chat: an icon, what it is doing, and what it did. */
-export function toolLook(name: string, arg: string): Look {
+export function toolLook(name: string, input: string): Look {
+  const arg = plainArg(input);
   const a = arg ? ` ${arg}` : "";
   const q = arg ? ` "${arg}"` : "";
   switch (name) {
@@ -66,6 +81,14 @@ export function toolLook(name: string, arg: string): Look {
       return { icon: "globe", doing: `Searching the web for${q}`, done: `Searched the web for${q}` };
     case "web_fetch":
       return { icon: "link", doing: `Reading ${host(arg)}`, done: `Read ${host(arg)}` };
+    case "annex_tool":
+      return arg ? { icon: "globe", doing: `Using Annex tool${a}`, done: `Used Annex tool${a}` } : { icon: "globe", doing: "Looking at Annex's tools", done: "Looked at Annex's tools" };
+    case "annex_sandbox":
+      return { icon: "terminal", doing: "Running it in Annex's sandbox", done: "Ran it in Annex's sandbox" };
+    case "annex_desktop":
+      return { icon: "globe", doing: "Checking it on Annex's desktop", done: "Checked it on Annex's desktop" };
+    case "read_guide":
+      return { icon: "book", doing: "Looking in the guide", done: "Looked in the guide" };
     case "todo_write":
       return { icon: "list", doing: "Updating the plan", done: "Updated the plan" };
     case "remember":

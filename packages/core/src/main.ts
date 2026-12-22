@@ -20,6 +20,8 @@ import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
+import { annexTools } from "./annex-tools.js";
+import { guideRoutes, guideTool } from "./guide-tool.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
@@ -28,6 +30,8 @@ import { PushService } from "./push.js";
 import { trackersFrom } from "./trackers.js";
 import { RunStore } from "./runs.js";
 import { bottleneckRoutes, runRoutes, watcherRoutes } from "./ops-routes.js";
+import { AnnexNetwork } from "./annex-network.js";
+import { annexRoutes } from "./annex-routes.js";
 import { opsDoctorChecks } from "./ops-doctor.js";
 import { isQuietAt } from "./ops-config.js";
 import { findBottlenecks, type Bottleneck } from "./bottlenecks.js";
@@ -117,6 +121,7 @@ for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) co
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
+const annex = new AnnexNetwork(annexHome);
 const chats = agent
   ? new ChatService({
       registry,
@@ -127,7 +132,8 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
-      extraTools: () => mcp?.tools ?? [],
+      // Annex is other people's machines: not for local-only work, and not while the owner is away.
+      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(config.brand.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
@@ -243,7 +249,7 @@ if (process.env.ANNEX_EXIT_WITH_PARENT === "1") {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {

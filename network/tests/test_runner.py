@@ -64,5 +64,23 @@ class CommitKeepsGitConfigOutOfReach(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.repo, "pkg", "util.py")))
 
 
+class DirectRunsLeaveNothingBehind(unittest.TestCase):
+    """A personal agent's direct run gets a folder of its own, removed once the run is over."""
+
+    def test_direct_run_folder_is_removed(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        os.makedirs(os.path.join(tmp.name, "scratch"))
+        cfg = {"work": tmp.name}
+        hub = mock.Mock()
+        hub.call.return_value = {}
+        job = {"run": 7, "project": 0, "direct": True, "files": [{"path": "notes.txt", "content": "hi\n"}]}
+        with mock.patch.object(runner, "execute", return_value=(0, 5, None)):
+            result = runner.do_run(cfg, hub, job)
+        self.assertEqual(result["run"], 7)
+        self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "direct-7")))
+        self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "project-0")))
+
+
 if __name__ == "__main__":
     unittest.main()

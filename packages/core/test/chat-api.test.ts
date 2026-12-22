@@ -135,6 +135,49 @@ describe("chat API", () => {
     expect(rest.at(-1)!.event.type).toBe("done");
   });
 
+  it("takes a message while the agent works, and hands it over before the next step", async () => {
+    const heard: string[] = [];
+    const { api, events } = await setup(async (req) => {
+      heard.push(String(req.messages.at(-1)!.content));
+      return req.messages.some((m) => m.role === "tool") ? { content: "Both done.", toolCalls: [] } : call("run_command", { command: "uname -s" });
+    });
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "first" });
+    const asked = (await events(id, (e) => e.type === "approval")).at(-1)!.event as { id: string };
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "second" })).status).toBe(409); // only when the client means it
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "second", during: true })).status).toBe(202);
+    await api("POST", `/api/chats/${id}/approvals/${asked.id}`, { decision: "deny" });
+    const seen = await events(id, done);
+    expect(heard.at(-1)).toBe("second");
+    expect(seen.filter((e) => e.event.type === "user").map((e) => (e.event as { text: string }).text)).toEqual(["first", "second"]);
+    for (let i = 0; i < 100 && (await api("GET", "/api/chats")).json.chats[0].status !== "idle"; i++) await new Promise((r) => setTimeout(r, 10));
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "third", during: true })).status).toBe(202); // idle: an ordinary message
+    await events(id, done);
+  });
+
+  it("says what was checked, keeps its own reminders out of the chat, and keeps work when the model goes away", async () => {
+    let turns = 0;
+    const { api, events } = await setup(async () => {
+      turns++;
+      if (turns === 1) return call("edit_file", { path: "sum.js", old_text: "a - b", new_text: "a + b" });
+      if (turns === 2) return { content: "", toolCalls: [] };
+      if (turns === 3) return { content: "Fixed.", toolCalls: [] };
+      if (turns === 4) return call("read_file", { path: "sum.js" });
+      throw new Error("home/coder: HTTP 401 no");
+    });
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "fix sum" });
+    const first = await events(id, done);
+    expect(first.at(-1)!.event).toMatchObject({ type: "done", summary: "Fixed.", checks: { state: "not_run" } });
+    const view = (await api("GET", `/api/chats/${id}`)).json;
+    expect(view.messages.filter((m: { role: string }) => m.role === "user")).toEqual([{ role: "user", text: "fix sum" }]);
+    for (let i = 0; i < 100 && (await api("GET", "/api/chats")).json.chats[0].status !== "idle"; i++) await new Promise((r) => setTimeout(r, 10));
+    await api("POST", `/api/chats/${id}/messages`, { text: "look again" });
+    const second = await events(id, (e) => e.type === "error", first.at(-1)!.seq);
+    expect((second.at(-1)!.event as { message: string }).message).toContain("is kept");
+    expect((await api("GET", `/api/chats/${id}`)).json.messages.some((m: { text: string }) => m.text === "look again")).toBe(true);
+  });
+
   it("denies a pending question when stopped, and refuses a second stop", async () => {
     const { api, events } = await setup();
     const id = (await api("POST", "/api/chats", {})).json.id as string;

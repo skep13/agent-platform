@@ -1,0 +1,37 @@
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { parseInvocation } from "../src/args.js";
+import { openAddress, run } from "../src/cli.js";
+
+const files = (map: Record<string, string>) => (path: string) => map[path];
+
+describe("annex open", () => {
+  it("parses with no arguments", () => {
+    expect(parseInvocation(["open"], {}).command).toEqual({ name: "open" });
+    expect(() => parseInvocation(["open", "x"], {})).toThrow();
+  });
+
+  it("signs the browser in through the fragment, only for a core on this machine", () => {
+    expect(openAddress("http://127.0.0.1:4400", "t0k")).toBe("http://127.0.0.1:4400/#login=t0k");
+    expect(openAddress("http://localhost:4400/api", "a b")).toBe("http://localhost:4400/#login=a%20b");
+    expect(openAddress("https://agents.example.com", "t0k")).toBe("https://agents.example.com/");
+    expect(openAddress("http://127.0.0.1:4400", undefined)).toBe("http://127.0.0.1:4400/");
+  });
+
+  it("opens the address and never prints the token", async () => {
+    const opened: string[] = [];
+    const out: string[] = [];
+    const code = await run(["open"], {
+      env: { HOME: "/home/alice" },
+      cwd: "/work",
+      readTextFile: files({ [join("/work", "data", "owner-token")]: "secret-owner\n" }),
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      openUrl: (u) => opened.push(u),
+    });
+    expect(code).toBe(0);
+    expect(opened).toEqual(["http://127.0.0.1:4400/#login=secret-owner"]);
+    expect(out.join("\n")).not.toContain("secret-owner");
+    expect(out.join("\n")).toContain("signed in");
+  });
+});

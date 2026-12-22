@@ -38,6 +38,59 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude Code · The agent loop, Oriel first
+
+- `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
+  half replies, repeat detection, checks from what really ran, room, messages while it works. How it behaves is in
+  [HARNESS-FEATURES.md](HARNESS-FEATURES.md#the-agent-loop).
+- Anything that calls `runAgent` gets it. New stop reasons are `stuck` and `model_error`; `result.checks` is null when no
+  code changed.
+- The terminal chat and ACP cannot send a message while the agent works yet. The web app can.
+- Annex: `[read]`, `[find]` and `[edit]` in `network/hub.py`, helpers in `network/tools.py`. The connector retries.
+
+### 2026-12-22 · Claude · Rounder look, and plainly free
+
+- The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in
+  DECISIONS.md. Corner sizes live in `brand/tokens.css`; the websites work them out from `radius` in `theme.ts`.
+- `.rows` is a group of rows in one rounded card, and `.band` a section set into a rounded panel. The websites and the
+  hub's pages both have them.
+- The web app's changes are in `styles.css` and `chat.css` only, so open branches that touch `Chat.tsx` are unaffected.
+
+### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
+
+- **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in
+  `network/static/help.html` and `packages/core/src/guide-text.ts`; `npm run check` fails if they are out of date.
+  `packages/core/src/guide.ts` finds the answers for both. When you change how something works, change its entry.
+- **Oriel:** `#help` page (`apps/web/src/Help.tsx`), `GET /api/guide`, and a `read_guide` tool in the owner's chats.
+- **Annex:** `/help`; first steps and a tour in `index.html`, from `me.steps` in `/api/state`.
+- **Test before live:** `network/deploy/ship.sh test`, try it, then `ship.sh live`. See docs/HOSTING.md. Don't
+  copy files onto the live hub by hand any more.
+- No AI answers visitors on `/help`: that would put someone's model server behind a public page.
+
+### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
+
+- **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask
+  with `[tool name=…]` or `[desktop]` in a reply; `ask_again` in `hub.py` hands the job back with the answer.
+  A host approves each version of a tool. Runner is v3 (`can`: `code` or `desktop`); v2 runners still work.
+- **Privacy:** `/privacy`, `/api/me/export`, pruning (`keep_logs_days`, `keep_shots_days`), nightly backups kept
+  14 days. The numbers on the page are tested against the settings. Change `TERMS_CHANGED` when the terms or the
+  policy change in a way that matters: members then see a notice.
+- **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
+- **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
+  were never timed out when no project was active.
+- **One design:** `brand/tokens.css` holds the colours and type for Oriel's web app and the hub. The hub's stylesheet,
+  and the bar and footer of its public pages, are built with Tailwind from `apps/chat-design/hub/` into `network/static/`
+  and committed, so running a hub still needs only Python. After changing a hub page, its bar or its colours run
+  `npm run build:hub -w @agent-platform/chat-design`; `npm run check` fails if you forget.
+- **Oriel to Annex:** `packages/core/src/annex-tools.ts` (`annex_tool`, `annex_sandbox`, `annex_desktop`). Each asks the
+  owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
+  that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
+- **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted.
+- **Then with a real model** (Qwen4 35B): it spent its whole answer limit thinking and handed in nothing. `connector.ask`
+  now asks again with twice the room and thinking off, remembers that for the rest of the task, and tells the hub
+  (`cut` in `/api/agent/reply`) if there is still no answer. Members get it when they fetch `connector.py` again.
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
@@ -1880,3 +1933,150 @@ starts the bundled core once, and uploads disk images; a tag drafts a release. T
 steps and the six secrets are in docs/RELEASE-MACOS.md. Without secrets it signs ad hoc. Only the ad hoc
 build was tried locally (core starts under the hardened runtime); the workflow has not run yet.
 
+### 2026-12-19 · Claude · Hermes support removed
+
+The project will not use Hermes Agent; it was only ever there for testing. Oriel is the personal
+agent and Annex the global network, so there is nothing to bring over from Hermes. Removed
+`annex import hermes` (`import-hermes.ts`, `POST /api/import/hermes`, the CLI command and client
+call), the Hermes check in `/api/doctor`, their tests, `docs/HERMES-TEARDOWN.md`, and the Hermes
+mentions in README, RATIONALE, ROADMAP and API. The older entries above are left as they were.
+`network/hub.py` still matches "hermes" in model names: that is the Nous Hermes model family.
+
+### 2026-12-19 · Claude · Annex drops Apple sign-in; Oriel opens signed in with `annex open`
+
+- **Annex:** Apple sign-in is gone (the owner's choice): `auth.py`, the hub's routes and the
+  form-post callback, the sign-in button logo, the desktop app's provider list and the READMEs.
+  Email and password, Google, GitHub and company SSO stay.
+- **Oriel needs no sign-in on its own machine.** I first let loopback requests in without a
+  token, then backed it out: it breaks Drew's "owner is not loopback" rule for a reason (a
+  reverse proxy such as plain nginx forwards visitors as `127.0.0.1` with no forwarding header).
+  Instead the token is handed over for you: `annex open` opens the app in the browser signed in
+  (the token rides in the URL fragment, as the desktop app already does, and is never printed),
+  and the sign-in boxes on `localhost` say so. The address still grants nothing.
+
+### 2026-12-19 · Claude · Annex home page and an installable web app
+
+- The hub's front page (`network/static/home.html`) is Annex's now, in the Annex look (Geist,
+  teal): the pitch, how projects and pairs work, the two layers, the four rules from NETWORK.md,
+  and browser / app / Oriel. Live numbers come from `/api/public`, which now also says whether
+  the sandbox is up.
+- Installable: `manifest.webmanifest`, `sw.js` (page shell and icons only; `/api`, `/auth`,
+  `/site`, `/setup` are never cached), `offline.html` and icons (PNG from `icons/annex.svg`).
+  `/room` and the home page link the manifest. The desktop app's `annex://` sign-in is untouched.
+- `/api/app-downloads` pointed at the old app's releases; it now lists Oriel files only once
+  the host names a release (`hub.py set app_version X`), else just the releases page.
+- Branch `annex-home-pwa`, stacked on `signins` (#47).
+
+### 2026-12-19 · Claude · N1: email checks, account deletion, the sandbox for personal agents
+
+- New accounts confirm their email before connecting a model or using the sandbox; accounts
+  from before this change are let through (`email_check_since`, set on first start), and
+  `email_checks off` switches it off. A *Send the link again* button, rate-limited.
+- Password-reset emails: five an hour per address.
+- Settings → *Delete your account*: account, AIs, projects and their files, runs, sign-ins.
+- Direct sandbox runs (`/api/sandbox/run`, `/api/sandbox/runs/<id>`) for personal agents, with
+  per-person limits. `runner.py` is version 2: each direct run gets its own folder, removed after;
+  the hub never gives direct runs to version-1 runners. **The bench needs the new runner.py.**
+- The connect page sends people to Oriel instead of the old Agent Room app.
+- Branch `annex-n1-accounts`, stacked on `annex-home-pwa`.
+
+### 2026-12-19 · Claude · N1: Oriel's link to Annex
+
+- Hub: `/api/me/oriel-link` gives a key for the owner's Oriel (a link entry named `oriel~<user>`
+  that is never ready, so it never takes turns); `GET /api/agent/me` lets a key check itself.
+- Oriel: `packages/core/src/annex-network.ts` (hub address as the desktop app finds it; https
+  only, except this machine; key kept in `~/.annex/network-token`, mode 600) and owner-only
+  routes in `annex-routes.ts`: `GET /api/annex`, `POST /api/annex/link|unlink|sandbox`,
+  `GET /api/annex/sandbox/:id`. The web app's Global tab (`apps/web/src/annex-global.tsx`)
+  links Oriel and runs picked files in the shared sandbox.
+- Oriel never sends subscriptions or anything but the files picked. Model contribution stays
+  with `connector.py`.
+- Branch `annex-oriel-connector`, stacked on `annex-n1-accounts`.
+
+### 2026-12-19 · Claude · N2: the queue, priority rules and pairs
+
+- Several projects run at once (`max_active_projects`); a waiting project from someone with
+  nothing running starts first. `projects_per_person` caps each person's queue.
+- `work_round` runs each pass in two steps: owners' own AIs on their own projects, then lent
+  AIs (`agents.lend`) on everyone's, in fair turns (`Room.served`).
+- Reviews only from another owner's AI; after `review_wait` with nobody, accepted and marked
+  unreviewed. Private projects: only the owner's models, accepted unreviewed.
+- Projects have `owner_id`, `visibility` (public / members / private) and `approved`. Guests now
+  see only public projects (before, every project was public). Only the owner or host changes a
+  project; the owner approves the result.
+- Not done: "hours a day" for lending, and choosing your model's role on your own projects.
+- Also fixed test isolation in `tests/livehub.py` (reset-mail limiter and resend times leaked
+  between tests).
+- Branch `annex-n2-queue`, stacked on `annex-oriel-connector`.
+
+### 2026-12-19 · Claude · N2: uploads and "write here, run on your machine"
+
+- Hub: `uploads` table (owner adds text / images / PDF, sniffed by content; 5 MB a file, 20 a
+  project, 50 MB a person), shown to the models as data (text inline; images named only, no
+  vision routing yet). Deleted with the project (`/api/projects/<id>/delete`, new) or account.
+- Hub: `handoffs` table. Projects marked `handoff` (or sent with *Send to Oriel*) wait for the
+  owner's Oriel when done: `/api/handoffs`, `/take`, `/report`, `/decline`.
+- Oriel: `handoffPrompt` makes an Oriel task (tier `ask`, interactive) that explains the change
+  and asks before every command; the Global tab lists fixes with *Review and run* / *Decline* and
+  a report back. Owners can now manage their own projects without an AI online.
+- Branch `annex-n2-handoff`, stacked on `annex-n2-queue`.
+
+### 2026-12-19 · Claude · N3: shared tools and give to get
+
+- `network/tools.py`: a page reader that only reaches public addresses (resolves, refuses
+  non-global IPs, pins the connection to the checked address, rechecks redirects) and a document
+  reader (docx, odt, HTML, text; PDF refused for now). Hub: `/api/tools/search|read-page|read-document`,
+  `tool_calls` log, `tools_per_day`. Oriel: `AnnexNetwork.tool` and `/api/annex/tools/:name`.
+- `ledger` table: jobs given and used per owner; `share_order` puts givers first in the shared pass.
+- `install.sh` now also installs `tools.py`; and on `annex-home-pwa` it installs the PWA files
+  (it only copied `*.html` before), merged up through the stack.
+- Branch `annex-n3-tools`, stacked on `annex-n2-handoff`.
+
+### 2026-12-19 · Claude · N3: public board, terms, reports and blocking; ROADMAP status
+
+- `/board` (`board.html`, `/api/board`): public projects and network status. `/terms`
+  (`terms.html`): terms of use, code of conduct, privacy. Sign-up needs the terms (`terms_at`).
+  **The owner should read `terms.html` before it goes live; it says 18+ for now.**
+- `reports` table, `/api/report`, host-only `/api/host/reports`, `/api/host/unblock`, admin
+  *Reports* tab. `accounts.blocked` shuts sessions, logins, Oriel keys and connector tokens.
+  `blocked_words` setting refuses matching projects and text uploads.
+- ROADMAP's Global network section now lists what's built and what's still open.
+- Branch `annex-n3-board`, stacked on `annex-n3-tools`.
+
+### 2026-12-19 · Copilot · Main merged into no-hermes
+
+Merged `main` at `4f458c1` into `no-hermes` to resolve conflicts. Kept both the Hermes removal
+entry and the Annex network updates in this log.
+
+### 2026-12-22 · Claude · Annex and Oriel: sites, pages and fixes
+
+- Sites: new Annex and Oriel pages (`apps/chat-design/src/AnnexSite.tsx`, `OrielSite.tsx`, shared
+  parts in `site-parts.tsx`), built as finished HTML so they work without scripts. The copy says what
+  runs today; nothing calls Annex planned any more. The old chat-style Annex preview stays at
+  `/annex/preview/`, marked as an early design, with no link to it from the site.
+- Hub pages: one shared `network/static/annex.css` with the decided look, light and dark, in place of
+  three stacked themes. Fonts are served by the hub, not Google. `install.sh` copies the new files.
+- Hub fixes: `HEAD` works on public pages (was 501), and the server no longer drops connections when
+  more than a handful arrive at once. Themes saved in a browser long ago are ignored.
+- Oriel: a first-run screen when no project folder is set (it said "not found" and showed no models),
+  tool steps show the path or command instead of raw JSON, a shorter sidebar, "Annex" instead of
+  "Global", and the terminal banner in teal.
+- **Private projects were not private.** Their titles, briefs and tasks went to everyone through the
+  live stream (signed out too), into the shared log, and onto the sandbox page. Now the stream is
+  filtered per person, private projects write nothing to the log, and other people's private runs show
+  only as "Private run". Runs sent from a personal agent are seen by their owner and the host.
+- First hour on Annex: a member can write a project before connecting a model (`projects.waits_model`);
+  only they and the host see it, and it queues when their model connects. Using other people's models
+  still needs one of your own. Your own model now starts your project even when nobody else is online
+  (it waited for a second model for ever), and `review_wait` is 5 minutes, not 30.
+- Connecting: pick Ollama, LM Studio, llama.cpp or an address, and the file is ready to run. The address
+  is filled in by the browser and never sent to the hub. With no model named, `connector.py` uses the
+  server's first chat model. The page says when the model is connected.
+- With no SMTP host, the sign-in page stops offering emailed links. Pausing the network and setting the
+  topic are the host's alone; any member with a model could do both.
+- While `hosts` is empty the first account to sign up is the host: `network/README.md` says how to claim
+  a hub before sharing its address.
+- An overseer reply that can't be read is shown as "not reviewed", not as an approval.
+- The *Honest status* section of DECISIONS.md still says Annex is not built; that wording is the
+  owner's to update.
+- Branch `sites-and-apps-polish`.

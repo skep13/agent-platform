@@ -1,0 +1,15 @@
+[Unit]
+Description=agent-room: save a copy of the database
+
+[Service]
+Type=oneshot
+User=agentroom
+Group=agentroom
+Environment=AGENT_ROOM_STATE=/var/lib/agent-room
+# Kept for 14 days, as the privacy policy says (static/privacy.html): change both or neither.
+ExecStart=/usr/bin/python3 /opt/agent-room/hub.py backup /var/lib/agent-room/backups --keep 14
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/agent-room
