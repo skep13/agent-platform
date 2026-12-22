@@ -5,6 +5,7 @@ export function estimateTokens(messages: AgentMessage[]): number {
   let chars = 0;
   for (const m of messages) {
     chars += (m.content ?? "").length + 16;
+    if ("notes" in m && m.notes) chars += m.notes.text.length;
     if (m.role === "assistant" && "toolCalls" in m) for (const c of m.toolCalls) chars += c.name.length + c.arguments.length;
   }
   return Math.ceil(chars / 3.5);

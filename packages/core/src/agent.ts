@@ -1,7 +1,7 @@
 import type { ProviderConfig } from "./config.js";
 import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import type { JobContainer } from "./containers.js";
-import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type Turn, type TurnFn } from "./llm.js";
+import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type LevelledNotes, type Turn, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
 import { clip, DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
@@ -51,6 +51,7 @@ export interface AgentOptions {
   /** The job's worktree. */
   root: string;
   system?: string;
+  notes?: LevelledNotes;
   signal?: AbortSignal;
   maxTurns?: number;
   maxMillis?: number;
@@ -203,8 +204,9 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
 
   const tools = opts.tools ?? TOOLS;
   let textMode = false;
+  const systemMessage = (content: string): AgentMessage => ({ role: "system", content, ...(opts.notes ? { notes: opts.notes } : {}) });
   const messages: AgentMessage[] = [
-    { role: "system", content: base },
+    systemMessage(base),
     ...(opts.history ?? []),
     { role: "user", content: opts.task, ...(opts.images?.length ? { images: opts.images } : {}) },
   ];
@@ -328,7 +330,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
       if (opts.signal?.aborted) return done(lastText, "stopped");
       if (e instanceof ToolsUnsupportedError && !textMode) {
         textMode = true;
-        messages[0] = { role: "system", content: base + jsonActionPrompt(tools) };
+        messages[0] = systemMessage(base + jsonActionPrompt(tools));
         turns--;
         continue;
       }

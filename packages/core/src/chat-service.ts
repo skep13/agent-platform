@@ -591,7 +591,7 @@ export class ChatService {
     });
     const byToken = this.causedByToken(l, job.by);
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
-    const turn = this.guard.turnFn(this.deps.turn, job);
+    const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     const all: Tool[] = [...defaultTools(), explore, todoTool, ...mcpTools];
@@ -608,7 +608,7 @@ export class ChatService {
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
-    const known = job.cloudModel === undefined ? knowledgePrompt(this.deps.home, view, project, !locked) : "";
+    const known = knowledgePrompt(this.deps.home, view, project, !locked);
     try {
       const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
@@ -618,7 +618,8 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${known ? `\n\n${known}` : ""}`,
+        system: chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name),
+        ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
         signal,
@@ -869,7 +870,7 @@ export class ChatService {
     const before = estimateTokens(l.history);
     const compacted = await compactMessages(
       [{ role: "system", content: "" }, ...l.history],
-      async (t) => (await this.guard.turnFn(this.deps.turn, this.jobOf(l))({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
+      async (t) => (await this.guard.turnFn(this.deps.turn, () => this.jobOf(l))({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
       4,
     ).catch(() => null);
     if (!compacted) return null;

@@ -1,16 +1,23 @@
 import { readFileSync } from "node:fs";
 import { adapterFor, type AdapterCredentials } from "./adapters.js";
 import type { ProviderConfig } from "./config.js";
+import type { DataLevel } from "./data-policy.js";
 
 export interface ImageInput {
   mediaType: string;
   base64: string;
 }
 
+export interface LevelledNotes {
+  text: string;
+  level: DataLevel;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
   images?: ImageInput[];
+  notes?: LevelledNotes;
 }
 
 function chatContentWire(m: ChatMessage): string | Record<string, unknown>[] {

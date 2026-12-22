@@ -7,6 +7,8 @@ import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
 import type { ChatFn, TurnFn } from "../src/llm.js";
 import { isProviderDown, isUnreachable } from "../src/provider-down.js";
+import { writeMemory } from "../src/knowledge.js";
+import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task, type TaskEvent, type TaskOptions } from "../src/tasks.js";
 
@@ -37,9 +39,10 @@ interface Setup {
   split?: { enabled: boolean; maxSubtasks: number; maxConcurrency: number };
   plan?: string;
   repo?: string;
+  slow?: Record<string, number>;
 }
 
-async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT, plan = "", repo }: Setup) {
+async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT, plan = "", repo, slow = {} }: Setup) {
   const served: Record<string, string[]> = { home: ["big", "small"], cloud: ["one"], private: ["two"] };
   const config = normalizeConfig({
     providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }, { id: "private", baseUrl: "http://private.test/v1", data: "no-training" }, { id: "cloud", baseUrl: "http://cloud.test/v1" }],
@@ -66,6 +69,7 @@ async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT,
     const system = String(req.messages[0]!.content);
     const model = `${req.provider.id}/${req.model}`;
     answer(model, req.messages);
+    if (slow[model]) await new Promise((r) => setTimeout(r, slow[model]));
     if (system.includes("oversee AI agents")) return APPROVE;
     return req.json && plan ? plan : `answer from ${model}`;
   };
@@ -79,7 +83,10 @@ async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT,
     }
     return { content: "", toolCalls: [{ id: "1", name: "write_file", arguments: JSON.stringify({ path: `${req.model}.txt`, content: "x\n" }) }] };
   };
-  const tasks = new TaskStore(registry, chat, mkdtempSync(join(tmpdir(), "annex-down-")), DEFAULT_MAX_REVISIONS, split, repo ? { workspace: repo, turn } : undefined, undefined, guard, "files");
+  const dir = mkdtempSync(join(tmpdir(), "annex-down-"));
+  const projects = new ProjectStore(dir, join(dir, "home"));
+  const tasks = new TaskStore(registry, chat, dir, DEFAULT_MAX_REVISIONS, split, repo ? { workspace: repo, turn } : undefined, undefined, guard, "files");
+  tasks.useProjects(projects);
   const settled = async (id: string): Promise<Task> => {
     for (let i = 0; i < 800; i++) {
       const task = tasks.get(id)!;
@@ -94,7 +101,7 @@ async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT,
     return questions(id)[0]!;
   };
   const start = (options: TaskOptions = {}) => tasks.create("Say hello", options, { kind: "owner" }).id;
-  return { tasks, sent, settled, questions, question, start, models: () => sent.map((s) => s.model) };
+  return { tasks, projects, sent, settled, questions, question, start, models: () => sent.map((s) => s.model) };
 }
 
 const ofType = <T extends TaskEvent["type"]>(t: Task, type: T) => t.events.filter((e): e is Extract<TaskEvent, { type: T }> => e.type === type);
@@ -202,6 +209,23 @@ describe("other places an outage shows", () => {
     expect(task.status).toBe("awaiting_approval");
     expect(s.questions(id)).toHaveLength(1);
     expect(ofType(task, "combine")[0]).toMatchObject({ used: ["a", "b", "c"], failed: [] });
+  });
+
+  it("keeps the project's local-only notes from a cloud model for the sub-tasks that were waiting for a slot", async () => {
+    const plan = JSON.stringify({ split: true, reason: "four parts", subtasks: ["a", "b", "c", "d"].map((id) => ({ id, title: id, instructions: `do ${id}`, dependsOn: [] })) });
+    let isFirst = true;
+    const once = () => (isFirst ? ((isFirst = false), status(503)) : (undefined as unknown as Error));
+    const s = await setup({ plan, slow: { "home/big": 60, "private/two": 5 }, split: { enabled: true, maxSubtasks: 4, maxConcurrency: 2 }, overseers: { "home/judge": { score: 0.9 } }, fails: { "home/big": once } });
+    s.projects.create({ id: "home-work", data: "local-only" }, "owner");
+    writeMemory(s.projects.memoryHome("home-work"), "- the door code is 4711\n");
+    const id = s.start({ project: "home-work", providers: { forbid: ["home/small"] } });
+    s.tasks.answerApproval(id, (await s.question(id)).id, "once");
+    expect((await s.settled(id)).status).toBe("awaiting_approval");
+    const atHome = s.sent.filter((x) => x.model === "home/big");
+    const inTheCloud = s.sent.filter((x) => x.model === "private/two");
+    expect(atHome.every((x) => x.text.includes("4711"))).toBe(true);
+    expect(inTheCloud.length).toBeGreaterThan(1);
+    expect(inTheCloud.filter((x) => x.text.includes("4711"))).toEqual([]);
   });
 
   it("gives the review to another overseer, and fails as before when there is none", async () => {

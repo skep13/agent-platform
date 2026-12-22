@@ -8,7 +8,7 @@ import { AGENT_SYSTEM, runAgent } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import { describeChecks } from "./harness.js";
 import { approvalKey } from "./chat.js";
-import type { ChatFn, ChatMessage, ImageInput, TurnFn } from "./llm.js";
+import type { ChatFn, ChatMessage, ImageInput, LevelledNotes, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type ChosenComment, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
 import { ApplyConflictError, applySandbox, commitSandbox, commitsSince, createSandbox, diffSandbox, removeSandbox, type ApplyOptions, type Sandbox } from "./sandbox.js";
 import { peekDiff } from "./peek-diff.js";
@@ -725,13 +725,17 @@ export class TaskStore extends EventEmitter {
     };
   }
 
-  private workerSystem(task: Task, base: string): string {
+  private projectNotes(task: Task): { notes?: LevelledNotes } {
     const project = task.options?.project;
-    if (project === undefined || !this.projects || task.cloudModel !== undefined) return base;
-    const job = this.jobOf(task);
-    if (!this.projects.actorGranted(job.by, project)) return base;
-    const notes = this.projects.notes(project, this.guard.viewFor(job.data), this.guard.installLevel);
-    return notes ? `${base}\n\n${notes}` : base;
+    if (project === undefined || !this.projects) return {};
+    const { by, data: level } = this.jobOf(task);
+    if (!this.projects.actorGranted(by, project)) return {};
+    const text = this.projects.notes(project, this.guard.viewFor(level), this.guard.installLevel);
+    return text ? { notes: { text, level } } : {};
+  }
+
+  private workerSystem(task: Task, skill: Skill): ChatMessage {
+    return { role: "system", content: WORKER_SYSTEM[skill], ...this.projectNotes(task) };
   }
 
   private barred(task: Task): string[] {
@@ -739,7 +743,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private chatFor(task: Task): ChatFn {
-    return this.guard.chatFn(this.chat, this.jobOf(task));
+    return this.guard.chatFn(this.chat, () => this.jobOf(task));
   }
 
   private noModel(task: Task, role: Role): Error {
@@ -1244,7 +1248,7 @@ export class TaskStore extends EventEmitter {
       const lane = this.lane(task, signal);
       lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
       const messages: ChatMessage[] = [
-        { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[skill]) },
+        this.workerSystem(task, skill),
         withAttachments(task.prompt, this.attachmentsFor(task, worker)),
         { role: "assistant", content: task.result ?? "" },
         { role: "user", content: ownerRevisionRequest(note) },
@@ -1385,7 +1389,7 @@ export class TaskStore extends EventEmitter {
     for (;;) {
       lane.emit({ type: "assigned", at: now(), role: "worker", model: worker.id });
       const messages: ChatMessage[] = [
-        { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[skill]) },
+        this.workerSystem(task, skill),
         withAttachments(task.prompt, this.attachmentsFor(task, worker)),
       ];
       let answer: string;
@@ -1467,7 +1471,7 @@ export class TaskStore extends EventEmitter {
     if (signal.aborted) throw new StoppedError();
     const level = levelOf(task.options?.tier, task.options?.interactive);
     const jailed = this.runsJailed(task);
-    const turn = this.guard.turnFn(this.agent!.turn, job);
+    const turn = this.guard.turnFn(this.agent!.turn, () => this.jobOf(task));
     const onStep = (step: AgentStep): void => {
       this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
       if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
@@ -1480,7 +1484,8 @@ export class TaskStore extends EventEmitter {
       turn,
       contextTokens: profile.contextTokens,
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
-      system: this.workerSystem(task, AGENT_SYSTEM),
+      system: AGENT_SYSTEM,
+      ...this.projectNotes(task),
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
@@ -1763,7 +1768,7 @@ export class TaskStore extends EventEmitter {
     const { task } = lane;
     for (;;) {
       const messages: ChatMessage[] = [
-        { role: "system", content: this.workerSystem(task, WORKER_SYSTEM[skill]) },
+        this.workerSystem(task, skill),
         { role: "user", content: request },
       ];
       const tried = await this.gate.runOnBest(

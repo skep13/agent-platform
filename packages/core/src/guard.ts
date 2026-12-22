@@ -1,7 +1,7 @@
 import { dayStart, EVERY_LIMIT_KEY, isFreePrice, isMonthlyLimit, isSpendLimit, isTaskLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type TaskBudget, type Totals, type UsageEntry } from "./budgets.js";
 import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, providerRefusal, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
-import type { AgentMessage, ChatFn, ChatMessage, TurnFn, Usage } from "./llm.js";
-import { maskMessages } from "./mask.js";
+import type { ChatFn, TurnFn, Usage } from "./llm.js";
+import { outgoingMessages } from "./outgoing.js";
 import type { ModelSettings, ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
 
@@ -25,6 +25,10 @@ export interface Job {
   budget?: TaskBudget;
   cloudModel?: string;
 }
+
+export type JobSource = Job | (() => Job);
+
+const currentJob = (source: JobSource): Job => (typeof source === "function" ? source() : source);
 
 export interface GuardSettings {
   dataPolicy: DataLevel;
@@ -299,23 +303,21 @@ export class Guard {
     return result;
   }
 
-  private forModel<M extends AgentMessage | ChatMessage>(model: Destination, messages: M[]): M[] {
-    return model.data === "local-only" ? messages : maskMessages(messages);
-  }
-
-  chatFn(chat: ChatFn, job: Job): ChatFn {
+  chatFn(chat: ChatFn, jobSource: JobSource): ChatFn {
     return async (req) => {
+      const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: this.forModel(model, req.messages), onUsage }), () => undefined);
+      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: outgoingMessages(model, req.messages), onUsage }), () => undefined);
     };
   }
 
-  turnFn(turn: TurnFn, job: Job): TurnFn {
+  turnFn(turn: TurnFn, jobSource: JobSource): TurnFn {
     return async (req) => {
+      const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: this.forModel(model, req.messages), onUsage }), (result) => result.usage);
+      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: outgoingMessages(model, req.messages), onUsage }), (result) => result.usage);
     };
   }
 
