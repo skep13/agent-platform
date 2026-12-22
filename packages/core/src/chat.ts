@@ -5,6 +5,8 @@ import { formatStep } from "./code.js";
 import { asksEveryTime, keepsWholeCommand, programName, type Tier } from "./safety.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { runAgent } from "./agent.js";
+import { exploreTool } from "./explore.js";
+import { describeChecks } from "./harness.js";
 import { DEFAULT_CONFIG, loadConfig, type ProviderConfig } from "./config.js";
 import { availableDelegates, runDelegate, type DelegateSpec } from "./delegates.js";
 import { loadInstructions, repoOverview } from "./instructions.js";
@@ -430,6 +432,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     const { text, attached } = expandMentions(raw, sandbox.path);
     if (attached.length) io.line(`attached: ${attached.join(", ")}`);
     const profile = profileFor(choice.model);
+    const chosen = choice;
     const signal = io.turnSignal?.();
     let streamed = false;
     const spinner = io.banner ? createSpinner(io.write) : undefined;
@@ -444,7 +447,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         root: sandbox.path,
         system: system(),
         history,
-        tools: toolsFor(),
+        tools: [...toolsFor(), exploreTool({ provider: chosen.provider, model: chosen.model, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep: (s) => io.line(formatStep(s)) })],
         approve: ask,
         signal,
         maxTurns: 40,
@@ -461,6 +464,9 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
           io.line(formatStep(s));
           spinner?.start();
         },
+        keepWorkOnError: true,
+        onNotice: (text) => io.line(`(${text})`),
+        pinned: () => (todos.length ? `The to-do list:\n${todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => io.line(`(older messages summarised: ~${before} to ~${after} tokens)`),
       });
       spinner?.stop();
@@ -469,6 +475,9 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       if (!streamed && result.summary) io.line(result.summary);
       if (result.stopReason === "max_turns") io.line('(stopped after many steps. Say "continue" to go on.)');
       if (result.stopReason === "stopped") io.line("(stopped)");
+      if (result.stopReason === "stuck") io.line("(stopped: it kept repeating the same step)");
+      if (result.stopReason === "model_error") io.line(`error: ${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.`);
+      if (result.checks) io.line(describeChecks(result.checks));
       if (mode === "build") {
         const changed = await checkpoint(raw);
         if (changed) await showChanges();

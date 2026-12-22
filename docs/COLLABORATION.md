@@ -38,6 +38,16 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude Code · The agent loop, Oriel first
+
+- `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
+  half replies, repeat detection, checks from what really ran, room, messages while it works. How it behaves is in
+  [HARNESS-FEATURES.md](HARNESS-FEATURES.md#the-agent-loop).
+- Anything that calls `runAgent` gets it. New stop reasons are `stuck` and `model_error`; `result.checks` is null when no
+  code changed.
+- The terminal chat and ACP cannot send a message while the agent works yet. The web app can.
+- Annex: `[read]`, `[find]` and `[edit]` in `network/hub.py`, helpers in `network/tools.py`. The connector retries.
+
 ### 2026-12-22 · Claude · Rounder look, and plainly free
 
 - The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in

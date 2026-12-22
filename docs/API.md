@@ -1576,6 +1576,22 @@ The terminal client wraps these as `annex project`, `project new <id>
 <action> <owner|granted>`, `project grant`, `project revoke` and `project
 remove`, and takes `--project <id>` on `start`, `code`, `chat` and `list`.
 
+## Send a message while the agent works
+
+```
+POST /api/chats/:id/messages
+{ "text": "also update the readme", "during": true }
+```
+
+- With `during: true` a message to a chat that is working is given to the model before its next step
+  (`202`). In an idle chat it is an ordinary message. Without it, a busy chat answers `409`.
+- Only whoever sent the message being worked on can add to it (`409` for anyone else), because the work
+  runs with their rights. At most five can wait at once.
+- The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
+  `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
+  `{ "state": "passed" | "failed" | "not_run", "command"? }`, from the commands that ran.
+- When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
+
 ## Hand a chat off to a job
 
 When a conversation turns into work that should run on its own, it can

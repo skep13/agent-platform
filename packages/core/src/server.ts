@@ -939,7 +939,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
-      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal"))), 202);
+      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal")), b.during === true), 202);
     });
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);
