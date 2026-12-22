@@ -129,16 +129,20 @@ function parseTaggedAction(text: string, known: Tool[]): Action | null {
   if (!call || !known.some((t) => t.spec.name === call[1])) return null;
   const properties = (known.find((t) => t.spec.name === call[1])!.spec.parameters.properties ?? {}) as Record<string, { type?: string }>;
   const args: Record<string, unknown> = {};
-  for (const [, key, raw] of call[2]!.matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)) {
-    const type = properties[key!]?.type;
+  for (const part of call[2]!.split("</parameter>").slice(0, -1)) {
+    const open = /<parameter=([\w.-]+)>\n?/.exec(part);
+    if (!open) continue;
+    const key = open[1]!;
+    const raw = part.slice(open.index + open[0].length).replace(/\n$/, "");
+    const type = properties[key]?.type;
     if (type === undefined || type === "string") {
-      args[key!] = raw!;
+      args[key] = raw;
       continue;
     }
     try {
-      args[key!] = JSON.parse(raw!);
+      args[key] = JSON.parse(raw);
     } catch {
-      args[key!] = raw!;
+      args[key] = raw;
     }
   }
   return { tool: call[1]!, args };
@@ -148,7 +152,9 @@ function parseTaggedAction(text: string, known: Tool[]): Action | null {
 export function parseTextAction(given: string, known: Tool[] = TOOLS): Action | null {
   const tagged = parseTaggedAction(given, known);
   if (tagged) return tagged;
-  const text = /<tool_call>([\s\S]*?)<\/tool_call>/.exec(given)?.[1] ?? given;
+  const from = given.indexOf("<tool_call>");
+  const to = from === -1 ? -1 : given.indexOf("</tool_call>", from);
+  const text = to === -1 ? given : given.slice(from + "<tool_call>".length, to);
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) return null;

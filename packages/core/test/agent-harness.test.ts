@@ -107,6 +107,25 @@ describe("half replies", () => {
   });
 });
 
+describe("a text made to hold it up", () => {
+  const soon = async (work: () => unknown) => {
+    const from = performance.now();
+    await work();
+    expect(performance.now() - from).toBeLessThan(500);
+  };
+
+  it.each(["<tool_call>", "<function=read_file>", "<function=read_file><parameter=path>", "<parameter=path>", "<function=read_file>\n"])("reads 100,000 characters of %j at once", async (mark) => {
+    await soon(() => parseTextAction(mark.repeat(100_000 / mark.length)));
+    await soon(() => parseTextAction(`<function=read_file>${mark.repeat(100_000 / mark.length)}`));
+  });
+
+  it("looks for a passage in a file of like lines at once", async () => {
+    const root = folder({ "a.txt": "a \n".repeat(33_000) });
+    const edit = TOOLS.find((t) => t.spec.name === "edit_file")!;
+    await soon(async () => expect((await edit.run({ path: "a.txt", old_text: `${"a\n".repeat(6_000)}b`, new_text: "" }, { root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 1_000 })).output).toContain("not found"));
+  });
+});
+
 describe("going round in circles", () => {
   it("warns, then stops, and asks for a last word", async () => {
     const root = folder({ "a.txt": "same" });

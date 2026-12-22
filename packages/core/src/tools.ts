@@ -415,6 +415,26 @@ function nearest(lines: string[], wanted: string[]): string {
   return `${best === -1 ? "The file begins" : `The closest part of the file starts at line ${from + 1}`}:\n${clip(part, 1600)}`;
 }
 
+/** The first two places where these lines stand in the text, in one pass: a file of like lines must not take minutes. */
+function placesOf(wanted: string[], lines: string[]): number[] {
+  const fallback = [0]; // how much of the start of wanted still fits when the next line doesn't
+  for (let i = 1, k = 0; i < wanted.length; i++) {
+    while (k && wanted[i] !== wanted[k]) k = fallback[k - 1]!;
+    if (wanted[i] === wanted[k]) k++;
+    fallback.push(k);
+  }
+  const places: number[] = [];
+  for (let i = 0, k = 0; i < lines.length && places.length < 2; i++) {
+    while (k && lines[i] !== wanted[k]) k = fallback[k - 1]!;
+    if (lines[i] === wanted[k]) k++;
+    if (k === wanted.length) {
+      places.push(i - k + 1);
+      k = fallback[k - 1]!;
+    }
+  }
+  return places;
+}
+
 /** Finds old_text line by line when it is not there exactly: copied line numbers, spaces at line ends, Windows line ends, or the whole block indented differently. */
 function findLoosely(text: string, oldText: string, newText: string): Found {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
@@ -429,11 +449,10 @@ function findLoosely(text: string, oldText: string, newText: string): Found {
   }
   const notFound: Found = { problem: `old_text was not found. Copy the lines exactly, including spaces. ${nearest(lines, wanted)}` };
   if (!wanted.some((l) => l.trim())) return notFound;
-  const startsWhere = (same: (a: string, b: string) => boolean) => lines.flatMap((_, i) => (i + wanted.length <= lines.length && wanted.every((w, j) => same(lines[i + j]!, w)) ? [i] : []));
   let note = "Matched ignoring line numbers and spaces at line ends.";
-  let at = startsWhere((a, b) => a.trimEnd() === b.trimEnd());
+  let at = placesOf(wanted.map((l) => l.trimEnd()), lines.map((l) => l.trimEnd()));
   if (!at.length) {
-    at = startsWhere((a, b) => a.trim() === b.trim());
+    at = placesOf(wanted.map((l) => l.trim()), lines.map((l) => l.trim()));
     const first = wanted.findIndex((l) => l.trim());
     if (at.length === 1) {
       const have = indentOf(lines[at[0]! + first]!);
