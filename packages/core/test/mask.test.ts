@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runAgent } from "../src/agent.js";
+import { consentTo } from "../src/cloud-consent.js";
 import { normalizeConfig } from "../src/config.js";
 import { Guard, type Job } from "../src/guard.js";
 import type { AgentMessage, ChatFn, TurnFn, TurnRequest } from "../src/llm.js";
@@ -94,7 +95,7 @@ describe("what a cloud model is sent", () => {
     const { guard, job, providerOf } = await guarded();
     const sent: string[] = [];
     const chat: ChatFn = async (req) => (sent.push(JSON.stringify(req.messages)), "ok");
-    await guard.chatFn(chat, { ...job, data: "local-only", cloudModel: "cloud/m" })({ provider: providerOf("cloud"), model: "m", messages: [{ role: "user", content: SECRET }] });
+    await guard.chatFn(chat, { ...job, data: "local-only", cloudModel: consentTo({ id: "cloud/m", provider: "cloud", data: "allow" }, "task") })({ provider: providerOf("cloud"), model: "m", messages: [{ role: "user", content: SECRET }] });
     expect(sent[0]).toBe(JSON.stringify([{ role: "user", content: HIDDEN_SECRET }]));
   });
 

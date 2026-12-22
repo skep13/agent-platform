@@ -167,7 +167,7 @@ describe("a worker whose provider is down", () => {
     yes.tasks.answerApproval(allowed, (await yes.question(allowed)).id, "once");
     const task = await yes.settled(allowed);
     expect(task.result).toBe("answer from private/two");
-    expect(task.cloudModel).toBe("private/two");
+    expect(task.cloudModel).toMatchObject({ model: "private/two", provider: "private", data: "no-training" });
   });
 
   it("stops looking when the task is stopped while it asks", async () => {

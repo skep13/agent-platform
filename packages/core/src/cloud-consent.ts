@@ -1,10 +1,39 @@
-import type { DataLevel } from "./data-policy.js";
+import { isDataLevel, type DataLevel } from "./data-policy.js";
 import type { Guard, Job } from "./guard.js";
 import type { Model, Registry } from "./registry.js";
 import type { Tier } from "./safety.js";
 
 const CLOUD_LEVELS: DataLevel[] = ["no-training", "allow"];
 const OWNER_ONLY_TIER: Tier = "publish";
+
+export type Asked = "task" | "chat";
+
+const SENT_AFTER_A_YES: Record<Asked, string[]> = {
+  task: ["the request and the answers to it", "its files", "what the worker reads"],
+  chat: ["what was said in it", "what the agent reads"],
+};
+
+export interface CloudConsent {
+  model: string;
+  provider: string;
+  data: DataLevel;
+  sends: string[];
+}
+
+export const consentTo = (model: Pick<Model, "id" | "provider" | "data">, what: Asked): CloudConsent => ({ model: model.id, provider: model.provider, data: model.data, sends: SENT_AFTER_A_YES[what] });
+
+const isSameList = (a: unknown, b: string[]): boolean => Array.isArray(a) && a.length === b.length && b.every((item, i) => a[i] === item);
+
+export function readConsent(raw: unknown, what: Asked): CloudConsent | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { model, provider, data, sends } = raw as Record<string, unknown>;
+  const isReadable = typeof model === "string" && typeof provider === "string" && isDataLevel(data) && isSameList(sends, SENT_AFTER_A_YES[what]);
+  return isReadable ? { model, provider, data, sends: SENT_AFTER_A_YES[what] } : undefined;
+}
+
+export const consentCovers = (consent: CloudConsent | undefined, model: Pick<Model, "id" | "provider" | "data">): boolean => consent !== undefined && consent.model === model.id && consent.provider === model.provider && consent.data === model.data;
+
+const inWords = (items: string[]): string => `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 export function cloudOffer(guard: Guard, registry: Registry, job: Job, pick: (barred: string[]) => Model | undefined, fits: (model: Model) => boolean = () => true): Model | undefined {
   if (job.data !== "local-only") return undefined;
@@ -17,11 +46,10 @@ export function cloudOffer(guard: Guard, registry: Registry, job: Job, pick: (ba
   return undefined;
 }
 
-export function cloudQuestion(model: Model, what: "task" | "chat"): { command: string; reason: string; tier: Tier } {
-  const included = what === "task" ? "its files and what the worker reads" : "what was said in it and what the agent reads";
+export function cloudQuestion(model: Model, what: Asked): { command: string; reason: string; tier: Tier } {
   return {
     command: `send this ${what} to ${model.id}`,
-    reason: `This ${what} is local-only and no local model can take it. A yes sends it, with ${included}, to ${model.id} (marked ${model.data}) until the ${what} ends. A no stops it here and nothing is sent.`,
+    reason: `This ${what} is local-only and no local model can take it. A yes sends ${inWords(SENT_AFTER_A_YES[what])} to ${model.id} (marked ${model.data}) until the ${what} ends. A no stops it here and nothing is sent.`,
     tier: OWNER_ONLY_TIER,
   };
 }

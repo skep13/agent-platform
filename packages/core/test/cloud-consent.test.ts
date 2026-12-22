@@ -7,6 +7,7 @@ import { Auth } from "../src/auth.js";
 import { ChatService, type ChatEvent } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
+import { consentTo } from "../src/cloud-consent.js";
 import { writeMemory } from "../src/knowledge.js";
 import type { ChatFn, TurnRequest } from "../src/llm.js";
 import { ProjectStore } from "../src/projects.js";
@@ -42,7 +43,9 @@ async function until<T>(read: () => T | undefined | false): Promise<T> {
   throw new Error("nothing happened in time");
 }
 
-async function setup(offline: string[] = ["home"], extra: Record<string, unknown> = {}) {
+const levelOfPrivate = (data: string) => ({ providers: PROVIDERS.map((p) => (p.id === "private" ? { ...p, data } : p)) });
+
+async function setup(offline: string[] = ["home"], extra: Record<string, unknown> = {}, kept: { dir: string; home: string } = { dir: tmp("data"), home: tmp("home") }) {
   const config = normalizeConfig({ providers: PROVIDERS, models: MODELS, ...extra });
   const registry = new Registry(config, async (p) => {
     if (offline.includes(p.id)) throw new Error("offline");
@@ -55,8 +58,7 @@ async function setup(offline: string[] = ["home"], extra: Record<string, unknown
     sent.push({ model: `${req.provider.id}/${req.model}`, text: JSON.stringify(req.messages) });
     return "answer";
   };
-  const dir = tmp("data");
-  const home = tmp("home");
+  const { dir, home } = kept;
   const projects = new ProjectStore(dir, home);
   const open = () => {
     const store = new TaskStore(registry, chat, dir, DEFAULT_MAX_REVISIONS, NO_SPLIT, undefined, undefined, guard, "files");
@@ -159,6 +161,38 @@ describe("a local-only task with no local model", () => {
     expect((await s.settled(id)).status).toBe("awaiting_approval");
   });
 
+  describe("a stored yes read by a core that was started again", () => {
+    const MID = { id: "private/mid", provider: "private", data: "no-training" } as const;
+    const ANSWERED = consentTo(MID, "task");
+
+    async function startedAgain(cloudModel: unknown, extra: Record<string, unknown> = {}) {
+      const kept = { dir: tmp("data"), home: tmp("home") };
+      const at = new Date().toISOString();
+      const id = "aaaaaaaa-0000-0000-0000-000000000001";
+      const events = [{ type: "created", at, prompt: "Say hello" }, { type: "routed", at, skill: "answer", reason: "test", by: null }];
+      writeFileSync(join(kept.dir, "tasks.json"), JSON.stringify([{ id, prompt: "Say hello", status: "queued", skill: "answer", createdAt: at, updatedAt: at, result: null, events, options: { data: "local-only" }, createdBy: { kind: "owner" }, cloudModel }]));
+      return { ...(await setup(["home"], extra, kept)), id };
+    }
+
+    it("goes to the model that was named while nothing about it changed", async () => {
+      const s = await startedAgain(ANSWERED);
+      expect((await s.settled(s.id)).events.some((e) => e.type === "approval")).toBe(false);
+      expect(s.sent.map((x) => x.model)).toEqual(["private/mid"]);
+    });
+
+    it.each<[string, unknown, Record<string, unknown>]>([
+      ["the provider may train on the text now", ANSWERED, levelOfPrivate("allow")],
+      ["the yes is from before it said what it covers", "private/mid", {}],
+      ["the yes was for another provider", { ...ANSWERED, provider: "cloud" }, {}],
+      ["the yes was for other kinds of text", { ...ANSWERED, sends: ["the request and the answers to it"] }, {}],
+      ["the yes cannot be read", { ...ANSWERED, data: "sometimes" }, {}],
+    ])("asks again when %s", async (_why, stored, extra) => {
+      const s = await startedAgain(stored, extra);
+      await s.question(s.id);
+      expect(s.sent).toEqual([]);
+    });
+  });
+
   it("stops when the task is stopped while it asks", async () => {
     const s = await setup();
     const id = s.start();
@@ -172,8 +206,8 @@ describe("a local-only task with no local model", () => {
 });
 
 describe("a local-only chat with no local model", () => {
-  async function chatSetup(offline?: string[]) {
-    const s = await setup(offline);
+  async function chatSetup(offline?: string[], extra?: Record<string, unknown>, kept?: { dir: string; home: string }) {
+    const s = await setup(offline, extra, kept);
     const folder = tmp("repo");
     git(folder, "init", "-q", "-b", "main");
     writeFileSync(join(folder, "a.txt"), "a\n");
@@ -228,6 +262,30 @@ describe("a local-only chat with no local model", () => {
     await reopened.ask(id, "after a restart");
     expect(later.events.some((e) => e.type === "approval")).toBe(false);
     expect((await reopened.get(id)).chat.data).toBe("local-only");
+  });
+
+  it.each<[string, Record<string, unknown>, (saved: string) => string]>([
+    ["the provider may train on the text now", levelOfPrivate("allow"), (saved) => saved],
+    ["the yes is from before it said what it covers", {}, (saved) => saved.replace(/"cloudModel":\{[^}]*\}/, '"cloudModel":"private/mid"')],
+  ])("asks again after a restart when %s", async (_why, extra, rewrite) => {
+    const s = await chatSetup();
+    const { id } = await s.chats.create({ data: "local-only" });
+    const { question } = await s.follow(id);
+    const answered = s.chats.ask(id, "hello");
+    s.chats.answerApproval(id, (await question()).id, "once");
+    await answered;
+    const file = join(s.home, "sessions", `${id}.json`);
+    const saved = readFileSync(file, "utf8");
+    expect(saved).toContain('"cloudModel":{"model":"private/mid","provider":"private","data":"no-training"');
+    writeFileSync(file, rewrite(saved));
+    const later = await chatSetup(["home"], extra, s);
+    const followed = await later.follow(id);
+    const again = later.chats.ask(id, "after a restart");
+    const asked = await followed.question();
+    expect(later.turns).toEqual([]);
+    later.chats.answerApproval(id, asked.id, "deny");
+    await expect(again).rejects.toThrow(/was not allowed/);
+    expect(later.turns).toEqual([]);
   });
 
   it("sends nothing after a no, and asks again at the next message", async () => {

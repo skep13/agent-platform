@@ -1,4 +1,5 @@
 import { dayStart, EVERY_LIMIT_KEY, isFreePrice, isMonthlyLimit, isSpendLimit, isTaskLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type TaskBudget, type Totals, type UsageEntry } from "./budgets.js";
+import { consentCovers, consentTo, type CloudConsent } from "./cloud-consent.js";
 import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, providerRefusal, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
 import type { ChatFn, TurnFn, Usage } from "./llm.js";
 import { outgoingMessages } from "./outgoing.js";
@@ -23,7 +24,7 @@ export interface Job {
   project?: string;
   providers?: ProviderRule;
   budget?: TaskBudget;
-  cloudModel?: string;
+  cloudModel?: CloudConsent;
 }
 
 export type JobSource = Job | (() => Job);
@@ -228,7 +229,7 @@ export class Guard {
   }
 
   refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
-    if (!mayReceive(model.data, job.data) && model.id !== job.cloudModel) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
+    if (!mayReceive(model.data, job.data) && !consentCovers(job.cloudModel, model)) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
     const provider = this.providerRefusal(model, job);
     if (provider) return { kind: "data", reason: provider };
     const budget = this.budgetRefusal(model, job);
@@ -236,7 +237,7 @@ export class Guard {
   }
 
   refusedForLevelOnly(model: Destination, job: Job): boolean {
-    return !mayReceive(model.data, job.data) && this.refusal(model, { ...job, cloudModel: model.id }) === null;
+    return !mayReceive(model.data, job.data) && this.refusal(model, { ...job, cloudModel: consentTo(model, "task") }) === null;
   }
 
   barred(job: Job): string[] {

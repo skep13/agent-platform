@@ -1369,8 +1369,13 @@ the budget, the provider rule and the files allow.
   task, no answer in ten minutes is a no.
 - A no, no answer or a stop sends nothing: the task fails, or the chat's
   message ends with an error and the next message asks again.
-- A yes holds for that model and that task or chat only, over restarts, and is
-  kept as `cloudModel` on the task. The level stays `local-only`, so every other
+- A yes holds for that model and that task or chat only, over restarts. It is
+  kept as `cloudModel` with what the question named: `{ "model", "provider",
+  "data", "sends" }`. When any of it is different later, such as a provider that
+  is marked `allow` now, or cannot be read, the yes no longer counts and the
+  owner is asked again (a message to a finished task is refused instead). A yes
+  saved by an earlier version, which held only the model's id, counts as a no.
+  The level stays `local-only`, so every other
   cloud model stays barred, and what comes of it is kept as local-only. The
   model gets what the job itself holds, but not the notes and other chats that
   a local model would see, and a chat loses its `remember`, `search_chats`,

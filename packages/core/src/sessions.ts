@@ -25,7 +25,7 @@ export interface SavedSession {
   updated: string;
   data?: DataLevel;
   providers?: ProviderRule;
-  cloudModel?: string;
+  cloudModel?: unknown;
   by?: string;
   byToken?: string;
   project?: string;

@@ -39,7 +39,7 @@ import type { CheckReport } from "./harness.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
-import { cloudOffer, cloudQuestion, cloudRefused } from "./cloud-consent.js";
+import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
@@ -183,7 +183,7 @@ interface Live {
   listeners: Set<(seq: number, event: ChatEvent) => void>;
   data: DataLevel;
   providers?: ProviderRule;
-  cloudModel?: string;
+  cloudModel?: CloudConsent;
   by: string;
   byToken?: string;
   project?: string;
@@ -368,7 +368,7 @@ export class ChatService {
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.providers = saved.providers;
-    l.cloudModel = saved.cloudModel;
+    l.cloudModel = readConsent(saved.cloudModel, "chat");
     l.by = saved.by ?? OWNER_NAME;
     l.byToken = saved.byToken;
     l.project = saved.project;
@@ -411,8 +411,8 @@ export class ChatService {
     if (!this.guard.refusal(model, job)) return startTurn(job);
     const isAllowed = await this.askOwner(l, cloudQuestion(model, "chat"));
     if (isAllowed && !l.abort?.signal.aborted) {
-      l.cloudModel = model.id;
-      return startTurn({ ...job, cloudModel: model.id });
+      l.cloudModel = consentTo(model, "chat");
+      return startTurn({ ...job, cloudModel: l.cloudModel });
     }
     l.model = null;
     this.emit(l, { type: "error", message: l.abort?.signal.aborted ? "Stopped." : cloudRefused(this.guard.explain(job, "worker"), model) });

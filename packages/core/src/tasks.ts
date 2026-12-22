@@ -26,7 +26,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
-import { cloudOffer, cloudQuestion, cloudRefused, moveCommand, moveQuestion } from "./cloud-consent.js";
+import { cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
 import { isProviderDown, isUnreachable } from "./provider-down.js";
 import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
@@ -224,7 +224,7 @@ export interface Task {
   createdBy?: Principal;
   createdByToken?: string;
   touchedByToken?: boolean;
-  cloudModel?: string;
+  cloudModel?: CloudConsent;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -680,7 +680,7 @@ export class TaskStore extends EventEmitter {
     const isAllowed = await this.askOwner(task, signal, cloudQuestion(offer, "task"), "service", false);
     if (signal.aborted) return;
     if (!isAllowed) throw new Error(cloudRefused(this.noModelForUploads(task, "worker").message, offer));
-    task.cloudModel = offer.id;
+    task.cloudModel = consentTo(offer, "task");
     task.status = statusBefore;
     this.save(task);
   }
@@ -711,8 +711,13 @@ export class TaskStore extends EventEmitter {
     return task.options?.project !== undefined && !this.projects?.get(task.options.project);
   }
 
+  private cloudConsent(task: Task): CloudConsent | undefined {
+    return this.projectGone(task) ? undefined : readConsent(task.cloudModel, "task");
+  }
+
   private jobOf(task: Task): Job {
     const project = task.options?.project;
+    const cloudModel = this.cloudConsent(task);
     return {
       data: this.guard.jobLevel(task.options?.data, this.ownersOwn(task), this.projects?.dataBase(project, this.guard.installLevel)),
       by: this.revisedBy.get(task.id)?.name ?? (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER),
@@ -720,7 +725,7 @@ export class TaskStore extends EventEmitter {
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
       ...(task.options?.providers ? { providers: task.options.providers } : {}),
       ...(task.options?.budget ? { budget: task.options.budget } : {}),
-      ...(task.cloudModel === undefined || this.projectGone(task) ? {} : { cloudModel: task.cloudModel }),
+      ...(cloudModel ? { cloudModel } : {}),
       ...(project === undefined ? {} : { project }),
     };
   }
@@ -752,8 +757,9 @@ export class TaskStore extends EventEmitter {
 
   private barredForUploads(task: Task, pending: Pick<Upload, "kind">[] = []): string[] {
     const stored = uploadsOf(task);
+    const consent = this.cloudConsent(task);
     const needsVision = hasImages([...stored, ...pending]);
-    const unfit = (m: Model) => (needsVision && !seesImages(m)) || (m.id !== task.cloudModel && stored.some((u) => !mayReceive(m.data, u.data)));
+    const unfit = (m: Model) => (needsVision && !seesImages(m)) || (!consentCovers(consent, m) && stored.some((u) => !mayReceive(m.data, u.data)));
     return [...new Set([...this.barred(task), ...this.registry.list().filter(unfit).map((m) => m.id)])];
   }
 
@@ -767,7 +773,7 @@ export class TaskStore extends EventEmitter {
   private attachmentsFor(task: Task, model: Model): Attachments {
     const uploads = uploadsOf(task);
     if (!uploads.length) return NO_ATTACHMENTS;
-    const tooPrivate = model.id === task.cloudModel ? undefined : uploads.find((u) => !mayReceive(model.data, u.data));
+    const tooPrivate = consentCovers(this.cloudConsent(task), model) ? undefined : uploads.find((u) => !mayReceive(model.data, u.data));
     if (tooPrivate) throw new GuardRefusal(`Not sent to ${model.id}: the upload ${tooPrivate.name} is ${tooPrivate.data}, and ${model.id} is marked ${model.data}.`, "data");
     if (hasImages(uploads) && !model.vision) throw new Error(`Not sent to ${model.id}: this task has images, and ${model.id} is not marked vision: true.`);
     const text = uploads.filter((u) => u.kind === "text").map((u) => ({ name: u.name, text: new TextDecoder().decode(this.uploads.read(task.id, u)) }));
