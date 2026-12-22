@@ -25,6 +25,21 @@ name `lab1`. Its `bench.env` is at `/root/bench.env` in the container.
    It installs the packages, the firewall (`/etc/nftables.nft`), the cgroup setup (`start.sh`) and the
    `bench-runner` OpenRC service, and starts it. `alpine-bench.sh status` shows the service and its log.
 
+## The shared desktop
+
+The same script makes a desktop instead of a test bench. Give the machine 2 cores and 3 GB, and add to `bench.env`:
+
+```bash
+DESKTOP=1
+MEMORY_MB=1500
+TIMEOUT=90
+```
+
+It installs Chromium, a virtual screen (Xvfb), a window manager and `desk.py`, and takes desktop sessions only.
+Sessions have no network, but keep the machine itself away from anything private as well, since members' code
+runs on it: a network of its own, with the home network and the host blocked, is best. A session can be checked
+from `/desktop` with *Try it yourself*.
+
 ## What's different from the Pi
 
 - It keeps its disk, so the projects' git history stays between restarts (in `/var/lib/bench`).

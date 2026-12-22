@@ -48,6 +48,7 @@ export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask):
         return network.tool(name, { query: String(body.query ?? ""), url: String(body.url ?? ""), name: String(body.name ?? ""), data: String(body.data ?? "") });
       });
     }));
+    app.get("/api/annex/shop", ownerOnly((c) => answer(c, async () => ({ tools: await network.shop() }))));
     app.get("/api/annex/handoffs", ownerOnly((c) => answer(c, async () => ({ handoffs: await network.handoffs() }))));
     app.post("/api/annex/handoffs/:id/run", ownerOnly((c) => answer(c, async () => {
       if (!startTask) throw new AnnexError("Oriel needs tasks.workspace set to run fixes", 409);

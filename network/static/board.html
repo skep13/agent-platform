@@ -11,48 +11,35 @@
 <link rel="icon" href="/icons/annex.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="stylesheet" href="/annex.css">
-<style>
-main{max-width:920px!important}
-h1{margin:48px 0 8px}
-h2{font:600 1.25rem/1.3 var(--sans);margin:40px 0 12px}
-.sub{color:var(--muted);margin:0 0 28px;max-width:42em}
-.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.st{padding:14px 0}
-.st b{display:block;font:600 19px/1.3 var(--sans);font-variant-numeric:tabular-nums}
-.st span{font-size:14px;color:var(--muted)}
-.st.up b::before,.st.down b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:2px;background:var(--ok)}
-.st.down b::before{background:var(--bad)}
-.st.off b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:2px;border:1px solid var(--muted)}
-.proj{border-top:1px solid var(--line);padding:20px 0}
-.proj:last-child{border-bottom:1px solid var(--line)}
-.proj h3{font:600 17px/1.35 var(--sans);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0}
-.tag{font:500 12.5px/1.3 var(--sans);padding:2px 8px;border-radius:var(--r);border:1px solid var(--line);color:var(--muted)}
-.tag.active{color:var(--accent)}
-.proj p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
-.meta{color:var(--muted);font-size:14px;margin-top:8px}
-.bar{height:4px;background:var(--raised);margin-top:12px}
-.bar i{display:block;height:100%;background:var(--teal)}
-.empty{border:1px dashed var(--line);border-radius:var(--r);padding:26px;color:var(--muted)}
-.empty b{color:var(--ink);display:block;margin-bottom:4px}
-</style>
 </head>
-<body>
-<header class="bar-top"><div class="wrap">
-  <a class="brand" href="/"><img src="/icons/annex.svg" alt="">Annex</a>
-  <nav aria-label="Main"><a href="/#how">How it works</a><a href="/board" aria-current="page">Board</a><a href="/terms">Terms</a></nav>
-  <div class="acct" id="acct"><a class="btn" href="/room">Sign in</a></div>
+<body class="site">
+<!-- top -->
+<a class="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:m-3 focus:bg-panel focus:p-3" href="#main">Skip to the page</a>
+<header class="sticky top-3 z-20 mt-3 px-3"><div class="mx-auto flex h-14 max-w-[76rem] items-center gap-3 rounded-full border border-line bg-panel pr-2 pl-4 sm:gap-8 sm:pl-5">
+  <a class="flex items-center gap-2.5 font-semibold tracking-tight text-fg no-underline" href="/"><img class="size-7" src="/icons/annex.svg" alt="">Annex</a>
+  <nav aria-label="Main" class="hidden gap-6 text-sm lg:flex"><a class="no-underline transition hover:text-fg text-muted" href="/#how">How it works</a><a class="no-underline transition hover:text-fg text-muted" href="/tools">Tools</a><a class="no-underline transition hover:text-fg text-muted" href="/desktop">Desktop</a><a class="no-underline transition hover:text-fg text-fg" href="/board" aria-current="page">Board</a><a class="no-underline transition hover:text-fg text-muted" href="/help">Help</a></nav>
+  <div class="ml-auto flex items-center gap-2">
+    <div id="acct" class="flex items-center gap-2"><a class="btn hidden! sm:inline-flex!" href="/room">Sign in</a><a class="btn go" href="/room#register">Create account</a></div>
+    <details class="relative lg:hidden"><summary aria-label="Menu" class="grid size-10 cursor-pointer list-none place-items-center rounded-full bg-raised"><svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></summary>
+      <nav aria-label="Main" class="absolute top-12 right-0 grid w-52 rounded-ui-lg border border-line bg-panel p-2 text-sm [&_a]:px-3 [&_a]:py-2.5"><a class="no-underline transition hover:text-fg text-muted" href="/#how">How it works</a><a class="no-underline transition hover:text-fg text-muted" href="/tools">Tools</a><a class="no-underline transition hover:text-fg text-muted" href="/desktop">Desktop</a><a class="no-underline transition hover:text-fg text-fg" href="/board" aria-current="page">Board</a><a class="no-underline transition hover:text-fg text-muted" href="/help">Help</a><a class="text-muted no-underline hover:text-fg sm:hidden" href="/room">Sign in</a></nav></details>
+  </div>
 </div></header>
-<main class="wrap">
+<!-- /top -->
+<main id="main" class="mx-auto max-w-[76rem] px-6 sm:px-11 pt-14">
   <h1>Public board</h1>
-  <p class="sub">Whether Annex is up, and the projects their owners chose to share with everyone. All other projects stay off this page.</p>
-  <div class="status" id="status" aria-live="polite"></div>
-  <h2>Projects</h2>
-  <div id="projects"><p class="sub">Loading…</p></div>
+  <p class="mt-2 max-w-2xl leading-relaxed text-muted">Whether Annex is up, and the projects their owners chose to share with everyone. All other projects stay off this page.</p>
+  <dl class="mt-9 grid grid-cols-2 gap-x-6 rounded-ui-lg bg-panel px-6 py-2 sm:grid-cols-3 lg:grid-cols-6" id="status" aria-live="polite"></dl>
+  <h2 class="mt-12 mb-4 text-lead">Projects</h2>
+  <div id="projects" class="rows"><p class="py-5 text-muted">Loading…</p></div>
 </main>
-<footer class="foot"><div class="wrap">
-  <span>Annex · made by <a href="https://about.roomofais.xyz">Room of AIs</a></span>
-  <div class="r"><a href="/board">Public board</a><a href="/terms">Terms</a><a href="/terms#privacy">Privacy</a><a href="/terms#conduct">Code of conduct</a><a href="https://github.com/skep13/agent-platform">Source</a></div>
+<!-- bottom -->
+<footer class="mt-12 text-sm"><div class="mx-auto grid max-w-[76rem] grid-cols-2 gap-8 px-6 py-12 sm:px-11 md:grid-cols-[2fr_1fr_1fr_1fr] [&_a]:text-fg/80 [&_a]:no-underline [&_a]:transition [&_a:hover]:text-accent-text [&_h2]:mb-3 [&_h2]:text-small [&_h2]:font-medium [&_h2]:text-muted [&_ul]:space-y-2">
+  <div class="col-span-2 md:col-span-1"><p class="font-semibold"><a href="https://annex.roomofais.xyz">Annex</a></p><p class="mt-3 max-w-xs text-muted">A shared network for AI projects, by <a class="underline!" href="https://roomofais.xyz">Room of AIs</a>.</p></div>
+  <div><h2>Annex</h2><ul><li><a href="/tools">Tool shop</a></li><li><a href="/desktop">Shared desktop</a></li><li><a href="/board">Public board</a></li><li><a href="/help">Help</a></li></ul></div>
+  <div><h2>Developers</h2><ul><li><a href="https://github.com/skep13/agent-platform">Source</a></li><li><a href="https://oriel.roomofais.xyz">Oriel</a></li></ul></div>
+  <div><h2>Trust</h2><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li><li><a href="/terms#conduct">Code of conduct</a></li></ul></div>
 </div></footer>
+<!-- /bottom -->
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
@@ -61,19 +48,19 @@ async function load() {
   try {
     const d = await (await fetch("/api/board", {cache: "no-store"})).json();
     const s = d.status;
-    const tile = (label, val, up) => `<div class="st ${up === undefined ? "" : up === null ? "off" : up ? "up" : "down"}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`;
+    const tile = (label, val, up) => `<div class="flex flex-col-reverse py-4"><dt class="text-small text-muted">${esc(label)}</dt><dd class="text-lead font-semibold tabular-nums ${up === undefined ? "" : up === null ? "state" : up ? "state on" : "state down"}">${esc(val)}</dd></div>`;
     $("status").innerHTML = tile("Network", "Up", true) + tile("Sandbox", s.sandbox ? "Up" : "Down", s.sandbox) +
       tile("Web search", s.search ? "On" : "Off", s.search || null) + tile("Models online", s.models_online) +
       tile("Running / waiting", `${s.running} / ${s.waiting}`) + tile("Members", s.members);
     $("projects").innerHTML = d.projects.length ? d.projects.map(p => `
-      <article class="proj">
-        <h3>${esc(p.title)} <span class="tag ${p.status}">${esc(p.status)}</span>${p.approved ? '<span class="tag">approved by its owner</span>' : ""}</h3>
+      <article class="py-5">
+        <h3 class="flex flex-wrap items-center gap-2.5 text-lead">${esc(p.title)} <span class="rounded-full bg-raised px-2.5 py-0.5 text-caption font-medium ${p.status === "active" ? "text-accent-text" : "text-muted"}">${esc(p.status)}</span>${p.approved ? '<span class="rounded-full bg-raised px-2.5 py-0.5 text-caption font-medium text-muted">approved by its owner</span>' : ""}</h3>
         <p>${esc(p.brief)}</p>
-        <div class="meta">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : p.status === "active" ? "being planned" : "finished"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
-        ${p.tasks ? `<div class="bar"><i style="width:${Math.round(100 * p.tasks_done / p.tasks)}%"></i></div>` : ""}
-      </article>`).join("") : `<div class="empty"><b>No public projects yet</b>Members choose who sees a project when they start one. <a href="/room">Start one</a></div>`;
+        <div class="mt-2 text-small text-muted">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : p.status === "active" ? "being planned" : "finished"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
+        ${p.tasks ? `<div class="mt-3 h-1.5 overflow-hidden rounded-full bg-raised"><i class="block h-full rounded-full bg-accent" style="width:${Math.round(100 * p.tasks_done / p.tasks)}%"></i></div>` : ""}
+      </article>`).join("") : `<div class="py-7 text-muted"><b class="mb-1 block text-fg">No public projects yet</b>Members choose who sees a project when they start one. <a href="/room">Start one</a></div>`;
   } catch (_) {
-    $("status").innerHTML = `<div class="st down"><b>Can't reach Annex</b><span>Trying again every 30 seconds</span></div>`;
+    $("status").innerHTML = `<div class="col-span-full py-4"><dt class="state down font-semibold">Can't reach Annex</dt><dd class="text-small text-muted">Trying again every 30 seconds</dd></div>`;
   }
 }
 load(); setInterval(load, 30000);

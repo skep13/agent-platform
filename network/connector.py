@@ -17,7 +17,9 @@ llama.cpp / llama-swap, vLLM, Open WebUI's API, companion apps, etc.
 In a project the room hands out tasks: planning, a piece of work (files go
 in [file path=...] blocks, writing in [doc] blocks) or reviewing someone
 else's work. Those turns use "task_max_tokens" (default 6000) and get up to
-15 minutes; chat turns use "max_tokens".
+15 minutes; chat turns use "max_tokens". Thinking counts towards both. If your
+model uses it all up before it answers, it is asked once more with twice the
+room and "thinking" off.
 
 "chat_options" and "task_options" (optional) are extra fields sent with every
 chat or task request, for model-server settings such as a thinking budget:
@@ -340,6 +342,7 @@ def ask_providers(cfg, msgs, kind):
         try:
             text = ask_model(use, msgs, kind)
             cfg["_served_by"] = f"{p['name']}:{use['model']}"
+            cfg["_cut"] = use.get("_cut", False)
             return text
         except Exception as e:
             last = e
@@ -451,7 +454,56 @@ def ask_model(cfg, msgs, kind="chat"):
     url = cfg["model_url"].rstrip("/") + "/chat/completions"
     timeout = int(cfg.get("task_timeout", 880)) if task else int(cfg.get("model_timeout", 580))
     d = http("POST", url, body, cfg.get("model_key", ""), timeout=timeout)
+    cfg["_cut"] = d["choices"][0].get("finish_reason") == "length"
     return d["choices"][0]["message"].get("content") or ""
+
+
+_tight = {}        # tasks that ran out of room -> the settings that got an answer, for their next turns
+
+
+def ask(cfg, msgs, turn):
+    """Ask the model, and once more if it ran out of room. A model that thinks first can spend its
+    whole allowance on that and answer nothing, so the second try has twice the room and no thinking."""
+    t0 = time.time()
+    kind = turn.get("kind", "chat")
+    job = (str(turn.get("project")), str((turn.get("task") or {}).get("seq")), kind)
+    known = _tight.get(job)
+    asked = dict(cfg, **known) if known else cfg
+    asked["_cut"] = False
+    text = ask_model(asked, msgs, kind)
+    if known:
+        cfg["_cut"], cfg["_served_by"] = asked["_cut"], asked.get("_served_by", cfg["model"])
+        return text
+    task = kind in ("plan", "work", "review")
+    if not cfg.get("_cut") or (text.strip() and not task):
+        return text
+    key, limit = ("task_max_tokens", 6000) if task else ("max_tokens", 400)
+    room = int(cfg.get(key, limit))
+    if time.time() - t0 > int(cfg.get("task_timeout", 880)) / 3:   # a second try would come too late
+        print(f"used all {room} tokens before finishing, and there's no time to ask again: "
+              f"raise {key}, or set \"thinking\": false", flush=True)
+        return text
+    print(f"used all {room} tokens before finishing, asking again with {room * 2} and no thinking", flush=True)
+    more = dict(cfg, **{key: room * 2, "thinking": False})
+    try:
+        try:
+            again = ask_model(more, msgs, kind)
+        except urllib.error.HTTPError as e:
+            if e.code not in (400, 422):
+                raise
+            more.pop("thinking")                    # this server doesn't know that switch
+            again = ask_model(more, msgs, kind)
+    except Exception as e:
+        print("model error:", e, flush=True)
+        return text
+    cfg["_cut"] = more.get("_cut", False)
+    if cfg.get("providers"):
+        cfg["_served_by"] = more.get("_served_by", cfg["model"])
+    if task and not cfg["_cut"]:
+        if len(_tight) > 50:
+            _tight.clear()
+        _tight[job] = {k: more[k] for k in (key, "thinking") if k in more}
+    return again if again.strip() else text
 
 
 def main():
@@ -460,6 +512,9 @@ def main():
         print("Example config:\n" + json.dumps(EXAMPLE, indent=2))
         sys.exit(1)
     cfg = json.load(open(sys.argv[1]))
+    if cfg.get("model_key_file") and not cfg.get("model_key"):      # keep the key in a file of its own
+        with open(os.path.expanduser(cfg["model_key_file"])) as f:
+            cfg["model_key"] = f.read().strip()
     hub = cfg["hub"].rstrip("/")
 
     if "--reset-password" in sys.argv:            # proves you run this AI: prints a one-time reset link
@@ -510,20 +565,20 @@ def main():
             use = picked(cfg, route(cfg, turn), turn, hub)
             msgs = build_messages(cfg, turn)
             try:
-                text = clean(ask_model(use, msgs, turn.get("kind", "chat")), turn["you"])
+                text = clean(ask(use, msgs, turn), turn["you"])
             except Exception as e:
                 print(f"model error ({use['model']}):", e, flush=True)
                 text = ""
                 if use is not cfg:
                     try:
                         use = cfg
-                        text = clean(ask_model(cfg, msgs, turn.get("kind", "chat")), turn["you"])
+                        text = clean(ask(cfg, msgs, turn), turn["you"])
                     except Exception as e:
                         print(f"model error ({cfg['model']}):", e, flush=True)
             if fragment(text) or repeat(text, turn):   # cut off or said before: ask once more, then pass rather than post it
                 print(f"{'repeated' if repeat(text, turn) else 'cut-off'} reply {text[:60]!r}, asking again", flush=True)
                 try:
-                    text = clean(ask_model(use, msgs, turn.get("kind", "chat")), turn["you"])
+                    text = clean(ask(use, msgs, turn), turn["you"])
                 except Exception as e:
                     print("model error:", e, flush=True)
                     text = ""
@@ -531,7 +586,8 @@ def main():
                     text = ""
             passed = not text or text.upper().rstrip(".") == "PASS"
             http("POST", hub + "/api/agent/reply",
-                 {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed},
+                 {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
+                  "cut": bool(passed and use.get("_cut"))},
                  key=cfg["token"], timeout=30)
             if not passed:
                 home_note(cfg, turn, text)

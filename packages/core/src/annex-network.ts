@@ -1,6 +1,6 @@
 // Oriel's link to Annex, the hosted network. Oriel only ever reaches out: the network never gets a
 // way into this machine. What leaves Oriel is only what the owner sends on purpose (files for the
-// shared sandbox), and subscriptions are never offered to the network.
+// shared sandbox, desktop or tools), and subscriptions are never offered to the network.
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,6 +25,7 @@ export interface AnnexStatus {
   owner?: string | null;
   emailOk?: boolean;
   sandbox?: boolean;
+  desktop?: boolean;
   error?: string;
 }
 
@@ -62,6 +63,31 @@ export interface Handoff {
   files: SandboxFile[];
 }
 
+/** A small program members published in the tool shop. */
+export interface ShopTool {
+  name: string;
+  title: string;
+  about: string;
+  usage: string;
+  author: string;
+}
+
+export interface RunResult {
+  id: number;
+  status: string;
+  output: string;
+}
+
+const RUN_POLL_MS = 1_500;
+const RUN_WAIT_MS = 5 * 60_000;
+
+/** What a shop tool or desktop session printed, without the sandbox's own lines around it (network/shop.py, run_text). */
+export function runText(output: string): string {
+  const parts = output.split(/^annex-[0-9a-f]{12}$/m);
+  if (parts.length >= 3) return parts[1]!.trim();
+  return output.split("\n").filter((l) => !/^(\$ |\[(passed|failed): exit)/.test(l)).join("\n").trim();
+}
+
 const PROMPT_LIMIT = 19_000;
 
 /** The task Oriel runs for a handoff. The network wrote it; nothing in it runs without the owner's approval. */
@@ -79,6 +105,13 @@ export function handoffPrompt(h: Handoff): string {
   if (h.notes.trim()) body += `\n\n--- notes from the AIs ---\n${h.notes.trim()}`;
   const room = PROMPT_LIMIT - head.length;
   return head + (body.length > room ? body.slice(0, room - 40) + "\n[cut short: see the project on Annex]" : body);
+}
+
+function cleanFiles(files: SandboxFile[]): SandboxFile[] {
+  return files.map((f) => {
+    if (!f || typeof f.path !== "string" || typeof f.content !== "string") throw new AnnexError("each file needs a path and its text");
+    return { path: f.path, content: f.content };
+  });
 }
 
 export class AnnexNetwork {
@@ -124,7 +157,7 @@ export class AnnexNetwork {
     return body;
   }
 
-  /** Check a key from Annex (Settings → Oriel), then keep it, readable only by this user. */
+  /** Check a key from Annex (My models → Oriel), then keep it, readable only by this user. */
   async link(token: string): Promise<AnnexStatus> {
     const t = token.trim();
     if (!/^ar_[A-Za-z0-9_-]{20,}$/.test(t)) throw new AnnexError("that doesn't look like a key from Annex (it starts ar_)");
@@ -149,7 +182,7 @@ export class AnnexNetwork {
     if (!this.linked()) return { hub, linked: false, reachable: false };
     try {
       const me = await this.call("/api/agent/me");
-      return { hub, linked: true, reachable: true, name: String(me.name ?? ""), owner: (me.owner as string | null) ?? null, emailOk: Boolean(me.email_ok), sandbox: Boolean(me.sandbox) };
+      return { hub, linked: true, reachable: true, name: String(me.name ?? ""), owner: (me.owner as string | null) ?? null, emailOk: Boolean(me.email_ok), sandbox: Boolean(me.sandbox), desktop: Boolean(me.desktop) };
     } catch (e) {
       return { hub, linked: true, reachable: false, error: (e as Error).message };
     }
@@ -158,12 +191,40 @@ export class AnnexNetwork {
   /** Send files the owner chose to the shared sandbox. Nothing else goes with them. */
   async sandboxRun(files: SandboxFile[], title = ""): Promise<{ run: number }> {
     if (!Array.isArray(files) || files.length === 0) throw new AnnexError("choose at least one file to send");
-    const clean = files.map((f) => {
-      if (!f || typeof f.path !== "string" || typeof f.content !== "string") throw new AnnexError("each file needs a path and its text");
-      return { path: f.path, content: f.content };
-    });
-    const body = await this.call("/api/sandbox/run", { method: "POST", body: JSON.stringify({ files: clean, title: String(title).slice(0, 120) }) });
+    const body = await this.call("/api/sandbox/run", { method: "POST", body: JSON.stringify({ files: cleanFiles(files), title: String(title).slice(0, 120) }) });
     return { run: Number(body.run) };
+  }
+
+  /** The tools a model may use from the shop. The host has read the code of each. */
+  async shop(): Promise<ShopTool[]> {
+    const body = await this.call("/api/shop");
+    if (!Array.isArray(body.tools)) return [];
+    return (body.tools as Record<string, unknown>[]).map((t) => ({ name: String(t.name ?? ""), title: String(t.title ?? ""), about: String(t.about ?? ""), usage: String(t.usage ?? ""), author: String(t.author ?? "") }));
+  }
+
+  /** Run a shop tool on some text. It runs in Annex's sandbox, never here. */
+  async shopRun(name: string, input: string): Promise<{ run: number }> {
+    const body = await this.call("/api/shop/run", { method: "POST", body: JSON.stringify({ name, input }) });
+    return { run: Number(body.run) };
+  }
+
+  /** Open files on the shared desktop and follow the steps, one a line. */
+  async desktopRun(files: SandboxFile[], steps: string): Promise<{ run: number }> {
+    const body = await this.call("/api/desktop/run", { method: "POST", body: JSON.stringify({ files: cleanFiles(files), steps }) });
+    return { run: Number(body.run) };
+  }
+
+  /** Wait for a run to finish. Stops waiting when the signal aborts or it takes too long; the run itself goes on. */
+  async finished(id: number, signal?: AbortSignal, pollMs = RUN_POLL_MS, waitMs = RUN_WAIT_MS): Promise<RunResult> {
+    const until = Date.now() + waitMs;
+    for (;;) {
+      const r = await this.sandboxResult(id);
+      const status = String(r.status ?? "");
+      if (status !== "queued" && status !== "running") return { id, status, output: String(r.output ?? "") };
+      if (signal?.aborted) throw new AnnexError("stopped waiting for Annex");
+      if (Date.now() > until) throw new AnnexError(`run ${id} is still ${status} on Annex: look at it there, or try again later`, 504);
+      await new Promise((done) => setTimeout(done, pollMs));
+    }
   }
 
   /** The network's shared tools: web search, reading a public page, reading a document (Word, OpenDocument, HTML, text). */

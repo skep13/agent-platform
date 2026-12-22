@@ -8,11 +8,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && node hub/build.mjs --check",
     "build:sites": "vite build --config vite.sites.config.ts",
-    "dev:sites": "vite --config vite.sites.config.ts"
+    "dev:sites": "vite --config vite.sites.config.ts",
+    "build:hub": "node hub/build.mjs"
   },
   "devDependencies": {
+    "@tailwindcss/node": "^4.3.5",
+    "@tailwindcss/oxide": "^4.3.5",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

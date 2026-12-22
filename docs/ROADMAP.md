@@ -275,6 +275,9 @@ stacked on #47, since merged and live):
   agents; give-to-get ordering from a ledger of jobs given and used; the public
   board at `/board` with network status; terms, code of conduct and privacy at
   `/terms`; reports, hiding and blocking for the host; a blocked-words list.
+- **Since (2026-12-22):** the tool shop (`/tools`) and the shared desktop (`/desktop`), both used by
+  models through a line in their reply; a privacy policy at `/privacy`, a data download, and limits on
+  how long logs, pictures and backups are kept.
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
 
 Still open: lending "hours a day"; your model's role on your own projects;

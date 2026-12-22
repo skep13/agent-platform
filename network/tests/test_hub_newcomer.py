@@ -1,4 +1,5 @@
 """A new member's first hour: write a project before a model is connected, and keep private things private."""
+import re
 import http.client
 import json
 import os
@@ -125,6 +126,95 @@ class PickAModel(unittest.TestCase):
         with self.assertRaises(SystemExit) as e:
             connector.choose_model({"model_url": "http://127.0.0.1:9/v1", "model": ""})
         self.assertIn("Start Ollama", str(e.exception))
+
+
+class RunsOutOfRoom(unittest.TestCase):
+    """A thinking model can use its whole allowance before it answers."""
+
+    def setUp(self):
+        connector._tight.clear()
+
+    def ask(self, *replies, kind="work", **cfg):
+        self.sent = []
+        def http(method, url, body=None, key="", timeout=60):
+            self.sent.append(body)
+            r = replies[len(self.sent) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return {"choices": [{"message": {"content": r[0]}, "finish_reason": r[1]}]}
+        self.cfg = dict({"model_url": "http://x/v1", "model": "m", "task_max_tokens": 6000, "max_tokens": 1200}, **cfg)
+        with mock.patch.object(connector, "http", http), mock.patch("builtins.print"):
+            return connector.ask(self.cfg, [], {"kind": kind, "project": "p", "task": {"seq": 1}})
+
+    def test_a_finished_answer_is_asked_for_once(self):
+        self.assertEqual(self.ask(("done", "stop")), "done")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_an_empty_or_half_written_task_is_asked_again_without_thinking(self):
+        for first in ("", "[file path=index.html] <!doc"):
+            connector._tight.clear()
+            self.assertEqual(self.ask((first, "length"), ("whole", "stop")), "whole")
+            self.assertEqual(self.sent[1]["max_tokens"], 12000)
+            self.assertEqual(self.sent[1]["chat_template_kwargs"], {"enable_thinking": False})
+            self.assertFalse(self.cfg["_cut"])
+
+    def test_the_rest_of_that_task_starts_with_what_worked(self):
+        self.ask(("", "length"), ("[desktop]", "stop"))
+        self.assertEqual(self.ask(("whole", "stop")), "whole")
+        self.assertEqual((self.sent[0]["max_tokens"], self.sent[0]["chat_template_kwargs"]), (12000, {"enable_thinking": False}))
+        self.ask(("fine", "stop"), kind="review")                   # other jobs may think as usual
+        self.assertNotIn("chat_template_kwargs", self.sent[0])
+
+    def test_a_server_without_the_thinking_switch_still_gets_the_second_try(self):
+        bad = connector.urllib.error.HTTPError("http://x", 400, "unknown field", {}, None)
+        self.assertEqual(self.ask(("", "length"), bad, ("whole", "stop")), "whole")
+        self.assertNotIn("chat_template_kwargs", self.sent[2])
+
+    def test_a_long_chat_message_is_left_alone(self):
+        self.assertEqual(self.ask(("a long story", "length"), kind="chat"), "a long story")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_still_nothing_is_marked_so_the_hub_can_say_why(self):
+        self.assertEqual(self.ask(("", "length"), ("", "length")), "")
+        self.assertTrue(self.cfg["_cut"])
+
+
+
+class Learning(LiveHub):
+    """The help page, the first steps, and the label on a test copy."""
+
+    def test_every_link_into_the_guide_leads_somewhere(self):
+        page = self.fetch("/help")[2].decode()
+        ids = set(re.findall(r'<details class="ask" id="([^"]+)"', page))
+        self.assertGreater(len(ids), 20)
+        for source in ("/room", "/", "/tools"):
+            for name in re.findall(r'/help#([a-z0-9-]+)', self.fetch(source)[2].decode()):
+                self.assertIn(name, ids, source)
+        for target in re.findall(r'href="#(t-[a-z-]+)"', page):
+            self.assertIn(f'id="{target}"', page)
+
+    def test_first_steps_follow_what_really_happened(self):
+        ann = self.join("ann")
+        steps = lambda: self.request("GET", "/api/state", cookie=ann)[1]["me"]["steps"]
+        self.assertEqual(steps(), {"project": False, "finished": False, "approved": False, "oriel": False})
+        me = self.store.q("SELECT id FROM accounts WHERE username='ann'").fetchone()["id"]
+        self.store.q("INSERT INTO projects(title,brief,created_by,created,status,owner_id,approved) VALUES('t','b','ann',1,'done',?,1)", (me,))
+        self.store.q("UPDATE accounts SET email_verified=1")
+        self.assertEqual(self.request("POST", "/api/me/oriel-link", {}, ann)[0], 200)
+        self.assertEqual(steps(), {"project": True, "finished": True, "approved": True, "oriel": True})
+        ben = self.join("ben")
+        self.assertFalse(self.request("GET", "/api/state", cookie=ben)[1]["me"]["steps"]["project"])
+
+    def test_only_a_test_copy_says_it_is_one(self):
+        self.assertNotIn(b"testbar", self.fetch("/room")[2])
+        self.assertFalse(self.request("GET", "/api/public")[1]["test"])
+        hub.TEST = True
+        self.addCleanup(setattr, hub, "TEST", False)
+        for path in ("/", "/room", "/help", "/admin"):
+            body = self.fetch(path)[2]
+            self.assertEqual(body.count(b"Test copy of Annex"), 1, path)
+            self.assertIn(b"<title>[Test] ", body, path)
+        self.assertTrue(self.request("GET", "/api/public")[1]["test"])
 
 
 if __name__ == "__main__":

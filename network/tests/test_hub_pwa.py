@@ -46,7 +46,7 @@ class InstallableApp(LiveHub):
         self.assertIn(b'rel="manifest"', body)
 
     def test_pages_bring_their_own_look_and_fonts(self):
-        for page in ("/", "/room", "/board", "/terms", "/offline.html", "/admin", "/alpine"):
+        for page in ("/", "/room", "/board", "/terms", "/help", "/offline.html", "/admin", "/alpine"):
             with self.subTest(page=page):
                 body = self.fetch(page)[2]
                 self.assertIn(b'href="/annex.css"', body)

@@ -38,6 +38,49 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude · Rounder look, and plainly free
+
+- The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in
+  DECISIONS.md. Corner sizes live in `brand/tokens.css`; the websites work them out from `radius` in `theme.ts`.
+- `.rows` is a group of rows in one rounded card, and `.band` a section set into a rounded panel. The websites and the
+  hub's pages both have them.
+- The web app's changes are in `styles.css` and `chat.css` only, so open branches that touch `Chat.tsx` are unaffected.
+
+### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
+
+- **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in
+  `network/static/help.html` and `packages/core/src/guide-text.ts`; `npm run check` fails if they are out of date.
+  `packages/core/src/guide.ts` finds the answers for both. When you change how something works, change its entry.
+- **Oriel:** `#help` page (`apps/web/src/Help.tsx`), `GET /api/guide`, and a `read_guide` tool in the owner's chats.
+- **Annex:** `/help`; first steps and a tour in `index.html`, from `me.steps` in `/api/state`.
+- **Test before live:** `network/deploy/ship.sh test`, try it, then `ship.sh live`. See docs/HOSTING.md. Don't
+  copy files onto the live hub by hand any more.
+- No AI answers visitors on `/help`: that would put someone's model server behind a public page.
+
+### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
+
+- **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask
+  with `[tool name=…]` or `[desktop]` in a reply; `ask_again` in `hub.py` hands the job back with the answer.
+  A host approves each version of a tool. Runner is v3 (`can`: `code` or `desktop`); v2 runners still work.
+- **Privacy:** `/privacy`, `/api/me/export`, pruning (`keep_logs_days`, `keep_shots_days`), nightly backups kept
+  14 days. The numbers on the page are tested against the settings. Change `TERMS_CHANGED` when the terms or the
+  policy change in a way that matters: members then see a notice.
+- **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
+- **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
+  were never timed out when no project was active.
+- **One design:** `brand/tokens.css` holds the colours and type for Oriel's web app and the hub. The hub's stylesheet,
+  and the bar and footer of its public pages, are built with Tailwind from `apps/chat-design/hub/` into `network/static/`
+  and committed, so running a hub still needs only Python. After changing a hub page, its bar or its colours run
+  `npm run build:hub -w @agent-platform/chat-design`; `npm run check` fails if you forget.
+- **Oriel to Annex:** `packages/core/src/annex-tools.ts` (`annex_tool`, `annex_sandbox`, `annex_desktop`). Each asks the
+  owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
+  that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
+- **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted.
+- **Then with a real model** (Qwen4 35B): it spent its whole answer limit thinking and handed in nothing. `connector.ask`
+  now asks again with twice the room and thinking off, remembers that for the rest of the task, and tells the hub
+  (`cut` in `/api/agent/reply`) if there is still no answer. Members get it when they fetch `connector.py` again.
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
