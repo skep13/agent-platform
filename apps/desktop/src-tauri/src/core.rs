@@ -148,15 +148,20 @@ fn make_repository(folder: &Path) -> bool {
     git(&["init", "-q"]) && git(&["commit", "-q", "--allow-empty", "-m", "Start"])
 }
 
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+/// Options that make a new file readable by its owner only.
+fn private_file() -> fs::OpenOptions {
+    #[allow(unused_mut)]
     let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(text.as_bytes())
+    options
+}
+
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    private_file().write(true).create_new(true).open(path)?.write_all(text.as_bytes())
 }
 
 /// What the core says on its output that the app needs.
@@ -195,7 +200,7 @@ impl LocalCore {
         if let Some(dir) = log.parent() {
             let _ = fs::create_dir_all(dir);
         }
-        let file = fs::OpenOptions::new().create(true).append(true).open(&log).map_err(StartError::Spawn)?;
+        let file = private_file().create(true).append(true).open(&log).map_err(StartError::Spawn)?;
         let err_file = file.try_clone().map_err(StartError::Spawn)?;
         let mut child = Command::new(&bundle.node)
             .arg(&bundle.main)
@@ -379,6 +384,25 @@ mod tests {
         assert!(make_repository(&folder));
         std::env::remove_var("GIT_CONFIG_GLOBAL");
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_started_core_logs_privately_and_stops_when_its_stdin_closes() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = scratch("start");
+        fs::create_dir_all(home.join(".annex")).unwrap();
+        let main = home.join("core.sh");
+        fs::write(&main, "echo 'auth: token (owner token in /h/owner-token)'\necho 'annex-ready http://127.0.0.1:4472'\ncat > /dev/null\necho stopped\n").unwrap();
+        let log = home.join(".annex/logs/desktop-core.log");
+        let mut core = LocalCore::start(&Bundle { node: "/bin/sh".into(), main }, &home.join("config.yaml"), &home, log.clone()).unwrap();
+        assert_eq!(core.token_file, Some("/h/owner-token".into()));
+        assert!(core.running());
+        assert_eq!(fs::metadata(&log).unwrap().permissions().mode() & 0o777, 0o600);
+        let before = Instant::now();
+        core.stop();
+        assert!(before.elapsed() < STOP_TIMEOUT);
+        let _ = fs::remove_dir_all(home);
     }
 
     #[test]
