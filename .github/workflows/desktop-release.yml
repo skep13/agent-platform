@@ -28,8 +28,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run build
-      # Only secrets that are set are passed on, so the bundler never sees an empty one.
-      - name: Signing and notarisation
+      # The secrets exist in this step only, and only those that are set reach the bundler, so it never
+      # sees an empty one. Tauri keeps the certificate in a keychain of its own, which it deletes.
+      - name: Build, sign and notarise
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -40,18 +41,22 @@ jobs:
         run: |
           if [ -z "$CERTIFICATE" ] || [ -z "$SIGNING_IDENTITY" ]; then
             echo "::warning::No Developer ID secrets: this build is signed ad hoc and will not open on other Macs without a warning."
-            { echo "APPLE_SIGNING_IDENTITY=-"; echo "SIGNED=adhoc"; } >> "$GITHUB_ENV"
-            exit 0
-          fi
-          { echo "APPLE_CERTIFICATE=$CERTIFICATE"; echo "APPLE_CERTIFICATE_PASSWORD=$CERTIFICATE_PASSWORD"; echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY"; echo "SIGNED=developer-id"; } >> "$GITHUB_ENV"
-          if [ -n "$API_KEY_P8" ] && [ -n "$API_KEY" ] && [ -n "$API_ISSUER" ]; then
-            key="$RUNNER_TEMP/AuthKey_${API_KEY}.p8"
-            printf '%s\n' "$API_KEY_P8" > "$key"
-            { echo "APPLE_API_KEY=$API_KEY"; echo "APPLE_API_ISSUER=$API_ISSUER"; echo "APPLE_API_KEY_PATH=$key"; echo "NOTARISED=yes"; } >> "$GITHUB_ENV"
+            export APPLE_SIGNING_IDENTITY=-
+            echo "SIGNED=adhoc" >> "$GITHUB_ENV"
           else
-            echo "::warning::No App Store Connect API key: the build is signed but not notarised."
+            export APPLE_CERTIFICATE="$CERTIFICATE" APPLE_CERTIFICATE_PASSWORD="$CERTIFICATE_PASSWORD" APPLE_SIGNING_IDENTITY="$SIGNING_IDENTITY"
+            echo "SIGNED=developer-id" >> "$GITHUB_ENV"
+            if [ -n "$API_KEY_P8" ] && [ -n "$API_KEY" ] && [ -n "$API_ISSUER" ]; then
+              key="$RUNNER_TEMP/notary-key.p8"
+              trap 'rm -f "$key"' EXIT
+              (umask 077; printf '%s\n' "$API_KEY_P8" > "$key")
+              export APPLE_API_KEY="$API_KEY" APPLE_API_ISSUER="$API_ISSUER" APPLE_API_KEY_PATH="$key"
+              echo "NOTARISED=yes" >> "$GITHUB_ENV"
+            else
+              echo "::warning::No App Store Connect API key: the build is signed but not notarised."
+            fi
           fi
-      - run: npm -w @agent-platform/desktop run build:release -- -- --locked
+          npm -w @agent-platform/desktop run build:release -- -- --locked
       - name: Check the signature
         run: |
           app=apps/desktop/src-tauri/target/release/bundle/macos/Oriel.app
