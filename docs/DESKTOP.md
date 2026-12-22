@@ -9,7 +9,10 @@ this machine or on another one.
 1. It shows a starting page and looks for a core at `ANNEX_SERVER`, else the first line of
    `~/.annex/server-url`, else `http://127.0.0.1:4400`.
 2. **A core already answers there** (`/api/info` replies): the app opens it. It did not
-   start that core, so it never stops it.
+   start that core, so it never stops it. It hands over the owner token only after the core
+   has proved that it knows it (`GET /api/core-proof`, see [API.md](API.md)): while no core
+   runs, any program on this machine could sit on the port and pose as one. A core too old
+   to prove it shows its sign-in page.
 3. **Nothing answers, and the address is on this machine:** the app starts the core it
    carries.
    - The config is `AGENT_PLATFORM_CONFIG` if set, else `~/.annex/config.yaml`. When that
@@ -21,9 +24,11 @@ this machine or on another one.
      the app runs `git init` and makes one empty commit. A folder that already holds files
      is left alone. On a Mac without the command line tools there is no git, and chats say
      the folder is not a repository until `xcode-select --install` and `git init` are run.
-   - The core's output goes to `~/.annex/logs/desktop-core.log`.
+   - The core's output goes to `~/.annex/logs/desktop-core.log`, readable by you only.
    - The core runs with a pipe on its stdin and `ANNEX_EXIT_WITH_PARENT=1`, and prints
      `annex-ready <url>` once it listens. The app waits for that line (up to 45 seconds).
+   - If something holds the port but does not answer as a core, the app says so and starts
+     nothing: two cores must not share one data folder.
 4. **Nothing answers, and the address is another machine:** the app says so, with a Try
    again button. It never starts a core for another machine.
 5. The chat page opens signed in. The owner token rides in the URL fragment, which is
@@ -53,7 +58,8 @@ Owner rights still come only from the token. Being on 127.0.0.1 grants nothing.
 - **A core on another machine:** set `ANNEX_SERVER` or put its address in
   `~/.annex/server-url`. The app never sends it this machine's token, so it shows that
   core's sign-in page. An http address is checked first and the starting page says if it
-  does not answer; an https address is opened directly.
+  does not answer; an https address is opened directly, also one on this machine, and shows
+  its sign-in page.
 
 Tried on macOS 2026-12-19 in the built app: the tray icon and its menu, close then
 ⌘⇧Space, ⌘⇧Space to hide and show, a chat answered while the window was hidden, and a

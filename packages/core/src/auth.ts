@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
@@ -226,6 +226,17 @@ export class Auth {
       }
     }
     return found;
+  }
+
+  /**
+   * Shows a program that holds a token that this core knows it too, without either sending it. The
+   * port is part of both seals, so another program cannot pass the question on to the real core.
+   */
+  prove(nonce: string, claim: string, port: number): string | null {
+    const claimed = Buffer.from(claim, "hex");
+    const seal = (digest: Buffer, label: string) => createHmac("sha256", digest).update(`${label}\n${nonce}\n${port}`).digest();
+    const known = [this.ownerDigest, ...this.tokens.map((t) => Buffer.from(t.hash, "hex"))].find((digest) => sameDigest(seal(digest, "claim"), claimed));
+    return known ? seal(known, "core").toString("hex") : null;
   }
 
   itemStampOfName(name: string): string | undefined {

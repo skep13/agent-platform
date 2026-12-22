@@ -1,6 +1,8 @@
 //! The core this app starts when none is running: find the bundled one, give it a default config
 //! on first launch, start it, wait until it listens, and stop it again when the app quits.
 
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{BufRead, BufReader, Read, Write},
@@ -92,6 +94,34 @@ pub fn numeric_loopback(base: &Url) -> Url {
     };
     let (v4, v6) = (at("127.0.0.1"), at("[::1]"));
     if dial(&v4).is_none() && dial(&v6).is_some() { v6 } else { v4 }
+}
+
+/// The first of `tokens` that the core at `base` proves to know. Any program can answer on the
+/// port while no core runs, so a token is only handed over after this. Neither side sends the
+/// token, and the port is part of what is sealed (see `prove` in packages/core/src/auth.ts).
+pub fn known_token(base: &Url, tokens: Vec<String>) -> Option<String> {
+    tokens.into_iter().find(|token| proves(base, token).unwrap_or(false))
+}
+
+fn proves(base: &Url, token: &str) -> Option<bool> {
+    let port = base.port_or_known_default()?;
+    let mut nonce = [0u8; 32];
+    getrandom::fill(&mut nonce).ok()?;
+    let nonce = hex(&nonce);
+    let stream = request(base, &format!("/api/core-proof?nonce={nonce}&claim={}", seal(token, "claim", &nonce, port)))?;
+    let mut answer = Vec::new();
+    let _ = stream.take(4096).read_to_end(&mut answer);
+    Some(String::from_utf8_lossy(&answer).contains(&seal(token, "core", &nonce, port)))
+}
+
+fn seal(token: &str, label: &str, nonce: &str, port: u16) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(&Sha256::digest(token.as_bytes())).expect("HMAC takes a key of any length");
+    mac.update(format!("{label}\n{nonce}\n{port}").as_bytes());
+    hex(&mac.finalize().into_bytes())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// The bundled pieces: the Node.js runtime and the core's entry file.
@@ -442,6 +472,45 @@ mod tests {
         assert_eq!(numeric_loopback(&Url::parse(&format!("http://localhost:{port}")).unwrap()).as_str(), format!("http://127.0.0.1:{port}/"));
         let named = Url::parse("http://192.168.3.7:4400/").unwrap();
         assert_eq!(numeric_loopback(&named), named);
+    }
+
+    /// Answers one request per connection as a core that knows `token` would (on another port, if
+    /// `other_port`), or, with no token, by sending back whatever it was asked.
+    fn answer_proofs(token: Option<&'static str>, other_port: bool) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut s = stream.unwrap();
+                let mut buf = [0u8; 1024];
+                let n = s.read(&mut buf).unwrap();
+                let asked = String::from_utf8_lossy(&buf[..n]).to_string();
+                let part = |name: &str| asked.split(name).nth(1).map(|v| v[..64].to_string()).unwrap();
+                let (nonce, claim) = (part("nonce="), part("claim="));
+                let sealed_port = if other_port { port ^ 1 } else { port };
+                let body = match token {
+                    Some(t) if seal(t, "claim", &nonce, sealed_port) == claim => seal(t, "core", &nonce, sealed_port),
+                    Some(_) => "not found".into(),
+                    None => asked,
+                };
+                let _ = s.write_all(format!("HTTP/1.1 200 OK\r\n\r\n{{\"proof\":\"{body}\"}}").as_bytes());
+            }
+        });
+        Url::parse(&format!("http://127.0.0.1:{port}")).unwrap()
+    }
+
+    #[test]
+    fn a_token_goes_only_to_a_core_that_proves_it_knows_it() {
+        let tokens = || vec!["old".to_string(), "right".to_string()];
+        assert_eq!(known_token(&answer_proofs(Some("right"), false), tokens()), Some("right".into()));
+        assert_eq!(known_token(&answer_proofs(Some("another"), false), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(Some("right"), true), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(None, false), tokens()), None);
+    }
+
+    #[test]
+    fn seals_as_the_core_does() {
+        assert_eq!(seal("token", "core", &"0".repeat(64), 4400), "e97b3dcdd729855969221ee4a29dbd2eb753de9dedd17968cfcec0cc2462c31a");
     }
 
     #[cfg(unix)]

@@ -17,8 +17,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 const DEFAULT_CORE: &str = "http://127.0.0.1:4400";
 
 fn home_file(rel: &str) -> Option<String> {
-    let home = std::env::var("HOME").ok()?;
-    fs::read_to_string(format!("{home}/{rel}")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    fs::read_to_string(core::home()?.join(rel)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// Where Annex runs: ANNEX_SERVER, else the first line of ~/.annex/server-url, else this machine.
@@ -27,17 +26,13 @@ fn core_url() -> Url {
     raw.and_then(|r| Url::parse(r.lines().next().unwrap_or("").trim()).ok()).unwrap_or_else(|| Url::parse(DEFAULT_CORE).unwrap())
 }
 
-/// A token to sign in with, from the same places the annex command looks: ANNEX_TOKEN, the copy
-/// `annex install` leaves for its owner, and the data folder of the config the app writes.
-fn token() -> Option<String> {
-    std::env::var("ANNEX_TOKEN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| home_file(".config/annex/owner-token"))
-        .or_else(|| home_file(".config/annex/token"))
-        .or_else(|| home_file(".annex/data/owner-token"))
-        .or_else(|| home_file(".annex/token"))
-        .or_else(|| home_file("agent-platform/data/owner-token"))
+/// The tokens there may be to sign in with, from the same places the annex command looks:
+/// ANNEX_TOKEN, the copy `annex install` leaves for its owner, and the data folder of the config
+/// the app writes.
+fn tokens() -> Vec<String> {
+    let given = std::env::var("ANNEX_TOKEN").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let files = [".config/annex/owner-token", ".config/annex/token", ".annex/data/owner-token", ".annex/token", "agent-platform/data/owner-token"];
+    given.into_iter().chain(files.into_iter().filter_map(home_file)).collect()
 }
 
 /// The core this app started, if it started one; stopped when the app quits.
@@ -114,7 +109,7 @@ fn connect(app: &AppHandle) {
         let mut started = state.0.lock().unwrap();
         if let Some(local) = started.as_mut() {
             if local.running() {
-                let url = start_page(&local.url, local.token().or_else(token));
+                let url = start_page(&local.url, local.token());
                 drop(started);
                 return go(app, url);
             }
@@ -130,7 +125,7 @@ fn connect(app: &AppHandle) {
         return go(app, start_page(&target, None));
     }
     match core::look_at(&target) {
-        core::Found::Core => return go(app, start_page(&target, token())),
+        core::Found::Core => return go(app, start_page(&target, core::known_token(&target, tokens()))),
         core::Found::Other => {
             return tell(app, "problem", &format!("Something else is using {target}, or the core there is too busy to answer. Close it and try again, or put another address, such as http://127.0.0.1:4401, in .annex/server-url in your home folder."));
         }
@@ -153,7 +148,7 @@ fn connect(app: &AppHandle) {
     let log = home.join(".annex").join("logs").join("desktop-core.log");
     match core::LocalCore::start(&bundle, &config, &home, log.clone()) {
         Ok(local) => {
-            let url = start_page(&local.url, local.token().or_else(token));
+            let url = start_page(&local.url, local.token());
             *state.0.lock().unwrap() = Some(local);
             go(app, url);
         }
