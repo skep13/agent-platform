@@ -127,6 +127,21 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Still left: a jail or container that lets a signed-in subscription CLI
   through, the Settings screen for providers, watchers from chat (on purpose).
 
+### 2026-12-22 · drew-codes-things · Review fixes: tool shop, desktop, privacy, agent loop
+
+- **Blocks a model writes** are read by the functions under "the [blocks] a model writes" in `network/tools.py`, not by
+  patterns in `hub.py`: they go over the text once. Do the same for a new block; a test sends hostile text to each.
+- **Checks:** `result.checks` can also be `unknown`, for when the last check can't be told to have passed.
+- **Shop:** approving or refusing a tool names the version that was read; if its author saved another meanwhile, the
+  answer is 409. Of long output models get the start and the end, on both sides and in small contexts too.
+- **Numbers:** a deleted project's number is never given out again (`last_deleted_project` in the settings).
+- **Files for Annex:** `annex-tools.ts` judges and shows a file by its real path and sends only what it opened there.
+- **Runner 4:** it tells the hub which projects it has copies of and removes deleted ones; put it on the bench with the
+  hub. Until then the bench keeps those copies.
+- **Privacy:** a notice carries `project_id` (`room.post(..., about=)`) so it goes with its project's owner, and
+  `NAMED_IN` finds the ones that name somebody: add the wording of a new notice there. A new table with something of a
+  person in it also belongs in `delete_account` and `export_account`.
+
 ### 2026-12-22 · drew-codes-things · Review of the desktop app and its macOS release
 
 - Merged the sites and look work into the desktop branches (#51, #56, #58).

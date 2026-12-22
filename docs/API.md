@@ -1794,7 +1794,9 @@ POST /api/chats/:id/messages
   runs with their rights. At most five can wait at once.
 - The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
   `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
-  `{ "state": "passed" | "failed" | "not_run", "command"? }`, from the commands that ran.
+  `{ "state": "passed" | "failed" | "not_run" | "unknown", "command"? }`, from the commands that ran.
+  `unknown` means something that may have changed the code ran after the check: `was` says how the check
+  went and `after` names what ran.
 - When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
 
 ## Hand a chat off to a job

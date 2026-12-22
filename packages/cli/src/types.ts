@@ -213,7 +213,7 @@ export type ChatEvent =
   | { type: "compact"; before: number; after: number }
   | { type: "changes"; files: string[] }
   | { type: "notice"; text: string }
-  | { type: "done"; summary: string; stopReason: string; checks?: { state: "passed" | "failed" | "not_run"; command?: string } }
+  | { type: "done"; summary: string; stopReason: string; checks?: { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string } }
   | { type: "error"; message: string }
   | { type: "mode"; mode: "plan" | "build" }
   | { type: "model"; model: string }

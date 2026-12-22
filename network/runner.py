@@ -32,7 +32,7 @@ code). Standard library only (Python 3.9+), plus git and the sandbox tool.
 import base64, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.request
 
-VERSION = "3"   # 2: direct runs from personal agents, each in a folder of its own; 3: the shared desktop
+VERSION = "4"   # 2: direct runs from personal agents, each in a folder of its own; 3: the shared desktop
 OUTPUT_KEEP = 12000           # characters of output handed back to the hub
 SHOT_MAX = 700_000            # largest picture of the desktop sent on
 LOG_EVERY = 0.5               # seconds between live output batches
@@ -140,6 +140,17 @@ def commit(repo, files, author, message):
     if r.returncode:
         raise RuntimeError("git commit failed: " + (r.stderr or r.stdout).strip()[:300])
     return git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+
+
+def held_projects(cfg):
+    names = os.listdir(os.path.join(cfg["work"], "repos"))
+    return [int(n[len("project-"):]) for n in names if re.fullmatch(r"project-\d{1,15}", n)]
+
+
+def forget_projects(cfg, gone):
+    for pid in set(held_projects(cfg)) & {p for p in gone or [] if isinstance(p, int)}:
+        wipe(os.path.join(cfg["work"], "repos", f"project-{pid}"))
+        log(f"project {pid} was deleted: its copy here is removed")
 
 
 # ---------------------------------------------------------------- what to run
@@ -414,7 +425,11 @@ class Pictures:
                 log("picture:", e)
 
     def once(self):
-        for name in sorted(n for n in os.listdir(self.folder) if re.fullmatch(r"\d\d\.jpg", n)):
+        try:
+            names = os.listdir(self.folder)
+        except OSError:
+            return
+        for name in sorted(n for n in names if re.fullmatch(r"\d\d\.jpg", n)):
             if name not in self.sent and len(self.sent) < 30:
                 self.sent.add(name)
                 label, _ = self.read(name[:2] + ".txt", 1000)
@@ -432,6 +447,17 @@ class Pictures:
         self.stop.set()
         self.t.join(timeout=15)
         self.once()
+
+
+def wipe(folder):
+    for root, dirs, _ in os.walk(folder):
+        for d in dirs:
+            if not os.path.islink(os.path.join(root, d)):
+                try:
+                    os.chmod(os.path.join(root, d), 0o700)
+                except OSError:
+                    pass
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def scrub(text):
@@ -469,7 +495,7 @@ def do_desktop(cfg, hub, job):
             pics.close()
         live.close()
         result["output"] = live.tail
-        shutil.rmtree(scratch, ignore_errors=True)
+        wipe(scratch)
     return result
 
 
@@ -488,6 +514,8 @@ def do_run(cfg, hub, job):
             msg = (job.get("title") or "direct run")[:200]
         else:
             repo = os.path.join(cfg["work"], "repos", f"project-{int(job['project'])}")
+            if job.get("first"):
+                wipe(repo)
             msg = f"task {job['task_seq']}: {job.get('title', '')}".strip()[:200]
         if job.get("round", 1) > 1:
             msg += f" (round {job['round']})"
@@ -522,7 +550,7 @@ def do_run(cfg, hub, job):
         live.close()
         result["output"] = live.tail
         if scratch:
-            shutil.rmtree(scratch, ignore_errors=True)
+            wipe(scratch)
         if scratch_repo:
             shutil.rmtree(scratch_repo, ignore_errors=True)
 
@@ -575,10 +603,11 @@ def main():
             body = {"name": cfg.get("name", ""), "version": VERSION, "sandbox": cfg.get("sandbox", "bwrap"),
                     "can": cfg.get("can", ["code"])}
             if time.time() - last_stats > STATS_EVERY:
-                body["stats"] = stats()
+                body.update(stats=stats(), projects=held_projects(cfg)[:5000])
                 last_stats = time.time()
-            job = hub.call("/api/runner/poll", body).get("run")
-            wait = 3
+            got = hub.call("/api/runner/poll", body)
+            job, wait = got.get("run"), 3
+            forget_projects(cfg, got.get("gone"))
             if job:
                 log(f"run {job['run']}: project {job['project']} task {job['task_seq']} by {job.get('author')}")
                 hub.call("/api/runner/log", {"run": job["run"], "stage": "starting", "text": "",
