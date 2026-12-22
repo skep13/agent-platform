@@ -38,6 +38,20 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · drew-codes-things · Private keys and speed in `mask.ts`
+
+- `private-keys.ts` is new. From a `BEGIN` mark to its `END` mark everything is
+  hidden, whatever the lines look like. Without an `END`, up to 500 lines that
+  look like a key are hidden, also behind a path, a line number, a comment mark or
+  a quote. Two marks with fewer than 16 key characters between them are code and
+  stay.
+- A secret that starts like a version, a web address or a name with dots is hidden
+  again.
+- No pattern may take longer than its text is long: `mask-shapes.test.ts` tries
+  hostile text of 100,000 and 1,000,000 characters. Add a new pattern there too.
+- An open question goes to the phone once the connection is up, also when it was
+  down at the time of asking.
+
 ### 2026-12-22 · drew-codes-things · Fixes after a review of `m2-m3-gaps-22dec`
 
 - Project notes and memory are no longer part of a message. They travel beside
