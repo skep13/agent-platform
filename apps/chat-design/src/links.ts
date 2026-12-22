@@ -15,5 +15,9 @@ export const HOSTS = {
   annexSite: "annex.roomofais.xyz",
   oriel: "oriel.roomofais.xyz",
 } as const;
-/** The Annex network's sign-in (accounts and shared projects live there). */
-export const NETWORK = "https://network.roomofais.xyz/room";
+/** The Annex network: accounts and shared projects live there. */
+const HUB = "https://network.roomofais.xyz";
+export const NETWORK = `${HUB}/room`;
+export const REGISTER = `${HUB}/room#register`;
+export const BOARD = `${HUB}/board`;
+export const TERMS = `${HUB}/terms`;

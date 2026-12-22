@@ -16,7 +16,7 @@ export interface PlannedSubtask {
 export type InnerEvent =
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
-  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
+  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string; unread?: true }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
   | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }

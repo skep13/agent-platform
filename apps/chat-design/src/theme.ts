@@ -159,36 +159,36 @@ export function contrast(a: string, b: string) {
   return (x + 0.05) / (y + 0.05);
 }
 
-export function applyDesign(d: Design) {
+/** Every CSS variable a design sets, and the data attributes its rules look for. */
+export function designVars(d: Design): { vars: Record<string, string>; data: Record<string, string> } {
   const c = resolve(d);
-  const root = document.documentElement;
-  const set = (k: string, v: string) => root.style.setProperty(k, v);
-  set("--bg", c.bg);
-  set("--panel", c.panel);
-  set("--raised", c.raised);
-  set("--line", c.line);
-  set("--text", c.text);
-  set("--muted", c.muted);
-  set("--accent", c.accent);
-  set("--accent-strong", c.strong);
-  set("--accent-ink", c.ink);
-  set("--accent-text", c.link);
-  set("--danger", c.danger);
-  set("--r", `${c.radius}px`);
   const body = find(fonts, d.font).stack;
-  set("--font", body);
-  set("--font-head", find(headings, d.heading).stack || body);
-  set("--font-mono", find(monos, d.mono).stack);
-  Object.assign(root.dataset, {
-    surface: d.surface,
-    light: String(c.light),
-    messages: d.messages,
-    density: d.density,
-    motion: d.motion,
-    detail: d.detail,
-    text: d.textSize,
-  });
-  root.style.colorScheme = c.light ? "light" : "dark";
+  return {
+    vars: {
+      "--bg": c.bg, "--panel": c.panel, "--raised": c.raised, "--line": c.line, "--text": c.text, "--muted": c.muted,
+      "--accent": c.accent, "--accent-strong": c.strong, "--accent-ink": c.ink, "--accent-text": c.link, "--danger": c.danger,
+      "--r": `${c.radius}px`,
+      "--font": body, "--font-head": find(headings, d.heading).stack || body, "--font-mono": find(monos, d.mono).stack,
+    },
+    data: { surface: d.surface, light: String(c.light), messages: d.messages, density: d.density, motion: d.motion, detail: d.detail, text: d.textSize },
+  };
+}
+
+export function applyDesign(d: Design) {
+  const { vars, data } = designVars(d);
+  const root = document.documentElement;
+  for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+  Object.assign(root.dataset, data);
+  root.style.colorScheme = data.light === "true" ? "light" : "dark";
+}
+
+/** The sites' look: Terminal, or Paper when the visitor's system is in light mode. */
+export const siteDesign = (light: boolean): Design => ({ ...decided, surface: light ? "paper" : decided.surface, detail: "full" });
+
+/** The same look as plain CSS, written into the built pages. */
+export function siteCss(): string {
+  const block = (light: boolean) => `:root{${Object.entries(designVars(siteDesign(light)).vars).map(([k, v]) => `${k}:${v}`).join(";")};color-scheme:${light ? "light" : "dark"}}`;
+  return `${block(false)}@media (prefers-color-scheme: light){${block(true)}}`;
 }
 
 export function describe(d: Design) {

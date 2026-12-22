@@ -5,7 +5,6 @@ import sys
 import tempfile
 import threading
 import unittest
-from http.server import ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hub
@@ -23,7 +22,7 @@ class LiveHub(unittest.TestCase):
         hub.Handler.limiter = hub.Limiter()
         hub.Handler.reset_mails = hub.Registrations(per_hour=5)
         hub.Handler.resent = {}
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), hub.Handler)
+        self.server = hub.Server(("127.0.0.1", 0), hub.Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)

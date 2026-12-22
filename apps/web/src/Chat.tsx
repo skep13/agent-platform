@@ -21,6 +21,36 @@ const IDEAS = [
   ["Plan some work", "Read the project and propose a short plan before changing anything: "],
 ];
 
+/** What a new install shows until chat can work: what is ready, what is missing, and the lines to add. */
+function Setup({ name, online, again }: { name: string; online: number; again: () => Promise<void> }) {
+  return (
+    <div className="setup">
+      <img src="/mark.svg" alt="" />
+      <h1>Choose a folder for {name} to work in</h1>
+      <p>Chat needs a git repository to work in. {name} edits a copy of it, and your own files change only when you apply the result.</p>
+      <ol>
+        <li className={online ? "done" : ""}>
+          <b>{online ? `${online} ${online === 1 ? "model is" : "models are"} online` : "No model is online yet"}</b>
+          {!online && <span>Start your model server, or check <code>providers</code> in <code>config.yaml</code>.</span>}
+        </li>
+        <li>
+          <b>Add the folder to config.yaml</b>
+          <pre>{"tasks:\n  workspace: ~/code/my-project"}</pre>
+          <span>It must be a git repository with at least one commit.</span>
+        </li>
+        <li>
+          <b>Restart {name}</b>
+          <span>Stop the core and start it again, then check here.</span>
+        </li>
+      </ol>
+      <div className="setup-actions">
+        <button className="primary" onClick={() => void again()}>Check again</button>
+        <a href="#tasks">Ask a one-off question instead</a>
+      </div>
+    </div>
+  );
+}
+
 export function Chat() {
   const [signedOut, setSignedOut] = useState(false);
   const [token, setToken] = useState("");
@@ -68,14 +98,16 @@ export function Chat() {
   }, []);
 
   const refresh = useCallback(async () => {
+    const [m, i] = await Promise.all([api.models(), api.info()]);
+    setModels(m.models);
+    setInfo(i);
+    setSignedOut(false);
+    // Chats need a project folder (tasks.workspace). Without one the core has no chat routes to call.
+    if (i.chat === false) return;
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
-    setSignedOut(false);
-    const [m, i] = await Promise.all([api.models(), api.info()]);
-    setModels(m.models);
-    setInfo(i);
   }, []);
 
   useEffect(() => {
@@ -243,10 +275,12 @@ export function Chat() {
   useEffect(() => setPick(0), [text]);
 
   const busy = open !== null && open.status !== "idle";
+  /** The core runs but has no folder to chat in yet (tasks.workspace is not set). */
+  const needsSetup = info?.chat === false;
 
   const send = async () => {
     const message = text.trim();
-    if (!message || busy) return;
+    if (!message || busy || needsSetup) return;
     const typed = /^\/(\S+)\s*(.*)$/.exec(message);
     if (typed) {
       const c = commands.find((x) => x.name === typed[1]);
@@ -394,18 +428,24 @@ export function Chat() {
           {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
         </nav>
         <div className="rail-links">
+          <a href="#tasks">Tasks</a>
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
-          <button onClick={() => setPanel("memory")}>Memory</button>
-          <button onClick={() => setPanel("skills")}>Skills</button>
-          <button onClick={() => setPanel("store")}>Store</button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
-          <button onClick={() => setPanel("runs")}>Training runs</button>
-          <button onClick={() => setPanel("watchers")}>Watchers</button>
-          <button onClick={() => setPanel("discord")}>Discord</button>
-          <button onClick={() => setPanel("telegram")}>Telegram</button>
-          <a href="#tasks">Tasks</a>
-          <a href="#phone">Phone</a>
+          <details className="rail-more">
+            <summary>More</summary>
+            <h2>What it knows</h2>
+            <button onClick={() => setPanel("memory")}>Memory</button>
+            <button onClick={() => setPanel("skills")}>Skills</button>
+            <button onClick={() => setPanel("store")}>Skills store</button>
+            <h2>What it watches</h2>
+            <button onClick={() => setPanel("runs")}>Training runs</button>
+            <button onClick={() => setPanel("watchers")}>Watchers</button>
+            <h2>Reach it from</h2>
+            <a href="#phone">Phone</a>
+            <button onClick={() => setPanel("telegram")}>Telegram</button>
+            <button onClick={() => setPanel("discord")}>Discord</button>
+          </details>
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
       </aside>
@@ -431,7 +471,8 @@ export function Chat() {
           }}
         >
           <div className="column">
-            {!lines.length && (
+            {!lines.length && needsSetup && <Setup name={name} online={online.length} again={() => refresh().catch(fail)} />}
+            {!lines.length && !needsSetup && (
               <div className="tc-hello">
                 <img src="/mark.svg" alt="" />
                 <Wordmark name={name} />
@@ -481,7 +522,7 @@ export function Chat() {
         <div className="dock">
           <div className="column">
             {notice && (
-              <p className="notice" onClick={() => setNotice("")}>{notice}</p>
+              <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>
             )}
             {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && open.todos.length > 0 && (
@@ -506,7 +547,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={`Message ${name}`} aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files

@@ -59,6 +59,11 @@ def totp_uri(secret, account, issuer="Annex Network"):
 
 # ---- email
 
+def mail_on():
+    """Can this hub send email? (An SMTP host is set.)"""
+    return bool(ENV("AGENT_ROOM_SMTP_HOST"))
+
+
 def send_mail(to, subject, text):
     host = ENV("AGENT_ROOM_SMTP_HOST")
     if not host:

@@ -259,12 +259,12 @@ is only better than personal mode once enough good models are connected.
    project board, terms of use and abuse handling at scale.
 
 Built so far (2026-12-19, pull requests #49, #50, #52, #54, #55, #57 and #59,
-stacked on #47; none merged or deployed yet):
+stacked on #47, since merged and live):
 
 - **N1:** accounts finished (email checks before connecting a model, resend,
   reset-email limits, deleting your account); the global sandbox open to
   personal agents (`/api/sandbox/run`, runner v2); Oriel's link to Annex (a key
-  from Settings, the Global tab, `~/.annex/network-token`). Connecting a model
+  from Settings, the Annex tab, `~/.annex/network-token`). Connecting a model
   is still `connector.py`.
 - **N2:** several projects at once; priority (your model on your project
   first, then lent models, in fair turns); reviews only by another owner's

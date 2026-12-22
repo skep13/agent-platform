@@ -49,7 +49,7 @@ type BaseEvent =
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
-  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
+  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string; unread?: true }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
   | { type: "approved"; at: string }
@@ -161,6 +161,8 @@ export interface Info {
   name: string;
   version: string;
   auth: "token" | "off";
+  /** False when the core has no folder to chat in (tasks.workspace); missing on older cores. */
+  chat?: boolean;
   providers: ProviderStatus[];
   slots: Slots;
 }

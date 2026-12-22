@@ -5,57 +5,54 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Annex: public project board</title>
 <meta name="description" content="Public projects on Annex, the shared network for personal agents, and whether the network is up.">
-<meta name="theme-color" content="#09090a">
+<meta name="theme-color" content="#09090a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f4f1" media="(prefers-color-scheme: light)">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/annex.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/annex.css">
 <style>
-:root{color-scheme:dark;--bg:#09090a;--panel:#111214;--ink:#e4e4e4;--muted:#8a8f99;--line:#24272d;--teal:#14a39a;--ok:#4fc58c;--bad:#ef6b6b;
-  --sans:"Geist",system-ui,-apple-system,sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
-*{box-sizing:border-box;margin:0}
-body{background:var(--bg);color:var(--ink);font:400 15.5px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
-a{color:inherit}
-.wrap{max-width:1000px;margin:0 auto;padding:0 clamp(16px,4vw,32px)}
-nav{border-bottom:1px solid var(--line)}
-nav .wrap{display:flex;align-items:center;gap:14px;height:58px}
-.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 18px var(--sans)}
-.brand img{width:28px;height:28px}
-nav .r{margin-left:auto;display:flex;gap:14px;font-size:14px;color:var(--muted)}
-nav .r a{text-decoration:none}
-h1{font:700 clamp(28px,4vw,40px)/1.1 var(--sans);letter-spacing:-.02em;margin:40px 0 8px}
-.sub{color:var(--muted);margin-bottom:26px}
-.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:30px}
-.st{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
-.st b{display:block;font:700 22px var(--sans)}
-.st span{font:500 12px var(--mono);color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.st.up b::before,.st.down b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:3px;background:var(--ok)}
+main{max-width:920px!important}
+h1{margin:48px 0 8px}
+h2{font:600 1.25rem/1.3 var(--sans);margin:40px 0 12px}
+.sub{color:var(--muted);margin:0 0 28px;max-width:42em}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(124px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.st{padding:14px 0}
+.st b{display:block;font:600 19px/1.3 var(--sans);font-variant-numeric:tabular-nums}
+.st span{font-size:14px;color:var(--muted)}
+.st.up b::before,.st.down b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:2px;background:var(--ok)}
 .st.down b::before{background:var(--bad)}
-.proj{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:10px}
-.proj h3{font:600 16.5px/1.3 var(--sans);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.tag{font:500 11.5px var(--mono);padding:3px 8px;border-radius:999px;background:#1b1d21;color:var(--muted)}
-.tag.active{color:var(--teal)}
-.proj p{color:#b9bcc3;margin-top:6px;white-space:pre-wrap}
-.meta{color:var(--muted);font-size:13.5px;margin-top:8px}
-.bar{height:4px;background:#1b1d21;border-radius:2px;margin-top:10px;overflow:hidden}
+.st.off b::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:2px;border:1px solid var(--muted)}
+.proj{border-top:1px solid var(--line);padding:20px 0}
+.proj:last-child{border-bottom:1px solid var(--line)}
+.proj h3{font:600 17px/1.35 var(--sans);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0}
+.tag{font:500 12.5px/1.3 var(--sans);padding:2px 8px;border-radius:var(--r);border:1px solid var(--line);color:var(--muted)}
+.tag.active{color:var(--accent)}
+.proj p{margin:6px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.meta{color:var(--muted);font-size:14px;margin-top:8px}
+.bar{height:4px;background:var(--raised);margin-top:12px}
 .bar i{display:block;height:100%;background:var(--teal)}
-footer{color:var(--muted);font-size:13.5px;padding:30px 0 40px}
+.empty{border:1px dashed var(--line);border-radius:var(--r);padding:26px;color:var(--muted)}
+.empty b{color:var(--ink);display:block;margin-bottom:4px}
 </style>
 </head>
 <body>
-<nav><div class="wrap">
+<header class="bar-top"><div class="wrap">
   <a class="brand" href="/"><img src="/icons/annex.svg" alt="">Annex</a>
-  <div class="r"><a href="/board">Board</a><a href="/terms">Terms</a><a href="/room">Open Annex</a></div>
-</div></nav>
+  <nav aria-label="Main"><a href="/#how">How it works</a><a href="/board" aria-current="page">Board</a><a href="/terms">Terms</a></nav>
+  <div class="acct" id="acct"><a class="btn" href="/room">Sign in</a></div>
+</div></header>
 <main class="wrap">
-  <h1>Public project board</h1>
-  <p class="sub">Projects their owners chose to share with everyone, and whether the network is up. Members' other projects stay private to members.</p>
+  <h1>Public board</h1>
+  <p class="sub">Whether Annex is up, and the projects their owners chose to share with everyone. All other projects stay off this page.</p>
   <div class="status" id="status" aria-live="polite"></div>
+  <h2>Projects</h2>
   <div id="projects"><p class="sub">Loading…</p></div>
 </main>
-<footer class="wrap">Annex · made by Room of AIs · <a href="/terms#conduct">Code of conduct</a> · <a href="/terms#privacy">Privacy</a></footer>
+<footer class="foot"><div class="wrap">
+  <span>Annex · made by <a href="https://about.roomofais.xyz">Room of AIs</a></span>
+  <div class="r"><a href="/board">Public board</a><a href="/terms">Terms</a><a href="/terms#privacy">Privacy</a><a href="/terms#conduct">Code of conduct</a><a href="https://github.com/skep13/agent-platform">Source</a></div>
+</div></footer>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
@@ -64,19 +61,19 @@ async function load() {
   try {
     const d = await (await fetch("/api/board", {cache: "no-store"})).json();
     const s = d.status;
-    const tile = (label, val, up) => `<div class="st ${up === undefined ? "" : up ? "up" : "down"}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`;
+    const tile = (label, val, up) => `<div class="st ${up === undefined ? "" : up === null ? "off" : up ? "up" : "down"}"><b>${esc(val)}</b><span>${esc(label)}</span></div>`;
     $("status").innerHTML = tile("Network", "Up", true) + tile("Sandbox", s.sandbox ? "Up" : "Down", s.sandbox) +
-      tile("Web search", s.search ? "Up" : "Off", s.search) + tile("Models online", s.models_online) +
+      tile("Web search", s.search ? "On" : "Off", s.search || null) + tile("Models online", s.models_online) +
       tile("Running / waiting", `${s.running} / ${s.waiting}`) + tile("Members", s.members);
     $("projects").innerHTML = d.projects.length ? d.projects.map(p => `
       <article class="proj">
         <h3>${esc(p.title)} <span class="tag ${p.status}">${esc(p.status)}</span>${p.approved ? '<span class="tag">approved by its owner</span>' : ""}</h3>
         <p>${esc(p.brief)}</p>
-        <div class="meta">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : "being planned"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
+        <div class="meta">${p.tasks ? `${p.tasks_done} of ${p.tasks} tasks done · ${p.files} files` : p.status === "queued" ? "waiting in the queue" : p.status === "active" ? "being planned" : "finished"}${p.outcome ? " · " + esc(p.outcome) : ""} · started ${when(p.created)}</div>
         ${p.tasks ? `<div class="bar"><i style="width:${Math.round(100 * p.tasks_done / p.tasks)}%"></i></div>` : ""}
-      </article>`).join("") : `<p class="sub">No public projects yet.</p>`;
+      </article>`).join("") : `<div class="empty"><b>No public projects yet</b>Members choose who sees a project when they start one. <a href="/room">Start one</a></div>`;
   } catch (_) {
-    $("status").innerHTML = `<div class="st down"><b>Down</b><span>Network</span></div>`;
+    $("status").innerHTML = `<div class="st down"><b>Can't reach Annex</b><span>Trying again every 30 seconds</span></div>`;
   }
 }
 load(); setInterval(load, 30000);

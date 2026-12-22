@@ -1,15 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-dark>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alpine test bench</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<title>Annex sandbox</title>
+<link rel="stylesheet" href="/annex.css">
 <style>
-:root{color-scheme:dark;--bg:#101113;--panel:#17181b;--soft:#1f2024;--ink:#ecebe7;--muted:#8e8c87;--line:#26272b;--accent:#e9c46a;--pink:#e47aa6;--cyan:#6cc4d2;--ok:#8fcf7a;--bad:#ef6f6c;
-  --sans:"Archivo",system-ui,sans-serif;--mono:"Space Mono",ui-monospace,Menlo,monospace;--r:8px}
+:root{--soft:var(--raised);--pink:var(--warn);--cyan:var(--accent)}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%;margin:0}
@@ -18,7 +15,7 @@ body{background:var(--bg);color:var(--ink);font:400 14px/1.5 var(--sans);display
 canvas{position:absolute;inset:0;width:100%;height:100%}
 .hud{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none;z-index:2;align-items:flex-start}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.glass{background:rgba(16,17,19,.82);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.06);border-radius:10px}
+.glass{background:rgba(16,17,19,.82);border:1px solid rgba(255,255,255,.06);border-radius:10px}
 .clock{font:700 15px/1 var(--mono);color:var(--ink);padding:7px 11px}
 .tag{font:500 12px/1 var(--sans);padding:7px 10px;color:var(--muted)}
 .tag.on{color:var(--ok)}
@@ -111,6 +108,7 @@ if (Q.get("layout") === "tall") document.body.classList.add("tall");
 const KEY = Q.get("key") || "";
 const withKey = u => KEY ? u + (u.includes("?") ? "&" : "?") + "key=" + encodeURIComponent(KEY) : u;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const label = r => r.private ? esc(r.title) : (r.task_seq ? `Task ${r.task_seq} · ` : "") + `${esc(r.title)} <span class="hint">by ${esc(r.author || "AI")}</span>`;
 const WORD = {passed: "passed", failed: "failed", skipped: "not run", error: "not run", running: "running", queued: "queued"};
 const CLS = {passed: "yes", failed: "no", skipped: "np", error: "np", running: "run", queued: ""};
 
@@ -157,7 +155,7 @@ function renderHUD() {
   const running = !!bench.current;
   const s = $("state");
   s.className = "tag glass " + (!r ? "" : !r.online ? "off" : running ? "run" : "on");
-  s.textContent = !r ? "No test bench yet" : !r.online ? "Offline · last seen " + ago(r.seen) : running ? "Running" : "Idle";
+  s.textContent = !r ? "No sandbox yet" : !r.online ? "Offline · last seen " + ago(r.seen) : running ? "Running" : "Idle";
   $("who").textContent = r ? `${r.name} · ${r.sandbox || "sandbox"}` : "";
   $("who").hidden = !r;
   const out = [];
@@ -171,8 +169,8 @@ function renderHUD() {
   $("stats").innerHTML = out.join("");
   $("stats").hidden = !out.length;
   const al = [];
-  if (r && !r.online) al.push(`<span class="al">Test bench offline</span>`);
-  if (!r) al.push(`<span class="al fc">No test bench connected: code is reviewed without being run</span>`);
+  if (r && !r.online) al.push(`<span class="al">Sandbox offline</span>`);
+  if (!r) al.push(`<span class="al fc">No sandbox connected: code is reviewed without being run</span>`);
   if (st.temp >= 80) al.push(`<span class="al">Running hot</span>`);
   if (st.mem_total && st.mem_used / st.mem_total > .9) al.push(`<span class="al">Low on memory</span>`);
   if ((bench.queued || []).length && (!r || !r.online)) al.push(`<span class="al fc">${bench.queued.length} waiting to run</span>`);
@@ -183,7 +181,7 @@ function renderSession() {
   if (!c) { el.hidden = true; return; }
   el.hidden = false;
   const stage = c.stage || "starting";
-  el.innerHTML = `<h4>Task ${c.task_seq} · ${esc(c.title)}</h4><div class="ms">` +
+  el.innerHTML = `<h4>${c.task_seq ? `Task ${c.task_seq} · ` : ""}${esc(c.title)}</h4><div class="ms">` +
     `<span class="chip"><b>${esc(c.author || "AI")}</b></span>` +
     `<span class="chip wait"><span class="d" style="background:var(--cyan)"></span>${esc(stage)}</span>` +
     `<span class="chip" id="elapsed">${dur(nowS() - (c.started || nowS()))}</span>` +
@@ -203,7 +201,7 @@ function paint(text) {
 }
 function renderTerm() {
   const term = $("term");
-  if (!bench.full) { term.innerHTML = `<span class="sys">Sign in to the room to watch the output live.</span>`; return; }
+  if (!bench.full) { term.innerHTML = `<span class="sys">Sign in to Annex to watch the output live.</span>`; return; }
   if (bench.current) term.innerHTML = paint(liveText) || `<span class="sys">Starting…</span>`;
   else {
     const last = (bench.recent || [])[0];
@@ -225,7 +223,7 @@ function follow() { if ($("follow").checked) { const p = $("p-live"); p.scrollTo
 function renderRuns() {
   const list = bench.recent || [];
   $("p-runs").innerHTML = list.map(r => `<div class="rep"><span class="v ${CLS[r.status] || ""}">${WORD[r.status] || r.status}</span>` +
-    `<span>Task ${r.task_seq} · ${esc(r.title)} <span class="hint">by ${esc(r.author || "AI")}</span></span>` +
+    `<span>${label(r)}</span>` +
     `<button class="btn sm" type="button" data-run="${r.id}">Output</button>` +
     `<span class="r">${esc(r.project || "")}${r.commit_id ? ` · <code>${esc(r.commit_id)}</code>` : ""}` +
     `${r.status === "passed" || r.status === "failed" ? ` · ${(r.ms / 1000).toFixed(1)}s` : r.note ? " · " + esc(r.note) : ""} · ${ago(r.finished || r.created)}</span></div>`).join("")
@@ -233,7 +231,7 @@ function renderRuns() {
 }
 function renderQueue() {
   const q = bench.queued || [];
-  $("p-queue").innerHTML = q.length ? q.map((r, i) => `<div class="rep"><span class="v">#${i + 1}</span><span>Task ${r.task_seq} · ${esc(r.title)} <span class="hint">by ${esc(r.author || "AI")}</span></span><span></span></div>`).join("")
+  $("p-queue").innerHTML = q.length ? q.map((r, i) => `<div class="rep"><span class="v">#${i + 1}</span><span>${label(r)}</span><span></span></div>`).join("")
     : `<p class="hint">Nothing waiting.</p>`;
 }
 $("p-runs").onclick = async e => {
@@ -244,7 +242,7 @@ $("p-runs").onclick = async e => {
   $("rd-meta").innerHTML = run ? `${esc(run.author)} · ${WORD[run.status] || run.status}` + (run.exit_code != null ? ` · exit ${run.exit_code}` : "") +
     (run.ms ? ` · ${(run.ms / 1000).toFixed(1)}s` : "") + (run.commit_id ? ` · commit <code>${esc(run.commit_id)}</code>` : "") +
     (run.command ? `<br><code>$ ${esc(run.command)}</code>` : "") : "";
-  $("rd-body").innerHTML = !run ? "Couldn't load that run." : run.output ? paint(run.output) : bench.full ? `<span class="sys">${esc(run.note || "No output.")}</span>` : `<span class="sys">Sign in to the room to read the output.</span>`;
+  $("rd-body").innerHTML = !run ? "Couldn't load that run." : run.output ? paint(run.output) : bench.full ? `<span class="sys">${esc(run.note || "No output.")}</span>` : `<span class="sys">Sign in to Annex to read the output.</span>`;
   $("reader").hidden = false;
 };
 $("rd-close").onclick = () => { $("reader").hidden = true; };
@@ -274,9 +272,9 @@ function card(x, y, w, h, label, sub, tone, a = 1) {
   rr(x, y, w, h, 6); cx.fillStyle = "#1c1e22"; cx.fill(); cx.shadowColor = "transparent";
   cx.strokeStyle = tone; cx.lineWidth = 1; rr(x + .5, y + .5, w - 1, h - 1, 6); cx.stroke();
   cx.fillStyle = tone; cx.fillRect(x, y + 6, 3, h - 12);
-  cx.fillStyle = "#ecebe7"; cx.font = `600 ${Math.round(h * .3)}px Archivo, sans-serif`; cx.textBaseline = "middle";
+  cx.fillStyle = "#e4e4e4"; cx.font = `600 ${Math.round(h * .3)}px -apple-system, system-ui, sans-serif`; cx.textBaseline = "middle";
   cx.fillText(label, x + 10, y + h * .36, w - 16);
-  if (sub) { cx.fillStyle = "#8e8c87"; cx.font = `500 ${Math.round(h * .24)}px Archivo, sans-serif`; cx.fillText(sub, x + 10, y + h * .7, w - 16); }
+  if (sub) { cx.fillStyle = "#86888c"; cx.font = `500 ${Math.round(h * .24)}px -apple-system, system-ui, sans-serif`; cx.fillText(sub, x + 10, y + h * .7, w - 16); }
   cx.restore();
 }
 function layout() {
@@ -309,7 +307,7 @@ function board(L, t, state) {
   for (let i = 0; i < 20; i++) for (let j = 0; j < 2; j++) { cx.fillStyle = "#15171a"; cx.fillRect(bx + bw * .1 + i * bw * .029, by + 6 * s + j * 7 * s, 5.5 * s, 5.5 * s); cx.fillStyle = "#c9a85a"; cx.fillRect(bx + bw * .1 + i * bw * .029 + 1.8 * s, by + 6 * s + j * 7 * s + 1.8 * s, 2 * s, 2 * s); }
   // SoC and RAM
   rr(bx + bw * .3, by + bh * .38, bw * .2, bw * .2, 3 * s); cx.fillStyle = "#2a2d31"; cx.fill();
-  cx.fillStyle = "#8e8c87"; cx.font = `700 ${9 * s}px "Space Mono", monospace`; cx.textAlign = "center"; cx.fillText("ALPINE", bx + bw * .4, by + bh * .38 + bw * .1 + 3 * s); cx.textAlign = "left";
+  cx.fillStyle = "#86888c"; cx.font = `700 ${9 * s}px "JetBrains Mono", monospace`; cx.textAlign = "center"; cx.fillText("ALPINE", bx + bw * .4, by + bh * .38 + bw * .1 + 3 * s); cx.textAlign = "left";
   rr(bx + bw * .3, by + bh * .78, bw * .2, bh * .1, 2 * s); cx.fillStyle = "#24272b"; cx.fill();
   // USB and ethernet on the right edge
   for (const [yy, hh] of [[.08, .22], [.36, .22], [.66, .26]]) { rr(bx + bw * .8, by + bh * yy, bw * .23, bh * hh, 2 * s); cx.fillStyle = yy > .6 ? "#9aa0a6" : "#b9bec4"; cx.fill(); cx.fillStyle = "#3a3d42"; cx.fillRect(bx + bw * .83, by + bh * (yy + hh * .3), bw * .17, bh * hh * .4); }
@@ -327,7 +325,7 @@ function tray(x, y, w, h, n, tone, label, s) {
   cx.strokeStyle = tone.replace("1)", ".35)"); cx.setLineDash([4 * s, 4 * s]); cx.stroke(); cx.setLineDash([]);
   const shown = Math.min(n, 10);
   for (let i = 0; i < shown; i++) { rr(x + 10 * s, y + h - 14 * s - i * 6 * s, w - 20 * s, 9 * s, 3 * s); cx.fillStyle = tone.replace("1)", (.25 + .06 * i).toFixed(2) + ")"); cx.fill(); }
-  cx.fillStyle = tone; cx.font = `600 ${12 * s}px Archivo, sans-serif`; cx.textAlign = "center";
+  cx.fillStyle = tone; cx.font = `600 ${12 * s}px -apple-system, system-ui, sans-serif`; cx.textAlign = "center";
   cx.fillText(`${label} · ${n}`, x + w / 2, y - 9 * s); cx.textAlign = "left";
 }
 function frame(t) {
@@ -350,7 +348,7 @@ function frame(t) {
   board(L, t, state);
   // inbox: what's waiting
   const q = bench.queued || [], ix = bx - 160 * s - cw * .3;
-  cx.fillStyle = "#8e8c87"; cx.font = `600 ${12 * s}px Archivo, sans-serif`; cx.fillText(`Handed in · ${q.length}`, ix, by - 9 * s);
+  cx.fillStyle = "#86888c"; cx.font = `600 ${12 * s}px -apple-system, system-ui, sans-serif`; cx.fillText(`Handed in · ${q.length}`, ix, by - 9 * s);
   q.slice(0, 4).forEach((r, i) => card(ix, by + i * (ch + 8 * s), cw, ch, `Task ${r.task_seq}`, r.author, "rgba(233,196,106,.8)", 1 - i * .15));
   if (!q.length) { rr(ix, by, cw, ch, 6); cx.strokeStyle = "rgba(255,255,255,.07)"; cx.setLineDash([4, 4]); cx.stroke(); cx.setLineDash([]); }
   // the run on the board
@@ -380,9 +378,9 @@ function frame(t) {
   }
   if (state === "off") {
     cx.fillStyle = "rgba(10,10,14,.35)"; cx.fillRect(0, 0, W, H);
-    cx.fillStyle = "#ecebe7"; cx.font = `600 ${16 * s}px Archivo, sans-serif`; cx.textAlign = "center";
-    cx.fillText(r ? "The test bench is offline" : "No test bench connected yet", W / 2, by + bh + 46 * s);
-    cx.fillStyle = "#8e8c87"; cx.font = `400 ${12.5 * s}px Archivo, sans-serif`;
+    cx.fillStyle = "#e4e4e4"; cx.font = `600 ${16 * s}px -apple-system, system-ui, sans-serif`; cx.textAlign = "center";
+    cx.fillText(r ? "The sandbox is offline" : "No sandbox connected yet", W / 2, by + bh + 46 * s);
+    cx.fillStyle = "#86888c"; cx.font = `400 ${12.5 * s}px -apple-system, system-ui, sans-serif`;
     cx.fillText("Handed-in code is reviewed without being run until it's back.", W / 2, by + bh + 66 * s); cx.textAlign = "left";
   }
   requestAnimationFrame(frame);

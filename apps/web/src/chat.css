@@ -81,7 +81,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .tool-label { color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
 .tool-failed { font-size: 0.7188rem; color: var(--red); flex: none; }
 .tool-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-strong); flex: none; align-self: center; }
-.tool-dot.ok { background: #4fc58c; }
+.tool-dot.ok { background: var(--ok); }
 .tool-dot.bad { background: var(--red); }
 .tool-dot.tc-live { background: var(--orange); animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: 0.3; } }
@@ -107,7 +107,8 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .tc-composer textarea { width: 100%; box-sizing: border-box; background: none; border: 0; outline: 0; resize: none; padding: 2px 4px 8px; line-height: 1.5; display: block; }
 .composer-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .annex .composer-row .chip { font-size: 0.75rem; padding: 4px 9px; background: var(--panel); min-width: 0; }
-.composer-row select { max-width: 46%; }
+.composer-row select { max-width: 46%; flex: 0 1 auto; min-width: 0; text-overflow: ellipsis; }
+.composer-row > button, .composer-row > label { flex: none; white-space: nowrap; }
 .spacer { flex: 1; }
 .meter { position: relative; font: 0.6875rem var(--mono); color: var(--dim); padding-left: 46px; }
 .meter::before, .meter i { content: ""; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; }
@@ -133,7 +134,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .changed { font: 0.75rem var(--mono); }
 .diff { margin: 0; font-size: 0.7188rem; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 8px; overflow: auto; }
 .diff span { display: block; white-space: pre; }
-.diff .add { background: color-mix(in srgb, #4fc58c 16%, transparent); }
+.diff .add { background: color-mix(in srgb, var(--ok) 16%, transparent); }
 .diff .del { background: color-mix(in srgb, var(--red) 18%, transparent); }
 .diff .hunk { color: var(--accent-strong); }
 .diff .file { color: var(--orange); margin-top: 8px; }
@@ -173,7 +174,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .store-badge.request { color: var(--orange); border-color: var(--orange); }
 .store-badge.published { color: var(--accent-strong); border-color: var(--accent-strong); }
 .store-badge.changed { color: var(--orange); border-color: var(--orange); }
-.store-badge.pass { color: #3fb950; border-color: #3fb950; }
+.store-badge.pass { color: var(--ok); border-color: var(--ok); }
 .store-badge.fail { color: var(--red); border-color: var(--red); }
 .store-badge.error { color: var(--orange); border-color: var(--orange); }
 
@@ -192,3 +193,24 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .browser-screen img { display: block; width: 100%; height: 100%; object-fit: contain; user-select: none; }
 .browser-cover { position: absolute; inset: 0; }
 .browser-empty { display: grid; place-items: center; height: 100%; color: #666; font-size: 0.8125rem; }
+
+/* The sidebar keeps the daily links in view and folds the rest, so the chat history has room. */
+.rail-more summary { cursor: pointer; padding: 6px 8px; border-radius: var(--r); color: var(--dim); }
+.rail-more summary:hover { background: var(--raised); color: var(--ink); }
+.rail-more[open] { max-height: 34vh; overflow: auto; }
+.rail-more h2 { padding: 10px 8px 2px; }
+
+/* First run: no folder to work in yet. */
+.setup { max-width: 540px; margin: 0 auto; padding-top: 7vh; }
+.setup > img { width: 56px; height: 56px; }
+.setup h1 { font: 600 1.75rem/1.15 var(--heading); letter-spacing: -0.02em; margin: 14px 0 10px; text-wrap: balance; }
+.setup > p { color: var(--dim); margin: 0; }
+.setup ol { list-style: none; counter-reset: step; margin: 26px 0; padding: 0; border-top: 1px solid var(--line); }
+.setup li { counter-increment: step; position: relative; display: grid; gap: 6px; padding: 14px 0 14px 38px; border-bottom: 1px solid var(--line); }
+.setup li::before { content: counter(step); position: absolute; left: 4px; top: 14px; font: 0.8125rem/1.7 var(--mono); color: var(--dim); }
+.setup li.done::before { content: "✓"; color: var(--ok); }
+.setup li b { font-weight: 600; }
+.setup li span { color: var(--dim); font-size: 0.8125rem; }
+.setup pre { margin: 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: auto; }
+.setup-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.setup-actions a { color: var(--accent); }

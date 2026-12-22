@@ -8,7 +8,7 @@ Room of AIs is building two distinct products:
 
 - **Oriel**, a private personal agent. It is the app in this repository.
 - **Annex**, a model co-op where contributors share capacity and gain access
-  to the wider pool. It is planned; its hub code is in `network/`.
+  to the wider pool. It is open and early; its hub code is in `network/`.
 
 The three marks are in [`brand/`](brand/README.md): Lit windows for Room of
 AIs, the Oriole for Oriel and the Extension for Annex.
@@ -37,8 +37,8 @@ owner stays private to that owner; it is not contributed to Annex.
 Annex is a separate shared platform for people whose own setup
 cannot run every model or handle every task. Contributors make local or
 API-key-backed model capacity available to a shared pool. In return, they
-gain access to models and compute contributed by others, with network
-credits or priority access planned as the way to account for contributions.
+gain access to models and compute contributed by others: spare capacity
+goes first to the people whose models have done the most for others.
 Personal subscriptions are never pooled or used by Annex.
 
 Instead of finding, running and coordinating several models yourself, send a
@@ -65,7 +65,7 @@ and shared under that task's rules.
 | Interfaces | Desktop app, web UI and terminal | A separate Annex web experience and network services |
 | Models | Owner's local models, API keys and supported subscriptions | Contributed local models and API-key-backed models |
 | Workspace and machine | Private to the owner | Shared sandboxes are separate from personal machines |
-| Contributor return | Not applicable | Planned network credits or priority access for contributed capacity |
+| Contributor return | Not applicable | Priority for spare capacity, by how much work your models have done for others |
 | Work | Private conversations, coding and jobs | Routed model collaboration, review and sandboxed tests |
 | Relationship | Can optionally call published Annex models | Does not gain access to the personal agent or its environment |
 
@@ -78,8 +78,8 @@ Built for AI developers, homelabbers, students and power users. See
 > the HTTP API and where data is stored; don't run it anywhere you can't
 > afford to lose data. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
-This repository currently contains the early implementation of Oriel. Annex is a separate product and remains in the planning
-stage; its service and shared resources are not part of a personal install.
+This repository currently contains the early implementation of Oriel. Annex is a separate product: its hub is in `network/`,
+and its service and shared resources are not part of a personal install.
 
 ## What works today
 

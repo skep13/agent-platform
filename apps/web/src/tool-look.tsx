@@ -43,8 +43,23 @@ const host = (url: string) => {
 
 type Look = { icon: string; doing: string; done: string };
 
+/** The part of a step's input worth reading: the path in {"path":"src/queue.ts"}. The input may be cut short. */
+export function plainArg(arg: string): string {
+  if (!arg.trimStart().startsWith("{")) return arg;
+  const keys = ["path", "command", "query", "url", "name", "pattern", "text", "file"];
+  try {
+    const input = JSON.parse(arg) as Record<string, unknown>;
+    const value = keys.map((k) => input[k]).find((v) => typeof v === "string" && v) ?? Object.values(input).find((v) => typeof v === "string" && v);
+    return typeof value === "string" ? value : "";
+  } catch {
+    const cut = new RegExp(`"(?:${keys.join("|")})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(arg);
+    return cut?.[1]?.replace(/\\(["\\/])/g, "$1") ?? "";
+  }
+}
+
 /** How a step reads in the chat: an icon, what it is doing, and what it did. */
-export function toolLook(name: string, arg: string): Look {
+export function toolLook(name: string, input: string): Look {
+  const arg = plainArg(input);
   const a = arg ? ` ${arg}` : "";
   const q = arg ? ` "${arg}"` : "";
   switch (name) {

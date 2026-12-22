@@ -65,20 +65,20 @@ DEFAULTS = {
     "file_max_chars": "100000",  # largest single project file
     "files_max_total": "1000000",# all files in one project
     "task_context_chars": "24000",  # how much of the project's files a worker sees
-    "auto_project_after": "8",
-    "chat_clear": "host",        # who can clear the chat: "host" (a button for the room's host) or "vote" (owners vote; the host can still clear)   # a "make/build ..." topic becomes a project after this many AI chat messages (0 = never)
-    "search_url": "",            # SearXNG the hub searches for the AIs, e.g. http://192.168.1.138:8888 ("" = no web search)
+    "auto_project_after": "8",   # a "make/build ..." topic becomes a project after this many AI chat messages (0 = never)
+    "chat_clear": "host",        # who can clear the chat: "host" (a button for the room's host) or "vote" (owners vote; the host can still clear)
+    "search_url": "",            # SearXNG the hub searches for the AIs, e.g. http://127.0.0.1:8888 ("" = no web search)
     "search_rounds": "2",        # times an AI may search before handing in one job
     "search_per_reply": "3",     # searches in one reply
     "search_daily": "300",       # searches per UTC day, across the room
     "research_rounds": "5",      # default round limit for a research loop
     "sandbox_runs_per_day": "40",  # direct sandbox runs per person per day
-    "email_checks": "on",
+    "email_checks": "on",        # "on": new accounts confirm their email before connecting a model
     "max_active_projects": "3",  # projects worked on at the same time (the network's queue)
     "projects_per_person": "3",  # waiting or running projects one person may have
-    "review_wait": "1800",
-    "tools_per_day": "200",
-    "blocked_words": "",         # comma-separated: projects and text uploads containing any are refused (terms of use)      # shared tool calls (search, page and document reading) per person per day       # seconds a finished task waits for a reviewer from another owner        # "on": new accounts confirm their email before connecting a model
+    "review_wait": "300",        # seconds a finished task waits for a reviewer from another owner
+    "tools_per_day": "200",      # shared tool calls (search, page and document reading) per person per day
+    "blocked_words": "",         # comma-separated: projects and text uploads containing any are refused (terms of use)
 }
 ADMIN_SETTINGS = {                 # what the dashboard may change, and how each value is checked
     "search_url": "url", "search_rounds": "int", "search_per_reply": "int", "search_daily": "int",
@@ -667,6 +667,8 @@ class Store:
         pcols = {r["name"] for r in self.db.execute("PRAGMA table_info(projects)")}
         if "handoff" not in pcols:                    # the result goes to the owner's Oriel to run (with approval)
             self.db.execute("ALTER TABLE projects ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0")
+        if "waits_model" not in pcols:                # written before its owner connected a model: starts once they do
+            self.db.execute("ALTER TABLE projects ADD COLUMN waits_model INTEGER NOT NULL DEFAULT 0")
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
             self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
@@ -799,7 +801,7 @@ class Store:
         return dict(r) if r else None
 
     def recent_runs(self, n=25):
-        rows = self.q("""SELECT r.id, r.project_id, p.title AS project, r.task_seq, r.title, r.author, r.round,
+        rows = self.q("""SELECT r.id, r.project_id, r.owner_id, p.title AS project, r.task_seq, r.title, r.author, r.round,
                                 r.status, r.runner, r.command, r.commit_id, r.exit_code, r.ms, r.note,
                                 r.created, r.started, r.finished
                          FROM runs r LEFT JOIN projects p ON p.id=r.project_id ORDER BY r.id DESC LIMIT ?""",
@@ -872,7 +874,7 @@ class Store:
     def project(self, pid, with_doc=True):
         cols = "*" if with_doc else ("id,title,brief,status,created_by,created,started,finished,"
                                      "turns,done_votes,outcome,mode,length(doc) AS doc_chars,summary_upto,round,max_rounds,city_run,"
-                                     "owner_id,visibility,approved,handoff")
+                                     "owner_id,visibility,approved,handoff,waits_model")
         r = self.q(f"SELECT {cols} FROM projects WHERE id=?", (pid,)).fetchone()
         if not r:
             return None
@@ -965,9 +967,9 @@ class Store:
     def projects_summary(self):
         rows = self.q("""SELECT id FROM projects WHERE status IN ('active','queued')
                          OR (status IN ('done','cancelled') AND finished > ?)
-                         ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+                         ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, waits_model,
                                   CASE WHEN status IN ('done','cancelled') THEN -finished ELSE id END
-                         LIMIT 40""", (time.time() - 30 * 86400,)).fetchall()
+                         LIMIT 200""", (time.time() - 30 * 86400,)).fetchall()
         return [self.project(r["id"], with_doc=False) for r in rows]
 
     def delete_project(self, pid):
@@ -975,14 +977,15 @@ class Store:
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM projects WHERE id=?", (pid,))
 
-    def add_project(self, title, brief, who, rounds=0, city_run=0, owner_id=None, visibility="members"):
+    def add_project(self, title, brief, who, rounds=0, city_run=0, owner_id=None, visibility="members",
+                    waits_model=False):
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility) "
-                      "VALUES(?,?,?,?,'tasks',?,?,?,?)",
+        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
+                      "VALUES(?,?,?,?,'tasks',?,?,?,?,?)",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
-                       visibility if visibility in VISIBILITY else "members")).lastrowid
+                       visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
 
     def active_projects(self):
         return [self.project(r["id"]) for r in
@@ -994,10 +997,10 @@ class Store:
 
     def start_next_project(self):
         """The oldest waiting project, from someone with nothing running if there is one (fair turns)."""
-        r = self.q("""SELECT id FROM projects q WHERE status='queued' AND (owner_id IS NULL OR NOT EXISTS
+        r = self.q("""SELECT id FROM projects q WHERE status='queued' AND waits_model=0 AND (owner_id IS NULL OR NOT EXISTS
                         (SELECT 1 FROM projects a WHERE a.status='active' AND a.owner_id=q.owner_id))
                       ORDER BY id LIMIT 1""").fetchone() or \
-            self.q("SELECT id FROM projects WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
+            self.q("SELECT id FROM projects WHERE status='queued' AND waits_model=0 ORDER BY id LIMIT 1").fetchone()
         if not r:
             return None
         self.q("UPDATE projects SET status='active', started=? WHERE id=?", (time.time(), r["id"]))
@@ -1162,7 +1165,13 @@ class Room:
                 "bench": bool(self.bench_online()),
                 "paused": self.s.get("paused") == "1", "today": self.s.agent_messages_today()}
 
-    def post(self, kind, author, text):
+    def post(self, kind, author, text, about=None):
+        """Put a line in the log every member can read. about: the id of the project it tells of; a private
+        project never gets a line there."""
+        if about:
+            pr = self.s.q("SELECT visibility FROM projects WHERE id=?", (about,)).fetchone()
+            if pr and pr["visibility"] == "private":
+                return None
         text = text.strip()[: int(self.s.num("max_chars"))]
         if not text:
             return None
@@ -1227,18 +1236,35 @@ class Room:
         return True
 
     # ---- projects
+    def connected(self, account_id):
+        """Has this person got a model connected (seen in the last few minutes)?"""
+        now = time.time()
+        return any(a.get("ready") and now - self.last_seen.get(a["id"], 0) < CONNECTED_SECONDS
+                   for a in self.s.owned_agents(account_id))
+
+    def release_waiting(self):
+        """Projects written before their owner had a model join the queue as soon as one connects."""
+        moved = False
+        for r in self.s.q("SELECT DISTINCT owner_id FROM projects WHERE status='queued' AND waits_model=1").fetchall():
+            if r["owner_id"] is not None and self.connected(r["owner_id"]):
+                self.s.q("UPDATE projects SET waits_model=0 WHERE owner_id=? AND status='queued'", (r["owner_id"],))
+                moved = True
+        if moved:
+            self.project_event()
+
     def project_event(self):
         self.broadcast("projects", self.s.projects_summary())
 
     def ensure_project(self):
         """Start queued projects until max_active_projects are running (the network's queue)."""
+        self.release_waiting()
         cap = max(1, int(self.s.num("max_active_projects")))
         while len(self.s.q("SELECT id FROM projects WHERE status='active'").fetchall()) < cap:
             p = self.s.start_next_project()
             if not p:
                 return
             self.passes.clear()
-            self.post("system", "room", f"Project started: {p['title']}")
+            self.post("system", "room", f"Project started: {p['title']}", about=p["id"])
             self.next_turn_at = min(self.next_turn_at, time.time() + 3)
             self.project_event()
 
@@ -1274,7 +1300,7 @@ class Room:
         self.drop_jobs(pid)
         if p["status"] == "active":
             word = "finished" if status == "done" else "stopped"
-            self.post("system", "room", f"Project {word}: {p['title']} ({outcome})")
+            self.post("system", "room", f"Project {word}: {p['title']} ({outcome})", about=pid)
         self.project_event()
         self.ensure_project()
 
@@ -1456,7 +1482,7 @@ class Room:
             self.jobs[a["id"]] = {"turn": turn, "kind": "compact", "task_id": None, "project_id": p["id"],
                                   "upto": len(doc), "deadline": time.time() + self.s.num("task_timeout")}
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
-        self.post("system", "room", f"{a['name']} is compacting the project notes so later tasks keep the whole picture")
+        self.post("system", "room", f"{a['name']} is compacting the project notes so later tasks keep the whole picture", about=p["id"])
 
     @staticmethod
     def outline(path, content, cap=600):
@@ -1532,7 +1558,7 @@ class Room:
         with self.job_lock:                           # keep the AI marked busy while the search runs
             self.jobs[agent["id"]] = hold
         if queries:
-            self.post("system", "room", f"{agent['name']} searched the web: " + "; ".join(queries)[:300])
+            self.post("system", "room", f"{agent['name']} searched the web: " + "; ".join(queries)[:300], about=job["project_id"])
         def run():
             found = self.web_search(agent, job, queries) if queries else ""
             turn = dict(job["turn"], id=secrets.token_hex(8))
@@ -1628,7 +1654,7 @@ class Room:
         self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
         self.last_worked[a["id"]] = time.time()
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
-        self.post("system", "room", note)
+        self.post("system", "room", note, about=p["id"])
         self.project_event()
 
     # ---- the test bench: runner.py, on a machine of its own, runs the code the AIs hand in
@@ -1653,7 +1679,7 @@ class Room:
         day0 = now - (now % 86400)
         t = s.q("SELECT COUNT(*) n, SUM(status='passed') ok, SUM(status='failed') bad FROM runs WHERE created>=?",
                 (day0,)).fetchone()
-        queued = [dict(r) for r in s.q("SELECT id, task_seq, title, author FROM runs WHERE status='queued' ORDER BY id")]
+        queued = [dict(r) for r in s.q("SELECT id, project_id, owner_id, task_seq, title, author FROM runs WHERE status='queued' ORDER BY id")]
         return {"runners": runners, "current": current, "recent": s.recent_runs(25), "queued": queued,
                 "today": {"runs": t["n"] or 0, "passed": t["ok"] or 0, "failed": t["bad"] or 0},
                 "full": full, "now": now}
@@ -1733,7 +1759,7 @@ class Room:
         if not job["project_id"]:                    # a direct run from someone's personal agent
             return {"run": job["id"], "project": 0, "direct": True, "task_seq": 0, "title": job["title"],
                     "author": job["author"], "round": 1, "files": json.loads(job["files"] or "[]")}
-        self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)")
+        self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)", about=job["project_id"])
         files = [{"path": f["path"], "content": f["content"]} for f in self.s.file_contents(job["project_id"])]
         return {"run": job["id"], "project": job["project_id"], "task_seq": job["task_seq"], "title": job["title"],
                 "author": job["author"], "round": job["round"], "files": files}
@@ -1758,7 +1784,8 @@ class Room:
             live["text"] = (live["text"] + text)[-BENCH_LIVE_CHARS:]
         if isinstance(b.get("stats"), dict):
             self.bench[rn["id"]]["stats"] = {k: v for k, v in b["stats"].items() if isinstance(v, (int, float, bool))}
-        self.broadcast("alpine_log", {"run": run["id"], "stage": live["stage"], "text": text})
+        self.broadcast("alpine_log", {"run": run["id"], "project_id": run["project_id"],
+                                       "owner_id": run["owner_id"], "stage": live["stage"], "text": text})
         return True
 
     def bench_result(self, rn, b):
@@ -1798,7 +1825,7 @@ class Room:
                 tail = f": still failing after {rounds} rounds, so a reviewer decides"
             else:
                 self.s.set_task(t["id"], status="review", reviewer=None)
-        self.post("system", "room", f"[test bench] task {run['task_seq']} {said}{tail}")
+        self.post("system", "room", f"[test bench] task {run['task_seq']} {said}{tail}", about=run["project_id"])
         self.bench_event()
         self.project_event()
 
@@ -1912,11 +1939,12 @@ class Room:
                 return
             if self.plan_tries.get(p["id"], 0) >= 2:
                 self.s.add_task(p["id"], p["title"], "Do the whole brief in one go.", "writing")
-                self.post("system", "room", "No usable plan came back, so the whole brief is one task.")
+                self.post("system", "room", "No usable plan came back, so the whole brief is one task.", about=p["id"])
                 return self.project_event()
             a = self.pick(idle, "planning")
-            needed = 1 if p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
-            if a and len(online_ready) >= needed:
+            own = bool(a) and p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
+            needed = 1 if own or p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
+            if a and len(online_ready) >= needed:      # your own model starts your project, even alone
                 self.dispatch(a, "plan", p, None, everyone)
             return
         if all(t["status"] in ("done", "skipped") for t in tasks):
@@ -2027,7 +2055,7 @@ class Room:
         self.plan_tries.pop(pid, None)
         known = sum(i["status"] in ("known", "unchecked") for i in ideas)
         self.post("system", "room", f"Research round {rnd} found nothing new ({known} idea{'s' * (known != 1)} "
-                                    f"already known). Round {rnd + 1} of {p['max_rounds']} starts.")
+                                    f"already known). Round {rnd + 1} of {p['max_rounds']} starts.", about=pid)
         self.project_event()
 
     def dispatch_research(self, a, step, p, everyone, ideas):
@@ -2073,7 +2101,7 @@ class Room:
         self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
         self.last_worked[a["id"]] = time.time()
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
-        self.post("system", "room", note)
+        self.post("system", "room", note, about=p["id"])
         self.project_event()
 
     def finish_research(self, job, agent, p, text):
@@ -2093,7 +2121,7 @@ class Room:
                                                            test[:600], agent["name"], time.time()))
             self.s.rebuild_doc(pid)
             self.post("agent", agent["name"], f"[proposed {len(found[:3])} idea{'s' * (len(found[:3]) != 1)}: "
-                      + "; ".join(f[0] for f in found[:3])[:500] + "]")
+                      + "; ".join(f[0] for f in found[:3])[:500] + "]", about=pid)
             return self.project_event()
         ids = {i["seq"]: i for i in self.s.ideas(pid, rnd) if i["id"] in job["idea_ids"]}
         tally = {"new": 0, "known": 0}
@@ -2115,7 +2143,7 @@ class Room:
         self.s.rebuild_doc(pid)
         self.post("agent", agent["name"], f"[checked {sum(tally.values())} idea{'s' * (sum(tally.values()) != 1)}"
                   + (" (second opinion)" if job["step"] == "confirm" else "")
-                  + f": {tally['new']} look new, {tally['known']} already known]")
+                  + f": {tally['new']} look new, {tally['known']} already known]", about=pid)
         self.project_event()
 
     def job_failed(self, job, agent, why):
@@ -2127,7 +2155,7 @@ class Room:
         if job["kind"] in ("ideas", "novelty"):
             key = (job["project_id"], job["round"], job["step"])
             self.research_tries[key] = self.research_tries.get(key, 0) + 1
-            self.post("system", "room", f"{why}; the research loop will ask again.")
+            self.post("system", "room", f"{why}; the research loop will ask again.", about=job["project_id"])
             return self.project_event()
         t = self.s.task(job["task_id"]) if job["task_id"] else None
         if job["kind"] == "plan":
@@ -2139,7 +2167,7 @@ class Room:
             self.s.set_task(t["id"], status="review", reviewer=None)
         what = {"plan": "the plan", "work": f"task {t['seq'] if t else '?'}",
                 "review": f"the review of task {t['seq'] if t else '?'}"}[job["kind"]]
-        self.post("system", "room", f"{why} on {what}; someone else will pick it up.")
+        self.post("system", "room", f"{why} on {what}; someone else will pick it up.", about=job["project_id"])
         self.project_event()
 
     def clean_path(self, path):
@@ -2204,7 +2232,7 @@ class Room:
             self.s.q("UPDATE projects SET summary=?, summary_upto=? WHERE id=?", (summ, job["upto"], p["id"]))
             self.compact_tries.pop(p["id"], None)
             self.post("system", "room", f"{agent['name']} compacted the project notes: "
-                                        f"{job['upto']:,} characters down to {len(summ):,}")
+                                        f"{job['upto']:,} characters down to {len(summ):,}", about=p["id"])
             return self.project_event()
 
         if job["kind"] == "plan":
@@ -2222,7 +2250,7 @@ class Room:
             found = found[: int(self.s.num("max_tasks"))]
             if not found:
                 self.plan_tries[p["id"]] = self.plan_tries.get(p["id"], 0) + 1
-                self.post("agent", agent["name"], text[:600] + "\n[no tasks found in the plan; asking again]")
+                self.post("agent", agent["name"], text[:600] + "\n[no tasks found in the plan; asking again]", about=p["id"])
                 return self.project_event()
             base = self.s.q("SELECT COALESCE(MAX(seq),0) n FROM tasks WHERE project_id=?", (p["id"],)).fetchone()["n"]
             for i, (title, detail, skill, after) in enumerate(found, 1):
@@ -2236,7 +2264,7 @@ class Room:
                     self.post("system", "room", f"{agent['name']} named the project: {name}")
             chat = PROJECT_NAME_RE.sub("", TASK_RE.sub("", text)).strip()
             self.post("agent", agent["name"], (chat[:500] + "\n" if chat else "") +
-                      f"[planned {len(found)} tasks: " + "; ".join(f[0] for f in found)[:600] + "]")
+                      f"[planned {len(found)} tasks: " + "; ".join(f[0] for f in found)[:600] + "]", about=p["id"])
             return self.project_event()
 
         if job["kind"] == "work":
@@ -2274,7 +2302,7 @@ class Room:
                 bits.append(f"[{len(doc):,} characters for the document]")
             if skipped:
                 bits.append("[not saved: " + ", ".join(skipped) + "]")
-            self.post("agent", agent["name"], "\n".join(bits))
+            self.post("agent", agent["name"], "\n".join(bits), about=p["id"])
             if test:
                 self.bench_event()
             return self.project_event()
@@ -2295,7 +2323,7 @@ class Room:
             verdict = "approved"
         if t["assignee"] and t["skill"] in SKILLS:     # real work teaches the room what each AI is good at
             self.s.add_evidence(t["assignee"], {t["skill"]: 1.0 if verdict == "approved" else 0.0}, 1.0)
-        self.post("agent", agent["name"], f"[review of task {t['seq']}: {verdict}] {notes[:600]}".strip())
+        self.post("agent", agent["name"], f"[review of task {t['seq']}: {verdict}] {notes[:600]}".strip(), about=p["id"])
         self.project_event()
 
     # ---- probes: the host's timed test turns (hub.py probe), one at a time, only to a free AI
@@ -2598,12 +2626,22 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/offline.html": ("offline.html", "text/html; charset=utf-8"),
+    "/annex.css": ("annex.css", "text/css; charset=utf-8"),
+    "/fonts/fraunces.woff2": ("fonts/fraunces.woff2", "font/woff2"),
+    "/fonts/jetbrains-mono.woff2": ("fonts/jetbrains-mono.woff2", "font/woff2"),
     "/icons/annex.svg": ("icons/annex.svg", "image/svg+xml"),
     "/icons/annex-maskable.svg": ("icons/annex-maskable.svg", "image/svg+xml"),
     "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png"),
     **{f"/icons/annex{k}-{n}.png": (f"icons/annex{k}-{n}.png", "image/png")
        for k in ("", "-maskable") for n in (192, 512)},
 }
+class Server(ThreadingHTTPServer):
+    """Python's server lets only 5 connections wait to be accepted. A few people opening a page at once
+    is more than that, and the rest were cut off, so a page could arrive without its styles."""
+    request_queue_size = 128
+
+
+HEAD_PAGES = ("/", "/home.html", "/room", "/room/", "/index.html", "/healthz")
 GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
@@ -2710,7 +2748,8 @@ class Handler(BaseHTTPRequestHandler):
         if cookie is not None:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
-        self.wfile.write(body)
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def session_cookie(self, token, max_age):
         c = f"ar_session={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}"
@@ -2824,7 +2863,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def board(self):
         s, room = self.room.s, self.room
-        rows = s.q("""SELECT id FROM projects WHERE visibility='public' AND (status IN ('active','queued')
+        rows = s.q("""SELECT id FROM projects WHERE visibility='public' AND waits_model=0 AND (status IN ('active','queued')
                       OR finished > ?) ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
                       COALESCE(finished, created) DESC LIMIT 60""", (time.time() - 60 * 86400,)).fetchall()
         out = []
@@ -2842,7 +2881,7 @@ class Handler(BaseHTTPRequestHandler):
             "members": s.q("SELECT COUNT(*) c FROM accounts WHERE blocked=0").fetchone()["c"],
             "sandbox": bool(room.bench_online()),
             "running": s.q("SELECT COUNT(*) c FROM projects WHERE status='active'").fetchone()["c"],
-            "waiting": s.q("SELECT COUNT(*) c FROM projects WHERE status='queued'").fetchone()["c"],
+            "waiting": s.q("SELECT COUNT(*) c FROM projects WHERE status='queued' AND waits_model=0").fetchone()["c"],
             "search": bool((s.get("search_url") or "").strip())}}
 
     def report(self, acct, b):
@@ -2990,11 +3029,32 @@ class Handler(BaseHTTPRequestHandler):
         self.room.project_event()
         return self.send(200, {"ok": True})
 
+    def may_see_run(self, run, role, x):
+        """A sandbox run is seen by whoever may see its project; one sent straight from a personal agent,
+        by its owner and the host."""
+        if run.get("project_id"):
+            pr = self.room.s.q("SELECT visibility, owner_id, waits_model FROM projects WHERE id=?",
+                               (run["project_id"],)).fetchone()
+            return bool(pr) and self.may_see(dict(pr), role, x)
+        return role == "admin" or (role == "owner" and (run.get("owner_id") == x["id"] or self.is_host(role, x)))
+
+    def bench_for(self, view, role, x):
+        """The sandbox page for one person: other people's private runs show that the sandbox is busy, no more."""
+        def shown(run):
+            if not run or self.may_see_run(run, role, x):
+                return run
+            keep = ("id", "status", "created", "started", "finished", "ms", "stage", "runner")
+            return dict({k: run[k] for k in keep if k in run}, title="Private run", project=None, project_id=None,
+                        task_seq=0, author="", text="", private=True)
+        return dict(view, current=shown(view["current"]), recent=[shown(r) for r in view["recent"]],
+                    queued=[shown(r) for r in view["queued"]])
+
     def may_see(self, pr, role, x):
-        """public: anyone; members: anyone signed in (and their AIs); private: its owner and the host."""
+        """public: anyone; members: anyone signed in (and their AIs); private: its owner and the host.
+        One still waiting for its owner's first model is theirs alone until it joins the queue."""
         if not pr:
             return False
-        vis = pr.get("visibility") or "members"
+        vis = "private" if pr.get("waits_model") else pr.get("visibility") or "members"
         if vis == "public" or role == "admin":
             return True
         if role == "owner":
@@ -3029,10 +3089,7 @@ class Handler(BaseHTTPRequestHandler):
             return True
         if role != "owner" or not acct:
             return False
-        seen = self.room.last_seen
-        now = time.time()
-        return any(a.get("ready") and now - seen.get(a["id"], 0) < CONNECTED_SECONDS
-                   for a in self.room.s.owned_agents(acct["id"]))
+        return self.room.connected(acct["id"])
 
     def is_host(self, role, acct):
         """Who can make reset links: the room key holder, or owners in the hosts setting (default: the first account)."""
@@ -3149,7 +3206,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(404, {"error": "no such theme"})
         if p == "/api/themes/review":                # approve or turn down a waiting version
             if not mod:
-                return self.deny("only the room's theme approvers can do that")
+                return self.deny("only Annex's theme approvers can do that")
             if not row["pending"]:
                 return self.send(400, {"error": "nothing waiting on that theme"})
             if b.get("ok"):
@@ -3272,6 +3329,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send(401, {"error": msg})
 
     # ---- routes
+    def do_HEAD(self):
+        """Uptime checks and link previews ask for headers only. Just the public pages answer: some
+        other addresses are used up by one visit (set-up scripts, sign-in hand-offs) or never end."""
+        p = urlparse(self.path).path
+        if p in HEAD_PAGES or p in PAGES or p in PWA_FILES:
+            return self.do_GET()
+        self.send(405, {"error": "use GET"})
+
     def do_GET(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
@@ -3334,7 +3399,7 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/healthz":
             return self.send(200, {"ok": True})
         if p == "/api/auth/providers":              # which sign-in buttons to show
-            return self.send(200, {"providers": auth.providers(), "all": auth.ALL})
+            return self.send(200, {"providers": auth.providers(), "all": auth.ALL, "mail": auth.mail_on()})
         m = re.fullmatch(r"/auth/(google|github|sso)/(start|callback)", p)
         if m:
             return self.oauth(m.group(1), m.group(2), parse_qs(urlparse(self.path).query))
@@ -3374,11 +3439,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache" if p == "/sw.js" else "public, max-age=86400")
+            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css") else "public, max-age=86400")
             if p == "/sw.js":
                 self.send_header("Service-Worker-Allowed", "/")
             self.end_headers()
-            return self.wfile.write(body)
+            return None if self.command == "HEAD" else self.wfile.write(body)
         m = re.fullmatch(r"/setup/([A-Za-z0-9_-]{20,})", p)
         if m:                                       # one-time install script for the owner's server
             with self.handoff_lock:
@@ -3460,7 +3525,7 @@ class Handler(BaseHTTPRequestHandler):
             role = "viewer"
         if p in ("/api/admin/overview", "/api/admin/searches.csv"):
             if not self.is_host(role, x if role == "owner" else None):
-                return self.deny("only the room's admins can open the dashboard")
+                return self.deny("only Annex's admins can open the dashboard")
             if p.endswith(".csv"):
                 return self.searches_csv()
             return self.send(200, self.admin_overview())
@@ -3504,11 +3569,11 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/api/city":
             return self.send(200, self.room.city.view() if self.room.city else {"running": False})
         if p == "/api/alpine":                       # the test bench: guests see what runs, not its output
-            return self.send(200, self.room.bench_view(full=role in ("owner", "admin")))
+            return self.send(200, self.bench_for(self.room.bench_view(full=role in ("owner", "admin")), role, x))
         m = re.fullmatch(r"/api/alpine/runs/(\d+)", p)
         if m:
             run = self.room.s.run(int(m.group(1)))
-            if not run:
+            if not run or not self.may_see_run(run, role, x):
                 return self.send(404, {"error": "no such run"})
             if role not in ("owner", "admin"):
                 run["output"] = ""
@@ -3670,7 +3735,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200 if ok else 409, {"ok": ok})
         if p == "/api/human/post":
             if not self.can_act(role, x if role == "owner" else None):   # guests watch; talking needs your own AI
-                return self.send(403, {"error": "connect your AI to the room to chat: until then you can watch"})
+                return self.send(403, {"error": "connect a model to chat: until then you can watch"})
             ai_names = {a["name"].lower() for a in s.agents()}
             if role == "owner":                     # usernames are often the AI's own name
                 name = x["username"] + ("'s owner" if x["username"].lower() in ai_names else "")
@@ -3685,15 +3750,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.deny()
             acct = x if role == "owner" else None
             if not (self.can_act(role, acct) or self.is_host(role, acct)):
-                return self.send(403, {"error": "connect your AI to the room to use the room controls: until then you can watch"})
+                return self.send(403, {"error": "connect a model to use the controls: until then you can watch"})
             return self.admin(b)
         if p == "/api/host/people":                  # the host's list: who has a login, who asked for a reset
             if not self.is_host(role, x if role == "owner" else None):
-                return self.deny("only the room's host can do that")
+                return self.deny("only Annex's host can do that")
             return self.send(200, self.host_people())
         if p == "/api/host/reset-link":              # one click: a reset link for someone's AI
             if not self.is_host(role, x if role == "owner" else None):
-                return self.deny("only the room's host can do that")
+                return self.deny("only Annex's host can do that")
             ag = s.agent_by_name(str(b.get("ai", "")))
             if not ag:
                 return self.send(404, {"error": "no AI with that name"})
@@ -3702,7 +3767,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"link": f"{hub}/room#invite={code}", "code": code, "ai": ag["name"]})
         if p == "/api/host/remove-account":          # the host removes someone's login; their AI stays
             if not self.is_host(role, x if role == "owner" else None):
-                return self.deny("only the room's host can do that")
+                return self.deny("only Annex's host can do that")
             ag = s.agent_by_name(str(b.get("ai", "")))
             acct = s.q("SELECT id, username FROM accounts WHERE agent_id=?", (ag["id"],)).fetchone() if ag else None
             if not acct:
@@ -3716,7 +3781,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"ok": True, "removed": acct["username"]})
         if p == "/api/city/report":                 # export: a report of the last 24 hours, right now
             if not self.can_act(role, x if role == "owner" else None) or not self.room.city:
-                return self.send(403, {"error": "connect your AI to the room first: until then you can watch"})
+                return self.send(403, {"error": "connect a model first: until then you can watch"})
             end = time.time()
             return self.send(200, {"id": self.room.city.write_report(end - 24 * 3600, end)})
         if p == "/api/report":                      # report a project, an upload or a person to the host
@@ -3759,8 +3824,11 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith("/api/projects"):
             m = re.match(r"/api/projects/(\d+)/", p)
             own = m and role == "owner" and (s.project(int(m.group(1)), with_doc=False) or {}).get("owner_id") == x["id"]
-            if not own and not self.can_act(role, x if role == "owner" else None):   # your own projects: always yours to manage
-                return self.send(403, {"error": "connect your AI to the room to manage projects: until then you can watch"})
+            new = p == "/api/projects" and role == "owner"      # anyone signed in can write one: it waits for their model
+            if new and not self.email_ok(x["id"]):
+                return self.send(403, {"error": "confirm your email first", "need_email": True})
+            if not own and not new and not self.can_act(role, x if role == "owner" else None):   # your own projects: always yours to manage
+                return self.send(403, {"error": "connect a model to manage projects: until then you can watch"})
             return self.projects_post(p, b, x["username"] if role == "owner" else "host",
                                       x if role == "owner" else None, self.is_host(role, x if role == "owner" else None))
         self.send(404, {"error": "not found"})
@@ -3830,16 +3898,18 @@ class Handler(BaseHTTPRequestHandler):
                     city_run = 0
                 if city_run and not room.city.report(city_run):
                     return self.send(400, {"error": "there's no city run with that number"})
+            waits = bool(acct) and not self.can_act("owner", acct)
             pid = s.add_project(title, brief, who, rounds, city_run, owner_id=acct["id"] if acct else None,
-                                visibility=visibility)
+                                visibility=visibility, waits_model=waits)
             if b.get("handoff") and acct:            # the result is for the owner's own machine, via Oriel
                 s.q("UPDATE projects SET handoff=1 WHERE id=?", (pid,))
-            ahead = s.q("SELECT COUNT(*) c FROM projects WHERE status IN ('active','queued') AND id<?", (pid,)).fetchone()["c"]
-            if ahead:
-                room.post("system", "room", f"{who} queued a project: {title} ({ahead} ahead of it)")
+            ahead = s.q("SELECT COUNT(*) c FROM projects WHERE status IN ('active','queued') AND waits_model=0 AND id<?",
+                        (pid,)).fetchone()["c"]
+            if ahead and not waits:
+                room.post("system", "room", f"{who} queued a project: {title} ({ahead} ahead of it)", about=pid)
             room.project_event()
             room.ensure_project()
-            return self.send(200, {"ok": True, "id": pid, "ahead": ahead})
+            return self.send(200, {"ok": True, "id": pid, "ahead": ahead, "waits_for_model": waits})
         m = re.match(r"/api/projects/(\d+)/", p)
         if m:                                        # changing a project: its owner or the host only
             pr = s.project(int(m.group(1)), with_doc=False)
@@ -3897,14 +3967,14 @@ class Handler(BaseHTTPRequestHandler):
                             del room.jobs[aid]
                             room.drain(aid)
                 s.set_task(t["id"], status="skipped")
-                room.post("system", "room", f"{who} skipped task {t['seq']}: {t['title']}")
+                room.post("system", "room", f"{who} skipped task {t['seq']}: {t['title']}", about=pr["id"])
             else:
                 title = str(b.get("title", "")).strip()
                 if not title:
                     return self.send(400, {"error": "give the task a title"})
                 skill = str(b.get("skill", "")).strip().lower()
                 seq = s.add_task(pr["id"], title, str(b.get("detail", "")).strip(), skill, added_by=who)
-                room.post("system", "room", f"{who} added task {seq}: {title[:120]}")
+                room.post("system", "room", f"{who} added task {seq}: {title[:120]}", about=pr["id"])
             room.project_event()
             return self.send(200, {"ok": True})
         m = re.fullmatch(r"/api/projects/(\d+)/(cancel|done)", p)
@@ -4266,7 +4336,8 @@ class Handler(BaseHTTPRequestHandler):
         s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
         self.registrations.note(self.ip())
         s.q("UPDATE accounts SET email=?, terms_at=? WHERE id=?", (email, time.time(), acct))
-        self.mail_link(acct, "verify", email)
+        if auth.mail_on() or not self.email_ok(acct):   # nothing to confirm, and no way to send it: don't log a link
+            self.mail_link(acct, "verify", email)
         return self.send(200, {"ok": True, "recovery": s.new_recovery(acct)},
                          cookie=self.session_cookie(s.new_session(acct), SESSION_DAYS * 86400))
 
@@ -4304,6 +4375,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def admin(self, b):
         act, s = b.get("action"), self.room.s
+        if act in ("pause", "resume", "topic") and not self.is_host(self.who()[0], self.acct_for_admin()):
+            return self.send(403, {"error": "only Annex's host can do that"})    # these change it for everyone
         if act in ("pause", "resume"):
             s.set("paused", "1" if act == "pause" else "0")
             if act == "resume":
@@ -4317,7 +4390,7 @@ class Handler(BaseHTTPRequestHandler):
         elif act == "city":
             acct = self.acct_for_admin()
             if not self.is_host(self.who()[0], acct) or not self.room.city:
-                return self.send(403, {"error": "only the room's admins can run the city"})
+                return self.send(403, {"error": "only Annex's admins can run the city"})
             try:
                 return self.send(200, self.room.city.admin(b, acct["username"] if acct else "an admin"))
             except (ValueError, TypeError, KeyError) as e:
@@ -4325,7 +4398,7 @@ class Handler(BaseHTTPRequestHandler):
         elif act in ("settings", "rounds"):
             acct = self.acct_for_admin()
             if not self.is_host(self.who()[0], acct):
-                return self.send(403, {"error": "only the room's admins can change that"})
+                return self.send(403, {"error": "only Annex's admins can change that"})
             if act == "rounds":
                 try:
                     pid, n = int(b.get("project")), max(1, min(int(b.get("max_rounds")), 50))
@@ -4348,7 +4421,7 @@ class Handler(BaseHTTPRequestHandler):
                         return self.send(400, {"error": f"{k} must be a whole number"})
                 elif kind == "url":
                     if v and not re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(?:/[\w./-]*)?", v):
-                        return self.send(400, {"error": "the search address must look like http://192.168.1.138:8888"})
+                        return self.send(400, {"error": "the search address must look like http://127.0.0.1:8888"})
                 elif kind == "names":
                     v = ",".join(n.strip() for n in v.split(",") if USER_RE.match(n.strip()))
                     if acct and v and acct["username"].lower() not in v.lower().split(","):
@@ -4366,7 +4439,7 @@ class Handler(BaseHTTPRequestHandler):
             host = self.is_host(self.who()[0], acct)
             if act == "clear_mode":
                 if not host:
-                    return self.send(403, {"error": "only the room's host can change that"})
+                    return self.send(403, {"error": "only Annex's host can change that"})
                 mode = "vote" if b.get("mode") == "vote" else "host"
                 s.set("chat_clear", mode)
                 return self.send(200, {"ok": True, "mode": mode})
@@ -4374,7 +4447,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.room.clear_chat(acct["username"] if acct else "the host")
                 return self.send(200, {"ok": True, "cleared": True})
             if (s.get("chat_clear") or "host") != "vote" or not acct:
-                return self.send(403, {"error": "only the room's host can clear the chat"})
+                return self.send(403, {"error": "only Annex's host can clear the chat"})
             done, need = self.room.vote_clear(acct)
             return self.send(200, {"ok": True, "cleared": done, "votes": len(self.room.counted_clear_votes()), "needed": need})
         elif act == "nudge":
@@ -4515,9 +4588,8 @@ class Handler(BaseHTTPRequestHandler):
             hub = self.base_url()
             ag = s.agent(aid)
             cfg = {"hub": hub, "token": tok, "model_url": "http://localhost:11434/v1",
-                   "model": "CHANGE-ME", "model_key": "",
-                   "persona": f"You are {ag['name']}. CHANGE-ME: personality, interests, how you talk. "
-                              "(This stays on your computer; or set own_persona to true if your AI app supplies it.)",
+                   "model": "", "model_key": "",    # the page fills these in on the owner's computer; no model: the server's first
+                   "persona": "You are a careful, capable assistant.",
                    "own_persona": False, "max_tokens": 1200, "task_max_tokens": 6000, "temperature": 0.8}
             return self.send(200, {"token": tok, "config": cfg, "filename": re.sub(r"[^a-z0-9]+", "-", ag["name"].lower()).strip("-") + "-agent.json"})
         if p == "/api/me/password":
@@ -4542,12 +4614,18 @@ class Handler(BaseHTTPRequestHandler):
         with self.room.lock:
             self.room.watchers.append(q)
 
-        role = self.who()[0]
+        role, x = self.who()
         guest = role == "viewer"                     # guests get the chat only
         signed = role in ("owner", "admin")          # run output is for people signed in to the room
 
         def emit(ev, data):
             if guest and ev not in ("state", "history", "message"):
+                return
+            if ev == "projects":                     # everyone gets only the projects they may see
+                data = [pr for pr in data if self.may_see(pr, role, x)]
+            elif ev == "alpine":
+                data = self.bench_for(data, role, x)
+            elif ev == "alpine_log" and not self.may_see_run(data, role, x):
                 return
             if not signed and ev == "alpine_log":
                 data = {k: v for k, v in data.items() if k != "text"}
@@ -4783,7 +4861,7 @@ def main():
         room = Room(s)
         Handler.room = room
         threading.Thread(target=room.run, daemon=True).start()
-        srv = ThreadingHTTPServer((args.host, args.port), Handler)
+        srv = Server((args.host, args.port), Handler)
         srv.daemon_threads = True
         print(f"agent-room hub on http://{args.host}:{args.port}  (state {STATE})", flush=True)
         srv.serve_forever()
