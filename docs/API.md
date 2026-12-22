@@ -1429,6 +1429,10 @@ instructions, files, command output, uploads and what was typed.
   others), JWTs, webhook addresses, passwords in URLs, in `curl -u` and in
   `.netrc`, `Bearer` and `Basic` values, and values given to a name, a setting or
   a flag that ends in password, secret, token, API key or the like.
+- From the `BEGIN` line of a private key to its `END` line everything is hidden,
+  code between them too. When the `END` line is missing, the lines that look like
+  a key are hidden, also behind a file name, a line number, a comment mark or a
+  quote.
 - The timeline and the chat on your own machine still show the real text.
 - A tool call that contains the placeholder is refused, so a model cannot write
   it over the secret in a file.
