@@ -230,11 +230,12 @@ export class Auth {
 
   /**
    * Shows a program that holds a token that this core knows it too, without either sending it. The
-   * port is part of both seals, so another program cannot pass the question on to the real core.
+   * address and port the question came in on are part of both seals, so another program cannot
+   * take the question on its own address and pass it on to the real core.
    */
-  prove(nonce: string, claim: string, port: number): string | null {
+  prove(nonce: string, claim: string, address: string, port: number): string | null {
     const claimed = Buffer.from(claim, "hex");
-    const seal = (digest: Buffer, label: string) => createHmac("sha256", digest).update(`${label}\n${nonce}\n${port}`).digest();
+    const seal = (digest: Buffer, label: string) => createHmac("sha256", digest).update(`${label}\n${nonce}\n${address}\n${port}`).digest();
     const known = [this.ownerDigest, ...this.tokens.map((t) => Buffer.from(t.hash, "hex"))].find((digest) => sameDigest(seal(digest, "claim"), claimed));
     return known ? seal(known, "core").toString("hex") : null;
   }

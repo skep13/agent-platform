@@ -114,7 +114,8 @@ pub fn numeric_loopback(base: &Url) -> Url {
 
 /// The first of `tokens` that the core at `base` proves to know. Any program can answer on the
 /// port while no core runs, so a token is only handed over after this. Neither side sends the
-/// token, and the port is part of what is sealed (see `prove` in packages/core/src/auth.ts).
+/// token, and the address and port this app connected to are part of what is sealed, so a program
+/// there cannot pass the question on to the core (see `prove` in packages/core/src/auth.ts).
 pub fn known_token(base: &Url, tokens: Vec<String>) -> Option<String> {
     let deadline = Instant::now() + ANSWER_TIMEOUT;
     tokens.into_iter().take_while(|_| Instant::now() < deadline).find(|token| proves(base, token, deadline).unwrap_or(false))
@@ -122,18 +123,19 @@ pub fn known_token(base: &Url, tokens: Vec<String>) -> Option<String> {
 
 fn proves(base: &Url, token: &str, deadline: Instant) -> Option<bool> {
     let mut stream = dial(base)?;
-    let port = base.port_or_known_default()?;
+    let peer = stream.peer_addr().ok()?;
+    let (address, port) = (peer.ip().to_string(), peer.port());
     let mut nonce = [0u8; 32];
     getrandom::fill(&mut nonce).ok()?;
     let nonce = hex(&nonce);
-    send_get(&mut stream, base, &format!("/api/core-proof?nonce={nonce}&claim={}", seal(token, "claim", &nonce, port)))?;
+    send_get(&mut stream, base, &format!("/api/core-proof?nonce={nonce}&claim={}", seal(token, "claim", &nonce, &address, port)))?;
     let answer = read_answer(&mut stream, 4096, deadline);
-    Some(String::from_utf8_lossy(&answer).contains(&seal(token, "core", &nonce, port)))
+    Some(String::from_utf8_lossy(&answer).contains(&seal(token, "core", &nonce, &address, port)))
 }
 
-fn seal(token: &str, label: &str, nonce: &str, port: u16) -> String {
+fn seal(token: &str, label: &str, nonce: &str, address: &str, port: u16) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(&Sha256::digest(token.as_bytes())).expect("HMAC takes a key of any length");
-    mac.update(format!("{label}\n{nonce}\n{port}").as_bytes());
+    mac.update(format!("{label}\n{nonce}\n{address}\n{port}").as_bytes());
     hex(&mac.finalize().into_bytes())
 }
 
@@ -542,9 +544,10 @@ mod tests {
         assert_eq!(numeric_loopback(&named), named);
     }
 
-    /// Answers one request per connection as a core that knows `token` would (on another port, if
-    /// `other_port`), or, with no token, by sending back whatever it was asked.
-    fn answer_proofs(token: Option<&'static str>, other_port: bool) -> Url {
+    /// Answers one request per connection as a core that knows `token` would when it is reached at
+    /// `address` (on another port, if `other_port`), as behind a relay, or, with no token, by
+    /// sending back whatever it was asked.
+    fn answer_proofs(token: Option<&'static str>, address: &'static str, other_port: bool) -> Url {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         thread::spawn(move || {
@@ -557,7 +560,7 @@ mod tests {
                 let (nonce, claim) = (part("nonce="), part("claim="));
                 let sealed_port = if other_port { port ^ 1 } else { port };
                 let body = match token {
-                    Some(t) if seal(t, "claim", &nonce, sealed_port) == claim => seal(t, "core", &nonce, sealed_port),
+                    Some(t) if seal(t, "claim", &nonce, address, sealed_port) == claim => seal(t, "core", &nonce, address, sealed_port),
                     Some(_) => "not found".into(),
                     None => asked,
                 };
@@ -570,10 +573,11 @@ mod tests {
     #[test]
     fn a_token_goes_only_to_a_core_that_proves_it_knows_it() {
         let tokens = || vec!["old".to_string(), "right".to_string()];
-        assert_eq!(known_token(&answer_proofs(Some("right"), false), tokens()), Some("right".into()));
-        assert_eq!(known_token(&answer_proofs(Some("another"), false), tokens()), None);
-        assert_eq!(known_token(&answer_proofs(Some("right"), true), tokens()), None);
-        assert_eq!(known_token(&answer_proofs(None, false), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(Some("right"), "127.0.0.1", false), tokens()), Some("right".into()));
+        assert_eq!(known_token(&answer_proofs(Some("another"), "127.0.0.1", false), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(Some("right"), "127.0.0.1", true), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(Some("right"), "::1", false), tokens()), None);
+        assert_eq!(known_token(&answer_proofs(None, "127.0.0.1", false), tokens()), None);
     }
 
     #[test]
@@ -602,7 +606,7 @@ mod tests {
 
     #[test]
     fn seals_as_the_core_does() {
-        assert_eq!(seal("token", "core", &"0".repeat(64), 4400), "e97b3dcdd729855969221ee4a29dbd2eb753de9dedd17968cfcec0cc2462c31a");
+        assert_eq!(seal("token", "core", &"0".repeat(64), "127.0.0.1", 4400), "0918a5608ed2074683b13d05c6abea46b07db149a3546c1c04a14a455900e85b");
     }
 
     #[cfg(unix)]

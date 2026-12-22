@@ -178,8 +178,11 @@ function isDirectFromThisMachine(c: Context): boolean {
   return from !== undefined && LOOPBACK_ADDRESSES.includes(from) && !isForwarded(c);
 }
 
-function portAskedOn(c: Context): number | undefined {
-  return (c.env as { incoming?: { socket?: { localPort?: number } } } | undefined)?.incoming?.socket?.localPort;
+/** Where the connection itself arrived. The Host header will not do: whoever asks writes it. */
+function arrivedAt(c: Context): { address: string; port: number } | null {
+  const socket = (c.env as { incoming?: { socket?: { localAddress?: string; localPort?: number } } } | undefined)?.incoming?.socket;
+  if (!socket?.localAddress || !socket.localPort) return null;
+  return { address: socket.localAddress.replace(/^::ffff:(?=\d+\.)/i, ""), port: socket.localPort };
 }
 
 function parsedHost(value: string): { host: string; hostname: string } | null {
@@ -356,8 +359,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const nonce = c.req.query("nonce") ?? "";
     const claim = c.req.query("claim") ?? "";
     if (!PROOF_PART.test(nonce) || !PROOF_PART.test(claim)) return c.json({ error: "nonce and claim must be 64 hex digits each" }, 400);
-    const port = portAskedOn(c);
-    const proof = port === undefined ? null : tokenAuth.prove(nonce, claim, port);
+    const at = arrivedAt(c);
+    const proof = at && tokenAuth.prove(nonce, claim, at.address, at.port);
     return proof ? c.json({ proof }) : c.json({ error: "not found" }, 404);
   });
 
