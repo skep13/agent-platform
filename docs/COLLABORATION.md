@@ -46,8 +46,11 @@ changes that touch the same files should be done one at a time, not in parallel.
 - The app starts a core only where nothing listens, one search at a time; `localhost` tries every
   address. Its log is private, the first commit works for people who sign commits, a core at an IPv6
   address no longer hangs the starting page, and a core on `0.0.0.0` or `::` opens signed in.
-- Release workflow: the secrets stay in the signing step, actions are at commits, and Node.js is a
-  fixed version with a checksum. It still has never run: that needs the owner's Apple account.
+- One core per data folder: a core locks it (`core.lock`) and takes its port before it reads a stored
+  job, so a second start changes nothing. See SERVICE.md.
+- Release workflow: the app is compiled before the secrets are there, they stay in the signing step,
+  actions are at commits, and Node.js is a fixed version with a checksum. It still has never run:
+  that needs the owner's Apple account.
 - The Windows `.ps1` test had been close to its time limit on every run; it is quicker now.
 - Left as they are: opening the app twice on Windows or Linux gives two windows, and the second uses
   the core of the first; a signed build without the notarisation key still drafts a release.
