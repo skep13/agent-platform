@@ -857,6 +857,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     return { ok: true };
   }));
 
+  app.get("/api/push/alerts", pushRoute(() => push.alertSwitches()));
+  app.put("/api/push/alerts", limitBody, pushRoute(async (c) => push.setAlertSwitches(await c.req.json().catch(() => null))));
+
   app.get("/manifest.webmanifest", (c) => {
     const icons = [
       { src: "/icon.svg", sizes: "any", type: "image/svg+xml" },

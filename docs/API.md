@@ -1125,7 +1125,7 @@ skill and `scoreSource` for the overall score.
 ## Push notifications
 
 The phone app (see [PHONE.md](PHONE.md)) can ask the core to send Web Push
-notifications. All three routes take the owner token or the owner's session;
+notifications. All of these routes take the owner token or the owner's session;
 a named token gets 403. Replies carry `Cache-Control: no-store`.
 
 | Endpoint | Reply |
@@ -1133,6 +1133,8 @@ a named token gets 403. Replies carry `Cache-Control: no-store`.
 | `GET /api/push/public-key` | `{ "publicKey" }`: the core's VAPID public key, base64url, for `pushManager.subscribe`. Made on first use |
 | `POST /api/push/subscribe` | Body: the browser's `PushSubscription.toJSON()`, `{ "endpoint", "keys": { "p256dh", "auth" } }`. `{ "ok": true }`, or 400 when the keys are not a P-256 key and a 16-byte secret, or the endpoint is not `https` on the default port, carries a user name, password or fragment, or has a name that does not resolve only to public addresses (loopback, private, link-local, Tailscale and documentation ranges are refused). The same endpoint again replaces the old entry; at most 32 are kept |
 | `POST /api/push/unsubscribe` | Body `{ "endpoint" }`. `{ "ok": true }`, also when the endpoint was not subscribed |
+| `GET /api/push/alerts` | `{ "runs", "watchers", "bottlenecks" }`, each `true` or `false`: which kinds of alert are pushed. All `true` at first |
+| `PUT /api/push/alerts` | Body: one or more of the three. The reply is all three; 400 for another key or a value that is not `true` or `false` |
 
 A notification is sent when a task asks for an approval (`Approval
 requested`), finishes (`Task finished`) or fails (`Task failed`). The
@@ -1149,8 +1151,11 @@ quiet hours`): never a run's name, a metric or a watcher's finding. During
 [quiet hours](#quiet-hours-and-bottlenecks) nothing is pushed; when they end
 the held alerts go out as one `held` push, and stay held if the push service
 takes none. Only the owner token can subscribe, so a named token's device
-never gets these alerts. There is no setting to turn one kind off; turning
-notifications off on a device stops all of them. Each send looks the push service's name up again, refuses it if it now
+never gets these alerts. A kind turned off with `PUT /api/push/alerts`
+is pushed to no device: such an alert is still listed and still goes to the
+other channels, and the push after quiet hours is left out when every held alert
+is of a kind that is off. Turning notifications off on a device stops all of
+them there. Each send looks the push service's name up again, refuses it if it now
 resolves to a non-public address, connects to the address it checked, follows
 no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
 subscription the push service answers 404 or 410 for is removed.

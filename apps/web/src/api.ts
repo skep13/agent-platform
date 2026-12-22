@@ -223,6 +223,12 @@ export interface WatcherInfo {
   notes: { at: string; text: string }[];
 }
 
+export interface AlertSwitches {
+  runs: boolean;
+  watchers: boolean;
+  bottlenecks: boolean;
+}
+
 export interface AlertEntry {
   at: string;
   source: string;
@@ -337,6 +343,13 @@ export const api = {
   fixRun: (id: string) => post<RunDetail>(`/api/runs/${encodeURIComponent(id)}/fix`),
   watchers: () => fetch("/api/watchers").then(json<{ watchers: WatcherInfo[] }>),
   alerts: () => fetch("/api/alerts").then(json<{ alerts: AlertEntry[] }>),
+  alertSwitches: () => fetch("/api/push/alerts").then(json<AlertSwitches>),
+  setAlertSwitches: (switches: Partial<AlertSwitches>) =>
+    fetch("/api/push/alerts", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(switches),
+    }).then(json<AlertSwitches>),
   pushPublicKey: () => fetch("/api/push/public-key").then(json<{ publicKey: string }>),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>
     fetch("/api/push/subscribe", {

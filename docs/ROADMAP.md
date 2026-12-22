@@ -216,13 +216,13 @@ Some later pieces were built first, to make it usable every day.
   watchers, runs and trackers ([API.md](API.md#quiet-hours-and-bottlenecks)).
 - **Also built in M3:** runs and watchers screens in the web app (Training
   runs and Watchers in the chat's side panel) and the phone app (Runs and
-  Watchers tabs); run, watcher and bottleneck alerts as Web Push, held in
-  quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
+  Watchers tabs); run, watcher and bottleneck alerts as Web Push, each kind
+  with its own switch, held in quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
   and the chat agent's `start_run` tool, which asks the owner each time
   ([API.md](API.md#training-runs-and-experiments)); the screens also have a
   Fix button, `POST /api/runs/:id/fix`, which asks for approval like a rule.
 - **Not built in M3:** adding watchers from chat or the API (config.yaml
-  only, on purpose); a per-kind switch for alert pushes. The
+  only, on purpose). The
   trackers were tested against local fakes only, never a real MLflow,
   Weights & Biases or TensorBoard.
 
