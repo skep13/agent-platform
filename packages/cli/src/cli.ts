@@ -29,7 +29,7 @@ export interface Io {
   readTextFile?: ReadTextFile;
   reconnectDelayMs?: number;
   /** Asks one question and returns the answer. Absent when there is no one to ask. */
-  ask?: (question: string) => Promise<string>;
+  ask?: (question: string, signal?: AbortSignal) => Promise<string>;
   /** Aborted when the person presses Ctrl-C. */
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
@@ -127,7 +127,9 @@ export async function codeSession(client: Client, request: string, options: { re
     if (event.type === "approval" && io.ask) {
       const ask = io.ask;
       answering = answering.then(async () => {
-        const answer = codeKey(await ask(`  Run "${event.command}"? [y]es once, [a]lways this program, [n]o: `));
+        const said = await ask(`  Run "${event.command}"? [y]es once, [a]lways this program, [n]o: `).catch(() => null);
+        if (said === null) return print("No answer given here. The task waits; answer it in the app.");
+        const answer = codeKey(said);
         const decision = answer === "a" || answer === "always" ? "always" : answer === "y" || answer === "yes" ? "once" : "deny";
         await client.answerApproval(task.id, event.id, decision).catch((e) => print(`Could not send your answer: ${e instanceof Error ? e.message : String(e)}`));
       });
@@ -215,7 +217,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
-      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q) => io.ask!(q).catch(() => null) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
+      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q, signal) => io.ask!(q, signal).catch(() => null) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
     case "runList":
     case "runStart":

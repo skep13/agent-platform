@@ -4,8 +4,8 @@ import type { Client } from "./client.js";
 import type { ChatEvent, ChatSummary } from "./types.js";
 
 export interface ChatIo {
-  /** Asks one question; null when input has ended. */
-  ask?: (question: string) => Promise<string | null>;
+  /** Asks one question; null when input has ended or the signal gave up on it. */
+  ask?: (question: string, signal?: AbortSignal) => Promise<string | null>;
   /** A fresh signal for each turn, so Ctrl-C stops the turn and not the session. */
   turnSignal?: () => AbortSignal;
   /** Text with no newline added, for streamed answers. */
@@ -109,7 +109,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           line(`${e.ok ? "ok  " : "FAIL"} ${printable(e.call)}${e.output.trim() ? `\n${printable(e.output.trim()).split("\n").map((l) => `    ${l}`).join("\n")}` : ""}`);
         } else if (e.type === "approval") {
           line(`approval needed: ${printable(e.command)}\n  ${printable(e.reason)}`);
-          const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
+          const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ", signal)) ?? "n").trim().toLowerCase();
           const decision = a === "a" || a === "always" ? "always" : a === "y" || a === "yes" ? "once" : "deny";
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
         } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
