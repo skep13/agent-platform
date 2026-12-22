@@ -6,9 +6,9 @@ import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./c
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { runAgent, type AgentStep } from "./agent.js";
+import { parseArgs, runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
-import type { AgentMessage, TurnFn } from "./llm.js";
+import type { AgentMessage, ToolCall, TurnFn } from "./llm.js";
 import { profileFor } from "./profiles.js";
 import type { Registry, Model } from "./registry.js";
 import {
@@ -34,7 +34,7 @@ import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { startRunTool, type RunRequest } from "./run-tool.js";
 import { UntrustedGitError } from "./git-hardening.js";
-import { clip, fail, type Tool } from "./tools.js";
+import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { cloudOffer, cloudQuestion, cloudRefused } from "./cloud-consent.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
@@ -884,6 +884,11 @@ export class ChatService {
   }
 }
 
+function stepLine(call: ToolCall): string {
+  const parsed = parseArgs(call.arguments);
+  return describeCall(call.name, "args" in parsed ? normalizeArgs(call.name, parsed.args) : {});
+}
+
 /** The conversation as a client shows it: what was said, and one line per tool result. */
 export function viewOf(history: AgentMessage[]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
@@ -891,7 +896,7 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
     if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
-      for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: `${c.name} ${clip(c.arguments, 200)}` });
+      for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });
     } else if (m.role === "tool") {
       const waiting = out.find((v) => v.role === "tool" && v.output === undefined);
       if (waiting) waiting.output = clip(String(m.content), TOOL_VIEW_CHARS);

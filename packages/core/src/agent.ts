@@ -116,7 +116,7 @@ export function parseTextAction(text: string, known: Tool[] = TOOLS): Action | n
   return null;
 }
 
-function parseArgs(raw: string): { args: Record<string, unknown> } | { error: string } {
+export function parseArgs(raw: string): { args: Record<string, unknown> } | { error: string } {
   if (!raw.trim()) return { args: {} };
   try {
     const v = JSON.parse(raw) as unknown;
