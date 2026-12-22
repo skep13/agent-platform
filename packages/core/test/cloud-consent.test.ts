@@ -148,6 +148,37 @@ describe("a local-only task with no local model", () => {
     expect(s.sent[0]!.text).not.toContain("4711");
   });
 
+  it("takes a task's yes back when its project is removed", async () => {
+    const s = await setup();
+    s.projects.create({ id: "quiet", data: "local-only" }, "owner");
+    const id = s.start({ project: "quiet" });
+    s.tasks.answerApproval(id, (await s.question(id)).id, "once");
+    expect((await s.settled(id)).status).toBe("awaiting_approval");
+    const before = s.sent.length;
+    s.projects.remove("quiet");
+    expect(() => s.tasks.message(id, "Shorter")).toThrow(/data policy is local-only, and private\/mid is marked no-training/);
+    expect(s.sent).toHaveLength(before);
+  });
+
+  it("gives the files to the approved model only, also when the project lets the task itself go further later", async () => {
+    const s = await setup();
+    s.projects.create({ id: "opening", data: "local-only" }, "owner");
+    const file = checkUpload({ name: "note.txt", bytes: new TextEncoder().encode("parsnip soup") });
+    const id = s.start({ project: "opening" }, undefined, [file]);
+    s.tasks.answerApproval(id, (await s.question(id)).id, "once");
+    expect((await s.settled(id)).status).toBe("awaiting_approval");
+    s.projects.update("opening", { data: "allow" });
+    s.tasks.message(id, "Shorter");
+    expect((await s.settled(id)).status).toBe("awaiting_approval");
+    expect(s.sent.length).toBeGreaterThan(1);
+    expect(new Set(s.sent.map((x) => x.model))).toEqual(new Set(["private/mid"]));
+    const inside = s.tasks as unknown as { barredForUploads(task: Task): string[]; attachmentsFor(task: Task, model: unknown): { text: string } };
+    expect(inside.barredForUploads(s.tasks.get(id)!).filter((model) => model !== "home/small")).toEqual(["cloud/big"]);
+    const attach = (model: string) => inside.attachmentsFor(s.tasks.get(id)!, s.registry.list().find((m) => m.id === model));
+    expect(attach("private/mid").text).toContain("parsnip soup");
+    expect(() => attach("cloud/big")).toThrow("Not sent to cloud/big: the upload note.txt is local-only");
+  });
+
   it("can be answered by the owner only, whoever made the task", async () => {
     const s = await setup();
     const auth = new Auth(s.dir);
@@ -410,6 +441,18 @@ describe("a local-only chat with no local model", () => {
     await expect(answered).rejects.toThrow(/No worker model may take this job/);
     expect(s.turns).toEqual([]);
     expect(events.at(-1)).toEqual({ type: "status", status: "idle" });
+  });
+
+  it("sends nothing when the owner stops the chat while it asks", async () => {
+    const s = await chatSetup();
+    const { id } = await s.chats.create({ data: "local-only" });
+    const { question } = await s.follow(id);
+    const answered = s.chats.ask(id, "hello");
+    await question();
+    s.chats.stop(id);
+    await expect(answered).rejects.toThrow("Stopped.");
+    expect(s.turns).toEqual([]);
+    expect((await s.chats.get(id)).chat.status).toBe("idle");
   });
 
   it("takes the yes back when the chat's project is removed", async () => {

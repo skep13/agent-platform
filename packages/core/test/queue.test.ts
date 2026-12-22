@@ -123,6 +123,23 @@ describe("the job queue", () => {
     expect(q.placeOf("b")?.estimatedWaitSeconds).toBe(0);
   });
 
+  it("looks at the other model's slot again after the answer, and stays when somebody took it meanwhile", async () => {
+    const OTHER = "spare/helper";
+    const queue = new JobQueue({ perModel: 1, models: {}, agingMinutes: 0, overflow: { afterMinutes: 0.0001, models: [OTHER] } });
+    const { signal } = new AbortController();
+    const releaseFirst = await queue.take("first", MODEL, "normal", signal);
+    let looks = 0;
+    const second = queue.takeOrMove("second", MODEL, "normal", signal, async () => {
+      if (looks++ === 0) await queue.take("third", OTHER, "normal", signal);
+      return OTHER;
+    });
+    await until(() => looks > 1);
+    expect(queue.snapshot().slots.find((s) => s.model === OTHER)?.running).toEqual(["third"]);
+    releaseFirst();
+    expect(await second).toMatchObject({ slot: MODEL });
+    expect((await second).movedFrom).toBeUndefined();
+  });
+
   it("drops a waiter that is stopped", async () => {
     const q = new JobQueue({ perModel: 1, models: {}, agingMinutes: 0 });
     const done = await q.take("a", "m", "normal", new AbortController().signal);
