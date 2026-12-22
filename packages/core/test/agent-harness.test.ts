@@ -257,6 +257,7 @@ describe("edit_file", () => {
 
   it("forgives line numbers, line-end spaces and Windows line ends", async () => {
     expect((await edit("a = 1\nb = 2\n", { old_text: "1\ta = 1\n2\tb = 2", new_text: "1\ta = 3\n2\tb = 4" })).text).toBe("a = 3\nb = 4\n");
+    expect((await edit("a = 1\nb = 2\n", { old_text: "1\ta = 1\n2\tb = 2", new_text: "1\ta = 1\nnew = 5\n2\tb = 2" })).text).toBe("a = 1\nnew = 5\nb = 2\n");
     expect((await edit("a = 1  \nb = 2\n", { old_text: "a = 1\nb = 2", new_text: "c = 3" })).text).toBe("c = 3\n");
     expect((await edit("a\r\nb\r\nc\r\n", { old_text: "a\nb", new_text: "x\ny" })).text).toBe("x\r\ny\r\nc\r\n");
   });

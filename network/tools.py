@@ -365,8 +365,7 @@ def replace_once(content, old, new):
     lines, want, put = content.split("\n"), old.strip("\n").split("\n"), new.strip("\n").split("\n")
     if all(LINE_NO.match(x) for x in want):
         want = [LINE_NO.sub("", x) for x in want]
-        if all(LINE_NO.match(x) for x in put):
-            put = [LINE_NO.sub("", x) for x in put]
+        put = [LINE_NO.sub("", x) for x in put]        # a line that was added may have no number
 
     def places(trim):
         """The lines where the passage starts, two at most."""

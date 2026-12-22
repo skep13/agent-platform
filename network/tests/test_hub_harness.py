@@ -17,6 +17,7 @@ class Edits(unittest.TestCase):
                          ("return w + h   ", "return w * h"), ("def area(w, h):  \n    return w + h", "def area(w, h):\n    return w * h")):
             with self.subTest(old=old):
                 self.assertEqual(tools.replace_once(APP, old, new), APP.replace("w + h", "w * h"))
+        self.assertEqual(tools.replace_once("a = 1\nb = 2\n", "1\ta = 1\n2\tb = 2", "1\ta = 1\nnew = 5\n2\tb = 2"), "a = 1\nnew = 5\nb = 2\n")
         nested = "class A:\n    def f(self):\n        return 1\n"
         self.assertEqual(tools.replace_once(nested, "def f(self):\n    return 1", "def f(self):\n    return 2"), nested.replace("1", "2"))
 

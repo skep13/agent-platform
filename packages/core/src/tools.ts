@@ -425,7 +425,7 @@ function findLoosely(text: string, oldText: string, newText: string): Found {
   const numbered = /^\s*\d+\t/;
   if (wanted.every((l) => numbered.test(l))) {
     wanted = wanted.map((l) => l.replace(numbered, ""));
-    if (next.every((l) => numbered.test(l))) next = next.map((l) => l.replace(numbered, ""));
+    next = next.map((l) => l.replace(numbered, "")); // a line that was added may have no number
   }
   const notFound: Found = { problem: `old_text was not found. Copy the lines exactly, including spaces. ${nearest(lines, wanted)}` };
   if (!wanted.some((l) => l.trim())) return notFound;
