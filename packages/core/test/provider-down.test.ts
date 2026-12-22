@@ -183,7 +183,7 @@ describe("other places an outage shows", () => {
     writeFileSync(join(repo, "a.txt"), "a\n");
     git("add", "-A");
     git("commit", "-q", "-m", "start");
-    const s = await setup({ repo, fails: { "home/big later": () => status(503) } });
+    const s = await setup({ repo, fails: { "home/big later": () => status(520) } });
     const task = await s.settled(s.start({ skill: "code" }));
     expect(task.status).toBe("awaiting_approval");
     expect(task.result).toContain("done by home/small");
