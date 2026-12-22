@@ -137,7 +137,7 @@ fn make_repository(folder: &Path) -> bool {
     }
     let git = |args: &[&str]| {
         Command::new("git")
-            .args(["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "-c", "init.defaultBranch=main"])
+            .args(["-c", "user.name=Annex", "-c", "user.email=annex@localhost", "-c", "init.defaultBranch=main", "-c", "commit.gpgsign=false"])
             .args(args)
             .current_dir(folder)
             .stdout(Stdio::null())
@@ -362,6 +362,23 @@ mod tests {
         ensure_config(&home, 4472).unwrap();
         assert!(!home.join("annex-files/.git").exists());
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_first_commit_is_made_even_when_the_user_signs_commits() {
+        if !git_available() {
+            return;
+        }
+        let dir = scratch("signing");
+        let settings = dir.join("gitconfig");
+        fs::write(&settings, "[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n").unwrap();
+        std::env::set_var("GIT_CONFIG_GLOBAL", &settings);
+        let folder = dir.join("files");
+        fs::create_dir_all(&folder).unwrap();
+        assert!(make_repository(&folder));
+        std::env::remove_var("GIT_CONFIG_GLOBAL");
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
