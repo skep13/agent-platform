@@ -28,27 +28,43 @@ fn dial(base: &Url) -> Option<TcpStream> {
         return None; // https cores are someone else's; the app only probes plain local ones.
     }
     let stream = (host.as_str(), port).to_socket_addrs().ok()?.find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_millis(800)).ok())?;
-    stream.set_read_timeout(Some(Duration::from_secs(3))).ok()?;
     stream.set_write_timeout(Some(Duration::from_secs(3))).ok()?;
     Some(stream)
 }
 
-/// Sends a GET of `path` to `base`; the answer is read from the stream.
-fn request(base: &Url, path: &str) -> Option<TcpStream> {
-    let mut stream = dial(base)?;
+fn send_get(stream: &mut TcpStream, base: &Url, path: &str) -> Option<()> {
     let host_header = base.host_str()?;
     let port = base.port_or_known_default()?;
     let request = format!("GET {path} HTTP/1.1\r\nHost: {host_header}:{port}\r\nConnection: close\r\n\r\n");
-    stream.write_all(request.as_bytes()).ok()?;
-    Some(stream)
+    stream.write_all(request.as_bytes()).ok()
 }
+
+/// How long all of an answer may take, however slowly it comes in.
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The status code a GET of `path` on `base` answers with, or None if nothing answers.
 pub fn http_status(base: &Url, path: &str) -> Option<u16> {
-    let mut stream = request(base, path)?;
-    let mut head = [0u8; 64];
-    let n = stream.read(&mut head).ok()?;
-    parse_status(&String::from_utf8_lossy(&head[..n]))
+    let mut stream = dial(base)?;
+    send_get(&mut stream, base, path)?;
+    let head = read_answer(&mut stream, 64, Instant::now() + ANSWER_TIMEOUT);
+    parse_status(&String::from_utf8_lossy(&head))
+}
+
+/// What comes in until the other side closes, `limit` bytes are there or `deadline` passes.
+fn read_answer(stream: &mut TcpStream, limit: usize, deadline: Instant) -> Vec<u8> {
+    let mut answer = Vec::new();
+    let mut part = [0u8; 1024];
+    while answer.len() < limit {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() || stream.set_read_timeout(Some(left)).is_err() {
+            break;
+        }
+        match stream.read(&mut part[..(limit - answer.len()).min(1024)]) {
+            Ok(n) if n > 0 => answer.extend_from_slice(&part[..n]),
+            _ => break,
+        }
+    }
+    answer
 }
 
 fn parse_status(head: &str) -> Option<u16> {
@@ -100,17 +116,18 @@ pub fn numeric_loopback(base: &Url) -> Url {
 /// port while no core runs, so a token is only handed over after this. Neither side sends the
 /// token, and the port is part of what is sealed (see `prove` in packages/core/src/auth.ts).
 pub fn known_token(base: &Url, tokens: Vec<String>) -> Option<String> {
-    tokens.into_iter().find(|token| proves(base, token).unwrap_or(false))
+    let deadline = Instant::now() + ANSWER_TIMEOUT;
+    tokens.into_iter().take_while(|_| Instant::now() < deadline).find(|token| proves(base, token, deadline).unwrap_or(false))
 }
 
-fn proves(base: &Url, token: &str) -> Option<bool> {
+fn proves(base: &Url, token: &str, deadline: Instant) -> Option<bool> {
+    let mut stream = dial(base)?;
     let port = base.port_or_known_default()?;
     let mut nonce = [0u8; 32];
     getrandom::fill(&mut nonce).ok()?;
     let nonce = hex(&nonce);
-    let stream = request(base, &format!("/api/core-proof?nonce={nonce}&claim={}", seal(token, "claim", &nonce, port)))?;
-    let mut answer = Vec::new();
-    let _ = stream.take(4096).read_to_end(&mut answer);
+    send_get(&mut stream, base, &format!("/api/core-proof?nonce={nonce}&claim={}", seal(token, "claim", &nonce, port)))?;
+    let answer = read_answer(&mut stream, 4096, deadline);
     Some(String::from_utf8_lossy(&answer).contains(&seal(token, "core", &nonce, port)))
 }
 
@@ -557,6 +574,30 @@ mod tests {
         assert_eq!(known_token(&answer_proofs(Some("another"), false), tokens()), None);
         assert_eq!(known_token(&answer_proofs(Some("right"), true), tokens()), None);
         assert_eq!(known_token(&answer_proofs(None, false), tokens()), None);
+    }
+
+    #[test]
+    fn an_answer_that_trickles_in_does_not_hold_the_search() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port())).unwrap();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut s = stream.unwrap();
+                thread::spawn(move || {
+                    let _ = s.read(&mut [0u8; 1024]);
+                    for _ in 0..40 {
+                        if s.write_all(b"x").is_err() {
+                            return;
+                        }
+                        thread::sleep(Duration::from_millis(500));
+                    }
+                });
+            }
+        });
+        let before = Instant::now();
+        assert_eq!(known_token(&url, vec!["one".into(), "two".into(), "three".into()]), None);
+        assert_eq!(look_at(&url), Found::Other);
+        assert!(before.elapsed() < ANSWER_TIMEOUT * 2 + Duration::from_secs(2), "{:?}", before.elapsed());
     }
 
     #[test]
