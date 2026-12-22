@@ -70,7 +70,7 @@ DESKTOP_NOTE = (
     "\n\nThe shared desktop: a real screen with a browser, to check that a page or program works. Reply with only:\n"
     "[desktop]\nopen index.html\ntype \"42\" into \"Amount\"\nclick \"Add\"\nread\n[/desktop]\n"
     "One step per line: open FILE, click \"TEXT\", type \"TEXT\" into \"FIELD\", press KEY, scroll down, "
-    "run COMMAND (in a terminal), wait SECONDS, read. You get back the text on the page and any errors in its "
+    "run python3 test_app.py (any command, in a terminal), wait SECONDS, read. You get back the text on the page and any errors in its "
     "console. It opens the project's files and has no internet. To try work you haven't handed in, put its "
     "[file] blocks in the same reply; they are only tried, so send them again when you hand in."
 )
