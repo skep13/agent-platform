@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -43,13 +43,17 @@ function prerenderSites(): Plugin {
       const server = await createServer({ configFile: false, root, plugins: [react()], server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" });
       try {
         const { prerender } = await server.ssrLoadModule(resolve(root, "prerender.tsx"));
+        // Fetch the two typefaces the top of each page uses straight away, so the headline isn't late.
+        const fonts = readdirSync(resolve(import.meta.dirname, "dist-sites/assets")).filter((f) => /^(fraunces|jetbrains-mono)-latin-wght-normal.*\.woff2$/.test(f));
+        if (fonts.length !== 2) throw new Error(`prerender: expected 2 fonts to preload, found ${fonts.length}`);
+        const preload = fonts.map((f) => `<link rel="preload" href="../assets/${f}" as="font" type="font/woff2" crossorigin>`).join("");
         for (const [folder, site] of Object.entries(pages)) {
           const file = resolve(import.meta.dirname, "dist-sites", folder, "index.html");
           const { html, css, attributes } = prerender(site);
           const built = readFileSync(file, "utf8");
           const page = built
             .replace('<html lang="en">', () => `<html lang="en" ${attributes}>`)
-            .replace("</head>", () => `<style>${css}</style><noscript><style>.reveal{opacity:1!important;translate:none!important}</style></noscript></head>`)
+            .replace("</head>", () => `${preload}<style>${css}</style><noscript><style>.reveal{opacity:1!important;translate:none!important}</style></noscript></head>`)
             .replace('<div id="root"></div>', () => `<div id="root">${html}</div>`);
           if (!page.includes(html) || !page.includes(css) || !page.includes(attributes)) throw new Error(`prerender: ${folder}/index.html has changed shape`);
           writeFileSync(file, page);
