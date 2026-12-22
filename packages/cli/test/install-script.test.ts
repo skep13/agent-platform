@@ -1,0 +1,98 @@
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const onWindows = process.platform === "win32";
+const gitCore = spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim();
+const gitTop = join(gitCore, "..", "..", "..");
+const SHELL = onWindows ? join(gitTop, "bin", "sh.exe") : "/bin/sh";
+const SCRIPT = fileURLToPath(new URL("../../../scripts/install.sh", import.meta.url));
+const source = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+/** The path as the script's own shell writes it: Git's sh has /c/x for C:\x. */
+const posix = (path: string) => path.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replace(/\\/g, "/");
+
+const FAKES: Record<string, string> = {
+  uname: "echo Linux",
+  id: "echo 1000",
+  node: 'case "$1" in -p) echo 22 ;; *) echo v22.0.0 ;; esac',
+  npm: 'echo "npm $*" >> "$FAKE_LOG"',
+  git: `echo "git $*" >> "$FAKE_LOG"
+case "$*" in
+  *"clone "*) for last; do :; done; mkdir -p "$last/.git/info" "$last/packages/cli/dist" ;;
+  *" fetch "*) [ ! -e "$FAKE_LOG.offline" ] || exit 1 ;;
+  *" init "*) mkdir -p "$2/.git" ;;
+  *" rev-parse "*) [ -e "$2/.git/started" ] ;;
+  *" commit "*) [ ! -e "$FAKE_LOG.nocommit" ] || exit 1; : > "$2/.git/started" ;;
+esac`,
+};
+
+function machine() {
+  const top = mkdtempSync(join(tmpdir(), "annex-install-sh-"));
+  const bin = join(top, "fakes");
+  const home = join(top, "home");
+  const log = join(top, "log");
+  mkdirSync(bin);
+  mkdirSync(home);
+  for (const [name, body] of Object.entries(FAKES)) {
+    writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const run = (args: string[] = [], env: Record<string, string> = {}, script = source) => {
+    const path = onWindows ? `${posix(bin)}:/usr/bin:/bin` : `${bin}:/usr/bin:/bin`;
+    const r = spawnSync(SHELL, ["-s", "--", ...args], { input: `PATH='${path}'; HOME='${env.HOME ?? posix(home)}'\n${script}`, encoding: "utf8", env: { SystemRoot: process.env.SystemRoot ?? "", FAKE_LOG: posix(log), ...env } });
+    return { code: r.status, out: r.stdout + r.stderr };
+  };
+  const calls = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+  return { top, home, log, run, calls, code: join(home, ".local/share/agent-platform"), annex: join(home, ".local/bin/annex"), config: join(home, ".annex/config.yaml") };
+}
+
+describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
+  it("installs, and running it again updates and keeps the config", () => {
+    const m = machine();
+    const first = m.run();
+    expect(first.out).toContain("Installed.");
+    expect(first.code).toBe(0);
+    expect(readFileSync(m.config, "utf8")).toMatch(/host: 127\.0\.0\.1\n {2}port: 4400\n {2}auth: token/);
+    if (!onWindows) expect(statSync(m.config).mode & 0o077).toBe(0);
+    expect(readFileSync(m.annex, "utf8")).toContain(`packages/cli/dist/main.js" "$@"`);
+    writeFileSync(m.config, `${readFileSync(m.config, "utf8")}# mine\n`);
+    const again = m.run(["--ref", "v1.2"]);
+    expect(again.code).toBe(0);
+    expect(m.calls().match(/clone/g)).toHaveLength(1);
+    expect(m.calls()).toContain("fetch --quiet --tags origin v1.2");
+    expect(readFileSync(m.config, "utf8")).toContain("# mine");
+  });
+
+  it("does nothing at all when the download is cut off, wherever that is", () => {
+    const lines = source.trimEnd().split("\n");
+    const m = machine();
+    for (const kept of [Math.floor(lines.length / 3), Math.floor(lines.length / 2), Math.floor(lines.length * 0.8), lines.length - 1]) {
+      m.run([], {}, `${lines.slice(0, kept).join("\n")}\n`);
+      expect(m.calls(), `${kept} lines`).toBe("");
+      expect(existsSync(join(m.home, ".local")), `${kept} lines`).toBe(false);
+    }
+  }, 60_000);
+
+  it("leaves alone a folder and a command it did not make", () => {
+    const m = machine();
+    mkdirSync(m.code, { recursive: true });
+    writeFileSync(join(m.code, "mine.txt"), "mine");
+    expect(m.run().out).toContain("this script did not make it");
+    expect(m.calls()).toBe("");
+    rmSync(m.code, { recursive: true });
+    mkdirSync(dirname(m.annex), { recursive: true });
+    writeFileSync(m.annex, "mine");
+    expect(m.run().code).toBe(1);
+    expect(readFileSync(m.annex, "utf8")).toBe("mine");
+  });
+
+  it("starts on login through the command it wrote", () => {
+    const m = machine();
+    const r = m.run(["--service"]);
+    expect(r.out).toContain("Starting the core on login");
+    expect(r.code).toBe(0);
+  });
+});

@@ -46,6 +46,8 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# Everything runs from main, called on the last line, so a download that is cut off does nothing.
+main() {
 
 [ "$(id -u)" != 0 ] || fail "run this as yourself, not as root. It installs for your own user and never needs sudo."
 case "$(uname -s)" in
@@ -169,3 +171,6 @@ else
 fi
 say "Code in a folder:    cd your-project && annex code"
 say "Models: edit $CONFIG (an Ollama on this machine is set up already)."
+}
+
+main "$@"
