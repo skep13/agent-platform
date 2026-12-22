@@ -150,8 +150,9 @@ Some later pieces were built first, to make it usable every day.
   and per project, and a limit for one whole task, which warn and then fall back to free models or refuse.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
-  Not built: asking before a local-only job uses a cloud model, and moving a
-  job that waited too long to another model ([PROVIDERS.md](PROVIDERS.md)).
+  A local-only job that no local model can take asks the owner before it goes to
+  a named cloud model.
+  Not built: moving a job that waited too long to another model ([PROVIDERS.md](PROVIDERS.md)).
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
   **Built:** `annex eval` with six fixed tasks per skill, graded by rules with
   no model judge; a score fills only a skill the owner left unscored. Cost and

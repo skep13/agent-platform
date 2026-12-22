@@ -126,7 +126,7 @@ describe("provider rules on a task", () => {
 
   it("does not loosen the data policy: an allowed provider still has to fit the level", async () => {
     const s = await setup();
-    const task = await s.run({ data: "local-only", providers: { allow: ["acme"] } });
+    const task = await s.run({ data: "no-training", providers: { allow: ["acme"] } });
     expect(task.status).toBe("failed");
     expect(errorOf(task)).toMatch(/No worker model may take this job/);
     expect(s.asked).toEqual([]);

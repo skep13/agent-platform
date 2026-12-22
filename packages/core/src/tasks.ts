@@ -22,6 +22,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
+import { cloudOffer, cloudQuestion, cloudRefused } from "./cloud-consent.js";
 import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
@@ -154,6 +155,8 @@ const TOKEN_ANSWER_PREFIX = "token ";
 const answeredByToken = (by: string): boolean => by.startsWith(TOKEN_ANSWER_PREFIX);
 const SUBSCRIPTION_OWNER_ONLY = "Subscription workers run only the owner's own jobs, and this task was not created with the owner token";
 
+const seesImages = (model: Model): boolean => model.vision === true && subscriptionId(model.id) === undefined;
+
 const LEVEL_NOTE: Partial<Record<TierLevel, string>> = {
   "read-only": "\n\nThis job is read-only: you can list and read files, but not change them or run commands. Reply with what you found.",
   "workspace-write": "\n\nThis job may read and edit files but not run commands. Do not try to run tests; say what should be run.",
@@ -213,6 +216,7 @@ export interface Task {
   createdBy?: Principal;
   createdByToken?: string;
   touchedByToken?: boolean;
+  cloudModel?: string;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -592,9 +596,29 @@ export class TaskStore extends EventEmitter {
   }
 
   private slotFor(task: Task, skill: Skill): string {
-    const barred = this.barredForUploads(task);
-    const chosen = task.options?.model ? this.findModel(task.options.model) : (this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred));
+    const chosen = task.options?.model ? this.findModel(task.options.model) : this.workerAmong(task, skill, this.barredForUploads(task));
     return chosen?.id ?? ANY_MODEL;
+  }
+
+  private workerAmong(task: Task, skill: Skill, barred: string[]): Model | undefined {
+    return this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred);
+  }
+
+  private async askBeforeCloud(task: Task, skill: Skill, signal: AbortSignal): Promise<void> {
+    if (task.options?.model || this.projectGone(task) || this.workerAmong(task, skill, this.barredForUploads(task))) return;
+    const offer = cloudOffer(this.guard, this.registry, this.jobOf(task), (barred) => this.workerAmong(task, skill, barred), (m) => !hasImages(uploadsOf(task)) || seesImages(m));
+    if (!offer) return;
+    task.status = "running";
+    const isAllowed = await this.askOwner(task, signal, cloudQuestion(offer, "task"), "service", false);
+    if (signal.aborted) return;
+    if (!isAllowed) throw new Error(cloudRefused(this.noModelForUploads(task, "worker").message, offer));
+    task.cloudModel = offer.id;
+    task.status = "queued";
+    this.save(task);
+  }
+
+  private projectGone(task: Task): boolean {
+    return task.options?.project !== undefined && !this.projects?.get(task.options.project);
   }
 
   private jobOf(task: Task): Job {
@@ -606,13 +630,14 @@ export class TaskStore extends EventEmitter {
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
       ...(task.options?.providers ? { providers: task.options.providers } : {}),
       ...(task.options?.budget ? { budget: task.options.budget } : {}),
+      ...(task.cloudModel === undefined || this.projectGone(task) ? {} : { cloudModel: task.cloudModel }),
       ...(project === undefined ? {} : { project }),
     };
   }
 
   private workerSystem(task: Task, base: string): string {
     const project = task.options?.project;
-    if (project === undefined || !this.projects) return base;
+    if (project === undefined || !this.projects || task.cloudModel !== undefined) return base;
     const job = this.jobOf(task);
     if (!this.projects.actorGranted(job.by, project)) return base;
     const notes = this.projects.notes(project, this.guard.viewFor(job.data), this.guard.installLevel);
@@ -634,7 +659,7 @@ export class TaskStore extends EventEmitter {
   private barredForUploads(task: Task, pending: Pick<Upload, "kind">[] = []): string[] {
     const stored = uploadsOf(task);
     const needsVision = hasImages([...stored, ...pending]);
-    const unfit = (m: Model) => (needsVision && (!m.vision || subscriptionId(m.id) !== undefined)) || stored.some((u) => !mayReceive(m.data, u.data));
+    const unfit = (m: Model) => (needsVision && !seesImages(m)) || (m.id !== task.cloudModel && stored.some((u) => !mayReceive(m.data, u.data)));
     return [...new Set([...this.barred(task), ...this.registry.list().filter(unfit).map((m) => m.id)])];
   }
 
@@ -648,7 +673,7 @@ export class TaskStore extends EventEmitter {
   private attachmentsFor(task: Task, model: Model): Attachments {
     const uploads = uploadsOf(task);
     if (!uploads.length) return NO_ATTACHMENTS;
-    const tooPrivate = uploads.find((u) => !mayReceive(model.data, u.data));
+    const tooPrivate = model.id === task.cloudModel ? undefined : uploads.find((u) => !mayReceive(model.data, u.data));
     if (tooPrivate) throw new GuardRefusal(`Not sent to ${model.id}: the upload ${tooPrivate.name} is ${tooPrivate.data}, and ${model.id} is marked ${model.data}.`, "data");
     if (hasImages(uploads) && !model.vision) throw new Error(`Not sent to ${model.id}: this task has images, and ${model.id} is not marked vision: true.`);
     const text = uploads.filter((u) => u.kind === "text").map((u) => ({ name: u.name, text: new TextDecoder().decode(this.uploads.read(task.id, u)) }));
@@ -1180,6 +1205,8 @@ export class TaskStore extends EventEmitter {
       task.skill = r.skill;
       if (earlier?.type !== "routed") this.push(task, { type: "routed", at: now(), skill: r.skill, reason: r.reason, by: r.by });
       if (r.skill === "code" && this.ownersOwn(task)) this.recordSubscriptionRefusals(task);
+      await this.askBeforeCloud(task, r.skill, signal);
+      if (signal.aborted) return;
       let slot = this.slotFor(task, r.skill);
       release = await this.queue.take(task.id, slot, task.options?.priority ?? "normal", signal);
       if (signal.aborted) return;

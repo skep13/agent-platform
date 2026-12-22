@@ -1289,6 +1289,8 @@ models:
   the task fails with `Not sent to <model>: ...`.
 - When no online model qualifies, the task fails with `No worker model may
   take this job: ...` and the reasons, and nothing is sent anywhere.
+- A `local-only` task or chat is the exception: it asks first, see
+  [below](#asking-before-a-local-only-job-uses-the-cloud).
 - `GET /api/models` lists each model's `data` level (and `price`, below).
 
 Chats take `data` the same way on `POST /api/chats`; the chat's summary has
@@ -1310,6 +1312,29 @@ chat at its own level or a looser one:
   it, and is not listed by `list_jobs` in a looser chat.
 - Skills a chat proposes wait for the owner, who decides what goes into
   every chat.
+
+### Asking before a local-only job uses the cloud
+
+When no local model can take a `local-only` task or chat, the owner is asked
+before anything leaves the machine. The question is an `approval` event that
+names one model, such as `send this task to anthropic/some-model`; a
+`no-training` model is offered before an `allow` one, and only a model that
+the budget, the provider rule and the files allow.
+
+- It is at the `publish` tier: only the owner can answer, a named token gets
+  403, and it goes to Slack, Discord or Telegram like any other question. On a
+  task, no answer in ten minutes is a no.
+- A no, no answer or a stop sends nothing: the task fails, or the chat's
+  message ends with an error and the next message asks again.
+- A yes holds for that model and that task or chat only, over restarts, and is
+  kept as `cloudModel` on the task. The level stays `local-only`, so every other
+  cloud model stays barred, and what comes of it is kept as local-only. The
+  model gets what the job itself holds, but not the notes and other chats that
+  a local model would see, and a chat loses its `remember`, `search_chats`,
+  job, handoff and training-run tools.
+- Nothing is asked, and the job is refused as before, when it names its own
+  `model`, when nobody is watching the chat (a schedule, a webhook, Telegram),
+  when its project was removed, and for a message to a finished task.
 
 ### Provider rules
 

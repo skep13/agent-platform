@@ -22,6 +22,7 @@ export interface Job {
   project?: string;
   providers?: ProviderRule;
   budget?: TaskBudget;
+  cloudModel?: string;
 }
 
 export interface GuardSettings {
@@ -220,11 +221,15 @@ export class Guard {
   }
 
   refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
-    if (!mayReceive(model.data, job.data)) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
+    if (!mayReceive(model.data, job.data) && model.id !== job.cloudModel) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
     const provider = this.providerRefusal(model, job);
     if (provider) return { kind: "data", reason: provider };
     const budget = this.budgetRefusal(model, job);
     return budget ? { kind: "budget", reason: budget } : null;
+  }
+
+  refusedForLevelOnly(model: Destination, job: Job): boolean {
+    return !mayReceive(model.data, job.data) && this.refusal(model, { ...job, cloudModel: model.id }) === null;
   }
 
   barred(job: Job): string[] {

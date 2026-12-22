@@ -93,8 +93,9 @@ on providers, models, tasks and chats, with an install-wide default
 set its own level, which its tasks, chats and jobs start from instead of
 `dataPolicy`; a new project uses `dataPolicy` unless the owner gives one.
 Named providers are a rule next to the level (`providers`, with `allow` or
-`forbid`) on a task, chat, scheduled job or project. Not built yet: asking
-before a local-only job uses a cloud model. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
+`forbid`) on a task, chat, scheduled job or project. A local-only task or
+chat that no local model can take asks the owner before one named cloud model
+gets it. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
 
 ## Choosing between local and cloud
 

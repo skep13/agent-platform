@@ -36,6 +36,7 @@ import { startRunTool, type RunRequest } from "./run-tool.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, fail, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
+import { cloudOffer, cloudQuestion, cloudRefused } from "./cloud-consent.js";
 import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
@@ -173,6 +174,7 @@ interface Live {
   listeners: Set<(seq: number, event: ChatEvent) => void>;
   data: DataLevel;
   providers?: ProviderRule;
+  cloudModel?: string;
   by: string;
   byToken?: string;
   project?: string;
@@ -261,7 +263,7 @@ export class ChatService {
   }
 
   private jobOf(l: Live, by = l.by): Job {
-    return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.providers ? { providers: l.providers } : {}), ...(l.project === undefined ? {} : { project: l.project }) };
+    return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.providers ? { providers: l.providers } : {}), ...(l.cloudModel === undefined || this.projectGone(l) ? {} : { cloudModel: l.cloudModel }), ...(l.project === undefined ? {} : { project: l.project }) };
   }
 
   // ---- lookup
@@ -356,6 +358,7 @@ export class ChatService {
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
     l.providers = saved.providers;
+    l.cloudModel = saved.cloudModel;
     l.by = saved.by ?? OWNER_NAME;
     l.byToken = saved.byToken;
     l.project = saved.project;
@@ -386,6 +389,27 @@ export class ChatService {
     return found;
   }
 
+  private cloudOffer(job: Job, unattended: boolean): Model | undefined {
+    const isProjectGone = job.project !== undefined && !this.deps.projects?.get(job.project);
+    const { registry } = this.deps;
+    const barred = this.guard.barred(job);
+    if (unattended || isProjectGone || registry.list().some((m) => m.online && !barred.includes(m.id))) return undefined;
+    return cloudOffer(this.guard, registry, job, (excluded) => registry.pick("worker", "code", excluded));
+  }
+
+  private async askBeforeCloud(l: Live, model: Model, job: Job, startTurn: (job: Job) => Promise<void>): Promise<void> {
+    if (!this.guard.refusal(model, job)) return startTurn(job);
+    const isAllowed = await this.askOwner(l, cloudQuestion(model, "chat"));
+    if (isAllowed && !l.abort?.signal.aborted) {
+      l.cloudModel = model.id;
+      return startTurn({ ...job, cloudModel: model.id });
+    }
+    l.model = null;
+    this.emit(l, { type: "error", message: l.abort?.signal.aborted ? "Stopped." : cloudRefused(this.guard.explain(job, "worker"), model) });
+    l.abort = null;
+    this.setStatus(l, "idle");
+  }
+
   // ---- create and delete
 
   async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string }): Promise<ChatSummary> {
@@ -403,7 +427,9 @@ export class ChatService {
     if (!repo) throw new ChatStateError(opts.repo ? `"${opts.repo}" is not on this server's list of repositories.` : "This server has no coding repository set (tasks.workspace).", "invalid");
     const by = opts.by ?? OWNER_NAME;
     const data = this.guard.jobLevel(opts.data, by === OWNER_NAME, this.deps.projects?.dataBase(opts.project, this.guard.installLevel));
-    const model = this.pickModel({ data, by, ref: "", ...(opts.providers ? { providers: opts.providers } : {}), ...(opts.project === undefined ? {} : { project: opts.project }) }, opts.model);
+    const job = { data, by, ref: "", ...(opts.providers ? { providers: opts.providers } : {}), ...(opts.project === undefined ? {} : { project: opts.project }) };
+    const isAskedLater = opts.model === undefined && this.cloudOffer(job, opts.unattended === true) !== undefined;
+    const model = isAskedLater ? null : this.pickModel(job, opts.model);
     const sandbox = plain
       ? { path: repo, repo, branch: "" }
       : await this.freshSandbox(repo).catch((e) => {
@@ -472,7 +498,7 @@ export class ChatService {
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
     const job = this.jobOf(l, by);
     const keep = l.model && !this.guard.refusal(l.model, job) ? l.model : null;
-    const model = keep ?? this.pickModel(job);
+    const model = keep ?? this.cloudOffer(job, l.unattended) ?? this.pickModel(job);
     if (l.model && model !== l.model) this.emit(l, { type: "model", model: model.id });
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
@@ -489,7 +515,7 @@ export class ChatService {
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
-    void this.runTurn(l, provider, model, expanded, text, job, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) });
+    void this.askBeforeCloud(l, model, job, (agreed) => this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -529,7 +555,7 @@ export class ChatService {
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level, l.providers);
     const access = this.projectAccess(l, job.by);
-    const locked = access === "locked";
+    const locked = access === "locked" || job.cloudModel !== undefined;
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
     const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
@@ -539,7 +565,7 @@ export class ChatService {
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
-    const known = knowledgePrompt(this.deps.home, view, project, !locked);
+    const known = job.cloudModel === undefined ? knowledgePrompt(this.deps.home, view, project, !locked) : "";
     try {
       const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
@@ -841,6 +867,7 @@ export class ChatService {
       updated: new Date().toISOString(),
       data: l.data,
       ...(l.providers ? { providers: l.providers } : {}),
+      ...(l.cloudModel === undefined ? {} : { cloudModel: l.cloudModel }),
       by: l.by,
       ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
       ...(l.project === undefined ? {} : { project: l.project }),
