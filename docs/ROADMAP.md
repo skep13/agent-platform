@@ -147,7 +147,8 @@ Some later pieces were built first, to make it usable every day.
   `allow` data levels on providers, models, tasks, chats and projects; rules
   that allow or forbid named providers on tasks, chats and projects; a spend
   ledger with daily and monthly limits overall, per provider, per named token
-  and per project, and a limit for one whole task, which warn and then fall back to free models or refuse.
+  and per project, and a limit for one whole task, which warn and then fall
+  back to free models or refuse.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
   A local-only job that no local model can take asks the owner before it goes to
@@ -200,7 +201,7 @@ Some later pieces were built first, to make it usable every day.
   out-of-range metric, stop and fix (a coding job) only when allowed and
   approved, `annex run compare` and `annex alerts`
   ([API.md](API.md#training-runs-and-experiments)). Not tried against a real
-  Weights & Biases account; no runs screen in the web app yet.
+  Weights & Biases account.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
   **Built:** `watchers` in config.yaml (`ci`, `models`, `schedules`), alerts
@@ -222,8 +223,7 @@ Some later pieces were built first, to make it usable every day.
   ([API.md](API.md#training-runs-and-experiments)); the screens also have a
   Fix button, `POST /api/runs/:id/fix`, which asks for approval like a rule.
 - **Not built in M3:** adding watchers from chat or the API (config.yaml
-  only, on purpose). The
-  MLflow and TensorBoard readers were tried against real local servers; the
+  only, on purpose). The MLflow and TensorBoard readers were tried against real local servers; the
   Weights & Biases reader only against a fake one, since it needs an account.
 
 ### M4 – Coding-agent mode, previews and the desktop app
