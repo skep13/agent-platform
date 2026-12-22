@@ -58,7 +58,7 @@ def page(name):
     with open(os.path.join(STATIC, name), "rb") as f:
         body = f.read()
     if TEST:
-        body = re.sub(rb"(<body[^>]*>)", rb'\1<p class="testbar">Test copy of Annex. Nothing here is live.</p>', body, count=1)
+        body = re.sub(rb"(<body[^>]*>)", rb'\1<p class="testbar">Test copy of Annex</p>', body, count=1)
         body = body.replace(b"<title>", b"<title>[Test] ", 1)
     return body
 

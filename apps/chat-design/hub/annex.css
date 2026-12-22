@@ -50,7 +50,7 @@
 [hidden] { display: none !important; }
 
 @layer components {
-  .testbar { @apply m-0 bg-warn px-4 py-1.5 text-center text-small font-semibold text-bg; }
+  .testbar { @apply pointer-events-none fixed top-0 left-1/2 z-50 m-0 -translate-x-1/2 rounded-b-ui bg-warn px-3 py-0.5 text-caption font-semibold whitespace-nowrap text-bg; }
   .h2 { @apply font-head text-[clamp(1.6rem,3vw,2.2rem)] leading-[1.12] font-semibold tracking-tight text-balance; }
   .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-ui-sm border border-line px-4 py-2 text-sm leading-tight font-medium whitespace-nowrap text-fg no-underline transition duration-200 hover:border-muted hover:bg-raised; }
   .btn.go { @apply border-accent-strong bg-accent-strong text-accent-ink hover:border-accent-strong hover:brightness-110; }
@@ -67,6 +67,7 @@
   .prose b { @apply font-semibold text-fg; }
   .prose ol { @apply list-decimal space-y-1.5 pl-5; }
   .prose ul { @apply list-disc space-y-1.5 pl-5; }
+  .prose pre.code { @apply mb-3.5; }
   .prose :not(pre) > code { @apply rounded-ui-sm border border-line bg-panel px-1 py-0.5 font-mono text-small; }
   /* a service's state: up, busy or off */
   .state::before { content: ""; @apply mr-2 inline-block size-2 rounded-full border border-muted align-[1px]; }

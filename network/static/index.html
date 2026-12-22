@@ -887,6 +887,7 @@ function enterRoom(){
   $("name").hidden = !!me;                       // signed-in people chat as their username
   docId = null;
   if (!es || es.readyState === 2) connect(); else renderProjects();
+  if (location.hash === "#tour") { history.replaceState(null, "", location.pathname); openProjects(); setTimeout(() => tour(0), 300); }   // from the help page
 }
 
 // ---- start: who are we?

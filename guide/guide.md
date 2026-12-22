@@ -36,7 +36,7 @@ You can write your first project straight away. It is saved, and starts when you
 Also: ollama lm studio llama.cpp connector agent json add link run local setup
 
 1. Start your model server and check that it answers there first.
-2. In Annex, open **My models** and choose **Save and continue** to reach **Connect your model**. Pick where your model runs.
+2. In Annex, open **Projects** and choose **Connect** under First steps. Pick where your model runs. If you've done this before, get a new connector file from **My models** instead.
 3. Download your connector file and `connector.py` into the same folder.
 4. Open a terminal in that folder and run the command Annex shows you. It looks like this:
 

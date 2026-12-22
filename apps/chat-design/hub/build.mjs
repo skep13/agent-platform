@@ -52,7 +52,7 @@ const pane = (text, open, close, html) => {
 out.set("help.html", pane(pane(out.get("help.html"), "<!-- guide -->", "<!-- /guide -->", [
   `<nav aria-label="Topics" class="self-start lg:sticky lg:top-24"><ul class="flex flex-wrap gap-x-5 gap-y-2 text-ui lg:block lg:space-y-2.5">${topics.map((t) => `<li><a class="text-muted no-underline transition hover:text-fg" href="#${t.id}">${esc(t.name)}</a></li>`).join("")}</ul></nav>`,
   `<div id="guide" class="min-w-0 max-w-3xl space-y-12">`,
-  ...topics.map((t) => `<section><h2 id="${t.id}" class="h2 mb-4 scroll-mt-24">${esc(t.name)}</h2>\n${t.entries.map((e) => `<details class="ask" id="${e.id}" data-also="${esc(e.also)}"><summary>${esc(e.title)}</summary><div class="prose">${blocks(e.body)}</div></details>`).join("\n")}</section>`),
+  ...topics.map((t) => `<section><h2 id="${t.id}" class="mb-4 scroll-mt-24 font-head text-2xl font-semibold tracking-tight">${esc(t.name)}</h2>\n${t.entries.map((e) => `<details class="ask" id="${e.id}" data-also="${esc(e.also)}"><summary>${esc(e.title)}</summary><div class="prose">${blocks(e.body)}</div></details>`).join("\n")}</section>`),
   "</div>",
 ].join("\n")), "/* find */", "/* /find */", finder.slice(finder.indexOf("function findAnswers"))));
 const guideText = `// Built from guide/guide.md by \`npm run build:hub -w @agent-platform/chat-design\`. Edit that file, not this one.\nexport const GUIDE = ${JSON.stringify(guide)};\n`;
