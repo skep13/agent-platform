@@ -1,8 +1,8 @@
 // Annex service worker: makes the web app installable and keeps the page shell
 // available offline. API calls, sign-in and live streams always go to the network,
 // so nothing private is ever cached.
-const CACHE = "annex-shell-v2";
-const SHELL = ["/", "/room", "/annex.css", "/fonts/fraunces.woff2", "/fonts/jetbrains-mono.woff2", "/manifest.webmanifest", "/icons/annex.svg", "/icons/annex-192.png", "/offline.html"];
+const CACHE = "annex-shell-v6";
+const SHELL = ["/", "/room", "/help", "/annex.css", "/fonts/fraunces.woff2", "/fonts/jetbrains-mono.woff2", "/manifest.webmanifest", "/icons/annex.svg", "/icons/annex-192.png", "/offline.html"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

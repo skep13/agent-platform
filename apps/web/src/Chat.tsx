@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
@@ -76,7 +76,8 @@ export function Chat() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
   const [patch, setPatch] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => sessionStorage.getItem("draft") ?? ""); // a question carried over from the Help page
+  useEffect(() => sessionStorage.removeItem("draft"), []);
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -181,10 +182,14 @@ export function Chat() {
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
+      else if (e.type === "notice") add({ kind: "note", text: e.text });
       else if (e.type === "done") {
         setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
         void notify(`${nameRef.current} finished`, e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
+        if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
+        if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
+        if (e.checks) add({ kind: "note", text: checkedLine(e.checks) });
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
@@ -253,6 +258,7 @@ export function Chat() {
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
+    { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
 
@@ -280,8 +286,9 @@ export function Chat() {
 
   const send = async () => {
     const message = text.trim();
-    if (!message || busy || needsSetup) return;
+    if (!message || needsSetup) return;
     const typed = /^\/(\S+)\s*(.*)$/.exec(message);
+    if (typed && busy) return setNotice("Commands wait until it has finished. Plain messages reach it while it works.");
     if (typed) {
       const c = commands.find((x) => x.name === typed[1]);
       if (c) return run(c, typed[2]);
@@ -291,7 +298,7 @@ export function Chat() {
       setNotice("");
       stuck.current = true;
       const id = open?.id ?? (await start("shared"));
-      await call(`/api/chats/${id}/messages`, { text: message });
+      await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
       setText("");
       await refresh();
     } catch (e) {
@@ -432,6 +439,8 @@ export function Chat() {
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
+          <a href="#annex">Annex</a>
+          <a href="#help">Help</a>
           <details className="rail-more">
             <summary>More</summary>
             <h2>What it knows</h2>
@@ -502,12 +511,12 @@ export function Chat() {
             {ask && (
               <div className="ask">
                 <h3>
-                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : "The agent wants to run a command"}
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
                 </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                {!/^schedule /.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
+                {!/^(schedule |annex:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}
@@ -547,7 +556,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files
@@ -570,6 +579,9 @@ export function Chat() {
                     <i style={{ width: `${open.contextPct}%` }} />
                     {open.contextPct}%
                   </span>
+                )}
+                {busy && text.trim() && (
+                  <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
                 )}
                 {busy ? (
                   <button className="send stop" onClick={() => act("stop")} aria-label="Stop">■</button>

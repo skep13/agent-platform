@@ -14,6 +14,12 @@ class Board(LiveHub):
         self.assertEqual([p["title"] for p in d["projects"]], ["Open one"])
         self.assertIn("sandbox", d["status"])
 
+    def test_only_the_public_status_can_be_read_by_other_websites(self):
+        head = lambda p: self.fetch(p)[1].get("access-control-allow-origin")
+        self.assertEqual(head("/api/public"), "*")
+        for p in ("/api/state", "/api/board", "/api/shop", "/api/agent/me", "/api/me/export"):
+            self.assertIsNone(head(p), p)
+
     def test_pages(self):
         for path in ("/board", "/terms"):
             with self.subTest(path=path):

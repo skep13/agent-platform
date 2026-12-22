@@ -1,11 +1,11 @@
 import { GLOBAL, PERSONAL } from "./brand";
-import { DOCS, GITHUB } from "./links";
-import { Icon, PersonalMark } from "./parts";
-import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Split, Status, Words } from "./site-parts";
+import { DOCS, GITHUB, INSTALL_COMMANDS } from "./links";
+import { PersonalMark } from "./parts";
+import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Section, Split, Status, Words } from "./site-parts";
 
 /*
  * Oriel's page. The terminal shows what `annex start --watch` really prints (packages/cli), and the
- * picture is the web app itself (sites/public/shots). The command keeps the name annex until the
+ * picture is the web app itself (sites/public/assets/shots). The command keeps the name annex until the
  * code is renamed (docs/DECISIONS.md), so the page says so instead of showing one that doesn't exist.
  */
 
@@ -24,9 +24,9 @@ const printed: [string, string, string?][] = [
 function TerminalDemo() {
   return (
     <figure className="min-w-0 rounded-ui-lg border border-line bg-panel">
-      <figcaption className="border-b border-line px-4 py-2.5 text-caption text-muted">Terminal</figcaption>
+      <figcaption className="border-b border-line px-5 py-3 text-caption text-muted">Terminal</figcaption>
       {/* The whole run is always in the page; the lines only fade in one after another. */}
-      <div className="p-4 font-mono text-small leading-[1.75]">
+      <div className="p-5 font-mono text-small leading-[1.75]">
         <p><span className="text-accent-text">$ </span>{typed}</p>
         <ol className="mt-3">
           {printed.map(([time, line, tone], i) => (
@@ -84,9 +84,9 @@ export function PersonalSite() {
         cta={<BtnTo primary page="personal-site" section="install">Install</BtnTo>}
       />
 
-      <section className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-12 px-5 py-14 sm:px-6 md:py-20 lg:grid-cols-[1fr_1.1fr]">
+      <section className="mx-auto grid max-w-[76rem] items-center gap-x-14 gap-y-12 px-6 py-14 sm:px-11 md:py-20 lg:grid-cols-[1fr_1.1fr]">
         <div>
-          <Pill tone="accent">In development · open source</Pill>
+          <Pill tone="accent">In development, open source</Pill>
           <div className="mt-5"><H1><Words text="Your own AI agent, on your own machines." /></H1></div>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
             Ask it something or hand it a job. {PERSONAL} picks one of your models to do the work and another to check it, then waits for your yes.
@@ -95,28 +95,28 @@ export function PersonalSite() {
             <BtnTo primary page="personal-site" section="install">Install {PERSONAL}</BtnTo>
             <Btn href={GITHUB}>Read the source</Btn>
           </div>
+          <p className="mt-6 text-small text-muted">Free and open source. There is nothing to pay us for.</p>
         </div>
         <TerminalDemo />
       </section>
 
-      <section aria-label="The web app" className="border-t border-line bg-panel">
-        <figure className="mx-auto max-w-6xl px-5 py-12 sm:px-6 md:py-16">
-          <picture>
-            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../shots/oriel-chat-phone-light.webp" width="780" height="1400" />
-            <source media="(max-width: 700px)" srcSet="../shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
-            <source media="(prefers-color-scheme: light)" srcSet="../shots/oriel-chat-light.webp" />
-            <img src="../shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
-          </picture>
+      <Section label="The web app" tint>
+        <figure>
+          <Reveal><picture>
+            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-phone-light.webp" width="780" height="1400" />
+            <source media="(max-width: 700px)" srcSet="../assets/shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
+            <source media="(prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-light.webp" />
+            <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
+          </picture></Reveal>
           <figcaption className="mt-4 text-small text-muted">The web app, with an example chat. The same chats open in the terminal and the desktop app.</figcaption>
         </figure>
-      </section>
+      </Section>
 
-      <section id="how" className="scroll-mt-16 border-t border-line">
-        <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 md:py-24">
+      <Section id="how">
           <H2>What happens to a request</H2>
-          <ol className="mt-10 grid border-line max-lg:border-t lg:grid-cols-4 lg:gap-3">
+          <ol className="mt-10 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {relay.map(([who, verb, text], i) => (
-              <li key={who} className={`relative p-5 max-lg:border-x max-lg:border-b lg:rounded-ui lg:border ${i === 3 ? "border-accent-strong bg-accent-strong text-accent-ink" : "border-line"}`}>
+              <li key={who} className={`relay relative rounded-ui-lg p-6 ${i === 3 ? "bg-accent-strong text-accent-ink" : "bg-panel"}`}>
                 <p className={`text-small ${i === 3 ? "" : "text-muted"}`}>{who}</p>
                 <h3 className="mt-1 font-head text-2xl font-semibold tracking-tight">{verb}</h3>
                 <p className={`mt-3 text-ui leading-relaxed ${i === 3 ? "" : "text-muted"}`}>{text}</p>
@@ -124,15 +124,14 @@ export function PersonalSite() {
             ))}
           </ol>
           <p className="mt-6 max-w-2xl leading-relaxed text-muted">Every step is kept on the task's timeline, with the model that took it. One model can fill more than one role, so {PERSONAL} works with a single model too.</p>
-        </div>
-      </section>
+      </Section>
 
       <Split id="control" title="You set how far it goes" intro="Each level adds to the one before. Going online or publishing, such as pushing a branch, is asked about every time." tint>
-        <dl className="border-t border-line">
+        <dl className="rows">
           {tiers.map(([t, d], i) => (
-            <div key={t} className="grid gap-x-6 gap-y-1 border-b border-line py-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
+            <div key={t} className="grid gap-x-6 gap-y-1 py-5 sm:grid-cols-[11rem_minmax(0,1fr)]">
               <dt className="flex items-center gap-3 font-semibold">
-                <span aria-hidden="true" className="flex gap-1">{tiers.map((_, k) => <span key={k} className={`size-2 ${k <= i ? "bg-accent" : "bg-line"}`} />)}</span>
+                <span aria-hidden="true" className="flex gap-1">{tiers.map((_, k) => <span key={k} className={`size-2 rounded-full ${k <= i ? "bg-accent" : "bg-line"}`} />)}</span>
                 {t}
               </dt>
               <dd className="leading-relaxed text-muted">{d}</dd>
@@ -145,9 +144,9 @@ export function PersonalSite() {
       <Split id="models" title="Your models, one file" intro="Local servers, API keys, and your own Claude Code or Codex sign-in for coding. Mark a project local-only and its work never goes to a cloud model.">
         <Commands title="config.yaml" code={config} />
         <h3 className="mt-12 text-lead font-semibold">Ways to use it</h3>
-        <dl className="mt-3 border-t border-line">
+        <dl className="rows mt-4">
           {ways.map(([t, d]) => (
-            <div key={t} className="grid gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{d}</dd></div>
+            <div key={t} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[11rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{d}</dd></div>
           ))}
         </dl>
       </Split>
@@ -159,7 +158,7 @@ export function PersonalSite() {
         tint
       >
         <div className="space-y-6">
-          <Commands title="1. Get it and build it" code={"git clone https://github.com/skep13/agent-platform\ncd agent-platform\nnpm install\nnpm run build\ncp config.example.yaml config.yaml"} />
+          <Commands title="1. Get it and build it" code={INSTALL_COMMANDS} />
           <Commands title="2. Add your models and a project folder to config.yaml, then start it" code={"npm start"} />
           <Commands title="3. In a second terminal, in the same folder" code={"npm link -w @agent-platform/cli\nannex open"} />
         </div>
@@ -170,20 +169,20 @@ export function PersonalSite() {
 
       <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose.">
         <Status
-          works={["Chat, tasks and coding jobs with review", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Linux, macOS, Windows and Docker"]}
+          works={["Chat, tasks and coding jobs with review", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
           notYet={["A desktop download, ready to open", "The oriel command", "A phone app in the app stores", "Email and calendar"]}
         />
       </Split>
 
-      <section className="border-t border-line bg-panel">
-        <div className="mx-auto grid max-w-6xl items-end gap-8 px-5 py-16 sm:px-6 md:grid-cols-[1.4fr_auto] md:py-20">
+      <Section tint>
+        <div className="grid items-end gap-8 md:grid-cols-[1.4fr_auto]">
           <div>
             <H2>Need more than your own machine?</H2>
-            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. {PERSONAL} works without it, and sends it only the files you pick.</p>
+            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. Link it, and {PERSONAL} can also try code in a clean sandbox, use tools members made, and open pages on a shared desktop. It asks before it sends anything, and works fine without it.</p>
           </div>
-          <div className="flex flex-wrap gap-3"><BtnTo page="annex-site">See {GLOBAL} <Icon name="right" className="size-3.5" /></BtnTo></div>
+          <div className="flex flex-wrap gap-3"><BtnTo page="annex-site">See {GLOBAL}</BtnTo></div>
         </div>
-      </section>
+      </Section>
       <Footer />
     </PageFrame>
   );

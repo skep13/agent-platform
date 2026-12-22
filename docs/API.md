@@ -131,7 +131,7 @@ wrong token gets **401** with the usual error shape and a
 ```
 
 `invalid token` is the message for a wrong or revoked token. Open routes:
-`GET /api/health`, `POST /api/login` and `POST /api/logout`. Everything else
+`GET /api/health`, `GET /api/core-proof`, `POST /api/login` and `POST /api/logout`. Everything else
 under `/api`, including unknown paths and the event stream, answers 401
 without a token. The web app shell itself (not under `/api`) is public and
 holds nothing.
@@ -1746,6 +1746,22 @@ The terminal client wraps these as `annex project`, `project new <id>
 <action> <owner|granted>`, `project grant`, `project revoke` and `project
 remove`, and takes `--project <id>` on `start`, `code`, `chat` and `list`.
 
+## Send a message while the agent works
+
+```
+POST /api/chats/:id/messages
+{ "text": "also update the readme", "during": true }
+```
+
+- With `during: true` a message to a chat that is working is given to the model before its next step
+  (`202`). In an idle chat it is an ordinary message. Without it, a busy chat answers `409`.
+- Only whoever sent the message being worked on can add to it (`409` for anyone else), because the work
+  runs with their rights. At most five can wait at once.
+- The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
+  `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
+  `{ "state": "passed" | "failed" | "not_run", "command"? }`, from the commands that ran.
+- When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
+
 ## Hand a chat off to a job
 
 When a conversation turns into work that should run on its own, it can
@@ -1994,6 +2010,7 @@ These exist for the web UI and are not covered by the terminal client.
 | Endpoint | Reply |
 |---|---|
 | `GET /api/health` | `{ "ok": true }`; needs no token |
+| `GET /api/core-proof?nonce=&claim=` | `{ "proof" }`; needs no token. How the desktop app checks that the program on the port is a core that knows its token before it hands the token over. `nonce` is 64 random hex digits. `claim` and `proof` are hex HMAC-SHA256 over `claim` or `core`, the nonce, and the address and port the connection arrived at (such as `127.0.0.1` and `4400`), joined by line breaks, with the SHA-256 of the token as the key. A claim this core's tokens do not match gets `404` |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |

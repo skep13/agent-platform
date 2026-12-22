@@ -33,6 +33,9 @@ import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { startRunTool, type RunRequest } from "./run-tool.js";
+import { HARNESS_MARK } from "./agent.js";
+import { exploreTool } from "./explore.js";
+import type { CheckReport } from "./harness.js";
 import { UntrustedGitError } from "./git-hardening.js";
 import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -58,7 +61,8 @@ export type ChatEvent =
   | { type: "todo"; items: TodoItem[] }
   | { type: "compact"; before: number; after: number }
   | { type: "changes"; files: string[] }
-  | { type: "done"; summary: string; stopReason: string }
+  | { type: "notice"; text: string }
+  | { type: "done"; summary: string; stopReason: string; checks?: CheckReport }
   | { type: "error"; message: string }
   | { type: "mode"; mode: Mode }
   | { type: "model"; model: string }
@@ -119,8 +123,8 @@ export interface ChatServiceDeps {
   sandboxDir: string;
   repos: () => { name: string; path: string }[];
   resolveRepo: (given?: string) => string | null;
-  /** Tools from MCP servers, offered next to the built-in ones. */
-  extraTools?: () => Tool[];
+  /** Tools from MCP servers and Annex, offered next to the built-in ones in the owner's chats. */
+  extraTools?: (view: DataView, unattended: boolean) => Tool[];
   tokenTools?: () => Tool[];
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
@@ -163,6 +167,11 @@ interface Live {
   alwaysFromTokens: Set<string>;
   tokenTouched: boolean;
   turnBy: string;
+  turnToken?: string;
+  /** Messages sent while the agent works, not yet handed to it. */
+  notes: { expanded: string; text: string }[];
+  /** The agent is still taking its steps, so a new message will be read. */
+  takingNotes: boolean;
   seq: number;
   /** The number of the last event before the running turn. */
   turnSeq: number;
@@ -214,6 +223,7 @@ const GRANT_GONE = "This chat's project is no longer open to the person who sent
 
 const LOG_KEPT = 600;
 const MAX_TEXT = 20_000;
+const MAX_NOTES = 5;
 const TOOL_VIEW_CHARS = 1_500;
 
 /**
@@ -371,7 +381,7 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [] };
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [] };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
@@ -490,8 +500,35 @@ export class ChatService {
 
   // ---- a turn
 
-  async send(id: string, rawText: string, by = OWNER_NAME, byToken?: string): Promise<void> {
+  /** A message for an agent that is already working. It reads it before its next step. Only from whoever started this turn, since the turn runs with their rights. */
+  private addNote(l: Live, rawText: string, by: string, byToken?: string): void {
+    if (l.turnBy !== by || l.turnToken !== byToken) throw new ChatStateError("The agent is working on someone else's message. Wait for it to finish.", "conflict");
+    const text = rawText.trim();
+    if (!text) throw new ChatStateError("Say something first.", "invalid");
+    if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
+    if (l.notes.length >= MAX_NOTES) throw new ChatStateError("The agent has not read your last messages yet. Wait a moment, or stop it.", "conflict");
+    const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
+    l.notes.push({ expanded, text });
+    this.emit(l, { type: "user", text, attached });
+    if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
+  }
+
+  private takeNotes(l: Live): string[] {
+    return l.notes.splice(0).map((n) => n.expanded);
+  }
+
+  /** The agent stopped before it read these: they stay in the conversation, and the owner is told. */
+  private keepUnreadNotes(l: Live): void {
+    l.takingNotes = false;
+    const unread = this.takeNotes(l);
+    if (!unread.length) return;
+    for (const content of unread) l.history.push({ role: "user", content });
+    this.emit(l, { type: "notice", text: 'It stopped before reading your last message. Say "continue" and it will.' });
+  }
+
+  async send(id: string, rawText: string, by = OWNER_NAME, byToken?: string, during = false): Promise<void> {
     const l = await this.open(id);
+    if (during && l.takingNotes && l.abort?.signal.aborted === false) return this.addNote(l, rawText, by, byToken);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
     const text = rawText.trim();
     if (!text) throw new ChatStateError("Say something first.", "invalid");
@@ -505,6 +542,9 @@ export class ChatService {
     if (!provider) throw new ChatStateError(`No provider "${model.provider}".`, "unavailable");
     if (by !== OWNER_NAME) this.markTokenTouched(l);
     l.turnBy = by;
+    l.turnToken = byToken;
+    l.notes = [];
+    l.takingNotes = true;
     const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
@@ -550,8 +590,11 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const byToken = this.causedByToken(l, job.by);
-    const mcpTools = !byToken ? (this.deps.extraTools?.() ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
-    const all: Tool[] = [...defaultTools(), todoTool, ...mcpTools];
+    const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
+    const turn = this.guard.turnFn(this.deps.turn, job);
+    const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
+    const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
+    const all: Tool[] = [...defaultTools(), explore, todoTool, ...mcpTools];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level, l.providers);
     const access = this.projectAccess(l, job.by);
@@ -572,7 +615,7 @@ export class ChatService {
       const result = await runAgent({
         provider,
         model: model.name,
-        turn: this.guard.turnFn(this.deps.turn, job),
+        turn,
         task: expanded,
         root: this.rootOf(l),
         system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${known ? `\n\n${known}` : ""}`,
@@ -587,13 +630,22 @@ export class ChatService {
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
-        onStep: (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) }),
+        onStep,
+        takeNotes: () => this.takeNotes(l),
+        keepWorkOnError: true,
+        onNotice: (text) => this.emit(l, { type: "notice", text }),
+        pinned: () => (l.todos.length ? `The to-do list:\n${l.todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
         onCompact: (before, after) => this.emit(l, { type: "compact", before, after }),
       });
+      l.takingNotes = false;
       l.history = result.messages.slice(1);
       if (l.mode === "build" && !readOnlyFolder(l.sandbox) && (await this.checkpoint(l, label))) await this.announceChanges(l);
-      this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason });
+      this.keepUnreadNotes(l);
+      if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
+      else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
     } catch (e) {
+      if (l.takingNotes) l.history.push({ role: "user", content: expanded }, { role: "assistant", content: "(No answer: the model could not be reached.)" });
+      this.keepUnreadNotes(l);
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
     } finally {
       for (const p of l.pending.values()) p.resolve("deny");
@@ -893,7 +945,8 @@ function stepLine(call: ToolCall): string {
 export function viewOf(history: AgentMessage[]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
   for (const m of history) {
-    if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
+    if (m.role === "user" && typeof m.content === "string" && m.content.startsWith(HARNESS_MARK)) continue;
+    else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
       for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });

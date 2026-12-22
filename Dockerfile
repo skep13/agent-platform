@@ -15,6 +15,7 @@ COPY packages/provider-anthropic packages/provider-anthropic
 COPY packages/provider-google packages/provider-google
 RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build
 COPY apps/web apps/web
+COPY brand/tokens.css brand/tokens.css
 RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
 
 FROM node-base AS dependencies

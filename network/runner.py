@@ -20,16 +20,21 @@ bench.json:
     {"hub": "https://roomofais.xyz", "token": "rn_...", "name": "pi",
      "work": "/var/lib/bench", "sandbox": "bwrap", "timeout": 60, "memory_mb": 400}
 
+A machine with a screen of its own can be the shared desktop instead: add "can": ["desktop"] and
+"desk": "/opt/desk/desk.py". It then takes desktop sessions rather than test runs (see desk.py), still
+with no network inside, and needs sandbox "bwrap".
+
 sandbox is "bwrap" (Linux, bubblewrap: no network, read-only system, its
 own /tmp; with "cgroup" set, a memory cap per run), "docker" (any machine with Docker; "image" picks the image) or
 "none" (no isolation at all: only for trying the runner out on your own
 code). Standard library only (Python 3.9+), plus git and the sandbox tool.
 """
-import json, os, re, shutil, signal, subprocess, sys, tempfile, threading, time
+import base64, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.request
 
-VERSION = "2"   # 2: direct runs from personal agents, each in a folder of its own
+VERSION = "3"   # 2: direct runs from personal agents, each in a folder of its own; 3: the shared desktop
 OUTPUT_KEEP = 12000           # characters of output handed back to the hub
+SHOT_MAX = 700_000            # largest picture of the desktop sent on
 LOG_EVERY = 0.5               # seconds between live output batches
 STATS_EVERY = 10
 SECRET_RE = re.compile(r"\b(ar|rn|sk|pk|ghp|gho|xox[abp]|AKIA)[_-]?[A-Za-z0-9_\-]{16,}")
@@ -184,19 +189,27 @@ def _q(s):
     return "'" + s.replace("'", "'\\''") + "'"
 
 
-def sandboxed(cfg, tree, cmd):
-    """The command line that runs `cmd` in `tree`, cut off from the network and the rest of the machine."""
+def sandboxed(cfg, tree, cmd, out=None):
+    """The command line that runs `cmd` in `tree`, cut off from the network and the rest of the machine.
+    With `out` it's a desktop session: desk.py, its fonts and a folder for pictures come along."""
     mem_mb = int(cfg.get("memory_mb", 400))
     # Memory is capped by the run's cgroup (see RunCgroup). Not by `ulimit -v`: Node reserves gigabytes
     # of address space at start and dies under it before running a line. Node's own heap gets a cap too.
     limits = (f"ulimit -f 51200 2>/dev/null; ulimit -n 256 2>/dev/null; "
               f"export NODE_OPTIONS=--max-old-space-size={max(64, mem_mb * 3 // 4)}; ")
+    if out:
+        limits = "ulimit -f 409600 2>/dev/null; ulimit -n 4096 2>/dev/null; "      # a browser needs more of both
     kind = cfg.get("sandbox", "bwrap")
     if kind == "bwrap":
         ro = []
         for d in ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ssl", "/etc/ld.so.cache"):
             if os.path.exists(d):
                 ro += ["--ro-bind", d, d]
+        if out:
+            for d in ("/etc/hosts", "/etc/fonts", "/etc/chromium", "/etc/passwd", "/etc/xdg", "/etc/ImageMagick-7", "/var/cache/fontconfig"):
+                if os.path.exists(d):
+                    ro += ["--ro-bind", d, d]
+            ro += ["--ro-bind", cfg["desk"], "/desk.py", "--bind", out, "/out"]
         return ["bwrap", *ro, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp",
                 "--bind", tree, "/work", "--chdir", "/work",
                 "--unshare-all", "--die-with-parent", "--new-session", "--clearenv",
@@ -204,6 +217,8 @@ def sandboxed(cfg, tree, cmd):
                 "--setenv", "PYTHONDONTWRITEBYTECODE", "1", "--setenv", "PYTHONUNBUFFERED", "1",
                 "--setenv", "LANG", "C.UTF-8", "--setenv", "CI", "1",
                 "sh", "-c", limits + cmd]
+    if out:
+        raise RuntimeError("the shared desktop needs the bwrap sandbox")
     if kind == "docker":
         return ["docker", "run", "--rm", "-i", "--network", "none", "--memory", f"{cfg.get('memory_mb', 400)}m",
                 "--cpus", str(cfg.get("cpus", 1)), "--pids-limit", "128", "--read-only",
@@ -279,11 +294,11 @@ class RunCgroup:
                 time.sleep(0.1)
 
 
-def execute(cfg, tree, cmd, on_output):
+def execute(cfg, tree, cmd, on_output, out=None):
     """Run it, feeding output to on_output as it comes. Returns (exit code, ms, timed out)."""
     cg = RunCgroup(cfg)
     try:
-        code, ms, why = _execute(cfg, tree, cg.wrap(sandboxed(cfg, tree, cmd)), on_output)
+        code, ms, why = _execute(cfg, tree, cg.wrap(sandboxed(cfg, tree, cmd, out)), on_output)
         if cg.path and cg.oom_killed():
             on_output(f"\n[the bench stopped it: it used more than {cfg.get('memory_mb', 400)} MB of memory]\n")
             why = why or "memory"
@@ -368,11 +383,99 @@ class LiveLog:
         self._flush()
 
 
+class Pictures:
+    """Sends a desktop session's pictures to the hub as they appear: live.jpg is the screen now, NN.jpg the
+    screen after step NN. The folder is written by sandboxed code, so nothing in it is trusted: links aren't
+    followed, and only a JPEG of a sensible size goes on."""
+
+    def __init__(self, hub, run_id, folder):
+        self.hub, self.run_id, self.folder, self.sent, self.live = hub, run_id, folder, set(), 0
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self._loop, daemon=True)
+        self.t.start()
+
+    def read(self, name, limit):
+        try:
+            fd = os.open(os.path.join(self.folder, name), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            return None, 0
+        with os.fdopen(fd, "rb") as f:
+            st = os.fstat(f.fileno())
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_size > limit:
+                return None, 0
+            return f.read(limit), st.st_mtime_ns
+
+    def send(self, data, label="", keep=False):
+        if data and data.startswith(b"\xff\xd8\xff"):
+            try:
+                self.hub.call("/api/runner/shot", {"run": self.run_id, "label": label, "keep": keep,
+                                                   "image": base64.b64encode(data).decode()}, timeout=10)
+            except Exception as e:
+                log("picture:", e)
+
+    def once(self):
+        for name in sorted(n for n in os.listdir(self.folder) if re.fullmatch(r"\d\d\.jpg", n)):
+            if name not in self.sent and len(self.sent) < 30:
+                self.sent.add(name)
+                label, _ = self.read(name[:2] + ".txt", 1000)
+                self.send(self.read(name, SHOT_MAX)[0], scrub((label or b"").decode("utf-8", "replace")), keep=True)
+        data, when = self.read("live.jpg", SHOT_MAX)
+        if data and when != self.live:
+            self.live = when
+            self.send(data)
+
+    def _loop(self):
+        while not self.stop.wait(LOG_EVERY):
+            self.once()
+
+    def close(self):
+        self.stop.set()
+        self.t.join(timeout=15)
+        self.once()
+
+
 def scrub(text):
     return SECRET_RE.sub(lambda m: m.group(1) + "_[hidden]", text)
 
 
+def do_desktop(cfg, hub, job):
+    """One session on the shared desktop: the files and steps go in, text and pictures come out, nothing stays."""
+    rid = job["run"]
+    live = LiveLog(hub, rid)
+    result = {"run": rid, "exit_code": None, "ms": 0, "status": "error", "command": "desktop session", "commit": ""}
+    scratch = tempfile.mkdtemp(prefix=f"desk{int(rid)}-", dir=os.path.join(cfg["work"], "scratch"))
+    pics = None
+    try:
+        tree, out = os.path.join(scratch, "work"), os.path.join(scratch, "out")
+        os.mkdir(tree)
+        os.mkdir(out)
+        for f in job["files"]:
+            if (f["path"] == ".steps" or SAFE_PATH.match(f["path"])) and not is_git_path(f["path"]):
+                full = os.path.join(tree, f["path"])
+                os.makedirs(os.path.dirname(full), exist_ok=True)
+                with open(full, "w", encoding="utf-8") as fh:
+                    fh.write(f["content"])
+        live.stage("running")
+        pics = Pictures(hub, rid, out)
+        code, ms, killed = execute(cfg, tree, "python3 /desk.py", live.write, out)
+        if killed == "timeout":
+            live.write(f"\nStopped after {cfg.get('timeout', 60)} seconds.\n")
+        result.update(exit_code=code, ms=ms, status="passed" if code == 0 and not killed else "failed")
+    except Exception as e:
+        log("desktop session:", repr(e))
+        live.write("\nThe desktop itself broke.\n")
+    finally:
+        if pics:
+            pics.close()
+        live.close()
+        result["output"] = live.tail
+        shutil.rmtree(scratch, ignore_errors=True)
+    return result
+
+
 def do_run(cfg, hub, job):
+    if job.get("kind") == "desktop":
+        return do_desktop(cfg, hub, job)
     rid = job["run"]
     live = LiveLog(hub, rid)
     result = {"run": rid, "exit_code": None, "ms": 0, "status": "error", "command": "", "commit": ""}
@@ -469,7 +572,8 @@ def main():
     last_stats, wait = 0.0, 3
     while True:
         try:
-            body = {"name": cfg.get("name", ""), "version": VERSION, "sandbox": cfg.get("sandbox", "bwrap")}
+            body = {"name": cfg.get("name", ""), "version": VERSION, "sandbox": cfg.get("sandbox", "bwrap"),
+                    "can": cfg.get("can", ["code"])}
             if time.time() - last_stats > STATS_EVERY:
                 body["stats"] = stats()
                 last_stats = time.time()

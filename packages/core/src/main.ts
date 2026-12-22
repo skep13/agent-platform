@@ -3,10 +3,11 @@ import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { protectFromJail } from "./jail.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
-import { loadConfig } from "./config.js";
+import { bareHost, loadConfig, pageUrl } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
 import { EvalRunner } from "./evals.js";
@@ -20,6 +21,8 @@ import type { Tool } from "./tools.js";
 import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
+import { annexTools } from "./annex-tools.js";
+import { guideRoutes, guideTool } from "./guide-tool.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
@@ -40,7 +43,7 @@ import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
-import { StorageError } from "./storage.js";
+import { holdDataFolder, StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
@@ -60,6 +63,44 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
 
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
+
+function holdDataFolderOrExit(dataDir: string): void {
+  try {
+    holdDataFolder(dataDir);
+  } catch (e) {
+    const reason = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    if (e instanceof StorageError && e.kind === "unsupported") return console.warn(`warning: nothing keeps a second core off ${dataDir}: ${reason}`);
+    console.error(`data error: ${reason}`);
+    process.exit(1);
+  }
+}
+
+type App = ReturnType<typeof createApp>;
+let openApp: (app: App) => void;
+const opened = new Promise<App>((done) => (openApp = done));
+
+/** Takes the port. Requests that come before the app is ready wait for it. */
+function takePortOrExit(): Promise<AddressInfo> {
+  return new Promise((taken) => {
+    const server = serve({ fetch: async (request, env) => (await opened).fetch(request, env), hostname: bareHost(config.server.host), port: config.server.port }, taken);
+    server.once("error", (e: NodeJS.ErrnoException) => {
+      const reason = e.code === "EADDRINUSE" ? "it is already in use" : e.message.replace(/\s+/g, " ");
+      console.error(`port error: could not listen on ${config.server.host}:${config.server.port}: ${reason}`);
+      process.exit(1);
+    });
+  });
+}
+
+const startedByApp = process.env.ANNEX_EXIT_WITH_PARENT === "1";
+if (startedByApp && pageUrl(config.server.host, config.server.port) === null) {
+  console.error(`config error: no page can be opened at server.host ${config.server.host}; set it to 127.0.0.1, or to :: for every address`);
+  process.exit(1);
+}
+
+// Both come before anything stored is read: opening the tasks marks those that were running as
+// failed and starts the waiting ones, which only the one core that will run may do.
+holdDataFolderOrExit(config.dataDir);
+const { port } = await takePortOrExit();
 
 const registry = new Registry(config);
 if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
@@ -120,6 +161,7 @@ for (const warning of unmeteredSpendLimits(config.providers, config.budgets, con
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
+const annex = new AnnexNetwork(annexHome);
 const chats = agent
   ? new ChatService({
       registry,
@@ -130,7 +172,8 @@ const chats = agent
       repos: () => tasks.repos(),
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
-      extraTools: () => mcp?.tools ?? [],
+      // Annex is other people's machines: not for local-only work, and not while the owner is away.
+      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(config.brand.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
@@ -215,43 +258,42 @@ watchers.start();
 assistant?.scheduler.start();
 void assistant?.telegram.start();
 void assistant?.discord.start();
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.on(signal, () => {
-    evals.stopAll();
-    runs.stopAll();
-    watchers.stop();
-    alerts.stop();
-    connectorController.abort();
-    connectorService.stop();
-    connectors.stop();
-    assistant?.scheduler.stop();
-    chats?.browser?.stop();
-    assistant?.telegram.stop();
-    assistant?.discord.stop();
-    chats?.stopAll();
-    mcp?.stop();
-    try {
-      tasks.close();
-    } catch (e) {
-      console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
-    } finally {
-      process.exit(0);
-    }
-  });
+function shutdown(): void {
+  evals.stopAll();
+  runs.stopAll();
+  watchers.stop();
+  alerts.stop();
+  connectorController.abort();
+  connectorService.stop();
+  connectors.stop();
+  assistant?.scheduler.stop();
+  chats?.browser?.stop();
+  assistant?.telegram.stop();
+  assistant?.discord.stop();
+  chats?.stopAll();
+  mcp?.stop();
+  try {
+    tasks.close();
+  } catch (e) {
+    console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+  } finally {
+    process.exit(0);
+  }
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
+// The desktop app starts the core with a pipe on stdin and sets ANNEX_EXIT_WITH_PARENT: when the
+// app goes away, even by a crash, the pipe closes and the core shuts down instead of lingering.
+if (startedByApp) {
+  process.stdin.on("end", shutdown);
+  process.stdin.on("error", shutdown);
+  process.stdin.resume();
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(new AnnexNetwork(annexHome), config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
-serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
-  console.log(
-    banner({
-      name: config.brand.name,
-      version,
-      url: `http://${config.server.host}:${info.port}`,
-      providers: registry.providers(),
-      slots,
-    }),
-  );
-});
+openApp!(app);
+console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
+// One plain line a program that started the core (the desktop app) can wait for.
+if (startedByApp) console.log(`annex-ready ${pageUrl(config.server.host, port)}`);

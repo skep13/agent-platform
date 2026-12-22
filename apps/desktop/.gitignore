@@ -1,2 +1,5 @@
 src-tauri/target
 src-tauri/gen
+# Made by scripts/bundle-core.mjs
+src-tauri/core
+src-tauri/binaries

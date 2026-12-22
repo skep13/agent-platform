@@ -148,7 +148,9 @@ const PUBLIC_ROUTES = [
   { method: "GET", path: "/api/health" },
   { method: "POST", path: "/api/login" },
   { method: "POST", path: "/api/logout" },
+  { method: "GET", path: "/api/core-proof" },
 ];
+const PROOF_PART = /^[0-9a-f]{64}$/;
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const OWNER_ONLY_MESSAGE = "only the owner token can manage tokens";
 
@@ -177,6 +179,13 @@ function isForwarded(c: Context): boolean {
 function isDirectFromThisMachine(c: Context): boolean {
   const from = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress;
   return from !== undefined && LOOPBACK_ADDRESSES.includes(from) && !isForwarded(c);
+}
+
+/** Where the connection itself arrived. The Host header will not do: whoever asks writes it. */
+function arrivedAt(c: Context): { address: string; port: number } | null {
+  const socket = (c.env as { incoming?: { socket?: { localAddress?: string; localPort?: number } } } | undefined)?.incoming?.socket;
+  if (!socket?.localAddress || !socket.localPort) return null;
+  return { address: socket.localAddress.replace(/^::ffff:(?=\d+\.)/i, ""), port: socket.localPort };
 }
 
 function parsedHost(value: string): { host: string; hostname: string } | null {
@@ -347,6 +356,16 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   };
 
   app.get("/api/health", (c) => c.json({ ok: true }));
+
+  app.get("/api/core-proof", (c) => {
+    if (!tokenAuth) return c.json({ error: 'token auth is off (server.auth is "off"), there is nothing to prove' }, 409);
+    const nonce = c.req.query("nonce") ?? "";
+    const claim = c.req.query("claim") ?? "";
+    if (!PROOF_PART.test(nonce) || !PROOF_PART.test(claim)) return c.json({ error: "nonce and claim must be 64 hex digits each" }, 400);
+    const at = arrivedAt(c);
+    const proof = at && tokenAuth.prove(nonce, claim, at.address, at.port);
+    return proof ? c.json({ proof }) : c.json({ error: "not found" }, 404);
+  });
 
   app.post("/api/login", limitBody, async (c) => {
     if (!tokenAuth) return c.json({ error: 'token auth is off (server.auth is "off"), there is nothing to log in to' }, 409);
@@ -964,7 +983,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/chats/:id/messages", limitBody, async (c) => {
       const b = await bodyOf(c);
       if (typeof b.text !== "string") return c.json({ error: "text is required" }, 400);
-      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal"))), 202);
+      return chatCall(c, () => chats.send(id(c), b.text as string, nameOf(c), tokenStampOf(c.get("principal")), b.during === true), 202);
     });
     app.post("/api/chats/:id/approvals/:approvalId", limitBody, async (c) => {
       const b = await bodyOf(c);

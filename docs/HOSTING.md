@@ -37,6 +37,30 @@ The front page of `roomofais.xyz` is a copy of the company site next to the old 
 `python3 -m http.server` on a loopback port. The old network's tunnel sends `^/$` and
 `^/(assets|icons)/` there, ahead of its own rule, so everything else still reaches the old hub.
 
+## A test copy, and going live
+
+Keep a second Annex to try changes on. It has its own database, accounts, sandbox and desktop, and every
+page says "Test copy of Annex".
+
+1. On an Alpine machine or container of its own (3 GB of memory), `deploy/test/alpine-hub.sh` sets up all of
+   it. The hub listens on that machine's own loopback only, so you reach it through an SSH tunnel. Don't put
+   it on the internet.
+2. Write `~/.annex/ship.env` on your computer: how to reach each machine. `deploy/ship.sh` lists what goes in
+   it. It stays out of the repo, and the test and live copies share no keys or accounts.
+3. `deploy/test/annex-test open` opens it. The first run makes two accounts with random passwords, **tester**
+   (the host) and **reviewer** (another owner, so reviews work), kept in `~/.annex/test`.
+   `annex-test models on` connects your own model to both, and `off` stops it.
+
+Then every change goes the same way:
+
+```bash
+network/deploy/ship.sh test      # the commit you're on, to the test copy
+network/deploy/ship.sh live      # refused until the test copy runs that same commit
+network/deploy/ship.sh status    # which version each one runs
+```
+
+`live` saves the old code and a copy of the database first.
+
 ## Annex sign-in
 
 Email and password work with nothing set. Each other way in shows on the sign-in page once its

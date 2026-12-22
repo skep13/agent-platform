@@ -88,6 +88,23 @@ function adapterCredentials(provider: ProviderConfig): AdapterCredentials {
   return {};
 }
 
+/** The model server answered with an error status. */
+export class ModelHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+    this.name = "ModelHttpError";
+  }
+}
+
+function retryAfter(res: Response): number | undefined {
+  const seconds = Number(res.headers.get("retry-after") || Number.NaN);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+}
+
 /** Removes <think>…</think> blocks that reasoning models put before the answer. */
 export function stripThinking(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^[\s\S]*<\/think>/, "").trim();
@@ -120,7 +137,7 @@ export const chat: ChatFn = async (req) => {
   });
   if (!res.ok) {
     const body = await res.text().catch(() => "");
-    throw new Error(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`);
+    throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
   }
   const data = (await res.json()) as {
     choices?: { message?: { content?: string; reasoning_content?: string } }[];
@@ -186,6 +203,8 @@ export interface TurnRequest {
 
 export interface Turn {
   usage?: Usage;
+  /** The reply hit the token limit, so its end is missing. */
+  cut?: boolean;
   content: string;
   toolCalls: ToolCall[];
 }
@@ -273,7 +292,7 @@ export async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator
 
 interface StreamDelta {
   usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-  choices?: { delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
+  choices?: { finish_reason?: string | null; delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
 }
 
 async function readStream(res: Response, onText: (delta: string) => void): Promise<Turn> {
@@ -281,6 +300,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
   let content = "";
   let sawData = false;
   let finished = false;
+  let cut = false;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let usage: Usage | undefined;
   for await (const data of sseData(res.body!)) {
@@ -296,6 +316,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
       continue;
     }
     usage = mergedUsage(usage, reportedUsage(parsed.usage));
+    if (parsed.choices?.[0]?.finish_reason === "length") cut = true;
     const delta = parsed.choices?.[0]?.delta;
     if (!delta) continue;
     if (delta.content) {
@@ -315,7 +336,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
   const tail = filter.flush();
   if (tail) onText(tail);
   const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([i, c]) => ({ id: c.id || `call_${i}`, name: c.name, arguments: c.arguments || "{}" }));
-  return { content: stripThinking(content), toolCalls, ...(usage ? { usage } : {}) };
+  return { content: stripThinking(content), toolCalls, ...(usage ? { usage } : {}), ...(cut ? { cut } : {}) };
 }
 
 /** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */
@@ -345,13 +366,13 @@ export const chatTurn: TurnFn = async (req) => {
     if (req.tools?.length && (res.status === 400 || res.status === 422 || res.status === 501) && /tool|function/i.test(body)) {
       throw new ToolsUnsupportedError(body.slice(0, 160));
     }
-    throw new Error(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`);
+    throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
   }
   if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
   if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
   const data = (await res.json()) as {
     usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-    choices?: { message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
+    choices?: { finish_reason?: string | null; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
   };
   const message = data.choices?.[0]?.message;
   const toolCalls = (message?.tool_calls ?? []).map((c, i) => ({
@@ -359,5 +380,5 @@ export const chatTurn: TurnFn = async (req) => {
     name: c.function?.name ?? "",
     arguments: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}),
   }));
-  return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage) };
+  return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage), ...(data.choices?.[0]?.finish_reason === "length" ? { cut: true } : {}) };
 };

@@ -1,9 +1,10 @@
 import type { ProviderConfig } from "./config.js";
 import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import type { JobContainer } from "./containers.js";
-import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type TurnFn } from "./llm.js";
+import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type Turn, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
+import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
+import { clip, DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
 
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
 Look around first (list_files, read_file), make the smallest change that solves the task, then run the project's tests or checks to confirm it works.
@@ -21,7 +22,11 @@ export interface AgentStep {
   args?: Record<string, unknown>;
 }
 
-export type StopReason = "finished" | "max_turns" | "out_of_time" | "stopped";
+/** `stuck`: it kept making the same call. `model_error`: the model stopped answering part way, and what was done so far is kept. */
+export type StopReason = "finished" | "max_turns" | "out_of_time" | "stopped" | "stuck" | "model_error";
+
+/** Starts every message the harness itself adds to a conversation, so a client can leave them out. */
+export const HARNESS_MARK = "[From the harness, not the owner]";
 
 export interface AgentResult {
   /** The whole conversation after this run, system message first, to continue from. */
@@ -30,6 +35,10 @@ export interface AgentResult {
   turns: number;
   steps: number;
   stopReason: StopReason;
+  /** What was really run after the last change to code. Null when no code changed. */
+  checks: CheckReport | null;
+  /** Why the model stopped answering, for `model_error`. */
+  error?: string;
 }
 
 export interface AgentOptions {
@@ -65,6 +74,18 @@ export interface AgentOptions {
   onCompact?: (before: number, after: number) => void;
   temperature?: number;
   container?: JobContainer;
+  /** Messages the owner sent while the agent was working. Asked for before every model turn; each is handed over once. */
+  takeNotes?: () => string[];
+  /** When the model stops answering part way, return the work so far with `model_error` instead of throwing it away. */
+  keepWorkOnError?: boolean;
+  /** Something worth telling the owner that is not the model's own words, such as a retry. */
+  onNotice?: (text: string) => void;
+  /** What must survive when older messages are summarised, such as the to-do list. */
+  pinned?: () => string;
+  /** Send a model that says it is done back once if it changed code and ran no check. On by default. */
+  askForChecks?: boolean;
+  /** Waits between tries after a passing failure. */
+  retryWaitsMs?: number[];
 }
 
 export const DEFAULT_MAX_TURNS = 24;
@@ -72,6 +93,22 @@ export const DEFAULT_MAX_MILLIS = 15 * 60_000;
 export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 
 const STEP_OUTPUT_KEPT = 4_000;
+const MAX_NUDGES = 2;
+const MORE_ROOM_TOKENS = 8_192;
+const CHANGES_FILES = new Set(["write_file", "edit_file"]);
+
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener("abort", finish, { once: true });
+  });
+}
 
 function jsonActionPrompt(all: Tool[]): string {
   const tools = all.map((t) => `- ${t.spec.name}: ${t.spec.description} Arguments: ${JSON.stringify(t.spec.parameters.properties ?? {})}`).join("\n");
@@ -87,8 +124,32 @@ interface Action {
   done?: string;
 }
 
-/** Reads a JSON action out of a model's text. Returns null when the text holds no action. */
-export function parseTextAction(text: string, known: Tool[] = TOOLS): Action | null {
+/** The `<function=name><parameter=key>value</parameter></function>` form some coding models write when the server does not turn it into a tool call. */
+function parseTaggedAction(text: string, known: Tool[]): Action | null {
+  const call = /<function=([\w.-]+)>([\s\S]*?)(?:<\/function>|$)/.exec(text);
+  if (!call || !known.some((t) => t.spec.name === call[1])) return null;
+  const properties = (known.find((t) => t.spec.name === call[1])!.spec.parameters.properties ?? {}) as Record<string, { type?: string }>;
+  const args: Record<string, unknown> = {};
+  for (const [, key, raw] of call[2]!.matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)) {
+    const type = properties[key!]?.type;
+    if (type === undefined || type === "string") {
+      args[key!] = raw!;
+      continue;
+    }
+    try {
+      args[key!] = JSON.parse(raw!);
+    } catch {
+      args[key!] = raw!;
+    }
+  }
+  return { tool: call[1]!, args };
+}
+
+/** Reads an action out of a model's text. Returns null when the text holds no action. */
+export function parseTextAction(given: string, known: Tool[] = TOOLS): Action | null {
+  const tagged = parseTaggedAction(given, known);
+  if (tagged) return tagged;
+  const text = /<tool_call>([\s\S]*?)<\/tool_call>/.exec(given)?.[1] ?? given;
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
@@ -150,29 +211,58 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
   let turns = 0;
   let steps = 0;
   let lastText = "";
-  const done = (summary: string, stopReason: StopReason): AgentResult => ({ messages, summary, turns, steps, stopReason });
+  let maxTokens: number | undefined;
+  let contextTokens = opts.contextTokens;
+  let nudges = 0;
+  let checkNudges = 0;
+  let cutParts: string[] = [];
+  const repeats = new RepeatWatch();
+  const checks = new CheckWatch();
+  const specsSize = Math.ceil(JSON.stringify(tools.map((t) => t.spec)).length / 3.5);
+  const done = (summary: string, stopReason: StopReason, error?: string): AgentResult => ({ messages, summary, turns, steps, stopReason, checks: checks.report(), ...(error === undefined ? {} : { error }) });
+  const nudge = (text: string) => messages.push({ role: "user", content: `${HARNESS_MARK} ${text}` });
 
-  /** Summarises the older part of the conversation when it nears the model's context size. */
-  const compactIfNeeded = async (): Promise<void> => {
-    if (!opts.contextTokens) return;
+  /** Makes room when the conversation nears the model's context size: old tool output goes first, then older turns are summarised. */
+  const makeRoom = async (force = false): Promise<boolean> => {
+    if (!contextTokens && !force) return false;
+    const limit = contextTokens ?? 0;
     const before = estimateTokens(messages);
-    if (before < opts.contextTokens * 0.75) return;
-    const compacted = await compactMessages(messages, async (text) => {
-      const r = await opts.turn({
-        provider: opts.provider,
-        model: opts.model,
-        messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: text }],
-        signal: opts.signal,
-        maxTokens: 1024,
-      });
-      return r.content;
-    }).catch(() => null);
-    if (!compacted) return;
-    messages.splice(0, messages.length, ...compacted);
-    opts.onCompact?.(before, estimateTokens(messages));
+    const overhead = Math.min(specsSize, limit / 3);
+    if (!force && before + overhead < limit * 0.75) return false;
+    const dropped = dropOldOutput(messages, force ? 2 : 8) > 0;
+    if (dropped) repeats.reset(); // reading something again is fair once its text is gone
+    if (dropped && !force && estimateTokens(messages) + overhead < limit * 0.6) {
+      opts.onCompact?.(before, estimateTokens(messages));
+      return true;
+    }
+    const pinned = [`The request being worked on, word for word:\n${clip(opts.task, 6_000)}`, opts.pinned?.() ?? ""].filter(Boolean).join("\n\n");
+    const compacted = await compactMessages(
+      messages,
+      async (text) => {
+        const r = await opts.turn({
+          provider: opts.provider,
+          model: opts.model,
+          messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: text }],
+          signal: opts.signal,
+          maxTokens: 1024,
+        });
+        return r.content;
+      },
+      force ? 4 : 8,
+      pinned,
+    ).catch(() => null);
+    if (compacted) {
+      repeats.reset();
+      const summary = compacted[1]!;
+      const lostImages = opts.images?.length && !compacted.some((m) => m.role === "user" && "images" in m && m.images?.length);
+      if (lostImages && summary.role === "user") compacted[1] = { ...summary, images: opts.images };
+      messages.splice(0, messages.length, ...compacted);
+    }
+    if (compacted || dropped) opts.onCompact?.(before, estimateTokens(messages));
+    return compacted !== null || dropped;
   };
 
-  const runTool = async (name: string, rawArgs: Record<string, unknown>): Promise<ToolResult> => {
+  const runTool = async (name: string, rawArgs: Record<string, unknown>): Promise<ToolResult & { repeated: number }> => {
     const args = normalizeArgs(name, rawArgs);
     const tool = tools.find((t) => t.spec.name === name);
     let result: ToolResult;
@@ -187,17 +277,41 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
       result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.` };
     }
     steps++;
+    checks.note(name, args, result.ok);
     opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
-    return result;
+    if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
+    const repeated = repeats.note(name, args, result.output);
+    const output = clip(result.output, resultLimit(contextTokens));
+    return { ok: result.ok, output: repeated >= REPEATS_BEFORE_A_NOTE ? output + repeatNote(repeated) : output, repeated };
   };
 
+  /** Asks for one last message with no more tools, so running out of steps still leaves the owner with where things stand. */
+  const wrapUp = async (why: string, stopReason: StopReason): Promise<AgentResult> => {
+    nudge(`${why} Do not call any more tools. In a few plain sentences say what is done, what is left, and what you would do next.`);
+    try {
+      const reply = await opts.turn({ provider: opts.provider, model: opts.model, messages, ...(textMode ? {} : { tools: tools.map((t) => t.spec) }), ...(opts.onText ? { onText: opts.onText } : {}), signal: opts.signal, timeoutMs: 90_000 });
+      const said = (parseTextAction(reply.content, tools)?.done ?? (parseTextAction(reply.content, tools) ? "" : reply.content)).trim();
+      if (said) {
+        messages.push({ role: "assistant", content: said });
+        return done(said, stopReason);
+      }
+    } catch {
+      /* the last message is a courtesy: without it the work still stands */
+    }
+    messages.pop();
+    return done(lastText || "Stopped without finishing.", stopReason);
+  };
+
+  let failures = 0;
+  let shrinks = 0;
   while (turns < maxTurns) {
     if (opts.signal?.aborted) return done(lastText, "stopped");
     if (Date.now() > deadline) return done(lastText || "Ran out of time.", "out_of_time");
     turns++;
-    await compactIfNeeded();
+    for (const note of opts.takeNotes?.() ?? []) messages.push({ role: "user", content: note });
+    await makeRoom();
 
-    let reply;
+    let reply: Turn;
     try {
       reply = await opts.turn({
         provider: opts.provider,
@@ -206,48 +320,107 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
         ...(textMode ? {} : { tools: tools.map((t) => t.spec) }),
         ...(opts.onText ? { onText: opts.onText } : {}),
         ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
         signal: opts.signal,
       });
+      failures = 0;
     } catch (e) {
+      if (opts.signal?.aborted) return done(lastText, "stopped");
       if (e instanceof ToolsUnsupportedError && !textMode) {
         textMode = true;
         messages[0] = { role: "system", content: base + jsonActionPrompt(tools) };
         turns--;
         continue;
       }
-      if (opts.signal?.aborted) return done(lastText, "stopped");
+      if (isContextOverflow(e) && shrinks < 2) {
+        shrinks++;
+        const held = estimateTokens(messages);
+        if (await makeRoom(true)) {
+          contextTokens = Math.min(contextTokens ?? held, Math.floor(held * 0.8));
+          turns--;
+          continue;
+        }
+      }
+      const wait = retryWait(e, failures, opts.retryWaitsMs ?? RETRY_WAITS_MS);
+      if (wait !== null && Date.now() + wait < deadline) {
+        failures++;
+        turns--;
+        opts.onNotice?.(`The model did not answer (${e instanceof Error ? e.message.slice(0, 120) : String(e)}). Trying again in ${Math.max(1, Math.round(wait / 1000))} s.`);
+        await pause(wait, opts.signal);
+        continue;
+      }
+      if (opts.keepWorkOnError && steps > 0) return done(lastText, "model_error", e instanceof Error ? e.message : String(e));
       throw e;
     }
     if (opts.signal?.aborted) return done(lastText, "stopped");
+    if (reply.cut) maxTokens = MORE_ROOM_TOKENS;
     if (reply.content.trim()) lastText = reply.content.trim();
 
     if (reply.toolCalls.length) {
+      cutParts = [];
       messages.push({ role: "assistant", content: reply.content || null, toolCalls: reply.toolCalls });
+      let mostRepeated = 0;
       for (const call of reply.toolCalls) {
+        // Every call needs an answer in the conversation, or strict servers refuse the next message.
+        if (opts.signal?.aborted) {
+          messages.push({ role: "tool", toolCallId: call.id, content: "Error: The owner stopped the work before this ran." });
+          continue;
+        }
         const parsed = parseArgs(call.arguments);
-        const result = "error" in parsed ? { ok: false, output: parsed.error } : await runTool(call.name, parsed.args);
+        if ("error" in parsed) {
+          const why = reply.cut ? "Your reply reached the length limit, so this call was cut off and did not run. Send less at once: create the file with its first part, then add the rest with edit_file." : parsed.error;
+          messages.push({ role: "tool", toolCallId: call.id, content: `Error: ${why}` });
+          continue;
+        }
+        const result = await runTool(call.name, parsed.args);
+        mostRepeated = Math.max(mostRepeated, result.repeated);
         messages.push({ role: "tool", toolCallId: call.id, content: result.ok ? result.output : `Error: ${result.output}` });
-        if (opts.signal?.aborted) return done(lastText, "stopped");
       }
+      if (opts.signal?.aborted) return done(lastText, "stopped");
+      if (mostRepeated >= REPEATS_BEFORE_STOPPING) return wrapUp("You keep making the same call and getting the same result, so the work was stopped here.", "stuck");
       continue;
     }
 
     // No native tool call. A model may still have written an action as text.
     const action = parseTextAction(reply.content, tools);
-    if (action?.done !== undefined) {
-      messages.push({ role: "assistant", content: reply.content });
-      return done(action.done.trim() || lastText, "finished");
-    }
     if (action?.tool) {
+      cutParts = [];
       const result = await runTool(action.tool, action.args);
       messages.push({ role: "assistant", content: reply.content });
       messages.push({ role: "user", content: `Result of ${action.tool} (${result.ok ? "ok" : "error"}):\n${result.output}` });
+      if (result.repeated >= REPEATS_BEFORE_STOPPING) return wrapUp("You keep making the same call and getting the same result, so the work was stopped here.", "stuck");
       continue;
     }
 
-    // Plain text with no action: the model is finished.
+    if (!reply.content.trim() || (reply.cut && action?.done === undefined)) {
+      if (nudges < MAX_NUDGES && turns < maxTurns) {
+        nudges++;
+        if (reply.content.trim()) {
+          cutParts.push(reply.content);
+          messages.push({ role: "assistant", content: reply.content });
+          nudge("Your reply reached the length limit. Carry on from exactly where it stopped, without repeating anything.");
+        } else nudge("Your last reply was empty. Call a tool to carry on, or say in plain words what you did and what is left.");
+        continue;
+      }
+      if (!reply.content.trim()) return done(lastText || "The model gave no answer.", "finished");
+    }
+
+    // Plain text with no action, or an explicit "done": the model is finished, unless there is a reason to go on.
     messages.push({ role: "assistant", content: reply.content });
-    return done(reply.content.trim(), "finished");
+    const waiting = opts.takeNotes?.() ?? [];
+    if (waiting.length) {
+      for (const note of waiting) messages.push({ role: "user", content: note });
+      continue;
+    }
+    const canCheck = opts.askForChecks !== false && tools.some((t) => t.spec.name === "run_command");
+    const unfinished = canCheck && checkNudges < 1 && turns < maxTurns - 1 ? finishNudge(checks.report(), projectChecks(opts.root)) : null;
+    if (unfinished) {
+      checkNudges++;
+      nudge(unfinished);
+      continue;
+    }
+    const text = action?.done !== undefined ? action.done.trim() || lastText : [...cutParts, reply.content].join("").trim();
+    return done(text, "finished");
   }
-  return done(lastText || "Stopped without finishing.", "max_turns");
+  return wrapUp("You have used all the steps allowed for this request.", "max_turns");
 }

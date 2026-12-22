@@ -82,6 +82,76 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Still left: a jail or container that lets a signed-in subscription CLI
   through, the Settings screen for providers, watchers from chat (on purpose).
 
+### 2026-12-22 · drew-codes-things · Review of the desktop app and its macOS release
+
+- Merged the sites and look work into the desktop branches (#51, #56, #58).
+- The owner token goes only to a core that proves it knows it (`GET /api/core-proof`): with no core
+  running, any program on the port got it. A core older than this shows its sign-in page in the app.
+- The app starts a core only where nothing listens, one search at a time; `localhost` tries every
+  address. Its log is private, the first commit works for people who sign commits, a core at an IPv6
+  address no longer hangs the starting page, and a core on `0.0.0.0` or `::` opens signed in.
+- One core per data folder: a core locks it (`core.lock`) and takes its port before it reads a stored
+  job, so a second start changes nothing. See SERVICE.md.
+- Release workflow: the app is compiled before the secrets are there, they stay in the signing step,
+  actions are at commits, and Node.js is a fixed version with a checksum. It still has never run:
+  that needs the owner's Apple account.
+- The Windows `.ps1` test had been close to its time limit on every run; it is quicker now.
+- Left as they are: opening the app twice on Windows or Linux gives two windows, and the second uses
+  the core of the first; a signed build without the notarisation key still drafts a release.
+
+### 2026-12-22 · Claude Code · The agent loop, Oriel first
+
+- `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
+  half replies, repeat detection, checks from what really ran, room, messages while it works. How it behaves is in
+  [HARNESS-FEATURES.md](HARNESS-FEATURES.md#the-agent-loop).
+- Anything that calls `runAgent` gets it. New stop reasons are `stuck` and `model_error`; `result.checks` is null when no
+  code changed.
+- The terminal chat and ACP cannot send a message while the agent works yet. The web app can.
+- Annex: `[read]`, `[find]` and `[edit]` in `network/hub.py`, helpers in `network/tools.py`. The connector retries.
+
+### 2026-12-22 · Claude · Rounder look, and plainly free
+
+- The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in
+  DECISIONS.md. Corner sizes live in `brand/tokens.css`; the websites work them out from `radius` in `theme.ts`.
+- `.rows` is a group of rows in one rounded card, and `.band` a section set into a rounded panel. The websites and the
+  hub's pages both have them.
+- The web app's changes are in `styles.css` and `chat.css` only, so open branches that touch `Chat.tsx` are unaffected.
+
+### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
+
+- **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in
+  `network/static/help.html` and `packages/core/src/guide-text.ts`; `npm run check` fails if they are out of date.
+  `packages/core/src/guide.ts` finds the answers for both. When you change how something works, change its entry.
+- **Oriel:** `#help` page (`apps/web/src/Help.tsx`), `GET /api/guide`, and a `read_guide` tool in the owner's chats.
+- **Annex:** `/help`; first steps and a tour in `index.html`, from `me.steps` in `/api/state`.
+- **Test before live:** `network/deploy/ship.sh test`, try it, then `ship.sh live`. See docs/HOSTING.md. Don't
+  copy files onto the live hub by hand any more.
+- No AI answers visitors on `/help`: that would put someone's model server behind a public page.
+
+### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
+
+- **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask
+  with `[tool name=…]` or `[desktop]` in a reply; `ask_again` in `hub.py` hands the job back with the answer.
+  A host approves each version of a tool. Runner is v3 (`can`: `code` or `desktop`); v2 runners still work.
+- **Privacy:** `/privacy`, `/api/me/export`, pruning (`keep_logs_days`, `keep_shots_days`), nightly backups kept
+  14 days. The numbers on the page are tested against the settings. Change `TERMS_CHANGED` when the terms or the
+  policy change in a way that matters: members then see a notice.
+- **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
+- **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
+  were never timed out when no project was active.
+- **One design:** `brand/tokens.css` holds the colours and type for Oriel's web app and the hub. The hub's stylesheet,
+  and the bar and footer of its public pages, are built with Tailwind from `apps/chat-design/hub/` into `network/static/`
+  and committed, so running a hub still needs only Python. After changing a hub page, its bar or its colours run
+  `npm run build:hub -w @agent-platform/chat-design`; `npm run check` fails if you forget.
+- **Oriel to Annex:** `packages/core/src/annex-tools.ts` (`annex_tool`, `annex_sandbox`, `annex_desktop`). Each asks the
+  owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
+  that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
+- **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted.
+- **Then with a real model** (Qwen4 35B): it spent its whole answer limit thinking and handed in nothing. `connector.ask`
+  now asks again with twice the room and thinking off, remembers that for the rest of the task, and tells the hub
+  (`cut` in `/api/agent/reply`) if there is still no answer. Members get it when they fetch `connector.py` again.
+
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
 - Step 11 of the Windows list, on the Windows 10 Pro VM (PowerShell 5.1,
@@ -1893,6 +1963,36 @@ calls itself by it (`chatSystem(name)`). The block-letter font covers A–Z, 0�
 `packages/core/src/letters.ts`, with a copy in the web app that a test keeps equal. Built-in
 exceptions: the desktop app's bundle name, window title and menu bar items (fixed at build time
 in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel and Annex.
+
+### 2026-12-19 · Claude · The desktop app starts its own core
+
+`apps/desktop` now carries a core: `scripts/bundle-core.mjs` copies the built core, web app,
+skill store, both adapters and their locked production packages into `src-tauri/core/`, and a
+self-contained Node.js into `src-tauri/binaries/` (both gitignored; `tauri.bundle.conf.json`
+adds them to the bundle). On launch the app opens a core that already answers, else starts its
+own with `~/.annex/config.yaml` (written on first launch if missing), waits for the core's
+`annex-ready` line, and opens the chat page signed in. Quitting closes the core's stdin
+(`ANNEX_EXIT_WITH_PARENT=1` in `packages/core/src/main.ts`), so a crash also takes it down.
+Tried in the built app with a scratch HOME on port 4472: first launch, quit, `kill -9`, an
+already-running core left alone, and the starting page's Try again. See docs/DESKTOP.md.
+
+### 2026-12-19 · Claude · Desktop tray, shortcut, notifications and a remote core
+
+Tried in the built app and fixed what was off: the tray now has a template icon
+(`icons/tray.png`, made by `scripts/oriel-icons.py --tray`), the global shortcut was Win+Shift+Space
+on Windows and Linux while the menu said Ctrl (now Ctrl), the window comes back when the whole
+app was hidden, a core on another machine gets notifications for its own address only (a runtime
+capability), and an https core is opened instead of being reported unreachable. Tray Reload finds
+the core again like start-up does. The notification banner could not be checked from the test tools.
+
+### 2026-12-19 · Claude · Signed, notarised macOS build
+
+`.github/workflows/desktop-release.yml` (by hand, or a tag `oriel-v*`) builds Oriel.app with its core
+for both architectures, signs with the hardened runtime and `src-tauri/Entitlements.plist` (Node needs
+JIT), notarises with an App Store Connect API key, staples, checks with `codesign`/`stapler`/`spctl`,
+starts the bundled core once, and uploads disk images; a tag drafts a release. The owner's account
+steps and the six secrets are in docs/RELEASE-MACOS.md. Without secrets it signs ad hoc. Only the ad hoc
+build was tried locally (core starts under the hardened runtime); the workflow has not run yet.
 
 ### 2026-12-19 · Claude · Hermes support removed
 
