@@ -194,6 +194,70 @@ describe("a local-only task with no local model", () => {
     });
   });
 
+  it("goes back to the queue when the core restarts while it asks, and asks again", async () => {
+    const s = await setup();
+    s.projects.create({ id: "home-work", data: "local-only" }, "owner");
+    const ids = [s.start(), s.start({ project: "home-work" })];
+    const before = await Promise.all(ids.map((id) => s.question(id)));
+    const again = await setup(["home"], {}, s);
+    for (const [i, id] of ids.entries()) {
+      const task = again.tasks.get(id)!;
+      expect(task.events).toContainEqual(expect.objectContaining({ type: "approval_answer", id: before[i]!.id, decision: "deny", by: "nobody (the service restarted)" }));
+      expect(task.events.map((e) => e.type)).toContain("requeued");
+      const asked = await again.question(id);
+      expect(asked.command).toBe("send this task to private/mid");
+      expect(again.sent.filter((x) => x.text.includes(id))).toEqual([]);
+      again.tasks.answerApproval(id, asked.id, "once");
+      expect((await again.settled(id)).status).toBe("awaiting_approval");
+    }
+    ids.forEach((id) => s.tasks.stop(id));
+  });
+
+  it("does so for a text task that was already running, but not for a coding job with a worktree", async () => {
+    const kept = { dir: tmp("data"), home: tmp("home") };
+    const at = new Date().toISOString();
+    const saved = (id: string, extra: object[]) => ({
+      id, prompt: "Say hello", status: "running", skill: "answer", createdAt: at, updatedAt: at, result: null, options: { data: "local-only" }, createdBy: { kind: "owner" }, started: { at, model: "home/small" },
+      events: [{ type: "created", at, prompt: "Say hello" }, { type: "routed", at, skill: "answer", reason: "test", by: null }, ...extra, { type: "approval", at, id: "q", command: "send this task to private/mid", reason: "", tier: "publish" }],
+    });
+    writeFileSync(join(kept.dir, "tasks.json"), JSON.stringify([saved("text", []), saved("code", [{ type: "sandbox", at, repo: "r", path: "p", branch: "b" }])]));
+    const s = await setup(["home"], {}, kept);
+    expect((await s.question("text")).id).not.toBe("q");
+    expect(s.tasks.get("code")).toMatchObject({ status: "failed" });
+    expect(s.sent).toEqual([]);
+  });
+
+  it("puts a question that is already open to the phone once that is connected", async () => {
+    const s = await setup();
+    const id = s.start();
+    await s.question(id);
+    const heard: string[] = [];
+    s.tasks.setRemoteApprover({ reachable: () => true, channel: () => "phone", confirm: async (question) => (heard.push(question), { yes: true, who: "me" }) });
+    expect((await s.settled(id)).status).toBe("awaiting_approval");
+    expect(heard).toEqual([expect.stringContaining("send this task to private/mid")]);
+  });
+
+  it("goes to a local model after such a restart when there is one again", async () => {
+    const s = await setup();
+    const id = s.start();
+    await s.question(id);
+    const again = await setup([], {}, s);
+    expect((await again.settled(id)).status).toBe("awaiting_approval");
+    expect(again.sent.map((x) => x.model)).toEqual(["home/small"]);
+    s.tasks.stop(id);
+  });
+
+  it("stays stopped after a restart when it was stopped while it asked", async () => {
+    const s = await setup();
+    const id = s.start();
+    await s.question(id);
+    s.tasks.stop(id);
+    const again = await setup(["home"], {}, s);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(again.tasks.get(id)!.status).toBe("stopped");
+    expect(again.tasks.get(id)!.events.at(-1)!.type).toBe("stopped");
+  });
+
   it("stops when the task is stopped while it asks", async () => {
     const s = await setup();
     const id = s.start();

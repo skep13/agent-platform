@@ -38,6 +38,10 @@ export function readConsent(raw: unknown, what: Asked): CloudConsent | undefined
 
 export const consentCovers = (consent: CloudConsent | undefined, model: Pick<Model, "id" | "provider" | "data">): boolean => consent !== undefined && consent.model === model.id && consent.provider === model.provider && consent.data === model.data;
 
+const CLOUD_TASK_COMMAND = "send this task to ";
+
+export const asksForCloud = (command: string): boolean => command.startsWith(CLOUD_TASK_COMMAND);
+
 const inWords = (items: string[]): string => `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 export function cloudOffer(guard: Guard, registry: Registry, job: Job, pick: (barred: string[]) => Model | undefined, fits: (model: Model) => boolean = () => true): Model | undefined {
@@ -53,7 +57,7 @@ export function cloudOffer(guard: Guard, registry: Registry, job: Job, pick: (ba
 
 export function cloudQuestion(model: Model, what: Asked): { command: string; reason: string; tier: Tier } {
   return {
-    command: `send this ${what} to ${model.id}`,
+    command: what === "task" ? `${CLOUD_TASK_COMMAND}${model.id}` : `send this chat to ${model.id}`,
     reason: `This ${what} is local-only and no local model can take it. A yes sends ${inWords(SENT_AFTER_A_YES[what])} to ${model.id} (marked ${model.data}) until the ${what} ends. ${KEPT_HERE[what]} A no stops it here and nothing is sent.`,
     tier: OWNER_ONLY_TIER,
   };

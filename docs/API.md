@@ -1377,6 +1377,10 @@ the budget, the provider rule and the files allow.
   saved by an earlier version, which held only the model's id, counts as a no.
   The level stays `local-only`, so every other cloud model stays barred, and what
   comes of it is kept as local-only.
+- When the core restarts while the question is open, the task goes back to the
+  queue and asks again, unless a local model can take it by then. A coding job
+  that has its worktree already, or a task that was split, fails as it does at
+  any restart.
 - What goes and what stays is in the question. The model gets what the job itself
   holds: the request, its files, what was said and what the agent read. It does
   not get notes, and in a chat each earlier result of `search_chats`,

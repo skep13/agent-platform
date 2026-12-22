@@ -26,7 +26,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
-import { cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
+import { asksForCloud, cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
 import { isProviderDown, isUnreachable } from "./provider-down.js";
 import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
@@ -324,6 +324,9 @@ export function approvalWaitMs(events: TaskEvent[], startedAt: number): number {
   return waited;
 }
 
+const waitsForCloudAnswer = (task: Task): boolean =>
+  ACTIVE.includes(task.status) && unansweredApprovals(task.events).some((e) => asksForCloud(e.command)) && !task.events.some((e) => e.type === "sandbox" || (e.type === "plan" && e.split));
+
 type MoveAnswer = "yes" | "no";
 
 const unansweredApprovals = (events: TaskEvent[]) => {
@@ -542,7 +545,7 @@ export class TaskStore extends EventEmitter {
   private queue: JobQueue;
   private resumable: Task[] = [];
   private sandboxDir: string | null;
-  private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string, note?: string) => void }>();
+  private pending = new Map<string, { taskId: string; tier: Tier; resolve: (d: ApprovalDecision, by: string, note?: string) => void; askRemote: () => void }>();
   private alwaysAllowed = new Map<string, Set<string>>();
   private alwaysFromTokens = new Map<string, Set<string>>();
   private actions: ActionLog;
@@ -576,7 +579,9 @@ export class TaskStore extends EventEmitter {
     this.persistence = dataDir ? openTaskPersistence(dataDir, backend) : null;
     this.actions = new ActionLog(dataDir ? join(dataDir, "actions") : null);
     this.load();
-    for (const task of this.resumable.splice(0)) void this.run(task);
+    queueMicrotask(() => {
+      for (const task of this.resumable.splice(0)) if (task.status === "queued") void this.run(task);
+    });
   }
 
   private load(): void {
@@ -585,9 +590,11 @@ export class TaskStore extends EventEmitter {
       if (t.status === "running" && isRevising(t)) {
         t.status = "awaiting_approval";
         t.events.push({ type: "failed", at: now(), error: RESTART_DURING_REVISION });
-      } else if (t.status === "queued" && !t.started) {
+      } else if ((t.status === "queued" && !t.started) || waitsForCloudAnswer(t)) {
         t.events.push(...unansweredApprovals(t.events).map((e) => ({ type: "approval_answer" as const, at: now(), id: e.id, decision: "deny" as const, by: "nobody (the service restarted)" })));
         t.events.push({ type: "requeued", at: now() });
+        t.status = "queued";
+        delete t.started;
         this.resumable.push(t);
       } else if (t.status === "running" || t.status === "queued") {
         for (const sub of subtaskStates(t.events)) {
@@ -819,6 +826,7 @@ export class TaskStore extends EventEmitter {
 
   setRemoteApprover(remote: RemoteApprover): void {
     this.remote = remote;
+    for (const question of this.pending.values()) question.askRemote();
   }
 
   useProjects(projects: ProjectStore): void {
@@ -1179,8 +1187,12 @@ export class TaskStore extends EventEmitter {
       signal.addEventListener("abort", onAbort, { once: true });
       const onTurn = () => finish("deny", "nobody (it got its own turn)");
       waiting?.addEventListener("abort", onTurn, { once: true });
-      this.pending.set(key, { taskId: task.id, tier, resolve: finish });
-      stopAskingRemote = this.askRemote(task, { ...req, tier }, finish);
+      const askRemote = () => {
+        stopAskingRemote();
+        stopAskingRemote = this.askRemote(task, { ...req, tier }, finish);
+      };
+      this.pending.set(key, { taskId: task.id, tier, resolve: finish, askRemote });
+      askRemote();
     });
     resumeClock();
     const decision = everyTime && answer.decision === "always" ? "once" : answer.decision;
