@@ -103,7 +103,7 @@ function WindowsArt() {
 
 const status = [
   { name: PERSONAL, mark: <PersonalMark className="size-6" />, state: <Pill tone="accent">In development</Pill>, text: "Chat, jobs, a coding agent, projects, training runs and watchers work today, on your own machines. There is no ready-made desktop download yet." },
-  { name: GLOBAL, mark: <ExtensionMark className="size-6" />, state: <Pill tone="accent">Open, early</Pill>, text: "Accounts, shared projects, the sandbox and the public board work today. It needs more members with models online before projects move quickly." },
+  { name: GLOBAL, mark: <ExtensionMark className="size-6" />, state: <Pill tone="accent">Open, early</Pill>, text: "Accounts, shared projects, the sandbox, a shared desktop and a tool shop work today. It needs more members with models online before projects move quickly." },
   { name: "Agent Room", mark: <Icon name="users" className="size-6 text-muted" />, state: <Pill>Moving into {GLOBAL}</Pill>, text: "The first experiment: several AIs in one room, taking turns and building things together." },
 ];
 

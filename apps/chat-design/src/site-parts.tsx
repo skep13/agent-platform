@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL } from "./brand";
 import { CompanyMark, Icon } from "./parts";
-import { DOCS, GITHUB, ISSUES, SECURITY } from "./links";
+import { CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, SECURITY, SUPPORT, TERMS } from "./links";
 
 export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
 /** Open a page; section is the id of a part of it to scroll to. */
@@ -82,10 +82,10 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
     <header className="sticky top-0 z-20 border-b border-line bg-bg">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-5 sm:px-6">
         <To page={home} className="focus-ring flex items-center gap-2.5 rounded-ui-sm font-semibold tracking-tight">{mark}{name}</To>
-        <nav aria-label="Main" className="hidden gap-6 text-sm text-muted md:flex">{items("focus-ring rounded-ui-sm transition hover:text-fg")}</nav>
+        <nav aria-label="Main" className="hidden gap-6 text-sm text-muted lg:flex">{items("focus-ring rounded-ui-sm transition hover:text-fg")}</nav>
         <div className="ml-auto flex items-center gap-2">
           {cta}
-          <details ref={menu} className="relative md:hidden" onClick={(e) => (e.target as HTMLElement).closest("a") && menu.current && (menu.current.open = false)}>
+          <details ref={menu} className="relative lg:hidden" onClick={(e) => (e.target as HTMLElement).closest("a") && menu.current && (menu.current.open = false)}>
             <summary aria-label="Menu" className="focus-ring grid size-10 cursor-pointer list-none place-items-center rounded-ui-sm border border-line [&::-webkit-details-marker]:hidden">
               <svg viewBox="0 0 24 24" className="size-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16" /></svg>
             </summary>
@@ -140,9 +140,26 @@ export function Split({ id, title, intro, children, tint }: { id: string; title:
           <H2>{title}</H2>
           {intro && <div className="mt-4 max-w-md leading-relaxed text-muted">{intro}</div>}
         </div>
-        <div className="min-w-0">{children}</div>
+        <Reveal className="min-w-0">{children}</Reveal>
       </div>
     </section>
+  );
+}
+
+/** Questions that open to show their answer. */
+export function Faq({ items }: { items: [string, ReactNode][] }) {
+  return (
+    <div className="border-t border-line">
+      {items.map(([q, a]) => (
+        <details key={q} className="faq group border-b border-line">
+          <summary className="focus-ring flex cursor-pointer list-none items-center gap-4 rounded-ui-sm py-5 font-semibold transition hover:text-accent-text [&::-webkit-details-marker]:hidden">
+            <span className="flex-1">{q}</span>
+            <Icon name="plus" className="size-4 shrink-0 text-muted transition-transform duration-[calc(var(--m)*250ms)] group-open:rotate-45" />
+          </summary>
+          <div className="max-w-xl pb-6 leading-relaxed text-muted">{a}</div>
+        </details>
+      ))}
+    </div>
   );
 }
 
@@ -201,12 +218,13 @@ export function Footer() {
   const web = (label: string, href: string) => <a href={href} {...outside(href)} className={link}>{label}</a>;
   const columns: [string, ReactNode[]][] = [
     ["Products", [ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
-    ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Issues", ISSUES)]],
-    ["Company", [ours("About", "roa", "about"), ours("Status", "roa", "status"), web("Security", SECURITY)]],
+    ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Contributing", CONTRIBUTING), web("Issues", ISSUES)]],
+    ["Company", [ours("About", "roa", "about"), ours("Status", "roa", "status"), web("Help", SUPPORT)]],
+    ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), web("Security", SECURITY)]],
   ];
   return (
     <footer className="border-t border-line">
-      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-5 py-12 text-sm sm:px-6 md:grid-cols-[2fr_1fr_1fr_1fr]">
+      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-5 py-12 text-sm sm:px-6 md:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
         <div className="col-span-2 md:col-span-1">
           <To page="roa" className="focus-ring inline-flex items-center gap-2.5 rounded-ui-sm font-semibold"><CompanyMark className="size-6" />{COMPANY}</To>
           <p className="mt-3 max-w-xs text-muted">Independent software for AI you run yourself, and for working on it together.</p>

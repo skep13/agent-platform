@@ -1,7 +1,7 @@
 import { GLOBAL, PERSONAL } from "./brand";
 import { DOCS, GITHUB } from "./links";
 import { Icon, PersonalMark } from "./parts";
-import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Split, Status, Words } from "./site-parts";
+import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Split, Status, Words } from "./site-parts";
 
 /*
  * Oriel's page. The terminal shows what `annex start --watch` really prints (packages/cli), and the
@@ -101,12 +101,12 @@ export function PersonalSite() {
 
       <section aria-label="The web app" className="border-t border-line bg-panel">
         <figure className="mx-auto max-w-6xl px-5 py-12 sm:px-6 md:py-16">
-          <picture>
+          <Reveal><picture>
             <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../shots/oriel-chat-phone-light.webp" width="780" height="1400" />
             <source media="(max-width: 700px)" srcSet="../shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
             <source media="(prefers-color-scheme: light)" srcSet="../shots/oriel-chat-light.webp" />
             <img src="../shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
-          </picture>
+          </picture></Reveal>
           <figcaption className="mt-4 text-small text-muted">The web app, with an example chat. The same chats open in the terminal and the desktop app.</figcaption>
         </figure>
       </section>
@@ -116,7 +116,7 @@ export function PersonalSite() {
           <H2>What happens to a request</H2>
           <ol className="mt-10 grid border-line max-lg:border-t lg:grid-cols-4 lg:gap-3">
             {relay.map(([who, verb, text], i) => (
-              <li key={who} className={`relative p-5 max-lg:border-x max-lg:border-b lg:rounded-ui lg:border ${i === 3 ? "border-accent-strong bg-accent-strong text-accent-ink" : "border-line"}`}>
+              <li key={who} className={`relay relative p-5 max-lg:border-x max-lg:border-b lg:rounded-ui lg:border ${i === 3 ? "border-accent-strong bg-accent-strong text-accent-ink" : "border-line"}`}>
                 <p className={`text-small ${i === 3 ? "" : "text-muted"}`}>{who}</p>
                 <h3 className="mt-1 font-head text-2xl font-semibold tracking-tight">{verb}</h3>
                 <p className={`mt-3 text-ui leading-relaxed ${i === 3 ? "" : "text-muted"}`}>{text}</p>
