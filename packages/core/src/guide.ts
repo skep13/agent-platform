@@ -19,7 +19,7 @@ export function parseGuide(markdown: string): GuideEntry[] {
 
 /** The entries that best answer a question, best first; none when nothing fits. */
 export function findAnswers<T extends { title: string; also: string; body: string }>(entries: T[], question: string, most = 3): T[] {
-  const skip = new Set("a about am an and any are as at be been but by can could did do does for from get got had has have help how i if in into is it its just let like me my need no not of on or our please so some that the their them then there these they this to up us use using want was we what when where which who why will with would you your annex oriel".split(" "));
+  const skip = new Set("a about am an and any are as at be been but by can could did do does for from get got had has have help how i if in into is it its just let like me my need no not of on or our please so some that the their them then there these thing they this through to up us use using want was we what when where which who why will with would you your annex oriel".split(" "));
   const words = (text: string): string[] => (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
     .filter((w) => w.length > 1 && !skip.has(w))
     .map((w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w).replace(/(.)\1$/, "$1").replace(/e$/, ""));

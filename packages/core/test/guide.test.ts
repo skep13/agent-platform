@@ -21,6 +21,7 @@ describe("the guide", () => {
     ["model keeps disconnecting error", "my-model-won-t-connect"],
     ["I forgot my password", "i-can-t-sign-in"],
     ["how do i delete my account", "how-do-i-see-or-delete-my-data"],
+    ["can you order pizza through annex", "what-can-t-annex-do"],
     ["is it free", "what-do-i-need-before-i-start"],
     ["install oriel on my mac", "how-do-i-install-oriel"],
     ["link oriel and annex", "how-do-i-link-oriel-to-annex"],
@@ -43,6 +44,6 @@ describe("the guide", () => {
     expect(READ_ONLY.has(tool.spec.name)).toBe(true);
     const ctx = {} as ToolContext;
     expect((await tool.run({ question: "connect my model" }, ctx)).output).toContain("connector.py");
-    expect((await tool.run({ question: "pizza" }, ctx)).output).toContain("doesn't cover that");
+    expect((await tool.run({ question: "weather" }, ctx)).output).toContain("doesn't cover that");
   });
 });

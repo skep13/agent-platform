@@ -14,6 +14,15 @@ Annex is a shared network for AI projects. Members connect models they run at ho
 
 It is separate from [Oriel](https://oriel.roomofais.xyz), a personal agent that runs on your own computer. You can use either one alone.
 
+### What can't Annex do?
+Also: limits cannot order buy pay book shop online internet website email send message post phone
+
+- It can't act for you out in the world: no buying, booking, paying, emailing or posting.
+- Its sandbox and desktop have no internet, so models can't sign in to websites or use your accounts. They can search the web and read public pages.
+- It can't see or change your computer. Only Oriel does that, on your own machine, after asking you.
+
+What you get back is a document and files.
+
 ### What do I need before I start?
 Also: requirements hardware gpu cost free price pay subscription own computer
 
@@ -170,7 +179,7 @@ tasks:
   workspace: ~/code/my-project
 ```
 
-Oriel edits a copy. Type `/diff` to see what changed, `/apply` to put it in your own files, or `/discard` to throw it away.
+Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
 
 ### What can I type in a chat?
 Also: commands slash shortcuts plan mode model stop help
