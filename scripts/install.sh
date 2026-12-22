@@ -46,6 +46,8 @@ file). Chats work in ~/annex-files. Run it again to update to the newest REF.
 EOF
 }
 
+# Everything runs from main, called on the last line, so a download that is cut off does nothing.
+main() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --service) SERVICE=1 ;;
@@ -57,8 +59,6 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-# Everything runs from main, called on the last line, so a download that is cut off does nothing.
-main() {
 
 [ "$(id -u)" != 0 ] || fail "run this as yourself, not as root. It installs for your own user and never needs sudo."
 case "$(uname -s)" in
@@ -113,12 +113,16 @@ write_command() { # name, script
   printf '%s\n' "$2" > "$target"
   chmod 755 "$target"
 }
+CONFIG="$CONFIG_HOME/config.yaml"
+[ ! -f "$CONFIG" ] || PORT="$(sed -n 's/^  port: *\([0-9][0-9]*\) *$/\1/p' "$CONFIG" | head -n 1)"
+[ -n "$PORT" ] || PORT=4400
 # The config and data folder default to ~/.annex, so the commands work from any folder.
 write_command annex "#!/bin/sh
 # $MARK: the annex command from $DIR. Run install.sh again to update.
 : \"\${AGENT_PLATFORM_CONFIG:=$CONFIG_HOME/config.yaml}\"
 : \"\${ANNEX_DATA_DIR:=$CONFIG_HOME/data}\"
-export AGENT_PLATFORM_CONFIG ANNEX_DATA_DIR
+: \"\${ANNEX_SERVER:=http://127.0.0.1:$PORT}\"
+export AGENT_PLATFORM_CONFIG ANNEX_DATA_DIR ANNEX_SERVER
 exec \"$NODE\" \"$DIR/packages/cli/dist/main.js\" \"\$@\""
 write_command annex-core "#!/bin/sh
 # $MARK: starts the core from $DIR in this terminal. Ctrl-C stops it.
@@ -127,7 +131,6 @@ export AGENT_PLATFORM_CONFIG
 cd \"$DIR/packages/core\" && exec \"$NODE\" dist/main.js \"\$@\""
 
 # ---- the config, only when missing
-CONFIG="$CONFIG_HOME/config.yaml"
 if [ -n "${AGENT_PLATFORM_CONFIG:-}" ]; then
   say "Using your AGENT_PLATFORM_CONFIG ($AGENT_PLATFORM_CONFIG); not writing a config."
 elif [ -e "$CONFIG" ]; then

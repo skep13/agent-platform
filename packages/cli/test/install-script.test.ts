@@ -124,6 +124,15 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(readFileSync(m.annex, "utf8")).toBe("mine");
   });
 
+  it("points the annex command at the port in the config, also after an update", () => {
+    const m = machine();
+    expect(m.run([], { ORIEL_PORT: "5123" }).code).toBe(0);
+    expect(readFileSync(m.config, "utf8")).toContain("port: 5123");
+    expect(readFileSync(m.annex, "utf8")).toContain("http://127.0.0.1:5123");
+    expect(m.run().code).toBe(0);
+    expect(readFileSync(m.annex, "utf8")).toContain("http://127.0.0.1:5123");
+  });
+
   it("starts on login through the command it wrote", () => {
     const m = machine();
     const r = m.run(["--service"]);

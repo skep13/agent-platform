@@ -640,7 +640,7 @@ curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/
   and `annex-core`, which starts the core in the terminal. Both default
   `AGENT_PLATFORM_CONFIG` to `~/.annex/config.yaml`; `annex` also defaults
   `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
-  folder.
+  folder, and `ANNEX_SERVER` to the port in the config.
 - It writes `~/.annex/config.yaml` only when it is missing and
   `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400
   (`ORIEL_PORT`), an Ollama on this machine, and `~/annex-files` as the folder
