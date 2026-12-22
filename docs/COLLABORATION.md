@@ -38,6 +38,20 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · drew-codes-things · Review of the desktop app and its macOS release
+
+- Merged the sites and look work into the desktop branches (#51, #56, #58).
+- The owner token goes only to a core that proves it knows it (`GET /api/core-proof`): with no core
+  running, any program on the port got it. A core older than this shows its sign-in page in the app.
+- The app starts a core only where nothing listens, one search at a time; `localhost` tries every
+  address. Its log is private, the first commit works for people who sign commits, a core at an IPv6
+  address no longer hangs the starting page, and a core on `0.0.0.0` or `::` opens signed in.
+- Release workflow: the secrets stay in the signing step, actions are at commits, and Node.js is a
+  fixed version with a checksum. It still has never run: that needs the owner's Apple account.
+- The Windows `.ps1` test had been close to its time limit on every run; it is quicker now.
+- Left as they are: opening the app twice on Windows or Linux gives two windows, and the second uses
+  the core of the first; a signed build without the notarisation key still drafts a release.
+
 ### 2026-12-22 · Claude Code · The agent loop, Oriel first
 
 - `packages/core/src/harness.ts` (rules), `explore.ts` (read-only helper) and a reworked loop in `agent.ts`: retries,
