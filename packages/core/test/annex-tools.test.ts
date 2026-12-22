@@ -92,6 +92,7 @@ describe("annexTools", () => {
 describe("runText", () => {
   it("drops the sandbox's own lines", () => {
     expect(runText(`$ sh bench.sh\n${MARK}\n4\n${MARK}\n[passed: exit 0]`)).toBe("4");
+    expect(runText(`the end of long output\n${MARK}\n[passed: exit 0]`)).toBe("the end of long output");
     expect(runText("$ python3 desk.py\nTitle: Hi\n[passed: exit 0]")).toBe("Title: Hi");
   });
 });

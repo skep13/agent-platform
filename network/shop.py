@@ -330,6 +330,8 @@ def run_text(run):
         return "\n".join(x for x in run["output"].splitlines() if not re.match(r"\$ |\[(passed|failed): exit", x)).strip()
     parts = re.split(r"^annex-[0-9a-f]{12}$", run["output"], flags=re.M)
     said = parts[1] if len(parts) >= 3 else parts[-1]
+    if len(parts) == 2 and re.fullmatch(r"\s*\[(passed|failed): exit [^\n]*\]\s*", parts[1]):
+        said = "(the start was cut off)\n" + parts[0]     # long output: the bench kept its end, without the first mark
     if run["status"] == "failed":
         said = said.strip() + "\n(the tool stopped with an error)"
     return said.strip()

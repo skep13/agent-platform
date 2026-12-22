@@ -136,6 +136,21 @@ class Shop(LiveHub):
                 self.assertNotIn("bench.sh", text)
         self.assertEqual(self.as_("bob", "GET", f"/api/sandbox/runs/{d['run']}")[0], 404, "a try is its owner's alone")
 
+    def test_long_output_reaches_the_model(self):
+        code = "for i in range(3000): print('line', i)\n"
+        for f in shop.tool_files(code, ""):
+            if f["path"] == "bench.sh":
+                mark = f["content"].split()[1]
+        said = "".join(f"line {i}\n" for i in range(3000))
+        self.assertGreater(len(said), 20_000)
+        whole = f"$ sh bench.sh\n{mark}\n{said}\n{mark}\n\n[passed: exit 0, 0.1s]\n"
+        kept = shop.run_text({"kind": "tool", "status": "passed", "output": whole[-runner.OUTPUT_KEEP:]})
+        self.assertTrue(kept.startswith("(the start was cut off)\n"))
+        self.assertTrue(kept.endswith("line 2998\nline 2999"))
+        self.assertNotIn(mark, kept)
+        self.assertEqual(shop.run_text({"kind": "tool", "status": "failed", "output": f"$ sh bench.sh\n{mark}\nhalf\n[the bench stopped it]"}),
+                         "half\n[the bench stopped it]\n(the tool stopped with an error)")
+
     def test_a_model_uses_a_tool_and_gets_its_job_back_with_the_answer(self):
         pid = self.project("ann")
         aid = self.acct["bob"]["agent_id"]
