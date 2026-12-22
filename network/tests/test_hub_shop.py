@@ -81,7 +81,6 @@ class Shop(LiveHub):
         self.assertEqual(live["code"], "print('swapped')\n")
 
     def just_before(self, sql, do):
-        """Do something at the worst moment: right before the hub sends this to its database."""
         real, left = self.store.q, [do]
         def q(text, args=()):
             if left and text.startswith(sql):
@@ -297,8 +296,8 @@ class Shop(LiveHub):
         pid = self.project("ann")
         self.store.q("INSERT INTO probes(agent_id, label, spec, created) VALUES(?,'speed','{}',1)", (ann["agent_id"],))
         self.store.q("INSERT INTO searches(ts, agent_id, agent, project_id, query) VALUES(1,?,'bob',?,'zebra budgets')", (self.acct["bob"]["agent_id"], pid))
-        self.room.post("system", "room", "bob searched the web: zebra budgets", about=pid)       # another's model, on this project
-        self.room.post("system", "room", "ann searched the web: zebra stripes", about=bobs)       # this one's model, on another's
+        self.room.post("system", "room", "bob searched the web: zebra budgets", about=pid)
+        self.room.post("system", "room", "ann searched the web: zebra stripes", about=bobs)
         self.room.post("system", "room", "The test bench is running task 1 (ann's code)", about=bobs)
         self.room.post("system", "room", "bob searched the web: lions", about=bobs)
         self.as_("ann", "POST", "/api/shop/save", TOOL)

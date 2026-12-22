@@ -331,7 +331,7 @@ def run_text(run):
     parts = re.split(r"^annex-[0-9a-f]{12}$", run["output"], flags=re.M)
     said = parts[1] if len(parts) >= 3 else parts[-1]
     if len(parts) == 2 and re.fullmatch(r"\s*\[(passed|failed): exit [^\n]*\]\s*", parts[1]):
-        said = "(the start was cut off)\n" + parts[0]     # long output: the bench kept its end, without the first mark
+        said = "(the start was cut off)\n" + parts[0]
     if run["status"] == "failed":
         said = said.strip() + "\n(the tool stopped with an error)"
     return said.strip()
@@ -412,7 +412,7 @@ class HandlerShop:
             changed = lambda: self.send(409, {"error": "it changed since you opened it: read the new version first"})
             if b.get("seen") != fingerprint(r["pending"]):   # approve what was read, not a newer version
                 return changed()
-            if b.get("ok"):                           # each update asks again: a save can land since the look above
+            if b.get("ok"):
                 done = s.q("""UPDATE shop_tools SET live=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=?
                               WHERE id=? AND pending=?""", (now, r["id"], r["pending"]))
             else:

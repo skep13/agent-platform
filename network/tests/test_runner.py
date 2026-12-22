@@ -98,7 +98,6 @@ class DirectRunsLeaveNothingBehind(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "project-0")))
 
     def test_locked_folders_dont_break_the_bench_or_stay_behind(self):
-        """Code in the sandbox may take away the rights to any folder it can write to."""
         def lock(cfg, tree, cmd, on_output, out=None):
             os.makedirs(os.path.join(tree, "a", "b"))
             os.symlink(outside, os.path.join(tree, "link"))

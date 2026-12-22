@@ -249,7 +249,7 @@ describe("room", () => {
     const spoken: AgentMessage[] = [{ role: "user", content: "u".repeat(5_000) }, { role: "assistant", content: "a".repeat(5_000) }];
     const messages: AgentMessage[] = [{ role: "system", content: "s" }, ...structuredClone(spoken), { role: "tool", toolCallId: "1", content: "y".repeat(5_000) }, { role: "tool", toolCallId: "2", content: "z".repeat(5_000) }];
     expect(dropOldOutput(messages, 1)).toBeGreaterThan(4_000);
-    expect(messages.slice(1, 3)).toEqual(spoken); // what was said can't be fetched again
+    expect(messages.slice(1, 3)).toEqual(spoken);
     expect(messages[3]!.content).toContain("older output removed");
     expect(messages[4]!.content).toHaveLength(5_000);
   });

@@ -161,7 +161,6 @@ UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jp
                 (b"GIF89a", "image/gif"), (b"%PDF-", "application/pdf")]
 HANDOFF_MAX_CHARS = 60000                  # files and notes sent to the owner's Oriel
 VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
-# How the room's notices name a person or a model. Only at these places: somebody can be called "The" or "Project".
 NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marking|planning|reviewing|using|working)"
             r"|added|compacted|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
             r"|^{name}'s (?:model|tryout) | mark(?:ed|ing) {name}'s tryout(?:;|$)|\({name}'s code\)$|^Tryout for {name}: "
@@ -705,7 +704,7 @@ class Store:
             self.db.execute("ALTER TABLE projects ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0")
         if "waits_model" not in pcols:                # written before its owner connected a model: starts once they do
             self.db.execute("ALTER TABLE projects ADD COLUMN waits_model INTEGER NOT NULL DEFAULT 0")
-        if "project_id" not in {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}:   # so a notice can go with its project's owner
+        if "project_id" not in {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}:
             self.db.execute("ALTER TABLE messages ADD COLUMN project_id INTEGER")
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
@@ -1063,7 +1062,6 @@ class Store:
         return [dict(r) for r in reversed(rows)]
 
     def notices_of(self, names, pids):
-        """The lines in the log about these people and models, or about these projects."""
         found = {}
         for pid in pids:
             found.update((r["id"], r) for r in self.q("SELECT id, ts, text FROM messages WHERE project_id=?", (pid,)))
@@ -1889,11 +1887,9 @@ class Room(shop.RoomShop):
         files = [{"path": f["path"], "content": f["content"]} for f in self.s.file_contents(job["project_id"])]
         return {"run": job["id"], "project": job["project_id"], "task_seq": job["task_seq"], "title": job["title"],
                 "author": job["author"], "round": job["round"], "files": files,
-                # A new project can get the number of a deleted one: the bench then starts a new copy.
                 "first": self.s.q("SELECT COUNT(*) c FROM runs WHERE project_id=?", (job["project_id"],)).fetchone()["c"] == 1}
 
     def bench_gone(self, b):
-        """Of the projects a bench holds a copy of, the ones that aren't here any more. It removes those."""
         held = b.get("projects") if isinstance(b.get("projects"), list) else []
         here = {r["id"] for r in self.s.q("SELECT id FROM projects")} if held else set()
         return [pid for pid in held if isinstance(pid, int) and pid not in here]
@@ -2839,7 +2835,6 @@ class Limiter:
         self.fails, self.lock = {}, threading.Lock()
 
     def forget(self):
-        """Drop the addresses whose time is up. The scheduler calls it too, so none stays because nobody else came by."""
         with self.lock:
             now = time.time()
             self.fails = {k: v for k, v in ((k, [t for t in v if now - t < 900]) for k, v in self.fails.items()) if v}
@@ -2861,7 +2856,6 @@ class Registrations:
         self.per_hour, self.made, self.lock = per_hour, {}, threading.Lock()
 
     def forget(self):
-        """Addresses are forgotten after the hour."""
         with self.lock:
             now = time.time()
             self.made = {k: v for k, v in ((k, [t for t in v if now - t < 3600]) for k, v in self.made.items()) if v}

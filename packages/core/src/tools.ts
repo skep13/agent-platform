@@ -11,7 +11,6 @@ import { refuseRepositoriesInside } from "./sandbox.js";
 export interface ToolResult {
   ok: boolean;
   output: string;
-  /** False for a command that never started, such as one the owner refused. */
   ran?: false;
 }
 
@@ -415,9 +414,8 @@ function nearest(lines: string[], wanted: string[]): string {
   return `${best === -1 ? "The file begins" : `The closest part of the file starts at line ${from + 1}`}:\n${clip(part, 1600)}`;
 }
 
-/** The first two places where these lines stand in the text, in one pass: a file of like lines must not take minutes. */
 function placesOf(wanted: string[], lines: string[]): number[] {
-  const fallback = [0]; // how much of the start of wanted still fits when the next line doesn't
+  const fallback = [0];
   for (let i = 1, k = 0; i < wanted.length; i++) {
     while (k && wanted[i] !== wanted[k]) k = fallback[k - 1]!;
     if (wanted[i] === wanted[k]) k++;
@@ -445,7 +443,7 @@ function findLoosely(text: string, oldText: string, newText: string): Found {
   const numbered = /^\s*\d+\t/;
   if (wanted.every((l) => numbered.test(l))) {
     wanted = wanted.map((l) => l.replace(numbered, ""));
-    next = next.map((l) => l.replace(numbered, "")); // a line that was added may have no number
+    next = next.map((l) => l.replace(numbered, ""));
   }
   const notFound: Found = { problem: `old_text was not found. Copy the lines exactly, including spaces. ${nearest(lines, wanted)}` };
   if (!wanted.some((l) => l.trim())) return notFound;

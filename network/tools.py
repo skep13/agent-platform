@@ -199,14 +199,10 @@ def read_document(name, data):
     return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
 
 
-# ---- the [blocks] a model writes ----
-# Any model on the network can send any text, and a pattern that goes back over the same stretch holds up every
-# thread of the hub. So these look for one mark after the other and never go back.
-PATH_FIELD = 1000            # what may stand after "path=", spaces and all
+PATH_FIELD = 1000
 
 
 class Block:
-    """A kind of block, used like a compiled pattern. spans(text) gives (start, end, part, ...) for each one."""
 
     def __init__(self, spans):
         self.spans = spans
@@ -226,7 +222,6 @@ class Block:
 
 
 def _ahead(pattern, text):
-    """next_at(place): the first match from there on. Ask for later and later places: each stretch is searched once."""
     found = re.compile(pattern, re.I)
     m = found.search(text)
 
@@ -239,14 +234,12 @@ def _ahead(pattern, text):
 
 
 def _trimmed(text):
-    """What is between two marks, without the spaces and the one line end that only set the marks apart."""
     text = text.lstrip(" \t").removeprefix("\n")
     end = text.rstrip(" \t")
     return end.removesuffix("\n")
 
 
 def _path(text):
-    """The path in [file path="..."], or '' if that isn't one."""
     path = text.strip() if len(text) <= PATH_FIELD else ""
     path = path[path[:1] in ("'", '"'):]
     path = path[:-1] if path[-1:] in ("'", '"') else path
@@ -254,7 +247,6 @@ def _path(text):
 
 
 def _with_path(tag, text, end_of):
-    """The [tag path=...] blocks. end_of(place) says where a body that starts there ends, and its block; None if it doesn't."""
     head, shut, at = _ahead(rf"\[{tag}\s+path\s*=", text), _ahead(r"\]", text), 0
     while (m := head(at)) and (close := shut(m.end())):
         at, path = m.end(), _path(text[m.end():min(close.start(), m.end() + PATH_FIELD + 1)])
@@ -265,7 +257,6 @@ def _with_path(tag, text, end_of):
 
 
 def _files(text):
-    """[file path=...]...[/file]. One left open ends where the next block starts. The words in a file may look like a mark."""
     stop, edit = _ahead(r"\[/file\]|\[file\s+path\s*=", text), _ahead(r"\[edit\s+path\s*=", text)
 
     def end_of(place):
@@ -280,13 +271,11 @@ def _files(text):
 
 
 def _edits(text):
-    """[edit path=...]...[/edit]."""
     stop = _ahead(r"\[/edit\]", text)
     return _with_path("edit", text, lambda place: (m := stop(place)) and m.span())
 
 
 def _swaps(text):
-    """The [old]...[/old][new]...[/new] pairs of an edit."""
     old, new, stop = _ahead(r"\[old\]", text), _ahead(r"\[/old\]\s*\[new\]", text), _ahead(r"\[/new\]", text)
     at = 0
     while (a := old(at)) and (b := new(a.end())) and (c := stop(b.end())):
@@ -295,7 +284,6 @@ def _swaps(text):
 
 
 def _tasks(text):
-    """[task skill=... after=...]...[/task]. One left open runs to the next or to the end."""
     head, shut, stop, at = _ahead(r"\[task\b", text), _ahead(r"\]", text), _ahead(r"\[/task\]|\[task\b|\Z", text), 0
     while (m := head(at)) and (close := shut(m.end())):
         end = stop(close.end())
@@ -304,7 +292,6 @@ def _tasks(text):
 
 
 def _names(text):
-    """[name]...[/name]."""
     head, stop, at = _ahead(r"\[name\]", text), _ahead(r"\[/name\]", text), 0
     while (m := head(at)) and (end := stop(m.end())):
         at = end.end()
@@ -312,7 +299,6 @@ def _names(text):
 
 
 def _looks(text):
-    """[read]...[/read] and [find]...[/find], each at the start of a line and closed or not."""
     for m in re.finditer(r"^[ \t]*\[(read|find)\]([^\n]*)", text, re.M | re.I):
         end = re.search(rf"\[/{m[1]}\]", m[2], re.I)
         asked = (m[2][:end.start()] if end else m[2]).strip(" \t")
@@ -321,7 +307,6 @@ def _looks(text):
 
 
 def _searches(text):
-    """[search]...[/search], or to the end of the line."""
     head, stop, at = _ahead(r"\[search\]", text), _ahead(r"\[/search\]|\n|\Z", text), 0
     while m := head(at):
         end = stop(m.end())
@@ -365,10 +350,9 @@ def replace_once(content, old, new):
     lines, want, put = content.split("\n"), old.strip("\n").split("\n"), new.strip("\n").split("\n")
     if all(LINE_NO.match(x) for x in want):
         want = [LINE_NO.sub("", x) for x in want]
-        put = [LINE_NO.sub("", x) for x in put]        # a line that was added may have no number
+        put = [LINE_NO.sub("", x) for x in put]
 
     def places(trim):
-        """The lines where the passage starts, two at most."""
         have, asked = ("\n" + "\n".join(map(trim, x)) + "\n" for x in (lines, want))
         first = have.find(asked)
         hits = [first, have.find(asked, first + 1)] if first >= 0 else []
@@ -405,7 +389,7 @@ def look(files, asked, budget):
             if len(hits) > 60:
                 got += f"\n({len(hits) - 60} more)"
         else:
-            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text[:300])   # no path is longer
+            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text[:300])
             path = (m.group(1) if m else text).strip(" \"'")
             if path not in files:
                 got = f"There's no file called {path[:200]}. The files: " + (", ".join(sorted(files))[:1500] or "(none yet)")

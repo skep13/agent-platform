@@ -139,7 +139,6 @@ function runsPublishTarget([program = "", ...args]: string[]): boolean {
   return SCRIPT_RUNNERS.has(program) && named.some((a) => PUBLISH_TARGET.test(a));
 }
 
-/** Where the first word that is not an option stands. */
 export function leadingOptionsEnd(program: string, args: string[]): number {
   const valued = PROGRAM_VALUE_OPTIONS[program] ?? [];
   let i = 0;

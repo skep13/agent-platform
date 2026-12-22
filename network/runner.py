@@ -32,7 +32,7 @@ code). Standard library only (Python 3.9+), plus git and the sandbox tool.
 import base64, json, os, re, shutil, signal, stat, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.request
 
-VERSION = "4"   # 2: direct runs from personal agents, each in a folder of its own; 3: the shared desktop; 4: forgets deleted projects
+VERSION = "4"   # 2: direct runs from personal agents, each in a folder of its own; 3: the shared desktop
 OUTPUT_KEEP = 12000           # characters of output handed back to the hub
 SHOT_MAX = 700_000            # largest picture of the desktop sent on
 LOG_EVERY = 0.5               # seconds between live output batches
@@ -143,13 +143,11 @@ def commit(repo, files, author, message):
 
 
 def held_projects(cfg):
-    """The numbers of the projects this machine has a copy of."""
     names = os.listdir(os.path.join(cfg["work"], "repos"))
     return [int(n[len("project-"):]) for n in names if re.fullmatch(r"project-\d{1,15}", n)]
 
 
 def forget_projects(cfg, gone):
-    """Remove the copies of projects the hub no longer has."""
     for pid in set(held_projects(cfg)) & {p for p in gone or [] if isinstance(p, int)}:
         wipe(os.path.join(cfg["work"], "repos", f"project-{pid}"))
         log(f"project {pid} was deleted: its copy here is removed")
@@ -429,7 +427,7 @@ class Pictures:
     def once(self):
         try:
             names = os.listdir(self.folder)
-        except OSError:                              # the sandboxed code locked its folder: no more pictures
+        except OSError:
             return
         for name in sorted(n for n in names if re.fullmatch(r"\d\d\.jpg", n)):
             if name not in self.sent and len(self.sent) < 30:
@@ -452,7 +450,6 @@ class Pictures:
 
 
 def wipe(folder):
-    """Remove a run's folder, whatever its code did to the permissions inside."""
     for root, dirs, _ in os.walk(folder):
         for d in dirs:
             if not os.path.islink(os.path.join(root, d)):
@@ -517,7 +514,7 @@ def do_run(cfg, hub, job):
             msg = (job.get("title") or "direct run")[:200]
         else:
             repo = os.path.join(cfg["work"], "repos", f"project-{int(job['project'])}")
-            if job.get("first"):                      # a copy already here is a deleted project's, which had this number
+            if job.get("first"):
                 wipe(repo)
             msg = f"task {job['task_seq']}: {job.get('title', '')}".strip()[:200]
         if job.get("round", 1) > 1:
