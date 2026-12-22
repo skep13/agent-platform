@@ -91,6 +91,26 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(m.calls()).toBe("");
   }, 60_000);
 
+  it("can be run again after the version was wrong or the network went away", () => {
+    const m = machine();
+    writeFileSync(`${m.log}.offline`, "");
+    expect(m.run(["--ref", "nope"]).code).not.toBe(0);
+    rmSync(`${m.log}.offline`);
+    const again = m.run();
+    expect(again.out).not.toContain("did not make it");
+    expect(again.code).toBe(0);
+  });
+
+  it("finishes the folder chats work in when its first commit failed before", () => {
+    const m = machine();
+    writeFileSync(`${m.log}.nocommit`, "");
+    expect(m.run().code).not.toBe(0);
+    rmSync(`${m.log}.nocommit`);
+    expect(m.run().code).toBe(0);
+    expect(existsSync(join(m.home, "annex-files/.git/started"))).toBe(true);
+    expect(m.calls()).toContain("commit.gpgsign=false");
+  });
+
   it("leaves alone a folder and a command it did not make", () => {
     const m = machine();
     mkdirSync(m.code, { recursive: true });

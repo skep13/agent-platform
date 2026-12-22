@@ -92,11 +92,11 @@ else
   say "Downloading into $DIR"
   mkdir -p "$(dirname "$DIR")"
   git clone --quiet "$REPO" "$DIR"
-  git -C "$DIR" fetch --quiet --tags origin "$REF"
-  git -C "$DIR" checkout --quiet --detach FETCH_HEAD
   : > "$DIR/$MARK"
   # Keep the marker out of `git status` without touching the repository's own .gitignore.
   printf '%s\n' "$MARK" >> "$DIR/.git/info/exclude"
+  git -C "$DIR" fetch --quiet --tags origin "$REF"
+  git -C "$DIR" checkout --quiet --detach FETCH_HEAD
 fi
 say "Installing packages (this takes a minute)"
 (cd "$DIR" && npm ci --no-audit --no-fund --update-notifier=false --loglevel=error)
@@ -107,7 +107,7 @@ say "Building"
 mkdir -p "$BIN"
 write_command() { # name, script
   target="$BIN/$1"
-  if [ -e "$target" ] && ! grep -q "$MARK" "$target" 2>/dev/null; then
+  if { [ -e "$target" ] || [ -L "$target" ]; } && ! grep -q "$MARK" "$target" 2>/dev/null; then
     fail "$target already exists and this script did not make it. Remove it, or pick another folder with --bin."
   fi
   printf '%s\n' "$2" > "$target"
@@ -135,14 +135,14 @@ elif [ -e "$CONFIG" ]; then
 else
   mkdir -p "$CONFIG_HOME"
   chmod 700 "$CONFIG_HOME"
-  if [ ! -e "$WORKSPACE" ] || [ -z "$(ls -A "$WORKSPACE" 2>/dev/null)" ]; then
+  if [ ! -e "$WORKSPACE" ] || [ -z "$(ls -A "$WORKSPACE" 2>/dev/null | grep -vx '\.git')" ]; then
     mkdir -p "$WORKSPACE"
     # Chats need a git repository with a commit to make their working copies from.
     git -C "$WORKSPACE" -c init.defaultBranch=main init --quiet
-    git -C "$WORKSPACE" -c user.name=Annex -c user.email=annex@localhost commit --quiet --allow-empty -m "Start"
+    git -C "$WORKSPACE" rev-parse --quiet --verify HEAD >/dev/null ||
+      git -C "$WORKSPACE" -c user.name=Annex -c user.email=annex@localhost -c commit.gpgsign=false -c core.hooksPath=/dev/null commit --quiet --allow-empty -m "Start"
   fi
-  umask 077
-  cat > "$CONFIG" <<EOF
+  (umask 077 && cat > "$CONFIG") <<EOF
 # Written by install.sh. Edit freely; see config.example.yaml in $DIR for every setting.
 # install.sh only writes this file when it is missing.
 
@@ -162,7 +162,6 @@ providers:
     baseUrl: http://127.0.0.1:11434/v1   # Ollama; add your own model servers or keys here
     data: local-only
 EOF
-  umask 022
   say "Wrote $CONFIG"
 fi
 
