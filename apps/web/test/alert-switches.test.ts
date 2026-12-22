@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { AlertSwitchFields } from "../src/ops-panels";
 
 const MIN_TOUCH_PX = 44;
-const styles = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+const styles = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const narrowPart = (css: string) => /@media \(max-width: 720px\) \{\n([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 const ruleOf = (css: string, selector: string) => css.split("\n").find((line) => line.trimStart().startsWith(`${selector} {`)) ?? "";
 
