@@ -378,5 +378,12 @@ describe("single-user mode config", () => {
     expect(pageUrl("0.0.0.0", 4400)).toBe("http://127.0.0.1:4400");
     expect(pageUrl("::", 4400)).toBe("http://127.0.0.1:4400");
     expect(pageUrl("::1", 4400)).toBe("http://[::1]:4400");
+    expect(pageUrl("[::1]", 4400)).toBe("http://[::1]:4400");
+    for (const everywhere of ["[::]", "::0", "0:0:0:0:0:0:0:0", "::ffff:0.0.0.0", "0"]) expect(pageUrl(everywhere, 4400), everywhere).toBe("http://127.0.0.1:4400");
+    expect(pageUrl("::ffff:127.0.0.1", 4400)).toBe("http://127.0.0.1:4400");
+  });
+
+  it("has no page address for one with a network card in it, which no browser opens", () => {
+    expect(pageUrl("fe80::1%eth0", 4400)).toBeNull();
   });
 });

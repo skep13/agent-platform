@@ -26,6 +26,7 @@ async function startAsTheAppDoes(host = "127.0.0.1"): Promise<{ child: ChildProc
   const exit = new Promise<number | null>((done) => child.on("close", done));
   const url = await new Promise<string>((found, failed) => {
     let output = "";
+    child.stderr.on("data", (d: Buffer) => (output += d.toString("utf8")));
     child.stdout.on("data", (d: Buffer) => {
       output += d.toString("utf8");
       const ready = /^annex-ready (\S+)$/m.exec(output);
@@ -100,6 +101,19 @@ describe("the core the desktop app starts", () => {
     const port = Number(new URL(url).port);
     const nonce = newNonce();
     expect((await ask("127.0.0.1", port, nonce, seal(token, "claim", nonce, port))).status).toBe(200);
+    child.stdin.end();
+    expect(await exit).toBe(0);
+  }, START_MS);
+});
+
+describe("an address the app cannot open", () => {
+  it("stops the core at once and says what to set, instead of a ready line nobody can use", async () => {
+    await expect(startAsTheAppDoes("fe80::1%eth0")).rejects.toThrow(/no page can be opened at server\.host fe80::1%eth0.*127\.0\.0\.1/);
+  }, START_MS);
+
+  it.runIf(hasIpv6)("listens on an IPv6 address that is written with brackets", async () => {
+    const { child, url, exit } = await startAsTheAppDoes("[::1]");
+    expect(url).toMatch(/^http:\/\/\[::1\]:\d+$/);
     child.stdin.end();
     expect(await exit).toBe(0);
   }, START_MS);

@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
-import { loadConfig, pageUrl } from "./config.js";
+import { bareHost, loadConfig, pageUrl } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
 import { chat, chatTurn } from "./llm.js";
 import { EvalRunner } from "./evals.js";
@@ -82,13 +82,19 @@ const opened = new Promise<App>((done) => (openApp = done));
 /** Takes the port. Requests that come before the app is ready wait for it. */
 function takePortOrExit(): Promise<AddressInfo> {
   return new Promise((taken) => {
-    const server = serve({ fetch: async (request, env) => (await opened).fetch(request, env), hostname: config.server.host, port: config.server.port }, taken);
+    const server = serve({ fetch: async (request, env) => (await opened).fetch(request, env), hostname: bareHost(config.server.host), port: config.server.port }, taken);
     server.once("error", (e: NodeJS.ErrnoException) => {
       const reason = e.code === "EADDRINUSE" ? "it is already in use" : e.message.replace(/\s+/g, " ");
       console.error(`port error: could not listen on ${config.server.host}:${config.server.port}: ${reason}`);
       process.exit(1);
     });
   });
+}
+
+const startedByApp = process.env.ANNEX_EXIT_WITH_PARENT === "1";
+if (startedByApp && pageUrl(config.server.host, config.server.port) === null) {
+  console.error(`config error: no page can be opened at server.host ${config.server.host}; set it to 127.0.0.1, or to :: for every address`);
+  process.exit(1);
 }
 
 // Both come before anything stored is read: opening the tasks marks those that were running as
@@ -275,7 +281,7 @@ function shutdown(): void {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
 // The desktop app starts the core with a pipe on stdin and sets ANNEX_EXIT_WITH_PARENT: when the
 // app goes away, even by a crash, the pipe closes and the core shuts down instead of lingering.
-if (process.env.ANNEX_EXIT_WITH_PARENT === "1") {
+if (startedByApp) {
   process.stdin.on("end", shutdown);
   process.stdin.on("error", shutdown);
   process.stdin.resume();
@@ -288,4 +294,4 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
 openApp!(app);
 console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
 // One plain line a program that started the core (the desktop app) can wait for.
-if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
+if (startedByApp) console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
