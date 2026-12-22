@@ -219,6 +219,58 @@ describe("repository files cannot widen a CLI's own permissions", () => {
     expect(workers.status(id).hour).toBe(0);
   });
 
+  it.each([
+    ["opencode", "opencode.json"],
+    ["opencode", ".opencode"],
+  ] as const)("refuses %s when a folder above the worktree holds %s, since the CLI looks there too", async (id, name) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { [id]: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const above = temp();
+    const root = join(above, "sandboxes", "job");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(join(above, name));
+    const run = workers.run(id, "task", runOptions(root));
+    await expect(run).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    await expect(run).rejects.toThrow(/above/);
+    expect(workers.status(id).hour).toBe(0);
+  });
+
+  it("leaves the owner's own settings in the home folder alone", async () => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const home = temp();
+    const root = join(home, ".annex", "sandboxes", "job");
+    mkdirSync(root, { recursive: true });
+    mkdirSync(join(home, ".opencode"));
+    const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+    Object.assign(process.env, { HOME: home, USERPROFILE: home });
+    try {
+      await workers.run("opencode", "task", runOptions(root));
+      expect(workers.status("opencode").hour).toBe(1);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+
+  it.skipIf(process.platform === "linux")("refuses planted settings under other letter cases where the disk ignores case", async () => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry(), artycode: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    for (const [id, name] of [["opencode", "OpenCode.JSON"], ["opencode", ".OPENCODE"], ["artycode", ".Arty"]] as const) {
+      const root = temp();
+      mkdirSync(join(root, name));
+      await expect(workers.run(id, "task", runOptions(root))).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    }
+  });
+
+  it("hands the CLI a task that starts with a dash and holds line breaks and quotes, unchanged and as one argument", async () => {
+    const task = '--help "x"\n%PATH% $(id)\n-- \\';
+    const show = fake("process.stdout.write(JSON.stringify(process.argv.slice(2)))");
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ args: [show, "run", "--", "{task}"] }), artycode: entry({ args: [show, "-p{task}"] }) } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    expect(JSON.parse(await workers.run("opencode", task, runOptions(temp())))).toEqual(["run", "--", task]);
+    expect(JSON.parse(await workers.run("artycode", task, runOptions(temp())))).toEqual([`-p${task}`]);
+  });
+
   it("keeps a usage file written before opencode and ArtyCode were routes", () => {
     const dataDir = temp();
     writeFileSync(join(dataDir, "subscription-usage.json"), JSON.stringify({ "claude-code": [], "codex-cli": [Date.now() - 1000] }));

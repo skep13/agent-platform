@@ -150,7 +150,8 @@ permissions, and with `-p` Claude Code shows no workspace trust prompt.
   project, or a `.opencode/` folder, can set MCP servers, plugins, commands
   and permissions, and that the search runs up from the working folder. No
   documented flag skips project config, so a run is refused before it is
-  counted when the worktree has any of the three at its top.
+  counted when the worktree has any of the three at its top, or a folder above
+  it has one. Your home folder is passed over: what is there is your own.
 - ArtyCode: its docs say `.arty/settings.json` holds hooks (commands it runs)
   and permission rules, and `.arty/mcp.json` MCP servers. No documented flag
   turns project files off, so a run is refused when the worktree has a

@@ -2,7 +2,8 @@ import { StringDecoder } from "node:string_decoder";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join, win32 } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, win32 } from "node:path";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
@@ -15,6 +16,8 @@ const SWITCH_POLL_MS = 25;
 const CLOCK_SKEW_MS = 5 * 60_000;
 /** Files a repository could plant to change a CLI's permissions, hooks, plugins or MCP servers. */
 const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"], opencode: ["opencode.json", "opencode.jsonc", ".opencode"], artycode: [".arty"] };
+/** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
+const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
@@ -90,6 +93,19 @@ function plantedProjectConfig(id: SubscriptionId, root: string): string | undefi
   return PROJECT_CONFIG_FOLDERS[id].find((name) => lstatSync(join(root, name), { throwIfNoEntry: false }) !== undefined);
 }
 
+/** Settings planted above the worktree. The home folder is passed over: what is there is the owner's own. */
+function configAbove(id: SubscriptionId, root: string): string | undefined {
+  if (!READS_FOLDERS_ABOVE.has(id)) return undefined;
+  const home = realpathSync.native(homedir());
+  let folder = realpathSync.native(root);
+  while (dirname(folder) !== folder) {
+    folder = dirname(folder);
+    const name = folder === home ? undefined : plantedProjectConfig(id, folder);
+    if (name) return join(folder, name);
+  }
+  return undefined;
+}
+
 export class SubscriptionWorkers {
   private runs = emptyRuns();
   private active = new Map<SubscriptionId, Set<AbortController>>();
@@ -163,6 +179,8 @@ export class SubscriptionWorkers {
     const settings = this.settings[id];
     const planted = plantedProjectConfig(id, options.root);
     if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted}, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
+    const above = options.container ? undefined : configAbove(id, options.root);
+    if (above) throw new SubscriptionRefusedError(`${above} is in a folder above the worktree and could change the CLI's sandbox, approvals, plugins or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));
