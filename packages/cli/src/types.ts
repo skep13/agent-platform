@@ -52,7 +52,7 @@ export type TaskEvent =
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
   | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string }
   | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string }
-  | { type: "budget"; at: string; scope: string; limit: "monthly" | "daily" | "monthlyTokens" | "dailyTokens"; phase: "warning" | "reached"; used: number; of: number };
+  | { type: "budget"; at: string; scope: string; limit: "monthly" | "daily" | "monthlyTokens" | "dailyTokens" | "taskSpend" | "taskTokens"; phase: "warning" | "reached"; used: number; of: number };
 
 export interface SubscriptionUsage {
   enabled: boolean;

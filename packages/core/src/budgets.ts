@@ -12,9 +12,22 @@ const PRICE_KEYS = ["input", "output", "cacheRead", "cacheWrite"];
 
 export const LIMIT_KEYS = ["monthly", "daily", "monthlyTokens", "dailyTokens"] as const;
 
-export type LimitKey = (typeof LIMIT_KEYS)[number];
+type PeriodLimitKey = (typeof LIMIT_KEYS)[number];
 
-export type Limits = Partial<Record<LimitKey, number>>;
+export const TASK_LIMIT_KEYS = ["taskSpend", "taskTokens"] as const;
+
+export type TaskLimitKey = (typeof TASK_LIMIT_KEYS)[number];
+
+export type LimitKey = PeriodLimitKey | TaskLimitKey;
+
+export const EVERY_LIMIT_KEY: LimitKey[] = [...LIMIT_KEYS, ...TASK_LIMIT_KEYS];
+
+export interface TaskBudget {
+  spend?: number;
+  tokens?: number;
+}
+
+export type Limits = Partial<Record<PeriodLimitKey, number>>;
 
 export type OnLimit = "fallback" | "refuse";
 
@@ -31,7 +44,7 @@ export const DEFAULT_WARN_AT = 0.8;
 
 export const NO_BUDGETS: BudgetSettings = { warnAt: DEFAULT_WARN_AT, onLimit: "fallback", providers: {}, tokens: {} };
 
-const SPEND_KEYS: LimitKey[] = ["monthly", "daily"];
+const SPEND_KEYS: LimitKey[] = ["monthly", "daily", "taskSpend"];
 const BUDGET_KEYS = [...LIMIT_KEYS, "warnAt", "onLimit", "providers", "tokens"];
 const TOKENS_PER_PRICE_UNIT = 1_000_000;
 const TOKEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -46,6 +59,25 @@ function settingsMap(raw: unknown, name: string): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
+export const isTaskLimit = (key: LimitKey): key is TaskLimitKey => (TASK_LIMIT_KEYS as readonly string[]).includes(key);
+
+const isLimitAmount = (key: LimitKey, value: unknown): value is number =>
+  isSpendLimit(key) ? typeof value === "number" && Number.isFinite(value) && value >= 0 : Number.isSafeInteger(value) && (value as number) >= 0;
+
+const amountWords = (key: LimitKey): string => (isSpendLimit(key) ? "an amount of 0 or more" : "a whole number of tokens, 0 or more");
+
+export function readTaskBudget(raw: unknown, name: string): TaskBudget | undefined {
+  if (raw === undefined) return undefined;
+  const isMap = typeof raw === "object" && raw !== null && !Array.isArray(raw);
+  const given = Object.entries(isMap ? raw : {});
+  if (!given.length || given.some(([key]) => key !== "spend" && key !== "tokens")) throw new Error(`${name} must be { "spend": 0.5 }, { "tokens": 200000 } or both`);
+  for (const [key, value] of given) {
+    const limit = key === "spend" ? "taskSpend" : "taskTokens";
+    if (!isLimitAmount(limit, value)) throw new Error(`${name}.${key} must be ${amountWords(limit)}`);
+  }
+  return Object.fromEntries(given) as TaskBudget;
+}
+
 export function readLimits(raw: unknown, name: string, extraKeys: string[] = []): Limits {
   const given = settingsMap(raw, name);
   const allowed = [...LIMIT_KEYS, ...extraKeys];
@@ -55,9 +87,8 @@ export function readLimits(raw: unknown, name: string, extraKeys: string[] = [])
   for (const key of LIMIT_KEYS) {
     const value = given[key];
     if (value === undefined || value === null) continue;
-    const valid = isSpendLimit(key) ? typeof value === "number" && Number.isFinite(value) && value >= 0 : Number.isSafeInteger(value) && (value as number) >= 0;
-    if (!valid) throw new Error(`${name}.${key} must be ${isSpendLimit(key) ? "an amount of 0 or more" : "a whole number of tokens, 0 or more"}`);
-    limits[key] = value as number;
+    if (!isLimitAmount(key, value)) throw new Error(`${name}.${key} must be ${amountWords(key)}`);
+    limits[key] = value;
   }
   return limits;
 }
@@ -76,7 +107,7 @@ function readNamedLimits(raw: unknown, name: string, isKnown: (key: string) => s
 
 export function normalizeBudgets(raw: unknown, providerIds: string[]): BudgetSettings {
   const given = settingsMap(raw, "budgets");
-  const limits = readLimits(given, "budgets", BUDGET_KEYS.filter((key) => !LIMIT_KEYS.includes(key as LimitKey)));
+  const limits = readLimits(given, "budgets", BUDGET_KEYS.filter((key) => !LIMIT_KEYS.includes(key as PeriodLimitKey)));
   const warnAt = given.warnAt ?? DEFAULT_WARN_AT;
   if (typeof warnAt !== "number" || !(warnAt > 0 && warnAt <= 1)) throw new Error("budgets.warnAt must be a fraction above 0 and up to 1, such as 0.8");
   const onLimit = given.onLimit ?? NO_BUDGETS.onLimit;
@@ -163,22 +194,26 @@ function isEntry(value: unknown): value is UsageEntry {
   );
 }
 
-export function totalsOf(entries: UsageEntry[]): Totals {
-  const totals: Totals = { calls: 0, spend: 0, unknownCost: 0, tokens: 0, unknownTokens: 0 };
-  for (const e of entries) {
-    totals.calls++;
-    if (e.cost === null) totals.unknownCost++;
-    else totals.spend += e.cost;
-    if (e.inputTokens === null && e.outputTokens === null) totals.unknownTokens++;
-    else totals.tokens += (e.inputTokens ?? 0) + (e.outputTokens ?? 0);
-  }
+const noTotals = (): Totals => ({ calls: 0, spend: 0, unknownCost: 0, tokens: 0, unknownTokens: 0 });
+
+function count(totals: Totals, e: UsageEntry): Totals {
+  totals.calls++;
+  if (e.cost === null) totals.unknownCost++;
+  else totals.spend += e.cost;
+  if (e.inputTokens === null && e.outputTokens === null) totals.unknownTokens++;
+  else totals.tokens += (e.inputTokens ?? 0) + (e.outputTokens ?? 0);
   return totals;
+}
+
+export function totalsOf(entries: UsageEntry[]): Totals {
+  return entries.reduce(count, noTotals());
 }
 
 const LEDGER_MODE = 0o600;
 
 export class UsageLedger {
   private entries: UsageEntry[] = [];
+  private jobs = new Map<string, Totals>();
   private endsMidLine = false;
   problem: string | null = null;
 
@@ -214,12 +249,22 @@ export class UsageLedger {
         unreadable++;
         continue;
       }
+      this.countForJob(parsed);
       if (Date.parse(parsed.at) >= from) this.entries.push(parsed);
     }
     if (unreadable) this.problem = `${unreadable} line${unreadable === 1 ? "" : "s"} of ${file} could not be read, so ${unreadable === 1 ? "it is" : "they are"} not counted in spend and usage`;
   }
 
+  private countForJob(entry: UsageEntry): void {
+    this.jobs.set(entry.job, count(this.jobs.get(entry.job) ?? noTotals(), entry));
+  }
+
+  ofJob(job: string): Totals {
+    return this.jobs.get(job) ?? noTotals();
+  }
+
   add(entry: UsageEntry): void {
+    this.countForJob(entry);
     const from = monthStart(this.now());
     if (this.entries.length && Date.parse(this.entries[0]!.at) < from) this.entries = this.entries.filter((e) => Date.parse(e.at) >= from);
     this.entries.push(entry);

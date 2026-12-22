@@ -123,10 +123,10 @@ function describe(e: TaskEvent): string {
   }
 }
 
-const BUDGET_LIMITS = { monthly: "monthly budget", daily: "daily budget", monthlyTokens: "monthly token limit", dailyTokens: "daily token limit" } as const;
+const BUDGET_LIMITS = { monthly: "monthly budget", daily: "daily budget", monthlyTokens: "monthly token limit", dailyTokens: "daily token limit", taskSpend: "spend budget", taskTokens: "token budget" } as const;
 
 function describeBudget(e: Extract<TaskEvent, { type: "budget" }>): string {
-  const isSpend = e.limit === "monthly" || e.limit === "daily";
+  const isSpend = e.limit === "monthly" || e.limit === "daily" || e.limit === "taskSpend";
   const shown = (n: number) => (isSpend ? n.toFixed(2) : String(n));
   const what = `the ${BUDGET_LIMITS[e.limit]} for ${e.scope}: ${shown(e.used)} of ${shown(e.of)} used`;
   return e.phase === "reached" ? `Budget reached, ${what}; models it covers are stopped` : `Budget warning, ${what}`;

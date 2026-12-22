@@ -30,6 +30,7 @@ import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploa
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
+import { readTaskBudget } from "./budgets.js";
 import { DATA_LEVELS, isDataLevel, readProviderRule, type ProviderRule } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
@@ -608,7 +609,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/tasks", limitBodyWithFiles, async (c) => {
     const read = await readBodyWithFiles(c);
     if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
-    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; project?: unknown; files?: unknown };
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; budget?: unknown; project?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -671,6 +672,12 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     const rule = providerRuleFrom(body.providers);
     if (typeof rule === "string") return c.json({ error: rule }, 400);
     if (rule) options.providers = rule;
+    try {
+      const budget = readTaskBudget(body.budget, "budget");
+      if (budget) options.budget = budget;
+    } catch (e) {
+      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+    }
     if (body.project !== undefined) {
       const usable = usableProject(c, body.project);
       if ("error" in usable) return c.json({ error: usable.error }, 400);

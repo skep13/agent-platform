@@ -359,6 +359,9 @@ event; nothing happens off the timeline.
 - `providers` (optional): which providers the task may or may not use, as
   `{ "allow": [...] }` or `{ "forbid": [...] }` (see
   [provider rules](#provider-rules)).
+- `budget` (optional): the most the whole task may use, as
+  `{ "spend": 0.5 }`, `{ "tokens": 200000 }` or both (see
+  [a budget for one task](#a-budget-for-one-task)).
 - `project` (optional): the id of a [project](#projects) the caller may use.
   The task then follows the project's data level, provider rule, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
@@ -1425,6 +1428,23 @@ budgets:
 - A named token sees only its own figures. On tasks that a named token
   started or sent a message to, `budget` events are only for that token's
   own scope, and a refusal names any other limit without its amounts.
+
+### A budget for one task
+
+`budget` on `POST /api/tasks` limits what one task uses from its first call to
+its last, revisions included, however many months or restarts that takes. It is
+one more limit next to the others, so it can only stop work sooner, and a named
+token may set it too.
+
+- `spend` is an amount in the providers' billing currency. When it is used up,
+  free models still run (none with `onLimit: refuse`). `tokens` counts input
+  plus output and stops free models too.
+- What a limit cannot count, it does not let through: after a call with
+  unknown cost, a task with a `spend` budget makes no more paid calls, and
+  after a call with unknown tokens (a subscription CLI run is one), a task with
+  a `tokens` budget makes no more calls. The reason says so.
+- `budget` events and refusals call this scope `this task`, with `taskSpend`
+  or `taskTokens` as the `limit`. The budget is fixed when the task is made.
 
 `GET /api/budgets`: owner only (a named token gets 403). `{ "settings",
 "status" }`, where `status` is `{ "dataPolicy", "warnAt", "onLimit",

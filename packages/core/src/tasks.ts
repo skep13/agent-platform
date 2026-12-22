@@ -22,6 +22,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
+import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
 import type { ProjectStore } from "./projects.js";
@@ -118,6 +119,7 @@ export interface TaskOptions {
   priority?: Priority;
   data?: DataLevel;
   providers?: ProviderRule;
+  budget?: TaskBudget;
   project?: string;
 }
 
@@ -603,6 +605,7 @@ export class TaskStore extends EventEmitter {
       ref: task.id,
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
       ...(task.options?.providers ? { providers: task.options.providers } : {}),
+      ...(task.options?.budget ? { budget: task.options.budget } : {}),
       ...(project === undefined ? {} : { project }),
     };
   }

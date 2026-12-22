@@ -9,6 +9,11 @@ describe("budget events in the terminal client", () => {
     expect(renderEvent({ type: "budget", at, scope: "token phone", limit: "dailyTokens", phase: "reached", used: 1200, of: 1000 })).toContain("Budget reached, the daily token limit for token phone: 1200 of 1000 used; models it covers are stopped");
   });
 
+  it("shows a task's own budget", () => {
+    expect(renderEvent({ type: "budget", at, scope: "this task", limit: "taskSpend", phase: "reached", used: 0.5, of: 0.5 })).toContain("the spend budget for this task: 0.50 of 0.50 used");
+    expect(renderEvent({ type: "budget", at, scope: "this task", limit: "taskTokens", phase: "warning", used: 900, of: 1000 })).toContain("the token budget for this task: 900 of 1000 used");
+  });
+
   it("shows a review or rework skipped by the budget or data policy", () => {
     const reason = "Not sent to cloud/big: the monthly budget for overall (1.00) is used up (1.20 used). The review is skipped, and the answer waits for your approval without it.";
     expect(renderEvent({ type: "skipped", at, role: "overseer", model: "cloud/big", reason })).toContain(`Overseer cloud/big skipped: ${reason}`);
