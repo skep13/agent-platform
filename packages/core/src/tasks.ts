@@ -5,6 +5,8 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { Role, SplitSettings, Skill } from "./config.js";
 import { ModelGate, StoppedError } from "./gate.js";
 import { AGENT_SYSTEM, runAgent } from "./agent.js";
+import { exploreTool } from "./explore.js";
+import { describeChecks } from "./harness.js";
 import { approvalKey } from "./chat.js";
 import type { ChatFn, ChatMessage, ImageInput, TurnFn } from "./llm.js";
 import { DEFAULT_GITHUB, fromWriter, GitHubApi, GitHubError, NO_TOKEN, NotGitHubError, pushBranch, readToken, remoteOf, requireGitHubHost, type ChosenComment, type GitHubSettings, type PullRequestRef, type PullRequestStatus, type ReviewComment, type TokenSource } from "./github.js";
@@ -18,6 +20,8 @@ import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContaine
 import { ActionLog, type ActionEntry } from "./actions.js";
 import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
 import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
+import { profileFor } from "./profiles.js";
+import { findFiles, searchText } from "./tools-extra.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
@@ -1305,10 +1309,18 @@ export class TaskStore extends EventEmitter {
     if (signal.aborted) throw new StoppedError();
     const level = levelOf(task.options?.tier, task.options?.interactive);
     const jailed = this.runsJailed(task);
+    const turn = this.guard.turnFn(this.agent!.turn, job);
+    const onStep = (step: AgentStep): void => {
+      this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
+      if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
+    };
+    const profile = profileFor(worker.name);
+    const explore = exploreTool({ provider, model: worker.name, turn, contextTokens: profile.contextTokens, onStep });
     const result = await runAgent({
       provider,
       model: worker.name,
-      turn: this.guard.turnFn(this.agent!.turn, job),
+      turn,
+      contextTokens: profile.contextTokens,
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
       system: this.workerSystem(task, AGENT_SYSTEM),
       ...(attached.images.length ? { images: attached.images } : {}),
@@ -1316,12 +1328,9 @@ export class TaskStore extends EventEmitter {
       signal,
       jail: jailed,
       container,
-      tools: TOOLS.filter((t) => toolsAllowed(level)(t.spec.name)),
+      tools: [...TOOLS, searchText, findFiles, explore].filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker, jailed),
-      onStep: (step) => {
-        this.record(task, `worker ${worker.id}`, stepTier(step), step.tool ?? "tool", step.call, step.ok ? "ok" : `failed: ${step.output.split("\n")[0] ?? ""}`);
-        if (!signal.aborted) this.push(task, { type: "tool", at: now(), model: worker.id, call: step.call, ok: step.ok, output: step.output });
-      },
+      onStep,
     });
     if (signal.aborted) throw new StoppedError();
     const diff = await diffSandbox(sandbox, signal);
@@ -1329,11 +1338,13 @@ export class TaskStore extends EventEmitter {
     const limit =
       result.stopReason === "max_turns" ? `Stopped after ${result.turns} steps without finishing.\n\n`
       : result.stopReason === "out_of_time" ? "Stopped because it ran out of time.\n\n"
+      : result.stopReason === "stuck" ? "Stopped because it kept repeating the same step.\n\n"
       : "";
+    const checked = describeChecks(result.checks);
     const changes = diff.files.length
       ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : "No files were changed.";
-    return `${limit}${result.summary}\n\n${changes}`;
+    return `${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`;
   }
 
   private recordSubscriptionRefusals(task: Task): void {

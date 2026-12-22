@@ -461,6 +461,27 @@ def ask_model(cfg, msgs, kind="chat"):
 _tight = {}        # tasks that ran out of room -> the settings that got an answer, for their next turns
 
 
+RETRY_WAITS = (3, 12)      # a model server that's restarting or swapping models is often back in seconds
+
+
+def ask_patiently(cfg, msgs, kind):
+    """Ask the model, and again after a short wait if the server was busy, restarting or dropped the line."""
+    for wait in RETRY_WAITS + (None,):
+        try:
+            return ask_model(cfg, msgs, kind)
+        except urllib.error.HTTPError as e:
+            if wait is None or e.code not in (408, 425, 429, 500, 502, 503, 504, 529):
+                raise
+            why = e.code
+        except (urllib.error.URLError, ConnectionError) as e:
+            reason = getattr(e, "reason", e)
+            if wait is None or isinstance(reason, (TimeoutError, ssl.SSLError)):
+                raise
+            why = type(reason).__name__
+        print(f"the model server didn't answer ({why}), trying again in {wait}s", flush=True)
+        time.sleep(wait)
+
+
 def ask(cfg, msgs, turn):
     """Ask the model, and once more if it ran out of room. A model that thinks first can spend its
     whole allowance on that and answer nothing, so the second try has twice the room and no thinking."""
@@ -470,7 +491,7 @@ def ask(cfg, msgs, turn):
     known = _tight.get(job)
     asked = dict(cfg, **known) if known else cfg
     asked["_cut"] = False
-    text = ask_model(asked, msgs, kind)
+    text = ask_patiently(asked, msgs, kind)
     if known:
         cfg["_cut"], cfg["_served_by"] = asked["_cut"], asked.get("_served_by", cfg["model"])
         return text

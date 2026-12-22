@@ -194,6 +194,16 @@ Type `/` to see every command. The ones you'll use most:
 
 Type `@` to point at a file, or drop files on the page.
 
+### Can I add something while it works?
+Also: interrupt steer change mind running busy message during
+
+Yes. Type it and send as usual: the model reads it before its next step. The square button stops the work, and what was done so far is kept. Commands that start with `/` wait until it has finished.
+
+### How do I know it was tested?
+Also: checked passed failed not run trust verify tests
+
+After Oriel changes code it adds a line saying which check ran last and whether it passed, or that none was run. That line comes from Oriel, not from the model. A project needs a test or check it can run, such as `npm test`, for this to say much.
+
 ### Why does Oriel keep asking me?
 Also: approval permission allow deny always confirm safe security
 

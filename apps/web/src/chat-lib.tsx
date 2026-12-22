@@ -16,8 +16,13 @@ export interface Summary {
   contextPct: number;
 }
 export type Line = { kind: "you" | "agent" | "note" } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
+export type Checks = { state: "passed" | "failed" | "not_run"; command?: string };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
+
+/** What was really run after the last change, from the harness and not from the model's own account. */
+export const checkedLine = (c: Checks): string =>
+  c.state === "passed" ? `Checked: ${c.command} passed.` : c.state === "failed" ? `Not passing: ${c.command} failed.` : "No check was run after the last change.";
 
 export class Unauthorized extends Error {}
 
