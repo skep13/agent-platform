@@ -155,6 +155,19 @@ describe("chat API", () => {
     await events(id, done);
   });
 
+  it("keeps a message sent while it waits to try again, when the model never comes back", async () => {
+    let tries = 0;
+    const { api, events } = await setup(async () => {
+      throw new Error(tries++ ? "home/coder: HTTP 401 no" : "home/coder: HTTP 503 busy");
+    });
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "first" });
+    await events(id, (e) => e.type === "notice");
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "second", during: true })).status).toBe(202);
+    await events(id, (e) => e.type === "error");
+    expect((await api("GET", `/api/chats/${id}`)).json.messages.map((m: { text: string }) => m.text)).toEqual(["first", "second", "(No answer: the model could not be reached.)"]);
+  });
+
   it("says what was checked, keeps its own reminders out of the chat, and keeps work when the model goes away", async () => {
     let turns = 0;
     const { api, events } = await setup(async () => {
