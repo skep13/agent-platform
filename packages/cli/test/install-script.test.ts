@@ -76,6 +76,21 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     }
   }, 60_000);
 
+  it("refuses a version git would read as an option, before git runs", () => {
+    const m = machine();
+    for (const [args, env] of [[["--ref", "--upload-pack=touch owned"], {}], [[], { ORIEL_REF: "-x" }], [["--ref", ""], {}], [["--ref", "main:main"], {}], [[], { ORIEL_REPO: "--config=x" }], [[], { ORIEL_PORT: "1; x" }]] as [string[], Record<string, string>][]) {
+      expect(m.run(args, env).code, JSON.stringify([args, env])).toBe(1);
+    }
+    expect(m.calls()).toBe("");
+  }, 60_000);
+
+  it("refuses folders whose names would run as commands in the files it writes", () => {
+    const m = machine();
+    for (const dir of ['/x/$(touch owned)', "/x/`id`", '/x/a"b', "/x/a\\b", "/x/a\nb", "relative"]) expect(m.run(["--dir", dir]).code, dir).toBe(1);
+    expect(m.run([], { HOME: `${posix(m.home)}/$(id)` }).code).toBe(1);
+    expect(m.calls()).toBe("");
+  }, 60_000);
+
   it("leaves alone a folder and a command it did not make", () => {
     const m = machine();
     mkdirSync(m.code, { recursive: true });

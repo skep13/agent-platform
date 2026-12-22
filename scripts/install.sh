@@ -21,6 +21,17 @@ MARK=".installed-by-install-sh"
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
+plain() { # what, path: it goes into the commands and the config, where these characters mean something else
+  case "$2" in
+    /*) ;;
+    *) fail "$1 must be an absolute path" ;;
+  esac
+  case "$2" in
+    *[\"\$\`\\]* | *"
+"*) fail "$1 may not hold quotes, dollar signs, backquotes, backslashes or line breaks: $2" ;;
+  esac
+}
+
 usage() {
   cat <<EOF
 Usage: install.sh [--service] [--dir DIR] [--ref REF] [--bin DIR]
@@ -54,8 +65,12 @@ case "$(uname -s)" in
   Linux|Darwin) ;;
   *) fail "this script is for Linux and macOS. On Windows, follow the quick start in README.md." ;;
 esac
-case "$DIR" in /*) ;; *) fail "--dir must be an absolute path" ;; esac
-case "$BIN" in /*) ;; *) fail "--bin must be an absolute path" ;; esac
+plain "HOME" "$HOME"
+plain "--dir" "$DIR"
+plain "--bin" "$BIN"
+case "$REF" in "" | -* | *:*) fail "--ref must be a branch or tag, not \"$REF\"" ;; esac
+case "$REPO" in "" | -*) fail "ORIEL_REPO must be a repository address" ;; esac
+case "$PORT" in "" | *[!0-9]*) fail "ORIEL_PORT must be a number" ;; esac
 
 # ---- what it needs
 command -v git >/dev/null 2>&1 || fail "git is not installed. Install it, then run this again."
@@ -64,6 +79,7 @@ command -v npm >/dev/null 2>&1 || fail "npm is not installed. It comes with Node
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 [ "$NODE_MAJOR" -ge 22 ] 2>/dev/null || fail "Node $(node -v) is too old. Install Node 22 or newer, then run this again."
 NODE="$(command -v node)"
+plain "The path of node" "$NODE"
 
 # ---- the code
 if [ -e "$DIR" ]; then
