@@ -3,7 +3,7 @@ import type { JobContainer } from "./containers.js";
 import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type Turn, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
-import { clip, DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
+import { clip, DEFAULT_COMMAND_POLICY, describeCall, headTail, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
 
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
 Look around first (list_files, read_file), make the smallest change that solves the task, then run the project's tests or checks to confirm it works.
@@ -94,6 +94,7 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 const STEP_OUTPUT_KEPT = 4_000;
 const MAX_NUDGES = 2;
 const MORE_ROOM_TOKENS = 8_192;
+const PRINTS_WHAT_RAN = /^(run_command$|annex_)/;
 const CHANGES_FILES = new Set(["write_file", "edit_file"]);
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -285,7 +286,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);
-    const output = clip(result.output, resultLimit(contextTokens));
+    const output = (PRINTS_WHAT_RAN.test(name) ? headTail : clip)(result.output, resultLimit(contextTokens));
     return { ok: result.ok, output: repeated >= REPEATS_BEFORE_A_NOTE ? output + repeatNote(repeated) : output, repeated };
   };
 

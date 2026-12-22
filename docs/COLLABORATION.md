@@ -44,7 +44,8 @@ changes that touch the same files should be done one at a time, not in parallel.
   patterns in `hub.py`: they go over the text once. Do the same for a new block; a test sends hostile text to each.
 - **Checks:** `result.checks` can also be `unknown`, for when the last check can't be told to have passed.
 - **Shop:** approving or refusing a tool names the version that was read; if its author saved another meanwhile, the
-  answer is 409. Models get the end of long output.
+  answer is 409. Of long output models get the start and the end, on both sides and in small contexts too.
+- **Numbers:** a deleted project's number is never given out again (`last_deleted_project` in the settings).
 - **Files for Annex:** `annex-tools.ts` judges and shows a file by its real path and sends only what it opened there.
 - **Runner 4:** it tells the hub which projects it has copies of and removes deleted ones; put it on the bench with the
   hub. Until then the bench keeps those copies.

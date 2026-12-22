@@ -3,7 +3,7 @@
 import { closeSync, constants, fstatSync, openSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { relative, sep } from "node:path";
 import { AnnexError, runText, type AnnexNetwork, type RunResult, type SandboxFile } from "./annex-network.js";
-import { clip, fail, ok, resolveInside, str, type Tool, type ToolContext, type ToolResult } from "./tools.js";
+import { fail, headTail, ok, resolveInside, str, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
 const MAX_FILES = 20;
 const MAX_BYTES = 256 * 1024; // what Annex takes for one run (SANDBOX_MAX_BYTES in network/hub.py)
@@ -85,7 +85,7 @@ const REFUSED = "The owner did not agree to send that to Annex.";
 /** Empty until Oriel is linked, so an unlinked install never hears about them. */
 export function annexTools(network: AnnexNetwork, pollMs?: number): Tool[] {
   if (!network.linked()) return [];
-  const report = (r: RunResult, extra = ""): ToolResult => (r.status === "passed" ? ok : fail)(clip(`${FROM_OUTSIDE}\nRun ${r.id} ${r.status}.\n${runText(r.output) || "(no output)"}${extra}`, OUTPUT_CHARS));
+  const report = (r: RunResult, extra = ""): ToolResult => (r.status === "passed" ? ok : fail)(`${FROM_OUTSIDE}\nRun ${r.id} ${r.status}.\n${headTail(runText(r.output), OUTPUT_CHARS) || "(no output)"}${extra}`);
   return [
     tool(network, {
       name: "annex_tool",

@@ -1011,6 +1011,8 @@ class Store:
         return [self.project(r["id"], with_doc=False) for r in rows]
 
     def delete_project(self, pid):
+        self.q("INSERT INTO settings(k,v) VALUES('last_deleted_project',?) ON CONFLICT(k) "
+               "DO UPDATE SET v=max(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))", (int(pid),))
         for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs"):
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM shots WHERE run_id IN (SELECT id FROM runs WHERE for_project=?)", (pid,))
@@ -1022,8 +1024,10 @@ class Store:
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
-                      "VALUES(?,?,?,?,'tasks',?,?,?,?,?)",
+        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
+                      "VALUES(1 + max((SELECT COALESCE(MAX(id), 0) FROM projects), "
+                      "COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='last_deleted_project'), 0)),"
+                      "?,?,?,?,'tasks',?,?,?,?,?)",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
                        visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
 

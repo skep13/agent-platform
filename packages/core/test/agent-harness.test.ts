@@ -259,6 +259,15 @@ describe("room", () => {
     await run(folder({ "big.txt": "x".repeat(29_000) }), turn, { contextTokens: 14_000 });
     expect(seen[1]!.messages.at(-1)!.content!.length).toBeLessThan(13_000);
   });
+
+  it("keeps the end of what a command printed for a small model", async () => {
+    const { turn, seen } = scripted([call("run_command", { command: "node long.js" }), say("ok")]);
+    await run(folder({ "long.js": "console.log('THE START ' + 'x'.repeat(6000) + ' THE RESULT')" }), turn, { contextTokens: 2_000 });
+    const got = seen[1]!.messages.at(-1)!.content!;
+    expect(got).toContain("THE START");
+    expect(got.trimEnd().endsWith("THE RESULT")).toBe(true);
+    expect(got.length).toBeLessThan(4_100);
+  });
 });
 
 describe("explore", () => {

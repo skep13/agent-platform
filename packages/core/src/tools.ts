@@ -92,7 +92,7 @@ const shown = (root: string, file: string): string => relative(realpathSync(root
 export const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 
 /** Keeps the start and the end of long output, where errors and summaries usually are. */
-function headTail(text: string, max: number): string {
+export function headTail(text: string, max: number): string {
   if (text.length <= max) return text;
   const half = Math.floor(max / 2);
   return `${text.slice(0, half)}\n[… ${text.length - max} characters left out …]\n${text.slice(-half)}`;

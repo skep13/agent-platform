@@ -175,6 +175,23 @@ class Shop(LiveHub):
         self.assertEqual(shop.run_text({"kind": "tool", "status": "failed", "output": f"$ sh bench.sh\n{mark}\nhalf\n[the bench stopped it]"}),
                          "half\n[the bench stopped it]\n(the tool stopped with an error)")
 
+    def test_a_model_sees_the_start_and_the_end_of_a_long_answer(self):
+        text = "THE START\n" + "x" * 14_000 + "\nTHE RESULT"
+        seen = shop.start_and_end(text, shop.OUTPUT_MAX)
+        self.assertTrue(seen.startswith("THE START"))
+        self.assertTrue(seen.endswith("THE RESULT"))
+        self.assertLess(len(seen), shop.OUTPUT_MAX + 60)
+        self.assertEqual(shop.start_and_end("short", shop.OUTPUT_MAX), "short")
+        self.assertEqual(shop.start_and_end("x" * shop.OUTPUT_MAX, shop.OUTPUT_MAX), "x" * shop.OUTPUT_MAX)
+
+    def test_a_long_answer_reaches_a_model_through_a_real_call(self):
+        pid = self.project("ann")
+        t, job, out = self.desk_session(pid, {"index.html": "new"})
+        self.finish("desk", job, "THE START\n" + "x" * 7_000 + "\nTHE RESULT\n")
+        t.join(5)
+        self.assertTrue(out["text"].startswith("THE START"))
+        self.assertTrue(out["text"].endswith("THE RESULT"))
+
     def test_a_model_uses_a_tool_and_gets_its_job_back_with_the_answer(self):
         pid = self.project("ann")
         aid = self.acct["bob"]["agent_id"]
@@ -342,6 +359,13 @@ class Shop(LiveHub):
             with mock.patch.object(sys, "argv", ["runner.py", f.name, "--once"]), mock.patch.object(runner, "log"):
                 runner.main()
             self.assertEqual(sorted(os.listdir(repos)), sorted([f"project-{kept}", "direct-9", "project-x"]))
+
+    def test_the_number_of_a_deleted_project_is_not_given_out_again(self):
+        first, second = self.project("ann"), self.project("ann")
+        self.store.delete_project(second)
+        self.store.delete_project(first)
+        self.assertEqual(self.project("bob"), second + 1)
+        self.assertEqual(self.project("bob"), second + 2)
 
     def test_a_project_with_a_reused_number_starts_a_new_copy(self):
         pid = self.project("ann")

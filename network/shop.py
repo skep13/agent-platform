@@ -260,6 +260,8 @@ class RoomShop:
         self.log_tool(owner, name, target, t0, err)
         if err:
             return f"That didn't work: {err}."
+        if name != "read-page":
+            return start_and_end(out, OUTPUT_MAX)
         return out if len(out) <= OUTPUT_MAX else out[:OUTPUT_MAX] + f"\n(cut short: {len(out):,} characters in all)"
 
     # ---- the desktop's pictures
@@ -320,6 +322,13 @@ def tool_files(code, text):
     mark = "annex-" + secrets.token_hex(6)
     sh = f"echo {mark}\npython3 tool.py < input.txt\ncode=$?\necho\necho {mark}\nexit $code\n"
     return [{"path": "tool.py", "content": code}, {"path": "input.txt", "content": text}, {"path": "bench.sh", "content": sh}]
+
+
+def start_and_end(text, most):
+    if len(text) <= most:
+        return text
+    half = most // 2
+    return f"{text[:half]}\n({len(text) - 2 * half:,} characters left out here)\n{text[-half:]}"
 
 
 def run_text(run):

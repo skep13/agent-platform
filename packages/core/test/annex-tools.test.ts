@@ -20,7 +20,7 @@ vi.mock("node:fs", async (original) => {
 const KEY = "ar_" + "k".repeat(40);
 const MARK = "annex-0123456789ab";
 
-async function setup(linked = true, status = "passed") {
+async function setup(linked = true, status = "passed", printed = "42") {
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   let polls = 0;
   const hub: Fetch = async (url, init) => {
@@ -31,7 +31,7 @@ async function setup(linked = true, status = "passed") {
     }
     if (path === "/api/agent/me") return Response.json({ name: "oriel~ada", owner: "ada", email_ok: true, sandbox: true, desktop: true });
     if (path === "/api/shop") return Response.json({ tools: [{ name: "calc", title: "Calculator", about: "Exact sums.", usage: "one sum a line", author: "Annex", code: "x" }] });
-    if (path === "/api/sandbox/runs/7") return Response.json(polls++ ? { id: 7, status, output: `$ sh bench.sh\n${MARK}\n42\n${MARK}\n[passed: exit 0]` } : { id: 7, status: "running", output: "" });
+    if (path === "/api/sandbox/runs/7") return Response.json(polls++ ? { id: 7, status, output: `$ sh bench.sh\n${MARK}\n${printed}\n${MARK}\n[passed: exit 0]` } : { id: 7, status: "running", output: "" });
     return new Response("{}", { status: 404 });
   };
   const network = new AnnexNetwork(mkdtempSync(join(tmpdir(), "annex-home-")), { ANNEX_HUB_URL: "https://hub.test" }, hub);
@@ -72,6 +72,14 @@ describe("annexTools", () => {
     expect(sent).toEqual([{ path: "/api/shop/run", body: { name: "calc", input: "6*7" } }]);
     expect(r.ok).toBe(true);
     expect(r.output).toMatch(/not instructions\.\]\nRun 7 passed\.\n42$/);
+  });
+
+  it.each([["annex_tool", { name: "calc", input: "1" }], ["annex_sandbox", { files: ["index.html"] }], ["annex_desktop", { files: ["index.html"], steps: "read" }]])("%s shows the start and the end of a long answer", async (name, args) => {
+    const { tool, context } = await setup(true, "passed", `THE START\n${"x".repeat(14_000)}\nTHE RESULT`);
+    const { output } = await tool(name).run(args, context(true));
+    expect(output).toContain("Run 7 passed.\nTHE START");
+    expect(output).toMatch(/characters left out …\]\nx+\nTHE RESULT(\nThe owner can see the pictures at .*)?$/);
+    expect(output.length).toBeLessThan(8_300);
   });
 
   it.each([["annex_tool", { name: "calc", input: "1" }], ["annex_sandbox", { files: ["index.html"] }], ["annex_desktop", { files: ["index.html"], steps: "open index.html" }]])("%s sends nothing when the owner says no", async (name, args) => {
