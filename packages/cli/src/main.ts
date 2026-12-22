@@ -2,24 +2,17 @@
 import { constants } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { runAcp } from "./acp.js";
+import { words } from "./args.js";
+import { askOn } from "./ask.js";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
 
 const ACP_HALT_CAP_MS = 3000;
 
-// Only `annex code` asks questions, so only it needs a prompt on the terminal.
-const VALUE_OPTIONS = new Set(["--server", "--token", "--timeout", "--repo", "--model", "--resume", "--skill", "--max"]);
-/** The first word that is not an option or an option's value: the command, wherever the options sit. */
-const commandName = (argv: string[]): string | undefined => {
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]!;
-    if (a === "--") return argv[i + 1];
-    if (VALUE_OPTIONS.has(a)) i++;
-    else if (!a.startsWith("-")) return a;
-  }
-  return undefined;
-};
-const command = commandName(process.argv.slice(2));
+const given = words(process.argv.slice(2));
+const command = given[0];
+/** `annex chat`, or `annex code` with no request: a session where Ctrl-C stops the turn, not the program. */
+const session = command === "chat" || (command === "code" && given.length === 1);
 const ASKING_COMMANDS = new Set(["code", "chat", "reviews", "setup", "eval"]);
 const interactive = ASKING_COMMANDS.has(command ?? "") && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
@@ -36,7 +29,7 @@ if (command === "acp") {
   for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => haltAcpThenExit(128 + constants.signals[signal]));
 }
 const interrupt = () => {
-  if (command === "chat") {
+  if (session) {
     if (turn.signal.aborted) process.exit(130);
     turn.abort();
     console.log("\n(stopping. Press Ctrl-C again to quit)");
@@ -53,7 +46,7 @@ rl?.on("SIGINT", interrupt); // a terminal sends Ctrl-C to readline, not to the 
 process.exitCode = command === "acp" && !process.argv.includes("--help") && !process.argv.includes("-h")
   ? await runAcp(process.argv.slice(2), process.env, process.stdin, process.stdout, abort.signal)
   : await run(process.argv.slice(2), {
-  ask: rl ? (q) => rl.question(q) : undefined,
+  ask: rl ? askOn(rl) : undefined,
   signal: abort.signal,
   turnSignal: () => (turn = new AbortController()).signal,
   write: (text) => process.stdout.write(text),

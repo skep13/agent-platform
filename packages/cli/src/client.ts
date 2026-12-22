@@ -63,14 +63,6 @@ class IdleLimit {
   }
 }
 
-export interface HermesImport {
-  notes: number;
-  notesSkipped: number;
-  skills: string[];
-  skillsSkipped: string[];
-  jobs: string[];
-}
-
 export class Client {
   constructor(
     readonly server: string,
@@ -341,8 +333,10 @@ export class Client {
     return this.call("GET", "/api/alerts");
   }
 
-  importHermes(from?: string): Promise<HermesImport> {
-    return this.call("POST", "/api/import/hermes", from ? { from } : {});
+  /** The agent's name from the server's brand.name. */
+  async agentName(): Promise<string> {
+    const name = (await this.call<{ name?: unknown }>("GET", "/api/info")).name;
+    return typeof name === "string" && name.trim() ? name.trim() : "agent";
   }
 
   async authMode(): Promise<"token" | "off"> {

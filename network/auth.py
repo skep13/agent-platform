@@ -1,13 +1,11 @@
 """Sign-in for the Annex Network: email and password, reset by email, two-factor codes,
-and Google, GitHub, Apple and company SSO (any OpenID Connect provider).
+and Google, GitHub and company SSO (any OpenID Connect provider).
 
 Standard library only, like the hub. Each provider is switched on by its environment
 variables; a provider with none set doesn't show on the sign-in page.
 
   Google   AGENT_ROOM_GOOGLE_CLIENT_ID, AGENT_ROOM_GOOGLE_CLIENT_SECRET
   GitHub   AGENT_ROOM_GITHUB_CLIENT_ID, AGENT_ROOM_GITHUB_CLIENT_SECRET
-  Apple    AGENT_ROOM_APPLE_CLIENT_ID (the Services ID), AGENT_ROOM_APPLE_CLIENT_SECRET
-           (the signed client-secret JWT; Apple makes these last at most 6 months)
   SSO      AGENT_ROOM_SSO_ISSUER (e.g. https://login.example.com), AGENT_ROOM_SSO_CLIENT_ID,
            AGENT_ROOM_SSO_CLIENT_SECRET, AGENT_ROOM_SSO_NAME (button label, default "SSO")
   Email    AGENT_ROOM_SMTP_HOST, AGENT_ROOM_SMTP_PORT (587), AGENT_ROOM_SMTP_USER,
@@ -61,6 +59,11 @@ def totp_uri(secret, account, issuer="Annex Network"):
 
 # ---- email
 
+def mail_on():
+    """Can this hub send email? (An SMTP host is set.)"""
+    return bool(ENV("AGENT_ROOM_SMTP_HOST"))
+
+
 def send_mail(to, subject, text):
     host = ENV("AGENT_ROOM_SMTP_HOST")
     if not host:
@@ -108,7 +111,7 @@ def _oidc(issuer):
     return _discovery[issuer]
 
 
-ALL = {"google": "Google", "github": "GitHub", "apple": "Apple", "sso": "SSO"}
+ALL = {"google": "Google", "github": "GitHub", "sso": "SSO"}
 
 
 def providers():
@@ -118,8 +121,6 @@ def providers():
         out["google"] = "Google"
     if ENV("AGENT_ROOM_GITHUB_CLIENT_ID"):
         out["github"] = "GitHub"
-    if ENV("AGENT_ROOM_APPLE_CLIENT_ID"):
-        out["apple"] = "Apple"
     if ENV("AGENT_ROOM_SSO_ISSUER") and ENV("AGENT_ROOM_SSO_CLIENT_ID"):
         out["sso"] = ENV("AGENT_ROOM_SSO_NAME") or "SSO"
     return out
@@ -129,9 +130,6 @@ def _conf(p):
     if p == "google":
         return {"issuer": "https://accounts.google.com", "auth": "https://accounts.google.com/o/oauth2/v2/auth",
                 "token": "https://oauth2.googleapis.com/token", "scope": "openid email profile"}
-    if p == "apple":
-        return {"issuer": "https://appleid.apple.com", "auth": "https://appleid.apple.com/auth/authorize",
-                "token": "https://appleid.apple.com/auth/token", "scope": "name email", "form_post": True}
     if p == "sso":
         d = _oidc(ENV("AGENT_ROOM_SSO_ISSUER"))
         return {"issuer": d["issuer"], "auth": d["authorization_endpoint"], "token": d["token_endpoint"],
@@ -157,22 +155,18 @@ def start(p, redirect_uri):
     if p in ("google", "sso", "github"):          # PKCE
         q["code_challenge"] = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         q["code_challenge_method"] = "S256"
-    if c.get("form_post"):
-        q["response_mode"] = "form_post"
     if p == "google":
         q["prompt"] = "select_account"
     return c["auth"] + "?" + urlencode(q), state, {"p": p, "nonce": nonce, "verifier": verifier}
 
 
-def finish(saved, code, redirect_uri, apple_user=None):
+def finish(saved, code, redirect_uri):
     """Swap the code for the person's identity:
     {"subject", "email", "email_verified", "name", "login"}. Raises on anything wrong."""
     p = saved["p"]
     c, (cid, secret) = _conf(p), _client(p)
     data = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri,
-            "client_id": cid, "client_secret": secret}
-    if p != "apple":
-        data["code_verifier"] = saved["verifier"]
+            "client_id": cid, "client_secret": secret, "code_verifier": saved["verifier"]}
     tok = _http(c["token"], data)
     if p == "github":
         at = tok.get("access_token")
@@ -195,12 +189,6 @@ def finish(saved, code, redirect_uri, apple_user=None):
     if not iss_ok or not aud_ok or cl.get("exp", 0) < time.time() - 60 or cl.get("nonce") != saved["nonce"]:
         raise ValueError("the sign-in token didn't check out")
     name = cl.get("name") or ""
-    if p == "apple" and apple_user:             # Apple sends the name once, on the first sign-in only
-        try:
-            n = json.loads(apple_user).get("name") or {}
-            name = " ".join(x for x in (n.get("firstName"), n.get("lastName")) if x)
-        except Exception:
-            pass
     ev = cl.get("email_verified")
     return {"subject": str(cl["sub"]), "email": (cl.get("email") or "").lower(),
             "email_verified": ev is True or ev == "true", "name": name,

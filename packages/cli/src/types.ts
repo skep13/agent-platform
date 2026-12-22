@@ -16,7 +16,7 @@ export interface PlannedSubtask {
 export type InnerEvent =
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
-  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
+  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string; unread?: true }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
   | { type: "skipped"; at: string; role: "worker" | "overseer"; model: string; reason: string }
@@ -211,7 +211,8 @@ export type ChatEvent =
   | { type: "todo"; items: { text: string; status: string }[] }
   | { type: "compact"; before: number; after: number }
   | { type: "changes"; files: string[] }
-  | { type: "done"; summary: string; stopReason: string }
+  | { type: "notice"; text: string }
+  | { type: "done"; summary: string; stopReason: string; checks?: { state: "passed" | "failed" | "not_run"; command?: string } }
   | { type: "error"; message: string }
   | { type: "mode"; mode: "plan" | "build" }
   | { type: "model"; model: string }

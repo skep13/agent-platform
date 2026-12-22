@@ -4,7 +4,7 @@ export type TierLevel = "read-only" | "workspace-write" | "commands" | "ask";
 
 export const TIER_LEVELS: TierLevel[] = ["read-only", "workspace-write", "commands", "ask"];
 
-const READ_TOOLS = new Set(["list_files", "read_file"]);
+const READ_TOOLS = new Set(["list_files", "read_file", "search_text", "find_files", "explore"]);
 const WRITE_TOOLS = new Set(["write_file", "edit_file"]);
 
 const NETWORK_PROGRAMS = new Set([

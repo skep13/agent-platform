@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
+import { PreviewPane, type Preview } from "./preview-pane";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | null;
-const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | null;
+const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -20,6 +21,36 @@ const IDEAS = [
   ["Find a problem", "Look through the shared files and tell me about anything that looks wrong."],
   ["Plan some work", "Read the project and propose a short plan before changing anything: "],
 ];
+
+/** What a new install shows until chat can work: what is ready, what is missing, and the lines to add. */
+function Setup({ name, online, again }: { name: string; online: number; again: () => Promise<void> }) {
+  return (
+    <div className="setup">
+      <img src="/mark.svg" alt="" />
+      <h1>Choose a folder for {name} to work in</h1>
+      <p>Chat needs a git repository to work in. {name} edits a copy of it, and your own files change only when you apply the result.</p>
+      <ol>
+        <li className={online ? "done" : ""}>
+          <b>{online ? `${online} ${online === 1 ? "model is" : "models are"} online` : "No model is online yet"}</b>
+          {!online && <span>Start your model server, or check <code>providers</code> in <code>config.yaml</code>.</span>}
+        </li>
+        <li>
+          <b>Add the folder to config.yaml</b>
+          <pre>{"tasks:\n  workspace: ~/code/my-project"}</pre>
+          <span>It must be a git repository with at least one commit.</span>
+        </li>
+        <li>
+          <b>Restart {name}</b>
+          <span>Stop the core and start it again, then check here.</span>
+        </li>
+      </ol>
+      <div className="setup-actions">
+        <button className="primary" onClick={() => void again()}>Check again</button>
+        <a href="#tasks">Ask a one-off question instead</a>
+      </div>
+    </div>
+  );
+}
 
 export function Chat() {
   const [signedOut, setSignedOut] = useState(false);
@@ -46,7 +77,8 @@ export function Chat() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
   const [patch, setPatch] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => sessionStorage.getItem("draft") ?? ""); // a question carried over from the Help page
+  useEffect(() => sessionStorage.removeItem("draft"), []);
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -57,6 +89,8 @@ export function Chat() {
   const [newModel, setNewModel] = useState("");
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Preview[]>([]);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const stream = useRef<EventSource | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -68,14 +102,16 @@ export function Chat() {
   }, []);
 
   const refresh = useCallback(async () => {
+    const [m, i] = await Promise.all([api.models(), api.info()]);
+    setModels(m.models);
+    setInfo(i);
+    setSignedOut(false);
+    // Chats need a project folder (tasks.workspace). Without one the core has no chat routes to call.
+    if (i.chat === false) return;
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
-    setSignedOut(false);
-    const [m, i] = await Promise.all([api.models(), api.info()]);
-    setModels(m.models);
-    setInfo(i);
   }, []);
 
   useEffect(() => {
@@ -113,8 +149,11 @@ export function Chat() {
     setPatch("");
     setMenu(false);
     stuck.current = true;
-    const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number }>(`/api/chats/${id}`);
+    const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
     setOpen(view.chat);
+    setPreviews(view.previews ?? []);
+    setPreviewId(null);
+    setPanel((p) => (p === "preview" ? null : p));
     setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
     if (view.chat.branch) void loadDiff(id);
     setPage(null);
@@ -146,13 +185,18 @@ export function Chat() {
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
+      else if (e.type === "preview") (setPreviews((all) => [...all.filter((p) => p.id !== e.preview.id), e.preview]), setPreviewId(e.preview.id), setPanel("preview"));
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
+      else if (e.type === "notice") add({ kind: "note", text: e.text });
       else if (e.type === "done") {
         setLines((all) => all.map((l) => (l.kind === "tool" && l.running ? { ...l, running: false, ok: false } : l)));
         void notify(`${nameRef.current} finished`, e.summary || "Your answer is ready.");
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
+        if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
+        if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
+        if (e.checks) add({ kind: "note", text: checkedLine(e.checks) });
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
@@ -212,6 +256,7 @@ export function Chat() {
     { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
     { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
+    { name: "preview", hint: "Show what the agent made", run: () => setPanel("preview") },
     { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
     { name: "stop", hint: "Stop the agent", run: () => act("stop") },
     { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
@@ -221,6 +266,7 @@ export function Chat() {
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
+    { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
 
@@ -243,11 +289,14 @@ export function Chat() {
   useEffect(() => setPick(0), [text]);
 
   const busy = open !== null && open.status !== "idle";
+  /** The core runs but has no folder to chat in yet (tasks.workspace is not set). */
+  const needsSetup = info?.chat === false;
 
   const send = async () => {
     const message = text.trim();
-    if (!message || busy) return;
+    if (!message || needsSetup) return;
     const typed = /^\/(\S+)\s*(.*)$/.exec(message);
+    if (typed && busy) return setNotice("Commands wait until it has finished. Plain messages reach it while it works.");
     if (typed) {
       const c = commands.find((x) => x.name === typed[1]);
       if (c) return run(c, typed[2]);
@@ -257,7 +306,7 @@ export function Chat() {
       setNotice("");
       stuck.current = true;
       const id = open?.id ?? (await start("shared"));
-      await call(`/api/chats/${id}/messages`, { text: message });
+      await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
       setText("");
       await refresh();
     } catch (e) {
@@ -342,7 +391,13 @@ export function Chat() {
       >
         <img src="/mark.svg" alt="" />
         <Wordmark name={name} />
-        <p>Paste your owner token to sign in.</p>
+        {["localhost", "127.0.0.1", "[::1]"].includes(location.hostname) ? (
+          <p>
+            No need to type anything on this computer: run <code>annex open</code> in a terminal, or use the desktop app. Or paste your owner token.
+          </p>
+        ) : (
+          <p>Paste your owner token to sign in.</p>
+        )}
         <input type="password" value={token} onChange={(e) => setToken(e.target.value)} autoFocus aria-label="Owner token" />
         <button type="submit" className="primary">Sign in</button>
         {notice && <p className="notice">{notice}</p>}
@@ -355,7 +410,7 @@ export function Chat() {
 
   return (
     <div
-      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${panel === "preview" ? "with-preview" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -388,18 +443,26 @@ export function Chat() {
           {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
         </nav>
         <div className="rail-links">
+          <a href="#tasks">Tasks</a>
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
-          <button onClick={() => setPanel("memory")}>Memory</button>
-          <button onClick={() => setPanel("skills")}>Skills</button>
-          <button onClick={() => setPanel("store")}>Store</button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
-          <button onClick={() => setPanel("runs")}>Training runs</button>
-          <button onClick={() => setPanel("watchers")}>Watchers</button>
-          <button onClick={() => setPanel("discord")}>Discord</button>
-          <button onClick={() => setPanel("telegram")}>Telegram</button>
-          <a href="#tasks">Tasks</a>
-          <a href="#phone">Phone</a>
+          <a href="#annex">Annex</a>
+          <a href="#help">Help</a>
+          <details className="rail-more">
+            <summary>More</summary>
+            <h2>What it knows</h2>
+            <button onClick={() => setPanel("memory")}>Memory</button>
+            <button onClick={() => setPanel("skills")}>Skills</button>
+            <button onClick={() => setPanel("store")}>Skills store</button>
+            <h2>What it watches</h2>
+            <button onClick={() => setPanel("runs")}>Training runs</button>
+            <button onClick={() => setPanel("watchers")}>Watchers</button>
+            <h2>Reach it from</h2>
+            <a href="#phone">Phone</a>
+            <button onClick={() => setPanel("telegram")}>Telegram</button>
+            <button onClick={() => setPanel("discord")}>Discord</button>
+          </details>
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
       </aside>
@@ -411,6 +474,9 @@ export function Chat() {
             <strong>{open?.title ?? "New chat"}</strong>
             {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : " · read only"}</small>}
           </div>
+          {open && previews.length > 0 && panel !== "preview" && (
+            <button className="chip" onClick={() => setPanel("preview")}>Preview{previews.length > 1 ? ` · ${previews.length}` : ""}</button>
+          )}
           {open && changed.length > 0 && (
             <button className="chip warm" onClick={() => setPanel("changes")}>{changed.length} changed</button>
           )}
@@ -425,7 +491,8 @@ export function Chat() {
           }}
         >
           <div className="column">
-            {!lines.length && (
+            {!lines.length && needsSetup && <Setup name={name} online={online.length} again={() => refresh().catch(fail)} />}
+            {!lines.length && !needsSetup && (
               <div className="tc-hello">
                 <img src="/mark.svg" alt="" />
                 <Wordmark name={name} />
@@ -455,12 +522,12 @@ export function Chat() {
             {ask && (
               <div className="ask">
                 <h3>
-                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : "The agent wants to run a command"}
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
                 </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                {!/^schedule /.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
+                {!/^(schedule |annex:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}
@@ -475,7 +542,7 @@ export function Chat() {
         <div className="dock">
           <div className="column">
             {notice && (
-              <p className="notice" onClick={() => setNotice("")}>{notice}</p>
+              <p className="notice" role="status" onClick={() => setNotice("")}>{notice}</p>
             )}
             {open && page && <BrowserView chat={open.id} page={page} waiting={browserWait} onClose={() => setPage(null)} fail={fail} />}
             {open && open.todos.length > 0 && (
@@ -500,7 +567,7 @@ export function Chat() {
                   ))}
                 </ul>
               )}
-              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={`Message ${name}`} aria-label="Message" />
+              <textarea ref={input} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} placeholder={needsSetup ? "Chat starts once a folder is set" : busy ? `Add something while ${name} works` : `Message ${name}`} disabled={needsSetup} aria-label="Message" />
               <div className="composer-row">
                 <label className="chip">
                   ＋ Files
@@ -524,6 +591,9 @@ export function Chat() {
                     {open.contextPct}%
                   </span>
                 )}
+                {busy && text.trim() && (
+                  <button className="send" onClick={() => void send()} aria-label="Send while it works">↑</button>
+                )}
                 {busy ? (
                   <button className="send stop" onClick={() => act("stop")} aria-label="Stop">■</button>
                 ) : (
@@ -541,6 +611,7 @@ export function Chat() {
             <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
+          {panel === "preview" && <PreviewPane previews={previews} current={previewId} pick={setPreviewId} />}
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}

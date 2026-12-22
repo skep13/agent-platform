@@ -4,8 +4,8 @@ import type { Client } from "./client.js";
 import type { ChatEvent, ChatSummary } from "./types.js";
 
 export interface ChatIo {
-  /** Asks one question; null when input has ended. */
-  ask?: (question: string) => Promise<string | null>;
+  /** Asks one question; null when input has ended or the signal gave up on it. */
+  ask?: (question: string, signal?: AbortSignal) => Promise<string | null>;
   /** A fresh signal for each turn, so Ctrl-C stops the turn and not the session. */
   turnSignal?: () => AbortSignal;
   /** Text with no newline added, for streamed answers. */
@@ -20,6 +20,7 @@ export const CHAT_HELP = `Type a request. Commands:
   /discard            throw the changes away      /compact   summarise older messages
   /clear              forget this conversation    /stop      stop what it is doing
   /chats              chats on the server (resume one with: annex chat --resume <id>)
+  /exit               leave; with changes not applied yet, asks what to do with them
   /job [request]      hand this off to a queued job (your last message if no request)
   /job code [request] the same, as a coding job on this repository
   /todo  /help  /exit`;
@@ -34,16 +35,21 @@ export async function findChat(client: Client, given: string): Promise<ChatSumma
   throw new RequestError(hit.length ? `"${given}" matches ${hit.length} chats. Give more of the id.` : `No chat starts with "${given}". See /chats.`);
 }
 
+/** Windows writes one folder in several ways: git and Node differ on the slashes, and letter case does not count. */
+const folderKey = (path: string): string => (/^([a-z]:|\\\\)/i.test(path) ? path.replace(/\\/g, "/").toLowerCase() : path);
+
 /**
- * `annex chat`: an interactive chat with the agent on the server. The conversation, its working
- * copy and every approval live on the server, so the desktop app shows and can continue the same chat.
+ * `annex chat`, and `annex code` with no request: an interactive chat with the agent on the server.
+ * The conversation, its working copy and every approval live on the server, so the desktop app shows
+ * and can continue the same chat. On a server on this machine it works on the folder it was started in.
  */
-export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string; project?: string }, print: (t: string) => void, io: ChatIo): Promise<void> {
-  if (!io.ask) throw new RequestError("annex chat needs a terminal to talk in.");
+export async function chatSession(client: Client, opts: { repo?: string; model?: string; resume?: string; plan: boolean; folder?: string; project?: string; coding?: boolean }, print: (t: string) => void, io: ChatIo): Promise<void> {
+  const label = opts.coding ? "annex code" : "annex chat";
+  if (!io.ask) throw new RequestError(`${label} needs a terminal to talk in.${opts.coding ? ' To hand over a request instead, use: annex code "<request>"' : ""}`);
   const ask = io.ask;
   const where = opts.repo ?? (opts.project === undefined ? opts.folder : undefined);
   const inProject = opts.project === undefined ? {} : { project: opts.project };
-  const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || opts.folder === repo || opts.folder.startsWith(`${repo}/`));
+  const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || `${folderKey(opts.folder)}/`.startsWith(`${folderKey(repo)}/`));
   let chat: ChatSummary;
   if (opts.resume) {
     const all = await client.chats();
@@ -57,13 +63,14 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   }
   const view = await client.chat(chat.id);
   chat = view.chat;
-  print(`annex chat  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
-  print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only)`);
+  const agent = await client.agentName().catch(() => "agent");
+  print(`${label}  ${chat.model ?? "(no model)"}  mode ${chat.mode}  chat ${short(chat.id)}`);
+  print(chat.branch ? `repo ${chat.repo}  branch ${chat.branch}` : `folder ${chat.repo}  (not a git repository, so read only${opts.coding ? ". Run git init there to let it edit" : ""})`);
   print(chat.branch ? "Type /help for commands. Your files are not changed until you /apply.\n" : "Type /help for commands.\n");
   if (view.messages.length) {
     const last = view.messages.filter((m) => m.role !== "tool").slice(-2);
     print(`Resumed "${chat.title}". Last messages:`);
-    for (const m of last) print(`  ${m.role === "user" ? "you" : "annex"}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
+    for (const m of last) print(`  ${m.role === "user" ? "you" : agent}: ${printable(m.text).split("\n")[0]!.slice(0, 120)}`);
     print("");
   }
 
@@ -105,11 +112,13 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           line(`${e.ok ? "ok  " : "FAIL"} ${printable(e.call)}${e.output.trim() ? `\n${printable(e.output.trim()).split("\n").map((l) => `    ${l}`).join("\n")}` : ""}`);
         } else if (e.type === "approval") {
           line(`approval needed: ${printable(e.command)}\n  ${printable(e.reason)}`);
-          const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ")) ?? "n").trim().toLowerCase();
+          const a = ((await ask("  Allow? [y]es once, [a]lways for this one, [n]o: ", signal)) ?? "n").trim().toLowerCase();
           const decision = a === "a" || a === "always" ? "always" : a === "y" || a === "yes" ? "once" : "deny";
+          if (signal.aborted) continue;
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
         } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
         else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
+        else if (e.type === "notice") line(`(${printable(e.text)})`);
         else if (e.type === "changes") {
           if (e.files.length) line(`changed: ${e.files.join(", ")}`);
         } else if (e.type === "error") {
@@ -120,6 +129,8 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           else if (!atLineStart) line("");
           if (e.stopReason === "max_turns") print('(stopped after many steps. Say "continue" to go on.)');
           if (e.stopReason === "stopped") print("(stopped)");
+          if (e.stopReason === "stuck") print("(stopped: it kept repeating the same step)");
+          if (e.checks) print(e.checks.state === "passed" ? `Checked: ${printable(e.checks.command ?? "")} passed.` : e.checks.state === "failed" ? `Not passing: ${printable(e.checks.command ?? "")} failed.` : "No check was run after the last change.")
           break;
         }
       }
@@ -165,7 +176,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
         return false;
       case "apply": {
         const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
-        print(r.merged ? "Applied. The changes were merged into the repository on the server." : "Nothing to apply.");
+        print(r.merged ? `Applied. The changes were merged into ${chat.repo}.` : "Nothing to apply.");
         return false;
       }
       case "discard":
@@ -207,6 +218,32 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
     }
   };
 
+  /** Changes not applied yet are not left behind unseen: apply them, keep them for later, or discard them. */
+  const leave = async (): Promise<void> => {
+    if (!chat.branch) return;
+    let d: { files: string[] };
+    try {
+      d = await client.chatAction<{ files: string[] }>(chat.id, "diff", undefined, "GET");
+      chat = (await client.chat(chat.id)).chat;
+    } catch (e) {
+      return print(`Could not check for changes not applied yet: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (!d.files.length) return;
+    print(`Changes not applied yet:\n${d.files.map((f) => `  ${f}`).join("\n")}`);
+    const a = ((await ask(`[a]pply them to ${chat.repo}, [k]eep them for later, or [x] discard? `)) ?? "k").trim().toLowerCase();
+    try {
+      if (a === "a" || a === "apply") {
+        const r = await client.chatAction<{ merged: boolean }>(chat.id, "apply");
+        print(r.merged ? `Applied to ${chat.repo}.` : "Nothing to apply.");
+      } else if (a === "x" || a === "discard") {
+        await client.chatAction(chat.id, "discard");
+        print("Discarded.");
+      } else print(`Kept on ${chat.branch}. /apply them when you come back.`);
+    } catch (e) {
+      print(`${e instanceof Error ? e.message : String(e)}\nKept on ${chat.branch}.`);
+    }
+  };
+
   for (;;) {
     const line = await ask("you> ");
     if (line === null) break;
@@ -220,5 +257,6 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       print(e instanceof RequestError ? e.message : `error: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
-  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: annex chat --resume ${short(chat.id)}`);
+  await leave();
+  print(`Chat ${short(chat.id)} is saved on the server. Continue it with: ${label} --resume ${short(chat.id)}`);
 }

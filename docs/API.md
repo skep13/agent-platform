@@ -33,6 +33,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Data policies](#data-policies)
 - [Budgets and spend](#budgets-and-spend)
 - [Model evaluations](#model-evaluations)
+- [Previews](#previews)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -1576,6 +1577,22 @@ The terminal client wraps these as `annex project`, `project new <id>
 <action> <owner|granted>`, `project grant`, `project revoke` and `project
 remove`, and takes `--project <id>` on `start`, `code`, `chat` and `list`.
 
+## Send a message while the agent works
+
+```
+POST /api/chats/:id/messages
+{ "text": "also update the readme", "during": true }
+```
+
+- With `during: true` a message to a chat that is working is given to the model before its next step
+  (`202`). In an idle chat it is an ordinary message. Without it, a busy chat answers `409`.
+- Only whoever sent the message being worked on can add to it (`409` for anyone else), because the work
+  runs with their rights. At most five can wait at once.
+- The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
+  `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
+  `{ "state": "passed" | "failed" | "not_run", "command"? }`, from the commands that ran.
+- When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
+
 ## Hand a chat off to a job
 
 When a conversation turns into work that should run on its own, it can
@@ -1814,6 +1831,38 @@ Held alerts also include the Web Push alert (see
 `annex doctor` shows them, and a watcher with `kind: queue` alerts when they
 change.
 
+## Previews
+
+A chat's agent can show its work in the app's preview pane with the
+`show_preview` tool: a site (an `.html` file, with the files beside it), a
+document (Markdown or plain text), a report (Markdown with sources) or a design
+(SVG, PNG, JPEG, GIF or WebP). The tool copies the files under
+`~/.annex/previews/<id>/` (at most 400 files and 25 MB, never hidden files), so
+later edits in the workspace don't change what was shown. A chat keeps its
+newest 50 previews. The chat gets a `preview` event, and
+`GET /api/chats/:id` lists the chat's `previews`.
+
+A report must name its sources (`{ "title", "url" }`, up to 50). Each source
+is marked `read: true` when the chat fetched that page with `web_fetch`, so the
+pane can say which ones were named but never read. A report with no sources is
+refused.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/previews/:id/` | The preview's entry file |
+| `GET /api/previews/:id/<path>` | Another file of the preview |
+
+These need no token: the id is 22 random characters and is the proof, as for
+webhooks. The host checks still apply. Every file is served with a
+`Content-Security-Policy` that puts the page in a sandbox with no origin of
+its own, so a preview's scripts run but can't read cookies, storage or the
+app, and `connect-src 'none'` stops their scripts calling out. Pictures, styles
+and fonts may come from any `https` address, except in a preview from a
+`local-only` chat (`offline: true`), which loads nothing from other machines.
+The app's own page only frames this server, so a preview in the pane can't
+replace itself with a page from elsewhere. Deleting a chat deletes
+its previews, and so does dropping one that is 60 days old.
+
 ## Other endpoints
 
 These exist for the web UI and are not covered by the terminal client.
@@ -1825,8 +1874,7 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, a Hermes folder to import, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
-| `POST /api/import/hermes` | Owner only. Body `{ "from"? }`, else `~/.hermes` of the account the core runs as. Memories become notes, skills Hermes did not ship wait for approval, and its jobs are listed: `{ "notes", "notesSkipped", "skills", "skillsSkipped", "jobs" }`. Hermes is left as it was. `annex import hermes` calls it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |
 

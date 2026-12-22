@@ -120,9 +120,9 @@ const slug = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "jo
 export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
   if (!existsSync(repo)) throw new Error(`The workspace "${repo}" does not exist.`);
   assertGitTrusted(repo);
-  const top = (await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
+  const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" is not a git repository.`);
-  })).trim();
+  })).trim());
   const base = (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
     throw new Error(`The workspace "${repo}" has no commits yet, so a job has nothing to start from.`);
   })).trim();
@@ -302,7 +302,8 @@ export async function resetSandbox(sandbox: Sandbox, sha: string, signal?: Abort
 export async function repoRoot(dir: string): Promise<string | null> {
   if (!existsSync(dir)) return null;
   assertGitTrusted(dir);
-  return (await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim() || null;
+  const top = (await git(dir, ["rev-parse", "--show-toplevel"]).catch(() => "")).trim();
+  return top ? resolve(top) : null;
 }
 
 /** Re-opens a working copy made earlier, if its folder and branch are both still there. */

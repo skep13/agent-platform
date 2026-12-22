@@ -1,0 +1,285 @@
+"""Shared tools the network offers members' agents: read a web page, read a document.
+
+Standard library only. The page reader only fetches public addresses: it resolves the name itself,
+refuses private, loopback, link-local and other non-public addresses (so it can't be pointed at the
+hub's own network), connects to the address it checked, and checks every redirect the same way.
+"""
+import html.parser
+import http.client
+import io
+import ipaddress
+import re
+import socket
+import ssl
+import zipfile
+from urllib.parse import urljoin, urlparse
+
+FETCH_MAX_BYTES = 2 * 1024 * 1024
+FETCH_TIMEOUT = 12
+FETCH_REDIRECTS = 4
+TEXT_MAX_CHARS = 60000
+DOC_MAX_BYTES = 5 * 1024 * 1024
+
+
+class ToolError(Exception):
+    pass
+
+
+def public_ip(host, port):
+    """The first public address for host, or ToolError. Every address the name has must be public,
+    so a name that points both outside and inside can't be used to reach the inside."""
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except socket.gaierror:
+        raise ToolError("that address doesn't exist")
+    addrs = []
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        if getattr(ip, "ipv4_mapped", None):
+            ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast:
+            raise ToolError("only public web addresses can be read")
+        addrs.append(str(ip))
+    if not addrs:
+        raise ToolError("that address doesn't exist")
+    return addrs[0]
+
+
+class _Pinned(http.client.HTTPConnection):
+    def __init__(self, host, ip, port, timeout):
+        super().__init__(host, port, timeout=timeout)
+        self._ip = ip
+
+    def connect(self):
+        self.sock = socket.create_connection((self._ip, self.port), self.timeout)
+
+
+class _PinnedTLS(http.client.HTTPSConnection):
+    def __init__(self, host, ip, port, timeout):
+        super().__init__(host, port, timeout=timeout, context=ssl.create_default_context())
+        self._ip = ip
+
+    def connect(self):
+        sock = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def fetch(url, resolve=public_ip):
+    """GET a public page: (final url, content type, body bytes). Raises ToolError."""
+    for _ in range(FETCH_REDIRECTS + 1):
+        u = urlparse(url)
+        if u.scheme not in ("http", "https") or not u.hostname:
+            raise ToolError("give a full http:// or https:// address")
+        if u.username or u.password:
+            raise ToolError("addresses with a login in them aren't read")
+        port = u.port or (443 if u.scheme == "https" else 80)
+        ip = resolve(u.hostname, port)
+        conn = (_PinnedTLS if u.scheme == "https" else _Pinned)(u.hostname, ip, port, FETCH_TIMEOUT)
+        path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+        try:
+            conn.request("GET", path, headers={"User-Agent": "AnnexReader/1 (+https://network.roomofais.xyz)",
+                                               "Accept": "text/html,text/plain,application/xhtml+xml;q=0.9,*/*;q=0.5",
+                                               "Accept-Encoding": "identity"})
+            r = conn.getresponse()
+            if r.status in (301, 302, 303, 307, 308) and r.getheader("Location"):
+                url = urljoin(url, r.getheader("Location"))
+                continue
+            if r.status >= 400:
+                raise ToolError(f"the page answered {r.status}")
+            body = r.read(FETCH_MAX_BYTES + 1)
+            if len(body) > FETCH_MAX_BYTES:
+                raise ToolError("that page is too big to read")
+            return url, (r.getheader("Content-Type") or "").split(";")[0].strip().lower(), body
+        except (OSError, http.client.HTTPException) as e:
+            raise ToolError(f"couldn't read it: {type(e).__name__}")
+        finally:
+            conn.close()
+    raise ToolError("too many redirects")
+
+
+class _Text(html.parser.HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "template", "head", "nav", "footer", "form"}
+    BLOCK = {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "pre", "blockquote"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip, self.title, self.in_title = [], 0, "", False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip += 1
+        if tag == "title":
+            self.in_title = True
+        if tag in self.BLOCK:
+            self.out.append("\n")
+        if tag in ("h1", "h2", "h3"):
+            self.out.append("# ")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skip:
+            self.skip -= 1
+        if tag == "title":
+            self.in_title = False
+        if tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.title += data
+        elif not self.skip:
+            self.out.append(data)
+
+
+def html_text(raw):
+    p = _Text()
+    p.feed(raw)
+    text = re.sub(r"[ \t\r\f\v]+", " ", "".join(p.out))
+    text = re.sub(r"\n\s*\n+", "\n\n", text).strip()
+    return re.sub(r"\s+", " ", p.title).strip(), text
+
+
+def decode(body):
+    for enc in ("utf-8", "latin-1"):
+        try:
+            return body.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return body.decode("utf-8", "replace")
+
+
+def read_page(url, resolve=public_ip):
+    """The readable text of a public page: {url, title, text}."""
+    final, ctype, body = fetch(url, resolve)
+    if ctype in ("text/html", "application/xhtml+xml") or body.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+        title, text = html_text(decode(body))
+    elif ctype.startswith("text/") or ctype in ("application/json", "application/xml", ""):
+        title, text = "", decode(body)
+    else:
+        raise ToolError(f"that's a {ctype or 'file'}, not a page: use the document reader")
+    return {"url": final, "title": title[:200], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
+
+
+def _xml_text(xml, para_tags):
+    xml = re.sub(r"<(?:%s)\b[^>]*/?>" % "|".join(para_tags), "\n", xml)
+    xml = re.sub(r"<w:tab/>|<text:tab/>", "\t", xml)
+    text = re.sub(r"<[^>]+>", "", xml)
+    import html as _h
+    return re.sub(r"\n\s*\n+", "\n\n", _h.unescape(text)).strip()
+
+
+def read_document(name, data):
+    """Plain text from a document: Word (.docx), OpenDocument (.odt), HTML, Markdown and other text."""
+    if len(data) > DOC_MAX_BYTES:
+        raise ToolError("documents can be up to 5 MB")
+    ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
+    if data[:4] == b"PK\x03\x04":
+        try:
+            z = zipfile.ZipFile(io.BytesIO(data))
+            if "word/document.xml" in z.namelist():
+                info = z.getinfo("word/document.xml")
+                if info.file_size > 50 * 1024 * 1024:
+                    raise ToolError("that document is too big inside")
+                text = _xml_text(z.read("word/document.xml").decode("utf-8", "replace"), ["w:p", "w:br"])
+            elif "content.xml" in z.namelist():
+                if z.getinfo("content.xml").file_size > 50 * 1024 * 1024:
+                    raise ToolError("that document is too big inside")
+                text = _xml_text(z.read("content.xml").decode("utf-8", "replace"), ["text:p", "text:h", "text:line-break"])
+            else:
+                raise ToolError("that zip isn't a Word or OpenDocument file")
+        except zipfile.BadZipFile:
+            raise ToolError("that file is damaged")
+    elif data[:5] == b"%PDF-":
+        raise ToolError("PDFs can't be read yet: paste the text instead")
+    elif ext in ("html", "htm") or data.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
+        text = html_text(decode(data))[1]
+    else:
+        if b"\x00" in data[:4096]:
+            raise ToolError("that isn't a document this can read")
+        text = decode(data)
+    return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
+
+
+# ---- working on files: small edits, and looking things up in a project ----
+LINE_NO = re.compile(r"^\s*\d+\t")
+
+
+def _indent(line):
+    return line[:len(line) - len(line.lstrip(" \t"))]
+
+
+def nearest(content, old):
+    """The lines most like the ones asked for, so a model can copy them right the next time."""
+    lines = content.splitlines()
+    key = max((x.strip() for x in old.splitlines()), key=len, default="")
+    words = {w for w in re.split(r"\W+", key) if len(w) > 2}
+    score = [sum(w in words for w in re.split(r"\W+", x)) for x in lines]
+    best = max(range(len(lines)), key=score.__getitem__, default=0)
+    start = max(0, best - 5) if lines and score[best] else 0
+    return f"from line {start + 1}:\n" + "\n".join(lines[start:start + max(12, len(old.splitlines()) + 10)])[:1500]
+
+
+def replace_once(content, old, new):
+    """Swap one passage of a file. The passage may differ in line-end spaces, copied line numbers, or by being
+    indented differently as a whole block. Returns the new text; ToolError says why not."""
+    if not old.strip():
+        raise ToolError("the [old] part is empty")
+    hits = content.count(old)
+    if hits == 1:
+        return content.replace(old, new)
+    if hits > 1:
+        raise ToolError("the [old] part is there more than once: add the lines around it")
+    lines, want, put = content.split("\n"), old.strip("\n").split("\n"), new.strip("\n").split("\n")
+    if all(LINE_NO.match(x) for x in want):
+        want = [LINE_NO.sub("", x) for x in want]
+        if all(LINE_NO.match(x) for x in put):
+            put = [LINE_NO.sub("", x) for x in put]
+
+    def places(same):
+        return [i for i in range(len(lines) - len(want) + 1) if all(same(lines[i + j], w) for j, w in enumerate(want))]
+    at = places(lambda a, b: a.rstrip() == b.rstrip())
+    if not at:
+        at = places(lambda a, b: a.strip() == b.strip())
+        if len(at) == 1:
+            first = next(j for j, w in enumerate(want) if w.strip())
+            have, gave = _indent(lines[at[0] + first]), _indent(want[first])
+
+            def moved(x):
+                return "" if not x.strip() else have + x[len(gave):] if x.startswith(gave) else None
+            put = [moved(x) for x in put]
+            if None in put or any((moved(w) or "").rstrip() != lines[at[0] + j].rstrip() for j, w in enumerate(want)):
+                at = []
+    if len(at) > 1:
+        raise ToolError("the [old] part is there more than once: add the lines around it")
+    if not at:
+        raise ToolError("the [old] part isn't in the file. The closest part of it, " + nearest(content, "\n".join(want)))
+    return "\n".join(lines[:at[0]] + put + lines[at[0] + len(want):])
+
+
+def look(files, asked, budget):
+    """Answer an AI's [read] and [find] lines from a project's own files: {path: content}, [(what, text)]."""
+    out = []
+    for what, text in asked:
+        text = text.strip()
+        if what == "find":
+            hits = [f"{p}:{i}: {line.strip()[:200]}" for p, c in sorted(files.items())
+                    for i, line in enumerate(c.splitlines(), 1) if text.lower() in line.lower()] if text else []
+            got = f'Lines with "{text[:100]}":\n' + ("\n".join(hits[:60]) or "(none)")
+            if len(hits) > 60:
+                got += f"\n({len(hits) - 60} more)"
+        else:
+            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text)
+            path = (m.group(1) if m else text).strip(" \"'")
+            if path not in files:
+                got = f"There's no file called {path[:200]}. The files: " + (", ".join(sorted(files))[:1500] or "(none yet)")
+            else:
+                lines = files[path].splitlines()
+                a, b = (int(m.group(2)), int(m.group(3))) if m and m.group(2) else (1, len(lines))
+                a = max(1, a)
+                got = f"{path}, lines {a}-{min(b, len(lines))} of {len(lines)}:\n" + "\n".join(lines[a - 1:b])
+        if len(got) > budget:
+            got = got[:max(0, budget)] + "\n(cut: ask for fewer lines, like [read]path 40-120[/read])"
+        budget -= len(got)
+        out.append(got)
+        if budget <= 0:
+            break
+    return "\n\n".join(out)

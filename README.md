@@ -4,11 +4,11 @@
 
 *From [Room of AIs](https://roomofais.xyz).*
 
-Room of AIs is building two distinct products:
+Room of AIs is building two distinct products. Both are free, with nothing to buy:
 
 - **Oriel**, a private personal agent. It is the app in this repository.
 - **Annex**, a model co-op where contributors share capacity and gain access
-  to the wider pool. It is planned; its hub code is in `network/`.
+  to the wider pool. It is open and early; its hub code is in `network/`.
 
 The three marks are in [`brand/`](brand/README.md): Lit windows for Room of
 AIs, the Oriole for Oriel and the Extension for Annex.
@@ -21,7 +21,7 @@ AIs, the Oriole for Oriel and the Extension for Annex.
 ## Oriel, the personal agent
 
 The personal agent is an AI workspace for one owner, in the spirit of
-Hermes, OpenClaw and OpenCode. It has a persistent private workspace and can
+OpenClaw and OpenCode. It has a persistent private workspace and can
 use the owner's local models, API keys and supported AI subscriptions. The
 owner can use it through a desktop app, web UI or terminal, choosing the
 surface that fits the work: a chat-focused app, access from a browser, or a
@@ -37,8 +37,8 @@ owner stays private to that owner; it is not contributed to Annex.
 Annex is a separate shared platform for people whose own setup
 cannot run every model or handle every task. Contributors make local or
 API-key-backed model capacity available to a shared pool. In return, they
-gain access to models and compute contributed by others, with network
-credits or priority access planned as the way to account for contributions.
+gain access to models and compute contributed by others: spare capacity
+goes first to the people whose models have done the most for others.
 Personal subscriptions are never pooled or used by Annex.
 
 Instead of finding, running and coordinating several models yourself, send a
@@ -65,7 +65,7 @@ and shared under that task's rules.
 | Interfaces | Desktop app, web UI and terminal | A separate Annex web experience and network services |
 | Models | Owner's local models, API keys and supported subscriptions | Contributed local models and API-key-backed models |
 | Workspace and machine | Private to the owner | Shared sandboxes are separate from personal machines |
-| Contributor return | Not applicable | Planned network credits or priority access for contributed capacity |
+| Contributor return | Not applicable | Priority for spare capacity, by how much work your models have done for others |
 | Work | Private conversations, coding and jobs | Routed model collaboration, review and sandboxed tests |
 | Relationship | Can optionally call published Annex models | Does not gain access to the personal agent or its environment |
 
@@ -78,8 +78,8 @@ Built for AI developers, homelabbers, students and power users. See
 > the HTTP API and where data is stored; don't run it anywhere you can't
 > afford to lose data. See [docs/ROADMAP.md](docs/ROADMAP.md) for what comes next.
 
-This repository currently contains the early implementation of Oriel. Annex is a separate product and remains in the planning
-stage; its service and shared resources are not part of a personal install.
+This repository currently contains the early implementation of Oriel. Annex is a separate product: its hub is in `network/`,
+and its service and shared resources are not part of a personal install.
 
 ## What works today
 
@@ -171,7 +171,7 @@ stage; its service and shared resources are not part of a personal install.
   supported yet. See [docs/SERVICE.md](docs/SERVICE.md). `annex install
   --system` runs the core under its own account on Linux and macOS.
 - **Desktop app:** `apps/desktop` is a Tauri window around the network hub's
-  sign-in page (email and password, Google, GitHub, Apple or company SSO,
+  sign-in page (email and password, Google, GitHub or company SSO,
   with two-factor codes). Provider sign-ins open in your system browser and
   return to the app through an `annex://` link. It is built by hand and is
   not part of CI.
@@ -180,8 +180,8 @@ stage; its service and shared resources are not part of a personal install.
   (`npm run build:sites -w @agent-platform/chat-design`; `npm run dev:sites`
   to preview them live). See [docs/DEV-SITE.md](docs/DEV-SITE.md) for the
   password-protected test site.
-- **Network hub code:** `network/` holds the hub, connector and sandbox
-  runner ported from the earlier Room of AIs project, with its sign-in. This
+- **Network hub code:** `network/` holds the hub, connector, sandbox runner,
+  tool shop and shared desktop, ported from the earlier Room of AIs project. This
   is Annex code and stays separate from a personal install.
 - **Terminal client:** `annex` starts, lists, shows, watches, approves, stops
   and sends notes to tasks over the [HTTP API](docs/API.md). A note sent to a
@@ -227,11 +227,15 @@ annex install --force       # replace a service file of that name that it did no
 annex uninstall             # stop it and remove what install made
 ```
 
-Once the core is running, `annex chat` starts a chat in the current folder,
-and `annex code "<request>"` runs a coding task on the server (set
-`tasks.workspace` in `config.yaml` first):
+Once the core is running, `annex code` works with the agent on the folder you
+are in: each step shows as it happens, changes go to a working copy first, and
+`/apply` (or saying so when you leave) brings them into your folder. `annex
+chat` is the same session for talking. `annex code "<request>"` hands a coding
+task to the server instead (set `tasks.workspace` in `config.yaml` first):
 
 ```bash
+annex code                                   # work on this folder in the terminal
+annex code --continue                        # pick up the newest session for this folder
 annex chat --continue                        # resume the latest saved chat for this repository
 annex chat --plan                            # read only: no edits or commands
 annex repos                                  # repositories the server lets you work on
@@ -379,6 +383,12 @@ providers:
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md) and [how to report security problems](SECURITY.md).
+
+## Taking part
+
+[CONTRIBUTING.md](CONTRIBUTING.md) to send a change, [SUPPORT.md](SUPPORT.md) for help,
+[GOVERNANCE.md](GOVERNANCE.md) for how decisions are made, [SECURITY.md](SECURITY.md) to report a
+vulnerability privately, and [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Contributors
 
