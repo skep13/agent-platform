@@ -197,6 +197,12 @@ same day) and were not run:
   bubblewrap). Its key is in `~/.config/arty-cli/config.json` or
   `ARTY_API_KEY`.
 
+A task that is too long for one argument (about 28,000 characters in all on
+Windows, 128 KB elsewhere), or that a `.cmd` file cannot take, is refused
+before it is counted, and another worker takes the job. opencode may use keys
+that are billed by use: a run counts as free in Annex's budgets, so set its
+limits with `runsPerHour`, `runsPerDay` and the provider's own spend limit.
+
 Check the flags with `opencode run --help` and `arty --help` before turning
 either on, as for the other two.
 

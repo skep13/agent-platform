@@ -262,6 +262,27 @@ describe("repository files cannot widen a CLI's own permissions", () => {
     }
   });
 
+  it.each([
+    ["a task too long for one argument", "x".repeat(200_000)],
+    ["a task with a NUL character", "a\0b"],
+  ])("refuses %s before the run is counted, so another worker takes it", async (_what, task) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ args: ["--", "{task}"] }) } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    await expect(workers.run("opencode", task, runOptions(temp()))).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    expect(workers.status("opencode").hour).toBe(0);
+  });
+
+  it.runIf(process.platform === "win32")("refuses a task with line breaks for a plain .cmd, rather than failing the job", async () => {
+    const command = join(temp(), "opencode.cmd");
+    writeFileSync(command, "@echo off\r\n");
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ command, args: ["run", "--", "{task}"] }) } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const run = workers.run("opencode", "one\ntwo", runOptions(temp()));
+    await expect(run).rejects.toBeInstanceOf(SubscriptionRefusedError);
+    await expect(run).rejects.toThrow(/line break/);
+    expect(workers.status("opencode").hour).toBe(0);
+  });
+
   it("hands the CLI a task that starts with a dash and holds line breaks and quotes, unchanged and as one argument", async () => {
     const task = '--help "x"\n%PATH% $(id)\n-- \\';
     const show = fake("process.stdout.write(JSON.stringify(process.argv.slice(2)))");

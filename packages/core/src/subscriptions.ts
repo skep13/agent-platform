@@ -18,6 +18,8 @@ const CLOCK_SKEW_MS = 5 * 60_000;
 const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"], opencode: ["opencode.json", "opencode.jsonc", ".opencode"], artycode: [".arty"] };
 /** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
 const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
+const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
+const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
@@ -106,6 +108,20 @@ function configAbove(id: SubscriptionId, root: string): string | undefined {
   return undefined;
 }
 
+function refuseUnpassableArguments(args: string[], platform: NodeJS.Platform = process.platform): void {
+  if (args.some((arg) => arg.includes("\0"))) throw new SubscriptionRefusedError("The task holds a NUL character, which cannot be passed to a CLI");
+  const tooLong = platform === "win32" ? args.reduce((sum, arg) => sum + JSON.stringify(arg).length + 1, 0) > LONGEST_WINDOWS_COMMAND_LINE : args.some((arg) => Buffer.byteLength(arg) > LONGEST_ARGUMENT_BYTES);
+  if (tooLong) throw new SubscriptionRefusedError("The task is too long to pass to this CLI as an argument");
+}
+
+function launchOrRefuse(command: string, args: string[], env: Record<string, string>): Launch {
+  try {
+    return hostLaunch(command, args, env);
+  } catch (error) {
+    throw error instanceof SubscriptionRefusedError ? error : new SubscriptionRefusedError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export class SubscriptionWorkers {
   private runs = emptyRuns();
   private active = new Map<SubscriptionId, Set<AbortController>>();
@@ -184,6 +200,7 @@ export class SubscriptionWorkers {
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));
+    refuseUnpassableArguments(args);
     let command = settings.command;
     let launchArgs = args;
     let windowsVerbatimArguments = false;
@@ -200,7 +217,7 @@ export class SubscriptionWorkers {
       done = watchGitFilesDuring(options.root).finish;
       container = { job, name };
     } else {
-      const launch = hostLaunch(command, args, env);
+      const launch = launchOrRefuse(command, args, env);
       command = launch.command;
       launchArgs = launch.args;
       windowsVerbatimArguments = launch.windowsVerbatimArguments;
