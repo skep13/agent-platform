@@ -1,8 +1,8 @@
 import type { ProviderConfig } from "./config.js";
+import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import type { JobContainer } from "./containers.js";
 import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { HIDDEN_SECRET, mentionsHiddenSecret } from "./mask.js";
 import { DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
 
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
