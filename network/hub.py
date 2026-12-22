@@ -1172,6 +1172,7 @@ class Room(shop.RoomShop):
                 "homes": len(homes), "project": ap["title"] if ap else None, "projects_done": done,
                 "projects_running": len(running),
                 "bench": bool(self.bench_online()), "desktop": bool(self.desk_online()),
+                "tools": len(self.approved_tools()),
                 "contact": self.s.get("contact") or "",
                 "paused": self.s.get("paused") == "1", "today": self.s.agent_messages_today()}
 
@@ -2810,6 +2811,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        if self.path.split("?")[0] == "/api/public":         # the websites show this status; it's the same for everyone
+            self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("X-Frame-Options", "SAMEORIGIN")    # the room shows the city (and /tv both) in frames
         if cookie is not None:
             self.send_header("Set-Cookie", cookie)

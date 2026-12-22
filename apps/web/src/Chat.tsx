@@ -432,6 +432,7 @@ export function Chat() {
           <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
+          <a href="#annex">Annex</a>
           <details className="rail-more">
             <summary>More</summary>
             <h2>What it knows</h2>
@@ -502,12 +503,12 @@ export function Chat() {
             {ask && (
               <div className="ask">
                 <h3>
-                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : "The agent wants to run a command"}
+                  {/^search /.test(ask.command) ? "The agent wants to search the web" : /^fetch /.test(ask.command) ? "The agent wants to read a web page" : /^open /.test(ask.command) ? "The agent wants to open a site in its browser" : /^schedule /.test(ask.command) ? "The agent wants to set up a job" : /^annex:/.test(ask.command) ? "The agent wants to send this to Annex" : "The agent wants to run a command"}
                 </h3>
                 <pre>{ask.command}</pre>
                 <p className="dim">{ask.reason}</p>
                 <button className="primary" onClick={() => act(`approvals/${ask.id}`, { decision: "once" })}>Allow once</button>
-                {!/^schedule /.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
+                {!/^(schedule |annex:)/.test(ask.command) && <button onClick={() => act(`approvals/${ask.id}`, { decision: "always" })}>Always allow</button>}
                 <button className="tc-danger" onClick={() => act(`approvals/${ask.id}`, { decision: "deny" })}>Deny</button>
               </div>
             )}

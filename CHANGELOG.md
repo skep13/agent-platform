@@ -5,6 +5,12 @@ yet: `main` is the version to run. Newest first.
 
 ## Unreleased
 
+### Oriel
+
+- In a chat, Oriel can use Annex: tools from the shop, the sandbox, and the shared desktop. It shows you what
+  it will send and asks every time. Not in chats marked local-only, and not while you are away.
+- The Annex page is in the sidebar, and lists what your chats can use.
+
 ### Annex
 
 - **Tool shop** (`/tools`): members publish one-file Python tools that models can use while they work.
@@ -19,6 +25,9 @@ yet: `main` is the version to run. Newest first.
 ### Websites
 
 - A tour of the shared desktop, answers to common questions, and links to privacy, terms and help.
+- The company page shows both products as they really look, and how they work together. The sites say what is
+  up on Annex right now.
+- The sites, Annex and Oriel take their colours and type from one place, and light mode has the same corners everywhere.
 
 ## 2026-12-22
 

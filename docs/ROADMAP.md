@@ -280,7 +280,7 @@ stacked on #47, since merged and live):
   how long logs, pictures and backups are kept.
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
 
-Still open: Oriel using the tool shop and the desktop from its own chats; lending "hours a day"; your model's role on your own projects;
+Still open: lending "hours a day"; your model's role on your own projects;
 images and PDFs reaching vision models; PDF reading; a lead model reviewing
 the whole project; checkpoints and stand-ins when a model drops mid-task;
 safeguarding if under-18s ever join (the terms say 18+ for now).

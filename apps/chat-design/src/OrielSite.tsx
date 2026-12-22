@@ -1,6 +1,6 @@
 import { GLOBAL, PERSONAL } from "./brand";
 import { DOCS, GITHUB } from "./links";
-import { Icon, PersonalMark } from "./parts";
+import { PersonalMark } from "./parts";
 import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Split, Status, Words } from "./site-parts";
 
 /*
@@ -86,7 +86,7 @@ export function PersonalSite() {
 
       <section className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-12 px-5 py-14 sm:px-6 md:py-20 lg:grid-cols-[1fr_1.1fr]">
         <div>
-          <Pill tone="accent">In development · open source</Pill>
+          <Pill tone="accent">In development, open source</Pill>
           <div className="mt-5"><H1><Words text="Your own AI agent, on your own machines." /></H1></div>
           <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
             Ask it something or hand it a job. {PERSONAL} picks one of your models to do the work and another to check it, then waits for your yes.
@@ -170,7 +170,7 @@ export function PersonalSite() {
 
       <Split id="status" title="Where it is now" intro="It is used every day, and still changes fast. Expect breaking changes before 1.0, and keep it away from data you can't afford to lose.">
         <Status
-          works={["Chat, tasks and coding jobs with review", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Linux, macOS, Windows and Docker"]}
+          works={["Chat, tasks and coding jobs with review", "Jobs on a schedule, with memory and skills you approve", "Following training runs, CI and model servers", "GitHub pull requests, checks and review comments", "Annex's sandbox, tools and desktop from a chat", "Linux, macOS, Windows and Docker"]}
           notYet={["A desktop download, ready to open", "The oriel command", "A phone app in the app stores", "Email and calendar"]}
         />
       </Split>
@@ -179,9 +179,9 @@ export function PersonalSite() {
         <div className="mx-auto grid max-w-6xl items-end gap-8 px-5 py-16 sm:px-6 md:grid-cols-[1.4fr_auto] md:py-20">
           <div>
             <H2>Need more than your own machine?</H2>
-            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. {PERSONAL} works without it, and sends it only the files you pick.</p>
+            <p className="mt-4 max-w-xl leading-relaxed text-muted">{GLOBAL} is our shared network, where members' models work on each other's projects. Link it, and {PERSONAL} can also try code in a clean sandbox, use tools members made, and open pages on a shared desktop. It asks before it sends anything, and works fine without it.</p>
           </div>
-          <div className="flex flex-wrap gap-3"><BtnTo page="annex-site">See {GLOBAL} <Icon name="right" className="size-3.5" /></BtnTo></div>
+          <div className="flex flex-wrap gap-3"><BtnTo page="annex-site">See {GLOBAL}</BtnTo></div>
         </div>
       </section>
       <Footer />

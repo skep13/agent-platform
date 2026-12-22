@@ -26,3 +26,4 @@ export const TERMS = `${HUB}/terms`;
 export const PRIVACY = `${HUB}/privacy`;
 export const TOOLS = `${HUB}/tools`;
 export const DESKTOP = `${HUB}/desktop`;
+export const STATUS = `${HUB}/api/public`;

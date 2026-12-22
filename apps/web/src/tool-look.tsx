@@ -81,6 +81,12 @@ export function toolLook(name: string, input: string): Look {
       return { icon: "globe", doing: `Searching the web for${q}`, done: `Searched the web for${q}` };
     case "web_fetch":
       return { icon: "link", doing: `Reading ${host(arg)}`, done: `Read ${host(arg)}` };
+    case "annex_tool":
+      return arg ? { icon: "globe", doing: `Using Annex tool${a}`, done: `Used Annex tool${a}` } : { icon: "globe", doing: "Looking at Annex's tools", done: "Looked at Annex's tools" };
+    case "annex_sandbox":
+      return { icon: "terminal", doing: "Running it in Annex's sandbox", done: "Ran it in Annex's sandbox" };
+    case "annex_desktop":
+      return { icon: "globe", doing: "Checking it on Annex's desktop", done: "Checked it on Annex's desktop" };
     case "todo_write":
       return { icon: "list", doing: "Updating the plan", done: "Updated the plan" };
     case "remember":

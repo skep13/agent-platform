@@ -117,8 +117,8 @@ export interface ChatServiceDeps {
   sandboxDir: string;
   repos: () => { name: string; path: string }[];
   resolveRepo: (given?: string) => string | null;
-  /** Tools from MCP servers, offered next to the built-in ones. */
-  extraTools?: () => Tool[];
+  /** Tools from MCP servers and Annex, offered next to the built-in ones in the owner's chats. */
+  extraTools?: (view: DataView, unattended: boolean) => Tool[];
   tokenTools?: () => Tool[];
   /** A browser the agent drives in chats the owner is in, and the owner can take over. */
   browser?: Browser;
@@ -519,7 +519,7 @@ export class ChatService {
       this.emit(l, { type: "todo", items });
     });
     const byToken = this.causedByToken(l, job.by);
-    const mcpTools = !byToken ? (this.deps.extraTools?.() ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
+    const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
     const all: Tool[] = [...defaultTools(), todoTool, ...mcpTools];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level);

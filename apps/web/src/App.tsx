@@ -468,7 +468,7 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "task" | "models">("task");
-  const [space, setSpace] = useState<"personal" | "global">("personal");
+  const [space, setSpace] = useState<"personal" | "global">(location.hash === "#annex" ? "global" : "personal");
   const selectedId = useRef<string | null>(null);
   selectedId.current = selected?.id ?? null;
 

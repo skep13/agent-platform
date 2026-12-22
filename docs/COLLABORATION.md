@@ -49,7 +49,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 - **Project files:** SUPPORT, GOVERNANCE, CHANGELOG. The owner should read GOVERNANCE and the policy: the wording is a first draft.
 - **Fixed on the way:** `alpine-bench.sh` called its own `install` instead of the system's; direct sandbox runs
   were never timed out when no project was active.
-- **Left:** Oriel can't use the shop or desktop from its own chats yet.
+- **One design:** `brand/tokens.css` holds the colours and type for Oriel's web app and the hub. The hub's stylesheet,
+  and the bar and footer of its public pages, are built with Tailwind from `apps/chat-design/hub/` into `network/static/`
+  and committed, so running a hub still needs only Python. After changing a hub page, its bar or its colours run
+  `npm run build:hub -w @agent-platform/chat-design`; `npm run check` fails if you forget.
+- **Oriel to Annex:** `packages/core/src/annex-tools.ts` (`annex_tool`, `annex_sandbox`, `annex_desktop`). Each asks the
+  owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
+  that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
+- **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted: no real model was run.
 
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 

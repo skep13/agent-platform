@@ -1,7 +1,7 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL } from "./brand";
 import { CompanyMark, Icon } from "./parts";
-import { CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, SECURITY, SUPPORT, TERMS } from "./links";
+import { BOARD, CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, SECURITY, STATUS, SUPPORT, TERMS } from "./links";
 
 export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
 /** Open a page; section is the id of a part of it to scroll to. */
@@ -114,15 +114,6 @@ export function Pill({ children, tone = "muted" }: { children: ReactNode; tone?:
   return <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-caption font-medium ${c}`}>{children}</span>;
 }
 
-export function Eyebrow({ n, children }: { n?: string; children: ReactNode }) {
-  return (
-    <p className="mb-3 font-mono text-caption tracking-[0.14em] text-accent-text uppercase">
-      {n && <span className="mr-2 text-muted">{n} /</span>}
-      {children}
-    </p>
-  );
-}
-
 export function H1({ children }: { children: ReactNode }) {
   return <h1 className="font-head text-[clamp(2.3rem,5vw,4rem)] leading-[1.04] font-semibold tracking-[-0.035em] text-balance">{children}</h1>;
 }
@@ -143,6 +134,30 @@ export function Split({ id, title, intro, children, tint }: { id: string; title:
         <Reveal className="min-w-0">{children}</Reveal>
       </div>
     </section>
+  );
+}
+
+type NetworkState = { online: number; sandbox: boolean; desktop: boolean; tools: number };
+let asked: Promise<NetworkState | null> | undefined;
+/** What Annex says about itself right now: the same public numbers as its front page. Sends no cookies. */
+const askNetwork = () => (asked ??= fetch(STATUS, { credentials: "omit", referrerPolicy: "no-referrer" })
+  .then(async (r) => {
+    const d = (await r.json()) as { agents?: { online: boolean }[]; bench?: boolean; desktop?: boolean; tools?: number };
+    return r.ok && d.agents ? { online: d.agents.filter((a) => a.online).length, sandbox: !!d.bench, desktop: !!d.desktop, tools: d.tools ?? 0 } : null;
+  })
+  .catch(() => null));
+
+/** One line on what is up on Annex right now. children shows until it answers, and if it can't be reached. */
+export function Live({ children }: { children: ReactNode }) {
+  const [now, setNow] = useState<NetworkState | null>(null);
+  useEffect(() => { let on = true; void askNetwork().then((s) => on && setNow(s)); return () => { on = false; }; }, []);
+  if (!now) return <>{children}</>;
+  const up = [now.sandbox && "the sandbox", now.desktop && "the desktop"].filter(Boolean).join(" and ");
+  return (
+    <span className="inline-flex items-baseline gap-2">
+      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${up ? "bg-accent" : "border border-muted"}`} />
+      <span>Right now: {up ? `${up} ${now.sandbox && now.desktop ? "are" : "is"} up` : "the sandbox and the desktop are down"}, {now.tools} tools in the shop, {now.online === 0 ? "no models" : now.online === 1 ? "1 model" : `${now.online} models`} online.</span>
+    </span>
   );
 }
 
@@ -219,7 +234,7 @@ export function Footer() {
   const columns: [string, ReactNode[]][] = [
     ["Products", [ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
     ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Contributing", CONTRIBUTING), web("Issues", ISSUES)]],
-    ["Company", [ours("About", "roa", "about"), ours("Status", "roa", "status"), web("Help", SUPPORT)]],
+    ["Company", [ours("About", "roa", "about"), web("Annex status", BOARD), web("Help", SUPPORT)]],
     ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), web("Security", SECURITY)]],
   ];
   return (
@@ -238,7 +253,7 @@ export function Footer() {
       </div>
       <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 border-t border-line px-5 py-5 text-small text-muted sm:px-6">
         <span>© 2026 {COMPANY}</span>
-        <span>Apache-2.0 · Made in Wales</span>
+        <span>Made in Wales. Apache 2.0 licence.</span>
       </div>
     </footer>
   );

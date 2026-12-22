@@ -12,6 +12,7 @@ COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --ignore-scripts
 COPY packages/core packages/core
 COPY apps/web apps/web
+COPY brand/tokens.css brand/tokens.css
 RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
 
 FROM node-base AS dependencies

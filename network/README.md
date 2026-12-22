@@ -14,7 +14,7 @@ only the parts listed under "What carries over" in
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
-| `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable. `annex.css` holds the colours and type every page shares, `fonts/` the two fonts (SIL Open Font License) |
+| `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable. `annex.css` is built from `apps/chat-design/hub/annex.css` with Tailwind (`npm run build:hub -w @agent-platform/chat-design`), so change that file, not this one; `fonts/` the two fonts (SIL Open Font License) |
 | `deploy/` | systemd units, installer, auto-update, the Pi and Alpine bench images |
 
 Python standard library only. Run it locally:

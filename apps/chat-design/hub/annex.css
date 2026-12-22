@@ -1,0 +1,87 @@
+/* The Annex hub's stylesheet, before Tailwind builds it: `npm run build:hub -w @agent-platform/chat-design`
+   writes network/static/annex.css, which is committed so the hub itself needs nothing but Python.
+   Public pages (body.site) are laid out with Tailwind classes. The app, admin and sandbox pages keep their
+   own layout and take the colours and type from here. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@import "../../../brand/tokens.css";
+@source "../../../network/static/*.html";
+@source "./*.html";
+
+@theme inline {
+  --color-*: initial;
+  --color-bg: var(--bg); --color-panel: var(--panel); --color-raised: var(--raised); --color-line: var(--line);
+  --color-fg: var(--text); --color-muted: var(--muted);
+  --color-accent: var(--accent-base); --color-accent-strong: var(--accent-strong); --color-accent-ink: var(--accent-ink); --color-accent-text: var(--accent-text);
+  --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
+  --font-sans: var(--font); --font-head: var(--heading); --font-mono: var(--mono);
+  --radius-ui: var(--r); --radius-ui-sm: calc(var(--r) * 0.6); --radius-ui-lg: calc(var(--r) * 1.4);
+  --text-caption: 0.75rem; --text-small: 0.8125rem; --text-ui: 0.875rem; --text-lead: 1.0625rem;
+  --animate-rise: rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-blink: blink 1.4s ease-in-out infinite;
+}
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+@keyframes blink { 50% { opacity: 0.3; } }
+
+@font-face { font-family: "Fraunces"; src: url(/fonts/fraunces.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(/fonts/jetbrains-mono.woff2) format("woff2"); font-weight: 100 800; font-display: swap; }
+
+/* Shorter names the app, admin and sandbox pages use */
+:root { --ink: var(--text); --teal: var(--accent-base); --strong: var(--accent-strong); --accent: var(--accent-text); --sans: var(--font); --display: var(--heading); }
+
+@layer base {
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  html:has(> body.site) { font-size: 112.5%; scroll-behavior: smooth; } /* the same size as the websites */
+  body { margin: 0; background: var(--bg); color: var(--text); font: 400 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  body.site { font-size: 1rem; }
+  ::selection { background: var(--accent-strong); color: #fff; }
+  a { color: var(--accent-text); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+  h1 { font: 600 clamp(1.75rem, 4vw, 2.25rem)/1.15 var(--heading); letter-spacing: -0.02em; text-wrap: balance; }
+  .site :where(h1, h2, h3, p, ul, ol, dl, dd, figure, pre) { margin: 0; }
+  .site :where(h2, h3) { font: inherit; font-weight: 600; }
+  .site :where(ul, ol) { list-style: none; padding: 0; }
+  .site :where(button, input, textarea, select) { font: inherit; color: inherit; }
+  .site :where(button) { background: none; border: 0; padding: 0; cursor: pointer; }
+  .site :where(summary)::-webkit-details-marker { display: none; }
+}
+[hidden] { display: none !important; }
+
+@layer components {
+  .h2 { @apply font-head text-[clamp(1.6rem,3vw,2.2rem)] leading-[1.12] font-semibold tracking-tight text-balance; }
+  .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-ui-sm border border-line px-4 py-2 text-sm leading-tight font-medium whitespace-nowrap text-fg no-underline transition duration-200 hover:border-muted hover:bg-raised; }
+  .btn.go { @apply border-accent-strong bg-accent-strong text-accent-ink hover:border-accent-strong hover:brightness-110; }
+  .btn:disabled { @apply cursor-default opacity-50; }
+  .field { @apply block w-full rounded-ui-sm border border-line bg-bg px-3 py-2.5 text-ui transition placeholder:text-muted focus:border-accent-text; }
+  .label { @apply mt-4 mb-1.5 block text-small font-semibold; }
+  .code { @apply m-0 overflow-auto rounded-ui-sm border border-line bg-bg p-3.5 font-mono text-small leading-relaxed wrap-anywhere whitespace-pre-wrap; }
+  /* a service's state: up, busy or off */
+  .state::before { content: ""; @apply mr-2 inline-block size-2 rounded-full border border-muted align-[1px]; }
+  .state.on::before { @apply border-ok bg-ok; }
+  .state.live::before { @apply animate-blink border-accent bg-accent; }
+  .state.down::before { @apply border-bad bg-bad; }
+  .box { @apply m-auto max-h-[calc(100dvh-2.5rem)] w-[min(46rem,calc(100vw-1.5rem))] overflow-auto rounded-ui-lg border border-line bg-panel p-0 text-fg; }
+  .box::backdrop { background: rgb(0 0 0 / 0.6); }
+  .box[open] { animation: rise 250ms ease-out; }
+
+  /* pages that are mostly text */
+  .doc { @apply mx-auto max-w-3xl px-5 pt-14; }
+  .doc h1 { @apply mb-3; }
+  .doc h2 { @apply mt-12 mb-3 scroll-mt-16 border-t border-line pt-9 font-head text-2xl leading-tight font-semibold tracking-tight; }
+  .doc p { @apply my-4; }
+  .doc ul { @apply my-4 list-disc pl-5; }
+  .doc li { @apply mb-2; }
+  .doc table { @apply my-4 w-full border-collapse text-ui; }
+  .doc th { @apply pr-4 pb-2 text-left text-small font-medium text-muted; }
+  .doc td { @apply border-t border-line py-3 pr-4 align-top first:w-[27%] first:font-semibold; }
+  @media (max-width: 640px) {
+    .doc thead { display: none; }
+    .doc tr { @apply block border-t border-line py-3; }
+    .doc td { @apply block w-auto! border-0 py-0.5; }
+  }
+  .muted { color: var(--muted); }
+}
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } html:has(> body.site) { scroll-behavior: auto; } }

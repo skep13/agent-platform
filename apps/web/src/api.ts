@@ -261,6 +261,7 @@ export interface AnnexStatus {
   owner?: string | null;
   emailOk?: boolean;
   sandbox?: boolean;
+  desktop?: boolean;
   error?: string;
 }
 
@@ -272,6 +273,12 @@ export interface AnnexRun {
   output: string;
   command: string;
   note: string;
+}
+
+export interface AnnexTool {
+  name: string;
+  title: string;
+  about: string;
 }
 
 export interface AnnexHandoff {
@@ -292,6 +299,7 @@ export const api = {
   annexLink: (token: string) => postJson<AnnexStatus>("/api/annex/link", { token }),
   annexUnlink: () => post<{ ok: true }>("/api/annex/unlink"),
   annexSandbox: (files: { path: string; content: string }[], title: string) => postJson<{ run: number }>("/api/annex/sandbox", { files, title }),
+  annexShop: () => fetch("/api/annex/shop").then(json<{ tools: AnnexTool[] }>),
   annexHandoffs: () => fetch("/api/annex/handoffs").then(json<{ handoffs: AnnexHandoff[] }>),
   annexHandoffRun: (id: number) => post<{ task: string }>(`/api/annex/handoffs/${id}/run`),
   annexHandoffReport: (id: number, ok: boolean, note: string) => postJson<{ ok: true }>(`/api/annex/handoffs/${id}/report`, { ok, note }),
