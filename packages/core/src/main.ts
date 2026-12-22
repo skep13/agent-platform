@@ -48,7 +48,7 @@ import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
 import type { ProjectMemory } from "./knowledge.js";
 import { ProjectStore } from "./projects.js";
-import { PreviewStore } from "./previews.js";
+import { previewsFolder, PreviewStore } from "./previews.js";
 
 adoptLegacy();
 
@@ -144,7 +144,7 @@ const chats = agent
       guard,
       projects,
       startJob: (prompt, options) => tasks.create(prompt, options),
-      previews: new PreviewStore(join(annexHome, "previews")),
+      previews: new PreviewStore(previewsFolder(annexHome)),
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;

@@ -12,6 +12,7 @@ import { fail, ok, str, type Tool } from "./tools.js";
  */
 
 export type PreviewKind = "site" | "document" | "report" | "design";
+export const previewsFolder = (home: string): string => join(home, "previews");
 export const PREVIEW_KINDS: PreviewKind[] = ["site", "document", "report", "design"];
 
 export interface PreviewSource {
@@ -63,7 +64,7 @@ export const PREVIEW_TYPES: Record<string, string> = {
 };
 
 /** Limits on what one preview copies. A site is its entry file's folder. */
-export const PREVIEW_LIMITS = { files: 400, bytes: 25 * 1024 * 1024, sources: 50 };
+export const PREVIEW_LIMITS = { files: 400, bytes: 25 * 1024 * 1024, sources: 50, perChat: 50 };
 const SKIPPED = new Set([".git", "node_modules"]);
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const MAX_TITLE = 120;
@@ -182,6 +183,7 @@ export class PreviewStore {
     const site = ext === ".html" || ext === ".htm";
     const id = randomBytes(16).toString("base64url");
     const home = join(this.dir, id);
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {
       copyLimited(site ? dirname(file) : file, join(home, "files"), site);
     } catch (e) {
@@ -199,6 +201,7 @@ export class PreviewStore {
       ...(given.sources ? { sources: given.sources } : {}),
     };
     writeFileSync(join(home, "preview.json"), `${JSON.stringify(preview, null, 2)}\n`, { mode: 0o600 });
+    for (const old of this.forChat(chat).filter((p) => p.id !== id).slice(0, 1 - PREVIEW_LIMITS.perChat)) this.remove(old.id);
     return preview;
   }
 
@@ -236,8 +239,12 @@ export class PreviewStore {
       .sort((a, b) => a.created.localeCompare(b.created));
   }
 
+  private remove(id: string): void {
+    rmSync(join(this.dir, id), { recursive: true, force: true });
+  }
+
   removeChat(chat: string): void {
-    for (const p of this.forChat(chat)) rmSync(join(this.dir, p.id), { recursive: true, force: true });
+    for (const p of this.forChat(chat)) this.remove(p.id);
   }
 }
 

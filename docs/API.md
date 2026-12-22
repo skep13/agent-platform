@@ -1837,8 +1837,9 @@ A chat's agent can show its work in the app's preview pane with the
 `show_preview` tool: a site (an `.html` file, with the files beside it), a
 document (Markdown or plain text), a report (Markdown with sources) or a design
 (SVG, PNG, JPEG, GIF or WebP). The tool copies the files under
-`~/.annex/previews/<id>/` (at most 400 files and 25 MB), so later edits in the
-workspace don't change what was shown. The chat gets a `preview` event, and
+`~/.annex/previews/<id>/` (at most 400 files and 25 MB, never hidden files), so
+later edits in the workspace don't change what was shown. A chat keeps its
+newest 50 previews. The chat gets a `preview` event, and
 `GET /api/chats/:id` lists the chat's `previews`.
 
 A report must name its sources (`{ "title", "url" }`, up to 50). Each source
@@ -1856,7 +1857,7 @@ webhooks. The host checks still apply. Every file is served with a
 `Content-Security-Policy` that puts the page in a sandbox with no origin of
 its own, so a preview's scripts run but can't read cookies, storage or the
 app, and `connect-src 'none'` stops them calling out. Deleting a chat deletes
-its previews.
+its previews, and so does dropping one that is 60 days old.
 
 ## Other endpoints
 

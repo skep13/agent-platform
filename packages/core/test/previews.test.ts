@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import type { Turn, TurnFn } from "../src/llm.js";
 import { createPreviewTool, PREVIEW_LIMITS, previewPolicy, PreviewStore, reportSources, type Preview } from "../src/previews.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
+import { SessionStore, type SavedSession } from "../src/sessions.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore } from "../src/tasks.js";
 import type { ToolContext } from "../src/tools.js";
 
@@ -86,6 +87,35 @@ describe("preview store", () => {
     const store = new PreviewStore(tmp("store"));
     const p = store.add("c", workCopy(), { kind: "site", title: "x", path: "site/index.html" });
     for (const rest of ["NUL", "CON", "COM1", "nul.txt", "..\\preview.json", "..%5Cpreview.json", "C:/Windows/win.ini", "//127.0.0.1/c$/x", "\\\\?\\C:\\Windows\\win.ini", "%00", "%"]) expect(store.file(p.id, rest), rest).toBeNull();
+  });
+
+  it("keeps only a chat's newest previews, and leaves other chats' alone", () => {
+    const root = workCopy();
+    const store = new PreviewStore(tmp("store"));
+    const other = store.add("other", root, { kind: "document", title: "other", path: "reports/heat.md" });
+    const ids = Array.from({ length: PREVIEW_LIMITS.perChat + 2 }, (_, i) => store.add("c", root, { kind: "document", title: `n${i}`, path: "reports/heat.md" }).id);
+    const kept = store.forChat("c").map((p) => p.id);
+    expect(kept).toHaveLength(PREVIEW_LIMITS.perChat);
+    expect(kept).toContain(ids.at(-1));
+    expect(store.get(ids[0]!)).toBeNull();
+    expect(store.get(other.id)).not.toBeNull();
+  });
+
+  it.skipIf(process.platform === "win32")("keeps other accounts on the machine out of the folder that lists the ids", () => {
+    const dir = join(tmp("store"), "previews");
+    new PreviewStore(dir).add("c", workCopy(), { kind: "document", title: "x", path: "reports/heat.md" });
+    expect(statSync(dir).mode & 0o077).toBe(0);
+  });
+
+  it("goes when its chat is dropped for being old", () => {
+    const home = tmp("home");
+    const store = new PreviewStore(join(home, "previews"));
+    const p = store.add("oldchat1", workCopy(), { kind: "document", title: "x", path: "reports/heat.md" });
+    const sessions = new SessionStore(home);
+    sessions.save({ id: "oldchat1", history: [], updated: "2020-01-01T00:00:00.000Z" } as unknown as SavedSession);
+    expect(sessions.list()).toEqual([]);
+    expect(store.get(p.id)).toBeNull();
+    expect(existsSync(join(home, "previews")) ? readdirSync(join(home, "previews")) : []).toEqual([]);
   });
 
   it("refuses a site whose folder is too big", () => {
