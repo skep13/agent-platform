@@ -127,7 +127,8 @@ fn connect(app: &AppHandle) {
     match core::look_at(&target) {
         core::Found::Core => return go(app, start_page(&target, core::known_token(&target, tokens()))),
         core::Found::Other => {
-            return tell(app, "problem", &format!("Something else is using {target}, or the core there is too busy to answer. Close it and try again, or put another address, such as http://127.0.0.1:4401, in .annex/server-url in your home folder."));
+            let other_port = core::home().map(|h| format!(" To use another port instead, {}.", core::port_advice(&h))).unwrap_or_default();
+            return tell(app, "problem", &format!("Something else is using {target}, or the core there is too busy to answer. Stop it and try again.{other_port}"));
         }
         core::Found::Nothing => {}
     }
@@ -155,7 +156,11 @@ fn connect(app: &AppHandle) {
         Err(e) => {
             let why = match e {
                 core::StartError::Spawn(e) => format!("it could not be started ({e})"),
-                core::StartError::Exited(code) => format!("it stopped while starting (exit code {})", code.map_or("none".into(), |c| c.to_string())),
+                core::StartError::Exited(code) => {
+                    let said = core::last_line(&log).unwrap_or_else(|| format!("exit code {}", code.map_or("none".into(), |c| c.to_string())));
+                    let address = home.join(".annex").join("server-url");
+                    format!("it stopped while starting ({said}). If a core already runs at another address, put that address in {}", address.display())
+                }
                 core::StartError::Timeout => "it did not start listening in time".into(),
             };
             tell(app, "problem", &format!("The core on this computer did not start: {why}. Its output is in {}.", log.display()));

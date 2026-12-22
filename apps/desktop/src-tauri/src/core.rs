@@ -192,6 +192,21 @@ pub fn ensure_config(home: &Path, port: u16) -> std::io::Result<(PathBuf, bool)>
     Ok((path, true))
 }
 
+/// How to give the core another port. The app's address and the core's own setting have to agree,
+/// or the app looks in one place while the core listens in another.
+pub fn port_advice(home: &Path) -> String {
+    let address = home.join(".annex").join("server-url");
+    let config = std::env::var_os("AGENT_PLATFORM_CONFIG").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| home.join(".annex").join("config.yaml"));
+    let step = format!("put the new address, such as http://127.0.0.1:4401, in {}", address.display());
+    if config.exists() { format!("{step}, and the same port under server in {}", config.display()) } else { step }
+}
+
+/// The last thing the core wrote to its log, to show why it stopped.
+pub fn last_line(log: &Path) -> Option<String> {
+    let text = String::from_utf8_lossy(&fs::read(log).ok()?).into_owned();
+    text.lines().rev().map(str::trim).find(|l| !l.is_empty()).map(|l| l.chars().take(300).collect())
+}
+
 /// Whether git can run here without setting anything off. On a Mac without the command line
 /// tools, /usr/bin/git only opens Apple's installer, so that case counts as no git.
 pub fn git_available() -> bool {
@@ -441,6 +456,30 @@ mod tests {
         assert!(!written);
         assert_eq!(fs::read_to_string(again).unwrap(), "server:\n  port: 5000\n");
         let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn the_advice_names_both_places_a_port_is_set() {
+        if std::env::var_os("AGENT_PLATFORM_CONFIG").is_some() {
+            return;
+        }
+        let home = scratch("advice");
+        assert!(!port_advice(&home).contains("config.yaml"));
+        ensure_config(&home, 4400).unwrap();
+        let advice = port_advice(&home);
+        assert!(advice.contains(&home.join(".annex").join("server-url").display().to_string()), "{advice}");
+        assert!(advice.contains(&home.join(".annex").join("config.yaml").display().to_string()), "{advice}");
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
+    fn the_last_line_of_the_log_says_why() {
+        let dir = scratch("why");
+        let log = dir.join("core.log");
+        assert_eq!(last_line(&log), None);
+        fs::write(&log, "config: x\ndata error: Another core is using /d.\n\n").unwrap();
+        assert_eq!(last_line(&log).as_deref(), Some("data error: Another core is using /d."));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]

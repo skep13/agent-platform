@@ -28,7 +28,11 @@ this machine or on another one.
    - The core runs with a pipe on its stdin and `ANNEX_EXIT_WITH_PARENT=1`, and prints
      `annex-ready <url>` once it listens. The app waits for that line (up to 45 seconds).
    - If something holds the port but does not answer as a core, the app says so and starts
-     nothing: two cores must not share one data folder.
+     nothing. For another port, put the new address in `~/.annex/server-url` and the same
+     port under `server` in the config.
+   - A core that finds its data folder in use by another core, or its port taken, stops
+     before it touches a stored job (see [SERVICE.md](SERVICE.md#one-core-per-data-directory)),
+     and the app shows why.
 4. **Nothing answers, and the address is another machine:** the app says so, with a Try
    again button. It never starts a core for another machine.
 5. The chat page opens signed in. The owner token rides in the URL fragment, which is

@@ -3,6 +3,7 @@ import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { protectFromJail } from "./jail.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
 import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
@@ -42,7 +43,7 @@ import { ConnectorService } from "./connector-service.js";
 import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
-import { StorageError } from "./storage.js";
+import { holdDataFolder, StorageError } from "./storage.js";
 import { watchSubscriptionSwitch } from "./subscription-switch.js";
 import { Guard, unmeteredSpendLimits } from "./guard.js";
 import type { DataView } from "./data-policy.js";
@@ -62,6 +63,38 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
 
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
+
+function holdDataFolderOrExit(dataDir: string): void {
+  try {
+    holdDataFolder(dataDir);
+  } catch (e) {
+    const reason = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ");
+    if (e instanceof StorageError && e.kind === "unsupported") return console.warn(`warning: nothing keeps a second core off ${dataDir}: ${reason}`);
+    console.error(`data error: ${reason}`);
+    process.exit(1);
+  }
+}
+
+type App = ReturnType<typeof createApp>;
+let openApp: (app: App) => void;
+const opened = new Promise<App>((done) => (openApp = done));
+
+/** Takes the port. Requests that come before the app is ready wait for it. */
+function takePortOrExit(): Promise<AddressInfo> {
+  return new Promise((taken) => {
+    const server = serve({ fetch: async (request, env) => (await opened).fetch(request, env), hostname: config.server.host, port: config.server.port }, taken);
+    server.once("error", (e: NodeJS.ErrnoException) => {
+      const reason = e.code === "EADDRINUSE" ? "it is already in use" : e.message.replace(/\s+/g, " ");
+      console.error(`port error: could not listen on ${config.server.host}:${config.server.port}: ${reason}`);
+      process.exit(1);
+    });
+  });
+}
+
+// Both come before anything stored is read: opening the tasks marks those that were running as
+// failed and starts the waiting ones, which only the one core that will run may do.
+holdDataFolderOrExit(config.dataDir);
+const { port } = await takePortOrExit();
 
 const registry = new Registry(config);
 if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
@@ -252,16 +285,7 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
   mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
-serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {
-  console.log(
-    banner({
-      name: config.brand.name,
-      version,
-      url: `http://${config.server.host}:${info.port}`,
-      providers: registry.providers(),
-      slots,
-    }),
-  );
-  // One plain line a program that started the core (the desktop app) can wait for.
-  if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready ${pageUrl(config.server.host, info.port)}`);
-});
+openApp!(app);
+console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
+// One plain line a program that started the core (the desktop app) can wait for.
+if (process.env.ANNEX_EXIT_WITH_PARENT === "1") console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
