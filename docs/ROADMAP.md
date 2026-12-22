@@ -151,6 +151,7 @@ Some later pieces were built first, to make it usable every day.
   back to free models or refuse.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
+  Secrets it recognises are masked before a message goes to a cloud model.
   A local-only job that no local model can take asks the owner before it goes to
   a named cloud model, and a job that waited too long may move to another model
   the owner listed (`tasks.queue.overflow`), after asking, within its data level

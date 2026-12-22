@@ -95,7 +95,10 @@ set its own level, which its tasks, chats and jobs start from instead of
 Named providers are a rule next to the level (`providers`, with `allow` or
 `forbid`) on a task, chat, scheduled job or project. A local-only task or
 chat that no local model can take asks the owner before one named cloud model
-gets it. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
+gets it. Secrets that can be recognised by their shape or name are masked in
+every message to a model that is not `local-only`
+([API.md](API.md#secrets-are-masked)). See [API.md](API.md#data-policies) and
+[API.md](API.md#projects).
 
 ## Choosing between local and cloud
 

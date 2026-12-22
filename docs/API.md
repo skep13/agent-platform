@@ -1379,6 +1379,24 @@ the budget, the provider rule and the files allow.
   `model`, when nobody is watching the chat (a schedule, a webhook, Telegram),
   when its project was removed, and for a message to a finished task.
 
+### Secrets are masked
+
+Before a message goes to a model that is not marked `local-only`, the core
+replaces the secrets it recognises with `[secret hidden from this model]`: in
+instructions, files, command output, uploads and what was typed.
+
+- Recognised: private key blocks, the key formats of well-known services, JWTs,
+  passwords in URLs, `Bearer` and `Basic` values, and values given to a name that
+  ends in password, secret, token, API key or the like. It goes by shape, so it
+  can miss a secret; the data level is what keeps a file at home.
+- The timeline and the chat on your own machine still show the real text.
+- A tool call that contains the placeholder is refused, so a model cannot write
+  it over the secret in a file.
+- A server of your own counts as a cloud model until its provider is marked
+  `data: local-only`.
+- Not covered: images, and the subscription CLIs, which read the worktree
+  themselves.
+
 ### Provider rules
 
 A level says how private a provider is. A rule names providers: `providers`

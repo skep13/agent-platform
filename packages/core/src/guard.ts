@@ -1,6 +1,7 @@
 import { dayStart, EVERY_LIMIT_KEY, isFreePrice, isMonthlyLimit, isSpendLimit, isTaskLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type TaskBudget, type Totals, type UsageEntry } from "./budgets.js";
 import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, providerRefusal, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
-import type { ChatFn, TurnFn, Usage } from "./llm.js";
+import type { AgentMessage, ChatFn, ChatMessage, TurnFn, Usage } from "./llm.js";
+import { maskMessages } from "./mask.js";
 import type { ModelSettings, ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
 
@@ -298,11 +299,15 @@ export class Guard {
     return result;
   }
 
+  private forModel<M extends AgentMessage | ChatMessage>(model: Destination, messages: M[]): M[] {
+    return model.data === "local-only" ? messages : maskMessages(messages);
+  }
+
   chatFn(chat: ChatFn, job: Job): ChatFn {
     return async (req) => {
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, onUsage }), () => undefined);
+      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: this.forModel(model, req.messages), onUsage }), () => undefined);
     };
   }
 
@@ -310,7 +315,7 @@ export class Guard {
     return async (req) => {
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, onUsage }), (result) => result.usage);
+      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: this.forModel(model, req.messages), onUsage }), (result) => result.usage);
     };
   }
 
