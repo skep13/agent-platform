@@ -207,18 +207,10 @@ def clean_theme(tokens):
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COLORS = ["#e07a5f", "#3d9a8b", "#7b6cd9", "#d4a017", "#4a90d9", "#c2577a", "#6a994e"]
-PROJECT_NAME_RE = re.compile(r"\[name\](.*?)\[/name\]", re.S | re.I)
 DOC_RE = re.compile(r"\[doc\](.*?)(?:\[/doc\]|\Z)", re.S | re.I)   # unclosed block runs to the end
 DONE_RE = re.compile(r"\[done\]", re.I)
-TASK_RE = re.compile(r"\[task\b([^\]]*)\](.*?)(?:\[/task\]|(?=\[task\b)|\Z)", re.S | re.I)
-FILE_RE = re.compile(r"\[file\s+path\s*=\s*[\"']?([^\]\"'\n]+?)[\"']?\s*\]\n?(.*?)(?:\[/file\]|(?=\[(?:file|edit)\s)|\Z)",
-                     re.S | re.I)
-EDIT_RE = re.compile(r"\[edit\s+path\s*=\s*[\"']?([^\]\"'\n]+?)[\"']?\s*\](.*?)\[/edit\]", re.S | re.I)
-SWAP_RE = re.compile(r"\[old\][ \t]*\n?(.*?)\n?[ \t]*\[/old\]\s*\[new\][ \t]*\n?(.*?)\n?[ \t]*\[/new\]", re.S | re.I)
-LOOK_RE = re.compile(r"^[ \t]*\[(read|find)\][ \t]*(.+?)[ \t]*(?:\[/\1\]|$)", re.M | re.I)
 LOOK_ROUNDS, LOOKS_PER_REPLY = 4, 5    # times an AI may look into the project's files on one job, and how much at once
 APPROVE_RE = re.compile(r"\[approve\]", re.I)
-SEARCH_RE = re.compile(r"\[search\][ \t]*(.*?)[ \t]*(?:\[/search\]|$)", re.M | re.I)
 IDEA_RE = re.compile(r"\[idea\](.*?)(?:\[/idea\]|(?=\[idea\])|\Z)", re.S | re.I)
 VERDICT_RE = re.compile(r"\[(new|known)\s+idea\s*=\s*[\"']?(\d{1,9})[\"']?\s*\](.*?)(?=\[(?:new|known)\s+idea|\Z)", re.S | re.I)
 CHANGES_RE = re.compile(r"\[changes\]", re.I)
@@ -478,7 +470,6 @@ def inv_hashes(code):
 
 PASS_ONLY = re.compile(r"^[\s*_`\"'(\[]*pass[\s.!*_`\"')\]]*$", re.I)
 PASS_HEAD = re.compile(r"^[\s*_`\"'(\[]*PASS\b")
-PASS_TAIL = re.compile(r"\s*[*_`(\[]*\bPASS[.!*_`)\]]*\s*$")
 
 
 TYPED_CONTRACTION = re.compile(r"\b(isnt|dont|cant|wont|didnt|doesnt|wasnt|arent|im|ive|youre|theyre|thats|whats|hes|shes|lets)\b", re.I)
@@ -506,7 +497,8 @@ def strip_pass(text):
     t = (text or "").strip()
     if not t or PASS_ONLY.match(t) or PASS_HEAD.match(t):
         return ""
-    return PASS_TAIL.sub("", t).strip()
+    head = t.rstrip(".!*_`)]")
+    return head[:-4].rstrip("*_`([").rstrip() if re.search(r"\bPASS\Z", head[-5:]) else t
 
 
 def vtuple(v):
@@ -1623,8 +1615,8 @@ class Room(shop.RoomShop):
         now = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
         now.update(whole)
         out, wrong = {}, []
-        for path, body in EDIT_RE.findall(FILE_RE.sub("", text)):
-            clean, swaps = self.clean_path(path), SWAP_RE.findall(body)
+        for path, body in tools.EDITS.findall(tools.FILES.sub("", text)):
+            clean, swaps = self.clean_path(path), tools.SWAPS.findall(body)
             if not clean or clean not in now:
                 wrong.append(f"{path[:200]}: there's no such file to edit")
                 continue
@@ -2323,32 +2315,32 @@ class Room(shop.RoomShop):
             self.credit(p, agent)
         text = (text or "").strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to look at the project's files first
-            body = DOC_RE.sub("", EDIT_RE.sub("", FILE_RE.sub("", text)))
-            asked = [(w.lower(), x) for w, x in LOOK_RE.findall(body)]
+            body = DOC_RE.sub("", tools.EDITS.sub("", tools.FILES.sub("", text)))
+            asked = [(w.lower(), x) for w, x in tools.LOOKS.findall(body)]
             if asked:
-                handed = any(x.search(text) for x in (FILE_RE, EDIT_RE, DOC_RE, APPROVE_RE, CHANGES_RE))
+                handed = any(x.search(text) for x in (tools.FILES, tools.EDITS, DOC_RE, APPROVE_RE, CHANGES_RE))
                 if not handed and job.get("looked", 0) < LOOK_ROUNDS:
                     return self.look_again(job, agent, p, asked)
                 if not handed:
-                    text = LOOK_RE.sub("", text).strip()
+                    text = tools.LOOKS.sub("", text).strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to use a tool or the desktop first
-            body = EDIT_RE.sub("", FILE_RE.sub("", text))
+            body = tools.EDITS.sub("", tools.FILES.sub("", text))
             calls = list(shop.CALL_RE.finditer(body))
             if calls:
                 rest = shop.CALL_RE.sub("", body)
                 handed = any(x.search(rest) for x in (DOC_RE, APPROVE_RE, CHANGES_RE))
                 if not handed and not job.get("final"):
-                    drafts = {self.clean_path(m.group(1)): m.group(2) for m in FILE_RE.finditer(text)}
+                    drafts = {self.clean_path(path): body for path, body in tools.FILES.findall(text)}
                     drafts.pop(None, None)
                     c = calls[0]                      # one at a time: the answer usually decides the next step
                     name, given = (c.group(1), c.group(2)) if c.group(1) else ("desktop", c.group(3))
                     return self.use_tool_again(job, agent, p, name, given, drafts)
                 text = shop.CALL_RE.sub("", text).strip()
         if job["kind"] != "compact" and not passed:   # asked to search instead of handing in
-            qs = [q.strip() for q in SEARCH_RE.findall(text) if q.strip()]
+            qs = [q.strip() for q in tools.SEARCHES.findall(text) if q.strip()]
             if qs:
-                rest = SEARCH_RE.sub("", text).strip()
-                handed = any(r.search(rest) for r in (FILE_RE, EDIT_RE, DOC_RE, TASK_RE, APPROVE_RE, CHANGES_RE, IDEA_RE, VERDICT_RE))
+                rest = tools.SEARCHES.sub("", text).strip()
+                handed = any(r.search(rest) for r in (tools.FILES, tools.EDITS, DOC_RE, tools.TASKS, APPROVE_RE, CHANGES_RE, IDEA_RE, VERDICT_RE))
                 if not handed and self.search_on() and not job.get("final"):
                     return self.search_again(job, agent, qs[: int(self.s.num("search_per_reply"))])
                 if not handed and not job.get("final"):
@@ -2378,7 +2370,7 @@ class Room(shop.RoomShop):
 
         if job["kind"] == "plan":
             found = []
-            for attrs, body in TASK_RE.findall(text):
+            for attrs, body in tools.TASKS.findall(text):
                 body = body.strip()
                 if not body:
                     continue
@@ -2397,13 +2389,13 @@ class Room(shop.RoomShop):
             for i, (title, detail, skill, after) in enumerate(found, 1):
                 self.s.add_task(p["id"], title or f"Task {i}", detail, skill,
                                 base + after if 0 < after < i else 0, added_by=agent["name"])
-            nm = PROJECT_NAME_RE.search(text)
+            nm = tools.NAMES.search(text)
             if nm and p.get("created_by") == "room":   # the planner names projects the room started itself
-                name = re.sub(r"[\s*#_`]+", " ", nm.group(1)).strip()[:80]
+                name = re.sub(r"[\s*#_`]+", " ", nm[2]).strip()[:80]
                 if 2 <= len(name):
                     self.s.q("UPDATE projects SET title=? WHERE id=?", (name, p["id"]))
                     self.post("system", "room", f"{agent['name']} named the project: {name}")
-            chat = PROJECT_NAME_RE.sub("", TASK_RE.sub("", text)).strip()
+            chat = tools.NAMES.sub("", tools.TASKS.sub("", text)).strip()
             self.post("agent", agent["name"], (chat[:500] + "\n" if chat else "") +
                       f"[planned {len(found)} tasks: " + "; ".join(f[0] for f in found)[:600] + "]", about=p["id"])
             return self.project_event()
@@ -2412,7 +2404,7 @@ class Room(shop.RoomShop):
             fmax, total_max = int(self.s.num("file_max_chars")), int(self.s.num("files_max_total"))
             used = sum(f["size"] for f in self.s.files(p["id"]))
             wrote, skipped, given = [], [], []
-            for path, content in FILE_RE.findall(text):
+            for path, content in tools.FILES.findall(text):
                 path = self.clean_path(path)
                 m = FENCE_RE.match(content)
                 content = (m.group(1) if m else content).rstrip() + "\n"
@@ -2428,7 +2420,7 @@ class Room(shop.RoomShop):
             skipped += [f"an edit to {w.split(':')[0]}" for w in wrong]
             given = [(a, b) for a, b in given if a not in edited] + [(a, b.rstrip() + "\n") for a, b in edited.items()]
             before = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
-            if t["review"] and given and not DOC_RE.search(FILE_RE.sub("", text)) and not job.get("same") \
+            if t["review"] and given and not DOC_RE.search(tools.FILES.sub("", text)) and not job.get("same") \
                     and all(before.get(a) == b for a, b in given):
                 return self.ask_again(job, agent, lambda: "What you handed in is exactly the version that was sent back to you. "
                                       "Nothing in it changed.", bool(job.get("final")),
@@ -2440,7 +2432,7 @@ class Room(shop.RoomShop):
                     self.s.save_file(p["id"], path, content, agent["name"], t["seq"])
                     used += len(content)
                     wrote.append(path)
-            rest = EDIT_RE.sub("", FILE_RE.sub("", text))
+            rest = tools.EDITS.sub("", tools.FILES.sub("", text))
             doc = "\n\n".join(b.strip() for b in DOC_RE.findall(rest) if b.strip())
             chat = DOC_RE.sub("", rest).strip()
             if not wrote and not doc and not chat:
