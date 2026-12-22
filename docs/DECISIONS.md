@@ -114,13 +114,25 @@ differ.
 | | Choice |
 |---|---|
 | Accent | Teal: `#14a39a`, buttons `#0b7a73` (white labels pass AA), links `#5fd6cc` |
-| Surface | Terminal: near-black `#09090a`, panel `#0e0f10`, raised `#151617`, line `#222325`, text `#e4e4e4`, muted `#86888c`, small 3px corners |
+| Surface | Terminal: near-black `#09090a`, panel `#121314`, raised `#1c1d20`, line `#27292d`, text `#e4e4e4`, muted `#8f9196`. Rounded since 2026-12-22, see below |
 | Type | SF Pro (system font) for text, Fraunces for headings, JetBrains Mono for code |
 | Messages | Bubbles, comfortable spacing |
 | Detail | Full: jobs, members and stats shown |
 | Text | Large by default |
 | Motion | Full, and off when the OS asks for reduced motion |
 | Logos | Room of AIs: Lit windows (was Orbit until 2026-12-19). Oriel: the Oriole (was Prompt until 2026-12-19). Annex: the Extension |
+
+**Rounder and sleeker (owner's call, 2026-12-22).** This replaces the 3px corners.
+
+- Corners: 8px for small bits inside a control, 12px for fields and rows, 20px for cards, and larger for a whole
+  panel. Buttons are fully round. The sizes are in `brand/tokens.css`.
+- Surfaces are told apart by their fill, not by an outline. Lines are kept for fields, dialogs and the rows of a list.
+- Page sections that need setting apart are large rounded panels, not ruled bands. In the apps, the page is a rounded
+  sheet beside the menu.
+- No bevels and no hard offset shadows.
+
+**Free (owner's call, 2026-12-22).** Nobody is charged for anything. Say so plainly, and don't write as if paid plans
+or paid support exist or are coming.
 
 Still true: red only for real problems, and no gradients or glow.
 

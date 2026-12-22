@@ -20,8 +20,8 @@
   --font-mono: var(--font-mono);
   --font-head: var(--font-head);
   --radius-ui: var(--r);
-  --radius-ui-sm: calc(var(--r) * 0.6);
-  --radius-ui-lg: calc(var(--r) * 1.4);
+  --radius-ui-sm: calc(var(--r) * 2 / 3);
+  --radius-ui-lg: calc(var(--r) * 5 / 3);
 }
 
 /* Type scale. Every size is in rem, so the Text size setting, the density
@@ -154,6 +154,13 @@ button { cursor: pointer; }
     color: transparent;
     animation: var(--animate-shimmer);
   }
+
+  /* A group of rows in one rounded card. On a tinted band (.band) the card takes the page colour. */
+  .rows { border-radius: var(--radius-ui-lg); background: var(--rows, var(--panel)); overflow: hidden; }
+  .rows > :not(table) { padding-inline: clamp(1.1rem, 4vw, 1.5rem); }
+  .rows > * + * { border-top: 1px solid var(--line); }
+  .band { --rows: var(--bg); border-radius: calc(var(--r) * 3); background: var(--panel); }
+  .btn { border-radius: 999px; }
 
   .focus-ring { outline: none; }
   .focus-ring:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }

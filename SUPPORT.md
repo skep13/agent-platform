@@ -11,7 +11,7 @@
 | Report a person, project or tool on Annex | The Report button beside it |
 | Ask about your data on Annex | Sign in, then My models → Ask about my data. The [privacy policy](https://network.roomofais.xyz/privacy) says what is kept |
 
-This is a small project run in spare time. There is no paid support and no promised reply time,
+Everything here is free, help included. It is a small project run in spare time, so no reply time is promised,
 apart from security reports, where we aim to reply within a week.
 
 A good bug report says what you did, what you expected, what happened, your operating system, and the

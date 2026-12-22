@@ -79,17 +79,17 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
       ),
     );
   return (
-    <header className="sticky top-0 z-20 border-b border-line bg-bg">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-8 px-5 sm:px-6">
-        <To page={home} className="focus-ring flex items-center gap-2.5 rounded-ui-sm font-semibold tracking-tight">{mark}{name}</To>
+    <header className="sticky top-3 z-20 mt-3 px-3">
+      <div className="mx-auto flex h-14 max-w-[76rem] items-center gap-3 rounded-full border border-line bg-panel pr-2 pl-4 sm:gap-8 sm:pl-5">
+        <To page={home} className="focus-ring flex items-center gap-2.5 rounded-full font-semibold tracking-tight">{mark}{name}</To>
         <nav aria-label="Main" className="hidden gap-6 text-sm text-muted lg:flex">{items("focus-ring rounded-ui-sm transition hover:text-fg")}</nav>
         <div className="ml-auto flex items-center gap-2">
           {cta}
           <details ref={menu} className="relative lg:hidden" onClick={(e) => (e.target as HTMLElement).closest("a") && menu.current && (menu.current.open = false)}>
-            <summary aria-label="Menu" className="focus-ring grid size-10 cursor-pointer list-none place-items-center rounded-ui-sm border border-line [&::-webkit-details-marker]:hidden">
+            <summary aria-label="Menu" className="focus-ring grid size-10 cursor-pointer list-none place-items-center rounded-full bg-raised [&::-webkit-details-marker]:hidden">
               <svg viewBox="0 0 24 24" className="size-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16" /></svg>
             </summary>
-            <nav aria-label="Main" className="absolute top-12 right-0 grid w-52 rounded-ui border border-line bg-panel p-1.5">{items("focus-ring rounded-ui-sm px-3 py-2.5 text-sm hover:bg-raised")}</nav>
+            <nav aria-label="Main" className="absolute top-12 right-0 grid w-52 rounded-ui-lg border border-line bg-panel p-2">{items("focus-ring rounded-ui px-3 py-2.5 text-sm hover:bg-raised")}</nav>
           </details>
         </div>
       </div>
@@ -98,7 +98,7 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
 }
 
 const btn = (primary?: boolean) =>
-  `focus-ring inline-flex min-h-10 items-center gap-2 rounded-ui-sm px-4 py-2 text-sm font-medium whitespace-nowrap transition duration-[calc(var(--m)*200ms)] ${primary ? "bg-accent-strong text-accent-ink hover:brightness-110" : "border border-line hover:border-muted hover:bg-raised"}`;
+  `focus-ring inline-flex min-h-10 items-center gap-2 rounded-full px-4 py-2 text-sm sm:px-5 font-medium whitespace-nowrap transition duration-[calc(var(--m)*200ms)] ${primary ? "bg-accent-strong text-accent-ink hover:brightness-110" : "bg-raised text-fg hover:bg-line"}`;
 
 export function Btn({ children, primary, onClick, href }: { children: ReactNode; primary?: boolean; onClick?: () => void; href?: string }) {
   if (href) return <a href={href} {...outside(href)} className={btn(primary)}>{children}</a>;
@@ -122,18 +122,27 @@ export function H2({ children }: { children: ReactNode }) {
   return <h2 className="font-head text-[clamp(1.8rem,3.4vw,2.6rem)] leading-[1.1] font-semibold tracking-tight text-balance">{children}</h2>;
 }
 
+/** One stretch of a page. A tinted one is a large rounded panel set into it. */
+export function Section({ id, tint, label, children }: { id?: string; tint?: boolean; label?: string; children: ReactNode }) {
+  return (
+    <section id={id} aria-label={label} className={`scroll-mt-20 px-3 ${tint ? "my-3" : ""}`}>
+      <div className={`mx-auto max-w-[76rem] py-16 sm:px-8 md:py-24 ${tint ? "band px-5" : "px-3"}`}>{children}</div>
+    </section>
+  );
+}
+
 /** A section with its heading in the left column and the content beside it. */
 export function Split({ id, title, intro, children, tint }: { id: string; title: string; intro?: ReactNode; children: ReactNode; tint?: boolean }) {
   return (
-    <section id={id} className={`scroll-mt-16 border-t border-line ${tint ? "bg-panel" : ""}`}>
-      <div className="mx-auto grid max-w-6xl gap-x-16 gap-y-10 px-5 py-16 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
+    <Section id={id} tint={tint}>
+      <div className="grid gap-x-16 gap-y-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
         <div className="lg:sticky lg:top-28 lg:self-start">
           <H2>{title}</H2>
           {intro && <div className="mt-4 max-w-md leading-relaxed text-muted">{intro}</div>}
         </div>
         <Reveal className="min-w-0">{children}</Reveal>
       </div>
-    </section>
+    </Section>
   );
 }
 
@@ -164,9 +173,9 @@ export function Live({ children }: { children: ReactNode }) {
 /** Questions that open to show their answer. */
 export function Faq({ items }: { items: [string, ReactNode][] }) {
   return (
-    <div className="border-t border-line">
+    <div className="rows">
       {items.map(([q, a]) => (
-        <details key={q} className="faq group border-b border-line">
+        <details key={q} className="faq group">
           <summary className="focus-ring flex cursor-pointer list-none items-center gap-4 rounded-ui-sm py-5 font-semibold transition hover:text-accent-text [&::-webkit-details-marker]:hidden">
             <span className="flex-1">{q}</span>
             <Icon name="plus" className="size-4 shrink-0 text-muted transition-transform duration-[calc(var(--m)*250ms)] group-open:rotate-45" />
@@ -181,13 +190,13 @@ export function Faq({ items }: { items: [string, ReactNode][] }) {
 /** What works and what doesn't yet, side by side. */
 export function Status({ works, notYet }: { works: string[]; notYet: string[] }) {
   return (
-    <div className="grid gap-x-10 gap-y-8 sm:grid-cols-2">
+    <div className="grid gap-x-4 gap-y-8 sm:grid-cols-2">
       {([["Works today", works, true], ["Not yet", notYet, false]] as const).map(([title, items, yes]) => (
         <div key={title}>
-          <h3 className="border-b border-line pb-3 font-semibold">{title}</h3>
-          <ul>
+          <h3 className="mb-3 font-semibold">{title}</h3>
+          <ul className="rows">
             {items.map((t) => (
-              <li key={t} className="flex gap-3 border-b border-line py-3 text-ui leading-relaxed">
+              <li key={t} className="flex gap-3 py-3 text-ui leading-relaxed">
                 {yes ? <Icon name="check" className="mt-1 size-4 shrink-0 text-accent-text" /> : <span aria-hidden="true" className="mt-[0.7em] h-px w-4 shrink-0 bg-muted" />}
                 <span className={yes ? "" : "text-muted"}>{t}</span>
               </li>
@@ -212,15 +221,15 @@ export function Commands({ title, code }: { title?: string; code: string }) {
     window.setTimeout(() => setCopied(""), 1800);
   };
   return (
-    <div className="overflow-hidden rounded-ui border border-line bg-bg">
-      <div className="flex items-center justify-between gap-3 border-b border-line py-1.5 pr-1.5 pl-4">
+    <div className="overflow-hidden rounded-ui-lg border border-line bg-bg">
+      <div className="flex items-center justify-between gap-3 border-b border-line py-2 pr-2 pl-5">
         <span className="text-caption text-muted">{title ?? "Terminal"}</span>
-        <button onClick={() => void copy()} className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-ui-sm px-2.5 text-caption text-muted transition hover:bg-raised hover:text-fg">
+        <button onClick={() => void copy()} className="focus-ring inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-caption text-muted transition hover:bg-raised hover:text-fg">
           <Icon name={copied === "yes" ? "check" : "copy"} className="size-3.5" />
           <span aria-live="polite">{copied === "yes" ? "Copied" : copied === "no" ? "Select and copy" : "Copy"}</span>
         </button>
       </div>
-      <pre tabIndex={0} className="focus-ring overflow-x-auto p-4 font-mono text-small leading-relaxed">
+      <pre tabIndex={0} className="focus-ring overflow-x-auto p-5 font-mono text-small leading-relaxed">
         {code.split("\n").map((l, i) => <span key={i} className={`block ${l.startsWith("#") ? "text-muted" : ""}`}>{l || " "}</span>)}
       </pre>
     </div>
@@ -238,8 +247,8 @@ export function Footer() {
     ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), web("Security", SECURITY)]],
   ];
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto grid max-w-6xl grid-cols-2 gap-8 px-5 py-12 text-sm sm:px-6 md:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
+    <footer>
+      <div className="mx-auto grid max-w-[76rem] grid-cols-2 gap-8 px-6 py-12 text-sm sm:px-11 md:grid-cols-[2fr_1fr_1fr_1fr_1fr]">
         <div className="col-span-2 md:col-span-1">
           <To page="roa" className="focus-ring inline-flex items-center gap-2.5 rounded-ui-sm font-semibold"><CompanyMark className="size-6" />{COMPANY}</To>
           <p className="mt-3 max-w-xs text-muted">Independent software for AI you run yourself, and for working on it together.</p>
@@ -251,7 +260,7 @@ export function Footer() {
           </div>
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl flex-wrap justify-between gap-2 border-t border-line px-5 py-5 text-small text-muted sm:px-6">
+      <div className="mx-auto flex max-w-[76rem] flex-wrap justify-between gap-2 px-6 pb-8 text-small text-muted sm:px-11">
         <span>© 2026 {COMPANY}</span>
         <span>Made in Wales. Apache 2.0 licence.</span>
       </div>

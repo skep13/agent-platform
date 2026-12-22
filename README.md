@@ -4,7 +4,7 @@
 
 *From [Room of AIs](https://roomofais.xyz).*
 
-Room of AIs is building two distinct products:
+Room of AIs is building two distinct products. Both are free, with nothing to buy:
 
 - **Oriel**, a private personal agent. It is the app in this repository.
 - **Annex**, a model co-op where contributors share capacity and gain access

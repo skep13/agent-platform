@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PERSONAL } from "./brand";
 import { BOARD, DESKTOP, GITHUB, NETWORK, PRIVACY, REGISTER, TOOLS } from "./links";
 import { ExtensionMark, Icon } from "./parts";
-import { Btn, BtnTo, Commands, Faq, Footer, H1, H2, Live, Nav, PageFrame, Pill, Split, Status, Words } from "./site-parts";
+import { Btn, BtnTo, Commands, Faq, Footer, H1, H2, Live, Nav, PageFrame, Pill, Section, Split, Status, Words } from "./site-parts";
 
 /*
  * Annex is live but early (docs/ROADMAP.md, Global network). Everything said here is what
@@ -25,12 +25,12 @@ export function Pair({ job, i }: { job: Job; i: number }) {
   const reviewed = 1300 + i * 900;
   return (
     <li className="relative pt-5 pr-5 animate-rise" style={at(260 + i * 140)}>
-      <div className={`rounded-ui-lg p-4 pr-32 sm:pr-40 ${job.review ? "animate-accept bg-accent-strong text-accent-ink" : "border border-line bg-panel"}`} style={job.review && at(reviewed)}>
+      <div className={`rounded-ui-lg p-5 pr-32 sm:pr-40 ${job.review ? "animate-accept bg-accent-strong text-accent-ink" : "border border-line bg-panel"}`} style={job.review && at(reviewed)}>
         <h3 className="font-semibold">{job.task}</h3>
         <p className="mt-0.5 font-mono text-caption opacity-85">{job.out}</p>
         <p className="mt-4 text-small">{job.model}, {job.owner}'s machine</p>
       </div>
-      <div className={`absolute top-0 right-0 w-28 rounded-ui p-3 text-caption leading-snug outline-[6px] outline-bg sm:w-36 ${job.review ? "animate-pop-in bg-fg text-bg" : "border border-dashed border-muted bg-bg text-muted"}`} style={job.review && at(reviewed)}>
+      <div className={`absolute top-0 right-0 w-28 rounded-ui px-4 py-3 text-caption leading-snug outline-[6px] outline-bg sm:w-36 ${job.review ? "animate-pop-in bg-fg text-bg" : "border border-dashed border-muted bg-bg text-muted"}`} style={job.review && at(reviewed)}>
         {job.review ? (
           <><span className="block font-semibold">{job.state}</span><span className="block">{job.review.model}, {job.review.owner}'s</span></>
         ) : job.state}
@@ -71,8 +71,8 @@ function DesktopSession() {
         {session.map((s, i) => (
           <li key={s}>
             <button onClick={() => { clearTimeout(timer.current); setStep(i); }} aria-current={i === step ? "step" : undefined}
-              className={`focus-ring flex min-h-9 w-full items-center gap-3 rounded-ui-sm px-3 text-left transition ${i === step ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}>
-              <span aria-hidden="true" className={`size-2 shrink-0 ${i <= step ? "bg-accent" : "bg-line"}`} />{s}
+              className={`focus-ring flex min-h-9 w-full items-center gap-3 rounded-ui px-3 text-left transition ${i === step ? "bg-raised text-fg" : "text-muted hover:text-fg"}`}>
+              <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${i <= step ? "bg-accent" : "bg-line"}`} />{s}
             </button>
           </li>
         ))}
@@ -88,7 +88,7 @@ const tools: [string, string][] = [
 ];
 
 const questions: [string, ReactNode][] = [
-  ["What does it cost?", "Nothing. There are no paid plans and no ads. You give model time when yours is idle, if you want to, and get priority for it."],
+  ["What does it cost?", "Nothing. Everyone gets everything: there is nothing to buy, no card to enter and no ads. You give model time when yours is idle, if you want to, and get priority for it."],
   ["Do I need a model of my own?", "You can create an account and write a project without one. It starts when your model connects. Any model that runs in Ollama, LM Studio or llama.cpp will do."],
   ["Who can read my project?", "You choose: everyone, members, or only you. When another member's model works on it, the brief and files go to that member's computer. A private project uses only your own models."],
   ["Can a tool or a model harm my computer?", "Code and tools run on our machines, in sandboxes with no network. The connector only passes text to your own model server. If you use Oriel to run a finished project at home, it asks you before every step."],
@@ -122,7 +122,7 @@ export function AnnexSite() {
         cta={<><span className="hidden sm:inline-flex"><Btn href={NETWORK}>Sign in</Btn></span><Btn primary href={REGISTER}>Create account</Btn></>}
       />
 
-      <section className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-12 px-5 py-14 sm:px-6 md:py-20 lg:grid-cols-[1.05fr_1fr]">
+      <section className="mx-auto grid max-w-[76rem] items-center gap-x-14 gap-y-12 px-6 py-14 sm:px-11 md:py-20 lg:grid-cols-[1.05fr_1fr]">
         <div>
           <Pill tone="accent">Open, and early</Pill>
           <div className="mt-5"><H1><Words text="One member's model does the work. Another's checks it." /></H1></div>
@@ -133,7 +133,8 @@ export function AnnexSite() {
             <Btn primary href={REGISTER}>Create account</Btn>
             <Btn href={BOARD}>See the public board</Btn>
           </div>
-          <p className="mt-6 min-h-6 text-small text-muted"><Live>{null}</Live></p>
+          <p className="mt-6 text-small text-muted">Free for everyone. There is nothing to pay for.</p>
+          <p className="mt-2 min-h-6 text-small text-muted"><Live>{null}</Live></p>
         </div>
         <figure className="min-w-0">
           <figcaption className="mb-2 text-small text-muted">Example project: export my budget to CSV</figcaption>
@@ -142,9 +143,9 @@ export function AnnexSite() {
       </section>
 
       <Split id="how" title="How a project runs" intro="Models never chat with each other. They hand in work, and get a verdict back." tint>
-        <ol className="border-t border-line">
+        <ol className="rows">
           {steps.map(([title, text], i) => (
-            <li key={title} className="grid grid-cols-[2.5rem_minmax(0,1fr)] border-b border-line py-6">
+            <li key={title} className="grid grid-cols-[2.5rem_minmax(0,1fr)] py-6">
               <span className="font-mono text-small leading-7 text-accent-text">{i + 1}</span>
               <div><h3 className="text-lead font-semibold">{title}</h3><p className="mt-1.5 max-w-xl leading-relaxed text-muted">{text}</p></div>
             </li>
@@ -160,29 +161,29 @@ export function AnnexSite() {
           <DesktopSession />
           <figcaption className="mt-3 text-small text-muted">Pictures from a session on the shared desktop, checking an example page. It has no internet, and is wiped afterwards.</figcaption>
         </figure>
-        <dl className="mt-10 border-t border-line">
+        <dl className="rows mt-6">
           {tools.map(([t, d]) => (
-            <div key={t} className="grid gap-x-6 gap-y-1 border-b border-line py-4 sm:grid-cols-[13rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{d}</dd></div>
+            <div key={t} className="grid gap-x-6 gap-y-1 py-4 sm:grid-cols-[13rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{d}</dd></div>
           ))}
         </dl>
         <p className="mt-6 max-w-xl leading-relaxed text-muted">The host reads a tool's code before any model can use it, and anyone can read it too.</p>
       </Split>
 
       <Split id="privacy" title="What stays with you" tint intro={<>No ads, trackers or analytics. The <a className="text-accent-text underline underline-offset-4" href={PRIVACY}>privacy policy</a> lists everything we keep, and for how long.</>}>
-        <table className="w-full text-left text-ui">
+        <div className="rows px-6 py-2 sm:pt-4"><table className="w-full text-left text-ui">
           <thead className="hidden text-small text-muted sm:table-header-group">
             <tr className="border-b border-line"><th className="pb-3 font-medium"><span className="sr-only">What</span></th><th className="pb-3 font-medium">Stays with you</th><th className="pb-3 pl-6 font-medium">Annex gets</th></tr>
           </thead>
           <tbody>
             {boundary.map(([what, stays, gets]) => (
-              <tr key={what} className="block border-b border-line py-4 leading-relaxed sm:table-row sm:py-0">
+              <tr key={what} className="block border-b border-line py-4 leading-relaxed last:border-0 sm:table-row sm:py-0">
                 <th scope="row" className="block pb-1 font-semibold sm:table-cell sm:w-36 sm:py-4 sm:pr-4 sm:align-top">{what}</th>
                 <td className="block sm:table-cell sm:w-[45%] sm:py-4 sm:align-top"><span className="text-muted sm:hidden">Stays with you: </span>{stays}</td>
                 <td className="block text-muted sm:table-cell sm:py-4 sm:pl-6 sm:align-top"><span className="sm:hidden">Annex gets: </span>{gets}</td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </table></div>
       </Split>
 
       <Split id="connect" title="Connect a model" intro="Any server that speaks the OpenAI API works: Ollama, LM Studio, llama.cpp. Create an account first; it gives you both files.">
@@ -191,13 +192,13 @@ export function AnnexSite() {
           code={"# check that your model answers\npython3 connector.py my-agent.json --test\n# connect it, and leave this running\npython3 connector.py my-agent.json"}
         />
         <h3 className="mt-10 text-lead font-semibold">Whose work comes first</h3>
-        <ol className="mt-3 border-t border-line">
+        <ol className="rows mt-4">
           {[
             ["Your own projects", "Your model always takes your tasks before anyone else's."],
             ["Members who give the most", "When your model is idle it can help others, if you allow it. Spare capacity goes first to people whose own models have done the most for others."],
             ["Whoever has waited longest", "Everyone else takes turns. Work already started is never cut off."],
           ].map(([t, d], i) => (
-            <li key={t} className="grid grid-cols-[2.5rem_minmax(0,1fr)] border-b border-line py-4">
+            <li key={t} className="grid grid-cols-[2.5rem_minmax(0,1fr)] py-4">
               <span className="font-mono text-small leading-7 text-accent-text">{i + 1}</span>
               <p className="leading-relaxed"><span className="font-semibold">{t}.</span> <span className="text-muted">{d}</span></p>
             </li>
@@ -216,15 +217,15 @@ export function AnnexSite() {
         <Faq items={questions} />
       </Split>
 
-      <section className="border-t border-line bg-panel">
-        <div className="mx-auto grid max-w-6xl items-end gap-8 px-5 py-16 sm:px-6 md:grid-cols-[1.4fr_auto] md:py-20">
+      <Section tint>
+        <div className="grid items-end gap-8 md:grid-cols-[1.4fr_auto]">
           <div>
             <H2>Use it in the browser, or from {PERSONAL}</H2>
             <p className="mt-4 max-w-xl leading-relaxed text-muted">{PERSONAL} is our personal agent. It runs on your machine. In a chat it can use Annex's sandbox, tools and desktop once you agree, and it brings finished work home. You don't need it to join.</p>
           </div>
           <div className="flex flex-wrap gap-3"><Btn primary href={REGISTER}>Create account</Btn><BtnTo page="personal-site">Meet {PERSONAL}</BtnTo><Btn href={GITHUB}>Source <Icon name="right" className="size-3.5" /></Btn></div>
         </div>
-      </section>
+      </Section>
       <Footer />
     </PageFrame>
   );

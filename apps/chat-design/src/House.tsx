@@ -15,7 +15,7 @@ const files: [name: string, note: string][] = [["index.html", "the page"], ["not
 
 function Room({ lit, className = "", children, label }: { lit?: boolean; className?: string; children: ReactNode; label: string }) {
   return (
-    <div role="group" aria-label={label} className={`relative flex min-w-0 flex-col rounded-ui-lg border p-4 transition-colors duration-[calc(var(--m)*500ms)] ${lit ? "border-accent bg-accent/10" : "border-line bg-panel"} ${className}`}>
+    <div role="group" aria-label={label} className={`relative flex min-w-0 flex-col rounded-[1.75rem] border p-5 transition-colors duration-[calc(var(--m)*500ms)] ${lit ? "border-accent bg-accent/10" : "border-transparent bg-panel"} ${className}`}>
       {children}
     </div>
   );
@@ -49,7 +49,7 @@ export function House() {
     if (c === "sent" && !still) timer.current = window.setTimeout(() => next(1), 1300);
     pressed.current = true;
   };
-  const button = "focus-ring min-h-10 rounded-ui-sm px-3.5 text-ui font-medium transition";
+  const button = "focus-ring min-h-10 rounded-full px-4.5 text-ui font-medium transition";
 
   return (
     <figure className="min-w-0">
@@ -57,10 +57,10 @@ export function House() {
         <Room label={PERSONAL} lit className="col-span-2 sm:order-2 sm:col-span-1">
           <Title mark={<PersonalMark className="size-5" />} note="on your machine">{PERSONAL}</Title>
           <div className="space-y-2.5 text-ui leading-snug" aria-live="polite">
-            <p className="ml-auto w-fit max-w-[92%] rounded-ui bg-accent-strong px-3 py-2 text-accent-ink">Can I add a row to my budget page?</p>
+            <p className="ml-auto w-fit max-w-[92%] rounded-ui-lg rounded-br-ui-sm bg-accent-strong px-4 py-2.5 text-accent-ink">Can I add a row to my budget page?</p>
             {choice === "ask" && <p>I read the page. To be sure, I'd like to open it and click through it on {GLOBAL}'s desktop.</p>}
             {choice === "sent" && !done && <p className="animate-msg-in">Checking it on {GLOBAL}'s desktop…</p>}
-            {choice === "sent" && done && <p className="animate-msg-in">Yes. I added Food, and the total changed to £880.40.</p>}
+            {choice === "sent" && done && <p className="animate-msg-in">Yes. I added Food, and the total changed to 880.40.</p>}
             {choice === "kept" && <p className="animate-msg-in">Nothing was sent. The code looks right, but I haven't tried it.</p>}
           </div>
         </Room>
@@ -73,14 +73,14 @@ export function House() {
               <p className="mt-1.5 text-small leading-snug text-muted">Oriel asks this every time.</p>
               <div className="mt-auto flex flex-wrap gap-2 pt-4">
                 <button ref={allow} onClick={() => choose("sent")} className={`${button} bg-accent-strong text-accent-ink hover:brightness-110`}>Allow once</button>
-                <button onClick={() => choose("kept")} className={`${button} border border-line hover:border-muted hover:bg-raised`}>Keep it here</button>
+                <button onClick={() => choose("kept")} className={`${button} bg-raised hover:bg-line`}>Keep it here</button>
               </div>
             </>
           ) : (
             <>
               <p className="text-ui leading-snug">{choice === "sent" ? <>You sent one file, <code className="font-mono text-small">index.html</code>.</> : "You kept everything on your machine."}</p>
               <p className="mt-1.5 text-small leading-snug text-muted">{choice === "sent" ? "The desktop wipes it afterwards. Its pictures are kept for 30 days." : "Oriel carries on with what it has."}</p>
-              <div className="mt-auto pt-4"><button ref={again} onClick={() => choose("ask")} className={`${button} border border-line hover:border-muted hover:bg-raised`}>{choice === "sent" ? "Start again" : "Change my mind"}</button></div>
+              <div className="mt-auto pt-4"><button ref={again} onClick={() => choose("ask")} className={`${button} bg-raised hover:bg-line`}>{choice === "sent" ? "Start again" : "Change my mind"}</button></div>
             </>
           )}
         </Room>
@@ -91,7 +91,7 @@ export function House() {
             {files.map(([name, note], i) => {
               const out = i === 0 && choice === "sent";
               return (
-                <li key={name} className={`flex items-baseline justify-between gap-2 rounded-ui-sm border px-2.5 py-2 transition-colors duration-[calc(var(--m)*500ms)] ${out ? "border-accent text-fg" : "border-transparent bg-raised"}`}>
+                <li key={name} className={`flex items-baseline justify-between gap-2 rounded-ui border px-3 py-2.5 transition-colors duration-[calc(var(--m)*500ms)] ${out ? "border-accent text-fg" : "border-transparent bg-raised"}`}>
                   {name}<span className="font-sans text-caption text-muted">{out ? "copy sent" : note}</span>
                 </li>
               );
@@ -103,7 +103,7 @@ export function House() {
           <Title mark={<ExtensionMark className="size-5" />} note={choice === "sent" ? "shared desktop" : "light off"}>{GLOBAL}</Title>
           {choice === "sent" ? (
             <div className="animate-fade-in">
-              <div className="relative aspect-[16/10] overflow-hidden rounded-ui-sm border border-line bg-raised">
+              <div className="relative aspect-[16/10] overflow-hidden rounded-ui border border-line bg-raised">
                 {steps.map((s, i) => (
                   <img key={s} src={`../assets/shots/desktop-${i + 1}.webp`} width="1280" height="800" alt={i === step ? `The desktop after: ${s}` : ""} aria-hidden={i !== step}
                     className={`absolute inset-0 size-full transition-opacity duration-[calc(var(--m)*300ms)] ${i <= step ? "opacity-100" : "opacity-0"}`} />
@@ -112,7 +112,7 @@ export function House() {
               <p className="mt-2 truncate font-mono text-caption text-muted">{steps[step]}</p>
             </div>
           ) : (
-            <p className="grid flex-1 place-items-center rounded-ui-sm border border-dashed border-line p-4 text-center text-ui leading-snug text-muted">It has nothing of yours.</p>
+            <p className="grid flex-1 place-items-center rounded-ui border border-dashed border-line p-4 text-center text-ui leading-snug text-muted">It has nothing of yours.</p>
           )}
         </Room>
       </div>

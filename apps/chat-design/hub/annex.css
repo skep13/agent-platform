@@ -16,7 +16,7 @@
   --color-accent: var(--accent-base); --color-accent-strong: var(--accent-strong); --color-accent-ink: var(--accent-ink); --color-accent-text: var(--accent-text);
   --color-ok: var(--ok); --color-warn: var(--warn); --color-bad: var(--bad);
   --font-sans: var(--font); --font-head: var(--heading); --font-mono: var(--mono);
-  --radius-ui: var(--r); --radius-ui-sm: calc(var(--r) * 0.6); --radius-ui-lg: calc(var(--r) * 1.4);
+  --radius-ui: var(--r); --radius-ui-sm: var(--r-sm); --radius-ui-lg: var(--r-lg);
   --text-caption: 0.75rem; --text-small: 0.8125rem; --text-ui: 0.875rem; --text-lead: 1.0625rem;
   --animate-rise: rise 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-blink: blink 1.4s ease-in-out infinite;
@@ -51,15 +51,25 @@
 
 @layer components {
   .testbar { @apply pointer-events-none fixed top-0 left-1/2 z-50 m-0 -translate-x-1/2 rounded-b-ui bg-warn px-3 py-0.5 text-caption font-semibold whitespace-nowrap text-bg; }
+  .site .testbar { @apply top-auto bottom-3 rounded-full py-1; }
   .h2 { @apply font-head text-[clamp(1.6rem,3vw,2.2rem)] leading-[1.12] font-semibold tracking-tight text-balance; }
-  .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-ui-sm border border-line px-4 py-2 text-sm leading-tight font-medium whitespace-nowrap text-fg no-underline transition duration-200 hover:border-muted hover:bg-raised; }
-  .btn.go { @apply border-accent-strong bg-accent-strong text-accent-ink hover:border-accent-strong hover:brightness-110; }
+  /* One stretch of a page. .band is a large rounded panel set into it. */
+  .part { @apply mx-3 scroll-mt-20 py-14 md:py-20; }
+  .part > div { @apply mx-auto max-w-[76rem] px-3 sm:px-8; }
+  .part.band { @apply mx-auto my-3 w-[calc(100%-1.5rem)] max-w-[76rem]; --rows: var(--bg); border-radius: calc(var(--r) * 3); background: var(--panel); }
+  .part.band > div { @apply px-5 sm:px-8; }
+  /* A group of rows in one rounded card. On a band the card takes the page colour. */
+  .rows { @apply overflow-hidden rounded-ui-lg; background: var(--rows, var(--panel)); }
+  .rows > * { padding-inline: clamp(1.1rem, 4vw, 1.5rem); }
+  .rows > * + * { @apply border-t border-line; }
+  .btn { @apply inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full border-0 bg-raised px-4 py-2 sm:px-5 text-sm leading-tight font-medium whitespace-nowrap text-fg no-underline transition duration-200 hover:bg-line; }
+  .btn.go { @apply bg-accent-strong text-accent-ink hover:bg-accent-strong hover:brightness-110; }
   .btn:disabled { @apply cursor-default opacity-50; }
-  .field { @apply block w-full rounded-ui-sm border border-line bg-bg px-3 py-2.5 text-ui transition placeholder:text-muted focus:border-accent-text; }
+  .field { @apply block w-full rounded-ui border border-line bg-bg px-4 py-2.5 text-ui transition placeholder:text-muted focus:border-accent-text; }
   .label { @apply mt-4 mb-1.5 block text-small font-semibold; }
-  .code { @apply m-0 overflow-auto rounded-ui-sm border border-line bg-bg p-3.5 font-mono text-small leading-relaxed wrap-anywhere whitespace-pre-wrap; }
+  .code { @apply m-0 overflow-auto rounded-ui border border-line bg-bg p-3.5 font-mono text-small leading-relaxed wrap-anywhere whitespace-pre-wrap; }
   /* the help page: a question that opens onto its answer */
-  .ask { @apply scroll-mt-24 border-t border-line last:border-b; }
+  .ask { @apply scroll-mt-24; }
   .ask summary { @apply flex cursor-pointer list-none items-center justify-between gap-6 py-4 font-medium transition hover:text-accent-text; }
   .ask summary::after { content: ""; @apply mr-1 size-2 flex-none rotate-45 border-r-2 border-b-2 border-muted transition-transform; }
   .ask[open] summary::after { @apply -rotate-135; }
@@ -81,7 +91,7 @@
   /* pages that are mostly text */
   .doc { @apply mx-auto max-w-3xl px-5 pt-14; }
   .doc h1 { @apply mb-3; }
-  .doc h2 { @apply mt-12 mb-3 scroll-mt-16 border-t border-line pt-9 font-head text-2xl leading-tight font-semibold tracking-tight; }
+  .doc h2 { @apply mt-14 mb-3 scroll-mt-24 font-head text-2xl leading-tight font-semibold tracking-tight; }
   .doc p { @apply my-4; }
   .doc ul { @apply my-4 list-disc pl-5; }
   .doc li { @apply mb-2; }

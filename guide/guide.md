@@ -30,7 +30,7 @@ Also: requirements hardware gpu cost free price pay subscription own computer
 - A model running on your own machine, in Ollama, LM Studio, llama.cpp or anything else with an OpenAI-style API.
 - Python 3, for the small program that connects it.
 
-Annex is free. Paid AI subscriptions, such as a ChatGPT or Claude plan, can't be connected or shared.
+Annex and Oriel are free, and there is nothing in them to buy. A plan you pay another company for, such as ChatGPT or Claude, can't be connected to Annex or shared.
 
 ### How do I create an account?
 Also: sign up register join email password username google github
@@ -241,4 +241,4 @@ Also: abuse bug problem complain vulnerability contact support human
 - **A bug:** [open an issue](https://github.com/skep13/agent-platform/issues/new/choose) and say what you did, what you expected and what happened.
 - **A security hole:** [report it privately](https://github.com/skep13/agent-platform/security/advisories/new).
 
-There is no paid support. A person reads these in their spare time.
+Help is free too. A person reads these in their spare time, so a reply can take a while.

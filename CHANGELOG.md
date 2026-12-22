@@ -5,6 +5,10 @@ yet: `main` is the version to run. Newest first.
 
 ## Unreleased
 
+- **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
+  outlines.
+- The sites, the sign-up page and the terms now say plainly that everything is free.
+
 ### Oriel
 
 - **Help** in the sidebar: first steps that tick themselves off, a guide you can search, and a button that puts your

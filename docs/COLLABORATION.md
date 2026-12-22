@@ -38,6 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude · Rounder look, and plainly free
+
+- The owner asked for a rounder, sleeker look and for it to be clear that nothing is charged for. Both are in
+  DECISIONS.md. Corner sizes live in `brand/tokens.css`; the websites work them out from `radius` in `theme.ts`.
+- `.rows` is a group of rows in one rounded card, and `.band` a section set into a rounded panel. The websites and the
+  hub's pages both have them.
+- The web app's changes are in `styles.css` and `chat.css` only, so open branches that touch `Chat.tsx` are unaffected.
+
 ### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
 
 - **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in

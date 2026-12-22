@@ -28,8 +28,8 @@ export const surfaces: Surface[] = [
   { id: "matte", name: "Matte", note: "Previous default · flat dark panels", bg: "#0e0f12", panel: "#15171b", raised: "#1b1d22", line: "#24272d", text: "#e8e9ec", muted: "#8a8f99", radius: 10 },
   { id: "soft", name: "Soft", note: "Rounder, layered, a little warmer", bg: "#111214", panel: "#18191d", raised: "#212329", line: "#2b2e35", text: "#ecedf0", muted: "#9297a2", radius: 18 },
   { id: "midnight", name: "Midnight", note: "Blue-black, pairs with blue/indigo", bg: "#0b0d14", panel: "#10131c", raised: "#171b27", line: "#212638", text: "#e6e8f0", muted: "#8790a6", radius: 12 },
-  { id: "terminal", name: "Terminal", note: "Chosen · square, near-black", bg: "#09090a", panel: "#0e0f10", raised: "#151617", line: "#222325", text: "#e4e4e4", muted: "#86888c", radius: 3 },
-  { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#5c6069", radius: 3 },
+  { id: "terminal", name: "Terminal", note: "Chosen · near-black, rounded", bg: "#09090a", panel: "#121314", raised: "#1c1d20", line: "#27292d", text: "#e4e4e4", muted: "#8f9196", radius: 12 },
+  { id: "paper", name: "Paper", note: "Light mode", light: true, bg: "#f5f4f1", panel: "#ffffff", raised: "#eeede8", line: "#e0ded8", text: "#17181b", muted: "#5c6069", radius: 12 },
 ];
 
 export const fonts: Font[] = [

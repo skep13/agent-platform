@@ -15,7 +15,7 @@ body{background:var(--bg);color:var(--ink);font:400 14px/1.5 var(--sans);display
 canvas{position:absolute;inset:0;width:100%;height:100%}
 .hud{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-direction:column;gap:8px;pointer-events:none;z-index:2;align-items:flex-start}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.glass{background:rgba(16,17,19,.82);border:1px solid rgba(255,255,255,.06);border-radius:10px}
+.glass{background:rgba(16,17,19,.82);border:1px solid rgba(255,255,255,.06);border-radius:16px}
 .clock{font:700 15px/1 var(--mono);color:var(--ink);padding:7px 11px}
 .tag{font:500 12px/1 var(--sans);padding:7px 10px;color:var(--muted)}
 .tag.on{color:var(--ok)}
@@ -44,13 +44,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .chip b{color:var(--ink);font-weight:500}
 @keyframes blink{50%{opacity:.25}}
 #toasts{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:6px;align-items:flex-end;z-index:3;max-width:min(320px,55%)}
-.toast{background:rgba(23,24,27,.95);color:var(--ink);font:500 13px/1.4 var(--sans);padding:8px 12px;border-radius:10px;border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.35);animation:tin .2s ease-out;transition:opacity .5s}
+.toast{background:rgba(23,24,27,.95);color:var(--ink);font:500 13px/1.4 var(--sans);padding:8px 14px;border-radius:14px;border:1px solid var(--line);box-shadow:0 10px 28px rgba(0,0,0,.35);animation:tin .2s ease-out;transition:opacity .5s}
 .toast.bad{border-color:color-mix(in srgb,var(--bad) 60%,transparent)}
 .toast.good{border-color:color-mix(in srgb,var(--ok) 50%,transparent)}
 @keyframes tin{from{transform:translateY(-4px);opacity:0}}
 #panel{flex:0 0 40%;min-height:150px;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--bg)}
 .tabs{display:flex;gap:4px;padding:8px 12px 0;align-items:center}
-.tabs button{background:none;border:0;color:var(--muted);font:500 13px var(--sans);padding:7px 12px;cursor:pointer;border-radius:8px}
+.tabs button{background:none;border:0;color:var(--muted);font:500 13px var(--sans);padding:8px 14px;cursor:pointer;border-radius:999px}
 .tabs button:hover{color:var(--ink)}
 .tabs button.on{background:var(--soft);color:var(--ink)}
 .tabs .sp{flex:1}
@@ -63,13 +63,13 @@ canvas{position:absolute;inset:0;width:100%;height:100%}
 .rep{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .rep .r{grid-column:2/3;color:var(--muted);font-size:12.5px}
 .rep code{font:600 12px var(--mono);color:var(--muted)}
-.btn{font:500 13px/1 var(--sans);padding:8px 12px;border:1px solid var(--line);border-radius:var(--r);background:transparent;color:var(--ink);cursor:pointer;text-decoration:none;white-space:nowrap;display:inline-block}
-.btn:hover{background:var(--soft)}
+.btn{font:500 13px/1 var(--sans);padding:9px 16px;border:0;border-radius:999px;background:var(--soft);color:var(--ink);cursor:pointer;text-decoration:none;white-space:nowrap;display:inline-block}
+.btn:hover{background:var(--line)}
 .btn.sm{font-size:12px;padding:5px 9px}
 .hint{color:var(--muted);font-size:13px}
 body.tall #panel{display:none}
 #reader{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:10;padding:12px}
-#reader .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.45);width:min(880px,100%);max-height:92vh;display:flex;flex-direction:column}
+#reader .box{background:var(--panel);border:1px solid var(--line);border-radius:24px;box-shadow:0 20px 50px rgba(0,0,0,.45);width:min(880px,100%);max-height:92vh;display:flex;flex-direction:column}
 #reader .top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 #reader .body{overflow:auto;padding:12px 18px 16px}
 #reader .meta{font-size:13px;color:var(--muted);margin-bottom:10px}
