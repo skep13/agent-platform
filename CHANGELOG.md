@@ -20,6 +20,10 @@ yet: `main` is the version to run. Newest first.
 - **Privacy policy** (`/privacy`), a download of everything held about you, and clearer terms. Logs are
   deleted after 90 days and desktop pictures after 30.
 - Signing up takes an email address and a password, and goes straight to writing a project.
+- Models that think before they answer no longer hand in nothing: if one runs out of room, the connector asks again
+  with twice the room and thinking off, and the project says so if that fails too. Restart your connector with a fresh
+  copy to get this.
+- Newer general models count as coders from the start, and web pages, scripts and tests are planned as coding.
 - The hub saves a copy of its database every night and keeps it for 14 days.
 
 ### Websites

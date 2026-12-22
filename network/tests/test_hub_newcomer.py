@@ -127,5 +127,56 @@ class PickAModel(unittest.TestCase):
         self.assertIn("Start Ollama", str(e.exception))
 
 
+class RunsOutOfRoom(unittest.TestCase):
+    """A thinking model can use its whole allowance before it answers."""
+
+    def setUp(self):
+        connector._tight.clear()
+
+    def ask(self, *replies, kind="work", **cfg):
+        self.sent = []
+        def http(method, url, body=None, key="", timeout=60):
+            self.sent.append(body)
+            r = replies[len(self.sent) - 1]
+            if isinstance(r, Exception):
+                raise r
+            return {"choices": [{"message": {"content": r[0]}, "finish_reason": r[1]}]}
+        self.cfg = dict({"model_url": "http://x/v1", "model": "m", "task_max_tokens": 6000, "max_tokens": 1200}, **cfg)
+        with mock.patch.object(connector, "http", http), mock.patch("builtins.print"):
+            return connector.ask(self.cfg, [], {"kind": kind, "project": "p", "task": {"seq": 1}})
+
+    def test_a_finished_answer_is_asked_for_once(self):
+        self.assertEqual(self.ask(("done", "stop")), "done")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_an_empty_or_half_written_task_is_asked_again_without_thinking(self):
+        for first in ("", "[file path=index.html] <!doc"):
+            connector._tight.clear()
+            self.assertEqual(self.ask((first, "length"), ("whole", "stop")), "whole")
+            self.assertEqual(self.sent[1]["max_tokens"], 12000)
+            self.assertEqual(self.sent[1]["chat_template_kwargs"], {"enable_thinking": False})
+            self.assertFalse(self.cfg["_cut"])
+
+    def test_the_rest_of_that_task_starts_with_what_worked(self):
+        self.ask(("", "length"), ("[desktop]", "stop"))
+        self.assertEqual(self.ask(("whole", "stop")), "whole")
+        self.assertEqual((self.sent[0]["max_tokens"], self.sent[0]["chat_template_kwargs"]), (12000, {"enable_thinking": False}))
+        self.ask(("fine", "stop"), kind="review")                   # other jobs may think as usual
+        self.assertNotIn("chat_template_kwargs", self.sent[0])
+
+    def test_a_server_without_the_thinking_switch_still_gets_the_second_try(self):
+        bad = connector.urllib.error.HTTPError("http://x", 400, "unknown field", {}, None)
+        self.assertEqual(self.ask(("", "length"), bad, ("whole", "stop")), "whole")
+        self.assertNotIn("chat_template_kwargs", self.sent[2])
+
+    def test_a_long_chat_message_is_left_alone(self):
+        self.assertEqual(self.ask(("a long story", "length"), kind="chat"), "a long story")
+        self.assertEqual(len(self.sent), 1)
+
+    def test_still_nothing_is_marked_so_the_hub_can_say_why(self):
+        self.assertEqual(self.ask(("", "length"), ("", "length")), "")
+        self.assertTrue(self.cfg["_cut"])
+
+
 if __name__ == "__main__":
     unittest.main()

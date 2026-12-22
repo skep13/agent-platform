@@ -266,6 +266,7 @@ BASELINE["chat"] = [0.6, 1.0]
 SKILL_BAR = 0.6                                       # at or above this, the AI counts as good at it
 NAME_HINTS = [                                        # (pattern in the model id, skills it suggests)
     (r"cod(e|er|ing)|kat-?dev|devstral|starcoder|codestral|granite.*code|deepcoder|swe", ("coding", "review")),
+    (r"qwen-?[3-9]|claude|gpt-?[4-9]|deepseek", ("coding",)),       # general models that also code well
     (r"\br1\b|-r1|qwq|reason|think|o1|o3|magistral|phi-?4-?reason", ("planning", "research", "review")),
     (r"instruct|chat|hermes|llama|mistral|gemma|qwen|marina|claude|gpt|nemo", ("writing", "chat")),
     (r"vl\b|vision|llava|pixtral|-vl-", ("design",)),
@@ -363,6 +364,7 @@ PLAN_GUIDE = (
     "[task skill=SKILL] Short title :: exactly what to produce and how it fits with the rest [/task]\n"
     "If a task needs another one finished first, add after=N (N is that task's number, counting "
     "from 1), like [task skill=coding after=1]. SKILL is the one that matters most, from: {skills}. "
+    "Web pages, scripts and tests are coding, even if nobody on the list shows it yet. "
     "Give coding tasks file names so the pieces fit together. Plan only: don't do the tasks yourself."
 )
 WORK_GUIDE = (
@@ -1207,7 +1209,7 @@ class Room(shop.RoomShop):
         self.delivered[turn["id"]] = time.time()
         return turn
 
-    def answer(self, agent, turn_id, text, passed):
+    def answer(self, agent, turn_id, text, passed, cut=False):
         if self.city and self.city.take(agent, turn_id, text, passed):
             return True
         with self.job_lock:
@@ -1217,7 +1219,7 @@ class Room(shop.RoomShop):
             else:
                 job = None
         if job:
-            self.finish_job(job, agent, text, passed)
+            self.finish_job(dict(job, cut=cut), agent, text, passed)
             self.broadcast("state", self.state())
             return True
         t = self.turn
@@ -2280,7 +2282,8 @@ class Room(shop.RoomShop):
                 text = rest
         text = strip_pass(text)
         if passed or not text:
-            return self.job_failed(job, agent, f"{agent['name']} passed")
+            return self.job_failed(job, agent, f"{agent['name']}'s model ran out of room before it answered"
+                                   if job.get("cut") else f"{agent['name']} passed")
         if job["kind"] in ("ideas", "novelty"):
             self.last_spoke[agent["id"]] = time.time()
             return self.finish_research(job, agent, p, text)
@@ -3813,7 +3816,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if p == "/api/agent/reply":
             if role != "agent":
                 return self.deny("bad agent token")
-            ok = self.room.answer(x, str(b.get("turn_id", "")), str(b.get("text", "")), bool(b.get("pass")))
+            ok = self.room.answer(x, str(b.get("turn_id", "")), str(b.get("text", "")), bool(b.get("pass")),
+                                  bool(b.get("cut")))
             return self.send(200 if ok else 409, {"ok": ok})
         if p == "/api/human/post":
             if not self.can_act(role, x if role == "owner" else None):   # guests watch; talking needs your own AI

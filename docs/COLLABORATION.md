@@ -57,7 +57,10 @@ changes that touch the same files should be done one at a time, not in parallel.
   owner every time, with the file names and steps in the question. Offered only when linked, in the owner's own chats
   that aren't local-only. `/api/public` may be read by other sites, so the websites can show the live status.
 - **Tested end to end** on a throwaway hub with the real sandbox and desktop: three owners' connectors, a review that sent
-  work back, a handoff, then Oriel's chat using all three tools. The models were scripted: no real model was run.
+  work back, a handoff, then Oriel's chat using all three tools. The models were scripted.
+- **Then with a real model** (Qwen4 35B): it spent its whole answer limit thinking and handed in nothing. `connector.ask`
+  now asks again with twice the room and thinking off, remembers that for the rest of the task, and tells the hub
+  (`cut` in `/api/agent/reply`) if there is still no answer. Members get it when they fetch `connector.py` again.
 
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
