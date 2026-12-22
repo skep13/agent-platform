@@ -9,23 +9,36 @@ on:
     tags: ["oriel-v*"]
 permissions:
   contents: read
+env:
+  # The Node.js that goes in the app. Its checksums, from nodejs.org's SHASUMS256.txt, are in the matrix below.
+  NODE_VERSION: 22.24.0
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-15, arch: aarch64 }
-          - { runner: macos-15-intel, arch: x86_64 }
+          - { runner: macos-15, arch: aarch64, node_arch: arm64, node_sha256: 3c50870c74752340f1413be9b5005f1b1d71dbbe8e1a890a9425568614a75b5b }
+          - { runner: macos-15-intel, arch: x86_64, node_arch: x64, node_sha256: c31d8e8e0312aa534472f9bbc08745cc00df11ec32038a29a52c34a486478741 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
-      # setup-node installs the official, self-contained Node.js build, which is what goes in the app.
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with: { toolchain: stable }
+      - name: Get the Node.js that goes in the app
+        env:
+          NODE_ARCH: ${{ matrix.node_arch }}
+          NODE_SHA256: ${{ matrix.node_sha256 }}
+        run: |
+          name="node-v${NODE_VERSION}-darwin-${NODE_ARCH}"
+          curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/${name}.tar.gz" -o "$RUNNER_TEMP/node.tar.gz"
+          echo "${NODE_SHA256}  $RUNNER_TEMP/node.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/node.tar.gz" -C "$RUNNER_TEMP"
+          echo "ORIEL_NODE=$RUNNER_TEMP/$name/bin/node" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run build
       # The secrets exist in this step only, and only those that are set reach the bundler, so it never
@@ -76,7 +89,7 @@ jobs:
           for i in $(seq 1 30); do grep -q '^annex-ready ' "$home/core.log" && break; sleep 1; done
           cat "$home/core.log"
           grep -q '^annex-ready ' "$home/core.log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oriel-macos-${{ matrix.arch }}-${{ env.SIGNED }}
           path: apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
@@ -88,7 +101,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with: { path: dmg, pattern: "oriel-macos-*-developer-id", merge-multiple: true }
       - name: Draft release
         env:

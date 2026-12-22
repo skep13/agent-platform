@@ -12,6 +12,12 @@ the bundled core once, and uploads one disk image per architecture. Without the 
 still builds, signed ad hoc, and names the artifact `…-adhoc` so it is never mistaken for a
 release.
 
+Everything the build brings in is fixed in that file: each action at a commit, and the Node.js
+that goes in the app at a version and checksum. To move to a newer Node.js, change
+`NODE_VERSION` and the two `node_sha256` values (from
+`https://nodejs.org/dist/v<version>/SHASUMS256.txt`) together. The secrets reach only the step
+that signs.
+
 ## One-time setup
 
 1. **Owner:** join the [Apple Developer Program](https://developer.apple.com/programs/)

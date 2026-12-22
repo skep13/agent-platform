@@ -20,6 +20,12 @@ describe("the macOS release workflow, which holds the signing secrets", () => {
     expect(workflow.on).toEqual({ workflow_dispatch: null, push: { tags: ["oriel-v*"] } });
   });
 
+  it("uses every action at a fixed commit", () => {
+    const used = steps.flatMap((step) => step.uses ?? []);
+    expect(used.length).toBeGreaterThan(0);
+    for (const action of used) expect(action).toMatch(/^[\w-]+\/[\w-]+@[0-9a-f]{40}$/);
+  });
+
   it("gives the secrets to one step, which does not pass them on", () => {
     const holders = steps.filter((step) => JSON.stringify(step).includes("secrets."));
     expect(holders.map((step) => step.name)).toEqual(["Build, sign and notarise"]);
@@ -28,5 +34,11 @@ describe("the macOS release workflow, which holds the signing secrets", () => {
 
   it("puts no expression inside a script", () => {
     for (const step of steps) expect(step.run ?? "").not.toContain("${{");
+  });
+
+  it("puts a Node.js of one fixed version and checksum in the app", () => {
+    for (const target of workflow.jobs.build!.strategy!.matrix.include) expect(target.node_sha256).toMatch(/^[0-9a-f]{64}$/);
+    const fetched = steps.find((step) => step.run?.includes("ORIEL_NODE="))?.run ?? "";
+    expect(fetched).toContain("shasum -a 256 -c");
   });
 });
