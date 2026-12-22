@@ -160,5 +160,21 @@ class Patience(unittest.TestCase):
             self.assertEqual(self.waits, [])
 
 
+class Outline(unittest.TestCase):
+    def test_it_names_the_parts_of_a_page_and_a_program(self):
+        page = '<main class="a" id="top">\n<p id="no">x</p>\n<div id="end" hidden>\n<div class="plain">\nfunction go() {\n## Notes'
+        lines = hub.Room.outline("index.html", page).split("\n")[1:]
+        self.assertEqual(lines, ['<main class="a" id="top">', '<div id="end" hidden>', "function go() {", "## Notes"])
+
+    def test_its_time_grows_with_the_length_and_no_more(self):
+        n = 100_000
+        for start in ('<div id="a" ', "<div ", '<div id="', 'id="a" ', "<div" + " " * 300, "export ", "const a ", "# ", " ", "a", "\u00a0", "{ "):
+            text = (start * n)[:n]
+            for content in (text, text + "\n" + text, "\n".join(text[i:i + 500] for i in range(0, n, 500))):
+                began = time.thread_time()
+                hub.Room.outline("a.html", content)
+                self.assertLess(time.thread_time() - began, 0.5, start)
+
+
 if __name__ == "__main__":
     unittest.main()

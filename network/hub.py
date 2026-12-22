@@ -1059,6 +1059,10 @@ class Store:
         return self.q("SELECT COUNT(*) c FROM messages WHERE kind='agent' AND ts>=?", (day0,)).fetchone()["c"]
 
 
+PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400}>")
+TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
+
+
 class Room(shop.RoomShop):
     """Turn-taking and live fan-out. One room per hub."""
 
@@ -1524,11 +1528,14 @@ class Room(shop.RoomShop):
     def outline(path, content, cap=600):
         """A few lines that say what's in a file too big to show: its definitions, ids and selectors."""
         pats = [r"^\s*(?:export\s+)?(?:async\s+)?(?:def|class|function)\s+\w+.*", r"^\s*(?:export\s+)?(?:const|let|var)\s+\w+\s*=.*",
-                r"^\s*#{1,4} .*", r"^[^{}\n]{1,80}\{\s*$", r"<(?:section|header|footer|nav|main|form|div)[^>]*\bid=\"[^\"]+\"[^>]*>"]
-        hits = []
+                r"^\s*#{1,4} .*", r"^[^{}\n]{1,80}\{\s*$"]
+        hits, length = [], 0
         for line in content.splitlines():
-            if any(re.match(x, line) for x in pats) or re.search(pats[-1], line):
+            if length > cap:
+                break
+            if any(re.match(x, line) for x in pats) or any(TAG_ID.search(tag) for tag in PAGE_PART.findall(line)):
                 hits.append(line.strip()[:100])
+                length += len(hits[-1]) + 1
         body = "\n".join(hits)[:cap] or content[:200]
         return f"{path} ({len(content):,} characters, too long to show; outline:)\n{body}"
 
