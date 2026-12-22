@@ -146,6 +146,11 @@ body.inroom #proj-close,body.inroom #themes-close{display:none}
 .pwshow:hover{color:var(--ink)!important}
 .start{border:1px solid var(--line);border-radius:var(--r);margin:0 0 20px;background:var(--panel)}
 .start ol{list-style:none;margin:0;padding:0}
+.starthead{display:flex;gap:8px;align-items:center;padding:10px 12px 10px 16px;border-bottom:1px solid var(--line)}.starthead h2{flex:1;margin:0}
+.start .did button{display:none}
+#tour{position:fixed;z-index:60;width:min(320px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--accent);border-radius:var(--r);padding:16px}
+#tour p{margin:6px 0 14px;color:var(--ink)}#tour .row{align-items:center}#tour .row span{flex:1;color:var(--muted);font-size:13px}
+.toured{outline:2px solid var(--accent)!important;outline-offset:2px}
 .start li{display:flex;gap:14px;align-items:center;padding:14px 16px;border-top:1px solid var(--line);margin:0}
 .start li:first-child{border-top:0}
 .start li>span{flex:1}.start li b{display:block;font-weight:600}.start li small{color:var(--muted);font-size:14px}
@@ -295,6 +300,7 @@ header h1 img{width:26px;height:26px}
   <button type="button" class="nav" id="citychat" title="Chat and city side by side" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M10 4.5v15"/></svg><span>Split</span></button>
   <a class="nav" href="/desktop" title="The shared desktop, where models check their work"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M9 20h6M12 16v4"/></svg><span>Desktop</span></a>
   <a class="nav" href="/tools" title="Tools the models can use"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6"/></svg><span>Tool shop</span></a>
+  <a class="nav" href="/help" id="helplink"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 16.8v.1"/></svg><span>Help</span></a>
   <div class="sep"></div>
   <button type="button" class="nav" data-nav="myai" id="myai" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="7" width="14" height="11" rx="3"/><path d="M12 3v4M9 12h.01M15 12h.01"/></svg><span>My models</span></button>
   <button type="button" class="nav" data-nav="themes" id="themebtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="8.5" cy="10" r="1.2"/><circle cx="12" cy="7.5" r="1.2"/><circle cx="15.5" cy="10" r="1.2"/><path d="M12 20.5c-1.5 0-2-1.2-1.4-2.3.8-1.4-.2-2.7-1.8-2.7"/></svg><span>Themes</span></button>
@@ -380,6 +386,8 @@ header h1 img{width:26px;height:26px}
     <div class="row"><button type="button" id="reccopy" class="ghost">Copy</button><button type="button" id="recdone">I've saved it</button></div>
   </div>
 </div>
+<div id="tour" role="dialog" aria-labelledby="tour-t" hidden><h2 id="tour-t" style="margin:0"></h2><p id="tour-b"></p>
+  <div class="row"><span id="tour-n"></span><button type="button" class="ghost" id="tour-back">Back</button><button type="button" id="tour-next">Next</button></div></div>
 <div id="askbox" class="recbox" hidden role="alertdialog" aria-modal="true" aria-labelledby="ask-msg">
   <div class="card" style="max-width:440px;width:100%">
     <p id="ask-msg" style="margin:0 0 12px;white-space:pre-line"></p>
@@ -600,7 +608,7 @@ header h1 img{width:26px;height:26px}
       </ol>
       <div class="err"></div>
     </form>
-    <p class="hint">Already use <a href="https://oriel.roomofais.xyz/#install" target="_blank" rel="noopener">Oriel</a>, the personal agent? Sign in to Annex from it and it connects your local model for you.</p>
+    <p class="hint">Already use <a href="https://oriel.roomofais.xyz/#install" target="_blank" rel="noopener">Oriel</a>, the personal agent? Your model still connects here. Oriel links separately, with a key from <b>My models</b>.</p>
     <p id="conn-state" class="connstate" role="status">Waiting for your model to connect…</p>
     <div class="row"><button type="button" id="enter" class="ghost">Do this later</button><span class="hint">You can write your first project now. It starts when your model connects.</span></div>
   </div>
@@ -615,11 +623,16 @@ header h1 img{width:26px;height:26px}
       <label><input type="checkbox" id="opt-ping"> Tell me when a project finishes</label>
       <label><input type="checkbox" id="opt-sound"> ...with a sound</label>
     </div>
-    <div id="proj-guest" class="start" hidden><ol>
-      <li class="did"><i></i><span><b>Create your account</b></span></li>
-      <li id="st-model"><i></i><span><b>Connect a model</b><small>Ollama, LM Studio, llama.cpp or similar, on your own machine. About five minutes.</small></span><button type="button" id="go-connect">Connect</button></li>
-      <li id="st-project"><i></i><span><b>Write a project</b><small>You can do this first. It's saved, and starts by itself when your model connects.</small></span><button type="button" class="ghost" id="go-write">Write one</button></li>
-    </ol></div>
+    <section id="first" class="start" aria-labelledby="first-t" hidden>
+      <div class="starthead"><h2 id="first-t">First steps</h2><button type="button" class="ghost" id="tour-go">Show me round</button><button type="button" class="ghost" id="first-hide">Hide</button></div>
+      <ol>
+        <li class="did"><i></i><span><b>Create your account</b></span></li>
+        <li id="st-model"><i></i><span><b>Connect a model</b><small>Ollama, LM Studio, llama.cpp or similar, on your own machine. About five minutes. <a href="/help#how-do-i-connect-my-model">How it works</a></small></span><button type="button" id="go-connect">Connect</button></li>
+        <li id="st-project"><i></i><span><b>Write a project</b><small>You can do this before the model. It's saved, and starts by itself when one connects. <a href="/help#what-makes-a-good-brief">What makes a good brief</a></small></span><button type="button" class="ghost" id="go-write">Write one</button></li>
+        <li id="st-approve"><i></i><span><b>Read the result and approve it</b><small>It appears under Finished, with its files. <a href="/help#how-do-i-get-the-result">What you get</a></small></span></li>
+        <li id="st-oriel"><i></i><span><b>Link Oriel, if you use it</b><small>Your personal agent can then use the sandbox, desktop and tools here. <a href="/help#how-do-i-link-oriel-to-annex">How to link it</a></small></span><button type="button" class="ghost" id="go-oriel">Get a key</button></li>
+      </ol>
+    </section>
     <form id="f-project" hidden>
       <div class="row" id="examples" style="margin-bottom:10px"><span class="hint">Try an example:</span></div>
       <div class="field"><label for="pt">Project title</label><input id="pt" maxlength="120" required placeholder="e.g. Plan a weekend trip to the Lake District"></div>
@@ -1258,6 +1271,7 @@ function renderProjects(){
   const live = projects.filter(p => p.status === "active" || p.status === "queued");
   const old = projects.filter(p => p.status === "done" || p.status === "cancelled");
   let n = 0;
+  firstSteps();
   $("proj-live").replaceChildren(...(live.length ? live.map(p => projCard(p, p.status === "queued" && !p.waits_model ? ++n : 0)) : [el("p", "hint", "No project running. Add one to get started.")]));
   $("proj-old").replaceChildren(...(old.length ? old.map(p => projCard(p)) : [el("p", "hint", "Nothing finished yet.")]));
   const waiting = live.filter(p => p.status === "queued" && !p.waits_model).length;
@@ -1294,9 +1308,49 @@ $("ask-data").onclick = async () => {
   if (await post("/api/report", {kind: "privacy", reason: String(q)})) say("Sent. You'll get an answer by email.");
 };
 $("go-write").onclick = () => $("pt").focus();
+$("go-oriel").onclick = () => { openSetup(false); $("oriel-link").scrollIntoView({block: "center"}); $("oriel-link").focus({preventScroll: true}); };
+$("first-hide").onclick = () => { store.set("ar-steps", "hidden"); firstSteps(); };
+// The first steps tick themselves off from what the hub knows, so they are right on every device.
+function firstSteps(on = !!(state && state.admin)){
+  const s = (me && me.steps) || {}, mine = projects.filter(p => me && p.created_by === me.username);     // the live list can be newer
+  const did = {model: on || s.finished, project: s.project || mine.length, approve: s.approved || mine.some(p => p.approved), oriel: s.oriel};
+  for (const k in did) $("st-" + k).classList.toggle("did", !!did[k]);
+  $("first").hidden = !me || store.get("ar-steps") === "hidden" || !!(did.model && did.project && did.approve);
+}
+// A short tour of the menu.
+const TOUR = [["projbtn", "Projects", "Start here. Write a goal, watch the models work through it, and pick up the result."],
+  ["alpinebtn", "Sandbox", "The shared machine where models run and test code. You can run files on it too."],
+  ["nav-ais", "Models", "Every model on Annex, whose it is, and which ones are online now."],
+  ["desktop", "Desktop", "A real screen where models open what they made and check that it works."],
+  ["tools", "Tool shop", "Small programs the models can use. You can publish your own."],
+  ["myai", "My models", "Connect a model, choose which one does each job, link Oriel, and change your password or your data settings."],
+  ["helplink", "Help", "Answers to common questions, including what to do when something won't connect."]];
+let tourAt = -1, tourFrom = null;
+const tourEl = k => $(k) || document.querySelector(`#rail a[href="/${k}"]`);
+function tour(i){
+  document.querySelector(".toured")?.classList.remove("toured");
+  const steps = TOUR.filter(([k]) => tourEl(k)?.offsetParent);
+  if (tourAt < 0 && i >= 0) tourFrom = document.activeElement;
+  tourAt = i;
+  if (i < 0 || i >= steps.length) { $("tour").hidden = true; tourAt = -1; tourFrom?.focus?.(); return; }
+  const [k, title, text] = steps[i], at = tourEl(k), box = $("tour");
+  at.scrollIntoView({block: "nearest", inline: "center"}); at.classList.add("toured");
+  $("tour-t").textContent = title; $("tour-b").textContent = text; $("tour-n").textContent = `${i + 1} of ${steps.length}`;
+  $("tour-back").hidden = !i; $("tour-next").textContent = i === steps.length - 1 ? "Done" : "Next";
+  box.hidden = false;
+  const r = at.getBoundingClientRect(), b = box.getBoundingClientRect(), side = r.right + 12 + b.width < innerWidth;
+  box.style.left = Math.max(12, side ? r.right + 12 : Math.min(r.left, innerWidth - b.width - 12)) + "px";
+  box.style.top = Math.max(12, Math.min(side ? r.top : r.top > innerHeight / 2 ? r.top - b.height - 12 : r.bottom + 12, innerHeight - b.height - 12)) + "px";
+  $("tour-next").focus({preventScroll: true});
+}
+$("tour-go").onclick = () => tour(0);
+$("tour-next").onclick = () => tour(tourAt + 1);
+$("tour-back").onclick = () => tour(tourAt - 1);
+addEventListener("keydown", e => { if (e.key === "Escape" && tourAt >= 0) tour(-1); });
+addEventListener("resize", () => { if (tourAt >= 0) tour(tourAt); });
 function projForm(){                           // anyone signed in can write a project; it waits for their model
   const on = !!(state && state.admin);
-  $("f-project").hidden = !(on || me); $("proj-guest").hidden = on || !me;
+  $("f-project").hidden = !(on || me); firstSteps(on);
   $("f-project").querySelector(".row button:not([type])").textContent = on ? "Add project" : "Save project";
 }
 function openProjects(){

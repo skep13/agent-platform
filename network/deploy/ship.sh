@@ -29,6 +29,7 @@ case "${1:-}" in
   test)
     clean
     pack | $TEST_SH "$unpack; sh deploy/test/alpine-hub.sh; rm -rf /root/ship"
+    [ -z "${TEST_TUNNEL:-}" ] || network/deploy/test/annex-test status >/dev/null || true
     check "$TEST_URL" test ;;
   live)
     clean

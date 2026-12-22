@@ -38,6 +38,17 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · Claude Code · A guide, a tutorial, and a test copy of Annex
+
+- **Guide:** `guide/guide.md` is the one source. `npm run build:hub -w @agent-platform/chat-design` puts it in
+  `network/static/help.html` and `packages/core/src/guide-text.ts`; `npm run check` fails if they are out of date.
+  `packages/core/src/guide.ts` finds the answers for both. When you change how something works, change its entry.
+- **Oriel:** `#help` page (`apps/web/src/Help.tsx`), `GET /api/guide`, and a `read_guide` tool in the owner's chats.
+- **Annex:** `/help`; first steps and a tour in `index.html`, from `me.steps` in `/api/state`.
+- **Test before live:** `network/deploy/ship.sh test`, try it, then `ship.sh live`. See docs/HOSTING.md. Don't
+  copy files onto the live hub by hand any more.
+- No AI answers visitors on `/help`: that would put someone's model server behind a public page.
+
 ### 2026-12-22 · Claude Code · Annex: tool shop, shared desktop, privacy policy; project files
 
 - **Tool shop and desktop:** `network/shop.py`, `desk.py`, `starter-tools/`, `/tools`, `/desktop`. Models ask

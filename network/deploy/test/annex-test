@@ -5,7 +5,7 @@
   annex-test password [NAME]  copy a tester's password (tester, the host, or reviewer) to the clipboard
   annex-test models on|off connect your own model to both testers, or stop
   annex-test link          print a key that links a test Oriel to the tester
-  annex-test status        what is running
+  annex-test status        what is running (starts the tunnel if it's down)
   annex-test down          stop the models and the tunnel
 
 The first run makes the two accounts with random passwords, kept in ~/.annex/test (only you can read it).
@@ -157,11 +157,10 @@ def main():
     elif cmd == "link":
         up(); print(call("POST", "/api/me/oriel-link", {}, sign_in("tester"))[0]["token"])
     elif cmd == "status":
-        d = alive()
-        print(f"test copy: {'version ' + (d['version'] or 'unknown') if d else 'not reachable'}")
-        if d:
-            print(f"sandbox {'up' if d['bench'] else 'down'}, desktop {'up' if d['desktop'] else 'down'}, models: "
-                  + (", ".join(a["name"] for a in d["agents"] if a["online"]) or "none"))
+        d = up()
+        print(f"test copy at {URL}: version {d['version'] or 'unknown'}")
+        print(f"sandbox {'up' if d['bench'] else 'down'}, desktop {'up' if d['desktop'] else 'down'}, models: "
+              + (", ".join(a["name"] for a in d["agents"] if a["online"]) or "none"))
     elif cmd == "down":
         for n in ("tester", "reviewer", "tunnel"):
             stop(n)

@@ -275,6 +275,7 @@ export interface AnnexRun {
   note: string;
 }
 
+export interface GuideEntry { id: string; topic: string; title: string; body: string }
 export interface AnnexTool {
   name: string;
   title: string;
@@ -299,6 +300,7 @@ export const api = {
   annexLink: (token: string) => postJson<AnnexStatus>("/api/annex/link", { token }),
   annexUnlink: () => post<{ ok: true }>("/api/annex/unlink"),
   annexSandbox: (files: { path: string; content: string }[], title: string) => postJson<{ run: number }>("/api/annex/sandbox", { files, title }),
+  guide: (q = "") => fetch(`/api/guide${q ? `?q=${encodeURIComponent(q)}` : ""}`).then(json<{ entries: GuideEntry[] }>),
   annexShop: () => fetch("/api/annex/shop").then(json<{ tools: AnnexTool[] }>),
   annexHandoffs: () => fetch("/api/annex/handoffs").then(json<{ handoffs: AnnexHandoff[] }>),
   annexHandoffRun: (id: number) => post<{ task: string }>(`/api/annex/handoffs/${id}/run`),

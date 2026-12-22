@@ -21,6 +21,7 @@ import { ChatService } from "./chat-service.js";
 import { loadMcpConfig } from "./chat.js";
 import { startMcp } from "./mcp.js";
 import { annexTools } from "./annex-tools.js";
+import { guideRoutes, guideTool } from "./guide-tool.js";
 import { createApp } from "./server.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type RemoteApprover, type TaskOptions } from "./tasks.js";
 import { Alerts } from "./alerts.js";
@@ -132,7 +133,7 @@ const chats = agent
       resolveRepo: (given) => tasks.resolveRepo(given),
       startRun: (given) => runs.start(given),
       // Annex is other people's machines: not for local-only work, and not while the owner is away.
-      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
+      extraTools: (view, unattended) => [...(mcp?.tools ?? []), ...(unattended ? [] : [guideTool(config.brand.name)]), ...(unattended || view.level === "local-only" ? [] : annexTools(annex))],
       tokenTools: () => mcp?.tokenTools ?? [],
       browser: new Browser(join(annexHome, "browser")),
       browserForTokens: config.browser.tokens,
@@ -242,7 +243,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 serve({ fetch: app.fetch, hostname: config.server.host, port: config.server.port }, (info) => {

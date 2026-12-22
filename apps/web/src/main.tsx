@@ -4,11 +4,12 @@ import { App } from "./App";
 import { api } from "./api";
 import { Chat } from "./Chat";
 import { Phone } from "./Phone";
+import { Help } from "./Help";
 import { isPhoneRoute } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
 
-/** Chat is the front page; the task board is at #tasks and the Annex page at #annex. */
+/** Chat is the front page; the task board is at #tasks, the Annex page at #annex and help at #help. */
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
@@ -17,6 +18,7 @@ function Root() {
     return () => removeEventListener("hashchange", changed);
   }, []);
   if (isPhoneRoute(hash)) return <Phone />;
+  if (/^#help(\/|$)/.test(hash)) return <Help />;
   return hash === "#tasks" || hash === "#annex" ? <App /> : <Chat />;
 }
 

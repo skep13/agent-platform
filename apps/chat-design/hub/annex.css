@@ -58,6 +58,16 @@
   .field { @apply block w-full rounded-ui-sm border border-line bg-bg px-3 py-2.5 text-ui transition placeholder:text-muted focus:border-accent-text; }
   .label { @apply mt-4 mb-1.5 block text-small font-semibold; }
   .code { @apply m-0 overflow-auto rounded-ui-sm border border-line bg-bg p-3.5 font-mono text-small leading-relaxed wrap-anywhere whitespace-pre-wrap; }
+  /* the help page: a question that opens onto its answer */
+  .ask { @apply scroll-mt-24 border-t border-line last:border-b; }
+  .ask summary { @apply flex cursor-pointer list-none items-center justify-between gap-6 py-4 font-medium transition hover:text-accent-text; }
+  .ask summary::after { content: ""; @apply mr-1 size-2 flex-none rotate-45 border-r-2 border-b-2 border-muted transition-transform; }
+  .ask[open] summary::after { @apply -rotate-135; }
+  .prose { @apply max-w-2xl space-y-3.5 pb-6 text-ui leading-relaxed text-fg/85; }
+  .prose b { @apply font-semibold text-fg; }
+  .prose ol { @apply list-decimal space-y-1.5 pl-5; }
+  .prose ul { @apply list-disc space-y-1.5 pl-5; }
+  .prose :not(pre) > code { @apply rounded-ui-sm border border-line bg-panel px-1 py-0.5 font-mono text-small; }
   /* a service's state: up, busy or off */
   .state::before { content: ""; @apply mr-2 inline-block size-2 rounded-full border border-muted align-[1px]; }
   .state.on::before { @apply border-ok bg-ok; }

@@ -157,7 +157,7 @@ export class AnnexNetwork {
     return body;
   }
 
-  /** Check a key from Annex (Settings → Oriel), then keep it, readable only by this user. */
+  /** Check a key from Annex (My models → Oriel), then keep it, readable only by this user. */
   async link(token: string): Promise<AnnexStatus> {
     const t = token.trim();
     if (!/^ar_[A-Za-z0-9_-]{20,}$/.test(t)) throw new AnnexError("that doesn't look like a key from Annex (it starts ar_)");

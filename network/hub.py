@@ -2709,7 +2709,7 @@ class Room(shop.RoomShop):
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 TICKET_SECONDS = 300
 PAGES = {"/board": "board.html", "/tools": "tools.html", "/desktop": "desktop.html", "/terms": "terms.html",
-         "/privacy": "privacy.html", "/conduct": ""}
+         "/privacy": "privacy.html", "/help": "help.html", "/conduct": ""}
 PWA_FILES = {                                  # served as they are; nothing in them is private
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
@@ -3633,7 +3633,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 if ag:
                     ag.update(self.room.s.models_of(ag["id"]))
                 has_rec = bool(self.room.s.q("SELECT recovery_hash FROM accounts WHERE id=?", (x["id"],)).fetchone()[0])
+                mine = self.room.s.q("SELECT COUNT(*) n, COALESCE(SUM(approved>0),0) ok, COALESCE(SUM(status='done'),0) done FROM projects WHERE owner_id=?",
+                                     (x["id"],)).fetchone()
+                link = self.room.s.q("SELECT id FROM agents WHERE owner_id=? AND name=?", (x["id"], ORIEL_PREFIX + x["username"])).fetchone()
                 me = {"username": x["username"], "agent": ag, "agents": self.room.s.owned_agents(x["id"]),
+                      "steps": {"project": mine["n"] > 0, "finished": mine["done"] > 0, "approved": mine["ok"] > 0, "oriel": bool(link)},
                       "has_recovery": has_rec,
                       "terms_changed": self.room.s.q("SELECT terms_at FROM accounts WHERE id=?", (x["id"],)).fetchone()[0] < TERMS_CHANGED,
                       "skills": SKILLS, "max_agents": MAX_AGENTS_PER_OWNER,
@@ -4653,7 +4657,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if p == "/api/me/recovery":                 # a fresh recovery code (the old one stops working)
             return self.send(200, {"recovery": s.new_recovery(acct["id"])})
         if p in ("/api/me/setup", "/api/me/token") and not self.email_ok(acct["id"]):
-            return self.send(403, {"error": "confirm your email first: we sent you a link (Settings → Email to send it again)",
+            return self.send(403, {"error": "confirm your email first: we sent you a link (My models → Email to send it again)",
                                    "need_email": True})
         if p == "/api/me/email/resend":
             r = s.q("SELECT email, email_verified FROM accounts WHERE id=?", (acct["id"],)).fetchone()

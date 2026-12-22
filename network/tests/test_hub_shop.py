@@ -259,10 +259,10 @@ class Shop(LiveHub):
         self.assertFalse(self.as_("ann", "GET", "/api/state")[1]["me"]["terms_changed"])
 
     def test_the_new_pages_are_served_and_link_to_each_other(self):
-        for p in ("/tools", "/desktop", "/privacy", "/terms", "/board", "/"):
+        for p in ("/tools", "/desktop", "/privacy", "/terms", "/board", "/help", "/"):
             st, headers, body = self.fetch(p)
             self.assertEqual(st, 200, p)
-            for link in ("/tools", "/desktop", "/privacy", "/terms"):
+            for link in ("/tools", "/desktop", "/privacy", "/terms", "/help"):
                 self.assertIn(f'href="{link}"', body.decode(), p)
 
 

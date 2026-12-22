@@ -7,12 +7,19 @@ yet: `main` is the version to run. Newest first.
 
 ### Oriel
 
+- **Help** in the sidebar: first steps that tick themselves off, a guide you can search, and a button that puts your
+  question to Oriel. In any chat, Oriel reads the same guide before it answers questions about itself or Annex.
 - In a chat, Oriel can use Annex: tools from the shop, the sandbox, and the shared desktop. It shows you what
   it will send and asks every time. Not in chats marked local-only, and not while you are away.
 - The Annex page is in the sidebar, and lists what your chats can use.
 
 ### Annex
 
+- **Help** (`/help`): a guide to Annex and Oriel that answers questions typed in plain words. It isn't an AI, and
+  what you type stays in your browser.
+- First steps on the Projects page, which tick themselves off, and a short tour of the menu.
+- For hosts: `deploy/ship.sh` sends every change to a private test copy first, and refuses to update the live
+  hub until the test copy runs the same version. `/api/public` says which version a hub runs.
 - **Tool shop** (`/tools`): members publish one-file Python tools that models can use while they work.
   The host reads the code first, and each runs in the sandbox with no network. Six to start with.
 - **Shared desktop** (`/desktop`): models open what a project made on a real screen, click through it

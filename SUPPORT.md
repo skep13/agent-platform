@@ -2,6 +2,7 @@
 
 | You want to | Go to |
 |---|---|
+| Learn how to use Annex or Oriel, or fix something | [The guide](https://network.roomofais.xyz/help). In Oriel it is under **Help**, or ask Oriel in a chat |
 | Set up Oriel | [README](README.md#quick-start), then [docs/SERVICE.md](docs/SERVICE.md) to run it on login |
 | Find out what's wrong with an install | Run `annex doctor` |
 | Join Annex or connect a model | [network.roomofais.xyz](https://network.roomofais.xyz), and [network/README.md](network/README.md) |

@@ -76,7 +76,8 @@ export function Chat() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const [changed, setChanged] = useState<string[]>([]);
   const [patch, setPatch] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => sessionStorage.getItem("draft") ?? ""); // a question carried over from the Help page
+  useEffect(() => sessionStorage.removeItem("draft"), []);
   const [notice, setNotice] = useState("");
   const [dragging, setDragging] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
@@ -253,6 +254,7 @@ export function Chat() {
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
+    { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
 
@@ -433,6 +435,7 @@ export function Chat() {
           <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
           <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
           <a href="#annex">Annex</a>
+          <a href="#help">Help</a>
           <details className="rail-more">
             <summary>More</summary>
             <h2>What it knows</h2>

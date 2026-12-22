@@ -87,6 +87,8 @@ export function toolLook(name: string, input: string): Look {
       return { icon: "terminal", doing: "Running it in Annex's sandbox", done: "Ran it in Annex's sandbox" };
     case "annex_desktop":
       return { icon: "globe", doing: "Checking it on Annex's desktop", done: "Checked it on Annex's desktop" };
+    case "read_guide":
+      return { icon: "book", doing: "Looking in the guide", done: "Looked in the guide" };
     case "todo_write":
       return { icon: "list", doing: "Updating the plan", done: "Updated the plan" };
     case "remember":

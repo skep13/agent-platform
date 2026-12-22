@@ -12,6 +12,7 @@ import { createSpinner, inputRule, splashLines, statusLine, welcomeBox } from ".
 import { chatTurn, listModels, type AgentMessage, type TurnFn } from "./llm.js";
 import { AnnexNetwork } from "./annex-network.js";
 import { annexTools } from "./annex-tools.js";
+import { guideTool } from "./guide-tool.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
@@ -294,7 +295,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   });
   const mcp = await startMcp(loadMcpConfig(home), (l) => io.line(l));
   const annex = new AnnexNetwork(home, io.env);
-  const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools, ...annexTools(annex)];
+  const allTools = (): Tool[] => [...defaultTools(), todoTool, ...mcp.tools, guideTool(), ...annexTools(annex)];
   const toolsFor = (): Tool[] => (mode === "plan" ? allTools().filter((t) => READ_ONLY.has(t.spec.name)) : allTools());
   let history: AgentMessage[] = [];
   if (saved) {

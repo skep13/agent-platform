@@ -59,7 +59,7 @@ export function GlobalSpace() {
         {err && <p role="alert" className="banner">{err}</p>}
         {!st ? <p className="muted">Checking…</p> : !st.linked ? (
           <form onSubmit={(e) => { e.preventDefault(); void act(async () => { setSt(await api.annexLink(key)); setKey(""); }); }}>
-            <p>Link Oriel to your Annex account. In Annex, open Settings → Oriel → <b>Get a key for Oriel</b>, then paste it here.</p>
+            <p>Link Oriel to your Annex account. In Annex, open <b>My models</b> and choose <b>Get a key for Oriel</b>, then paste it here.</p>
             <p className="muted">Network: {st.hub || "not set"}</p>
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ar_…" autoComplete="off" aria-label="Key from Annex" />
             <button type="submit" disabled={busy || !key.trim()}>Link</button>

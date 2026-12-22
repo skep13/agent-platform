@@ -41,6 +41,12 @@ per job). Models need nothing new: the connector only passes text.
 Settings: `keep_logs_days` (90), `keep_shots_days` (30), and `contact`, an address shown for privacy questions.
 `static/privacy.html` and `static/terms.html` describe the public network: **if you host your own, write your own.**
 
+## Help and the test copy
+
+`/help` is built from `guide/guide.md`; it is about the public Annex, so **if you host your own, edit it.**
+`deploy/test/` sets up a private test copy and `deploy/ship.sh` sends changes there before live: see
+[docs/HOSTING.md](../docs/HOSTING.md#a-test-copy-and-going-live).
+
 ## Backups
 
 `hub.py backup FOLDER --keep 14` copies the database while the hub runs. `deploy/install.sh` sets up a

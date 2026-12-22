@@ -6,11 +6,12 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, optimize } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
+import ts from "typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pagesDir = resolve(here, "../../../network/static");
 const read = (path) => readFileSync(path, "utf8").replace(/\r\n/g, "\n");
-const links = [["/#how", "How it works"], ["/tools", "Tools"], ["/desktop", "Desktop"], ["/board", "Board"], ["/privacy", "Privacy"]];
+const links = [["/#how", "How it works"], ["/tools", "Tools"], ["/desktop", "Desktop"], ["/board", "Board"], ["/help", "Help"]];
 const out = new Map();
 
 const top = read(join(here, "top.html")).trim();
@@ -29,6 +30,33 @@ for (const file of readdirSync(pagesDir).filter((f) => f.endsWith(".html"))) {
   out.set(file, between(between(page, "top", top.replaceAll("{{links}}", menu)), "bottom", bottom));
 }
 
+// The guide: in the help page, and inside core, so every kind of Oriel install carries it.
+const core = resolve(here, "../../../packages/core/src");
+const guide = read(resolve(here, "../../../guide/guide.md"));
+const finder = ts.transpileModule(read(join(core, "guide.ts")), { compilerOptions: { target: "ES2022", module: "ESNext", removeComments: true } }).outputText.replaceAll("export ", "").trim();
+const entries = new Function(`${finder}; return parseGuide;`)()(guide);
+const esc = (s) => s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const inline = (s) => esc(s).split(/(`[^`]+`)/).map((part) => part.startsWith("`") ? `<code>${part.slice(1, -1)}</code>`
+  : part.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/\[([^\]]+)\]\((https:[^)\s]+)\)/g, (_, text, to) => `<a href="${to.replace("https://network.roomofais.xyz", "")}">${text}</a>`)).join("");
+const block = (b) => b.startsWith("```") ? `<pre class="code" tabindex="0">${esc(b.replace(/^```\n|\n```$/g, ""))}</pre>`
+  : /^(- |1\. )/.test(b) ? `<${b[0] === "-" ? "ul" : "ol"}>${b.split("\n").map((l) => `<li>${inline(l.replace(/^(- |\d+\. )/, ""))}</li>`).join("")}</${b[0] === "-" ? "ul" : "ol"}>`
+  : `<p>${inline(b.replaceAll("\n", " "))}</p>`;
+const blocks = (body) => (body.match(/```[\s\S]*?```|(?:(?!\n\n)[\s\S])+/g) ?? []).map((b) => b.trim()).filter(Boolean).map(block).join("");
+const topics = [...new Set(entries.map((e) => e.topic))].map((name) => ({ name, id: `t-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, entries: entries.filter((e) => e.topic === name) }));
+const pane = (text, open, close, html) => {
+  const [a, rest] = text.split(open);
+  const b = rest?.split(close)[1];
+  if (b === undefined) throw new Error(`help.html: ${open} not found`);
+  return `${a}${open}\n${html}\n${close}${b}`;
+};
+out.set("help.html", pane(pane(out.get("help.html"), "<!-- guide -->", "<!-- /guide -->", [
+  `<nav aria-label="Topics" class="self-start lg:sticky lg:top-24"><ul class="flex flex-wrap gap-x-5 gap-y-2 text-ui lg:block lg:space-y-2.5">${topics.map((t) => `<li><a class="text-muted no-underline transition hover:text-fg" href="#${t.id}">${esc(t.name)}</a></li>`).join("")}</ul></nav>`,
+  `<div id="guide" class="min-w-0 max-w-3xl space-y-12">`,
+  ...topics.map((t) => `<section><h2 id="${t.id}" class="h2 mb-4 scroll-mt-24">${esc(t.name)}</h2>\n${t.entries.map((e) => `<details class="ask" id="${e.id}" data-also="${esc(e.also)}"><summary>${esc(e.title)}</summary><div class="prose">${blocks(e.body)}</div></details>`).join("\n")}</section>`),
+  "</div>",
+].join("\n")), "/* find */", "/* /find */", finder.slice(finder.indexOf("function findAnswers"))));
+const guideText = `// Built from guide/guide.md by \`npm run build:hub -w @agent-platform/chat-design\`. Edit that file, not this one.\nexport const GUIDE = ${JSON.stringify(guide)};\n`;
+
 const source = join(here, "annex.css");
 const tailwind = await compile(read(source), { base: here, from: source, onDependency() {} });
 const scanner = new Scanner({ sources: tailwind.sources });
@@ -37,10 +65,12 @@ out.set("annex.css", `/* Built from apps/chat-design/hub/annex.css. Don't edit t
 
 if (!process.argv.includes("--check")) {
   for (const [file, text] of out) writeFileSync(join(pagesDir, file), text);
+  writeFileSync(join(core, "guide-text.ts"), guideText);
   console.log(`wrote ${[...out.keys()].join(", ")}`);
 } else {
   const problems = [...out].filter(([file, text]) => read(join(pagesDir, file)) !== text)
     .map(([file]) => `network/static/${file} is out of date: run npm run build:hub -w @agent-platform/chat-design`);
+  if (read(join(core, "guide-text.ts")) !== guideText) problems.push("packages/core/src/guide-text.ts is out of date: run npm run build:hub -w @agent-platform/chat-design");
   const tokens = read(resolve(here, "../../../brand/tokens.css"));
   const theme = read(resolve(here, "../src/theme.ts"));
   const [dark, light] = tokens.split("@media");
