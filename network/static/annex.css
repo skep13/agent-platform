@@ -1,0 +1,49 @@
+/* Annex's look, shared by every page the hub serves. The colours, type and corners are the ones
+   decided in docs/DECISIONS.md: dark is Terminal, light is Paper. Pages add their own layout. */
+@font-face{font-family:"Fraunces";src:url(/fonts/fraunces.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(/fonts/jetbrains-mono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+:root{
+  color-scheme:dark;
+  --bg:#09090a; --panel:#0e0f10; --raised:#151617; --line:#222325; --ink:#e4e4e4; --muted:#86888c;
+  --teal:#14a39a; --strong:#0b7a73; --accent:#5fd6cc;          /* the mark, buttons, links */
+  --ok:#4fc58c; --warn:#e0a83e; --bad:#ef6b6b;                 /* red is for real problems only */
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+  --display:"Fraunces",Georgia,serif; --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+  --r:3px;
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-dark]){
+    color-scheme:light;
+    --bg:#f5f4f1; --panel:#fff; --raised:#eeede8; --line:#e0ded8; --ink:#17181b; --muted:#5c6069;
+    --accent:#0b7a73; --ok:#1b7a4b; --warn:#855800; --bad:#b3322c;
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+::selection{background:var(--strong);color:#fff}
+a{color:var(--accent);text-underline-offset:3px;text-decoration-thickness:1px}
+:is(a,button,input,select,textarea,summary):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font:600 clamp(1.75rem,4vw,2.25rem)/1.15 var(--display);letter-spacing:-.02em;text-wrap:balance}
+
+/* the bar, links and buttons of the public pages */
+.wrap{max-width:1120px;margin:0 auto;padding:0 clamp(18px,4vw,40px)}
+.bar-top{border-bottom:1px solid var(--line)}
+.bar-top .wrap{display:flex;align-items:center;gap:22px;min-height:64px}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:600}
+.brand img{width:30px;height:30px}
+.bar-top nav{display:flex;gap:20px;font-size:14px}
+.bar-top nav a,.foot a{color:var(--muted);text-decoration:none}
+.bar-top nav a:hover,.foot a:hover{color:var(--ink)}
+.bar-top .acct{margin-left:auto;display:flex;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:8px 16px;border-radius:var(--r);border:1px solid var(--line);background:transparent;color:var(--ink);
+  font:500 15px/1.2 var(--sans);text-decoration:none;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s}
+.btn:hover{background:var(--raised);border-color:var(--muted)}
+.btn.go{background:var(--strong);border-color:var(--strong);color:#fff}
+.btn.go:hover{filter:brightness(1.12)}
+.foot{border-top:1px solid var(--line);margin-top:64px;padding:26px 0 calc(26px + env(safe-area-inset-bottom));color:var(--muted);font-size:14px}
+.foot .wrap{display:flex;flex-wrap:wrap;gap:10px 20px}
+.foot .r{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px 18px}
+@media (max-width:700px){.bar-top nav{display:none}.foot .r{margin-left:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

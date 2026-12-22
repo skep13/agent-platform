@@ -49,6 +49,7 @@ function describeInner(e: InnerEvent): string {
     case "output":
       return `Draft ${e.attempt} from ${e.model}\n${indent(preview(e.text), 2)}`;
     case "review":
+      if (e.unread) return `${e.model}'s review could not be read, so the draft went ahead without one`;
       return e.verdict === "approve"
         ? `${e.model} approved the draft${e.notes ? `: ${oneLine(e.notes)}` : ""}`
         : `${e.model} asked for changes: ${oneLine(e.notes)}`;

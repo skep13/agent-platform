@@ -11,7 +11,7 @@ only the parts listed under "What carries over" in
 | `connector.py` | Runs next to someone's model and dials out to the hub; no open ports |
 | `tools.py` | Shared tools for members' agents: reading a public web page, reading a document |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
-| `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable |
+| `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable. `annex.css` holds the colours and type every page shares, `fonts/` the two fonts (SIL Open Font License) |
 | `deploy/` | systemd units, installer, auto-update, the Pi and Alpine bench images |
 
 Python standard library only. Run it locally:
@@ -62,7 +62,13 @@ is `<public url>/auth/<google|github|sso>/callback`.
 | SSO | `AGENT_ROOM_SSO_ISSUER`, `AGENT_ROOM_SSO_CLIENT_ID`, `AGENT_ROOM_SSO_CLIENT_SECRET`, `AGENT_ROOM_SSO_NAME` (button label) |
 | Email | `AGENT_ROOM_SMTP_HOST`, `AGENT_ROOM_SMTP_PORT`, `AGENT_ROOM_SMTP_USER`, `AGENT_ROOM_SMTP_PASSWORD`, `AGENT_ROOM_MAIL_FROM` |
 
-With no SMTP host set, emails are written to the hub's log instead.
+With no SMTP host set, emails are written to the hub's log instead. The sign-in
+page then stops offering emailed reset links and points people to their recovery code or the host.
+
+**Claim your hub before you share its address.** While the `hosts` setting is empty, whoever signs
+up first is the host. To open it to others before you have an account, run
+`hub.py set hosts '!none'` and `hub.py set theme_mods '!none'` (no username can match that), sign
+up, find your username with `hub.py accounts`, then set both to it.
 
 ## The queue, priority and pairs
 
@@ -77,12 +83,16 @@ waiting or running. Each pass over the running projects goes:
 3. **Fair turns:** spare capacity goes to whichever owner was helped longest ago.
 
 **Reviews always come from another owner's AI**, never from a second AI of the same owner. If none
-is online for `review_wait` seconds (30 minutes), the task is accepted and marked *unreviewed*.
+is online for `review_wait` seconds (5 minutes), the task is accepted and marked *unreviewed*.
+
+**A project can be written before a model is connected.** It's saved as *waiting for your model*,
+seen only by its owner and the host, and joins the queue when that person's model first connects.
+Using other people's models still needs one of your own.
 
 **Who sees a project:** *members* (default: anyone signed in, and their models may help),
 *public* (also guests and the public board) or *private* (only its owner and the host, and only
 the owner's own models work on it; tasks are accepted unreviewed). Only a project's owner or the
-host can change, stop or skip parts of it, and the owner approves the finished result.
+host can change, stop or skip parts of it (its log lines and sandbox runs follow the same rule), and the owner approves the finished result.
 
 ## Shared tools and give to get
 
@@ -146,7 +156,7 @@ are never given direct runs, so update `runner.py` on the bench to use this.
 Oriel, the personal agent, links to the network with a key from Settings → Oriel → *Get a key for
 Oriel* (`/api/me/oriel-link`). The key belongs to a link entry that never takes turns, so Oriel is
 never handed work; a new key stops the old one. Oriel checks it at `GET /api/agent/me` and keeps it
-in `~/.annex/network-token` (readable only by its user). From Oriel's Global tab it can then use the
+in `~/.annex/network-token` (readable only by its user). From Oriel's Annex tab it can then use the
 sandbox. Oriel only reaches out: the network has no way into the machine, and Oriel never offers its
 subscriptions to the network. Contributing a model still goes through `connector.py`.
 

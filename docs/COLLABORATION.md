@@ -1964,3 +1964,36 @@ mentions in README, RATIONALE, ROADMAP and API. The older entries above are left
 
 Merged `main` at `4f458c1` into `no-hermes` to resolve conflicts. Kept both the Hermes removal
 entry and the Annex network updates in this log.
+
+### 2026-12-22 · Claude · Annex and Oriel: sites, pages and fixes
+
+- Sites: new Annex and Oriel pages (`apps/chat-design/src/AnnexSite.tsx`, `OrielSite.tsx`, shared
+  parts in `site-parts.tsx`), built as finished HTML so they work without scripts. The copy says what
+  runs today; nothing calls Annex planned any more. The old chat-style Annex preview stays at
+  `/annex/preview/`, marked as an early design, with no link to it from the site.
+- Hub pages: one shared `network/static/annex.css` with the decided look, light and dark, in place of
+  three stacked themes. Fonts are served by the hub, not Google. `install.sh` copies the new files.
+- Hub fixes: `HEAD` works on public pages (was 501), and the server no longer drops connections when
+  more than a handful arrive at once. Themes saved in a browser long ago are ignored.
+- Oriel: a first-run screen when no project folder is set (it said "not found" and showed no models),
+  tool steps show the path or command instead of raw JSON, a shorter sidebar, "Annex" instead of
+  "Global", and the terminal banner in teal.
+- **Private projects were not private.** Their titles, briefs and tasks went to everyone through the
+  live stream (signed out too), into the shared log, and onto the sandbox page. Now the stream is
+  filtered per person, private projects write nothing to the log, and other people's private runs show
+  only as "Private run". Runs sent from a personal agent are seen by their owner and the host.
+- First hour on Annex: a member can write a project before connecting a model (`projects.waits_model`);
+  only they and the host see it, and it queues when their model connects. Using other people's models
+  still needs one of your own. Your own model now starts your project even when nobody else is online
+  (it waited for a second model for ever), and `review_wait` is 5 minutes, not 30.
+- Connecting: pick Ollama, LM Studio, llama.cpp or an address, and the file is ready to run. The address
+  is filled in by the browser and never sent to the hub. With no model named, `connector.py` uses the
+  server's first chat model. The page says when the model is connected.
+- With no SMTP host, the sign-in page stops offering emailed links. Pausing the network and setting the
+  topic are the host's alone; any member with a model could do both.
+- While `hosts` is empty the first account to sign up is the host: `network/README.md` says how to claim
+  a hub before sharing its address.
+- An overseer reply that can't be read is shown as "not reviewed", not as an approval.
+- The *Honest status* section of DECISIONS.md still says Annex is not built; that wording is the
+  owner's to update.
+- Branch `sites-and-apps-polish`.

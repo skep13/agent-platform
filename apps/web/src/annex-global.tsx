@@ -3,7 +3,7 @@ import { api, type AnnexHandoff, type AnnexRun, type AnnexStatus } from "./api";
 
 const MAX_FILE_BYTES = 128 * 1024;
 
-/** The Global tab: Oriel's link to Annex. Only the files you pick go to the shared sandbox. */
+/** The Annex tab: Oriel's link to Annex. Only the files you pick go to the shared sandbox. */
 export function GlobalSpace() {
   const [st, setSt] = useState<AnnexStatus | null>(null);
   const [key, setKey] = useState("");

@@ -58,7 +58,7 @@ type BaseEvent =
   | { type: "routed"; at: string; skill: Skill; reason: string; by: string | null }
   | { type: "assigned"; at: string; role: "worker" | "overseer"; model: string }
   | { type: "output"; at: string; model: string; attempt: number; text: string }
-  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string }
+  | { type: "review"; at: string; model: string; verdict: "approve" | "revise"; notes: string; unread?: true }
   | { type: "done"; at: string; result: string }
   | { type: "stopped"; at: string }
   | { type: "approved"; at: string }
@@ -224,8 +224,8 @@ Check the answer against the request: is it correct, complete and safe?
 Reply with JSON only: {"verdict": "approve" | "revise", "notes": "..."}.
 Use "revise" only for real problems; notes say exactly what to fix (under 80 words).`;
 
-/** Reads the overseer's reply. Anything unreadable counts as approval with a note. */
-export function parseReview(text: string): { verdict: "approve" | "revise"; notes: string } {
+/** Reads the overseer's reply. One that can't be read lets the answer through, marked unread so nobody takes it for approval. */
+export function parseReview(text: string): { verdict: "approve" | "revise"; notes: string; unread?: true } {
   const match = text.match(/\{[\s\S]*\}/);
   if (match) {
     try {
@@ -236,7 +236,7 @@ export function parseReview(text: string): { verdict: "approve" | "revise"; note
       /* fall through */
     }
   }
-  return { verdict: "approve", notes: "Review reply was unreadable; passed through." };
+  return { verdict: "approve", notes: "", unread: true };
 }
 
 const COMBINE_SYSTEM = `You combine the results of several sub-tasks into one answer to the original request.

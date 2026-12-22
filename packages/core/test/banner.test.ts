@@ -28,7 +28,7 @@ describe("banner", () => {
     const out = banner(info, { tty: true, env: {} });
     const text = out.replace(/\x1b\[[0-9;]*m/g, "");
     expect(text).toContain("██"); // the block-letter name
-    expect(out).toContain("38;2;58;103;224"); // a healthy line
+    expect(out).toContain("38;2;20;163;154"); // a healthy line
     expect(out).toContain("38;2;200;32;62"); // an offline provider
     expect(text).toContain("annex  v0.0.1");
     expect(text).toContain("1 online · mac");

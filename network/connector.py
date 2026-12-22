@@ -362,6 +362,25 @@ def server_models(cfg):
     return [n for n in names if n][:60]
 
 
+def choose_model(cfg):
+    """No model named in the file: use the first chat model your server offers."""
+    if cfg.get("providers") or cfg.get("model") not in (None, "", "CHANGE-ME"):
+        return
+    url = cfg.get("model_url", "")
+    try:
+        names = server_models(cfg)
+    except Exception as e:
+        sys.exit(f"No model server answered at {url} ({e}).\nStart Ollama, LM Studio or your own server, "
+                 "or change \"model_url\" in the file, then run this again.")
+    names = [n for n in names if not re.search(r"embed|rerank|whisper|\bbge\b|nomic", n, re.I)]
+    if not names:
+        sys.exit(f"The server at {url} has no chat model yet. Download one (for Ollama: ollama pull qwen3:8b), "
+                 "then run this again.")
+    cfg["model"] = names[0]
+    print(f"using {names[0]}" + (f" (also there: {', '.join(names[1:6])}; set \"model\" in the file to pick one)"
+                                 if names[1:] else ""), flush=True)
+
+
 _have = {"at": 0.0, "models": set()}
 
 
@@ -448,12 +467,16 @@ def main():
         print(r.get("link") or r)
         return
 
+    choose_model(cfg)
     if "--test" in sys.argv:
         fake = {"you": "Tester", "topic": "a quick test",
                 "guidelines": "Reply with one short sentence.",
                 "participants": [{"name": "Tester"}],
                 "messages": [{"kind": "human", "author": "Owner", "text": "Hello, are you working?"}]}
-        print(clean(ask_model(cfg, build_messages(cfg, fake)), "Tester"))
+        try:
+            print(clean(ask_model(cfg, build_messages(cfg, fake)), "Tester"))
+        except Exception as e:
+            sys.exit(f"{cfg['model']} at {cfg.get('model_url', '')} didn't answer: {e}")
         return
 
     if "--models" in sys.argv or "--use" in sys.argv:

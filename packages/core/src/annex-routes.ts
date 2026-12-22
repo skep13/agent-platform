@@ -27,7 +27,7 @@ async function bodyOf(c: Context): Promise<Record<string, unknown>> {
 /** Starts an Oriel task that asks the owner before every action; returns its id. */
 export type StartAskingTask = (prompt: string) => string;
 
-/** The Global tab: link Oriel to Annex, use the shared sandbox, run fixes written there. Owner only. */
+/** The Annex tab: link Oriel to Annex, use the shared sandbox, run fixes written there. Owner only. */
 export function annexRoutes(network: AnnexNetwork, startTask?: StartAskingTask): RouteMount {
   return (app) => {
     app.get("/api/annex", ownerOnly((c) => answer(c, () => network.status())));

@@ -102,6 +102,7 @@
 }
 
 :root {
+  -webkit-text-size-adjust: 100%;
   --m: 1; /* motion multiplier */
   --gap: 1;
   font-family: var(--font);
@@ -218,5 +219,11 @@ button { cursor: pointer; }
   .md strong { font-weight: 600; }
 }
 
-/* A soft accent glow that follows the pointer over a card (set by spot() in Sites.tsx). */
-.spot { background-image: radial-gradient(260px circle at var(--x, -999px) var(--y, -999px), color-mix(in oklab, var(--accent) 11%, transparent), transparent 70%); }
+/* On the real sites (body[data-site], not the app preview) the document itself scrolls, so the
+   address bar folds away on phones and Page Down, Home and printing work. */
+body[data-site]:not([data-site="annex-app"]) { overflow: visible; height: auto; }
+body[data-site]:not([data-site="annex-app"]) :is(#root, #main, .site-page) { height: auto; overflow: visible; }
+html:has(body[data-site]) { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html:has(body[data-site]) { scroll-behavior: auto; } }
+/* Nothing on a page waits for a scroll to be readable when motion is off or it is being printed. */
+@media print, (prefers-reduced-motion: reduce) { .reveal { opacity: 1 !important; translate: none !important; } }

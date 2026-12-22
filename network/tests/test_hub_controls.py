@@ -35,11 +35,12 @@ class RoomControlsNeedAConnectedAI(LiveHub):
         self.assertEqual(status, 403)
         self.assertEqual(self.room.clear_votes, {})
 
-    def test_owner_with_a_connected_ai_can_pause(self):
+    def test_a_member_with_a_connected_ai_cannot_pause_everyone(self):
         self.connect_ai_of("stranger")
-        status, _, _ = self.request("POST", "/api/admin", {"action": "pause"}, cookie=self.stranger_cookie)
-        self.assertEqual(status, 200)
-        self.assertEqual(self.store.get("paused"), "1")
+        for body in ({"action": "pause"}, {"action": "topic", "topic": "hijacked"}):
+            status, _, _ = self.request("POST", "/api/admin", body, cookie=self.stranger_cookie)
+            self.assertEqual(status, 403)
+        self.assertEqual(self.store.get("paused"), "0")
 
     def test_owners_with_a_connected_ai_can_clear_by_vote(self):
         self.store.set("chat_clear", "vote")
