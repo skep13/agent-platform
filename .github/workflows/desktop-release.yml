@@ -41,9 +41,11 @@ jobs:
           echo "ORIEL_NODE=$RUNNER_TEMP/$name/bin/node" >> "$GITHUB_ENV"
       - run: npm ci
       - run: npm run build
+      # Compiling runs the build scripts of every Rust package, so it is done before the secrets are there.
+      - run: npm -w @agent-platform/desktop run build:release:app -- -- --locked
       # The secrets exist in this step only, and only those that are set reach the bundler, so it never
       # sees an empty one. Tauri keeps the certificate in a keychain of its own, which it deletes.
-      - name: Build, sign and notarise
+      - name: Sign, notarise and bundle
         env:
           CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -69,7 +71,7 @@ jobs:
               echo "::warning::No App Store Connect API key: the build is signed but not notarised."
             fi
           fi
-          npm -w @agent-platform/desktop run build:release -- -- --locked
+          npm -w @agent-platform/desktop run build:release:bundle
       - name: Check the signature
         run: |
           app=apps/desktop/src-tauri/target/release/bundle/macos/Oriel.app
