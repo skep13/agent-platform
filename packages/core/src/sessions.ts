@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync
 import { join } from "node:path";
 import type { AgentMessage } from "./llm.js";
 import type { TodoItem } from "./tools-extra.js";
-import type { DataLevel } from "./data-policy.js";
+import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
 
 /** A chat the owner can come back to: the conversation, where its working copy was, and the model in use. */
@@ -24,6 +24,7 @@ export interface SavedSession {
   created: string;
   updated: string;
   data?: DataLevel;
+  providers?: ProviderRule;
   by?: string;
   byToken?: string;
   project?: string;

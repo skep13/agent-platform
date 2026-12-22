@@ -356,8 +356,11 @@ event; nothing happens off the timeline.
   task's data may be shared (see [data policies](#data-policies)). Default:
   `dataPolicy` in `config.yaml`, which is `allow` unless set. A named token can
   only make it stricter than `dataPolicy`. 400 for any other value.
+- `providers` (optional): which providers the task may or may not use, as
+  `{ "allow": [...] }` or `{ "forbid": [...] }` (see
+  [provider rules](#provider-rules)).
 - `project` (optional): the id of a [project](#projects) the caller may use.
-  The task then follows the project's data level, budget, repository and
+  The task then follows the project's data level, provider rule, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
   project or one a named token is not granted.
 - `files` (optional): screenshots, logs and documents for the task, as
@@ -1305,6 +1308,34 @@ chat at its own level or a looser one:
 - Skills a chat proposes wait for the owner, who decides what goes into
   every chat.
 
+### Provider rules
+
+A level says how private a provider is. A rule names providers: `providers`
+on a task, a chat, a scheduled job or a [project](#projects).
+
+```json
+{ "prompt": "Sort these invoices", "providers": { "forbid": ["openrouter"] } }
+```
+
+- `allow` lists the only providers that may be used, `forbid` the ones that
+  may not. With both, `forbid` wins. The names are the provider ids in
+  `config.yaml`; `subscription` means both subscription CLIs, and
+  `subscription/claude-code` or `subscription/codex-cli` one of them. A name
+  that is no provider, an empty list or another key is 400, so a typing
+  mistake cannot leave a provider open.
+- A rule comes on top of the data level and never loosens it. A project's
+  rule holds for everything in the project, the owner's work included, next
+  to the task's or chat's own rule. A removed project's rule still holds for
+  the tasks and chats that carry its id.
+- It holds for every model a job uses: router, worker, overseer, planner and
+  combiner. When no model is left, the job fails with the reason and nothing
+  is sent.
+- A job that a chat schedules or hands off keeps the chat's own rule. What was
+  said in a chat with a rule is found with `search_chats` only by a chat that
+  is at least as strict, and such a chat has no `remember`, since notes have a
+  level but no rule. In a project, use the project's rule: its chats and notes
+  stay inside it.
+
 ## Budgets and spend
 
 Every model call made for a task or chat is written to `usage.jsonl` in the
@@ -1422,10 +1453,10 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 
 | Route | Who | Reply |
 |---|---|---|
-| `GET /api/projects` | Anyone | `{ "projects": [...] }`. The owner gets every project in full; a named token gets only the projects it is granted, as `{ "id", "name", "repo"?, "data"?, "approvals" }` (no grant list, no budget) |
-| `POST /api/projects` | Owner | **201** with the project. Body: `{ "id", "name"?, "repo"?, "data"?, "budget"?, "approvals"?, "tokens"? }` |
+| `GET /api/projects` | Anyone | `{ "projects": [...] }`. The owner gets every project in full; a named token gets only the projects it is granted, as `{ "id", "name", "repo"?, "data"?, "providers"?, "approvals" }` (no grant list, no budget) |
+| `POST /api/projects` | Owner | **201** with the project. Body: `{ "id", "name"?, "repo"?, "data"?, "providers"?, "budget"?, "approvals"?, "tokens"? }` |
 | `GET /api/projects/:id` | Owner, or a granted token | The owner gets the project plus `memory` (the notes folder) and `usage` (this month's and today's calls, spend and tokens, with `state` against the project budget); a granted token gets the short form. 404 otherwise |
-| `PATCH /api/projects/:id` | Owner | The changed project. Any of `name`, `repo`, `data`, `budget`, `approvals`, `tokens`; `null` clears `repo`, `data` or `budget`; `approvals` is merged, `tokens` replaces the list |
+| `PATCH /api/projects/:id` | Owner | The changed project. Any of `name`, `repo`, `data`, `providers`, `budget`, `approvals`, `tokens`; `null` clears `repo`, `data`, `providers` or `budget`; `approvals` is merged, `tokens` replaces the list |
 | `DELETE /api/projects/:id` | Owner | `{ "removed", "memory" }`. 409 while the project has a queued, running or waiting task, a chat or a scheduled job. Its notes stay on disk, its finished tasks stay, and the id can never be used again |
 | `POST /api/projects/:id/tokens` with `{ "name" }` | Owner | Grants a named token the project |
 | `DELETE /api/projects/:id/tokens/:name` | Owner | Takes the grant away. 404 for a token with no grant |
@@ -1441,6 +1472,8 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
   `dataPolicy`. It is the base that the [data policy](#data-policies) rule
   works from: the owner may still set any level on a task or chat in the
   project; a named token may only make it stricter than the project's level.
+- `providers`: the [provider rule](#provider-rules) for everything in the
+  project. Neither the owner nor a token can leave it for one task.
 - `budget`: `monthly`, `daily`, `monthlyTokens` and `dailyTokens`, as in
   [budgets](#budgets-and-spend). It is one more limit next to the overall,
   provider and token ones, so it can only stop work sooner. Each ledger line

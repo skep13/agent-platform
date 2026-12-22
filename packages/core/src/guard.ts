@@ -1,5 +1,5 @@
 import { dayStart, isFreePrice, isMonthlyLimit, isSpendLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type Totals, type UsageEntry } from "./budgets.js";
-import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, type DataLevel, type DataView } from "./data-policy.js";
+import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, providerRefusal, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
 import type { ChatFn, TurnFn, Usage } from "./llm.js";
 import type { ModelSettings, ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
@@ -20,6 +20,7 @@ export interface Job {
   ref: string;
   onBudget?: (notice: BudgetNotice) => void;
   project?: string;
+  providers?: ProviderRule;
 }
 
 export interface GuardSettings {
@@ -110,10 +111,12 @@ function costOf(model: Destination, usage: Usage | undefined, inputTokens: numbe
 const tokenCount = (value: number | undefined): number | null => (typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null);
 
 export type ProjectBudgets = (project: string) => Limits | undefined;
+export type ProjectProviders = (project: string) => ProviderRule | undefined;
 
 export class Guard {
   readonly ledger: UsageLedger;
   private projectBudgets: ProjectBudgets = () => undefined;
+  private projectProviders: ProjectProviders = () => undefined;
 
   constructor(
     private models: () => Model[],
@@ -124,8 +127,8 @@ export class Guard {
     this.ledger = new UsageLedger(ledgerFile, now);
   }
 
-  viewFor(level: DataLevel): DataView {
-    return dataView(level, this.settings.dataPolicy);
+  viewFor(level: DataLevel, providers?: ProviderRule): DataView {
+    return dataView(level, this.settings.dataPolicy, providers);
   }
 
   jobLevel(requested: DataLevel | undefined, byOwner: boolean, base: DataLevel = this.settings.dataPolicy): DataLevel {
@@ -138,6 +141,17 @@ export class Guard {
 
   useProjectBudgets(budgets: ProjectBudgets): void {
     this.projectBudgets = budgets;
+  }
+
+  useProjectProviders(providers: ProjectProviders): void {
+    this.projectProviders = providers;
+  }
+
+  private providerRefusal(model: Destination, job: Job): string | null {
+    const own = providerRefusal(job.providers, model);
+    if (own) return `this job has a provider rule, and ${own}`;
+    const inProject = job.project === undefined ? null : providerRefusal(this.projectProviders(job.project), model);
+    return inProject ? `the project ${job.project} has a provider rule, and ${inProject}` : null;
   }
 
   private destination(provider: string, name: string): Destination {
@@ -183,6 +197,8 @@ export class Guard {
 
   refusal(model: Destination, job: Job): { kind: GuardRefusal["kind"]; reason: string } | null {
     if (!mayReceive(model.data, job.data)) return { kind: "data", reason: `this job's data policy is ${job.data}, and ${model.id} is marked ${model.data}` };
+    const provider = this.providerRefusal(model, job);
+    if (provider) return { kind: "data", reason: provider };
     const budget = this.budgetRefusal(model, job.by, job.project);
     return budget ? { kind: "budget", reason: budget } : null;
   }

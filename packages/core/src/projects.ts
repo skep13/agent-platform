@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import type { Principal } from "./auth.js";
 import { LIMIT_KEYS, readLimits, type Limits } from "./budgets.js";
-import { dataView, readDataLevel, type DataLevel, type DataView } from "./data-policy.js";
+import { dataView, readDataLevel, readProviderRule, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
 import { notesPrompt, type ProjectMemory } from "./knowledge.js";
 
 export const PROJECTS_FILE = "projects.json";
@@ -29,7 +29,7 @@ const TOKEN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const OWNER_NAME = "owner";
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
-const SETTING_KEYS = ["name", "repo", "data", "budget", "approvals", "tokens"];
+const SETTING_KEYS = ["name", "repo", "data", "providers", "budget", "approvals", "tokens"];
 const CREATE_KEYS = ["id", ...SETTING_KEYS];
 
 export interface Project {
@@ -37,6 +37,7 @@ export interface Project {
   name: string;
   repo?: string;
   data?: DataLevel;
+  providers?: ProviderRule;
   budget?: Limits;
   approvals: ApprovalRules;
   tokens: string[];
@@ -44,11 +45,12 @@ export interface Project {
   createdAt: string;
 }
 
-export type ProjectView = Pick<Project, "id" | "name" | "repo" | "data" | "approvals">;
+export type ProjectView = Pick<Project, "id" | "name" | "repo" | "data" | "providers" | "approvals">;
 
 interface ProjectFile {
   projects: Project[];
   removed: string[];
+  removedRules?: Record<string, ProviderRule>;
 }
 
 export class ProjectError extends Error {
@@ -65,6 +67,7 @@ export interface ProjectChecks {
   knownRepo?: (given: string) => boolean;
   listedRepo?: (given: string) => string | null;
   knownToken?: (name: string) => boolean;
+  knownProvider?: (name: string) => boolean;
 }
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -135,13 +138,23 @@ function parseProjectFile(path: string): ProjectFile {
   for (const project of raw.projects) {
     try {
       readDataLevel(project.data, `${project.id}.data`);
+      readProviderRule(project.providers, `${project.id}.providers`);
       if (project.budget !== undefined) readLimits(project.budget, `${project.id}.budget`);
     } catch (e) {
       throw bad(e instanceof Error ? e.message : String(e));
     }
   }
+  const removedRules = raw.removedRules;
+  if (removedRules !== undefined) {
+    if (!isRecord(removedRules)) throw bad("removedRules must be a map");
+    try {
+      for (const [id, rule] of Object.entries(removedRules)) readProviderRule(rule, `removedRules.${id}`);
+    } catch (e) {
+      throw bad(e instanceof Error ? e.message : String(e));
+    }
+  }
   if (!raw.removed.every((id) => typeof id === "string" && PROJECT_ID.test(id))) throw bad("a removed id is not a project id");
-  return { projects: raw.projects, removed: raw.removed as string[] };
+  return { projects: raw.projects, removed: raw.removed as string[], ...(removedRules === undefined ? {} : { removedRules: removedRules as Record<string, ProviderRule> }) };
 }
 
 export class ProjectStore {
@@ -217,7 +230,8 @@ export class ProjectStore {
 
   remove(id: string): Project {
     const project = this.require(id);
-    this.save({ projects: this.file.projects.filter((p) => p.id !== id), removed: [...this.file.removed, id] });
+    const removedRules = project.providers ? { ...this.file.removedRules, [id]: project.providers } : this.file.removedRules;
+    this.save({ projects: this.file.projects.filter((p) => p.id !== id), removed: [...this.file.removed, id], ...(removedRules ? { removedRules } : {}) });
     return project;
   }
 
@@ -231,6 +245,10 @@ export class ProjectStore {
     const project = this.get(id);
     if (!project) return DATA_LEVEL_OF_REMOVED_PROJECT;
     return project.data ?? installDefault;
+  }
+
+  providersOf(id: string): ProviderRule | undefined {
+    return this.get(id)?.providers ?? this.file.removedRules?.[id];
   }
 
   budgetOf(id: string): Limits | undefined {
@@ -285,6 +303,7 @@ export class ProjectStore {
     if (input.name !== undefined) next.name = readName(input.name);
     if (input.repo !== undefined) this.setRepo(next, input.repo);
     if (input.data !== undefined) this.setData(next, input.data);
+    if (input.providers !== undefined) this.setProviders(next, input.providers);
     if (input.budget !== undefined) this.setBudget(next, input.budget);
     if (input.approvals !== undefined) next.approvals = readApprovals(input.approvals, next.approvals);
     if (input.tokens !== undefined) next.tokens = this.readTokens(input.tokens);
@@ -308,6 +327,18 @@ export class ProjectStore {
     }
     try {
       project.data = readDataLevel(raw, "data");
+    } catch (e) {
+      throw new ProjectError(e instanceof Error ? e.message : String(e), "invalid");
+    }
+  }
+
+  private setProviders(project: Project, raw: unknown): void {
+    if (raw === null) {
+      delete project.providers;
+      return;
+    }
+    try {
+      project.providers = readProviderRule(raw, "providers", this.checks.knownProvider);
     } catch (e) {
       throw new ProjectError(e instanceof Error ? e.message : String(e), "invalid");
     }
@@ -343,5 +374,5 @@ export class ProjectStore {
 }
 
 export function projectView(project: Project): ProjectView {
-  return { id: project.id, name: project.name, ...(project.repo ? { repo: project.repo } : {}), ...(project.data ? { data: project.data } : {}), approvals: project.approvals };
+  return { id: project.id, name: project.name, ...(project.repo ? { repo: project.repo } : {}), ...(project.data ? { data: project.data } : {}), ...(project.providers ? { providers: project.providers } : {}), approvals: project.approvals };
 }

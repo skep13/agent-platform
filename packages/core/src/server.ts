@@ -30,7 +30,7 @@ import { base64Length, checkUploads, hasImages, MAX_TASK_UPLOAD_BYTES, readUploa
 import { MAX_ENDPOINT_CHARS, PushInputError } from "./push-crypto.js";
 import { PushService, pushNotice } from "./push.js";
 import { namesSubscription, subscriptionId } from "./subscriptions.js";
-import { DATA_LEVELS, isDataLevel } from "./data-policy.js";
+import { DATA_LEVELS, isDataLevel, readProviderRule, type ProviderRule } from "./data-policy.js";
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 import type { DoctorCheck } from "./ops-doctor.js";
@@ -597,10 +597,18 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
   });
 
+  const providerRuleFrom = (raw: unknown): ProviderRule | string | undefined => {
+    try {
+      return readProviderRule(raw, "providers", (name) => registry.namesProvider(name));
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    }
+  };
+
   app.post("/api/tasks", limitBodyWithFiles, async (c) => {
     const read = await readBodyWithFiles(c);
     if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
-    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; project?: unknown; files?: unknown };
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; project?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -660,6 +668,9 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (!isDataLevel(body.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
       options.data = body.data;
     }
+    const rule = providerRuleFrom(body.providers);
+    if (typeof rule === "string") return c.json({ error: rule }, 400);
+    if (rule) options.providers = rule;
     if (body.project !== undefined) {
       const usable = usableProject(c, body.project);
       if ("error" in usable) return c.json({ error: usable.error }, 400);
@@ -922,9 +933,11 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       if (b.model !== undefined && (typeof b.model !== "string" || b.model.length > 200)) return c.json({ error: "model must be a model name" }, 400);
       if (b.mode !== undefined && b.mode !== "plan" && b.mode !== "build") return c.json({ error: 'mode must be "plan" or "build"' }, 400);
       if (b.data !== undefined && !isDataLevel(b.data)) return c.json({ error: DATA_LEVEL_PROBLEM }, 400);
+      const rule = providerRuleFrom(b.providers);
+      if (typeof rule === "string") return c.json({ error: rule }, 400);
       const stamp = tokenStampOf(c.get("principal"));
       const byToken = stamp === undefined ? {} : { byToken: stamp };
-      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), by: nameOf(c), ...byToken, ...inProject };
+      const policy = { ...(isDataLevel(b.data) ? { data: b.data } : {}), ...(rule ? { providers: rule } : {}), by: nameOf(c), ...byToken, ...inProject };
       // A folder that is not on the list is opened only for the owner, from this machine.
       const anyFolder = c.get("principal").kind === "owner" && isDirectFromThisMachine(c);
       // "shared" is the shared folder, which the owner may open from anywhere they can sign in.
@@ -1136,7 +1149,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.post("/api/schedules", limitBody, owned((_, b) => {
       if (b.project !== undefined && (typeof b.project !== "string" || !projects?.get(b.project))) throw new ScheduleError(`No project called "${String(b.project)}".`);
       const { by: _by, byToken: _byToken, ...given } = b;
-      return scheduler.add(given);
+      return scheduler.add(given, (name) => registry.namesProvider(name));
     }));
     app.delete("/api/schedules/:id", owned((c) => scheduler.remove(param(c, "id"))));
     app.post("/api/schedules/:id/hook", owned((c) => scheduler.rotateHook(param(c, "id"))));

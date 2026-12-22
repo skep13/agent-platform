@@ -144,13 +144,13 @@ Some later pieces were built first, to make it usable every day.
 - API-key providers: Anthropic and Google adapters, data policies, budgets,
   overflow when allowed. **Built:** `kind: anthropic` and `kind: google`
   adapter packages on the official SDKs; `local-only`, `no-training` and
-  `allow` data levels on providers, models, tasks, chats and projects; a spend
+  `allow` data levels on providers, models, tasks, chats and projects; rules
+  that allow or forbid named providers on tasks, chats and projects; a spend
   ledger with daily and monthly limits overall, per provider, per named token
   and per project, which warn and then fall back to free models or refuse.
   Usage from both adapters is in the ledger, and both are in
   `annex install --system` and the Docker image.
-  Not built: named-provider policies, asking before a local-only job uses a
-  cloud model, budgets per task, and moving a job that waited too long to
+  Not built: asking before a local-only job uses a cloud model, budgets per task, and moving a job that waited too long to
   another model ([PROVIDERS.md](PROVIDERS.md)).
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
   **Built:** `annex eval` with six fixed tasks per skill, graded by rules with

@@ -22,7 +22,7 @@ import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
-import { mayReceive, type DataLevel } from "./data-policy.js";
+import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
 import type { ProjectStore } from "./projects.js";
 import { BYTES_PER_MB, DEFAULT_UPLOAD_LIMITS, FOLDER_DISK_BYTES, hasImages, isUploadId, uploadDiskBytes, UploadError, UploadStore, type CheckedUpload, type Upload, type UploadLimits } from "./uploads.js";
@@ -117,6 +117,7 @@ export interface TaskOptions {
   tier?: TierLevel;
   priority?: Priority;
   data?: DataLevel;
+  providers?: ProviderRule;
   project?: string;
 }
 
@@ -601,6 +602,7 @@ export class TaskStore extends EventEmitter {
       by: this.revisedBy.get(task.id)?.name ?? (task.createdBy?.kind === "named" ? task.createdBy.name : OWNER),
       ref: task.id,
       onBudget: (notice) => this.push(task, { type: "budget", at: now(), ...notice }),
+      ...(task.options?.providers ? { providers: task.options.providers } : {}),
       ...(project === undefined ? {} : { project }),
     };
   }

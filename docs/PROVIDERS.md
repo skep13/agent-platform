@@ -91,9 +91,10 @@ Built so far (M2): three levels, `local-only`, `no-training` and `allow`, set
 on providers, models, tasks and chats, with an install-wide default
 (`dataPolicy`) of `allow`, so existing setups route as before. A project can
 set its own level, which its tasks, chats and jobs start from instead of
-`dataPolicy`; a new project uses `dataPolicy` unless the owner gives one. Not
-built yet: named providers and asking before a local-only job uses a cloud
-model. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
+`dataPolicy`; a new project uses `dataPolicy` unless the owner gives one.
+Named providers are a rule next to the level (`providers`, with `allow` or
+`forbid`) on a task, chat, scheduled job or project. Not built yet: asking
+before a local-only job uses a cloud model. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
 
 ## Choosing between local and cloud
 
