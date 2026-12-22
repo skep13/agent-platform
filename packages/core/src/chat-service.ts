@@ -597,7 +597,7 @@ export class ChatService {
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
     const reading = defaultTools().map((t) => (t.spec.name === "web_fetch" ? this.recordingFetches(l, t) : t));
     const all: Tool[] = [...reading, explore, todoTool, ...mcpTools];
-    const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }))] : [];
+    const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }), () => this.levelOf(l) === "local-only")] : [];
     const level = this.levelOf(l);
     const view = this.guard.viewFor(level);
     const access = this.projectAccess(l, job.by);

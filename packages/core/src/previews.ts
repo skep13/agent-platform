@@ -33,6 +33,8 @@ export interface Preview {
   from: string;
   created: string;
   sources?: PreviewSource[];
+  /** Made in a local-only chat: its pages load nothing from other machines. */
+  offline?: boolean;
 }
 
 const KIND_FILES: Record<PreviewKind, string[]> = {
@@ -75,17 +77,18 @@ const MAX_TITLE = 120;
  * network beyond images, styles and fonts. Only the app may frame them. A sandboxed page's
  * 'self' matches nothing, so the preview's own files are allowed by the address they come from.
  */
-export function previewPolicy(host: string): string {
+export function previewPolicy(host: string, offline = false): string {
   // The host the browser asked for (already checked against server.allowedHosts), by either
   // scheme, so it also holds behind a proxy that ends TLS.
   const own = /^[A-Za-z0-9.-]+(:\d+)?$|^\[[0-9A-Fa-f:.]+\](:\d+)?$/.test(host) ? `http://${host} https://${host}` : "'none'";
+  const web = offline ? "" : " https:";
   return [
     "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms",
     `default-src ${own} data: blob:`,
     `script-src ${own} 'unsafe-inline'`,
-    `style-src ${own} 'unsafe-inline' https:`,
-    `img-src ${own} data: blob: https:`,
-    `font-src ${own} data: https:`,
+    `style-src ${own} 'unsafe-inline'${web}`,
+    `img-src ${own} data: blob:${web}`,
+    `font-src ${own} data:${web}`,
     `media-src ${own} data: blob:`,
     "connect-src 'none'",
     "form-action 'none'",
@@ -169,7 +172,7 @@ export class PreviewStore {
   constructor(readonly dir: string) {}
 
   /** Copies the file (or a site's folder) at `path` in `root` and records the preview. */
-  add(chat: string, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[] }): Preview {
+  add(chat: string, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[]; offline?: boolean }): Preview {
     if (!PREVIEW_KINDS.includes(given.kind)) throw new PreviewError(`kind must be one of ${PREVIEW_KINDS.join(", ")}.`);
     if (!given.path || isAbsolute(given.path)) throw new PreviewError("Give the file's path inside the working copy, such as site/index.html.");
     const top = realPath(root);
@@ -199,6 +202,7 @@ export class PreviewStore {
       from: relative(top, file).split(sep).join("/"),
       created: new Date().toISOString(),
       ...(given.sources ? { sources: given.sources } : {}),
+      ...(given.offline ? { offline: true } : {}),
     };
     writeFileSync(join(home, "preview.json"), `${JSON.stringify(preview, null, 2)}\n`, { mode: 0o600 });
     for (const old of this.forChat(chat).filter((p) => p.id !== id).slice(0, 1 - PREVIEW_LIMITS.perChat)) this.remove(old.id);
@@ -215,7 +219,7 @@ export class PreviewStore {
   }
 
   /** The file to serve for `rest` (the path after the id), or null. Never leaves the copy. */
-  file(id: string, rest: string): { path: string; type: string } | null {
+  file(id: string, rest: string): { path: string; type: string; offline: boolean } | null {
     const preview = this.get(id);
     if (!preview) return null;
     const folder = join(this.dir, id, "files");
@@ -228,7 +232,7 @@ export class PreviewStore {
     if (!isInside(wanted, folder) || wanted === folder || !existsSync(wanted)) return null;
     const real = realpathSync(wanted);
     if (!isInside(real, realpathSync(folder)) || !statSync(real).isFile()) return null;
-    return { path: real, type: PREVIEW_TYPES[extname(real).toLowerCase()] ?? "application/octet-stream" };
+    return { path: real, type: PREVIEW_TYPES[extname(real).toLowerCase()] ?? "application/octet-stream", offline: preview.offline === true };
   }
 
   forChat(chat: string): Preview[] {
@@ -252,7 +256,7 @@ export class PreviewStore {
  * The show_preview tool. `fetched` is every page the chat has read so far (URL to title), used
  * to mark which of a report's sources were actually read.
  */
-export function createPreviewTool(store: PreviewStore, chat: string, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void): Tool {
+export function createPreviewTool(store: PreviewStore, chat: string, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void, offline: () => boolean = () => false): Tool {
   return {
     spec: {
       name: "show_preview",
@@ -278,7 +282,7 @@ export function createPreviewTool(store: PreviewStore, chat: string, root: () =>
         if (!sources.length) return fail("A report needs sources. Read the pages it rests on with web_fetch and list them, or show it as a document instead.");
       }
       try {
-        const preview = store.add(chat, root(), { kind, title: str(args, "title", false), path: str(args, "path"), ...(sources ? { sources } : {}) });
+        const preview = store.add(chat, root(), { kind, title: str(args, "title", false), path: str(args, "path"), ...(sources ? { sources } : {}), offline: offline() });
         onShow(preview);
         const unread = sources?.filter((s) => !s.read).length ?? 0;
         return ok(`Shown to the owner as a ${kind}: ${preview.title}.${unread ? ` ${unread} of its sources were not read in this chat and are marked so.` : ""}`);

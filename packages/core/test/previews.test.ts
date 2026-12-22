@@ -169,6 +169,23 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: name, name, arguments: JSON.stringify(args) }] });
 
 describe("previews in a chat", () => {
+  it("a chat kept to local models marks what it shows as offline", async () => {
+    const workspace = tmp("repo");
+    git(workspace, "init", "-q", "-b", "main");
+    writeFileSync(join(workspace, "notes.md"), "hi\n");
+    git(workspace, "add", "-A");
+    git(workspace, "commit", "-q", "-m", "start");
+    const turn: TurnFn = async (req) => (req.messages.some((m) => m.role === "tool") ? { content: "Done.", toolCalls: [] } : call("show_preview", { kind: "document", title: "Notes", path: "notes.md" }));
+    const home = tmp("home");
+    const cfg = normalizeConfig({ server: { auth: "off" }, providers: [{ id: "home", baseUrl: "http://127.0.0.1:1/v1", data: "local-only" }], models: { "home/coder": { roles: ["worker"], score: 0.9 } } });
+    const reg = new Registry(cfg, async () => ["coder"]);
+    await reg.refresh();
+    const chats = new ChatService({ registry: reg, turn, home, sandboxDir: join(home, "sandboxes"), repos: () => [], resolveRepo: () => workspace, previews: new PreviewStore(join(home, "previews")) });
+    const made = await chats.create({ data: "local-only" });
+    await chats.ask(made.id, "show me the notes");
+    expect((await chats.get(made.id)).previews).toMatchObject([{ title: "Notes", offline: true }]);
+  });
+
   it("the agent writes a site, shows it, and it is served sandboxed by its id alone", async () => {
     const workspace = tmp("repo");
     git(workspace, "init", "-q", "-b", "main");
@@ -214,6 +231,25 @@ describe("previews in a chat", () => {
 
     await app.request(`/api/chats/${made.id}`, { method: "DELETE" });
     expect((await app.request(`/api/previews/${pid}/`)).status).toBe(404);
+  });
+
+  it("a local-only chat's preview may load nothing from other machines", async () => {
+    const home = tmp("home");
+    const store = new PreviewStore(join(home, "previews"));
+    const shown: Preview[] = [];
+    const tool = createPreviewTool(store, "c", workCopy, () => new Map(), (p) => shown.push(p), () => true);
+    await tool.run({ kind: "site", title: "x", path: "site/index.html" }, ctx);
+    expect(shown[0]!.offline).toBe(true);
+    const cfg = normalizeConfig({ server: { auth: "off" } });
+    const reg = new Registry(cfg, async () => []);
+    const tasks = new TaskStore(reg, async () => "", tmp("data"), DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 });
+    const chats = new ChatService({ registry: reg, turn: async () => ({ content: "", toolCalls: [] }), home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => null, previews: store });
+    const app = createApp(cfg, reg, tasks, undefined, chats);
+    const policyOf = async (id: string) => (await app.request(`/api/previews/${id}/`)).headers.get("content-security-policy")!;
+    expect(await policyOf(shown[0]!.id)).not.toMatch(/https:(;|$| )/);
+    const open = store.add("c", workCopy(), { kind: "site", title: "x", path: "site/index.html" });
+    expect(open.offline).toBeUndefined();
+    expect(await policyOf(open.id)).toMatch(/img-src [^;]* https:(;|$)/);
   });
 
   it("needs no sign-in for a preview but still checks the host", async () => {

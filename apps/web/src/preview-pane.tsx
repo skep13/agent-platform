@@ -16,6 +16,7 @@ export interface Preview {
   from: string;
   created: string;
   sources?: PreviewSource[];
+  offline?: boolean;
 }
 
 const KIND_NAMES: Record<PreviewKind, string> = { site: "Site", document: "Document", report: "Report", design: "Design" };
@@ -33,6 +34,7 @@ export function viewOf(p: Preview): "frame" | "image" | "text" {
 }
 
 const outside = { target: "_blank", rel: "noopener noreferrer" } as const;
+const imageAsLink = ({ src, alt }: { src?: string; alt?: string }) => <a href={src} {...outside}>{alt || src}</a>;
 
 function TextPreview({ preview }: { preview: Preview }) {
   const [text, setText] = useState<string | null>(null);
@@ -49,7 +51,7 @@ function TextPreview({ preview }: { preview: Preview }) {
   if (/\.txt$/i.test(preview.entry)) return <pre className="preview-plain">{text}</pre>;
   return (
     <div className="prose preview-doc">
-      <Markdown remarkPlugins={[remarkGfm]} components={{ a: (props) => <a {...props} {...outside} /> }}>
+      <Markdown remarkPlugins={[remarkGfm]} components={{ a: (props) => <a {...props} {...outside} />, ...(preview.offline ? { img: imageAsLink } : {}) }}>
         {text}
       </Markdown>
     </div>

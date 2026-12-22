@@ -947,7 +947,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
         if (!found) return c.json({ error: "No such preview." }, 404);
         return c.body(readFileSync(found.path), 200, {
           "content-type": found.type,
-          "content-security-policy": previewPolicy(c.req.header("host") ?? new URL(c.req.url).host),
+          "content-security-policy": previewPolicy(c.req.header("host") ?? new URL(c.req.url).host, found.offline),
           "x-content-type-options": "nosniff",
           "referrer-policy": "no-referrer",
           "cache-control": "no-store",

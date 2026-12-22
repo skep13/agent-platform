@@ -1856,7 +1856,11 @@ These need no token: the id is 22 random characters and is the proof, as for
 webhooks. The host checks still apply. Every file is served with a
 `Content-Security-Policy` that puts the page in a sandbox with no origin of
 its own, so a preview's scripts run but can't read cookies, storage or the
-app, and `connect-src 'none'` stops them calling out. Deleting a chat deletes
+app, and `connect-src 'none'` stops their scripts calling out. Pictures, styles
+and fonts may come from any `https` address, except in a preview from a
+`local-only` chat (`offline: true`), which loads nothing from other machines.
+The app's own page only frames this server, so a preview in the pane can't
+replace itself with a page from elsewhere. Deleting a chat deletes
 its previews, and so does dropping one that is 60 days old.
 
 ## Other endpoints
