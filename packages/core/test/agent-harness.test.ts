@@ -52,6 +52,12 @@ describe("when the model fails", () => {
     expect(isTransient(new Error("over budget"))).toBe(false);
   });
 
+  it("does not wait for a try that would come after the time is up", async () => {
+    const { turn, seen } = scripted([http(503), say("too late")]);
+    await expect(run(folder(), turn, { maxMillis: 1_000, retryWaitsMs: [3_000] })).rejects.toThrow("503");
+    expect(seen).toHaveLength(1);
+  });
+
   it("keeps the work done so far when asked to", async () => {
     const root = folder({ "a.txt": "one" });
     const { turn } = scripted([call("read_file", { path: "a.txt" }), http(500), http(500), http(500), http(500)]);
@@ -221,10 +227,12 @@ describe("messages while it works", () => {
 
 describe("room", () => {
   it("empties old output before summarising anything", async () => {
-    const messages: AgentMessage[] = [{ role: "system", content: "s" }, { role: "tool", toolCallId: "1", content: "y".repeat(5_000) }, { role: "tool", toolCallId: "2", content: "z".repeat(5_000) }];
+    const spoken: AgentMessage[] = [{ role: "user", content: "u".repeat(5_000) }, { role: "assistant", content: "a".repeat(5_000) }];
+    const messages: AgentMessage[] = [{ role: "system", content: "s" }, ...structuredClone(spoken), { role: "tool", toolCallId: "1", content: "y".repeat(5_000) }, { role: "tool", toolCallId: "2", content: "z".repeat(5_000) }];
     expect(dropOldOutput(messages, 1)).toBeGreaterThan(4_000);
-    expect(messages[1]!.content).toContain("older output removed");
-    expect(messages[2]!.content).toHaveLength(5_000);
+    expect(messages.slice(1, 3)).toEqual(spoken); // what was said can't be fetched again
+    expect(messages[3]!.content).toContain("older output removed");
+    expect(messages[4]!.content).toHaveLength(5_000);
   });
 
   it("gives a small model less of a big file at once", async () => {

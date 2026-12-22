@@ -168,6 +168,41 @@ describe("chat API", () => {
     expect((await api("GET", `/api/chats/${id}`)).json.messages.map((m: { text: string }) => m.text)).toEqual(["first", "second", "(No answer: the model could not be reached.)"]);
   });
 
+  it("takes a message during the work only from whoever started it, and only with the same key", async () => {
+    let finish = (): void => undefined;
+    const working = new Promise<void>((resolve) => (finish = resolve));
+    const heard: string[] = [];
+    const { make } = await setup(async (req) => {
+      heard.push(...req.messages.filter((m) => m.role === "user").map((m) => String(m.content)));
+      await working;
+      return { content: "done", toolCalls: [] };
+    });
+    const chats = make();
+    const { id } = await chats.create({});
+    await chats.send(id, "first", "ada", "key-1");
+    for (const [by, key] of [["bob", "key-1"], ["ada", "key-2"], [undefined, undefined]] as const) await expect(chats.send(id, "mine", by, key, true), `${by} ${key}`).rejects.toThrow("someone else's message");
+    await chats.send(id, "second", "ada", "key-1", true);
+    const over = new Promise<void>((resolve) => void chats.subscribe(id, 0, (_, e) => done(e) && resolve()));
+    finish();
+    await over;
+    expect(new Set(heard)).toEqual(new Set(["first", "second"]));
+  });
+
+  it("holds five unread messages at most, and keeps them when it is stopped before it read them", async () => {
+    const { api, events } = await setup();
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "first" });
+    await events(id, (e) => e.type === "approval");
+    const notes = ["one", "two", "three", "four", "five"];
+    for (const text of notes) expect((await api("POST", `/api/chats/${id}/messages`, { text, during: true })).status, text).toBe(202);
+    expect((await api("POST", `/api/chats/${id}/messages`, { text: "six", during: true })).status).toBe(409);
+    expect((await api("POST", `/api/chats/${id}/stop`)).status).toBe(200);
+    const seen = await events(id, (e) => e.type === "done" || e.type === "error");
+    expect(seen.map((e) => e.event)).toContainEqual({ type: "notice", text: expect.stringContaining("stopped before reading") });
+    const said = (await api("GET", `/api/chats/${id}`)).json.messages.filter((m: { role: string }) => m.role === "user").map((m: { text: string }) => m.text);
+    expect(said).toEqual(["first", ...notes]);
+  });
+
   it("says what was checked, keeps its own reminders out of the chat, and keeps work when the model goes away", async () => {
     let turns = 0;
     const { api, events } = await setup(async () => {
