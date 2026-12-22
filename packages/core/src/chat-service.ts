@@ -410,12 +410,13 @@ export class ChatService {
   private async askBeforeCloud(l: Live, model: Model, job: Job, startTurn: (job: Job) => Promise<void>): Promise<void> {
     if (!this.guard.refusal(model, job)) return startTurn(job);
     const isAllowed = await this.askOwner(l, cloudQuestion(model, "chat"));
-    if (isAllowed && !l.abort?.signal.aborted) {
-      l.cloudModel = consentTo(model, "chat");
-      return startTurn({ ...job, cloudModel: l.cloudModel });
-    }
+    const isStopped = l.abort?.signal.aborted === true;
+    if (isAllowed && !isStopped) l.cloudModel = consentTo(model, "chat");
+    const jobNow = this.jobOf(l, job.by);
+    if (isAllowed && !isStopped && !this.guard.refusal(model, jobNow)) return startTurn(jobNow);
     l.model = null;
-    this.emit(l, { type: "error", message: l.abort?.signal.aborted ? "Stopped." : cloudRefused(this.guard.explain(job, "worker"), model) });
+    const refusal = isAllowed ? this.guard.explain(jobNow, "worker") : cloudRefused(this.guard.explain(jobNow, "worker"), model);
+    this.emit(l, { type: "error", message: isStopped ? "Stopped." : refusal });
     l.abort = null;
     this.setStatus(l, "idle");
   }

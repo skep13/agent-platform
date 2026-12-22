@@ -334,6 +334,20 @@ describe("a local-only chat with no local model", () => {
     expect(s.turns).toEqual([]);
   });
 
+  it("sends nothing after a yes when the chat's project was removed while it asked", async () => {
+    const s = await chatSetup();
+    s.projects.create({ id: "quiet", data: "local-only" }, "owner");
+    const { id } = await s.chats.create({ project: "quiet" });
+    const { question, events } = await s.follow(id);
+    const answered = s.chats.ask(id, "hello");
+    const asked = await question();
+    s.projects.remove("quiet");
+    s.chats.answerApproval(id, asked.id, "once");
+    await expect(answered).rejects.toThrow(/No worker model may take this job/);
+    expect(s.turns).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: "status", status: "idle" });
+  });
+
   it("takes the yes back when the chat's project is removed", async () => {
     const s = await chatSetup();
     s.projects.create({ id: "quiet", data: "local-only" }, "owner");
