@@ -23,7 +23,7 @@ export interface UploadBody {
   data: string;
 }
 
-export const UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.log,.json,.csv";
+export const UPLOAD_ACCEPT = ".png,.jpg,.jpeg,.webp,.gif,.txt,.md,.log,.json,.csv,.pdf";
 
 const BASE64_CHUNK = 0x8000;
 
@@ -76,6 +76,7 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "requeued"; at: string }
+  | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
@@ -222,6 +223,12 @@ export interface WatcherInfo {
   notes: { at: string; text: string }[];
 }
 
+export interface AlertSwitches {
+  runs: boolean;
+  watchers: boolean;
+  bottlenecks: boolean;
+}
+
 export interface AlertEntry {
   at: string;
   source: string;
@@ -346,6 +353,13 @@ export const api = {
   fixRun: (id: string) => post<RunDetail>(`/api/runs/${encodeURIComponent(id)}/fix`),
   watchers: () => fetch("/api/watchers").then(json<{ watchers: WatcherInfo[] }>),
   alerts: () => fetch("/api/alerts").then(json<{ alerts: AlertEntry[] }>),
+  alertSwitches: () => fetch("/api/push/alerts").then(json<AlertSwitches>),
+  setAlertSwitches: (switches: Partial<AlertSwitches>) =>
+    fetch("/api/push/alerts", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(switches),
+    }).then(json<AlertSwitches>),
   pushPublicKey: () => fetch("/api/push/public-key").then(json<{ publicKey: string }>),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>
     fetch("/api/push/subscribe", {

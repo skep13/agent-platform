@@ -23,6 +23,7 @@ function statusAfter(event: TaskEvent, current: TaskStatus, hasAnswer: boolean):
     case "message": return "running";
     case "routed":
     case "requeued":
+    case "moved":
       return current;
     case "done": return "awaiting_approval";
     case "failed": return revising ? "awaiting_approval" : "failed";
@@ -164,6 +165,12 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
       return (
         <Step icon="⊕" title={<>Combining {e.used.length} {e.used.length === 1 ? "result" : "results"} by <code>{e.model}</code></>} meta={time(e.at)}>
           {e.failed.length > 0 && <p className="muted">Without: {e.failed.join(", ")} (failed)</p>}
+        </Step>
+      );
+    case "moved":
+      return (
+        <Step icon="→" title={<>Moved to <code>{e.to}</code></>} meta={time(e.at)}>
+          <p className="muted">It waited {Math.max(1, Math.round(e.waitedSeconds / 60))} min for {e.from}, and this model was free.</p>
         </Step>
       );
     case "sandbox":

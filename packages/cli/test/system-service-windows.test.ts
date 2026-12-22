@@ -189,6 +189,15 @@ describe("annex install --system --print on Windows", () => {
     expect(script).toContain(`$MarkerName = '${WINDOWS_MARKER_NAME}'`);
   });
 
+  it("puts the built provider adapters in node_modules itself, since the copy leaves out the links there", () => {
+    const script = install(hostFor());
+    for (const name of ["provider-anthropic", "provider-google"]) {
+      expect(lineAt(script, `if (Test-Path -LiteralPath (Join-Path $Source 'packages\\${name}\\dist\\index.js')) {`)).toBeGreaterThan(lineAt(script, "Copy-Tree (Join-Path $Source 'node_modules')"));
+      expect(script).toContain(`Copy-Tree (Join-Path $Source 'packages\\${name}\\dist') (Join-Path $StagedAdapter 'dist')`);
+      expect(script).toContain(`$StagedAdapter = Join-Path $StagingDir 'node_modules\\@agent-platform\\${name}'`);
+    }
+  });
+
   it("refuses a foreign task or account unless --force, and a foreign program folder always", () => {
     const normal = install(hostFor());
     expect(normal).toContain("was not made by annex install. Rename it, or use --force.");

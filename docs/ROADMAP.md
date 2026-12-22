@@ -144,13 +144,19 @@ Some later pieces were built first, to make it usable every day.
 - API-key providers: Anthropic and Google adapters, data policies, budgets,
   overflow when allowed. **Built:** `kind: anthropic` and `kind: google`
   adapter packages on the official SDKs; `local-only`, `no-training` and
-  `allow` data levels on providers, models, tasks, chats and projects; a spend
+  `allow` data levels on providers, models, tasks, chats and projects; rules
+  that allow or forbid named providers on tasks, chats and projects; a spend
   ledger with daily and monthly limits overall, per provider, per named token
-  and per project, which warn and then fall back to free models or refuse.
-  Not built: named-provider policies, asking before a local-only job uses a
-  cloud model, budgets per task, usage figures from the two adapters, the
-  adapters in `annex install --system` and the Docker image, and moving a job
-  that waited too long to another model ([PROVIDERS.md](PROVIDERS.md)).
+  and per project, and a limit for one whole task, which warn and then fall
+  back to free models or refuse.
+  Usage from both adapters is in the ledger, and both are in
+  `annex install --system` and the Docker image.
+  Secrets it recognises are masked before a message goes to a cloud model.
+  A task whose provider is down goes on with the next model it may use.
+  A local-only job that no local model can take asks the owner before it goes to
+  a named cloud model, and a job that waited too long may move to another model
+  the owner listed (`tasks.queue.overflow`), after asking, within its data level
+  and budget.
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
   **Built:** `annex eval` with six fixed tasks per skill, graded by rules with
   no model judge; a score fills only a skill the owner left unscored. Cost and
@@ -169,7 +175,7 @@ Some later pieces were built first, to make it usable every day.
   to models the task allows. **Built:** base64 `files` on new tasks and
   messages, type read from the bytes, images only to `vision: true` models,
   every file kept at the task's data level; `annex start --file` and an
-  Attach button on the web page. PDF waits for a PDF reader (see
+  Attach button on the web page. PDFs are read for their text (see
   [API.md](API.md#uploads)).
 - Projects with memory and approval rules. **Built:** `annex project` makes
   projects with their own memory, approval rules (apply, pull requests,
@@ -198,7 +204,7 @@ Some later pieces were built first, to make it usable every day.
   out-of-range metric, stop and fix (a coding job) only when allowed and
   approved, `annex run compare` and `annex alerts`
   ([API.md](API.md#training-runs-and-experiments)). Not tried against a real
-  Weights & Biases account; no runs screen in the web app yet.
+  Weights & Biases account.
 - Watchers for CI, model servers and schedules, working unprompted within
   their permissions.
   **Built:** `watchers` in config.yaml (`ci`, `models`, `schedules`), alerts
@@ -214,15 +220,14 @@ Some later pieces were built first, to make it usable every day.
   watchers, runs and trackers ([API.md](API.md#quiet-hours-and-bottlenecks)).
 - **Also built in M3:** runs and watchers screens in the web app (Training
   runs and Watchers in the chat's side panel) and the phone app (Runs and
-  Watchers tabs); run, watcher and bottleneck alerts as Web Push, held in
-  quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
+  Watchers tabs); run, watcher and bottleneck alerts as Web Push, each kind
+  with its own switch, held in quiet hours and sent once as a digest ([PHONE.md](PHONE.md#notifications));
   and the chat agent's `start_run` tool, which asks the owner each time
   ([API.md](API.md#training-runs-and-experiments)); the screens also have a
   Fix button, `POST /api/runs/:id/fix`, which asks for approval like a rule.
 - **Not built in M3:** adding watchers from chat or the API (config.yaml
-  only, on purpose); a per-kind switch for alert pushes. The
-  trackers were tested against local fakes only, never a real MLflow,
-  Weights & Biases or TensorBoard.
+  only, on purpose). The MLflow and TensorBoard readers were tried against real local servers; the
+  Weights & Biases reader only against a fake one, since it needs an account.
 
 ### M4 – Coding-agent mode, previews and the desktop app
 - Interactive coding-agent mode in the terminal against a local folder.

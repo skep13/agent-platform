@@ -144,7 +144,7 @@ const tasks = openTasksOrExit();
 const annexHome = join(homedir(), ".annex");
 function openProjectsOrExit(): ProjectStore {
   try {
-    return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
+    return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), knownProvider: (name) => registry.namesProvider(name), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
   } catch (e) {
     console.error(`projects error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
     process.exit(1);
@@ -153,10 +153,11 @@ function openProjectsOrExit(): ProjectStore {
 const projects = openProjectsOrExit();
 tasks.useProjects(projects);
 guard.useProjectBudgets((id) => projects.budgetOf(id));
+guard.useProjectProviders((id) => projects.providersOf(id));
 const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
 const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
-for (const warning of unmeteredSpendLimits(config.providers, config.budgets)) console.warn(warning);
+for (const warning of unmeteredSpendLimits(config.providers, config.budgets, config.models)) console.warn(warning);
 protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
@@ -201,6 +202,7 @@ const remoteApprover: RemoteApprover = {
 tasks.setRemoteApprover(remoteApprover);
 const slackChannel = config.connectors.slack?.channelId ?? null;
 const quietNow = () => isQuietAt(config.quietHours, new Date());
+tasks.setQuietHours(quietNow);
 const push = new PushService(join(config.dataDir, "push"));
 const pushSubject = () => `https://${config.server.allowedHosts[0] ?? "localhost"}`;
 const alerts = new Alerts(() => [

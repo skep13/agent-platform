@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type AlertEntry, type RunComparison, type RunDetail, type RunSummary, type WatcherInfo } from "./api";
-import { canFix, canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "./ops-lib";
+import { api, type AlertEntry, type AlertSwitches, type RunComparison, type RunDetail, type RunSummary, type WatcherInfo } from "./api";
+import { ALERT_SWITCH_LABELS, canFix, canStop, compareQuery, formatValue, latestLine, ownerOnlyNotice, ruleHits, toggleCompare, watcherAlerts } from "./ops-lib";
 
 const REFRESH_MS = 15_000;
 
@@ -154,6 +154,28 @@ const loadWatchers = async (): Promise<WatcherData> => {
   return { watchers, alerts };
 };
 
+const loadSwitches = () => api.alertSwitches();
+
+export function AlertSwitchFields({ skin, switches, set }: { skin: Skin; switches: AlertSwitches; set: (kind: keyof AlertSwitches, on: boolean) => void }) {
+  return (
+    <fieldset className={`${CLASSES[skin].card} alert-switches`}>
+      <legend>Push alerts to your devices</legend>
+      {ALERT_SWITCH_LABELS.map(({ kind, label }) => (
+        <label key={kind}>
+          <input type="checkbox" checked={switches[kind]} onChange={(e) => set(kind, e.target.checked)} /> {label}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function AlertSwitchList({ skin, fail }: { skin: Skin; fail: (e: unknown) => void }) {
+  const { data, reload } = useRefreshed(loadSwitches, fail);
+  if (!data) return null;
+  const set = (kind: keyof AlertSwitches, on: boolean) => void api.setAlertSwitches({ [kind]: on }).then(reload, fail);
+  return <AlertSwitchFields skin={skin} switches={data} set={set} />;
+}
+
 export function WatchersView({ skin, fail }: { skin: Skin; fail: (e: unknown) => void }) {
   const c = CLASSES[skin];
   const { data, notice, reload } = useRefreshed(loadWatchers, fail);
@@ -162,6 +184,7 @@ export function WatchersView({ skin, fail }: { skin: Skin; fail: (e: unknown) =>
     <>
       <p className={c.dim}>Checks that run on a timer and alert when something changes. They are set up in the server's config.yaml only.</p>
       <button onClick={() => void reload()}>Refresh</button>
+      <AlertSwitchList skin={skin} fail={fail} />
       {data && data.watchers.length === 0 && <p className={c.dim}>No watchers are set up.</p>}
       {data?.watchers.map((w) => {
         const { lastAlert, lastRecovery } = watcherAlerts(data.alerts, w.name);

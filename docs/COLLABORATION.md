@@ -38,6 +38,95 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-22 · drew-codes-things · Private keys and speed in `mask.ts`
+
+- `private-keys.ts` is new. From a `BEGIN` mark to its `END` mark everything is
+  hidden, whatever the lines look like. Without an `END`, up to 500 lines that
+  look like a key are hidden, also behind a path, a line number, a comment mark or
+  a quote. Two marks with fewer than 16 key characters between them are code and
+  stay.
+- A secret that starts like a version, a web address or a name with dots is hidden
+  again.
+- No pattern may take longer than its text is long: `mask-shapes.test.ts` tries
+  hostile text of 100,000 and 1,000,000 characters. Add a new pattern there too.
+- An open question goes to the phone once the connection is up, also when it was
+  down at the time of asking.
+
+### 2026-12-22 · drew-codes-things · Fixes after a review of `m2-m3-gaps-22dec`
+
+- Project notes and memory are no longer part of a message. They travel beside
+  it (`ChatMessage.notes`, with their data level) and `Guard` adds them when it
+  sends, for the model that really gets it (`outgoing.ts`). Before, a sub-task
+  that waited for a slot could take local-only notes to a cloud model. New code
+  that gives a model notes must use that field: text put into `content` is not
+  checked.
+- A yes for a cloud model keeps the model, its provider, its data level and the
+  kinds of text the question named (`CloudConsent`). When one of them differs,
+  the answer no longer counts. A yes stored before this counts as no.
+- Results of `search_chats`, `list_jobs` and `forget` do not go to that model; a
+  line says so in their place. The question says what goes and what stays.
+- A yes in a chat is checked against the project again after the answer.
+- A failed call counts toward the budget of one task with an estimate
+  (`failed-calls.ts`). The day and month totals do not change.
+- `mask.ts` knows more forms and never hides the rest of a file. It is still a
+  guess, and API.md says so now.
+- A task whose cloud question is open at a restart goes back to the queue and
+  asks again. Stored tasks start after the constructor, once the projects are
+  known.
+- The alert switches are 44 px high on a phone, also on the chat page. Measured
+  in headless Chrome, not on a real phone.
+- Left for the owner: an older core drops `removedRules`, a phone question shows
+  the first 80 characters, the monthly budget, and going from a free to a paid
+  model when a provider is down.
+- Seen and left: a sub-task with no local model fails when the cloud question of
+  another sub-task is still open, instead of waiting for the answer. The yes for
+  moving a waiting task is still kept by model id only; the data level is checked
+  all the same. A failed run of a subscription CLI is not in the ledger.
+
+### 2026-12-22 · drew-codes-things · M2 and M3: the parts that were left out (branch `m2-m3-gaps-22dec`)
+
+- Usage of the Anthropic and Google adapters is in the spend ledger (`onUsage`,
+  cache tokens too); it costs nothing in the ledger until a `price` is set. Both
+  adapters are in `annex install --system` and the Docker image.
+- `providers: { allow, forbid }` on tasks, chats, scheduled jobs and projects
+  (`data-policy.ts`), and `budget: { spend, tokens }` on one task
+  (`budgets.ts`). Both are checked in `Guard` before every model call.
+- `cloud-consent.ts`: a local-only task or chat with no local model asks the
+  owner about one named model, at the `publish` tier. The yes is
+  `Job.cloudModel`: it exempts that one id from the data level and nothing else.
+  Unattended chats and pinned models are refused as before.
+- `tasks.queue.overflow`: a task that waited too long may move to a listed model
+  with a free slot (`JobQueue.takeOrMove`, event `moved`), after asking as
+  PLAN.md says. Off by default. The answers are read from the timeline
+  (`moveAnswer`), so the same model is not asked about twice.
+- `provider-down.ts`: a task goes on with the next allowed model when a provider
+  is unreachable, rate-limited or answers 5xx. `TaskStore.barred` leaves the
+  model out until the run ends.
+- `mask.ts`: `Guard` masks the secrets it recognises in every message to a model
+  that is not `local-only`. A server of your own needs `data: local-only` to get
+  the real text.
+- The Anthropic adapter passes thinking blocks back between tool turns, with a
+  fingerprint of what came before them, since the service refuses a block after
+  an edit.
+- A reopened chat shows its steps as they read live (`viewOf`).
+- PDF uploads (`pdf-text.ts`): text only, kept as a `.txt` upload. New
+  dependency `unpdf` (MIT, none of its own). The worker thread bounds time and
+  memory; it is not a sandbox.
+- A switch per kind of alert push: `GET`/`PUT /api/push/alerts`, shown in the
+  Watchers view.
+- MLflow 3.19 and TensorBoard 2.22 were tried as real local servers. One fault
+  found and fixed: MLflow keeps infinity as the largest double, so the NaN rule
+  did not fire.
+- The question about stopping or fixing a run now escapes its name.
+- Not tried: a real Anthropic or Google key, a real Docker build, the system
+  install on Windows and macOS, a real phone, a real Weights & Biases account,
+  and the new switches in a browser.
+- Event paging was measured and left: a 24-step coding task is 30 KB with 1 KB a
+  step and 202 KB at the largest step size. A screen that reads it again after
+  every event moves 0.5 to 1.7 MB over the whole job.
+- Still left: a jail or container that lets a signed-in subscription CLI
+  through, the Settings screen for providers, watchers from chat (on purpose).
+
 ### 2026-12-22 · drew-codes-things · Review fixes: tool shop, desktop, privacy, agent loop
 
 - **Blocks a model writes** are read by the functions under "the [blocks] a model writes" in `network/tools.py`, not by

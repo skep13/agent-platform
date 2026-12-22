@@ -15,6 +15,7 @@ const MAX_STATE_BYTES = 256 * 1024;
 const MAX_RESPONSE_BYTES = 4096;
 const KEY_FILE = "push-vapid.json";
 const SUBSCRIPTIONS_FILE = "push-subscriptions.json";
+const ALERTS_FILE = "push-alerts.json";
 const PRIVATE_FILE_MODE = 0o600;
 const PRIVATE_DIR_MODE = 0o700;
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -42,6 +43,18 @@ interface Notice {
 }
 
 export type AlertKind = "runs" | "watchers" | "bottlenecks" | "held";
+
+export const SWITCHED_ALERTS = ["runs", "watchers", "bottlenecks"] as const satisfies readonly AlertKind[];
+export type AlertSwitches = Record<(typeof SWITCHED_ALERTS)[number], boolean>;
+
+const ALL_ALERTS_ON: AlertSwitches = { runs: true, watchers: true, bottlenecks: true };
+
+function readSwitches(value: unknown): Partial<AlertSwitches> {
+  const given = value && typeof value === "object" && !Array.isArray(value) ? Object.entries(value) : [];
+  const isSwitch = ([kind, on]: [string, unknown]) => (SWITCHED_ALERTS as readonly string[]).includes(kind) && typeof on === "boolean";
+  if (!given.length || !given.every(isSwitch)) throw new PushInputError(`send true or false for one or more of ${SWITCHED_ALERTS.join(", ")}`);
+  return Object.fromEntries(given);
+}
 
 const ALERT_TITLES: Record<AlertKind, string> = {
   runs: "Run alert",
@@ -277,6 +290,24 @@ export class PushService {
     this.prepareDir();
     writePrivate(join(this.dir, SUBSCRIPTIONS_FILE), list);
     this.subscriptions = list;
+  }
+
+  alertSwitches(): AlertSwitches {
+    refuseLink(this.dir, "push folder");
+    const stored = readPrivate(join(this.dir, ALERTS_FILE));
+    if (stored === null) return ALL_ALERTS_ON;
+    try {
+      return { ...ALL_ALERTS_ON, ...readSwitches(JSON.parse(stored)) };
+    } catch {
+      throw new Error("invalid push alerts file");
+    }
+  }
+
+  setAlertSwitches(value: unknown): AlertSwitches {
+    const switches = { ...this.alertSwitches(), ...readSwitches(value) };
+    this.prepareDir();
+    writePrivate(join(this.dir, ALERTS_FILE), switches);
+    return switches;
   }
 
   subscriptionCount(): number {

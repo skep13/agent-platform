@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isDataLevel, type DataLevel } from "./data-policy.js";
+import { isDataLevel, readProviderRule, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { parseJobWeb, WebPolicyError, type JobWeb } from "./web-policy.js";
 import { PROJECT_ID } from "./projects.js";
 
@@ -28,6 +28,7 @@ export interface Schedule {
   /** Secret part of the webhook address that runs this job. */
   hook?: string;
   data?: DataLevel;
+  providers?: ProviderRule;
   project?: string;
   by?: string;
   byToken?: string;
@@ -125,7 +126,7 @@ export class Scheduler {
     this.save(this.list().map((s) => (s.id === id ? { ...s, ...change } : s)));
   }
 
-  add(given: Record<string, unknown>): Schedule {
+  add(given: Record<string, unknown>, knownProvider?: (name: string) => boolean): Schedule {
     const name = typeof given.name === "string" ? given.name.trim().slice(0, 80) : "";
     const prompt = typeof given.prompt === "string" ? given.prompt.trim() : "";
     const every = given.every;
@@ -135,13 +136,19 @@ export class Scheduler {
     if (given.project !== undefined && (typeof given.project !== "string" || !PROJECT_ID.test(given.project))) throw new ScheduleError("project must be a project id.");
     if (given.by !== undefined && !isCreatorText(given.by)) throw new ScheduleError("by must be a token name.");
     if (given.byToken !== undefined && !isCreatorText(given.byToken)) throw new ScheduleError("byToken must be a token stamp.");
+    let providers: ProviderRule | undefined;
+    try {
+      providers = readProviderRule(given.providers, "providers", knownProvider);
+    } catch (e) {
+      throw new ScheduleError(e instanceof Error ? e.message : String(e));
+    }
     let web: JobWeb | undefined;
     try {
       web = parseJobWeb(given.web);
     } catch (e) {
       throw new ScheduleError(e instanceof WebPolicyError ? e.message : String(e));
     }
-    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}), ...(isCreatorText(given.by) ? { by: given.by } : {}), ...(isCreatorText(given.byToken) ? { byToken: given.byToken } : {}) };
+    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(providers ? { providers } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}), ...(isCreatorText(given.by) ? { by: given.by } : {}), ...(isCreatorText(given.byToken) ? { byToken: given.byToken } : {}) };
     if (every === "hook") {
       s.hook = randomBytes(24).toString("hex");
     } else if (every === "minutes") {

@@ -295,12 +295,12 @@ providers:
   not left running.
 - `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
   through this adapter.
-- Not yet: the adapter is not copied by `annex install --system` or into the
-  Docker image, so those installs report that it is not installed; thinking
-  blocks are not passed back between tool turns; the adapter reports no
-  usage figures, so its spend is not in the ledger and spend limits cannot
-  count it (data levels apply to its models as to any provider's; see
-  docs/PROVIDERS.md).
+- `annex install --system` and the Docker image have both adapters.
+- Thinking blocks go back unchanged between tool turns. They are left out when
+  the model, the tools, the instructions or an earlier message changed since,
+  because the service refuses them then.
+- The service reports tokens but no cost: set a `price` on the provider, or a
+  spend limit cannot count it (see [docs/API.md](docs/API.md#budgets-and-spend)).
 
 ### Gemini models with an API key
 
@@ -341,10 +341,8 @@ providers:
   through this adapter. A config that names the OpenAI-compatible endpoint
   with the default kind keeps working as before.
 - API keys only: no subscription sign-in and no Vertex AI.
-- Not yet: like the Anthropic adapter, it is not copied by
-  `annex install --system` or into the Docker image, so those installs offer
-  no Gemini models through `GEMINI_API_KEY` discovery; like the Anthropic
-  adapter, it reports no usage figures, so spend limits cannot count it.
+- Like the Anthropic adapter, it needs a `price` before a spend limit can
+  count it.
 
 ## Layout
 

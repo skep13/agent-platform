@@ -1,4 +1,5 @@
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
+import { escapeNonAscii } from "./run-files.js";
 import { fail, ok, type Tool } from "./tools.js";
 
 export const START_RUN_TOOL = "start_run";
@@ -19,15 +20,6 @@ export interface RunToolDeps {
   resolveRepo: (repo: string | undefined) => string | null;
   defaultRepo: string | undefined;
 }
-
-const PRINTABLE_ASCII_FIRST = 0x20;
-const PRINTABLE_ASCII_LAST = 0x7e;
-
-const escapeNonAscii = (text: string): string =>
-  Array.from(text, (ch) => {
-    const code = ch.codePointAt(0)!;
-    return code >= PRINTABLE_ASCII_FIRST && code <= PRINTABLE_ASCII_LAST ? ch : `\\u{${code.toString(16)}}`;
-  }).join("");
 
 const escapeHidden = (text: string): string => escapeNonAscii(text.replace(/\\/g, "\\\\"));
 

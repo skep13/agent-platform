@@ -4,7 +4,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readSync, statSync, writeSy
 import { isAbsolute, join, resolve, win32 } from "node:path";
 import type { Alerts } from "./alerts.js";
 import { quoted } from "./chat.js";
-import { decodeMetrics, encodeMetrics, isStoredRun, readJson, removeFiles, writeAtomic } from "./run-files.js";
+import { decodeMetrics, encodeMetrics, isStoredRun, quotedForQuestion, readJson, removeFiles, writeAtomic } from "./run-files.js";
 import { delegateEnv, findOnPath, resolveLaunch } from "./delegates.js";
 import type { JobStarter } from "./handoff.js";
 import type { RemoteApprover } from "./tasks.js";
@@ -693,7 +693,7 @@ export class RunStore {
 
   private async offerStop(run: Run, problem: Problem): Promise<void> {
     if (this.heldByQuietHours(run, "stop")) return;
-    const answer = await this.ask(`Stop the run "${run.name}"? ${problem.text}.`);
+    const answer = await this.ask(`Stop the run ${quotedForQuestion(run.name)}? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Stopping is allowed, but nobody could be asked (no Discord, Telegram or Slack), so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to stop it.");
     try {
@@ -713,7 +713,7 @@ export class RunStore {
   private async askAndStartFix(run: Run, problem: Problem): Promise<void> {
     const repo = this.deps.resolveRepo(run.repo);
     if (repo === null) return this.note(run.id, run.repo ? `The run's repository ${run.repo} is no longer on this server's list of repositories, so no fix was asked for.` : "This server has no repository set (tasks.workspace), so no fix was asked for.");
-    const answer = await this.ask(`Start a coding job in ${repo} to fix the run "${run.name}"? ${problem.text}.`);
+    const answer = await this.ask(`Start a coding job in ${repo} to fix the run ${quotedForQuestion(run.name)}? ${problem.text}.`);
     if (!answer) return this.note(run.id, "Fixing is allowed, but nobody could be asked, so it only alerted.");
     if (!answer.yes) return this.note(run.id, "The owner chose not to start a fix.");
     const prompt = fixPrompt(this.get(run.id), problem, run.command ? this.logTail(run.id) : "");
