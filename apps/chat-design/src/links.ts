@@ -6,6 +6,9 @@ export const ISSUES = `${GITHUB}/issues`;
 export const CONTRIBUTING = `${GITHUB}/blob/main/CONTRIBUTING.md`;
 export const SUPPORT = `${GITHUB}/blob/main/SUPPORT.md`;
 export const SECURITY = `${GITHUB}/blob/main/SECURITY.md`;
+export const ROADMAP = `${GITHUB}/blob/main/docs/ROADMAP.md`;
+/** Oriel's first step, shown on its own page and the front page. */
+export const INSTALL_COMMANDS = "git clone https://github.com/skep13/agent-platform\ncd agent-platform\nnpm install\nnpm run build\ncp config.example.yaml config.yaml";
 export const PARTNERS = `${GITHUB}/blob/main/docs/PARTNERS.md`;
 
 /**

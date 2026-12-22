@@ -9,8 +9,8 @@ import { Btn, BtnTo, Commands, Faq, Footer, H1, H2, Live, Nav, PageFrame, Pill, 
  * network/hub.py does today; the numbers (8 tasks, 3 rounds, 30 minutes) are its DEFAULTS.
  */
 
-type Job = { task: string; out: string; model: string; owner: string; review?: { model: string; owner: string }; state: string };
-const example: Job[] = [
+export type Job = { task: string; out: string; model: string; owner: string; review?: { model: string; owner: string }; state: string };
+export const example: Job[] = [
   { task: "Agree the CSV columns", out: "columns.md", model: "qwen4", owner: "Alex", review: { model: "gemma-4", owner: "Robin" }, state: "Accepted" },
   { task: "Write the export", out: "export.py, tests ran in the sandbox", model: "gemma-4", owner: "Robin", review: { model: "llama-3.3", owner: "Kai" }, state: "Accepted on round 2" },
   { task: "Explain it in the README", out: "README.md", model: "llama-3.3", owner: "Kai", state: "Waiting for a reviewer" },
@@ -20,7 +20,7 @@ const example: Job[] = [
  * One task in the shape of the Extension mark: the work is the big square, its review the small one at
  * the corner. On load each task is handed in, then reviewed, in turn; the end state is what's in the page.
  */
-function Pair({ job, i }: { job: Job; i: number }) {
+export function Pair({ job, i }: { job: Job; i: number }) {
   const at = (ms: number) => ({ animationDelay: `calc(var(--m) * ${ms}ms)` });
   const reviewed = 1300 + i * 900;
   return (

@@ -1,5 +1,5 @@
 import { GLOBAL, PERSONAL } from "./brand";
-import { DOCS, GITHUB } from "./links";
+import { DOCS, GITHUB, INSTALL_COMMANDS } from "./links";
 import { PersonalMark } from "./parts";
 import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Split, Status, Words } from "./site-parts";
 
@@ -159,7 +159,7 @@ export function PersonalSite() {
         tint
       >
         <div className="space-y-6">
-          <Commands title="1. Get it and build it" code={"git clone https://github.com/skep13/agent-platform\ncd agent-platform\nnpm install\nnpm run build\ncp config.example.yaml config.yaml"} />
+          <Commands title="1. Get it and build it" code={INSTALL_COMMANDS} />
           <Commands title="2. Add your models and a project folder to config.yaml, then start it" code={"npm start"} />
           <Commands title="3. In a second terminal, in the same folder" code={"npm link -w @agent-platform/cli\nannex open"} />
         </div>

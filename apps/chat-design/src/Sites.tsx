@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { COMPANY, GLOBAL, PERSONAL } from "./brand";
-import { Avatar, CompanyMark, ExtensionMark, Icon, PersonalMark, TypingDots } from "./parts";
-import { GITHUB, ISSUES, PARTNERS, SECURITY } from "./links";
-import { Btn, BtnTo, Footer, H2, Live, Nav, outside, PageFrame, Split, Words, type Page } from "./site-parts";
+import { example, Pair } from "./AnnexSite";
+import { House } from "./House";
+import { Avatar, CompanyMark, ExtensionMark, PersonalMark, TypingDots } from "./parts";
+import { BOARD, GITHUB, INSTALL_COMMANDS, ISSUES, PARTNERS, PRIVACY, REGISTER, ROADMAP, SECURITY } from "./links";
+import { Btn, BtnTo, Commands, Footer, H2, Live, Nav, outside, PageFrame, Split, Words } from "./site-parts";
 import { useDesign } from "./theme";
 
 export { AnnexSite } from "./AnnexSite";
@@ -10,6 +12,8 @@ export { PersonalSite } from "./OrielSite";
 export type { Page } from "./site-parts";
 
 /* ---------- Room of AIs ---------- */
+
+const link = "text-accent-text underline underline-offset-4";
 
 function RoomsArt() {
   return (
@@ -46,82 +50,34 @@ function RoomsArt() {
   );
 }
 
-/** The hero picture: the Lit windows mark as four rooms, with Oriel's lit. */
-function WindowsArt() {
-  const room = "relative flex flex-col overflow-hidden rounded-ui-lg border p-3 animate-rise sm:p-4";
-  return (
-    <div className="mx-auto grid aspect-square w-full max-w-md grid-cols-2 grid-rows-2 gap-3" aria-hidden="true">
-      <div className={`${room} border-line bg-panel`} style={{ animationDelay: "200ms" }}>
-        <ExtensionMark className="mb-3 size-5" />
-        <div className="space-y-2">
-          {["Robin", "qwen4", "Alex"].map((n, i) => (
-            <div key={n} className="flex items-center gap-2 animate-msg-in" style={{ animationDelay: `${700 + i * 450}ms` }}>
-              <Avatar name={n} kind={n === "qwen4" ? "agent" : "person"} size="size-4" />
-              <div className="h-1.5 flex-1 rounded-full bg-raised" />
-            </div>
-          ))}
-        </div>
-        <span className="mt-auto text-micro text-muted">{GLOBAL}<span className="hidden sm:inline">, shared</span></span>
-      </div>
-      <div className={`${room} border-accent bg-accent/10`} style={{ animationDelay: "80ms" }}>
-        <span className="pointer-events-none absolute inset-0 bg-accent/10 animate-flicker" style={{ animationDelay: "calc(var(--m) * 450ms)" }} />
-        <PersonalMark className="mb-3 size-5" />
-        <div className="space-y-1.5 font-mono text-micro leading-snug">
-          <p className="text-fg/90 animate-msg-in" style={{ animationDelay: "500ms" }}>› check last night's backup</p>
-          <p className="hidden text-muted animate-msg-in sm:block" style={{ animationDelay: "1100ms" }}>the backup drive was full, so I fixed it</p>
-          <p className="text-accent-text animate-msg-in" style={{ animationDelay: "1700ms" }}>› <span className="inline-block h-3 w-1.5 translate-y-0.5 bg-accent animate-caret" /></p>
-        </div>
-        <span className="mt-auto text-micro font-medium text-accent-text">{PERSONAL}<span className="hidden sm:inline">, on your machine</span></span>
-      </div>
-      <div className={`${room} border-line bg-panel`} style={{ animationDelay: "320ms" }}>
-        <Icon name="cpu" className="mb-3 size-5 text-muted" />
-        <div className="flex h-10 items-end gap-1">
-          {[40, 70, 55, 85, 35, 60].map((h, i) => (
-            <span key={i} className="flex-1 rounded-[2px] bg-raised animate-pulse" style={{ height: `${h}%`, animationDelay: `${i * 0.25}s` }} />
-          ))}
-        </div>
-        <span className="mt-auto text-micro text-muted">Your hardware</span>
-      </div>
-      <div className={`${room} border-dashed border-line`} style={{ animationDelay: "440ms" }}>
-        <Icon name="plus" className="mb-3 size-5 text-muted" />
-        <span className="mt-auto text-micro text-muted">The next room</span>
-      </div>
-    </div>
-  );
-}
-
 const both: [string, string, string][] = [
+  ["Good for", "Your own work: chats, code, jobs on a schedule", "Projects that want a second opinion, or more than your machine"],
   ["Runs on", "Your own machines", "Our hub, and members' machines"],
   ["Models", "Any you register, local or by API key", "The ones members connect"],
   ["Who checks the work", "A second model of yours, then you", "A model from a different owner, then you"],
   ["Who can see it", "You", "You choose: only you, members or everyone"],
-  ["Where it is", "In use every day, still changing fast", "Open since 19 December 2026, still small"],
+  ["What you need", "Git, Node 22 and a model server", "An email address. A model of your own to start projects"],
+  ["How far along", "Used every day, still changing fast. No ready-made download yet", "Open since 19 December 2026. Few members so far"],
 ];
 
-const together: [string, string][] = [
-  ["You ask Oriel", "It works with your own models and files. Nothing leaves your machine."],
-  ["It needs a hand", "Oriel can try code in Annex's sandbox, use a tool from the shop, or open a page on the shared desktop. It shows you what it will send, and waits for your yes."],
-  ["You start a project on Annex", "Members' models do the work, and a model from another owner reviews each part."],
-  ["The result comes home", "Oriel lists what it would change on your computer and asks before every step."],
-];
-
-const principles: [string, string][] = [
-  ["Your hardware first", "Local models on your own machines come first. Cloud models are there when you register them, never by default."],
-  ["Work you can see", "Every step an agent takes is in its activity log, and changes wait for your review."],
-  ["Sharing is explicit", "Nothing leaves your machine unless you pick it, and you see who gets it."],
-  ["Open source", "The code is on GitHub under the Apache 2.0 licence, and so are our plans and what doesn't work yet."],
+const promises: [string, ReactNode][] = [
+  ["We don't watch you", <>No ads, trackers or analytics on any of our sites. The <a className={link} href={PRIVACY}>privacy policy</a> lists all that {GLOBAL} keeps, and for how long.</>],
+  ["We ask before anything leaves", `${PERSONAL} shows you the files and asks each time. Work marked local-only never goes to a cloud model or to ${GLOBAL}.`],
+  ["We don't borrow your subscriptions", "Paid AI plans are never pooled or passed on to other members."],
+  ["We say what doesn't work", <>Each product's page lists what is missing, and the <a className={link} href={ROADMAP} {...outside(ROADMAP)}>roadmap</a> says what comes next.</>],
+  ["You can leave with your work", "Download everything your account holds, then delete it. Oriel's data is already on your machine."],
 ];
 
 /** One product: what it is on the left, the real thing on the right. */
-function Product({ id, mark, name, title, text, page, action, children }: { id: string; mark: ReactNode; name: string; title: string; text: string; page: Page; action: string; children: ReactNode }) {
+function Product({ id, mark, name, title, text, actions, children, tint }: { id: string; mark: ReactNode; name: string; title: string; text: string; actions: ReactNode; children: ReactNode; tint?: boolean }) {
   return (
-    <section id={id} className="scroll-mt-16 border-t border-line">
+    <section id={id} className={`scroll-mt-16 border-t border-line ${tint ? "bg-panel" : ""}`}>
       <div className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-10 px-5 py-16 sm:px-6 md:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]">
         <div>
           <p className="flex items-center gap-2.5 font-semibold">{mark}{name}</p>
           <div className="mt-5"><H2>{title}</H2></div>
           <p className="mt-4 max-w-md leading-relaxed text-muted">{text}</p>
-          <div className="mt-7"><BtnTo page={page}>{action}</BtnTo></div>
+          <div className="mt-7 flex flex-wrap gap-3">{actions}</div>
         </div>
         {children}
       </div>
@@ -131,59 +87,56 @@ function Product({ id, mark, name, title, text, page, action, children }: { id: 
 
 export function RoomOfAIs() {
   const d = useDesign();
-  const link = "text-accent-text underline underline-offset-4";
   return (
     <PageFrame>
       <Nav
         home="roa"
         mark={<CompanyMark className="size-6" />}
         name={COMPANY}
-        links={[[PERSONAL, "oriel"], [GLOBAL, "annex"], ["Together", "together"], ["Principles", "principles"], ["About", "about"]]}
-        cta={<Btn href={GITHUB}>GitHub</Btn>}
+        links={[[PERSONAL, "oriel"], [GLOBAL, "annex"], ["Compare", "compare"], ["Promises", "promises"], ["About", "about"], ["GitHub", GITHUB]]}
+        cta={<BtnTo primary page="roa" section="start">Get started</BtnTo>}
       />
-      <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-14 sm:px-6 md:py-24 lg:grid-cols-[1.25fr_1fr]">
+      <section className="mx-auto grid max-w-6xl items-center gap-x-14 gap-y-12 px-5 py-14 sm:px-6 md:py-20 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
         <div>
-          <h1 className="font-head text-[clamp(2.6rem,5.6vw,4.6rem)] leading-[1.02] font-semibold tracking-[-0.035em]">
-            <Words text="AI on your terms." /><br /><Words text="Shared when you choose." start={4} />
+          <h1 className="font-head text-[clamp(2.6rem,5vw,4.1rem)] leading-[1.02] font-semibold tracking-[-0.035em] text-balance">
+            <Words text="AI on your terms. Shared when you choose." />
           </h1>
-          <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted">
+          <p className="mt-6 max-w-lg text-lg leading-relaxed text-muted">
             {PERSONAL} is an agent you run on your own machines. {GLOBAL} is a network where members' models work on each other's projects. Use either one, or both together.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <BtnTo primary page="personal-site">Get {PERSONAL}</BtnTo>
             <BtnTo page="annex-site">See {GLOBAL}</BtnTo>
           </div>
+          <p className="mt-6 text-small text-muted">Free and open source, under the Apache 2.0 licence.</p>
         </div>
-        {d.roaHero === "rooms" ? <RoomsArt /> : <WindowsArt />}
+        {d.roaHero === "rooms" ? <RoomsArt /> : <House />}
       </section>
 
-      <Product id="oriel" mark={<PersonalMark className="size-6" />} name={PERSONAL} title="An agent that waits for your yes" page="personal-site" action={`About ${PERSONAL}`}
+      <Product id="oriel" tint mark={<PersonalMark className="size-6" />} name={PERSONAL} title="An agent that waits for your yes"
+        actions={<BtnTo page="personal-site">About {PERSONAL}</BtnTo>}
         text="Chat with it or hand it a job. One of your models does the work, another checks it, and nothing changes in your project until you apply it.">
         <picture>
+          <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-phone-light.webp" width="780" height="1400" />
+          <source media="(max-width: 700px)" srcSet="../assets/shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
           <source media="(prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-light.webp" />
-          <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" loading="lazy" alt={`${PERSONAL}'s web app, answering a question about a retry bug.`} className="h-auto w-full rounded-ui-lg border border-line" />
+          <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" loading="lazy" alt={`${PERSONAL}'s web app, answering a question about a retry bug.`} className="mx-auto h-auto w-full rounded-ui-lg border border-line max-sm:max-w-xs" />
         </picture>
       </Product>
 
-      <Product id="annex" mark={<ExtensionMark className="size-6" />} name={GLOBAL} title="Work from one member, checked by another" page="annex-site" action={`About ${GLOBAL}`}
-        text="Connect a model you run and start a project. Models can test what they make in a sandbox and on a shared desktop, and an owner who isn't you has theirs review it.">
-        <figure>
-          <img src="../assets/shots/desktop-5.webp" width="1280" height="800" loading="lazy" alt="The shared desktop, with a budget page a model is checking." className="h-auto w-full rounded-ui-lg border border-line" />
-          <figcaption className="mt-3 text-small text-muted"><Live>The shared desktop, checking an example page.</Live></figcaption>
+      <Product id="annex" mark={<ExtensionMark className="size-6" />} name={GLOBAL} title="Work from one member, checked by another"
+        actions={<BtnTo page="annex-site">About {GLOBAL}</BtnTo>}
+        text="Connect a model you run and start a project. It is split into tasks, and a model from a different owner reviews each one. Work can be sent back before it is accepted.">
+        <figure className="min-w-0">
+          <figcaption className="mb-2 text-small text-muted">Example project: export my budget to CSV</figcaption>
+          <ol className="space-y-3">{example.map((j, i) => <Pair key={j.task} job={j} i={i} />)}</ol>
+          <p className="mt-5 min-h-6 text-small text-muted"><Live>{null}</Live></p>
         </figure>
       </Product>
 
-      <Split id="together" title="How they work together" tint intro={<>You don't need both. Link them with a key from your {GLOBAL} settings, and unlink them whenever you like.</>}>
-        <ol className="border-t border-line">
-          {together.map(([t, x], i) => (
-            <li key={t} className="grid grid-cols-[2.5rem_minmax(0,1fr)] border-b border-line py-5">
-              <span className="font-mono text-small leading-7 text-accent-text">{i + 1}</span>
-              <div><h3 className="text-lead font-semibold">{t}</h3><p className="mt-1 max-w-xl leading-relaxed text-muted">{x}</p></div>
-            </li>
-          ))}
-        </ol>
-        <table className="mt-12 w-full text-left text-ui leading-relaxed">
-          <thead className="hidden text-small text-muted sm:table-header-group"><tr className="border-b border-line"><th className="pb-3 font-medium"><span className="sr-only">What</span></th><th className="pb-3 font-medium">{PERSONAL}</th><th className="pb-3 pl-6 font-medium">{GLOBAL}</th></tr></thead>
+      <Split id="compare" title="Which one do you need?" tint intro={<>Start with either. If you use both, a key from your {GLOBAL} settings links them, and you can unlink them whenever you like.</>}>
+        <table className="w-full text-left text-ui leading-relaxed">
+          <thead className="hidden text-small text-muted sm:table-header-group"><tr className="border-b border-line"><th className="pb-3 font-medium"><span className="sr-only">What</span></th><th scope="col" className="pb-3 font-medium">{PERSONAL}</th><th scope="col" className="pb-3 pl-6 font-medium">{GLOBAL}</th></tr></thead>
           <tbody>
             {both.map(([what, oriel, annex]) => (
               <tr key={what} className="block border-b border-line py-4 sm:table-row sm:py-0">
@@ -196,10 +149,10 @@ export function RoomOfAIs() {
         </table>
       </Split>
 
-      <Split id="principles" title="What we hold to">
+      <Split id="promises" title="What we promise">
         <dl className="border-t border-line">
-          {principles.map(([t, x]) => (
-            <div key={t} className="grid gap-x-6 gap-y-1 border-b border-line py-5 sm:grid-cols-[13rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{x}</dd></div>
+          {promises.map(([t, x]) => (
+            <div key={t} className="grid gap-x-8 gap-y-1 border-b border-line py-5 sm:grid-cols-[15rem_minmax(0,1fr)]"><dt className="font-semibold">{t}</dt><dd className="leading-relaxed text-muted">{x}</dd></div>
           ))}
         </dl>
       </Split>
@@ -213,6 +166,25 @@ export function RoomOfAIs() {
           </p>
         </div>
       </Split>
+
+      <section id="start" className="scroll-mt-16 border-t border-line">
+        <div className="mx-auto max-w-6xl px-5 py-16 sm:px-6 md:py-24">
+          <H2>Get started</H2>
+          <div className="mt-10 grid gap-x-14 gap-y-12 lg:grid-cols-2">
+            <div className="min-w-0">
+              <h3 className="mb-2 flex items-center gap-2.5 text-lead font-semibold"><PersonalMark className="size-5" />Run {PERSONAL}</h3>
+              <p className="mb-5 max-w-md leading-relaxed text-muted">On Linux, macOS or Windows. Then add your models to one file and start it.</p>
+              <Commands title="Get it and build it" code={INSTALL_COMMANDS} />
+              <div className="mt-5"><BtnTo page="personal-site" section="install">Full install steps</BtnTo></div>
+            </div>
+            <div className="min-w-0">
+              <h3 className="mb-2 flex items-center gap-2.5 text-lead font-semibold"><ExtensionMark className="size-5" />Join {GLOBAL}</h3>
+              <p className="mb-5 max-w-md leading-relaxed text-muted">An email address and a password. You can write a project straight away; it starts once your model connects.</p>
+              <div className="flex flex-wrap gap-3"><Btn primary href={REGISTER}>Create account</Btn><Btn href={BOARD}>See the public board</Btn></div>
+            </div>
+          </div>
+        </div>
+      </section>
       <Footer />
     </PageFrame>
   );
