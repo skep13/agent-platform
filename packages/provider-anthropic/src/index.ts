@@ -1,3 +1,4 @@
+import { createHash, type Hash } from "node:crypto";
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, CredentialsError } from "@anthropic-ai/sdk";
 
 export interface ProviderInfo {
@@ -45,10 +46,24 @@ export interface ToolSpec {
   parameters: Record<string, unknown>;
 }
 
+type ThoughtBlock = Anthropic.ThinkingBlock | Anthropic.RedactedThinkingBlock;
+
+interface CallPlace {
+  type: "tool_use";
+  id: string;
+}
+
+interface ThoughtReply {
+  model: string;
+  after: string;
+  blocks: (ThoughtBlock | Anthropic.TextBlock | CallPlace)[];
+}
+
 export interface ToolCall {
   id: string;
   name: string;
   arguments: string;
+  anthropicThinking?: ThoughtReply;
 }
 
 export type AgentMessage =
@@ -246,25 +261,63 @@ function withImages(m: ChatMessage): Anthropic.MessageParam {
   return { role: "user", content: [...m.images!.map(imageBlock), ...text] };
 }
 
-function toAnthropicMessages(messages: AgentMessage[]): Anthropic.MessageParam[] {
+function toolUse(call: ToolCall): Anthropic.ToolUseBlockParam {
+  return { type: "tool_use", id: call.id, name: call.name, input: toolInput(call.arguments) };
+}
+
+function replyWithThinking(content: string | null, calls: ToolCall[], where: string, after: string): Anthropic.ContentBlockParam[] | undefined {
+  const kept = calls[0]?.anthropicThinking;
+  if (!kept || kept.model !== where || kept.after !== after) return undefined;
+  const text = kept.blocks.map((block) => (block.type === "text" ? block.text : "")).join("");
+  const places = kept.blocks.filter((block) => block.type === "tool_use").map((block) => block.id);
+  if (text !== (content ?? "") || places.join() !== calls.map((c) => c.id).join()) return undefined;
+  return kept.blocks.map((block) => (block.type === "tool_use" ? toolUse(calls.find((c) => c.id === block.id)!) : block));
+}
+
+function addToHash(hash: Hash, value: unknown): void {
+  hash.update(`${JSON.stringify(value)}\n`);
+}
+
+interface Prompt {
+  system?: string;
+  tools?: Anthropic.Tool[];
+  messages: Anthropic.MessageParam[];
+  fingerprint: string;
+}
+
+function promptFor(where: string, messages: AgentMessage[], json: boolean, tools: ToolSpec[] = []): Prompt {
+  const system = systemText(messages, json);
+  const given = { ...(system ? { system } : {}), ...(tools.length ? { tools: toAnthropicTools(tools) } : {}) };
+  const sent = createHash("sha256");
+  addToHash(sent, given);
+  const out = toAnthropicMessages(messages, where, sent);
+  return { ...given, messages: out, fingerprint: sent.digest("hex") };
+}
+
+function toAnthropicMessages(messages: AgentMessage[], where: string, sent: Hash): Anthropic.MessageParam[] {
   const out: Anthropic.MessageParam[] = [];
+  const add = (message: Anthropic.MessageParam) => {
+    addToHash(sent, message);
+    out.push(message);
+  };
   for (const m of messages) {
     if (m.role === "system") continue;
     if (m.role === "tool") {
       const result: Anthropic.ToolResultBlockParam = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
       const previous = out.at(-1);
-      if (isToolResultMessage(previous)) previous.content.push(result);
-      else out.push({ role: "user", content: [result] });
+      if (isToolResultMessage(previous)) {
+        addToHash(sent, result);
+        previous.content.push(result);
+      } else add({ role: "user", content: [result] });
       continue;
     }
     if ("toolCalls" in m) {
       const text: Anthropic.ContentBlockParam[] = m.content ? [{ type: "text", text: m.content }] : [];
-      const calls: Anthropic.ContentBlockParam[] = m.toolCalls.map((c) => ({ type: "tool_use", id: c.id, name: c.name, input: toolInput(c.arguments) }));
-      out.push({ role: "assistant", content: [...text, ...calls] });
+      add({ role: "assistant", content: replyWithThinking(m.content, m.toolCalls, where, sent.copy().digest("hex")) ?? [...text, ...m.toolCalls.map(toolUse)] });
       continue;
     }
-    if (m.role === "user" && m.images?.length) out.push(withImages(m));
-    else if (m.content) out.push({ role: m.role, content: m.content });
+    if (m.role === "user" && m.images?.length) add(withImages(m));
+    else if (m.content) add({ role: m.role, content: m.content });
   }
   return out;
 }
@@ -291,7 +344,18 @@ function reportUsage(message: Anthropic.Message, onUsage: ((usage: Usage) => voi
   if (usage) onUsage?.(usage);
 }
 
-function readTurn(where: string, message: Anthropic.Message): Turn {
+function thinkingIn(where: string, message: Anthropic.Message, after: string): { anthropicThinking?: ThoughtReply } {
+  const blocks: ThoughtReply["blocks"] = [];
+  for (const block of message.content) {
+    if (block.type === "tool_use") blocks.push({ type: "tool_use", id: block.id });
+    else if (block.type === "text" || block.type === "thinking" || block.type === "redacted_thinking") blocks.push(block);
+    else return {};
+  }
+  const hasThinking = blocks.some((block) => block.type === "thinking" || block.type === "redacted_thinking");
+  return hasThinking ? { anthropicThinking: { model: where, after, blocks } } : {};
+}
+
+function readTurn(where: string, message: Anthropic.Message, fingerprint: string): Turn {
   if (message.stop_reason === "refusal") throw new RefusalError(where);
   const content = message.content
     .filter((block): block is Anthropic.TextBlock => block.type === "text")
@@ -299,7 +363,7 @@ function readTurn(where: string, message: Anthropic.Message): Turn {
     .join("");
   const toolCalls = message.content
     .filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
-    .map((block) => ({ id: block.id, name: block.name, arguments: JSON.stringify(block.input ?? {}) }));
+    .map((block, i) => ({ id: block.id, name: block.name, arguments: JSON.stringify(block.input ?? {}), ...(i === 0 ? thinkingIn(where, message, fingerprint) : {}) }));
   const toolCallWasCutOff = message.stop_reason === "max_tokens" && toolCalls.length > 0;
   if (toolCallWasCutOff) {
     throw new Error(`${where}: the reply reached max_tokens while writing a tool call, so the call is incomplete and was not passed on.`);
@@ -312,34 +376,31 @@ export const adapter = {
   async chat(req: ChatRequest, credentials: Credentials): Promise<string> {
     const where = describe(req.provider, req.model);
     const call = startCall(where, req.provider, credentials, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal);
-    const system = systemText(req.messages, req.json === true);
+    const { fingerprint, ...prompt } = promptFor(where, req.messages, req.json === true);
     const message = await explainFailures(call, () =>
       call.client.messages.create(
         {
           model: req.model,
           max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
-          messages: toAnthropicMessages(req.messages),
           cache_control: CACHE_WHOLE_REQUEST,
-          ...(system ? { system } : {}),
+          ...prompt,
         },
         call.options,
       ),
     );
     reportUsage(message, req.onUsage);
-    return readTurn(where, message).content;
+    return readTurn(where, message, fingerprint).content;
   },
 
   async turn(req: TurnRequest, credentials: Credentials): Promise<Turn> {
     const where = describe(req.provider, req.model);
     const call = startCall(where, req.provider, credentials, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal);
-    const system = systemText(req.messages, false);
+    const { fingerprint, ...prompt } = promptFor(where, req.messages, false, req.tools);
     const params = {
       model: req.model,
       max_tokens: req.maxTokens ?? TURN_MAX_TOKENS,
-      messages: toAnthropicMessages(req.messages),
       cache_control: CACHE_WHOLE_REQUEST,
-      ...(system ? { system } : {}),
-      ...(req.tools?.length ? { tools: toAnthropicTools(req.tools) } : {}),
+      ...prompt,
     };
     const onText = req.onText;
     const message = await explainFailures(call, () => {
@@ -354,7 +415,7 @@ export const adapter = {
       return stream.finalMessage();
     });
     reportUsage(message, req.onUsage);
-    return readTurn(where, message);
+    return readTurn(where, message, fingerprint);
   },
 
   async listModels(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Promise<string[]> {

@@ -292,7 +292,9 @@ providers:
 - `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
   through this adapter.
 - `annex install --system` and the Docker image have both adapters.
-- Not yet: thinking blocks are not passed back between tool turns.
+- Thinking blocks go back unchanged between tool turns. They are left out when
+  the model, the tools, the instructions or an earlier message changed since,
+  because the service refuses them then.
 - The service reports tokens but no cost: set a `price` on the provider, or a
   spend limit cannot count it (see [docs/API.md](docs/API.md#budgets-and-spend)).
 
