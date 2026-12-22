@@ -199,6 +199,121 @@ def read_document(name, data):
     return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
 
 
+PATH_FIELD = 1000
+
+
+class Block:
+
+    def __init__(self, spans):
+        self.spans = spans
+
+    def findall(self, text):
+        return [parts[0] if len(parts) == 1 else tuple(parts) for _, _, *parts in self.spans(text)]
+
+    def search(self, text):
+        return next(iter(self.spans(text)), None)
+
+    def sub(self, put, text):
+        out, at = [], 0
+        for start, end, *_ in self.spans(text):
+            out += [text[at:start], put]
+            at = end
+        return "".join(out) + text[at:]
+
+
+def _ahead(pattern, text):
+    found = re.compile(pattern, re.I)
+    m = found.search(text)
+
+    def next_at(place):
+        nonlocal m
+        if m and m.start() < place:
+            m = found.search(text, place)
+        return m
+    return next_at
+
+
+def _trimmed(text):
+    text = text.lstrip(" \t").removeprefix("\n")
+    end = text.rstrip(" \t")
+    return end.removesuffix("\n")
+
+
+def _path(text):
+    path = text.strip() if len(text) <= PATH_FIELD else ""
+    path = path[path[:1] in ("'", '"'):]
+    path = path[:-1] if path[-1:] in ("'", '"') else path
+    return "" if re.search("[\"'\n]", path) else path or " " * (" " in text)
+
+
+def _with_path(tag, text, end_of):
+    head, shut, at = _ahead(rf"\[{tag}\s+path\s*=", text), _ahead(r"\]", text), 0
+    while (m := head(at)) and (close := shut(m.end())):
+        at, path = m.end(), _path(text[m.end():min(close.start(), m.end() + PATH_FIELD + 1)])
+        ends = end_of(close.end()) if path else None
+        if ends:
+            body, at = text[close.end():ends[0]], ends[1]
+            yield m.start(), at, path, body
+
+
+def _files(text):
+    stop = _ahead(r"\[/file\]|\[(?:file|edit)\s|\Z", text)
+
+    def end_of(place):
+        m = stop(place)
+        return m.start(), m.end() if m.group().startswith("[/") else m.start()
+    for start, end, path, body in _with_path("file", text, end_of):
+        yield start, end, path, body.removeprefix("\n")
+
+
+def _edits(text):
+    stop = _ahead(r"\[/edit\]", text)
+    return _with_path("edit", text, lambda place: (m := stop(place)) and m.span())
+
+
+def _swaps(text):
+    old, new, stop = _ahead(r"\[old\]", text), _ahead(r"\[/old\]\s*\[new\]", text), _ahead(r"\[/new\]", text)
+    at = 0
+    while (a := old(at)) and (b := new(a.end())) and (c := stop(b.end())):
+        at = c.end()
+        yield a.start(), at, _trimmed(text[a.end():b.start()]), _trimmed(text[b.end():c.start()])
+
+
+def _tasks(text):
+    head, shut, stop, at = _ahead(r"\[task\b", text), _ahead(r"\]", text), _ahead(r"\[/task\]|\[task\b|\Z", text), 0
+    while (m := head(at)) and (close := shut(m.end())):
+        end = stop(close.end())
+        at = end.end() if end.group().startswith("[/") else end.start()
+        yield m.start(), at, text[m.end():close.start()], text[close.end():end.start()]
+
+
+def _names(text):
+    head, stop, at = _ahead(r"\[name\]", text), _ahead(r"\[/name\]", text), 0
+    while (m := head(at)) and (end := stop(m.end())):
+        at = end.end()
+        yield m.start(), at, text[m.end():end.start()]
+
+
+def _looks(text):
+    for m in re.finditer(r"^[ \t]*\[(read|find)\]([^\n]*)", text, re.M | re.I):
+        end = re.search(rf"\[/{m[1]}\]", m[2], re.I)
+        asked = (m[2][:end.start()] if end else m[2]).strip(" \t")
+        if m[2]:
+            yield m.start(), m.start(2) + end.end() if end else m.end(), m[1], asked
+
+
+def _searches(text):
+    head, stop, at = _ahead(r"\[search\]", text), _ahead(r"\[/search\]|\n|\Z", text), 0
+    while m := head(at):
+        end = stop(m.end())
+        at = end.end() if end.group().startswith("[") else end.start()
+        yield m.start(), at, text[m.end():end.start()].strip(" \t")
+
+
+FILES, EDITS, SWAPS, TASKS = Block(_files), Block(_edits), Block(_swaps), Block(_tasks)
+NAMES, LOOKS, SEARCHES = Block(_names), Block(_looks), Block(_searches)
+
+
 # ---- working on files: small edits, and looking things up in a project ----
 LINE_NO = re.compile(r"^\s*\d+\t")
 
@@ -234,11 +349,14 @@ def replace_once(content, old, new):
         if all(LINE_NO.match(x) for x in put):
             put = [LINE_NO.sub("", x) for x in put]
 
-    def places(same):
-        return [i for i in range(len(lines) - len(want) + 1) if all(same(lines[i + j], w) for j, w in enumerate(want))]
-    at = places(lambda a, b: a.rstrip() == b.rstrip())
+    def places(trim):
+        have, asked = ("\n" + "\n".join(map(trim, x)) + "\n" for x in (lines, want))
+        first = have.find(asked)
+        hits = [first, have.find(asked, first + 1)] if first >= 0 else []
+        return [have.count("\n", 0, x) for x in hits if x >= 0]
+    at = places(str.rstrip)
     if not at:
-        at = places(lambda a, b: a.strip() == b.strip())
+        at = places(str.strip)
         if len(at) == 1:
             first = next(j for j, w in enumerate(want) if w.strip())
             have, gave = _indent(lines[at[0] + first]), _indent(want[first])
@@ -261,13 +379,14 @@ def look(files, asked, budget):
     for what, text in asked:
         text = text.strip()
         if what == "find":
+            low = text.lower()
             hits = [f"{p}:{i}: {line.strip()[:200]}" for p, c in sorted(files.items())
-                    for i, line in enumerate(c.splitlines(), 1) if text.lower() in line.lower()] if text else []
+                    for i, line in enumerate(c.splitlines(), 1) if low in line.lower()] if text else []
             got = f'Lines with "{text[:100]}":\n' + ("\n".join(hits[:60]) or "(none)")
             if len(hits) > 60:
                 got += f"\n({len(hits) - 60} more)"
         else:
-            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text)
+            m = re.match(r"(.+?)(?:\s+(?:lines?\s+)?(\d{1,7})\s*(?:-|to)\s*(\d{1,7}))?$", text[:300])
             path = (m.group(1) if m else text).strip(" \"'")
             if path not in files:
                 got = f"There's no file called {path[:200]}. The files: " + (", ".join(sorted(files))[:1500] or "(none yet)")

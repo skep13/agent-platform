@@ -5,6 +5,7 @@ from unittest import mock
 
 from livehub import LiveHub
 import connector
+import hub
 import tools
 
 APP = "def area(w, h):\n    return w + h\n\n\ndef name():\n    return 'box'\n"
@@ -32,6 +33,26 @@ class Edits(unittest.TestCase):
         self.assertIn("a.py:6: return 'box'", tools.look(files, [("find", "BOX")], 5000))
         self.assertIn("The files: a.py, b/c.txt", tools.look(files, [("read", "../secret")], 5000))
         self.assertLess(len(tools.look({"big": "x" * 9000}, [("read", "big"), ("read", "big")], 1000)), 1200)
+
+    def test_no_text_a_model_sends_can_hold_up_the_hub(self):
+        n, texts = 100_000, []
+        for tag in ("file", "edit", "task", "name", "read", "find", "search", "old"):
+            texts += [f"[{tag}]a" + " " * n + "b", f"[{tag} path=" + " " * n + "x", f"[{tag} path=a" + " " * n + "x",
+                      *((mark * n)[:n] + end for mark in (f"[{tag}]", f"[{tag} ", f"[{tag} path=", f"[{tag} path=a]", f"[{tag} path=\n") for end in ("", "]"))]
+        texts += ["[old]" + " " * n + "[/old]", "[old]a[/old]" + " " * n + "x", "[old]" + "[/old] " * (n // 7), "[old]a[/old][new]" * (n // 17),
+                  "\n" * n + "x", "x" + "*" * n + "y", "x" + " \n" * (n // 2) + "y", "a\n" * (n // 2)]
+        readers = [r for b in (tools.FILES, tools.EDITS, tools.SWAPS, tools.TASKS, tools.NAMES, tools.LOOKS, tools.SEARCHES)
+                   for r in (b.findall, lambda text, b=b: b.sub("", text))]
+        readers += [hub.strip_pass, lambda text: tools.look({}, [("read", text)], 100), lambda text: self.miss(text, text[:n // 2] + "q")]
+        for text in texts:
+            for i, read in enumerate(readers):
+                t0 = time.process_time()
+                read(text)
+                self.assertLess(time.process_time() - t0, 1, (i, text[:30]))
+
+    def miss(self, content, old):
+        with self.assertRaises(tools.ToolError):
+            tools.replace_once(content, old, "x")
 
 
 class Working(LiveHub):
@@ -76,6 +97,12 @@ class Working(LiveHub):
         self.say("Fixed.\n[edit path=app.py]\n[old]\n    return w + h\n[/old]\n[new]\n    return w * h\n[/new]\n[/edit]", job)
         self.assertEqual(self.file(), APP.replace("w + h", "w * h"))
         self.assertEqual((self.task()["status"], self.task()["note"]), ("review", "Fixed."))
+
+    def test_an_edit_full_of_spaces_is_answered_at_once(self):
+        t0 = time.process_time()
+        self.say("[edit path=app.py][old]" + " " * 20_000 + "[/edit]")
+        self.assertLess(time.process_time() - t0, 1)
+        self.assertIn("an edit needs [old]", self.back()[1])
 
     def test_looking_runs_out(self):
         job = dict(self.job, looked=4)
