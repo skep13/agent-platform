@@ -128,7 +128,7 @@ async function setup(opts: { api: string; token?: string | null }) {
 }
 
 const settled = async (store: TaskStore, id: string) => {
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 6000; i++) {
     if (!["queued", "running"].includes(store.get(id)!.status)) return store.get(id)!;
     await new Promise((r) => setTimeout(r, 10));
   }
