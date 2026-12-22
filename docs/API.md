@@ -1415,10 +1415,16 @@ Before a message goes to a model that is not marked `local-only`, the core
 replaces the secrets it recognises with `[secret hidden from this model]`: in
 instructions, files, command output, uploads and what was typed.
 
-- Recognised: private key blocks, the key formats of well-known services, JWTs,
-  passwords in URLs, `Bearer` and `Basic` values, and values given to a name that
-  ends in password, secret, token, API key or the like. It goes by shape, so it
-  can miss a secret; the data level is what keeps a file at home.
+- This is a guess from the shape of the text, and it misses things: a password
+  in a sentence, a key format it does not know, a value that looks like a word or
+  a variable (`password = hunter22` on its own), a secret that was split or
+  encoded. Now and then it also hides something harmless, such as an example
+  password. Do not rely on it: only the data level keeps a file at home.
+- It looks for private key blocks, the key formats of well-known services
+  (GitHub, GitLab, AWS, Google, Slack, SendGrid, Discord, Vault, npm, age and
+  others), JWTs, webhook addresses, passwords in URLs, in `curl -u` and in
+  `.netrc`, `Bearer` and `Basic` values, and values given to a name, a setting or
+  a flag that ends in password, secret, token, API key or the like.
 - The timeline and the chat on your own machine still show the real text.
 - A tool call that contains the placeholder is refused, so a model cannot write
   it over the secret in a file.
