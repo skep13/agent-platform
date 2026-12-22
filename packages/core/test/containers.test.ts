@@ -288,13 +288,13 @@ describe("a container where there is no sandbox", () => {
     const inside = await run.run({ command: "node make.js" }, unattended(job));
     expect(inside.ok).toBe(true);
     expect(fake.calls().some((c) => c[0] === "run")).toBe(true);
-    expect(await run.run({ command: "node make.js" }, unattended())).toEqual({ ok: false, output: NO_JAIL });
+    expect(await run.run({ command: "node make.js" }, unattended())).toEqual({ ok: false, output: NO_JAIL, ran: false });
   });
 
   it("refuses git there, because git would run outside the container", async () => {
     const fake = fakeRuntime();
     const job: JobContainer = { runtime: fake.runtime, settings: DEFAULT_CONTAINER, taskId: "chat-2" };
-    expect(await run.run({ command: "git status" }, unattended(job))).toEqual({ ok: false, output: NO_CONTAINER_GIT });
+    expect(await run.run({ command: "git status" }, unattended(job))).toEqual({ ok: false, output: NO_CONTAINER_GIT, ran: false });
     expect(fake.calls()).toEqual([]);
   });
 

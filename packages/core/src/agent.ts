@@ -272,10 +272,10 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const takes = tool ? Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ") : null;
-      result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.` };
+      result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.`, ran: false };
     }
     steps++;
-    checks.note(name, args, result.ok);
+    if (result.ran !== false) checks.note(name, args, result.ok);
     opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);

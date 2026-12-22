@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { ModelHttpError, type AgentMessage } from "./llm.js";
-import { programName } from "./safety.js";
+import { leadingOptionsEnd, programName } from "./safety.js";
 
 /** The parts of the agent loop that are rules rather than plumbing: when to try again, when a model is going round in circles, and what counts as checked. */
 
@@ -76,34 +76,83 @@ export const repeatNote = (count: number): string =>
 
 // ---- checks --------------------------------------------------------------------------------
 
-export type CheckState = "passed" | "failed" | "not_run";
+/** `unknown`: something that may change code ran after the last check. */
+export type CheckState = "passed" | "failed" | "not_run" | "unknown";
 
 export interface CheckReport {
   state: CheckState;
   /** The last check that ran after the last change. */
   command?: string;
+  /** For `unknown`: how that check went, and what ran after it. */
+  was?: "passed" | "failed";
+  after?: string;
 }
 
 const NOT_CODE = new Set([".md", ".mdx", ".txt", ".rst", ".adoc", ".csv", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".pdf"]);
 const isCode = (path: string): boolean => !NOT_CODE.has(extname(path).toLowerCase());
 
 const CHECK_SCRIPTS = ["check", "test", "typecheck", "lint", "build"];
-const CHECK_PROGRAMS = new Set(["pytest", "vitest", "jest", "mocha", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec", "ctest"]);
+const CHECK_PROGRAMS = new Set(["pytest", "unittest", "vitest", "jest", "mocha", "tsc", "eslint", "ruff", "mypy", "phpunit", "rspec", "ctest", "tox", "nox"]);
 const CHECK_WORD = /(^|[:._/-])(test|tests|check|checks|verify|lint|typecheck|build|clippy|vet|spec)([:._/-]|$)/i;
-const RUNS_A_CHECK = new Set(["npm", "pnpm", "yarn", "bun", "deno", "cargo", "go", "make", "just", "gradle", "gradlew", "mvn", "dotnet", "swift", "mix", "node", "python", "python3", "ruby", "php", "npx", "uv", "poetry", "tox", "nox"]);
-const ONLY_ASKS = /^(--version|-v|-V|--help|-h|help|version)$/;
+const PACKAGE_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+/** Their first word says what they do. */
+const TAKES_A_SUBCOMMAND = new Set(["cargo", "go", "dotnet", "swift", "mix", "deno"]);
+/** Every plain word is something to build or run. */
+const TAKES_TARGETS = new Set(["make", "just", "gradle", "gradlew", "mvn"]);
+const RUNS_A_FILE = new Set(["node", "python", "python3", "ruby", "php"]);
+const RUNS_A_PROGRAM = new Set(["npx", "bunx"]);
+const RUNS_AFTER_RUN = new Set(["uv", "poetry"]);
+const HAS_COMMANDS_OF_ITS_OWN = /(^|\/)(manage\.py|artisan)$/;
+/** Answers a question, or stops short of running anything. */
+const ONLY_ASKS = /^(--version|-V|--help|-h|--list|--list-?[tT]ests|-list|--collect-only|--co|--show-?[cC]onfig|--print-config|--init|--dry-run|--just-print|--no-run|--if-present)(=|$)/;
+const NOT_A_RUN = new Set(["list", "init", "clean", "rule", "config", "format", "help", "version"]);
+const VERBOSE_NOT_VERSION = new Set(["pytest", "unittest"]);
+const TAKES_CODE = new Set(["-e", "-p", "-c", "--eval", "--print"]);
+
+const words = (command: string): string[] => command.trim().split(/\s+/);
+
+function isCheck([first = "", ...rest]: string[]): boolean {
+  const program = programName(first);
+  const at = leadingOptionsEnd(program, rest);
+  const [sub = "", ...after] = rest.slice(at);
+  if (rest.length === 1 && rest[0] === "-v" && !VERBOSE_NOT_VERSION.has(program)) return false;
+  if (CHECK_PROGRAMS.has(program)) return !NOT_A_RUN.has(rest[0] ?? "") || rest.includes("--check");
+  if (TAKES_TARGETS.has(program)) return !(program === "make" && rest.includes("-n")) && rest.some((w) => !w.startsWith("-") && CHECK_WORD.test(w));
+  if (TAKES_A_SUBCOMMAND.has(program)) return CHECK_WORD.test(sub) || (sub === "fmt" && after.includes("--check"));
+  if (RUNS_A_PROGRAM.has(program)) return isCheck(rest.slice(at));
+  if (RUNS_AFTER_RUN.has(program)) return sub === "run" && isCheck(after.slice(leadingOptionsEnd("", after)));
+  if (PACKAGE_RUNNERS.has(program)) {
+    if (sub === "run" || sub === "run-script") return CHECK_WORD.test(after[leadingOptionsEnd(program, after)] ?? "");
+    if (sub === "workspace") return isCheck([first, ...after.slice(1)]);
+    if (sub === "exec" || sub === "x") return isCheck(after.slice(leadingOptionsEnd("", after)));
+    return sub === "t" || CHECK_WORD.test(sub) || (program !== "npm" && CHECK_PROGRAMS.has(sub) && isCheck([sub, ...after]));
+  }
+  if (!RUNS_A_FILE.has(program)) return false;
+  const options = rest.slice(0, at);
+  if (program.startsWith("python") && options.at(-1) === "-m") return isCheck([sub, ...after]);
+  if (program === "node" && (options.includes("--test") || options.includes("--check"))) return true;
+  if (options.some((w) => TAKES_CODE.has(w))) return false;
+  return CHECK_WORD.test(sub) || CHECK_PROGRAMS.has(programName(sub)) || (HAS_COMMANDS_OF_ITS_OWN.test(sub) && CHECK_WORD.test(after[0] ?? ""));
+}
 
 /** Whether a command tests, builds or lints the project, as opposed to looking around. */
-export function isCheckCommand(command: string): boolean {
-  const words = command.trim().split(/\s+/);
-  const program = programName(words[0] ?? "");
-  const rest = words.slice(1);
-  if (rest.length === 1 && ONLY_ASKS.test(rest[0]!)) return false;
-  if (CHECK_PROGRAMS.has(program)) return true;
-  if (!RUNS_A_CHECK.has(program)) return false;
-  if (program === "npm" && rest[0] === "t") return true;
-  if (program === "node" && rest.includes("--test")) return true;
-  return rest.some((word) => CHECK_PROGRAMS.has(word) || CHECK_WORD.test(word));
+export const isCheckCommand = (command: string): boolean => !words(command).some((w) => ONLY_ASKS.test(w)) && isCheck(words(command));
+
+const LOOKING_PROGRAMS = new Set(["ls", "cat", "head", "tail", "wc", "grep", "rg", "pwd", "which", "echo", "date", "uname", "stat", "file", "du", "df"]);
+const LOOKING_SUBCOMMANDS: Record<string, string[]> = {
+  git: ["status", "diff", "log", "show", "ls-files", "grep", "rev-parse", "blame"],
+  npm: ["ls", "list", "view", "why", "explain", "outdated"],
+};
+const ASKS_FOR_HELP = new Set(["--version", "--help", "-V", "-h", "-v"]);
+
+/** Whether a command surely leaves the files alone. Anything not known to is taken to change them. */
+function onlyLooks(command: string): boolean {
+  const [first = "", ...rest] = words(command);
+  const program = programName(first);
+  if (LOOKING_PROGRAMS.has(program)) return true;
+  if (LOOKING_SUBCOMMANDS[program]?.includes(rest[leadingOptionsEnd(program, rest)] ?? "")) return !rest.some((w) => w.startsWith("--output"));
+  if (rest.length === 1 && ASKS_FOR_HELP.has(rest[0]!)) return CHECK_PROGRAMS.has(program) || PACKAGE_RUNNERS.has(program) || RUNS_A_FILE.has(program);
+  return rest.some((w) => ASKS_FOR_HELP.has(w)) && isCheck([first, ...rest.filter((w) => !ASKS_FOR_HELP.has(w))]);
 }
 
 const read = (file: string): string => {
@@ -138,25 +187,47 @@ export function projectChecks(root: string): string[] {
 export class CheckWatch {
   private changed = false;
   private last: { command: string; ok: boolean } | undefined;
+  /** Checks that failed on the code as it is and have not passed since. */
+  private failing = new Set<string>();
+  private after: string | undefined;
 
+  /** Only for calls that really ran. */
   note(tool: string, args: Record<string, unknown>, ok: boolean): void {
-    if ((tool === "write_file" || tool === "edit_file") && ok) {
-      if (!isCode(String(args.path ?? ""))) return;
+    if (tool === "write_file" || tool === "edit_file") {
+      if (!ok || !isCode(String(args.path ?? ""))) return;
       this.changed = true;
       this.last = undefined;
-    } else if (tool === "run_command" && isCheckCommand(String(args.command ?? ""))) this.last = { command: String(args.command).trim(), ok };
+      this.forget();
+      return;
+    }
+    const command = tool === "run_command" ? String(args.command ?? "").trim() : "";
+    if (isCheckCommand(command)) {
+      if (this.after) this.forget();
+      this.last = { command, ok };
+      if (ok) this.failing.delete(command);
+      else this.failing.add(command);
+    } else if (command ? !onlyLooks(command) : tool.startsWith("mcp_")) this.after ??= command || tool;
+  }
+
+  private forget(): void {
+    this.failing.clear();
+    this.after = undefined;
   }
 
   /** Null when no code was changed: there is nothing to check. */
   report(): CheckReport | null {
     if (!this.changed) return null;
-    return this.last ? { state: this.last.ok ? "passed" : "failed", command: this.last.command } : { state: "not_run" };
+    if (!this.last) return { state: "not_run" };
+    if (this.after) return { state: "unknown", command: this.last.command, was: this.last.ok ? "passed" : "failed", after: this.after };
+    const [failed] = this.failing;
+    return failed === undefined ? { state: "passed", command: this.last.command } : { state: "failed", command: failed };
   }
 }
 
 /** What to tell a model that says it is finished, or null to believe it. */
 export function finishNudge(report: CheckReport | null, checks: string[]): string | null {
-  if (report?.state === "failed") return `You are finishing, but the last check failed: ${report.command}. Fix the cause and run it again. If it failed before your change or you cannot fix it, say so plainly.`;
+  if (report?.state === "failed") return `You are finishing, but this check failed and has not passed since: ${report.command}. Fix the cause and run it again. If it failed before your change or you cannot fix it, say so plainly.`;
+  if (report?.state === "unknown") return `You ran ${report.after} after the last check, and it may have changed code. Run ${report.command} again with run_command, fix what it finds, then finish. If it cannot run here, say so.`;
   if (report?.state === "not_run" && checks.length) return `You changed code and have not run a check since. This project has: ${checks.slice(0, 3).join(", ")}. Run the one that fits with run_command, fix what it finds, then finish. If it cannot run here, say so.`;
   return null;
 }
@@ -164,6 +235,7 @@ export function finishNudge(report: CheckReport | null, checks: string[]): strin
 export function describeChecks(report: CheckReport | null): string {
   if (!report) return "";
   if (report.state === "not_run") return "No check was run after the last change.";
+  if (report.state === "unknown") return `Not known: ${report.command} ${report.was}, but ${report.after} ran after it and may have changed the code.`;
   return report.state === "passed" ? `Checked: ${report.command} passed.` : `Not passing: ${report.command} failed.`;
 }
 

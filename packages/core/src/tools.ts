@@ -11,6 +11,8 @@ import { refuseRepositoriesInside } from "./sandbox.js";
 export interface ToolResult {
   ok: boolean;
   output: string;
+  /** False for a command that never started, such as one the owner refused. */
+  ran?: false;
 }
 
 export interface ToolContext {
@@ -298,7 +300,7 @@ function runHostGit(root: string, args: string[], options: HardenedGitOptions): 
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
   const runner = runnerFor(words, ctx);
-  if ("refused" in runner) return Promise.resolve(fail(runner.refused));
+  if ("refused" in runner) return Promise.resolve({ ...fail(runner.refused), ran: false });
   const { launch } = runner;
   return new Promise<ToolResult>((resolveFinished) => {
     let cutShort = false;
@@ -313,7 +315,7 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       cutShort = ctx.signal?.aborted === true || e.killed === true;
       if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
       if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-      if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
+      if (e.code === "ENOENT") return resolveResult({ ...fail(`"${launch.file}" is not installed on this machine.`), ran: false });
       resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
     };
     if (launch.hardenedGit) {
@@ -504,7 +506,7 @@ const runCommand: Tool = {
     const { words, tier, reason } = classifyCommand(command, ctx.policy);
     if (reason !== null) {
       if (!ctx.approve) throw new Error(reason);
-      if (!(await ctx.approve({ command, reason, tier }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
+      if (!(await ctx.approve({ command, reason, tier }))) return { ...fail(`The owner did not approve "${command}". Use an allowed program or change approach.`), ran: false };
     }
     return runProgram(words, ctx);
   },

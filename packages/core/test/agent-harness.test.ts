@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HARNESS_MARK, parseTextAction, runAgent, type AgentOptions } from "../src/agent.js";
 import { exploreTool } from "../src/explore.js";
-import { CheckWatch, dropOldOutput, isCheckCommand, isContextOverflow, isTransient, projectChecks, retryWait } from "../src/harness.js";
+import { CheckWatch, describeChecks, dropOldOutput, isCheckCommand, isContextOverflow, isTransient, projectChecks, retryWait } from "../src/harness.js";
 import { ModelHttpError, type AgentMessage, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
 import { DEFAULT_COMMAND_POLICY, TOOLS } from "../src/tools.js";
 
@@ -147,6 +147,41 @@ describe("checks", () => {
     const bare = scripted([call("write_file", { path: "a.js", content: "x" }), say("done")]);
     expect((await run(folder(), bare.turn)).checks).toEqual({ state: "not_run" });
     expect(bare.seen).toHaveLength(2);
+  });
+
+  const afterEdit = (...ran: [command: string, ok: boolean][]) => {
+    const w = new CheckWatch();
+    w.note("edit_file", { path: "a.ts" }, true);
+    for (const [command, ok] of ran) w.note("run_command", { command }, ok);
+    return w.report();
+  };
+
+  it("does not take a question for a check, nor another check for the one that failed", () => {
+    for (const no of ["npm ls vitest", "npm test --help", "npm view jest", "npm install vitest", "npm run", "npm run test --if-present", "npx vitest list", "npx vitest --version", "pytest --collect-only", "node gen.js test", "node -e test", "make -n test", "cargo test --no-run", "ruff format ."])
+      expect(isCheckCommand(no), no).toBe(false);
+    for (const yes of ["pytest -v", "go test -v ./...", "npm -w packages/core run check", "npm run -w core test:unit", "yarn workspace core test", "pnpm --filter core vitest run", "npm exec -- vitest run", "node --import tsx --test a.ts", "python3 -W error -m unittest", "python3 manage.py test", "uv run pytest", "cargo fmt --check", "./gradlew clean test", "tox"])
+      expect(isCheckCommand(yes), yes).toBe(true);
+    const failed = { state: "failed", command: "npm test" };
+    for (const next of ["npm ls vitest", "npm test --help", "cat a.ts", "git diff"]) expect(afterEdit(["npm test", false], [next, true]), next).toEqual(failed);
+    expect(afterEdit(["npm test", false], ["npm run lint", true])).toEqual(failed);
+    expect(afterEdit(["npm test", false], ["npm test", true])).toEqual({ state: "passed", command: "npm test" });
+  });
+
+  it("says it does not know when something that may change code ran after the check", async () => {
+    const files = { "package.json": JSON.stringify({ scripts: { test: "node test.js" } }), "test.js": "", "a.js": "old", "gen.js": 'require("fs").writeFileSync("a.js", "worse");' };
+    const { turn, seen } = scripted([call("write_file", { path: "a.js", content: "good" }), call("run_command", { command: "node test.js" }), call("run_command", { command: "node gen.js" }), say("Tests pass!"), say("As I said.")]);
+    const { checks } = await run(folder(files), turn);
+    expect(checks).toEqual({ state: "unknown", command: "node test.js", was: "passed", after: "node gen.js" });
+    expect(describeChecks(checks)).toBe("Not known: node test.js passed, but node gen.js ran after it and may have changed the code.");
+    expect(seen[4]!.messages.at(-1)!.content).toContain("Run node test.js again");
+    expect(afterEdit(["npm test", true], ["node gen.js", true], ["npm test", true])!.state).toBe("passed");
+    expect(afterEdit(["npm test", true], ["git status", true])!.state).toBe("passed");
+  });
+
+  it("does not count a check that never started", async () => {
+    const { turn } = scripted([call("write_file", { path: "a.js", content: "x" }), call("run_command", { command: "phpunit" }), call("run_command", { command: "tox" }), say("done")]);
+    const { checks } = await run(folder(), turn, { approve: async () => false, policy: { allow: { phpunit: true } } });
+    expect(checks).toEqual({ state: "not_run" });
   });
 
   it("knows a check when it sees one, and forgets it after the next change", () => {

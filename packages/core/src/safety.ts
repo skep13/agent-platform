@@ -49,6 +49,9 @@ const PROGRAM_VALUE_OPTIONS: Record<string, string[]> = {
   uv: ["--directory", "--project", "--cache-dir", "--python", "-p", "--config-file", "--color"],
   poetry: ["-C", "--directory", "-P", "--project"],
   gem: ["--config-file"],
+  node: ["-r", "--require", "--import", "--loader", "-C", "--conditions"],
+  python: [...PYTHON_VALUE_OPTIONS],
+  python3: [...PYTHON_VALUE_OPTIONS],
 };
 const TOOLCHAIN_PREFIX = "+";
 const PHASES_ANYWHERE = new Set(["mvn", "gradle"]);
@@ -136,7 +139,8 @@ function runsPublishTarget([program = "", ...args]: string[]): boolean {
   return SCRIPT_RUNNERS.has(program) && named.some((a) => PUBLISH_TARGET.test(a));
 }
 
-function leadingOptionsEnd(program: string, args: string[]): number {
+/** Where the first word that is not an option stands. */
+export function leadingOptionsEnd(program: string, args: string[]): number {
   const valued = PROGRAM_VALUE_OPTIONS[program] ?? [];
   let i = 0;
   while (i < args.length) {

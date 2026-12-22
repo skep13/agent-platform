@@ -122,7 +122,15 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           if (e.stopReason === "max_turns") print('(stopped after many steps. Say "continue" to go on.)');
           if (e.stopReason === "stopped") print("(stopped)");
           if (e.stopReason === "stuck") print("(stopped: it kept repeating the same step)");
-          if (e.checks) print(e.checks.state === "passed" ? `Checked: ${printable(e.checks.command ?? "")} passed.` : e.checks.state === "failed" ? `Not passing: ${printable(e.checks.command ?? "")} failed.` : "No check was run after the last change.")
+          if (e.checks) {
+            const command = printable(e.checks.command ?? "");
+            print(
+              e.checks.state === "passed" ? `Checked: ${command} passed.`
+              : e.checks.state === "failed" ? `Not passing: ${command} failed.`
+              : e.checks.state === "unknown" ? `Not known: ${command} ${e.checks.was === "passed" ? "passed" : "failed"}, but ${printable(e.checks.after ?? "")} ran after it and may have changed the code.`
+              : "No check was run after the last change.",
+            );
+          }
           break;
         }
       }
