@@ -555,6 +555,7 @@ export class ChatService {
     }
     l.abort = new AbortController();
     l.turnSeq = l.seq;
+    l.updated = new Date().toISOString();
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });

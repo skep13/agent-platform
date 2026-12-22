@@ -397,7 +397,7 @@ function runServiceCommand(host: ServiceHost, command: Extract<Command, { name: 
 function realFolder(dir: string | undefined): string | undefined {
   if (dir === undefined) return undefined;
   try {
-    return realpathSync(dir);
+    return realpathSync.native(dir);
   } catch {
     return dir;
   }

@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -19,11 +19,12 @@ import { run } from "../src/cli.js";
 const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
-/** Writes greet.txt when asked for a greeting, then says so. */
+/** Writes greet.txt when asked for a greeting, or bye.txt for a farewell, then says so. */
 const coder: TurnFn = async (req) => {
   const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
   const done = req.messages.slice(lastUser).filter((m) => m.role === "tool").length;
-  if (done === 0) return { content: "", toolCalls: [{ id: "w", name: "write_file", arguments: JSON.stringify({ path: "greet.txt", content: "hello\n" }) }] } satisfies Turn;
+  const path = String(req.messages[lastUser]!.content).includes("farewell") ? "bye.txt" : "greet.txt";
+  if (done === 0) return { content: "", toolCalls: [{ id: "w", name: "write_file", arguments: JSON.stringify({ path, content: "hello\n" }) }] } satisfies Turn;
   req.onText?.("Added greet.txt.");
   return { content: "Added greet.txt.", toolCalls: [] };
 };
@@ -62,7 +63,7 @@ afterAll(
 );
 
 function project(): string {
-  const dir = realpathSync(tempDir("annex-cli-code-project-"));
+  const dir = realpathSync.native(tempDir("annex-cli-code-project-"));
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, "README.md"), "# project\n");
   git(dir, "add", "-A");
@@ -149,6 +150,24 @@ describe("annex code with no request", () => {
     expect(newer).not.toBe(older);
     const again = await session(dir, ["/exit", "k"], ["--continue"]);
     expect(idOf(again.out)).toBe(newer);
+  });
+
+  it("--continue finds the chat from a folder inside the repository, and not from one beside it", async () => {
+    const dir = project();
+    const idOf = (out: string) => /annex code {2}\S+ {2}mode \w+ {2}chat (\w+)/.exec(out)![1];
+    const first = idOf((await session(dir, ["add a greeting", null])).out);
+    mkdirSync(join(dir, "src"));
+    expect(idOf((await session(join(dir, "src"), ["/exit", "k"], ["--continue"])).out)).toBe(first);
+    expect((await session(project(), ["/exit"], ["--continue"])).out).toContain("No earlier chat found");
+  });
+
+  it("does not apply over uncommitted changes, and keeps both", async () => {
+    const dir = project();
+    writeFileSync(join(dir, "README.md"), "# mine\n");
+    const r = await session(dir, ["add a greeting", "/exit", "a"]);
+    expect(r.out).toMatch(/uncommitted changes[\s\S]*Kept on annex\//);
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toBe("# mine\n");
+    expect(existsSync(join(dir, "greet.txt"))).toBe(false);
   });
 
   it("does not ask when nothing changed", async () => {

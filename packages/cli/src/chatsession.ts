@@ -35,6 +35,9 @@ export async function findChat(client: Client, given: string): Promise<ChatSumma
   throw new RequestError(hit.length ? `"${given}" matches ${hit.length} chats. Give more of the id.` : `No chat starts with "${given}". See /chats.`);
 }
 
+/** Windows writes one folder in several ways: git and Node differ on the slashes, and letter case does not count. */
+const folderKey = (path: string): string => (/^([a-z]:|\\\\)/i.test(path) ? path.replace(/\\/g, "/").toLowerCase() : path);
+
 /**
  * `annex chat`, and `annex code` with no request: an interactive chat with the agent on the server.
  * The conversation, its working copy and every approval live on the server, so the desktop app shows
@@ -46,7 +49,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   const ask = io.ask;
   const where = opts.repo ?? (opts.project === undefined ? opts.folder : undefined);
   const inProject = opts.project === undefined ? {} : { project: opts.project };
-  const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || opts.folder === repo || opts.folder.startsWith(`${repo}/`));
+  const here = (repo: string) => (opts.repo ? repo.split(/[\\/]/).pop() === opts.repo || repo === opts.repo : !opts.folder || `${folderKey(opts.folder)}/`.startsWith(`${folderKey(repo)}/`));
   let chat: ChatSummary;
   if (opts.resume) {
     const all = await client.chats();
