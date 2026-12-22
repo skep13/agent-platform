@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HARNESS_MARK, parseTextAction, runAgent, type AgentOptions } from "../src/agent.js";
 import { exploreTool } from "../src/explore.js";
 import { CheckWatch, describeChecks, dropOldOutput, isCheckCommand, isContextOverflow, isTransient, projectChecks, retryWait } from "../src/harness.js";
@@ -151,6 +151,8 @@ describe("going round in circles", () => {
   });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("checks", () => {
   const project = () => folder({ "package.json": JSON.stringify({ scripts: { test: "node test.js", lint: "eslint ." } }), "test.js": 'process.exit(require("fs").readFileSync("a.js", "utf8") === "good" ? 0 : 1);', "a.js": "old" });
 
@@ -204,6 +206,7 @@ describe("checks", () => {
   });
 
   it("does not count a check that never started", async () => {
+    vi.stubEnv("PATH", folder());
     const { turn } = scripted([call("write_file", { path: "a.js", content: "x" }), call("run_command", { command: "phpunit" }), call("run_command", { command: "tox" }), say("done")]);
     const { checks } = await run(folder(), turn, { approve: async () => false, policy: { allow: { phpunit: true } } });
     expect(checks).toEqual({ state: "not_run" });
