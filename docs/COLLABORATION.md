@@ -50,9 +50,20 @@ changes that touch the same files should be done one at a time, not in parallel.
   owner about one named model, at the `publish` tier. The yes is
   `Job.cloudModel`: it exempts that one id from the data level and nothing else.
   Unattended chats and pinned models are refused as before.
-- `tasks.queue.overflow`: a waiting task may move to a listed model with a free
-  slot (`JobQueue.takeOrMove`, event `moved`). Off by default. Being on the list
-  is the permission, so it does not ask, unlike the older plan text.
+- `tasks.queue.overflow`: a task that waited too long may move to a listed model
+  with a free slot (`JobQueue.takeOrMove`, event `moved`), after asking as
+  PLAN.md says. Off by default. The answers are read from the timeline
+  (`moveAnswer`), so the same model is not asked about twice.
+- `provider-down.ts`: a task goes on with the next allowed model when a provider
+  is unreachable, rate-limited or answers 5xx. `TaskStore.barred` leaves the
+  model out until the run ends.
+- `mask.ts`: `Guard` masks the secrets it recognises in every message to a model
+  that is not `local-only`. A server of your own needs `data: local-only` to get
+  the real text.
+- The Anthropic adapter passes thinking blocks back between tool turns, with a
+  fingerprint of what came before them, since the service refuses a block after
+  an edit.
+- A reopened chat shows its steps as they read live (`viewOf`).
 - PDF uploads (`pdf-text.ts`): text only, kept as a `.txt` upload. New
   dependency `unpdf` (MIT, none of its own). The worker thread bounds time and
   memory; it is not a sandbox.
@@ -65,9 +76,11 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Not tried: a real Anthropic or Google key, a real Docker build, the system
   install on Windows and macOS, a real phone, a real Weights & Biases account,
   and the new switches in a browser.
+- Event paging was measured and left: a 24-step coding task is 30 KB with 1 KB a
+  step and 202 KB at the largest step size. A screen that reads it again after
+  every event moves 0.5 to 1.7 MB over the whole job.
 - Still left: a jail or container that lets a signed-in subscription CLI
-  through, thinking blocks between tool turns, raw arguments in the chat's
-  tool-call step line, watchers from chat (on purpose).
+  through, the Settings screen for providers, watchers from chat (on purpose).
 
 ### 2026-12-18 · drew-codes-things · M1: a real GitHub push from a Windows job
 
