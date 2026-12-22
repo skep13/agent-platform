@@ -147,11 +147,11 @@ Some later pieces were built first, to make it usable every day.
   `allow` data levels on providers, models, tasks, chats and projects; a spend
   ledger with daily and monthly limits overall, per provider, per named token
   and per project, which warn and then fall back to free models or refuse.
-  Usage from both adapters is in the ledger.
+  Usage from both adapters is in the ledger, and both are in
+  `annex install --system` and the Docker image.
   Not built: named-provider policies, asking before a local-only job uses a
-  cloud model, budgets per task, the adapters in `annex install --system` and
-  the Docker image, and moving a job that waited too long to another model
-  ([PROVIDERS.md](PROVIDERS.md)).
+  cloud model, budgets per task, and moving a job that waited too long to
+  another model ([PROVIDERS.md](PROVIDERS.md)).
 - Eval suite: each model runs a fixed task set per skill; scores fill slots.
   **Built:** `annex eval` with six fixed tasks per skill, graded by rules with
   no model judge; a score fills only a skill the owner left unscored. Cost and

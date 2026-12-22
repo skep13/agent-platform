@@ -1,10 +1,11 @@
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as nativeJoin, posix, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SYSTEM_UNIT_PATH, type CommandRunner, type ServiceHost } from "../src/install.js";
 import { buildSystemInstallScript, buildSystemUnit, buildSystemUninstallScript, CONFIG_READER, refusePerUserServices, refuseLinkedToken, refuseUnsafeConfig, SHARED_WORK_DIR, SYSTEM_HOME } from "../src/system-service.js";
+import { buildMacInstallScript } from "../src/system-service-macos.js";
 import { cli } from "./harness.js";
 
 const { join } = posix;
@@ -139,6 +140,25 @@ describe("annex install --system --print", () => {
     const script = buildSystemInstallScript(hostFor("linux"), { print: true, force: false });
     expect(script).toMatch(/\[ -f \/etc\/annex\/\.annex-install \] \|\| printf '%s\\n' '[^']+' > \/etc\/annex\/\.annex-install/);
     expect(script.indexOf("touch /opt/annex.new/.annex-install")).toBeLessThan(script.indexOf('cp -a "$SOURCE/package.json"'));
+  });
+
+  it.skipIf(onWindows)("copies the built provider adapters to where the links in node_modules point, and skips one that is not built", async () => {
+    const source = nativeJoin(realRoot, "adapter source");
+    const staging = nativeJoin(realRoot, "staging");
+    mkdirSync(nativeJoin(source, "packages", "provider-google", "dist"), { recursive: true });
+    mkdirSync(nativeJoin(source, "packages", "provider-anthropic"), { recursive: true });
+    mkdirSync(staging);
+    for (const file of ["package.json", "dist/index.js"]) writeFileSync(nativeJoin(source, "packages", "provider-google", file), file);
+    for (const script of [buildSystemInstallScript(hostFor("linux"), { print: true, force: false }), buildMacInstallScript(hostFor("darwin"), "alice", "/srv/repo", "/srv/repo/config.yaml", { print: true, force: false })]) {
+      const copy = script.split("\n").filter((line) => line.includes("provider-"));
+      expect(copy).toHaveLength(2);
+      expect(script.indexOf(copy[0]!)).toBeLessThan(script.indexOf("chown -R root:"));
+      rmSync(nativeJoin(staging, "packages"), { recursive: true, force: true });
+      expect((await runShell([`SOURCE='${source}'`, "set -eu", ...copy].join("\n").replaceAll("/opt/annex.new", staging))).code).toBe(0);
+      expect(readFileSync(nativeJoin(staging, "packages", "provider-google", "dist", "index.js"), "utf8")).toBe("dist/index.js");
+      expect(existsSync(nativeJoin(staging, "packages", "provider-google", "package.json"))).toBe(true);
+      expect(existsSync(nativeJoin(staging, "packages", "provider-anthropic"))).toBe(false);
+    }
   });
 
   it("uses Node in place when the service can see it", () => {

@@ -11,8 +11,10 @@ COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --ignore-scripts
 COPY packages/core packages/core
+COPY packages/provider-anthropic packages/provider-anthropic
+COPY packages/provider-google packages/provider-google
 COPY apps/web apps/web
-RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
+RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build && npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
 
 FROM node-base AS dependencies
 WORKDIR /src
@@ -23,7 +25,7 @@ COPY packages/provider-anthropic/package.json packages/provider-anthropic/
 COPY packages/provider-google/package.json packages/provider-google/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
-RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core
+RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core --workspace @agent-platform/provider-anthropic --workspace @agent-platform/provider-google
 
 FROM node-base
 RUN groupadd --system --gid 10001 annex \
@@ -33,6 +35,10 @@ COPY --from=dependencies /src/node_modules /opt/annex/node_modules
 COPY --from=dependencies /src/package.json /opt/annex/package.json
 COPY packages/core/package.json /opt/annex/packages/core/package.json
 COPY --from=build /src/packages/core/dist /opt/annex/packages/core/dist
+COPY packages/provider-anthropic/package.json /opt/annex/packages/provider-anthropic/package.json
+COPY --from=build /src/packages/provider-anthropic/dist /opt/annex/packages/provider-anthropic/dist
+COPY packages/provider-google/package.json /opt/annex/packages/provider-google/package.json
+COPY --from=build /src/packages/provider-google/dist /opt/annex/packages/provider-google/dist
 COPY --from=build /src/apps/web/dist /opt/annex/apps/web/dist
 COPY skill-store /opt/annex/skill-store
 COPY docker/image-config.yaml /etc/annex/config.yaml
