@@ -7,11 +7,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Auth } from "../src/auth.js";
 import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig, type Config } from "../src/config.js";
+import { estimateFailedCall } from "../src/failed-calls.js";
 import { Guard, unmeteredSpendLimits } from "../src/guard.js";
 import { EvalStore } from "../src/eval-store.js";
 import { EvalRunner } from "../src/evals.js";
 import { JobQueue } from "../src/queue.js";
-import { chatTurn, ToolsUnsupportedError, type ChatFn, type TurnFn, type Usage } from "../src/llm.js";
+import { chatTurn, ToolsUnsupportedError, type AgentMessage, type ChatFn, type TurnFn, type Usage } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore, type Task, type TaskEvent, type TaskOptions } from "../src/tasks.js";
@@ -635,6 +636,24 @@ describe("a budget for one task", () => {
       const s = await failing({ tokens: 100_000 }, error);
       await s.attempt();
       expect(s.guard.ledger.ofJob("t").tokens).toBe(tokens);
+    });
+
+    it("are counted once when the provider did say what they used", async () => {
+      const s = await failing({ tokens: 100_000 }, brokenStream);
+      const turn = s.guard.turnFn(async (req) => (req.onUsage?.({ inputTokens: 7, outputTokens: 3 }), Promise.reject(brokenStream())), { ...job, budget: { tokens: 100_000 } });
+      await expect(turn({ provider: s.config.providers.find((p) => p.id === "cloud")!, ...request })).rejects.toThrow("terminated");
+      expect(s.guard.ledger.ofJob("t").tokens).toBe(10);
+    });
+
+    it("count the pictures and the notes that went along", async () => {
+      const messages: AgentMessage[] = [{ role: "system", content: "", notes: { text: "n".repeat(3500), level: "allow" } }, { role: "user", content: "", images: [{ mediaType: "image/png", base64: "" }] }];
+      const used = (sent: AgentMessage[]) => estimateFailedCall(brokenStream(), { messages: sent, maxTokens: 0 }, 0)!.inputTokens;
+      const bare = used([{ role: "system", content: "" }, { role: "user", content: "" }]);
+      expect(used(messages) - bare).toBeGreaterThanOrEqual(1000 + 1600);
+      const s = await failing({ tokens: 100_000 }, brokenStream);
+      const turn = s.guard.turnFn(async () => Promise.reject(brokenStream()), { ...job, budget: { tokens: 100_000 } });
+      await expect(turn({ provider: s.config.providers.find((p) => p.id === "cloud")!, model: "big", messages, maxTokens: 1 })).rejects.toThrow("terminated");
+      expect(s.guard.ledger.ofJob("t").tokens).toBeGreaterThanOrEqual(1000 + 1600);
     });
 
     it("are not written for a job without a budget of its own", async () => {
