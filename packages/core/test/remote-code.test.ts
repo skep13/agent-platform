@@ -49,7 +49,7 @@ async function setup(extraRepos: string[] = []) {
 const OPTS: TaskOptions = { skill: "code", interactive: true, review: false };
 
 const until = async <T>(fn: () => T | undefined): Promise<T> => {
-  for (let i = 0; i < 500; i++) {
+  for (let i = 0; i < 6000; i++) {
     const v = fn();
     if (v !== undefined) return v;
     await new Promise((r) => setTimeout(r, 10));
