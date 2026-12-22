@@ -48,9 +48,10 @@ struct Started(Mutex<Option<core::LocalCore>>);
 #[derive(Default)]
 struct Trusted(Mutex<Vec<String>>);
 
-/// The address pattern for a core's own pages, as a capability's remote URL.
+/// The address pattern for a core's own pages, as a capability's remote URL. In a pattern a colon
+/// starts a name, so the ones in an IPv6 address are escaped.
 fn origin_pattern(url: &Url) -> Option<String> {
-    let host = url.host_str()?;
+    let host = url.host_str()?.replace(':', "\\:");
     let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
     matches!(url.scheme(), "http" | "https").then(|| format!("{}://{host}{port}/*", url.scheme()))
 }
@@ -437,6 +438,18 @@ mod tests {
         assert_eq!(origin_pattern(&Url::parse("http://192.168.3.7:4400/").unwrap()).as_deref(), Some("http://192.168.3.7:4400/*"));
         assert_eq!(origin_pattern(&Url::parse("https://oriel.example.com/chat").unwrap()).as_deref(), Some("https://oriel.example.com/*"));
         assert_eq!(origin_pattern(&Url::parse("file:///etc/passwd").unwrap()), None);
+    }
+
+    #[test]
+    fn every_trusted_address_is_a_pattern_tauri_can_read() {
+        for address in ["http://192.168.3.7:4400/", "https://oriel.example.com/chat", "http://[fd00::7]:4400/"] {
+            let url = Url::parse(address).unwrap();
+            if let Some(pattern) = origin_pattern(&url) {
+                let read = pattern.parse::<tauri::utils::url::UrlPattern>();
+                assert!(read.is_ok(), "{pattern}: {:?}", read.err());
+                assert!(read.unwrap().test(&url), "{pattern} does not cover {address}");
+            }
+        }
     }
 
     #[test]
