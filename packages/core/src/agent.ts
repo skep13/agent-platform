@@ -3,7 +3,7 @@ import type { JobContainer } from "./containers.js";
 import { ToolsUnsupportedError, type AgentMessage, type ImageInput, type Turn, type TurnFn } from "./llm.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
 import { CheckWatch, dropOldOutput, finishNudge, isContextOverflow, projectChecks, RepeatWatch, repeatNote, REPEATS_BEFORE_A_NOTE, REPEATS_BEFORE_STOPPING, resultLimit, retryWait, RETRY_WAITS_MS, type CheckReport } from "./harness.js";
-import { clip, DEFAULT_COMMAND_POLICY, describeCall, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
+import { clip, DEFAULT_COMMAND_POLICY, describeCall, headTail, normalizeArgs, TOOLS, type ApproveFn, type CommandPolicy, type Tool, type ToolResult } from "./tools.js";
 
 export const AGENT_SYSTEM = `You are a careful senior software engineer working in a checkout of a git repository.
 Look around first (list_files, read_file), make the smallest change that solves the task, then run the project's tests or checks to confirm it works.
@@ -94,6 +94,7 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
 const STEP_OUTPUT_KEPT = 4_000;
 const MAX_NUDGES = 2;
 const MORE_ROOM_TOKENS = 8_192;
+const PRINTS_WHAT_RAN = /^(run_command$|annex_)/;
 const CHANGES_FILES = new Set(["write_file", "edit_file"]);
 
 function pause(ms: number, signal?: AbortSignal): Promise<void> {
@@ -129,16 +130,20 @@ function parseTaggedAction(text: string, known: Tool[]): Action | null {
   if (!call || !known.some((t) => t.spec.name === call[1])) return null;
   const properties = (known.find((t) => t.spec.name === call[1])!.spec.parameters.properties ?? {}) as Record<string, { type?: string }>;
   const args: Record<string, unknown> = {};
-  for (const [, key, raw] of call[2]!.matchAll(/<parameter=([\w.-]+)>\n?([\s\S]*?)\n?<\/parameter>/g)) {
-    const type = properties[key!]?.type;
+  for (const part of call[2]!.split("</parameter>").slice(0, -1)) {
+    const open = /<parameter=([\w.-]+)>\n?/.exec(part);
+    if (!open) continue;
+    const key = open[1]!;
+    const raw = part.slice(open.index + open[0].length).replace(/\n$/, "");
+    const type = properties[key]?.type;
     if (type === undefined || type === "string") {
-      args[key!] = raw!;
+      args[key] = raw;
       continue;
     }
     try {
-      args[key!] = JSON.parse(raw!);
+      args[key] = JSON.parse(raw);
     } catch {
-      args[key!] = raw!;
+      args[key] = raw;
     }
   }
   return { tool: call[1]!, args };
@@ -148,7 +153,9 @@ function parseTaggedAction(text: string, known: Tool[]): Action | null {
 export function parseTextAction(given: string, known: Tool[] = TOOLS): Action | null {
   const tagged = parseTaggedAction(given, known);
   if (tagged) return tagged;
-  const text = /<tool_call>([\s\S]*?)<\/tool_call>/.exec(given)?.[1] ?? given;
+  const from = given.indexOf("<tool_call>");
+  const to = from === -1 ? -1 : given.indexOf("</tool_call>", from);
+  const text = to === -1 ? given : given.slice(from + "<tool_call>".length, to);
   const start = text.indexOf("{");
   const end = text.lastIndexOf("}");
   if (start === -1 || end <= start) return null;
@@ -272,14 +279,14 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const takes = tool ? Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ") : null;
-      result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.` };
+      result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.`, ran: false };
     }
     steps++;
-    checks.note(name, args, result.ok);
+    if (result.ran !== false) checks.note(name, args, result.ok);
     opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);
-    const output = clip(result.output, resultLimit(contextTokens));
+    const output = (PRINTS_WHAT_RAN.test(name) ? headTail : clip)(result.output, resultLimit(contextTokens));
     return { ok: result.ok, output: repeated >= REPEATS_BEFORE_A_NOTE ? output + repeatNote(repeated) : output, repeated };
   };
 

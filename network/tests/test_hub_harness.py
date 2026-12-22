@@ -17,6 +17,7 @@ class Edits(unittest.TestCase):
                          ("return w + h   ", "return w * h"), ("def area(w, h):  \n    return w + h", "def area(w, h):\n    return w * h")):
             with self.subTest(old=old):
                 self.assertEqual(tools.replace_once(APP, old, new), APP.replace("w + h", "w * h"))
+        self.assertEqual(tools.replace_once("a = 1\nb = 2\n", "1\ta = 1\n2\tb = 2", "1\ta = 1\nnew = 5\n2\tb = 2"), "a = 1\nnew = 5\nb = 2\n")
         nested = "class A:\n    def f(self):\n        return 1\n"
         self.assertEqual(tools.replace_once(nested, "def f(self):\n    return 1", "def f(self):\n    return 2"), nested.replace("1", "2"))
 
@@ -113,6 +114,16 @@ class Working(LiveHub):
     def test_words_like_read_inside_the_work_are_left_alone(self):
         self.say("[file path=notes.md]\n[read]app.py[/read]\n[/file]")
         self.assertEqual(self.task()["status"], "review")
+
+    def test_a_file_keeps_words_that_look_like_a_mark(self):
+        guide = "See [edit this page](x) and [file a bug](y).\n[edit path=a.py][old]1[/old][new]2[/new][/edit]\nThe end.\n"
+        self.say(f"[file path=app.py]\n{guide}[/file]")
+        self.assertEqual(self.file(), guide)
+
+    def test_a_file_left_open_ends_at_the_next_block(self):
+        self.say("[file path=new.py]\npass\n[edit path=app.py][old]w + h[/old][new]w * h[/new][/edit]")
+        self.assertEqual({f["path"]: f["content"] for f in self.store.file_contents(self.pid)},
+                         {"app.py": APP.replace("w + h", "w * h"), "new.py": "pass\n"})
 
     def test_an_edit_that_does_not_fit_saves_nothing_and_gets_one_more_try(self):
         bad = "[edit path=app.py][old]return w - h[/old][new]x[/new][/edit][file path=new.py]\npass\n[/file]"

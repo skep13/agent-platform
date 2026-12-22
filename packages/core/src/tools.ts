@@ -11,6 +11,7 @@ import { refuseRepositoriesInside } from "./sandbox.js";
 export interface ToolResult {
   ok: boolean;
   output: string;
+  ran?: false;
 }
 
 export interface ToolContext {
@@ -91,7 +92,7 @@ const shown = (root: string, file: string): string => relative(realpathSync(root
 export const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text);
 
 /** Keeps the start and the end of long output, where errors and summaries usually are. */
-function headTail(text: string, max: number): string {
+export function headTail(text: string, max: number): string {
   if (text.length <= max) return text;
   const half = Math.floor(max / 2);
   return `${text.slice(0, half)}\n[… ${text.length - max} characters left out …]\n${text.slice(-half)}`;
@@ -298,7 +299,7 @@ function runHostGit(root: string, args: string[], options: HardenedGitOptions): 
 
 function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
   const runner = runnerFor(words, ctx);
-  if ("refused" in runner) return Promise.resolve(fail(runner.refused));
+  if ("refused" in runner) return Promise.resolve({ ...fail(runner.refused), ran: false });
   const { launch } = runner;
   return new Promise<ToolResult>((resolveFinished) => {
     let cutShort = false;
@@ -313,7 +314,7 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       cutShort = ctx.signal?.aborted === true || e.killed === true;
       if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
       if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-      if (e.code === "ENOENT") return resolveResult(fail(`"${launch.file}" is not installed on this machine.`));
+      if (e.code === "ENOENT") return resolveResult({ ...fail(`"${launch.file}" is not installed on this machine.`), ran: false });
       resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
     };
     if (launch.hardenedGit) {
@@ -413,6 +414,25 @@ function nearest(lines: string[], wanted: string[]): string {
   return `${best === -1 ? "The file begins" : `The closest part of the file starts at line ${from + 1}`}:\n${clip(part, 1600)}`;
 }
 
+function placesOf(wanted: string[], lines: string[]): number[] {
+  const fallback = [0];
+  for (let i = 1, k = 0; i < wanted.length; i++) {
+    while (k && wanted[i] !== wanted[k]) k = fallback[k - 1]!;
+    if (wanted[i] === wanted[k]) k++;
+    fallback.push(k);
+  }
+  const places: number[] = [];
+  for (let i = 0, k = 0; i < lines.length && places.length < 2; i++) {
+    while (k && lines[i] !== wanted[k]) k = fallback[k - 1]!;
+    if (lines[i] === wanted[k]) k++;
+    if (k === wanted.length) {
+      places.push(i - k + 1);
+      k = fallback[k - 1]!;
+    }
+  }
+  return places;
+}
+
 /** Finds old_text line by line when it is not there exactly: copied line numbers, spaces at line ends, Windows line ends, or the whole block indented differently. */
 function findLoosely(text: string, oldText: string, newText: string): Found {
   const eol = text.includes("\r\n") ? "\r\n" : "\n";
@@ -423,15 +443,14 @@ function findLoosely(text: string, oldText: string, newText: string): Found {
   const numbered = /^\s*\d+\t/;
   if (wanted.every((l) => numbered.test(l))) {
     wanted = wanted.map((l) => l.replace(numbered, ""));
-    if (next.every((l) => numbered.test(l))) next = next.map((l) => l.replace(numbered, ""));
+    next = next.map((l) => l.replace(numbered, ""));
   }
   const notFound: Found = { problem: `old_text was not found. Copy the lines exactly, including spaces. ${nearest(lines, wanted)}` };
   if (!wanted.some((l) => l.trim())) return notFound;
-  const startsWhere = (same: (a: string, b: string) => boolean) => lines.flatMap((_, i) => (i + wanted.length <= lines.length && wanted.every((w, j) => same(lines[i + j]!, w)) ? [i] : []));
   let note = "Matched ignoring line numbers and spaces at line ends.";
-  let at = startsWhere((a, b) => a.trimEnd() === b.trimEnd());
+  let at = placesOf(wanted.map((l) => l.trimEnd()), lines.map((l) => l.trimEnd()));
   if (!at.length) {
-    at = startsWhere((a, b) => a.trim() === b.trim());
+    at = placesOf(wanted.map((l) => l.trim()), lines.map((l) => l.trim()));
     const first = wanted.findIndex((l) => l.trim());
     if (at.length === 1) {
       const have = indentOf(lines[at[0]! + first]!);
@@ -504,7 +523,7 @@ const runCommand: Tool = {
     const { words, tier, reason } = classifyCommand(command, ctx.policy);
     if (reason !== null) {
       if (!ctx.approve) throw new Error(reason);
-      if (!(await ctx.approve({ command, reason, tier }))) return fail(`The owner did not approve "${command}". Use an allowed program or change approach.`);
+      if (!(await ctx.approve({ command, reason, tier }))) return { ...fail(`The owner did not approve "${command}". Use an allowed program or change approach.`), ran: false };
     }
     return runProgram(words, ctx);
   },

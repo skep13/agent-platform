@@ -1,10 +1,10 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HARNESS_MARK, parseTextAction, runAgent, type AgentOptions } from "../src/agent.js";
 import { exploreTool } from "../src/explore.js";
-import { CheckWatch, dropOldOutput, isCheckCommand, isContextOverflow, isTransient, projectChecks, retryWait } from "../src/harness.js";
+import { CheckWatch, describeChecks, dropOldOutput, isCheckCommand, isContextOverflow, isTransient, projectChecks, retryWait } from "../src/harness.js";
 import { ModelHttpError, type AgentMessage, type Turn, type TurnFn, type TurnRequest } from "../src/llm.js";
 import { DEFAULT_COMMAND_POLICY, TOOLS } from "../src/tools.js";
 
@@ -50,6 +50,12 @@ describe("when the model fails", () => {
     expect(retryWait(http(429, "", 9_000), 0)).toBe(9_000);
     expect(isTransient(new Error("claude: HTTP 529 (overloaded_error)"))).toBe(true);
     expect(isTransient(new Error("over budget"))).toBe(false);
+  });
+
+  it("does not wait for a try that would come after the time is up", async () => {
+    const { turn, seen } = scripted([http(503), say("too late")]);
+    await expect(run(folder(), turn, { maxMillis: 1_000, retryWaitsMs: [3_000] })).rejects.toThrow("503");
+    expect(seen).toHaveLength(1);
   });
 
   it("keeps the work done so far when asked to", async () => {
@@ -101,6 +107,25 @@ describe("half replies", () => {
   });
 });
 
+describe("a text made to hold it up", () => {
+  const soon = async (work: () => unknown) => {
+    const from = performance.now();
+    await work();
+    expect(performance.now() - from).toBeLessThan(500);
+  };
+
+  it.each(["<tool_call>", "<function=read_file>", "<function=read_file><parameter=path>", "<parameter=path>", "<function=read_file>\n"])("reads 100,000 characters of %j at once", async (mark) => {
+    await soon(() => parseTextAction(mark.repeat(100_000 / mark.length)));
+    await soon(() => parseTextAction(`<function=read_file>${mark.repeat(100_000 / mark.length)}`));
+  });
+
+  it("looks for a passage in a file of like lines at once", async () => {
+    const root = folder({ "a.txt": "a \n".repeat(33_000) });
+    const edit = TOOLS.find((t) => t.spec.name === "edit_file")!;
+    await soon(async () => expect((await edit.run({ path: "a.txt", old_text: `${"a\n".repeat(6_000)}b`, new_text: "" }, { root, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 1_000 })).output).toContain("not found"));
+  });
+});
+
 describe("going round in circles", () => {
   it("warns, then stops, and asks for a last word", async () => {
     const root = folder({ "a.txt": "same" });
@@ -126,6 +151,8 @@ describe("going round in circles", () => {
   });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("checks", () => {
   const project = () => folder({ "package.json": JSON.stringify({ scripts: { test: "node test.js", lint: "eslint ." } }), "test.js": 'process.exit(require("fs").readFileSync("a.js", "utf8") === "good" ? 0 : 1);', "a.js": "old" });
 
@@ -147,6 +174,42 @@ describe("checks", () => {
     const bare = scripted([call("write_file", { path: "a.js", content: "x" }), say("done")]);
     expect((await run(folder(), bare.turn)).checks).toEqual({ state: "not_run" });
     expect(bare.seen).toHaveLength(2);
+  });
+
+  const afterEdit = (...ran: [command: string, ok: boolean][]) => {
+    const w = new CheckWatch();
+    w.note("edit_file", { path: "a.ts" }, true);
+    for (const [command, ok] of ran) w.note("run_command", { command }, ok);
+    return w.report();
+  };
+
+  it("does not take a question for a check, nor another check for the one that failed", () => {
+    for (const no of ["npm ls vitest", "npm test --help", "npm view jest", "npm install vitest", "npm run", "npm run test --if-present", "npx vitest list", "npx vitest --version", "pytest --collect-only", "node gen.js test", "node -e test", "make -n test", "cargo test --no-run", "ruff format ."])
+      expect(isCheckCommand(no), no).toBe(false);
+    for (const yes of ["pytest -v", "go test -v ./...", "npm -w packages/core run check", "npm run -w core test:unit", "yarn workspace core test", "pnpm --filter core vitest run", "npm exec -- vitest run", "node --import tsx --test a.ts", "python3 -W error -m unittest", "python3 manage.py test", "uv run pytest", "cargo fmt --check", "./gradlew clean test", "tox"])
+      expect(isCheckCommand(yes), yes).toBe(true);
+    const failed = { state: "failed", command: "npm test" };
+    for (const next of ["npm ls vitest", "npm test --help", "cat a.ts", "git diff"]) expect(afterEdit(["npm test", false], [next, true]), next).toEqual(failed);
+    expect(afterEdit(["npm test", false], ["npm run lint", true])).toEqual(failed);
+    expect(afterEdit(["npm test", false], ["npm test", true])).toEqual({ state: "passed", command: "npm test" });
+  });
+
+  it("says it does not know when something that may change code ran after the check", async () => {
+    const files = { "package.json": JSON.stringify({ scripts: { test: "node test.js" } }), "test.js": "", "a.js": "old", "gen.js": 'require("fs").writeFileSync("a.js", "worse");' };
+    const { turn, seen } = scripted([call("write_file", { path: "a.js", content: "good" }), call("run_command", { command: "node test.js" }), call("run_command", { command: "node gen.js" }), say("Tests pass!"), say("As I said.")]);
+    const { checks } = await run(folder(files), turn);
+    expect(checks).toEqual({ state: "unknown", command: "node test.js", was: "passed", after: "node gen.js" });
+    expect(describeChecks(checks)).toBe("Not known: node test.js passed, but node gen.js ran after it and may have changed the code.");
+    expect(seen[4]!.messages.at(-1)!.content).toContain("Run node test.js again");
+    expect(afterEdit(["npm test", true], ["node gen.js", true], ["npm test", true])!.state).toBe("passed");
+    expect(afterEdit(["npm test", true], ["git status", true])!.state).toBe("passed");
+  });
+
+  it("does not count a check that never started", async () => {
+    vi.stubEnv("PATH", folder());
+    const { turn } = scripted([call("write_file", { path: "a.js", content: "x" }), call("run_command", { command: "phpunit" }), call("run_command", { command: "tox" }), say("done")]);
+    const { checks } = await run(folder(), turn, { approve: async () => false, policy: { allow: { phpunit: true } } });
+    expect(checks).toEqual({ state: "not_run" });
   });
 
   it("knows a check when it sees one, and forgets it after the next change", () => {
@@ -186,16 +249,27 @@ describe("messages while it works", () => {
 
 describe("room", () => {
   it("empties old output before summarising anything", async () => {
-    const messages: AgentMessage[] = [{ role: "system", content: "s" }, { role: "tool", toolCallId: "1", content: "y".repeat(5_000) }, { role: "tool", toolCallId: "2", content: "z".repeat(5_000) }];
+    const spoken: AgentMessage[] = [{ role: "user", content: "u".repeat(5_000) }, { role: "assistant", content: "a".repeat(5_000) }];
+    const messages: AgentMessage[] = [{ role: "system", content: "s" }, ...structuredClone(spoken), { role: "tool", toolCallId: "1", content: "y".repeat(5_000) }, { role: "tool", toolCallId: "2", content: "z".repeat(5_000) }];
     expect(dropOldOutput(messages, 1)).toBeGreaterThan(4_000);
-    expect(messages[1]!.content).toContain("older output removed");
-    expect(messages[2]!.content).toHaveLength(5_000);
+    expect(messages.slice(1, 3)).toEqual(spoken);
+    expect(messages[3]!.content).toContain("older output removed");
+    expect(messages[4]!.content).toHaveLength(5_000);
   });
 
   it("gives a small model less of a big file at once", async () => {
     const { turn, seen } = scripted([call("read_file", { path: "big.txt" }), say("ok")]);
     await run(folder({ "big.txt": "x".repeat(29_000) }), turn, { contextTokens: 14_000 });
     expect(seen[1]!.messages.at(-1)!.content!.length).toBeLessThan(13_000);
+  });
+
+  it("keeps the end of what a command printed for a small model", async () => {
+    const { turn, seen } = scripted([call("run_command", { command: "node long.js" }), say("ok")]);
+    await run(folder({ "long.js": "console.log('THE START ' + 'x'.repeat(6000) + ' THE RESULT')" }), turn, { contextTokens: 2_000 });
+    const got = seen[1]!.messages.at(-1)!.content!;
+    expect(got).toContain("THE START");
+    expect(got.trimEnd().endsWith("THE RESULT")).toBe(true);
+    expect(got.length).toBeLessThan(4_100);
   });
 });
 
@@ -222,6 +296,7 @@ describe("edit_file", () => {
 
   it("forgives line numbers, line-end spaces and Windows line ends", async () => {
     expect((await edit("a = 1\nb = 2\n", { old_text: "1\ta = 1\n2\tb = 2", new_text: "1\ta = 3\n2\tb = 4" })).text).toBe("a = 3\nb = 4\n");
+    expect((await edit("a = 1\nb = 2\n", { old_text: "1\ta = 1\n2\tb = 2", new_text: "1\ta = 1\nnew = 5\n2\tb = 2" })).text).toBe("a = 1\nnew = 5\nb = 2\n");
     expect((await edit("a = 1  \nb = 2\n", { old_text: "a = 1\nb = 2", new_text: "c = 3" })).text).toBe("c = 3\n");
     expect((await edit("a\r\nb\r\nc\r\n", { old_text: "a\nb", new_text: "x\ny" })).text).toBe("x\r\ny\r\nc\r\n");
   });

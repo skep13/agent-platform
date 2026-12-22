@@ -257,11 +257,15 @@ def _with_path(tag, text, end_of):
 
 
 def _files(text):
-    stop = _ahead(r"\[/file\]|\[(?:file|edit)\s|\Z", text)
+    stop, edit = _ahead(r"\[/file\]|\[file\s+path\s*=", text), _ahead(r"\[edit\s+path\s*=", text)
 
     def end_of(place):
         m = stop(place)
-        return m.start(), m.end() if m.group().startswith("[/") else m.start()
+        if m and m.group()[1] == "/":
+            return m.start(), m.end()
+        end, e = m.start() if m else len(text), edit(place)
+        end = min(end, e.start()) if e else end
+        return end, end
     for start, end, path, body in _with_path("file", text, end_of):
         yield start, end, path, body.removeprefix("\n")
 
@@ -346,8 +350,7 @@ def replace_once(content, old, new):
     lines, want, put = content.split("\n"), old.strip("\n").split("\n"), new.strip("\n").split("\n")
     if all(LINE_NO.match(x) for x in want):
         want = [LINE_NO.sub("", x) for x in want]
-        if all(LINE_NO.match(x) for x in put):
-            put = [LINE_NO.sub("", x) for x in put]
+        put = [LINE_NO.sub("", x) for x in put]
 
     def places(trim):
         have, asked = ("\n" + "\n".join(map(trim, x)) + "\n" for x in (lines, want))

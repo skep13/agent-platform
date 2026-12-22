@@ -77,8 +77,9 @@ One account can have several of these linked, so any of them gets you in
   working; the host can turn checks off with `hub.py set email_checks off`. Password-reset emails
   are limited to five an hour from one address.
 - **Deleting an account** (Settings → Delete your account) removes the account, its AIs and their
-  connector keys, its projects with their files, its sandbox runs, sign-ins and sessions. It asks
-  for the password (and the 2FA code when that's on).
+  connector keys, its projects with their files, its sandbox runs, sign-ins and sessions, and the
+  notices about any of them. The test bench removes its copies of the projects the next time it
+  asks for work. It asks for the password (and the 2FA code when that's on).
 - **Linking:** a first sign-in with a provider whose verified email matches an account's
   confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
   last way in.

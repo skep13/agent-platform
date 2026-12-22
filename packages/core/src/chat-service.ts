@@ -578,6 +578,7 @@ export class ChatService {
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...bound, ...browsing, ...handing, ...running];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
+    const read: string[] = [];
     try {
       const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
@@ -600,7 +601,11 @@ export class ChatService {
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep,
-        takeNotes: () => this.takeNotes(l),
+        takeNotes: () => {
+          const notes = this.takeNotes(l);
+          read.push(...notes);
+          return notes;
+        },
         keepWorkOnError: true,
         onNotice: (text) => this.emit(l, { type: "notice", text }),
         pinned: () => (l.todos.length ? `The to-do list:\n${l.todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
@@ -613,7 +618,7 @@ export class ChatService {
       if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
       else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
     } catch (e) {
-      if (l.takingNotes) l.history.push({ role: "user", content: expanded }, { role: "assistant", content: "(No answer: the model could not be reached.)" });
+      if (l.takingNotes) l.history.push(...[expanded, ...read].map((content) => ({ role: "user" as const, content })), { role: "assistant", content: "(No answer: the model could not be reached.)" });
       this.keepUnreadNotes(l);
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
     } finally {

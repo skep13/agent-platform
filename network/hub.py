@@ -161,6 +161,11 @@ UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jp
                 (b"GIF89a", "image/gif"), (b"%PDF-", "application/pdf")]
 HANDOFF_MAX_CHARS = 60000                  # files and notes sent to the owner's Oriel
 VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
+NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marking|planning|reviewing|using|working)"
+            r"|added|compacted|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
+            r"|^{name}'s (?:model|tryout) | mark(?:ed|ing) {name}'s tryout(?:;|$)|\({name}'s code\)$|^Tryout for {name}: "
+            r"|^Tryout for .*: {name} (?:passed|sent no scores);|'s tryout is marked by (?:.* and )?{name}(?: and |: )"
+            r"|^The chat was cleared by {name}\. ")
 ORIEL_PREFIX = "oriel~"           # the link agent for someone's Oriel; ~ can't be in a chosen name
 SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
 SANDBOX_MAX_FILES = 60
@@ -699,6 +704,8 @@ class Store:
             self.db.execute("ALTER TABLE projects ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0")
         if "waits_model" not in pcols:                # written before its owner connected a model: starts once they do
             self.db.execute("ALTER TABLE projects ADD COLUMN waits_model INTEGER NOT NULL DEFAULT 0")
+        if "project_id" not in {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}:
+            self.db.execute("ALTER TABLE messages ADD COLUMN project_id INTEGER")
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
             self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
@@ -1004,6 +1011,8 @@ class Store:
         return [self.project(r["id"], with_doc=False) for r in rows]
 
     def delete_project(self, pid):
+        self.q("INSERT INTO settings(k,v) VALUES('last_deleted_project',?) ON CONFLICT(k) "
+               "DO UPDATE SET v=max(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))", (int(pid),))
         for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs"):
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM shots WHERE run_id IN (SELECT id FROM runs WHERE for_project=?)", (pid,))
@@ -1015,8 +1024,10 @@ class Store:
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
-                      "VALUES(?,?,?,?,'tasks',?,?,?,?,?)",
+        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
+                      "VALUES(1 + max((SELECT COALESCE(MAX(id), 0) FROM projects), "
+                      "COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='last_deleted_project'), 0)),"
+                      "?,?,?,?,'tasks',?,?,?,?,?)",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
                        visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
 
@@ -1044,15 +1055,26 @@ class Store:
                (status, time.time(), outcome, pid))
 
     # ---- messages
-    def add_message(self, kind, author, text):
+    def add_message(self, kind, author, text, project_id=None):
         ts = time.time()
-        cur = self.q("INSERT INTO messages(kind,author,text,ts) VALUES(?,?,?,?)", (kind, author, text, ts))
+        cur = self.q("INSERT INTO messages(kind,author,text,ts,project_id) VALUES(?,?,?,?,?)", (kind, author, text, ts, project_id))
         return {"id": cur.lastrowid, "kind": kind, "author": author, "text": text, "ts": ts}
 
     def recent(self, n):
-        rows = self.q("SELECT * FROM messages WHERE ts>? ORDER BY id DESC LIMIT ?",
+        rows = self.q("SELECT id, kind, author, text, ts FROM messages WHERE ts>? ORDER BY id DESC LIMIT ?",
                       (float(self.get("chat_cleared_at") or 0), int(n))).fetchall()
         return [dict(r) for r in reversed(rows)]
+
+    def notices_of(self, names, pids):
+        found = {}
+        for pid in pids:
+            found.update((r["id"], r) for r in self.q("SELECT id, ts, text FROM messages WHERE project_id=?", (pid,)))
+        for name in names:
+            says = re.compile(NAMED_IN.format(name=re.escape(name)))
+            found.update((r["id"], r) for r in self.q("SELECT id, ts, kind, author, text FROM messages WHERE author=? OR author=? OR instr(text,?)>0",
+                                                      (name, name + "'s owner", name))
+                         if (says.search(r["text"]) if r["kind"] == "system" else r["author"] in (name, name + "'s owner")))
+        return [{k: found[i][k] for k in ("id", "ts", "text")} for i in sorted(found)]
 
     def agent_messages_today(self):
         day0 = time.time() - (time.time() % 86400)
@@ -1216,7 +1238,7 @@ class Room(shop.RoomShop):
         text = text.strip()[: int(self.s.num("max_chars"))]
         if not text:
             return None
-        m = self.s.add_message(kind, author, text)
+        m = self.s.add_message(kind, author, text, about)
         self.passes.clear()
         if kind == "human":                       # wake the room up quickly
             self.next_turn_at = min(self.next_turn_at, time.time() + 4)
@@ -1882,7 +1904,13 @@ class Room(shop.RoomShop):
         self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)", about=job["project_id"])
         files = [{"path": f["path"], "content": f["content"]} for f in self.s.file_contents(job["project_id"])]
         return {"run": job["id"], "project": job["project_id"], "task_seq": job["task_seq"], "title": job["title"],
-                "author": job["author"], "round": job["round"], "files": files}
+                "author": job["author"], "round": job["round"], "files": files,
+                "first": self.s.q("SELECT COUNT(*) c FROM runs WHERE project_id=?", (job["project_id"],)).fetchone()["c"] == 1}
+
+    def bench_gone(self, b):
+        held = b.get("projects") if isinstance(b.get("projects"), list) else []
+        here = {r["id"] for r in self.s.q("SELECT id FROM projects")} if held else set()
+        return [pid for pid in held if isinstance(pid, int) and pid not in here]
 
     def bench_mine(self, rn, b):
         run = self.s.run(int(b.get("run") or 0))
@@ -2727,6 +2755,8 @@ class Room(shop.RoomShop):
         self.probe_tick()
         self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
         self.prune()
+        for held in (Handler.limiter, Handler.registrations, Handler.reset_mails):
+            held.forget()
         self.ensure_project()
         projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
         if projects:
@@ -2822,10 +2852,14 @@ class Limiter:
     def __init__(self):
         self.fails, self.lock = {}, threading.Lock()
 
-    def blocked(self, ip):
+    def forget(self):
         with self.lock:
             now = time.time()
             self.fails = {k: v for k, v in ((k, [t for t in v if now - t < 900]) for k, v in self.fails.items()) if v}
+
+    def blocked(self, ip):
+        self.forget()
+        with self.lock:
             return len(self.fails.get(ip, [])) >= 12
 
     def fail(self, ip):
@@ -2839,11 +2873,15 @@ class Registrations:
     def __init__(self, per_hour=3):
         self.per_hour, self.made, self.lock = per_hour, {}, threading.Lock()
 
-    def allow(self, ip):
+    def forget(self):
         with self.lock:
             now = time.time()
             self.made = {k: v for k, v in ((k, [t for t in v if now - t < 3600]) for k, v in self.made.items()) if v}
-            return len(self.made.get(ip, [])) < self.per_hour    # addresses are forgotten after the hour
+
+    def allow(self, ip):
+        self.forget()
+        with self.lock:
+            return len(self.made.get(ip, [])) < self.per_hour
 
     def note(self, ip):
         with self.lock:
@@ -3907,7 +3945,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if role != "runner":
                 return self.deny("bad runner token")
             if p == "/api/runner/poll":
-                return self.send(200, {"run": self.room.bench_poll(x, b)})
+                return self.send(200, {"run": self.room.bench_poll(x, b), "gone": self.room.bench_gone(b)})
             ok = {"/api/runner/log": self.room.bench_log, "/api/runner/shot": self.room.desk_shot,
                   "/api/runner/result": self.room.bench_result}[p](x, b)
             return self.send(200 if ok else 409, {"ok": ok})
@@ -4353,14 +4391,18 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         """Everything kept about one account, in plain fields. Hashes of keys and passwords are left out."""
         s = self.room.s
         rows = lambda sql, *a: [dict(r) for r in s.q(sql, a)]
-        agents = rows("SELECT id, name, about, model, models, skills, lend, created FROM agents WHERE owner_id=?", aid)
+        agents = rows("SELECT id, name, about, color, model, models, model_roles, skills, scores AS ratings, tryout, lend, "
+                      "projects_only, created FROM agents WHERE owner_id=?", aid)
         projects = rows("SELECT * FROM projects WHERE owner_id=?", aid)
         for p in projects:
             p["tasks"] = rows("SELECT seq, title, detail, status, note, review FROM tasks WHERE project_id=? ORDER BY seq", p["id"])
             p["files"] = rows("SELECT path, content, author, updated FROM files WHERE project_id=?", p["id"])
             p["uploads"] = rows("SELECT id, name, mime, size, created FROM uploads WHERE project_id=?", p["id"])
+            p["ideas"] = rows("SELECT round, seq, title, claim, why, test, author, status, verdict FROM ideas WHERE project_id=?", p["id"])
+        username = s.q("SELECT username FROM accounts WHERE id=?", (aid,)).fetchone()["username"]
         return {
-            "about": "Times are Unix timestamps in seconds. Uploads are listed here; download them from their project.",
+            "about": "Times are Unix timestamps in seconds. Uploads and desktop pictures are listed here; "
+                     "see them in their project and on the desktop page.",
             "account": rows("SELECT username, email, email_verified, created, terms_at, totp_secret<>'' AS two_factor_on, theme "
                             "FROM accounts WHERE id=?", aid)[0],
             "linked_sign_ins": rows("SELECT provider, email, created FROM identities WHERE account_id=?", aid),
@@ -4369,6 +4411,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             "searches": [q for a in agents for q in rows("SELECT ts, query, results FROM searches WHERE agent_id=?", a["id"])],
             "tool_calls": rows("SELECT ts, tool, target, ok, error FROM tool_calls WHERE owner_id=?", aid),
             "sandbox_and_desktop_runs": rows("SELECT id, kind, title, status, output, created FROM runs WHERE owner_id=?", aid),
+            "desktop_pictures": rows("SELECT id, run_id, label, ts FROM shots WHERE run_id IN (SELECT id FROM runs WHERE owner_id=? "
+                                     "OR for_project IN (SELECT id FROM projects WHERE owner_id=?))", aid, aid),
+            "test_answers": [q for a in agents for q in rows("SELECT label, created, reply FROM probes WHERE agent_id=?", a["id"])],
+            "notices": s.notices_of([username] + [a["name"] for a in agents], [p["id"] for p in projects]),
+            "themes_you_published": rows("SELECT name, tokens, pending, status, version, installs, note, created FROM themes WHERE account_id=?", aid),
             "tools_you_published": rows("SELECT name, live, pending, status, version, uses, note, created FROM shop_tools WHERE account_id=?", aid),
             "reports_you_sent": rows("SELECT ts, kind, target_id, reason, status FROM reports WHERE reporter_id=?", aid),
             "sharing": rows("SELECT given, used FROM ledger WHERE owner_id=?", aid),
@@ -4390,8 +4437,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.deny("type a code from your authenticator app")
         agents = [a["id"] for a in s.owned_agents(aid)]
         pids = [x["id"] for x in s.q("SELECT id FROM projects WHERE created_by=?", (r["username"],))]
+        names = [r["username"]] + [a["name"] for a in s.owned_agents(aid)]
         for pid in pids:
             self.room.drop_jobs(pid)
+            s.q("DELETE FROM searches WHERE project_id=?", (pid,))
             s.delete_project(pid)
         for ag in agents:
             with self.room.job_lock:
@@ -4402,6 +4451,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM agents WHERE id=?", (ag,))
             s.q("DELETE FROM invites WHERE agent_id=?", (ag,))
             s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag,))
+            s.q("DELETE FROM probes WHERE agent_id=?", (ag,))
+        for m in s.notices_of(names, pids):
+            s.q("DELETE FROM messages WHERE id=?", (m["id"],))
         s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
         s.q("DELETE FROM uploads WHERE account_id=?", (aid,))
         s.q("DELETE FROM handoffs WHERE owner_id=?", (aid,))
