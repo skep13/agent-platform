@@ -3,14 +3,14 @@ const FIRST_SERVER_ERROR = 500;
 const CONNECTION_CODES = /^(?:ECONNRESET|ECONNREFUSED|ECONNABORTED|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|UND_ERR_\w+)$/;
 const CONNECTION_WORDS = /^(?:fetch failed|terminated)$|: no reply within \d+ ms$|: could not connect to the API$|: the connection to the API failed$|: the connection timed out$|ended before it said anything/;
 
-function statusOf(error: Error): number | undefined {
+export function statusOf(error: Error): number | undefined {
   const status = (error as { status?: unknown }).status;
   if (typeof status === "number") return status;
   const said = /\bHTTP (\d{3})\b/.exec(error.message)?.[1];
   return said === undefined ? undefined : Number(said);
 }
 
-function codeOf(error: Error): string {
+export function codeOf(error: Error): string {
   const code = (error.cause as { code?: unknown } | undefined)?.code ?? (error as { code?: unknown }).code;
   return typeof code === "string" ? code : "";
 }

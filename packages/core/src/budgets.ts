@@ -159,6 +159,7 @@ export interface UsageEntry {
   cost: number | null;
   costFrom: CostSource | null;
   project?: string;
+  estimate?: { tokens: number; cost: number | null };
 }
 
 export interface Totals {
@@ -182,6 +183,12 @@ export function dayStart(at: number): number {
 const isCount = (value: unknown) => value === null || (Number.isSafeInteger(value) && (value as number) >= 0);
 const isCost = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value) && value >= 0);
 
+function isEstimate(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const { tokens, cost } = value as Record<string, unknown>;
+  return tokens !== null && isCount(tokens) && isCost(cost);
+}
+
 function isEntry(value: unknown): value is UsageEntry {
   if (!value || typeof value !== "object") return false;
   const e = value as Record<string, unknown>;
@@ -190,7 +197,8 @@ function isEntry(value: unknown): value is UsageEntry {
     typeof e.provider === "string" && typeof e.model === "string" && typeof e.by === "string" && typeof e.job === "string" &&
     isCount(e.inputTokens) && isCount(e.outputTokens) && isCost(e.cost) &&
     (e.costFrom === null || e.costFrom === "provider" || e.costFrom === "price" || e.costFrom === "free") &&
-    (e.project === undefined || typeof e.project === "string")
+    (e.project === undefined || typeof e.project === "string") &&
+    (e.estimate === undefined || isEstimate(e.estimate))
   );
 }
 
@@ -198,6 +206,12 @@ const noTotals = (): Totals => ({ calls: 0, spend: 0, unknownCost: 0, tokens: 0,
 
 function count(totals: Totals, e: UsageEntry): Totals {
   totals.calls++;
+  if (e.estimate) {
+    totals.tokens += e.estimate.tokens;
+    if (e.estimate.cost === null) totals.unknownCost++;
+    else totals.spend += e.estimate.cost;
+    return totals;
+  }
   if (e.cost === null) totals.unknownCost++;
   else totals.spend += e.cost;
   if (e.inputTokens === null && e.outputTokens === null) totals.unknownTokens++;
@@ -250,7 +264,7 @@ export class UsageLedger {
         continue;
       }
       this.countForJob(parsed);
-      if (Date.parse(parsed.at) >= from) this.entries.push(parsed);
+      if (!parsed.estimate && Date.parse(parsed.at) >= from) this.entries.push(parsed);
     }
     if (unreadable) this.problem = `${unreadable} line${unreadable === 1 ? "" : "s"} of ${file} could not be read, so ${unreadable === 1 ? "it is" : "they are"} not counted in spend and usage`;
   }
@@ -267,7 +281,7 @@ export class UsageLedger {
     this.countForJob(entry);
     const from = monthStart(this.now());
     if (this.entries.length && Date.parse(this.entries[0]!.at) < from) this.entries = this.entries.filter((e) => Date.parse(e.at) >= from);
-    this.entries.push(entry);
+    if (!entry.estimate) this.entries.push(entry);
     if (!this.file) return;
     try {
       mkdirSync(dirname(this.file), { recursive: true, mode: 0o700 });
@@ -284,6 +298,12 @@ export class UsageLedger {
     for (const e of this.since(monthStart(this.now()), match)) byJob.set(e.job, count(byJob.get(e.job) ?? noTotals(), e));
     const known = [...byJob.values()].filter((t) => t.unknownCost === 0);
     return known.length ? { cost: known.reduce((sum, t) => sum + t.spend, 0) / known.length, jobs: known.length } : null;
+  }
+
+  costPerToken(model: string): number | null {
+    const known = this.since(monthStart(this.now()), (e) => e.model === model && e.cost !== null && e.inputTokens !== null && e.outputTokens !== null);
+    const { spend, tokens } = totalsOf(known);
+    return tokens > 0 ? spend / tokens : null;
   }
 
   since(at: number, match: (entry: UsageEntry) => boolean = () => true): UsageEntry[] {

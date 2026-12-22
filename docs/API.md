@@ -1461,7 +1461,8 @@ Every model call made for a task or chat is written to `usage.jsonl` in the
 data directory (mode 0600): when, which provider and model, which token
 (`owner` or the token's name), which task or chat, the input and output
 tokens and the cost. Tokens and cost are what the provider reported, never
-guessed:
+guessed (a failed call in [a budget for one task](#a-budget-for-one-task) is the
+one exception):
 
 - a cost the provider sends in its `usage` is used as it is (`costFrom:
   "provider"`);
@@ -1559,6 +1560,15 @@ token may set it too.
   unknown cost, a task with a `spend` budget makes no more paid calls, and
   after a call with unknown tokens (a subscription CLI run is one), a task with
   a `tokens` budget makes no more calls. The reason says so.
+- A call that fails and reports no use is counted for this budget with an
+  estimate on the high side: the text that was sent, plus, when a reply may have
+  been under way (it broke off or timed out), the longest reply that was asked
+  for. An HTTP 5xx counts the text that was sent. An HTTP 4xx other than 408, or
+  a server that could not be reached, counts nothing. The cost comes from the
+  `price`, or else from what this month's other calls to the model cost for each
+  token; with neither it is an unknown cost. Such a call is a line with
+  `estimate` in `usage.jsonl`, written only for a task with a `budget`, and no
+  other limit or total includes it.
 - `budget` events and refusals call this scope `this task`, with `taskSpend`
   or `taskTokens` as the `limit`. The budget is fixed when the task is made.
 

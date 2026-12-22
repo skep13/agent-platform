@@ -3,6 +3,9 @@ import { adapterFor, type AdapterCredentials } from "./adapters.js";
 import type { ProviderConfig } from "./config.js";
 import type { DataLevel } from "./data-policy.js";
 
+export const CHAT_MAX_TOKENS = 2048;
+export const TURN_MAX_TOKENS = 4096;
+
 export interface ImageInput {
   mediaType: string;
   base64: string;
@@ -136,7 +139,7 @@ export const chat: ChatFn = async (req) => {
       model: req.model,
       messages: req.messages.map(chatWire),
       temperature: req.temperature ?? 0.3,
-      max_tokens: req.maxTokens ?? 2048,
+      max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
       stream: false,
       ...(req.json ? { response_format: { type: "json_object" } } : {}),
     }),
@@ -360,7 +363,7 @@ export const chatTurn: TurnFn = async (req) => {
       model: req.model,
       messages: req.messages.map(toWire),
       temperature: req.temperature ?? 0.2,
-      max_tokens: req.maxTokens ?? 4096,
+      max_tokens: req.maxTokens ?? TURN_MAX_TOKENS,
       stream: req.onText !== undefined,
       ...(req.tools?.length
         ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }

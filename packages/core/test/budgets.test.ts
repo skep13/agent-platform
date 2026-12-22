@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,7 @@ import { Guard, unmeteredSpendLimits } from "../src/guard.js";
 import { EvalStore } from "../src/eval-store.js";
 import { EvalRunner } from "../src/evals.js";
 import { JobQueue } from "../src/queue.js";
-import { chatTurn, type ChatFn, type TurnFn, type Usage } from "../src/llm.js";
+import { chatTurn, ToolsUnsupportedError, type ChatFn, type TurnFn, type Usage } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore, type Task, type TaskEvent, type TaskOptions } from "../src/tasks.js";
@@ -580,6 +580,68 @@ describe("a budget for one task", () => {
     expect(guard.refusal(model, { ...job, budget: { tokens: 5 } })?.reason).toMatch(/token budget for this task \(5\) cannot be kept: 1 earlier call had no known tokens/);
     expect(guard.refusal(registry.list().find((m) => m.id === "home/small")!, { ...job, budget: { spend: 5 } })).toBeNull();
     expect(guard.refusal(model, job)).toBeNull();
+  });
+
+  describe("calls that fail and report no usage", () => {
+    const job = { data: "allow", by: "owner", ref: "t" } as const;
+    const request = { model: "big", messages: [{ role: "user" as const, content: "x".repeat(3500) }], maxTokens: 500 };
+    const brokenStream = () => new Error("terminated");
+    const httpError = (code: number) => new Error(`cloud/big: HTTP ${code} busy`);
+    const connection = (code: string) => new TypeError("fetch failed", { cause: { code } });
+
+    async function failing(budget: { spend?: number; tokens?: number } | undefined, error: () => Error, extra: Record<string, unknown> = {}) {
+      const made = await setup({ providers: PROVIDERS.map((p) => (p.id === "cloud" ? { ...p, price: { input: 1000, output: 1000 } } : p)), ...extra });
+      let calls = 0;
+      const turn = made.guard.turnFn(async () => (calls++, Promise.reject(error())), { ...job, ...(budget ? { budget } : {}) });
+      const provider = made.config.providers.find((p) => p.id === "cloud")!;
+      const attempt = () => turn({ provider, ...request }).catch((e: Error) => e.message);
+      return { ...made, attempt, calls: () => calls };
+    }
+
+    it("count for the task's budget with an estimate, over a restart, and for nothing else", async () => {
+      const s = await failing({ tokens: 3000 }, brokenStream);
+      const said = [await s.attempt(), await s.attempt(), await s.attempt(), await s.attempt()];
+      expect(said.slice(0, 2)).toEqual(["terminated", "terminated"]);
+      expect(said[3]).toMatch(/the token budget for this task \(3000\) is used up \(30\d\d used\)/);
+      expect(s.calls()).toBe(2);
+      const reopened = new Guard(() => s.registry.list(), s.config, s.ledger, () => s.clock.now);
+      expect(reopened.refusal(s.registry.list().find((m) => m.id === "cloud/big")!, { ...job, budget: { tokens: 3000 } })?.kind).toBe("budget");
+      expect(reopened.status().overall.month).toEqual({ calls: 0, spend: 0, unknownCost: 0, tokens: 0, unknownTokens: 0 });
+      expect(s.guard.status().overall.month.calls).toBe(0);
+    });
+
+    it("cost what the price, or this month's calls to the model, say they would", async () => {
+      const priced = await failing({ spend: 2 }, brokenStream);
+      for (let i = 0; i < 5; i++) await priced.attempt();
+      expect(priced.calls()).toBe(2);
+      const learned = await failing({ spend: 2 }, brokenStream, { providers: PROVIDERS });
+      learned.guard.record({ id: "cloud/big", provider: "cloud", data: "allow" }, { ...job, ref: "earlier" }, { inputTokens: 500, outputTokens: 500, cost: 1 });
+      for (let i = 0; i < 5; i++) await learned.attempt();
+      expect(learned.calls()).toBe(2);
+      const unknown = await failing({ spend: 2 }, brokenStream, { providers: PROVIDERS });
+      await unknown.attempt();
+      expect(await unknown.attempt()).toContain("1 earlier call had no known cost");
+    });
+
+    it.each<[string, () => Error, number]>([
+      ["a reply that broke off", brokenStream, 1505],
+      ["an HTTP 503", () => httpError(503), 1005],
+      ["an HTTP 408", () => httpError(408), 1505],
+      ["an HTTP 429", () => httpError(429), 0],
+      ["a request the model turned away", () => new ToolsUnsupportedError("tools"), 0],
+      ["a server that was not there", () => connection("ECONNREFUSED"), 0],
+      ["a connection that was cut", () => connection("ECONNRESET"), 1505],
+    ])("count %s with about the tokens it can have used", async (_what, error, tokens) => {
+      const s = await failing({ tokens: 100_000 }, error);
+      await s.attempt();
+      expect(s.guard.ledger.ofJob("t").tokens).toBe(tokens);
+    });
+
+    it("are not written for a job without a budget of its own", async () => {
+      const s = await failing(undefined, brokenStream);
+      await s.attempt();
+      expect(existsSync(s.ledger)).toBe(false);
+    });
   });
 
   it("is taken on POST /api/tasks, from a named token too, and nothing but whole amounts", async () => {

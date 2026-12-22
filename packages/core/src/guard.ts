@@ -1,7 +1,8 @@
 import { dayStart, EVERY_LIMIT_KEY, isFreePrice, isMonthlyLimit, isSpendLimit, isTaskLimit, LIMIT_KEYS, monthStart, NO_BUDGETS, pricedCost, totalsOf, UsageLedger, type BudgetSettings, type CostSource, type LimitKey, type Limits, type TaskBudget, type Totals, type UsageEntry } from "./budgets.js";
 import { consentCovers, consentTo, type CloudConsent } from "./cloud-consent.js";
 import { dataView, DEFAULT_DATA_LEVEL, jobDataLevel, mayReceive, providerRefusal, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
-import type { ChatFn, TurnFn, Usage } from "./llm.js";
+import { estimateFailedCall, type EstimatedUse } from "./failed-calls.js";
+import { CHAT_MAX_TOKENS, TURN_MAX_TOKENS, type AgentMessage, type ChatFn, type ChatRequest, type TurnFn, type TurnRequest, type Usage } from "./llm.js";
 import { outgoingMessages } from "./outgoing.js";
 import type { ModelSettings, ProviderConfig, Role } from "./config.js";
 import type { Model } from "./registry.js";
@@ -261,7 +262,19 @@ export class Guard {
   record(model: Destination, job: Job, usage: Usage | undefined): void {
     const inputTokens = tokenCount(usage?.inputTokens);
     const outputTokens = tokenCount(usage?.outputTokens);
-    const entry: UsageEntry = { at: new Date(this.now()).toISOString(), provider: model.provider, model: model.id, by: job.by, job: job.ref, inputTokens, outputTokens, ...costOf(model, usage, inputTokens, outputTokens), ...(job.project === undefined ? {} : { project: job.project }) };
+    this.addEntry(model, job, { inputTokens, outputTokens, ...costOf(model, usage, inputTokens, outputTokens) });
+  }
+
+  private recordFailed(model: Destination, job: Job, used: EstimatedUse | null): void {
+    if (!job.budget || !used) return;
+    const tokens = used.inputTokens + used.outputTokens;
+    const rate = this.ledger.costPerToken(model.id);
+    const cost = costOf(model, undefined, used.inputTokens, used.outputTokens).cost ?? (rate === null ? null : rate * tokens);
+    this.addEntry(model, job, { inputTokens: null, outputTokens: null, cost: null, costFrom: null, estimate: { tokens, cost } });
+  }
+
+  private addEntry(model: Destination, job: Job, used: Pick<UsageEntry, "inputTokens" | "outputTokens" | "cost" | "costFrom" | "estimate">): void {
+    const entry: UsageEntry = { at: new Date(this.now()).toISOString(), provider: model.provider, model: model.id, by: job.by, job: job.ref, ...used, ...(job.project === undefined ? {} : { project: job.project }) };
     const scopes = this.scopes(model.provider, job);
     const before = scopes.map((scope) => EVERY_LIMIT_KEY.map((key) => this.used(scope, key)));
     this.ledger.add(entry);
@@ -288,16 +301,19 @@ export class Guard {
     return "unknown, this model has no price set";
   }
 
-  private async metered<T>(model: Destination, job: Job, tellCaller: ((usage: Usage) => void) | undefined, call: (onUsage: (usage: Usage) => void) => Promise<T>, usageIn: (result: T) => Usage | undefined): Promise<T> {
+  private async metered<R extends ChatRequest | TurnRequest, T>(model: Destination, job: Job, req: R, defaultMaxTokens: number, call: (req: R) => Promise<T>, usageIn: (result: T) => Usage | undefined): Promise<T> {
     let reported: Usage | undefined;
+    const onUsage = (usage: Usage) => {
+      reported = usage;
+      req.onUsage?.(usage);
+    };
+    const sent = { ...req, messages: outgoingMessages<AgentMessage>(model, job.data, req.messages), onUsage } as R;
     let result: T;
     try {
-      result = await call((usage) => {
-        reported = usage;
-        tellCaller?.(usage);
-      });
+      result = await call(sent);
     } catch (e) {
       if (reported) this.record(model, job, reported);
+      else this.recordFailed(model, job, estimateFailedCall(e, sent, defaultMaxTokens));
       throw e;
     }
     this.record(model, job, usageIn(result) ?? reported);
@@ -309,7 +325,7 @@ export class Guard {
       const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => chat({ ...req, messages: outgoingMessages(model, job.data, req.messages), onUsage }), () => undefined);
+      return this.metered(model, job, req, CHAT_MAX_TOKENS, chat, () => undefined);
     };
   }
 
@@ -318,7 +334,7 @@ export class Guard {
       const job = currentJob(jobSource);
       const model = this.destination(req.provider.id, req.model);
       this.check(model, job);
-      return this.metered(model, job, req.onUsage, (onUsage) => turn({ ...req, messages: outgoingMessages(model, job.data, req.messages), onUsage }), (result) => result.usage);
+      return this.metered(model, job, req, TURN_MAX_TOKENS, turn, (result) => result.usage);
     };
   }
 
