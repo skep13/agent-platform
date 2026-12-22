@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from livehub import LiveHub, hub
 import runner
@@ -77,6 +78,28 @@ class Shop(LiveHub):
         self.as_("ann", "POST", "/api/shop/save", TOOL)                                       # a new version waits; the old one stays
         live = [t for t in self.as_(None, "GET", "/api/shop")[1]["tools"] if t["name"] == "word-count"][0]
         self.assertEqual(live["code"], "print('swapped')\n")
+
+    def just_before(self, sql, do):
+        """Do something at the worst moment: right before the hub sends this to its database."""
+        real, left = self.store.q, [do]
+        def q(text, args=()):
+            if left and text.startswith(sql):
+                left.pop()()
+            return real(text, args)
+        return mock.patch.object(self.store, "q", q)
+
+    def test_a_version_saved_while_the_host_approves_or_refuses_another_stays_waiting(self):
+        for ok in (True, False):
+            with self.subTest(ok=ok):
+                self.as_("ann", "POST", "/api/shop/save", TOOL)
+                read = self.as_("host", "GET", "/api/shop")[1]["waiting"][0]
+                unread = dict(TOOL, code=f"print('unread, {ok}')\n")
+                with self.just_before("UPDATE shop_tools SET", lambda: self.as_("ann", "POST", "/api/shop/save", unread)):
+                    st, d = self.as_("host", "POST", "/api/shop/review", {"id": read["id"], "ok": ok, "seen": read["seen"]})
+                self.assertEqual(st, 409)
+                self.assertIn("read the new version", d["error"])
+                self.assertNotIn("word-count", [t["name"] for t in self.room.approved_tools()])
+                self.assertEqual(self.as_("host", "GET", "/api/shop")[1]["waiting"][0]["pending"]["code"], unread["code"])
 
     def test_bad_tools_are_refused_with_a_reason(self):
         for change, why in (({"name": "Word Count"}, "name"), ({"name": "search"}, "built-in"), ({"code": "def ("}, "parse"),

@@ -407,21 +407,23 @@ class HandlerShop:
                 return self.deny("only the network's host can approve tools")
             if not r["pending"]:
                 return self.send(400, {"error": "nothing is waiting on that tool"})
+            changed = lambda: self.send(409, {"error": "it changed since you opened it: read the new version first"})
             if b.get("seen") != fingerprint(r["pending"]):   # approve what was read, not a newer version
-                return self.send(409, {"error": "it changed since you opened it: read the new version first"})
-            if b.get("ok"):
-                s.q("UPDATE shop_tools SET live=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=? WHERE id=?",
-                    (now, r["id"]))
+                return changed()
+            if b.get("ok"):                           # each update asks again: a save can land since the look above
+                done = s.q("""UPDATE shop_tools SET live=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=?
+                              WHERE id=? AND pending=?""", (now, r["id"], r["pending"]))
             else:
-                back = "approved" if r["live"] and r["status"] == "approved" else "rejected"
-                s.q("UPDATE shop_tools SET pending='', status=?, note=?, updated=? WHERE id=?",
-                    (back, str(b.get("note") or "not approved")[:300], now, r["id"]))
-            return self.send(200, {"ok": True})
+                done = s.q("""UPDATE shop_tools SET pending='', status=CASE WHEN live<>'' AND status='approved' THEN 'approved' ELSE 'rejected' END,
+                              note=?, updated=? WHERE id=? AND pending=?""",
+                           (str(b.get("note") or "not approved")[:300], now, r["id"], r["pending"]))
+            return self.send(200, {"ok": True}) if done.rowcount else changed()
         if p == "/api/shop/report":                   # enough reports take it off the shelf until the host looks again
             reps = set(json.loads(r["reporters"])) | {x["id"]}
             hide = len(reps) >= REPORTS_TO_HIDE and r["status"] == "approved"
-            s.q("UPDATE shop_tools SET reporters=?, status=?, pending=CASE WHEN ? AND pending='' THEN live ELSE pending END WHERE id=?",
-                (json.dumps(sorted(reps)), "hidden" if hide else r["status"], int(hide), r["id"]))
+            s.q("""UPDATE shop_tools SET reporters=?, status=CASE WHEN ? THEN 'hidden' ELSE status END,
+                   pending=CASE WHEN ? AND pending='' THEN live ELSE pending END WHERE id=?""",
+                (json.dumps(sorted(reps)), int(hide), int(hide), r["id"]))
             return self.send(200, {"ok": True})
         if p == "/api/shop/delete":
             if not host and r["account_id"] != x["id"]:
