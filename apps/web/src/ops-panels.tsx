@@ -156,20 +156,24 @@ const loadWatchers = async (): Promise<WatcherData> => {
 
 const loadSwitches = () => api.alertSwitches();
 
-function AlertSwitchList({ skin, fail }: { skin: Skin; fail: (e: unknown) => void }) {
-  const { data, reload } = useRefreshed(loadSwitches, fail);
-  if (!data) return null;
-  const set = (kind: keyof AlertSwitches, on: boolean) => void api.setAlertSwitches({ [kind]: on }).then(reload, fail);
+export function AlertSwitchFields({ skin, switches, set }: { skin: Skin; switches: AlertSwitches; set: (kind: keyof AlertSwitches, on: boolean) => void }) {
   return (
-    <fieldset className={CLASSES[skin].card}>
+    <fieldset className={`${CLASSES[skin].card} alert-switches`}>
       <legend>Push alerts to your devices</legend>
       {ALERT_SWITCH_LABELS.map(({ kind, label }) => (
         <label key={kind}>
-          <input type="checkbox" checked={data[kind]} onChange={(e) => set(kind, e.target.checked)} /> {label}
+          <input type="checkbox" checked={switches[kind]} onChange={(e) => set(kind, e.target.checked)} /> {label}
         </label>
       ))}
     </fieldset>
   );
+}
+
+function AlertSwitchList({ skin, fail }: { skin: Skin; fail: (e: unknown) => void }) {
+  const { data, reload } = useRefreshed(loadSwitches, fail);
+  if (!data) return null;
+  const set = (kind: keyof AlertSwitches, on: boolean) => void api.setAlertSwitches({ [kind]: on }).then(reload, fail);
+  return <AlertSwitchFields skin={skin} switches={data} set={set} />;
 }
 
 export function WatchersView({ skin, fail }: { skin: Skin; fail: (e: unknown) => void }) {
