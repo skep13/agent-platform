@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { MatrixSettings } from "./connector-config.js";
-import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, splitText, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
+import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, splitText, UndeliverableError, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
 
 const CLIENT_API = "/_matrix/client/v3";
@@ -23,10 +23,13 @@ const GAP_PAGE = 100;
 const MAX_GAP_PAGES = 10;
 const MISSED_NOTICE = "Some messages or reactions in this room could not be read. If something of yours was not answered, send it again; an open question can be answered in the app.";
 const UNREADABLE_HISTORY = [400, 403, 404];
+const FORBIDDEN = 403;
 const API_FAILURE = "Matrix request failed";
 const CONNECTION_FAILURE = "Matrix connection failed";
 const ENCRYPTED_ROOM = "The Matrix room is encrypted, which this connector cannot read; use a room without encryption";
 const NOT_IN_ROOM = "The Matrix bot is not in the configured room; invite it and accept with its account";
+const ROOM_CLOSED = "The Matrix room was upgraded or closed; invite the bot to the new room, accept, and set connectors.matrix.roomId to it";
+const POSTING_REFUSED = "The homeserver does not let the bot post in the Matrix room; check the bot's permissions there";
 const TOKEN_OF_OWNER = "The Matrix access token belongs to an owner; the bot needs an account of its own";
 
 interface Options {
@@ -48,8 +51,8 @@ function syncFilter(roomId: string): string {
       rooms: [roomId],
       account_data: nothing,
       ephemeral: nothing,
-      state: { types: ["m.room.encryption"] },
-      timeline: { limit: TIMELINE_LIMIT, types: [...OWNER_EVENTS, "m.room.encryption"] },
+      state: { types: ["m.room.encryption", "m.room.tombstone"] },
+      timeline: { limit: TIMELINE_LIMIT, types: [...OWNER_EVENTS, "m.room.encryption", "m.room.tombstone"] },
     },
   });
 }
@@ -61,6 +64,10 @@ function ownWords(content: RecordValue): string {
   return isReply ? body.replace(REPLY_FALLBACK, "") : body;
 }
 
+function isClosing(event: RecordValue): boolean {
+  return event.type === "m.room.tombstone" && event.state_key === "";
+}
+
 export class MatrixConnector implements Connector {
   readonly id = "matrix";
   readonly alertChannel: string;
@@ -68,7 +75,9 @@ export class MatrixConnector implements Connector {
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
   private isRoomUsable = false;
+  private wasRefused = false;
   private hasMissed = false;
+  private linked = new AbortController();
   private position: string | undefined;
   private readonly approvals = new Approvals();
   private readonly questions = new Map<string, string>();
@@ -148,15 +157,19 @@ export class MatrixConnector implements Connector {
     while (!signal.aborted) {
       this.state = "connecting";
       const since = Date.now();
+      const linked = new AbortController();
+      this.linked = linked;
+      const reading = AbortSignal.any([signal, linked.signal]);
       try {
         await this.link(signal);
         this.state = "connected";
         this.error = undefined;
-        while (!signal.aborted) await this.readNext(this.options.syncWaitMs ?? SYNC_WAIT_MS, signal);
+        while (!signal.aborted) await this.readNext(this.options.syncWaitMs ?? SYNC_WAIT_MS, signal, reading);
       } catch (error) {
         if (signal.aborted) break;
+        const cause: unknown = linked.signal.aborted ? linked.signal.reason : error;
         this.state = "error";
-        this.error = error instanceof MatrixProblem ? error.message : CONNECTION_FAILURE;
+        this.error = cause instanceof MatrixProblem || cause instanceof UndeliverableError ? cause.message : CONNECTION_FAILURE;
       }
       if (signal.aborted) break;
       if (Date.now() - since > STABLE_CONNECTION_MS) backoff = firstBackoff;
@@ -173,6 +186,9 @@ export class MatrixConnector implements Connector {
     if (!Array.isArray(joined) || !joined.includes(this.settings.roomId)) this.leaveRoomAlone(NOT_IN_ROOM);
     if (this.position === undefined) this.position = this.positionIn(await this.sync(0, signal));
     if (await this.roomState("m.room.encryption", signal)) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    if (await this.roomState("m.room.tombstone", signal)) this.leaveRoomAlone(ROOM_CLOSED);
+    if (this.wasRefused && !(await this.mayPost(bot, signal))) this.leaveRoomAlone(POSTING_REFUSED);
+    this.wasRefused = false;
     signal.throwIfAborted();
     this.isRoomUsable = true;
   }
@@ -189,6 +205,23 @@ export class MatrixConnector implements Connector {
     throw new Error(API_FAILURE);
   }
 
+  private async mayPost(bot: string, signal: AbortSignal): Promise<boolean> {
+    const levels = await this.roomState("m.room.power_levels", signal);
+    if (!levels) return true;
+    const own = Number(object(levels.users)[bot] ?? levels.users_default ?? 0);
+    return OWNER_EVENTS.every((type) => own >= Number(object(levels.events)[type] ?? levels.events_default ?? 0));
+  }
+
+  private refusePosting(): never {
+    const problem = new UndeliverableError(POSTING_REFUSED);
+    this.isRoomUsable = false;
+    this.wasRefused = true;
+    this.state = "error";
+    this.error = POSTING_REFUSED;
+    this.linked.abort(problem);
+    throw problem;
+  }
+
   private room(): string {
     return `/rooms/${encodeURIComponent(this.settings.roomId)}`;
   }
@@ -203,12 +236,12 @@ export class MatrixConnector implements Connector {
     return synced.next_batch;
   }
 
-  private async readGap(until: unknown, signal: AbortSignal): Promise<boolean> {
+  private async readGap(until: unknown, signal: AbortSignal, reading: AbortSignal): Promise<boolean> {
     let from = this.position!;
     for (let page = 0; page < MAX_GAP_PAGES; page++) {
       const filter = JSON.stringify({ senders: this.settings.ownerIds, types: OWNER_EVENTS });
       const query = new URLSearchParams({ dir: "f", from, limit: String(GAP_PAGE), filter, ...(typeof until === "string" ? { to: until } : {}) });
-      const response = await this.request("GET", `${this.room()}/messages?${query}`, undefined, signal);
+      const response = await this.request("GET", `${this.room()}/messages?${query}`, undefined, reading);
       if (UNREADABLE_HISTORY.includes(response.status)) return false;
       const { chunk, end } = this.checked(response);
       if (signal.aborted) return true;
@@ -226,8 +259,8 @@ export class MatrixConnector implements Connector {
     });
   }
 
-  private async readNext(waitMs: number, signal: AbortSignal): Promise<void> {
-    const synced = await this.sync(waitMs, signal);
+  private async readNext(waitMs: number, signal: AbortSignal, reading: AbortSignal): Promise<void> {
+    const synced = await this.sync(waitMs, reading);
     if (signal.aborted) return;
     const next = this.positionIn(synced);
     const rooms = object(synced.rooms);
@@ -238,10 +271,11 @@ export class MatrixConnector implements Connector {
     const recent = [...eventsOf(room.state), ...timeline];
     if (recent.some((event) => event.type === "m.room.encryption")) this.leaveRoomAlone(ENCRYPTED_ROOM);
     const { limited, prev_batch: gapEnd } = object(room.timeline);
-    if (limited === true && !(await this.readGap(gapEnd, signal))) this.hasMissed = true;
+    if (limited === true && !(await this.readGap(gapEnd, signal, reading))) this.hasMissed = true;
     if (signal.aborted) return;
     for (const event of timeline) this.take(event, signal);
     this.position = next;
+    if (recent.some(isClosing)) this.leaveRoomAlone(ROOM_CLOSED);
     if (this.hasMissed) this.tellMissed();
   }
 
@@ -269,6 +303,7 @@ export class MatrixConnector implements Connector {
   private async post(type: "m.room.message" | "m.reaction", content: RecordValue, signal = this.signal()): Promise<string> {
     if (!this.isRoomUsable) throw new Error("Matrix room is not ready");
     const response = await this.request("PUT", `${this.room()}/send/${type}/${randomUUID()}`, content, signal);
+    if (response.status === FORBIDDEN && this.controller) this.refusePosting();
     const id = this.checked(response).event_id;
     if (typeof id !== "string") throw new Error(API_FAILURE);
     this.error = undefined;
@@ -313,7 +348,8 @@ export class MatrixConnector implements Connector {
       this.questions.delete(event);
       await offered;
       if (this.controller) await this.showOutcome(event, settled);
-    }).catch(() => {
+    }).catch((error: Error) => {
+      if (error instanceof UndeliverableError) return this.approvals.leaveToApp(id, error);
       this.approvals.close(id);
       if (this.controller) this.error = "Matrix approval message could not be sent or closed";
     });

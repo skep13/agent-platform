@@ -250,6 +250,47 @@ it("tells the owner when more messages wait than it can hold", async () => {
   await vi.waitFor(() => expect(home.notices().join()).toContain("could not be read"));
 });
 
+it("is not connected when it may not post, says why, and leaves the question to the app", async () => {
+  home.state.set("m.room.power_levels", { users: { [OWNER]: 100 }, users_default: 0, events_default: 50 });
+  home.refusing = true;
+  await expect(matrix.confirm("Run a command?", controller.signal)).rejects.toThrow("does not let the bot post");
+  const registry = new ConnectorRegistry([matrix]);
+  const isRefused = () => {
+    expect(registry.reachable()).toBe(false);
+    expect(matrix.status()).toMatchObject({ pendingApprovals: 0, error: expect.stringContaining("does not let the bot post") });
+  };
+  isRefused();
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  expect(registry.reachable()).toBe(false);
+  await vi.waitFor(isRefused);
+  expect(JSON.stringify(matrix.status())).not.toContain(TOKEN);
+  home.refusing = false;
+  home.state.set("m.room.power_levels", { users: { [OWNER]: 100, [BOT]: 50 }, events_default: 50 });
+  await state("connected");
+  await matrix.send(ROOM, "back");
+});
+
+it("stops using an upgraded room and does not follow it", async () => {
+  const tombstone = { body: "replaced", replacement_room: "!new:example.org" };
+  home.event("m.room.tombstone", tombstone, "@admin:example.org");
+  home.event("m.room.tombstone", tombstone, "@admin:example.org", "$tombstone", { state_key: "" });
+  home.state.set("m.room.tombstone", tombstone);
+  await vi.waitFor(() => expect(matrix.status()).toMatchObject({ state: "error", error: expect.stringContaining("upgraded or closed") }));
+  await expect(matrix.send(ROOM, "old room")).rejects.toThrow("not ready");
+  home.joined = [ROOM, "!new:example.org"];
+  await restart();
+  await vi.waitFor(() => expect(matrix.status().error).toContain("set connectors.matrix.roomId"));
+  expect(home.sent).toEqual([]);
+});
+
+it("takes only a real room upgrade for one", async () => {
+  home.event("m.room.tombstone", {}, "@stranger:example.org");
+  home.say("still here");
+  await vi.waitFor(() => expect(home.notices()).toEqual(["answer"]));
+  expect(home.syncs.filter((s) => s.get("since") === null)).toHaveLength(1);
+  expect(matrix.status()).toEqual({ id: "matrix", state: "connected", pendingApprovals: 0 });
+});
+
 it("notices when it is put out of the room while it runs", async () => {
   home.kicked = true;
   home.joined = [];
