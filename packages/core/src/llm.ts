@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { ModelHttpError, ToolsUnsupportedError, type AgentMessage, type ToolCall, type ToolSpec, type Turn, type TurnFn, type TurnRequest } from "@agent-platform/agents";
 import type { ChatFn, ChatMessage, ChatRequest, ImageInput, LevelledNotes, ProviderConfig, Usage } from "@agent-platform/registry";
 import { adapterFor, type AdapterCredentials } from "./adapters.js";
 
-export type { ChatFn, ChatMessage, ChatRequest, ImageInput, LevelledNotes, Usage };
+export { ModelHttpError, ToolsUnsupportedError };
+export type { AgentMessage, ChatFn, ChatMessage, ChatRequest, ImageInput, LevelledNotes, ToolCall, ToolSpec, Turn, TurnFn, TurnRequest, Usage };
 
 export const CHAT_MAX_TOKENS = 2048;
 export const TURN_MAX_TOKENS = 4096;
@@ -56,18 +58,6 @@ function adapterCredentials(provider: ProviderConfig): AdapterCredentials {
   if (provider.apiKeyEnv) throw new Error(`${provider.id}: no API key in $${provider.apiKeyEnv}`);
   if (provider.apiKeyFile) throw new Error(`${provider.id}: no API key in ${provider.apiKeyFile}`);
   return {};
-}
-
-/** The model server answered with an error status. */
-export class ModelHttpError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly retryAfterMs?: number,
-  ) {
-    super(message);
-    this.name = "ModelHttpError";
-  }
 }
 
 function retryAfter(res: Response): number | undefined {
@@ -136,59 +126,6 @@ export async function listModels(provider: ProviderConfig, timeoutMs = 5000): Pr
 }
 
 // ---- Tool calling (used by the agent harness) -------------------------------------------
-
-export interface ToolSpec {
-  name: string;
-  description: string;
-  /** JSON Schema for the arguments object. */
-  parameters: Record<string, unknown>;
-}
-
-export interface ToolCall {
-  id: string;
-  name: string;
-  /** The arguments as the model wrote them: a JSON string, not yet checked. */
-  arguments: string;
-}
-
-export type AgentMessage =
-  | ChatMessage
-  | { role: "assistant"; content: string | null; toolCalls: ToolCall[] }
-  | { role: "tool"; toolCallId: string; content: string };
-
-export interface TurnRequest {
-  onUsage?: (usage: Usage) => void;
-  provider: ProviderConfig;
-  model: string;
-  messages: AgentMessage[];
-  /** Left out when the model can't take tools; the agent then asks for JSON actions in text. */
-  tools?: ToolSpec[];
-  temperature?: number;
-  maxTokens?: number;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  /** When set, the reply is streamed and each piece of visible text goes here as it arrives. */
-  onText?: (delta: string) => void;
-}
-
-export interface Turn {
-  usage?: Usage;
-  /** The reply hit the token limit, so its end is missing. */
-  cut?: boolean;
-  content: string;
-  toolCalls: ToolCall[];
-}
-
-/** One model turn that may ask for tools. Swapped for a fake in tests. */
-export type TurnFn = (req: TurnRequest) => Promise<Turn>;
-
-/** The provider or model refused the `tools` field. The agent falls back to JSON actions. */
-export class ToolsUnsupportedError extends Error {
-  constructor(detail: string) {
-    super(`This model does not accept tool calls: ${detail}`);
-    this.name = "ToolsUnsupportedError";
-  }
-}
 
 function toWire(m: AgentMessage): Record<string, unknown> {
   if (m.role === "tool") return { role: "tool", tool_call_id: m.toolCallId, content: m.content };

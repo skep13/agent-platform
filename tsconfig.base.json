@@ -11,7 +11,8 @@
     "sourceMap": true,
     "paths": {
       "@agent-platform/registry": ["./packages/registry/src/index.ts"],
-      "@agent-platform/router": ["./packages/router/src/index.ts"]
+      "@agent-platform/router": ["./packages/router/src/index.ts"],
+      "@agent-platform/agents": ["./packages/agents/src/index.ts"]
     }
   }
 }
