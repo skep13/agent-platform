@@ -184,6 +184,12 @@ stopped or cannot note down the ID.
   `webhook-seen.json` in its data folder, up to 50000, and answers `429` when
   that is full. A refused request does not use up its ID. If the file is damaged,
   the core refuses everything for the first five minutes and says so in its log.
+- A message that got `202` is kept in the same file, as plain text, until the core
+  begins on it, so one that was waiting when the core stopped or crashed is done
+  at the next start. One it had begun is not done again: a chat answer that was
+  being written is lost, and a job it started is in the job list. Messages of someone no longer
+  in `ownerIds` are dropped, and so are all of them when the core starts with the
+  connector off.
 - **Your service decides who `user` is, and the core believes it.** Whoever has
   the secret can answer every question. Send an `answer` only for a button that
   person pressed on that question, never for words they typed or forwarded.
@@ -269,7 +275,8 @@ private channel restricted to owners.
   than 100 messages wait, it says in the room that something was missed.
 - A webhook address that fails is tried again after one second, and then less
   often, up to once a minute. Lost messages are not sent again.
-- Chats, reply channels and open questions are in memory, as on Slack.
+- Chats, reply channels and open questions are in memory, as on Slack. Webhook
+  messages that wait are not.
 - Tested with local stand-in servers only. No real homeserver or webhook service
   has been used.
 

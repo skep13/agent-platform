@@ -80,6 +80,9 @@ function restart() {
   webhook = make();
   webhook.start(controller.signal);
 }
+const texts = () => receive.mock.calls.map(([given]) => (given as { text: string }).text);
+const handled = (...expected: string[]) => vi.waitFor(() => expect(texts()).toEqual(expected));
+const quiet = () => new Promise((resolve) => setTimeout(resolve, 60));
 const settledOf = (answer: Promise<unknown>) => Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve("still open"), 60))]);
 
 function signed(payload: unknown, over: { key?: Buffer; id?: string; at?: number } = {}) {
@@ -188,12 +191,12 @@ it("refuses all that could have come before the start when its list of ids is da
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const early = signed(message(), { at: clock + 299_000 });
   expect(webhook.accept(early).status).toBe(202);
-  for (const damaged of ["[[\"msg", "{}", "[[1,2]]"]) {
+  for (const damaged of ["[[\"msg", "{}", "[[1,2]]", "[[\"msg\",9e9,{\"text\":\"x\"}]]"]) {
     writeFileSync(seenFile(), damaged);
     restart();
     expect(webhook.accept(early).status).toBe(401);
   }
-  expect(warn).toHaveBeenCalledTimes(3);
+  expect(warn).toHaveBeenCalledTimes(4);
   clock += 301_000;
   expect(send(message()).status).toBe(202);
   warn.mockRestore();
@@ -207,6 +210,72 @@ it("takes nothing it cannot note down, and takes it once that works again", asyn
   expect(receive).not.toHaveBeenCalled();
   rmSync(`${seenFile()}.tmp`, { recursive: true });
   expect(webhook.accept(given).status).toBe(202);
+});
+
+it("does a message at the next start when the core ended right after noting it, and only once", async () => {
+  const given = signed(message({ text: "job: once" }), { at: clock + 5000 });
+  expect(webhook.accept(given).status).toBe(202);
+  const leftByCrash = readFileSync(seenFile(), "utf8");
+  await handled("job: once");
+  webhook.stop();
+  receive.mockClear();
+  writeFileSync(seenFile(), leftByCrash);
+  restart();
+  await handled("job: once");
+  expect(receive).toHaveBeenCalledWith({ connector: "webhook", channel: "desk", user: "ann", text: "job: once" });
+  clock += 6000;
+  expect(webhook.accept(given)).toEqual({ status: 200, body: { ok: true, repeated: true } });
+  restart();
+  await quiet();
+  expect(texts()).toEqual(["job: once"]);
+});
+
+it("does the messages still waiting at a stop in order at the next start, but not one it had begun", async () => {
+  receive.mockImplementationOnce(() => new Promise(() => undefined));
+  for (const text of ["begun", "second", "third"]) expect(send(message({ text })).status).toBe(202);
+  await handled("begun");
+  restart();
+  await handled("begun", "second", "third");
+  restart();
+  await quiet();
+  expect(texts()).toEqual(["begun", "second", "third"]);
+  expect(readFileSync(seenFile(), "utf8")).not.toMatch(/begun|second|third/);
+});
+
+it("does not do a message it cannot note as begun, until the next start", async () => {
+  let release = (_answer: string) => undefined as void;
+  receive.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  for (const text of ["first", "second"]) send(message({ text }));
+  await handled("first");
+  mkdirSync(`${seenFile()}.tmp`);
+  release("answer");
+  await quiet();
+  expect(texts()).toEqual(["first"]);
+  rmSync(`${seenFile()}.tmp`, { recursive: true });
+  restart();
+  await handled("first", "second");
+});
+
+it("drops a waiting message when its writer is no longer an owner, or the connector was off for a start", async () => {
+  receive.mockImplementation(() => new Promise(() => undefined));
+  for (const [user, text] of [["ann", "begun"], ["ann", "from ann"], ["ben", "begun too"], ["ben", "from ben"]]) send(message({ user, text }));
+  await handled("begun", "begun too");
+  webhook.stop();
+  const waiting = readFileSync(seenFile(), "utf8");
+  receive.mockReset().mockImplementation(async () => "answer");
+  webhook = new WebhookConnector({ ...settings(), ownerIds: ["ben"] }, receive, dataDir, { env: { TEST_WEBHOOK: SECRET }, now: () => clock, uptimeMs: () => clock });
+  webhook.start(controller.signal);
+  await handled("from ben");
+  restart();
+  await quiet();
+  expect(texts()).toEqual(["from ben"]);
+  webhook.stop();
+  writeFileSync(seenFile(), waiting);
+  webhookFrom({ ...settings(), enabled: false }, receive, dataDir);
+  restart();
+  await quiet();
+  expect(texts()).toEqual(["from ben"]);
+  expect(JSON.parse(readFileSync(seenFile(), "utf8"))).toHaveLength(4);
 });
 
 it("does not count a refused message as taken", () => {

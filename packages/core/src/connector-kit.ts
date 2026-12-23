@@ -134,12 +134,13 @@ export class Inbox {
     return this.queued >= MAX_QUEUE;
   }
 
-  accept(message: ConnectorMessage, signal: AbortSignal): boolean {
+  accept(message: ConnectorMessage, signal: AbortSignal, begin: () => void = () => undefined): boolean {
     if (this.isFull) return false;
     const key = JSON.stringify([message.channel, message.user]);
     this.queued++;
     const next = (this.queues.get(key) ?? Promise.resolve()).then(async () => {
       if (signal.aborted) return;
+      begin();
       const answer = await this.receive(message);
       if (!signal.aborted) await this.reply(message.channel, answer || "(no answer)");
     }).catch(() => this.onFailure()).finally(() => {
