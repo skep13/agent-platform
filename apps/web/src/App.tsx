@@ -418,6 +418,7 @@ export function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { in
             <span className={`dot ${p.online ? "dot-done" : "dot-failed"}`} />
             <span>{p.id}</span>
             <span className="muted">{p.online ? `${p.models} models` : "offline"}</span>
+            {p.route && <span className="provider-route muted">{p.route}{p.error ? `. ${p.error}` : ""}</span>}
           </li>
         ))}
         {info && info.providers.length === 0 && <li className="muted">No providers yet. Add them in config.yaml.</li>}

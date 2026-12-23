@@ -174,6 +174,7 @@ export interface ProviderStatus {
   online: boolean;
   error?: string;
   models: number;
+  route?: string;
 }
 
 export type Slots = Record<Role, string | null>;
