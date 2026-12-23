@@ -130,10 +130,27 @@ describe("opencode", () => {
     return new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).problems().join();
   };
 
-  it("is refused when its work could go to the background service, out of reach of a stop", () => {
-    expect(problemWith(["run", "--", "{task}"])).toMatch(/--standalone/);
-    expect(problemWith(["run", "--", "--standalone", "{task}"])).toMatch(/--standalone/);
-    expect(problemWith(["run", "--standalone", "--", "{task}"])).toBe("");
+  it.each([
+    [["run"]],
+    [["run", "--"]],
+    [["run", "--", "--standalone"]],
+    [["--print-logs", "run", "--"]],
+    [["--standalone", "run", "--"]],
+    [["run", "--standalone", "--no-standalone", "--"]],
+    [["run", "--standalone", "--standalone=false", "--"]],
+    [["run", "--standalone", "false", "--"]],
+    [["--", "run"]],
+  ])("is refused with %j, when its work could go to the background service, out of reach of a stop", (args) => {
+    expect(problemWith([...args, "{task}"])).toMatch(/must have "--standalone" after "run"/);
+  });
+
+  it.each([
+    [["run", "--standalone", "--"]],
+    [["run", "--standalone=true", "--"]],
+    [["run", "--no-standalone", "--standalone", "--"]],
+    [["--print-logs", "run", "--model", "a/b", "--standalone", "--"]],
+  ])("is accepted with %j, which gives the run its own server", (args) => {
+    expect(problemWith([...args, "{task}"])).toBe("");
   });
 
   it("changes the job's own worktree with the default arguments, and says only its answer", async () => {

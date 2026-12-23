@@ -8,6 +8,7 @@ const USER_SETTINGS_ONLY = "user";
 const STRICT_MCP_CONFIG = "--strict-mcp-config";
 const OPENCODE_RUN = "run";
 const OWN_SERVER = "--standalone";
+const NO_OWN_SERVER = "--no-standalone";
 const OFF_UNTIL_CORRECTED = "This worker is off; correct the entry and restart the core.";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
@@ -53,10 +54,19 @@ function keepsRepositorySettingsOut(id: SubscriptionId, args: string[]): boolean
   return sources.length > 0 && sources.every((source) => source === USER_SETTINGS_ONLY) && args.includes(STRICT_MCP_CONFIG);
 }
 
+function ownServerChoices(args: string[]): boolean[] {
+  return args.flatMap((arg, index) => {
+    if (arg === OWN_SERVER) return [args[index + 1] !== "false"];
+    if (arg.startsWith(`${OWN_SERVER}=`)) return [arg === `${OWN_SERVER}=true`];
+    return arg === NO_OWN_SERVER ? [false] : [];
+  });
+}
+
 function startsItsOwnServer(id: SubscriptionId, args: string[]): boolean {
-  if (id !== "opencode" || args[0] !== OPENCODE_RUN) return true;
+  if (id !== "opencode" || !args.includes(OPENCODE_RUN)) return true;
   const endOfOptions = args.indexOf(END_OF_OPTIONS);
-  return args.slice(0, endOfOptions < 0 ? undefined : endOfOptions).includes(OWN_SERVER);
+  const options = args.slice(args.indexOf(OPENCODE_RUN) + 1, endOfOptions < 0 ? undefined : endOfOptions);
+  return ownServerChoices(options).at(-1) === true;
 }
 
 function bareNameOrAbsolutePath(command: string): boolean {
