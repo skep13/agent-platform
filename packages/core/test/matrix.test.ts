@@ -233,6 +233,15 @@ it("reads what a busy room pushed out of the sync, in order, and only from owner
   expect(home.notices().join()).not.toContain("could not be read");
 });
 
+it("reads what every owner wrote in a gap, not only the first", async () => {
+  home.timelineLimit = 5;
+  await whileAway(() => {
+    home.say("from the second", SECOND);
+    for (let n = 0; n < 10; n++) home.say(`chatter ${n}`, "@stranger:example.org");
+  });
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledWith(expect.objectContaining({ user: SECOND, text: "from the second" })));
+});
+
 it("tells the owner when a gap cannot be read, or is too long", async () => {
   home.timelineLimit = 5;
   home.isHistoryReadable = false;

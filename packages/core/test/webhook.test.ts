@@ -349,6 +349,17 @@ it("sends nothing after a 410, also after a restart, until the owner turns it of
   await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
 });
 
+it("does not repeat a delivery that waits for a rate limit when the address is gone meanwhile", async () => {
+  receiver.rateLimit = "1";
+  const limited = webhook.send("desk", "limited").catch((error: Error) => error.message);
+  const tries = () => receiver.of("text").filter((g) => g.body.text === "limited");
+  await vi.waitFor(() => expect(tries()).toHaveLength(1));
+  receiver.gone = true;
+  await expect(webhook.send("desk", "other")).rejects.toThrow("410 Gone");
+  expect(await limited).toContain("410 Gone");
+  expect(tries()).toHaveLength(1);
+});
+
 it("accepts any of several signatures, for a change of secret at the sender", () => {
   const given = signed(message());
   expect(webhook.accept({ ...given, signature: `v1a,other v1,${"A".repeat(43)}= ${given.signature}` }).status).toBe(202);
