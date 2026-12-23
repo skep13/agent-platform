@@ -77,7 +77,7 @@ Needs Rust, the Tauri prerequisites for your system, and Node 22 or later.
 
 ```bash
 npm install
-npm run build                                   # core, adapters, cli and web
+npm run build                                   # libraries, core, adapters, cli and web
 npm -w @agent-platform/desktop run build         # bundles the core, then builds Oriel.app
 ```
 
@@ -85,7 +85,7 @@ npm -w @agent-platform/desktop run build         # bundles the core, then builds
 these inside the app:
 
 - `src-tauri/core/`: `packages/core/dist`, `apps/web/dist` and `skill-store` in the same
-  layout as the repository, the Anthropic and Google adapters, and only the production
+  layout as the repository, the libraries the core needs, the Anthropic and Google adapters, and only the production
   packages they need, copied from `node_modules` at the versions in `package-lock.json`.
 - `src-tauri/binaries/node-<target>`: the Node.js runtime, taken from `--node <path>`, else
   `ORIEL_NODE`, else the node running the script. It must be self-contained, like the

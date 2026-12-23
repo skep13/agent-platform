@@ -10,7 +10,8 @@ Read these first, in order:
 
 Do not push, open pull requests or publish without the owner saying so.
 
-- TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`.
+- TypeScript, ESM, Node 22+. npm workspaces: `packages/core`, `packages/cli`, `apps/web`,
+  and the libraries the core is built on: `packages/registry`, `packages/router`, `packages/agents`.
 - `npm run check` must pass before you call work done (typecheck + vitest).
 - The product is called Annex (final; see DECISIONS.md). Still read it from
   `brand.name` in config (core) or `/api/info` (web) rather than hard-coding it.

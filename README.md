@@ -374,6 +374,9 @@ providers:
 | Path | What |
 |---|---|
 | `packages/core` | The core service: config, registry, router, tasks, chat, the coding agent, HTTP API; also the `annex-chat` and `annex-code` commands |
+| `packages/registry` | Library: the list of models, their skills, scores and data levels, and which one fills a slot ([README](packages/registry/README.md)) |
+| `packages/router` | Library: what kind of work a request is ([README](packages/router/README.md)) |
+| `packages/agents` | Library: the agent loop with its rules, for your own model and tools ([README](packages/agents/README.md)) |
 | `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
 | `packages/provider-anthropic` | The adapter for Claude models (`kind: anthropic`), on Anthropic's official SDK |
 | `packages/provider-google` | The adapter for Gemini models (`kind: google`), on Google's official SDK |

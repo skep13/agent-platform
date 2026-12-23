@@ -107,7 +107,7 @@ Later: knowledge packs, publishing tools, `annex acp`, more packs.
 
 ## The agent loop
 
-One loop (`packages/core/src/agent.ts`) runs chats, coding jobs, `annex-chat` and `annex-code`. Its rules are in
+One loop (`packages/agents/src/agent.ts`) runs chats, coding jobs, `annex-chat` and `annex-code`. Its rules are in
 `harness.ts`, apart from the plumbing, so each can be tested alone.
 
 - **Failures.** Dropped connections, 408, 425, 429 and 5xx are tried again after 1, 4 and 12 s, or as long as the
