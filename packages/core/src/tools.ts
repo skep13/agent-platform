@@ -4,7 +4,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { classifyCommand, clip, fail, headTail, int, ok, str, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
 import { CONTAINER_PROGRAM, CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
-import { commandsNeedShield, holdsAStore, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, shield, ShieldRefused } from "./jail.js";
+import { commandsNeedShield, holdsAStore, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, refuseWithoutStoreList, shield, ShieldRefused } from "./jail.js";
 import type { CheckedProgram } from "./listed-program.js";
 import { commandText, noteUnshielded } from "./running.js";
 import { programName } from "./safety.js";
@@ -127,6 +127,7 @@ function jailedWithSecret(words: string[], ctx: ToolContext, given: RunWithSecre
 }
 
 function runnerFor(words: string[], ctx: ToolContext, given?: RunWithSecret): Runner {
+  refuseWithoutStoreList();
   const job = ctx.container;
   const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(programName(words[0]!));
   if (inContainer) return { launch: containerLaunch(words, ctx, job, given) };

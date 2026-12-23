@@ -67,7 +67,7 @@ export function secretRoutes(store: SecretStore, isOwnerKnown: boolean): RouteMo
   const nameOf = (c: Context): string => c.req.param("name") ?? "";
 
   return (app) => {
-    app.get("/api/secrets", owned((c) => c.json({ secrets: store.list().map((secret) => ({ ...secret, changed: changedPrograms(secret) })), canStore: isOwnerKnown && store.canStore, problem: isOwnerKnown ? store.problem : NO_OWNER_TOKEN, running: runningUnshielded() })));
+    app.get("/api/secrets", owned((c) => c.json({ secrets: store.list().map((secret) => ({ ...secret, changed: changedPrograms(secret) })), canStore: isOwnerKnown && store.canStore, problem: isOwnerKnown ? (store.problem ?? store.listProblem) : NO_OWNER_TOKEN, running: runningUnshielded() })));
     app.put("/api/secrets/:name", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "request body is too large" }, 413) }), owned(async (c) => {
       if (!isOwnerKnown) return c.json({ error: NO_OWNER_TOKEN }, 409);
       if (!isSecure(c)) return c.json({ error: NOT_SECURE }, 403);
@@ -78,6 +78,7 @@ export function secretRoutes(store: SecretStore, isOwnerKnown: boolean): RouteMo
       if (running.length) return c.json({ error: STILL_RUNS, running }, 409);
       return c.json({ secret: store.set(nameOf(c), settings) });
     }));
+    app.post("/api/secret-stores/repair", owned((c) => (isOwnerKnown ? c.json(store.repairList()) : c.json({ error: NO_OWNER_TOKEN }, 409))));
     app.delete("/api/secrets/:name", owned((c) => {
       store.remove(nameOf(c));
       return c.json({ ok: true });

@@ -1,10 +1,20 @@
-import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { delimiter, dirname, join } from "node:path";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jailAvailable } from "../src/jail.js";
 import type { Turn } from "../src/llm.js";
+
+const disk = vi.hoisted(() => ({ isFull: false }));
+vi.mock("node:fs", async (original) => {
+  const fs = await original<typeof import("node:fs")>();
+  const fsyncSync = (fd: number): void => {
+    if (disk.isFull) throw new Error("no space left on device");
+    fs.fsyncSync(fd);
+  };
+  return { ...fs, fsyncSync };
+});
 
 const VALUE = "tok_4Zt9QmX27vLpRb81";
 const BODY = { value: VALUE, hosts: ["api.example.com"] };
@@ -163,6 +173,162 @@ describe("what cannot be decided counts as a stored secret", () => {
 
 const canLock = process.getuid?.() !== 0 && process.platform !== "win32";
 const COMMAND = { commandTimeoutMs: 20_000 };
+
+describe("a list that cannot be read", () => {
+  const entry = (): string => join(entries(), readdirSync(entries()).find((name) => name.endsWith(".json"))!);
+  const cutOff = (): void => writeFileSync(entry(), readFileSync(entry(), "utf8").slice(0, 20));
+  const DAMAGE: [string, () => string][] = [
+    ["an entry that is cut off", () => (cutOff(), entry())],
+    ["an entry that is empty", () => (writeFileSync(entry(), ""), entry())],
+    ["a file in its place", () => (rmSync(entries(), { recursive: true }), put(entries(), "x"), entries())],
+    ["a link that leads nowhere in its place", () => (rmSync(entries(), { recursive: true }), symlinkSync(join(home, "gone"), entries()), entries())],
+    ...(canLock ? [["an entry nobody may read", () => (chmodSync(entry(), 0), entry())], ["a folder nobody may read", () => (chmodSync(entries(), 0), entries())]] as [string, () => string][] : []),
+  ];
+  const terminal = async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const program = await freshProgram();
+    program.keepStoredSecretsFromCommands();
+    return program;
+  };
+  afterEach(() => {
+    if (existsSync(entries()) && statSync(entries()).isDirectory()) chmodSync(entries(), 0o700);
+  });
+
+  it.each(DAMAGE)("stops every command of an agent, names the file and says what to do: %s", async (_what, damage) => {
+    await storeOne();
+    const damaged = damage();
+    await terminal();
+    const { runProgram, DEFAULT_COMMAND_POLICY } = await import("../src/tools.js");
+    for (const [words, jail] of [[["node", "-v"], false], [["node", "-v"], true], [["git", "status"], false]] as const) {
+      const { ran, output } = await runProgram([...words], { ...COMMAND, policy: DEFAULT_COMMAND_POLICY, root: project, jail });
+      expect(ran, words.join(" ")).toBe(false);
+      expect(output).toContain(damaged);
+      expect(output).toContain("annex secret repair");
+    }
+  });
+
+  it("stops every other way an agent starts a program", async () => {
+    await storeOne();
+    cutOff();
+    const { shield, jail: startInJail } = await terminal();
+    const [{ runDelegate }, { McpClient }, { RunStore }, { Alerts }, { SubscriptionWorkers }, { normalizeConfig }, { refuseHiddenFoldersIn }] = await Promise.all([import("../src/delegates.js"), import("../src/mcp.js"), import("../src/runs.js"), import("../src/alerts.js"), import("../src/subscriptions.js"), import("../src/config.js"), import("../src/jail.js")]);
+    const node = process.execPath;
+    const reason = "annex secret repair";
+    await expect(runDelegate({ name: "fake", command: node, args: ["-v"], description: "" }, "x", project)).rejects.toThrow(jailAvailable() ? reason : "no sandbox");
+    await expect(new McpClient({ name: "notes", command: node, args: ["-v"] }).start()).rejects.toThrow(jailAvailable() ? reason : "no sandbox");
+    const runs = new RunStore({ dataDir: join(home, "runs"), resolveRepo: () => project, trackers: () => ({}), alerts: new Alerts(() => []) });
+    expect(JSON.stringify(runs.get(runs.start({ name: "long", command: [node, "-v"] }).id))).toContain(jailAvailable() ? reason : "no sandbox");
+    const settings = normalizeConfig({ dataDir: join(home, "subs"), subscriptions: { opencode: { enabled: true, command: node, args: ["-v", "--", "{task}"], allowUnsandboxed: true } } });
+    expect(new SubscriptionWorkers(settings.subscriptions, settings.dataDir).status("opencode")).toMatchObject({ available: false, reason: expect.stringContaining(reason) });
+    expect(() => refuseHiddenFoldersIn(project)).toThrow(reason);
+    if (!jailAvailable()) return;
+    expect(() => shield("/bin/true", [], project)).toThrow(reason);
+    expect(() => startInJail("/bin/true", [], project)).toThrow(reason);
+  });
+
+  it.runIf(jailAvailable())("still hides the stores it can name, and every usual place, from what the core runs itself", async () => {
+    await storeOne();
+    cutOff();
+    const secondStore = join(home, "second");
+    (await freshProgram()).openStore(secondStore).set("shop-api", BODY);
+    const serviceData = join(home, "of-the-service");
+    put(join(home, "service", "config.yaml"), `dataDir: ${serviceData}\n`);
+    put(join(home, ".config", "systemd", "user", "annex.service"), `[Service]\nEnvironment="AGENT_PLATFORM_CONFIG=${join(home, "service", "config.yaml")}"\n`);
+    const namedData = join(home, "named-data");
+    put(join(home, "named", "config.yaml"), `dataDir: ${namedData}\n`);
+    vi.stubEnv("AGENT_PLATFORM_CONFIG", join(home, "named", "config.yaml"));
+    const wanted = [secondStore, serviceData, namedData, join(home, ".annex", "data")].map((folder) => join(folder, "owner-token"));
+    wanted.forEach((path) => put(path, "owner"));
+    vi.stubEnv("PATH", [join(home, ".annex", "data"), process.env.PATH].join(delimiter));
+    const { shield } = await terminal();
+    const started = shield("/bin/cat", [...wanted, join(home, "service", "config.yaml"), join(project, "seen")], project, { isHelper: true });
+    put(join(project, "seen"), "seen");
+    const { stdout } = spawnSync(started.file, started.args, { encoding: "utf8" });
+    started.done();
+    expect(stdout).toBe("seen");
+  });
+
+  it.each(DAMAGE)("is rebuilt by the owner, and commands run again: %s", async (what, damage) => {
+    await storeOne();
+    damage();
+    const core = await terminal();
+    const store = core.openStore(join(server, "kept"), config);
+    damage();
+    expect(core.commandsNeedShield()).toBe(true);
+    expect(store.listProblem).toContain("annex secret repair");
+    expect(store.repairList()).toEqual({ stores: [join(server, "kept")], setAside: what.includes("in its place") ? [expect.stringContaining(".damaged")] : [] });
+    expect(store.listProblem).toBeNull();
+    const other = await terminal();
+    expect(other.isKeptFromCommands(join(server, "kept", "secrets", "key"))).toBe(true);
+  });
+
+  it.runIf(canLock)("is rebuilt with another core's store on it, when only the right to read that entry was missing", async () => {
+    await storeOne();
+    chmodSync(entry(), 0);
+    const core = await terminal();
+    expect(core.openStore(join(home, "third")).repairList()).toEqual({ stores: [join(server, "kept")], setAside: [] });
+    expect(core.storeListProblem()).toBeNull();
+  });
+
+  it("says which entry could not be rebuilt, keeps its text, and puts back the stores in the usual places", async () => {
+    await storeOne();
+    cutOff();
+    (await freshProgram()).openStore(join(home, ".annex", "data")).set("shop-api", BODY);
+    rmSync(join(entries(), readdirSync(entries()).find((name) => readFileSync(join(entries(), name), "utf8").includes(".annex"))!));
+    const core = await terminal();
+    const { stores, setAside } = core.openStore(join(home, "third")).repairList();
+    expect(stores).toEqual([join(home, ".annex", "data")]);
+    expect(setAside).toHaveLength(1);
+    expect(readFileSync(setAside[0]!, "utf8")).toHaveLength(20);
+    expect(core.storeListProblem()).toBeNull();
+  });
+
+  it("is rebuilt by nobody but the owner", async () => {
+    await storeOne();
+    cutOff();
+    const core = await terminal();
+    const [{ Hono }, { secretRoutes }] = [await import("hono"), await import("../src/secret-routes.js")];
+    const ask = async (kind: string, isOwnerKnown: boolean, method = "POST", path = "/api/secret-stores/repair") => {
+      const app = new Hono<{ Variables: { principal: unknown } }>();
+      app.use(async (c, next) => (c.set("principal", { kind, name: "x" }), next()));
+      secretRoutes(core.openStore(join(home, "third")), isOwnerKnown)(app as never);
+      const answer = await app.request(path, { method });
+      return { status: answer.status, body: (await answer.json()) as { problem?: string } };
+    };
+    expect((await ask("named", true)).status).toBe(403);
+    expect((await ask("owner", false)).status).toBe(409);
+    expect((await ask("owner", true, "GET", "/api/secrets")).body.problem).toContain("annex secret repair");
+    expect((await ask("owner", true)).status).toBe(200);
+    expect(core.storeListProblem()).toBeNull();
+  });
+
+  it("is never half written: a full disk leaves the old entry whole, and nothing beside it", async () => {
+    await storeOne();
+    const before = readFileSync(entry(), "utf8");
+    disk.isFull = true;
+    try {
+      const store = (await terminal()).openStore(join(server, "kept"), join(home, "moved.yaml"));
+      expect(() => store.set("other", BODY)).toThrow("No secret was stored");
+    } finally {
+      disk.isFull = false;
+    }
+    expect(readFileSync(entry(), "utf8")).toBe(before);
+    expect(readdirSync(entries())).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("is for its own account only, and no link to another folder", async () => {
+    mkdirSync(entries(), { recursive: true });
+    chmodSync(entries(), 0o755);
+    await storeOne();
+    expect(statSync(entries()).mode & 0o777).toBe(0o700);
+    rmSync(entries(), { recursive: true });
+    mkdirSync(join(home, "elsewhere"));
+    symlinkSync(join(home, "elsewhere"), entries());
+    const store = (await terminal()).openStore(join(home, "second"));
+    expect(() => store.set("shop-api", BODY)).toThrow("is not a plain folder");
+    expect(readdirSync(join(home, "elsewhere"))).toEqual([]);
+  });
+});
 
 describe("a folder named data, or a config.yaml, that a project has itself", () => {
   const start = async () => {

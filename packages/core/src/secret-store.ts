@@ -3,11 +3,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from
 import { join } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
 import { jailAvailable } from "./jail.js";
-import { keepSecretsFromCommands, type StoreList } from "./known-stores.js";
+import { keepSecretsFromCommands, type RepairedList, type StoreList } from "./known-stores.js";
 import { listProgram, ownNames, ProgramRefused, type ListedProgram } from "./listed-program.js";
 import { PROJECT_ID } from "./projects.js";
 import { SecretMask } from "./secret-mask.js";
-import { KEY_FILE, secretsFolder, STORE_FILE } from "./store-places.js";
+import { KEY_FILE, secretsFolder, STORE_FILE, storesInUsualPlaces } from "./store-places.js";
 import { isLocalName } from "./web-policy.js";
 
 export interface SecretSettings {
@@ -217,6 +217,20 @@ export class SecretStore {
 
   get canStore(): boolean {
     return this.damage === null && this.hasSandbox();
+  }
+
+  get listProblem(): string | null {
+    return this.listing?.list.problem ?? null;
+  }
+
+  repairList(): RepairedList {
+    if (!this.listing) throw new SecretError("This server keeps no list of stores.", "unavailable");
+    const own = this.secrets.size || this.damage !== null ? [{ dataDir: this.dataDir, config: this.listing.config }] : [];
+    try {
+      return this.listing.list.repair([...own, ...storesInUsualPlaces()]);
+    } catch (e) {
+      throw new SecretError(`The list of stores could not be repaired (${errorText(e)}). Until it is, no command of an agent runs.`, "unavailable");
+    }
   }
 
   private load(): void {

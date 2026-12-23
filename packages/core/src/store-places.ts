@@ -88,3 +88,11 @@ export function placesACoreMayUse(): KnownStore[] {
     { dataDir: resolve(folder, DEFAULT_CONFIG.dataDir), config: null },
   ]);
 }
+
+export function storesInUsualPlaces(): KnownStore[] {
+  const owners = ownersConfigs().flatMap((config) => {
+    const dataDir = dataDirOrNull(config);
+    return dataDir === null ? [] : [{ dataDir, config }];
+  });
+  return [...owners, { dataDir: join(ownSettings(), "data"), config: null }, ...placesACoreMayUse()].filter(({ dataDir }) => mayHoldSecrets(dataDir) && isDataFolder(dataDir));
+}

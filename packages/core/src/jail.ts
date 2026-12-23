@@ -93,9 +93,10 @@ export interface StoresElsewhere {
   folders: string[];
   hidden: string[];
   isInUse: boolean;
+  problem: string | null;
 }
 
-let storesElsewhere = (): StoresElsewhere => ({ folders: [], hidden: [], isInUse: false });
+let storesElsewhere = (): StoresElsewhere => ({ folders: [], hidden: [], isInUse: false, problem: null });
 
 export function knowStores(read: () => StoresElsewhere): void {
   storesElsewhere = read;
@@ -133,7 +134,12 @@ export function holdsAStore(folder: string): boolean {
 
 const keptFolders = (): string[] => storeFolders().filter(existsSync).map(real);
 
-export const commandsNeedShield = (): boolean => [...keptFromCommands.values()].some((isInUse) => isInUse()) || storesElsewhere().isInUse;
+export function commandsNeedShield(): boolean {
+  const { isInUse, problem } = storesElsewhere();
+  return isInUse || problem !== null || [...keptFromCommands.values()].some((isKept) => isKept());
+}
+
+export const storeListProblem = (): string | null => storesElsewhere().problem;
 
 export const NO_SHIELD = "This server keeps secrets, and it has no sandbox to keep them from a command, so nothing was run.";
 
@@ -159,6 +165,11 @@ const OWN_SOCKETS_ONLY = 'my $rules = pack("QQQ", 0, 0, 1); my $set = syscall(44
 const HOME_AS_PROJECT = "While a secret is stored no command runs in a folder that holds your whole home folder. Give the agent a project folder of its own.";
 
 export class ShieldRefused extends Error {}
+
+export function refuseWithoutStoreList(): void {
+  const problem = storeListProblem();
+  if (problem !== null) throw new ShieldRefused(problem);
+}
 
 export interface ShieldOptions {
   diesWithAnnex?: boolean;
@@ -261,6 +272,7 @@ const hiddenFromShield = (): string[] => existing([...secretsInHome(homedir()), 
 const outermost = (paths: string[]): string[] => paths.filter((path) => !paths.some((top) => top !== path && isInside(top, path)));
 
 export function refuseHiddenFoldersIn(folder: string): void {
+  refuseWithoutStoreList();
   if (!commandsNeedShield()) return;
   const root = real(folder);
   const hidden = [...hiddenFromShield(), ...keptFolders()].find((path) => isInside(root, path));
@@ -288,6 +300,7 @@ const holdsOwnCode = (root: string): boolean => isInside(root, ownCode());
 
 export function shield(file: string, args: string[], cwd: string | null, opts: ShieldOptions = {}): Shielded {
   if (!jailAvailable()) throw new Error(NO_SHIELD);
+  if (!opts.isHelper) refuseWithoutStoreList();
   const root = cwd === null ? null : real(cwd);
   if (root !== null && !opts.isHelper && isInside(root, real(homedir()))) throw new ShieldRefused(HOME_AS_PROJECT);
   const isReadOnly = root !== null && !opts.isHelper && holdsOwnCode(root);
@@ -463,6 +476,7 @@ export interface JailOptions {
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
 export function jail(file: string, args: string[], writable: string, opts: JailOptions = {}): Jailed {
   if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
+  refuseWithoutStoreList();
   const root = real(writable);
   const isStrict = commandsNeedShield();
   if (isStrict && isInside(root, real(homedir()))) throw new ShieldRefused(HOME_AS_PROJECT);

@@ -8,7 +8,7 @@ import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
-import { commandsNeedShield, holdsAStore, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD } from "./jail.js";
+import { commandsNeedShield, holdsAStore, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD, storeListProblem } from "./jail.js";
 import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
 import { noteUnshielded } from "./running.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
@@ -206,7 +206,7 @@ export class SubscriptionWorkers {
     ];
     const resetsAt = waits.length ? new Date(Math.max(...waits)).toISOString() : null;
     const canLaunch = this.hasJail() || (settings.allowUnsandboxed && !commandsNeedShield());
-    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : this.problemOf(id) ?? (!canLaunch ? (commandsNeedShield() ? NO_SHIELD : NO_SANDBOX_HERE) : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null));
+    const reason = this.ledgerProblem ?? storeListProblem() ?? (!settings.enabled ? "Subscription worker is disabled" : this.problemOf(id) ?? (!canLaunch ? (commandsNeedShield() ? NO_SHIELD : NO_SANDBOX_HERE) : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null));
     return { enabled: settings.enabled, available: reason === null, hour: hour.length, day: day.length, runsPerHour: settings.runsPerHour, runsPerDay: settings.runsPerDay, maxRunTimeMs: settings.maxRunTimeMs, resetsAt, reason };
   }
 
