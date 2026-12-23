@@ -70,9 +70,12 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a host at home, 
     const open = () => w.use("browser_open", { url: `http://nas.lan:${port}/` });
     await open();
     expect((await open()).output).toContain("cookie:a=1");
+    const { gate } = w.browser as unknown as { gate: { ticketFor: (method: string, address: string) => unknown; tickets: Map<string, string> } };
+    gate.ticketFor("GET", `http://nas.lan:${port}/late`);
     await until(() => isStreaming, "the stream");
     await w.use("browser_open", { url: w.at("shop.example/") });
     await until(() => !isStreaming, "the stream to close", 1_000);
+    expect(gate.tickets.size).toBe(0);
     expect((await open()).output).toMatch(/cookie:$/m);
   });
 });

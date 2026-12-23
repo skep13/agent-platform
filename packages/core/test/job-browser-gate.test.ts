@@ -1,4 +1,6 @@
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
+import { once } from "node:events";
+import { Duplex } from "node:stream";
 import { connect, createServer as createRawServer, type AddressInfo, type Socket } from "node:net";
 import { connect as connectSecurely, createServer as createSecureServer } from "node:tls";
 import { createSecureServer as createHttp2Server } from "node:http2";
@@ -7,6 +9,8 @@ import { newCertificate } from "../src/job-browser-certificate.js";
 import { JobBrowserGate, type GateOptions, type SendingRequest } from "../src/job-browser-gate.js";
 import { addressActs, AddressRules, isListedLocal, parseJobBrowser, placeOf, saysItActs } from "../src/job-browser-policy.js";
 
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const tunnelsOf = (made: JobBrowserGate) => (made as unknown as { tunnels: Map<number, string> }).tunnels;
 const LONG_AGO_MS = 90 * 86_400_000;
 const open: { close: () => unknown }[] = [];
 afterEach(() => {
@@ -210,13 +214,102 @@ describe("the gate", () => {
   it("lets nothing through before the first page is opened, or after it closes", async () => {
     const inside = await site();
     const lookedUp: string[] = [];
-    const { get, made } = await gate({ rules: new LoopbackIsPublic([]), lookup: async (host) => (lookedUp.push(host), ["127.0.0.1"]) }, false);
+    const { get, getSecurely, made } = await gate({ rules: new LoopbackIsPublic([]), lookup: async (host) => (lookedUp.push(host), ["127.0.0.1"]) }, false);
     expect((await get(`http://site.example:${inside.port}/`)).status).toBe(403);
-    expect(lookedUp).toEqual([]);
+    expect((await getSecurely(`https://site.example:${inside.port}/`)).status).toBe(403);
+    expect([lookedUp, made.takeRefusals()]).toEqual([[], []]);
     made.open();
     expect((await get(`http://site.example:${inside.port}/`)).status).toBe(200);
     made.close();
     await expect(get(`http://site.example:${inside.port}/`)).rejects.toThrow();
+  });
+
+  it("cuts what is under way when it closes, on both sides", async () => {
+    let [isAsked, isClosed] = [false, false];
+    const port = await rawSite((socket) => ((isAsked = true), socket.once("close", () => (isClosed = true))));
+    const { get, made } = await gate({ rules: new LoopbackIsPublic([]) });
+    const answer = get(`http://slow.example:${port}/`).catch(() => "dropped");
+    while (!isAsked) await wait(5);
+    made.close();
+    expect(await Promise.race([answer, wait(1_000)])).toBe("dropped");
+    await wait(100);
+    expect(isClosed).toBe(true);
+  });
+
+  it("connects to nothing when it closes while a name is looked up", async () => {
+    const inside = await site();
+    let connections = 0;
+    (open.at(-1) as Server).on("connection", () => connections++);
+    let found = () => undefined as void;
+    const { get, made } = await gate({ rules: new LoopbackIsPublic([]), lookup: () => new Promise((done) => (found = () => done(["127.0.0.1"]))) });
+    const answer = get(`http://site.example:${inside.port}/`).catch(() => "dropped");
+    await wait(100);
+    made.close();
+    found();
+    expect(await answer).toBe("dropped");
+    await wait(100);
+    expect([connections, made.bytes]).toEqual([0, 0]);
+  });
+
+  it("does not stay open when it is closed while it starts", async () => {
+    const { made } = await gate();
+    const other = new JobBrowserGate((made as unknown as { options: GateOptions }).options);
+    const starting = other.listen();
+    other.close();
+    await expect(starting).rejects.toThrow("closed");
+    expect((other as unknown as { server: Server }).server.listening).toBe(false);
+  });
+
+  it("keeps a short list of what it refused", async () => {
+    const { get, made } = await gate();
+    for (let i = 0; i < 25; i++) await get(`http://n${i}.example/`);
+    expect(made.takeRefusals()).toHaveLength(20);
+  });
+
+  it("passes on what a page and a site say, but not its own ticket or what is meant for one connection", async () => {
+    const heard: string[] = [];
+    const port = await rawSite((socket, asked) => (heard.push(asked), socket.end("HTTP/1.1 200 OK\r\nX-Kept: 1\r\nKeep-Alive: timeout=9\r\nProxy-Authenticate: Basic\r\nContent-Length: 0\r\n\r\n")));
+    const { made, raw } = await gate({ access: { sites: [], local: [`nas.lan:${port}`] } });
+    const address = `http://nas.lan:${port}/`;
+    const { name, value } = made.ticketFor("GET", address);
+    const answer = await raw(`GET ${address} HTTP/1.1\r\nHost: other.example\r\n${name}: ${value}\r\nX-Kept: 1\r\nProxy-Authorization: Basic x\r\nProxy-Connection: keep-alive\r\nKeep-Alive: 9\r\nTE: trailers\r\nConnection: close\r\n\r\n`, 300);
+    expect(heard[0]!.split("\r\n").filter(Boolean)).toEqual(["GET / HTTP/1.1", "X-Kept: 1", `Host: nas.lan:${port}`, "Connection: close"]);
+    expect(answer).toContain("X-Kept: 1");
+    expect(answer).not.toMatch(/timeout=9|Proxy-Authenticate/i);
+  });
+
+  it("closes the line to the site as soon as who asked is gone", async () => {
+    let [isAsked, isClosed] = [false, false];
+    const port = await rawSite((socket) => ((isAsked = true), socket.once("close", () => (isClosed = true))));
+    const { raw } = await gate({ rules: new LoopbackIsPublic([]) });
+    await raw(`GET http://slow.example:${port}/ HTTP/1.1\r\nHost: a\r\n\r\n`, 200);
+    await wait(200);
+    expect([isAsked, isClosed]).toEqual([true, true]);
+  });
+
+  it("closes the line to a site that would keep it open after its answer", async () => {
+    let isClosed = false;
+    const port = await rawSite((socket) => (socket.once("close", () => (isClosed = true)), socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")));
+    const { get } = await gate({ rules: new LoopbackIsPublic([]) });
+    expect((await get(`http://open.example:${port}/`)).body).toBe("ok");
+    await wait(200);
+    expect(isClosed).toBe(true);
+  });
+
+  it("asks nothing of a site when who asked is gone before the line to it is open", async () => {
+    const shop = await site();
+    const { get, made, port } = await gate({ rules: new LoopbackIsPublic([]) });
+    const inner = made as unknown as { sockets: Set<Socket>; dial: (address: string, port: number) => Promise<Socket> };
+    const dial = inner.dial.bind(made);
+    inner.dial = async (...to) => {
+      const line = await dial(...to);
+      for (const socket of inner.sockets) if (socket.localPort === port) socket.destroy();
+      await wait(50);
+      return line;
+    };
+    await expect(get(`http://shop.example:${shop.port}/`)).rejects.toThrow();
+    await wait(200);
+    expect(shop.asked).toEqual([]);
   });
 
   it("stops everything once the bytes are used up", async () => {
@@ -311,6 +404,69 @@ describe("what sends", () => {
   });
 });
 
+describe("a tunnel through the gate", () => {
+  const outside = { rules: new LoopbackIsPublic([]) };
+
+  it("goes to a name and a port, and nothing else", async () => {
+    const { tunnel } = await gate(outside);
+    for (const target of ["shop.example", "shop.example:", "shop.example:443/x", "me:pw@shop.example:443", "shop.example:123456", "http://shop.example:80", "::1:443"]) expect((await tunnel(target)).status, target).toBe(403);
+    for (const target of ["shop.example:443", "[::1]:443", "1.1.1.1:443"]) expect((await tunnel(target)).status, target).toBe(200);
+  });
+
+  it("is refused to a connection that is gone, or that is inside a tunnel already", async () => {
+    const { made, tunnel, port } = await gate(outside);
+    let said = "";
+    const gone = new Duplex({ read: () => undefined, write: (chunk, _encoding, done) => ((said += String(chunk)), done()) });
+    (made as unknown as { server: Server }).server.emit("connect", { url: "shop.example:443" }, gone, Buffer.alloc(0));
+    await wait(50);
+    expect(said).toContain("403");
+    const { socket } = await tunnel("shop.example:443");
+    const inner = connectSecurely({ socket, rejectUnauthorized: false }, () => inner.write("CONNECT other.example:443 HTTP/1.1\r\nHost: a\r\n\r\n"));
+    expect(String(await new Promise((done) => inner.once("data", done)))).toContain("403");
+    expect([...tunnelsOf(made).values()]).toEqual(["shop.example:443"]);
+    expect(port).toBeGreaterThan(0);
+  });
+
+  it("answers only for the site it was opened to, and only while it is known which that is", async () => {
+    const lookedUp: string[] = [];
+    const { made, tunnel } = await gate({ ...outside, lookup: async (host) => (lookedUp.push(host), []) });
+    const askInside = async (target: string, isNamed = true) => {
+      const { socket } = await tunnel("shop.example:443");
+      const inner = connectSecurely({ socket, rejectUnauthorized: false });
+      await once(inner, "secureConnect");
+      if (!isNamed) tunnelsOf(made).clear();
+      inner.write(`GET ${target} HTTP/1.1\r\nHost: other.example\r\n\r\n`);
+      const answer = String(await new Promise((done) => inner.once("data", done)));
+      inner.destroy();
+      return answer.split(" ")[1];
+    };
+    expect(await askInside("http://other.example/")).toBe("403");
+    expect(await askInside("/", false)).toBe("403");
+    expect(lookedUp).toEqual([]);
+    await askInside("/");
+    expect(lookedUp).toEqual(["shop.example"]);
+    await wait(100);
+    expect(tunnelsOf(made).size).toBe(0);
+  });
+
+  it("is the only way to https: a plain request for it, or for another kind of address, is refused", async () => {
+    const garden = await secureSite("garden.example");
+    const { raw } = await gate({ ...outside, trusted: garden.cert });
+    for (const kind of ["https", "ftp", "ws"]) expect(await raw(`GET ${kind}://garden.example:${garden.port}/ HTTP/1.1\r\nHost: a\r\n\r\n`, 200), kind).toContain("403");
+    expect(garden.asked).toEqual([]);
+  });
+
+  it("is closed when nothing comes through it, and a site that never finishes its handshake is given up", async () => {
+    const mute = await rawSite(() => undefined);
+    const { tunnel, getSecurely, made } = await gate({ ...outside, times: { connectMs: 200, answerMs: 5_000, silenceMs: 5_000, wholeMs: 5_000 } });
+    const start = Date.now();
+    const { socket } = await tunnel("shop.example:443");
+    await Promise.all([once(socket, "close"), getSecurely(`https://mute.example:${mute}/`).then(({ status }) => expect(status).toBe(403))]);
+    expect(Date.now() - start).toBeLessThan(2_000);
+    expect(made.takeRefusals().join()).toContain("mute.example (no safe connection to it");
+  });
+});
+
 describe("safe connections through the gate", () => {
   it("are opened by the gate, which checks the site's own certificate and name", async () => {
     const garden = await secureSite("garden.example");
@@ -366,7 +522,7 @@ describe("safe connections through the gate", () => {
 });
 
 describe("a site that misbehaves", () => {
-  const QUICK = { answerMs: 300, silenceMs: 200, wholeMs: 1_500 };
+  const QUICK = { connectMs: 300, answerMs: 300, silenceMs: 200, wholeMs: 1_500 };
   const misbehaving = { rules: new LoopbackIsPublic([]), times: QUICK };
 
   it("cannot make the gate throw with a status, a header or a trailer that Node refuses", async () => {
@@ -386,7 +542,7 @@ describe("a site that misbehaves", () => {
     const answer = getSecurely(`https://slow.example:${(server.address() as AddressInfo).port}/`).catch(() => "dropped");
     while (!isAsked) await new Promise((done) => setTimeout(done, 5));
     const shut = await gate({}, false);
-    expect((await shut.tunnel("slow.example:443")).status).toBe(403);
+    expect((await shut.tunnel("slow.example")).status).toBe(403);
     const connections = [made, shut.made].flatMap((one) => [...(one as unknown as { sockets: Set<Socket> }).sockets]);
     expect(connections).toHaveLength(5);
     for (const connection of connections) for (const which of ["first", "second"]) expect(() => connection.emit("error", new Error(which))).not.toThrow();
@@ -468,7 +624,7 @@ describe("the gate under malformed traffic", () => {
     try {
       const bad = await rawSite((socket) => (random() < 0.1 ? void (socket.write(answer()), socket.resetAndDestroy()) : void socket.end(answer())));
       const good = await site("fine");
-      const { get, getSecurely, raw } = await gate({ rules: new LoopbackIsPublic([]), times: { answerMs: 200, silenceMs: 100, wholeMs: 400 }, digestAllowed: async (one) => (random() < 0.5 ? one.digest : null) });
+      const { get, getSecurely, raw } = await gate({ rules: new LoopbackIsPublic([]), times: { connectMs: 200, answerMs: 200, silenceMs: 100, wholeMs: 400 }, digestAllowed: async (one) => (random() < 0.5 ? one.digest : null) });
       await inTurns(ANSWERS, (i) => (i % 8 ? get(`http://bad.example:${bad}/`) : getSecurely(`https://bad.example:${bad}/`)).catch(() => undefined));
       const TARGETS = [`http://bad.example:${bad}/`, `http://bad.example:${good.port}/`, "http://", "/", "*", "https://a.example/", "ftp://a/", `bad.example:${bad}`, "[::1]:x", ":0", "http://a:99999/", "http://%zz/", ""];
       const METHODS = ["GET", "HEAD", "POST", "CONNECT", "CONNECT", "OPTIONS", "TRACE", "PRI", "G\u0000T", ""];

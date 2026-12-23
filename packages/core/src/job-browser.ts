@@ -16,8 +16,7 @@ const BYTES_PER_MB = 1024 * 1024;
 const MS_PER_MINUTE = 60_000;
 const DEVTOOLS_IN = 3;
 const DEVTOOLS_OUT = 4;
-const CALL_TIMEOUT_MS = 20_000;
-const LOAD_TIMEOUT_MS = 20_000;
+const TIMES = { callMs: 20_000, loadMs: 20_000 };
 const LOAD_CHECK_MS = 150;
 const SETTLE_MS = 400;
 const SETTLE_AFTER_STEP_MS = 800;
@@ -215,6 +214,7 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 export class JobBrowser {
   readonly visited = new Map<string, string>();
   private gate: JobBrowserGate;
+  private times = TIMES;
   private proc: ChildProcess | undefined;
   private profile: string | undefined;
   private toChrome: Writable | undefined;
@@ -493,7 +493,7 @@ export class JobBrowser {
   }
 
   private async firstTab(): Promise<void> {
-    const deadline = Date.now() + CALL_TIMEOUT_MS;
+    const deadline = Date.now() + this.times.callMs;
     while (!this.tabs.length) {
       this.mustRun();
       if (Date.now() > deadline) throw new BrowserError("Chrome opened no page.");
@@ -596,9 +596,9 @@ export class JobBrowser {
     if (!toChrome || this.ended !== undefined) return Promise.reject(new BrowserError(`The browser was closed: ${this.ended ?? "it is not running"}.`));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      const waiter: Waiter = { resolve: resolve as (value: unknown) => void, reject, timer: setTimeout(() => giveUp(), CALL_TIMEOUT_MS) };
+      const waiter: Waiter = { resolve: resolve as (value: unknown) => void, reject, timer: setTimeout(() => giveUp(), this.times.callMs) };
       const giveUp = () => {
-        if (this.asking) return void (waiter.timer = setTimeout(giveUp, CALL_TIMEOUT_MS));
+        if (this.asking) return void (waiter.timer = setTimeout(giveUp, this.times.callMs));
         this.waiting.delete(id);
         reject(new BrowserError(`Chrome did not answer ${method}.`));
       };
@@ -700,13 +700,13 @@ export class JobBrowser {
   }
 
   private async settle(quietMs = SETTLE_MS): Promise<void> {
-    let deadline = Date.now() + LOAD_TIMEOUT_MS;
+    let deadline = Date.now() + this.times.loadMs;
     await pause(quietMs);
     while (Date.now() < deadline && this.isRunning) {
       if (this.asking) {
         while (this.asking && this.isRunning) await pause(LOAD_CHECK_MS);
         await pause(quietMs);
-        deadline = Date.now() + LOAD_TIMEOUT_MS;
+        deadline = Date.now() + this.times.loadMs;
         continue;
       }
       const state = this.attaching ? "loading" : await this.evaluate<string>(this.tab, "document.readyState").catch(() => "loading");

@@ -17,6 +17,7 @@ import { closers, closeWorlds, lookup, page, processesWith, profilesIn, PublicLo
 afterEach(closeWorlds);
 afterAll(() => rmSync(PROFILES, { recursive: true, force: true }));
 
+const A_DAY_MS = 86_400_000;
 const HOST = "127.0.0.1:4400";
 const FAKE_CHROME = "/no/such/chrome";
 const PROFILES = mkdtempSync(join(tmpdir(), "annex-browser-tasks-profiles-"));
@@ -267,6 +268,22 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     expect(events(task, "browser")).toHaveLength(1);
     expect(env.asked).toHaveLength(1);
     expect([isGone(), profilesIn(PROFILES)]).toEqual([true, []]);
+  });
+
+  it("closes the browser when the job's time is used up, before the job counts as over", async () => {
+    const env = await real({ "shop.example/": page("<button>Buy</button>") });
+    env.replies.push(call("browser_open", { url: env.at("/") }), call("browser_click", { n: 1 }), call("browser_read"));
+    const { id } = (await env.start()).body;
+    const question = await nextQuestion(env.tasks, id);
+    const realNow = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + A_DAY_MS);
+    try {
+      await env.ask(`/api/tasks/${id}/approvals/${question.id}`, { decision: "deny" });
+      expect((await env.ended(id)).result).toContain("ran out of time");
+      expect([isGone(), profilesIn(PROFILES), env.asked.length]).toEqual([true, [], 2]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("counts a page it opened as read when a report names it, and hands a picture to a model that sees", async () => {

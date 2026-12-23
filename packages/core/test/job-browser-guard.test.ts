@@ -1,6 +1,6 @@
 import { chmodSync, existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { createServer as createSecureServer } from "node:tls";
+import { createServer as createSecureServer, type Server as SecureServer } from "node:tls";
 import { createSocket } from "node:dgram";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -45,13 +45,21 @@ describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser,
   it("open many windows, download a file, or be opened with a name and password in its address", async () => {
     const w = await world({
       "shop.example/": page(`<button onclick="window.open('/')">Open</button>`),
+      "shop.example/links": page(`<a download="planted.txt" href="data:text/plain,planted">Save</a><script>setTimeout(() => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["planted"])); a.download = "planted.bin"; document.body.append(a); a.click(); }, 100)</script>`),
       "shop.example/file": { headers: { "content-disposition": "attachment; filename=planted.bin" }, body: "planted" },
     }, { answer: () => true });
+    const inner = w.browser as unknown as { send: (method: string, params: Record<string, unknown>, session?: string) => Promise<unknown> };
+    const send = inner.send.bind(w.browser);
+    const told: string[] = [];
+    inner.send = (method, params, session) => (told.push(`${method} ${JSON.stringify(params)}`), send(method, params, session));
     let read = await w.use("browser_open", { url: w.at("shop.example/") });
+    expect(told).toContainEqual(expect.stringMatching(/^Browser\.setDownloadBehavior \{"behavior":"deny","browserContextId":/));
     for (let i = 0; i < 4; i++) read = await w.use("browser_click", { n: 1 });
     expect(read.output).not.toContain("more than 5 windows");
     expect((await w.use("browser_click", { n: 1 })).output).toContain("A page tried to open more than 5 windows.");
     await w.use("browser_open", { url: w.at("shop.example/file") });
+    const links = await w.use("browser_open", { url: w.at("shop.example/links") });
+    await w.use("browser_click", { n: w.numberOf(links, "Save") });
     await pause(LONG_ENOUGH_TO_ARRIVE_MS);
     const files = readdirSync(w.profiles, { recursive: true, encoding: "utf8" }).map((name) => join(w.profiles, name));
     expect(files.filter((file) => file.includes("planted") || (lstatSync(file).isFile() && readFileSync(file, "utf8") === "planted"))).toEqual([]);
@@ -76,6 +84,14 @@ describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser,
     expect(asked.filter((line) => line !== "GET /favicon.ico")).toEqual(["GET /"]);
     const { targetInfos } = await (driven.browser as unknown as { send: (method: string, params: unknown) => Promise<{ targetInfos: { type: string; url: string }[] }> }).send("Target.getTargets", { filter: [{}] });
     expect(targetInfos.filter(({ type, url }) => /extension|service_worker|background/.test(`${type} ${url}`))).toEqual([]);
+  });
+
+  it("be reached over a connection that is not the gate's own", async () => {
+    const { key, cert } = newCertificate("job browser gate");
+    const w = await world({}, { access: { sites: ["safe.example"] } });
+    const { gate } = w.browser as unknown as { gate: { secureServer: SecureServer } };
+    gate.secureServer.setSecureContext({ key, cert });
+    expect((await w.use("browser_open", { url: "https://safe.example/" })).output).toContain("ERR_CERT_AUTHORITY_INVALID");
   });
 
   it("send packets around the gate", async () => {

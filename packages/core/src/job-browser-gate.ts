@@ -16,13 +16,12 @@ const CERTIFICATE_NAME = "job browser gate";
 const HTTP_1 = ["http/1.1"];
 const NO_COMMON_HTTP = /NO_APPLICATION_PROTOCOL$/;
 const TLS_HANDSHAKE = 22;
-const CONNECT_TIMEOUT_MS = 10_000;
 const MEASURE_MS = 100;
 const REFUSALS_KEPT = 20;
 const MAX_HEADER_BYTES = 64 * 1024;
 const MAX_SENT_BYTES = 64 * 1024;
 const MAX_INTERIM_ANSWERS = 5;
-const DEFAULT_TIMES: GateTimes = { answerMs: 30_000, silenceMs: 60_000, wholeMs: 10 * 60_000 };
+const DEFAULT_TIMES: GateTimes = { connectMs: 10_000, answerMs: 30_000, silenceMs: 60_000, wholeMs: 10 * 60_000 };
 const READING_METHODS = new Set(["GET", "HEAD"]);
 const OTHER_METHOD_HEADERS = ["x-http-method-override", "x-http-method", "x-method-override"];
 const NOT_FORWARDED = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
@@ -53,6 +52,7 @@ export interface SendingRequest {
 }
 
 export interface GateTimes {
+  connectMs: number;
   answerMs: number;
   silenceMs: number;
   wholeMs: number;
@@ -134,7 +134,6 @@ export class JobBrowserGate {
     this.isOpen = false;
     this.isClosed = true;
     clearInterval(this.measuring);
-    this.dropTickets();
     if (this.server.listening) this.server.close();
     for (const socket of this.sockets) socket.destroy();
   }
@@ -155,12 +154,13 @@ export class JobBrowserGate {
 
   private keep(socket: Duplex): void {
     survivesErrors(socket);
+    if (this.isClosed) return void socket.destroy();
     this.sockets.add(socket);
     socket.once("close", () => this.sockets.delete(socket));
   }
 
   private measure(): void {
-    if (!this.isOpen || this.bytes <= this.options.maxBytes) return;
+    if (this.bytes <= this.options.maxBytes) return;
     this.close();
     this.options.onOverLimit();
   }
@@ -200,7 +200,6 @@ export class JobBrowserGate {
 
   private checkConnected(host: string, port: number, socket: Socket, isListed: boolean): void {
     try {
-      if (!this.isOpen) this.refuse(host, "the browser is closed");
       this.checkAddress(host, port, socket.remoteAddress ?? "", isListed);
     } catch (e) {
       socket.destroy();
@@ -216,7 +215,7 @@ export class JobBrowserGate {
       this.lines.delete(socket);
       this.bytesOfClosedLines += bytesOn(socket);
     });
-    await opened(socket, "connect");
+    await opened(socket, "connect", this.times.connectMs);
     return socket;
   }
 
@@ -225,7 +224,7 @@ export class JobBrowserGate {
     const socket = connectSecurely({ rejectUnauthorized: true, socket: line, host, ALPNProtocols: HTTP_1, ...(isIP(host) ? {} : { servername: host }), ...(trusted ? { ca: trusted } : {}) });
     this.keep(socket);
     try {
-      await opened(socket, "secureConnect");
+      await opened(socket, "secureConnect", this.times.connectMs);
     } catch (e) {
       const code = (e as NodeJS.ErrnoException).code ?? "it did not answer";
       this.refuse(host, NO_COMMON_HTTP.test(code) ? "it speaks only HTTP/2, which this browser cannot" : `no safe connection to it: ${code}`);
@@ -237,8 +236,8 @@ export class JobBrowserGate {
     this.keep(client);
     try {
       const target = req.url ?? "";
-      if (!this.isOpen || client instanceof TLSSocket || !TUNNEL_TARGET.test(target) || client.remotePort === undefined) return void client.end(REFUSED_TUNNEL);
-      client.setTimeout(CONNECT_TIMEOUT_MS, () => client.destroy());
+      if (client instanceof TLSSocket || !TUNNEL_TARGET.test(target) || client.remotePort === undefined) return void client.end(REFUSED_TUNNEL);
+      client.setTimeout(this.times.connectMs, () => client.destroy());
       client.write(OPEN_TUNNEL);
       const first = head.length ? head : ((await once(client, "data")) as [Buffer])[0];
       client.pause();
@@ -300,8 +299,8 @@ export class JobBrowserGate {
     const addresses = await this.addressesOf(host, port, isListed);
     if (isListed && !this.hasTicket(req, url)) this.refuse(host, "a host on your network, asked for by something other than its own page");
     const body = READING_METHODS.has(req.method!) ? undefined : await this.bodyAllowed(req, url, host);
-    if (res.destroyed) return;
     const line = await this.reach(host, port, addresses, isListed);
+    if (res.destroyed) return void line.destroy();
     res.once("close", () => line.destroy());
     const site = url.protocol === "https:" ? await this.secured(line, host) : line;
     await this.exchange(site, req, url, body, res);
@@ -357,7 +356,6 @@ export class JobBrowserGate {
     } finally {
       clearTimeout(whole);
       clearTimeout(untilAnswer);
-      site.destroy();
     }
   }
 }
@@ -372,9 +370,9 @@ function isChromesOwn(req: IncomingMessage): boolean {
   return req.headers["sec-fetch-site"] === "none" && req.headers["sec-fetch-mode"] !== "navigate";
 }
 
-function opened(socket: Socket, event: "connect" | "secureConnect"): Promise<void> {
+function opened(socket: Socket, event: "connect" | "secureConnect", ms: number): Promise<void> {
   return new Promise((done, failed) => {
-    const timer = setTimeout(() => socket.destroy(new Error("it did not answer")), CONNECT_TIMEOUT_MS);
+    const timer = setTimeout(() => socket.destroy(new Error("it did not answer")), ms);
     socket.once(event, () => {
       clearTimeout(timer);
       done();
@@ -396,7 +394,6 @@ function answerTo(onward: ClientRequest, body: Buffer | undefined): Promise<Inco
     onward.on("information", () => {
       if (++interim > MAX_INTERIM_ANSWERS) onward.destroy(new Error("the site never came to its answer"));
     });
-    onward.on("upgrade", (_answer, socket: Duplex) => socket.destroy());
     onward.once("response", (answer) => {
       survivesErrors(answer);
       done(answer);

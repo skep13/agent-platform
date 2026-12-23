@@ -34,7 +34,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     const w = await world({
       "shop.example/": page(`<button onclick="fetch('/one', { method: 'POST', body: new URLSearchParams({ q: 'a b', password: 'hunter2' }) }).then(() => fetch('/two', { method: 'PUT', body: '{&quot;pin&quot;: 1234, &quot;n&quot;: 5}' }))">Twice</button>
         <form method=post action="/form" onsubmit="this.n.value = 'changed'"><input name=n value=shown><button>Order</button></form>
-        <form method=post action="/again" onsubmit="fetch('/again', { method: 'POST', body: new URLSearchParams({ n: '1' }) })"><input name=n value=1><button>Repeat</button></form>
+        <form method=post action="/again" onsubmit="fetch('/again', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'n=1' })"><input name=n value=1><button>Repeat</button></form>
         <form method=post action="/moved"><input type=password name=p value="hunter2"><input name=k value=1><button>Move</button></form>`),
       "shop.example/one": "ok",
       "shop.example/two": "ok",
@@ -93,6 +93,32 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     await press("Honest");
     expect(w.asked).toHaveLength(1);
     expect(w.outside.asked.at(-1)).toBe("POST shop.example/plain password=hunter2");
+  });
+
+  it("have two questions put at once, or have a question cut short by the browser's own waiting times", async () => {
+    let [open, most] = [0, 0];
+    const w = await world({
+      "shop.example/": page(`<button onclick="fetch('/a', { method: 'POST' }); fetch('/b', { method: 'POST' })">Both</button>
+        <button onclick="const r = new XMLHttpRequest(); r.open('POST', '/held', false); r.send('x'); document.title = r.responseText">Hold</button>
+        <button onclick="fetch('/a', { method: 'POST' }).then(() => setTimeout(() => (document.title = 'settled'), 600))">Later</button>`),
+      "shop.example/a": "ok", "shop.example/b": "ok", "shop.example/held": "answered",
+    }, {
+      answer: async (q) => {
+        if (presses(q)) return true;
+        most = Math.max(most, ++open);
+        await pause(q.command.includes("/held") ? 2_500 : 1_300);
+        open--;
+        return true;
+      },
+    });
+    const read = await w.use("browser_open", { url: w.at("shop.example/") });
+    (w.browser as unknown as { times: { callMs: number; loadMs: number } }).times = { callMs: 1_000, loadMs: 1_000 };
+    expect((await w.use("browser_click", { n: w.numberOf(read, "Both") })).ok).toBe(true);
+    expect(w.outside.asked.filter((line) => line.startsWith("POST")).sort()).toEqual(["POST shop.example/a", "POST shop.example/b"]);
+    expect([most, open]).toEqual([1, 0]);
+    expect((await w.use("browser_click", { n: w.numberOf(read, "Later") })).output).toContain("Title: settled");
+    const held = await w.use("browser_click", { n: w.numberOf(read, "Hold") });
+    expect(held.output).toContain("Title: answered");
   });
 
   it("have many questions put to the owner in one step", async () => {
