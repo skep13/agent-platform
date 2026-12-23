@@ -42,6 +42,19 @@ describe("what a page inside the phone app may call", () => {
   });
 });
 
+describe("the crates", () => {
+  it("raises the parts whose older releases break the wipe and the notifications", () => {
+    const lock = read("src-tauri/Cargo.lock");
+    const version = (name: string) => lock.match(new RegExp(`name = "${name}"\nversion = "(\\d+)\\.(\\d+)\\.(\\d+)"`))!.slice(1).map(Number);
+    const isAtLeast = (name: string, [major, minor, patch]: [number, number, number]) => {
+      const [x, y, z] = version(name) as [number, number, number];
+      return x > major || (x === major && (y > minor || (y === minor && z >= patch)));
+    };
+    expect(isAtLeast("wry", [0, 57, 2])).toBe(true);
+    expect(isAtLeast("tauri-plugin-notification", [2, 8, 1])).toBe(true);
+  });
+});
+
 describe("the Android project", () => {
   it("asks for the network, the camera and notifications, and drops what plugins add", () => {
     const asked = [...manifest.matchAll(/<uses-permission android:name="android\.permission\.(\w+)"( tools:node="remove")?/g)];
