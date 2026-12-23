@@ -82,8 +82,9 @@ picked: with no host jail and `allowUnsandboxed: false`, its `usage.reason`
 says so. That holds even with a task container set up, since a container has
 no CLI login either.
 
-If `subscription-usage.json` cannot be read, is not valid, or holds a time
-more than five minutes in the future, the core still starts, both routes stay
+If `subscription-usage.json` cannot be read, is not valid, lacks a route's runs
+(only opencode's and ArtyCode's may both be missing, as in a file from before
+they were routes), or holds a time more than five minutes in the future, the core still starts, both routes stay
 offline with a reason naming the file, the core prints the problem at start,
 and `annex doctor` shows a failing Subscriptions check. The file is left as
 it is: check it, or delete it to reset the counts, then restart.
@@ -258,8 +259,11 @@ Without a container, the existing macOS or bubblewrap jail is used. It has a
 private HOME, blocks outbound provider traffic, hides protected paths and
 makes git metadata read-only. The protected paths include the CLIs' saved
 logins and settings (`~/.claude`, `~/.claude.json`, `~/.codex`,
-`~/.config/claude`, and `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
-no jailed command in any coding task can read them. Consequently the host login and normal cloud
+`~/.config/claude`, `~/.local/share/opencode`, `~/.config/arty-cli`, and
+`$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
+no jailed command in any coding task can read them. The opencode and ArtyCode
+folders are also hidden under `$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` when
+those are set. Consequently the host login and normal cloud
 CLI operation are not available there. This implementation does not weaken
 those rules or manufacture an authenticated sandbox. A usable authenticated
 sandbox remains an owner provisioning concern and needs separate verification.

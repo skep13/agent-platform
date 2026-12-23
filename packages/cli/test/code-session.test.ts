@@ -72,6 +72,18 @@ describe("annex code", () => {
     expect((await run(["n", "k"])).calls).toContain("answer ab12 deny");
   });
 
+  it("answers nothing when a question is given up on, as with Ctrl-C, and leaves the task waiting", async () => {
+    const fake = fakeClient();
+    const out: string[] = [];
+    const ask = async (question: string) => {
+      if (question.includes("Run ")) throw new Error("aborted");
+      return "k";
+    };
+    await codeSession(fake.client, "fix sum", {}, (t) => out.push(t), { ask }, { reconnectDelayMs: 0 });
+    expect(fake.calls.filter((call) => call.startsWith("answer"))).toEqual([]);
+    expect(out.join("\n")).toContain("No answer given here. The task waits; answer it in the app.");
+  });
+
   it("sends a revision note and keeps watching", async () => {
     const fake = fakeClient();
     const r = await run(["y", "r use tabs", "k"], fake);

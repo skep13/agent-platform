@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -126,6 +126,49 @@ describe("preview store", () => {
   });
 });
 
+describe("what a preview copies and serves", () => {
+  it("leaves out links inside a site's folder, so they bring in nothing from elsewhere", () => {
+    const root = workCopy();
+    const outside = tmp("outside");
+    writeFileSync(join(outside, "key.txt"), "private");
+    symlinkSync(join(outside, "key.txt"), join(root, "site/key.txt"));
+    symlinkSync(outside, join(root, "site/more"), "junction");
+    const store = new PreviewStore(tmp("store"));
+    const p = store.add("c", root, { kind: "site", title: "x", path: "site/index.html" });
+    expect(readdirSync(join(store.dir, p.id, "files")).sort()).toEqual(["css", "index.html"]);
+  });
+
+  it("serves nothing through a link that turns up in the copy later", () => {
+    const outside = tmp("outside");
+    writeFileSync(join(outside, "key.txt"), "private");
+    const store = new PreviewStore(tmp("store"));
+    const p = store.add("c", workCopy(), { kind: "site", title: "x", path: "site/index.html" });
+    symlinkSync(outside, join(store.dir, p.id, "files/more"), "junction");
+    expect(existsSync(join(store.dir, p.id, "files/more/key.txt"))).toBe(true);
+    expect(store.file(p.id, "more/key.txt")).toBeNull();
+  });
+
+  it("takes a site of exactly the most bytes, and refuses one byte more", () => {
+    const root = tmp("heavy");
+    const page = "<p>hi</p>";
+    writeFileSync(join(root, "index.html"), page);
+    writeFileSync(join(root, "film.bin"), "");
+    const store = new PreviewStore(tmp("store"));
+    const show = () => store.add("c", root, { kind: "site", title: "x", path: "index.html" });
+    truncateSync(join(root, "film.bin"), PREVIEW_LIMITS.bytes - page.length);
+    expect(show().entry).toBe("index.html");
+    truncateSync(join(root, "film.bin"), PREVIEW_LIMITS.bytes - page.length + 1);
+    expect(show).toThrow(/too big/);
+    expect(PREVIEW_LIMITS.bytes).toBe(25 * 1024 * 1024);
+  });
+
+  it.each([false, true])("may send no form anywhere and be framed only by the app (local only: %s)", (offline) => {
+    const rules = previewPolicy("localhost", offline).split("; ");
+    expect(rules).toContain("form-action 'none'");
+    expect(rules).toContain("frame-ancestors 'self'");
+  });
+});
+
 describe("report sources", () => {
   const fetched = new Map([["https://a.example/one", ""], ["https://b.example/two", "Two"]]);
 
@@ -225,6 +268,7 @@ describe("previews in a chat", () => {
     expect(previewPolicy("[::1]:4400")).toMatch(/http:\/\/\[::1\]:4400/);
     expect(previewPolicy("x' ; script-src *")).toMatch(/script-src 'none'/);
     expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(page.headers.get("referrer-policy")).toBe("no-referrer");
     expect((await app.request(`/api/previews/${pid}`)).headers.get("location")).toBe(`/api/previews/${pid}/`);
     expect((await app.request(`/api/previews/${"x".repeat(22)}/`)).status).toBe(404);
     expect((await app.request(`/api/previews/${pid}/../preview.json`)).status).toBe(404);

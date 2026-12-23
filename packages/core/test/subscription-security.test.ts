@@ -302,6 +302,19 @@ describe("repository files cannot widen a CLI's own permissions", () => {
     expect(workers.status("opencode").hour).toBe(0);
   });
 
+  it.each([
+    ["an empty map", {}],
+    ["no Claude Code runs", { "codex-cli": [] }],
+    ["only one of the two later routes", { "claude-code": [], "codex-cli": [], artycode: [] }],
+  ])("turns every route off for a usage file with %s, rather than starting the limits over", (_what, content) => {
+    const dataDir = temp();
+    writeFileSync(join(dataDir, "subscription-usage.json"), JSON.stringify(content));
+    const cfg = normalizeConfig({ dataDir, subscriptions: { "codex-cli": entry(), opencode: entry() } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    expect(workers.ledgerProblem).toMatch(/runs are missing/);
+    for (const id of ["codex-cli", "opencode"] as const) expect(workers.status(id).available).toBe(false);
+  });
+
   it("falls back to an API worker when a repository's .codex folder refuses the route", async () => {
     const workspace = repo();
     mkdirSync(join(workspace, ".codex"));
