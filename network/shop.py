@@ -18,6 +18,7 @@ import re
 import secrets
 import time
 
+import lending
 import tools
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -320,6 +321,7 @@ class RoomShop:
         if s.num("keep_shots_days") > 0:
             s.q("DELETE FROM shots WHERE ts<?", (shots,))
         s.q("DELETE FROM shots WHERE run_id NOT IN (SELECT id FROM runs)")
+        s.q("DELETE FROM lent_time WHERE ended<?", (now - lending.LENT_KEPT_SECONDS,))
 
 
 def tool_files(code, text):

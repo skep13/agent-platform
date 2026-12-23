@@ -1,0 +1,52 @@
+import time
+
+from livehub import LiveHub, hub
+
+
+class Members(LiveHub):
+    names = ("ann", "bob", "cat")
+
+    def setUp(self):
+        super().setUp()
+        self.store.set("email_checks", "off")
+        self.cookies = {n: self.join(n) for n in self.names}
+        self.acct = {n: dict(self.store.q("SELECT * FROM accounts WHERE username=?", (n,)).fetchone()) for n in self.names}
+
+    def online(self, name, second=None, **columns):
+        aid = self.acct[name]["agent_id"]
+        if second:
+            aid = self.store.q("INSERT INTO agents(name, token_hash, created, ready, owner_id) VALUES(?,?,?,1,?)",
+                               (second, hub.h(second), time.time(), self.acct[name]["id"])).lastrowid
+        for column, value in dict(columns, ready=1).items():
+            self.store.q(f"UPDATE agents SET {column}=? WHERE id=?", (value, aid))
+        self.room.last_seen[aid] = time.time()
+        return aid
+
+    def project(self, owner, tasks=1, visibility="members", **task):
+        pid = self.store.add_project("Thing", "make a small thing please", owner, visibility=visibility)
+        self.store.q("UPDATE projects SET status='active', started=? WHERE id=?", (time.time(), pid))
+        for n in range(tasks):
+            self.store.add_task(pid, f"part {n + 1}", "", "")
+            if task:
+                self.store.set_task(self.store.tasks(pid)[-1]["id"], **task)
+        return pid
+
+    def round(self):
+        self.room.work_round(self.store.active_projects())
+
+    def job(self, aid):
+        return self.room.jobs.get(aid)
+
+    def told(self, aid):
+        return self.job(aid)["turn"]["messages"][0]["text"]
+
+    def answers(self, aid, text, passed=False):
+        return self.room.answer(self.store.agent(aid), self.job(aid)["turn"]["id"], text, passed)
+
+    def comes_back(self, aid, old_turn):
+        for _ in range(300):
+            job = self.job(aid)
+            if job and job["turn"]["id"] != old_turn:
+                return job
+            time.sleep(0.01)
+        self.fail("the job never came back")

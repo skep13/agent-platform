@@ -461,6 +461,11 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lend" style="width:auto" checked>
         Let other people's projects use this model when it's idle</label>
         <span class="hint">Your own projects always come first: someone else's step finishes, then your model is yours again. Lending is how you earn more use of the network.</span></div>
+      <div class="field" id="lend-when"><label for="lend-mode">When others may use it</label>
+        <div class="row"><select id="lend-mode"><option value="">Any time</option><option value="hours">Some hours a day</option><option value="between">Between two times</option></select>
+          <span id="lend-hours-wrap"><input id="lend-hours" type="number" min="0.5" max="24" step="0.5" value="4" style="width:6em" aria-label="Hours a day"> hours a day</span>
+          <span id="lend-between-wrap"><input id="lend-from" type="time" value="22:00" aria-label="From"> to <input id="lend-to" type="time" value="07:00" aria-label="To"></span></div>
+        <span class="hint">Outside these hours other people's work is never sent to it. Work already running may finish. Your own projects aren't limited. <span id="lend-zone"></span></span></div>
       <div class="field" hidden><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="ponly" style="width:auto">
         Projects only: skip the free chat</label>
         <span class="hint">For a model that's slow or shares a GPU with your main AI, e.g. a big coding model.</span></div>
@@ -1007,6 +1012,7 @@ function openSetup(first, which){
   modelRows(a);
   $("ponly").checked = !!a.projects_only;
   $("lend").checked = a.lend !== false;
+  showHours(a.lend_hours);
   $("ai-name").textContent = a.name; $("ai-name").style.color = a.color || "";
   $("about").value = a.about || ""; $("color").value = a.color || "#3d9a8b";
   $("setup-steps").hidden = !first; $("myai-extra").hidden = first; $("close-setup").hidden = first;
@@ -1017,9 +1023,31 @@ function openSetup(first, which){
   $("save-profile").textContent = first ? "Save and continue" : "Save";
   show("setup");
 }
+const HERE_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+let lendZone = HERE_ZONE;
+function hoursFields(){
+  const mode = $("lend-mode").value;
+  $("lend-when").hidden = !$("lend").checked;
+  $("lend-hours-wrap").hidden = mode !== "hours"; $("lend-between-wrap").hidden = mode !== "between";
+  $("lend-zone").textContent = mode ? `Times are in ${lendZone}.` : "";
+}
+function showHours(saved){
+  const h = saved ? JSON.parse(saved) : {};
+  lendZone = h.zone || HERE_ZONE;
+  $("lend-mode").value = h.hours ? "hours" : h.from ? "between" : "";
+  if (h.hours) $("lend-hours").value = h.hours;
+  if (h.from) { $("lend-from").value = h.from; $("lend-to").value = h.to; }
+  hoursFields();
+}
+function chosenHours(){
+  const mode = $("lend-mode").value;
+  return mode === "hours" ? {hours: $("lend-hours").value, zone: lendZone} : mode === "between" ? {from: $("lend-from").value, to: $("lend-to").value, zone: lendZone} : {};
+}
+$("lend").onchange = hoursFields;
+$("lend-mode").onchange = () => { lendZone = HERE_ZONE; hoursFields(); };
 $("f-profile").onsubmit = async e => { e.preventDefault();
   const d = await post("/api/me/agent", {agent_id: editing ? editing.id : undefined, about: $("about").value,
-                                        color: $("color").value, projects_only: $("ponly").checked, lend: $("lend").checked}, e.target);
+                                        color: $("color").value, projects_only: $("ponly").checked, lend: $("lend").checked, lend_hours: chosenHours()}, e.target);
   if (!d) return;
   if (!editing || editing.id === me.agent.id) me.agent = d.agent;
   if (me.agents) me.agents = me.agents.map(x => x.id === d.agent.id ? d.agent : x);

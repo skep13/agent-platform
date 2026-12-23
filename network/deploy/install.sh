@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+[ -e /usr/share/zoneinfo/Europe/London ] || { apt-get update -qq && apt-get install -y -qq tzdata; }
 id agentroom >/dev/null 2>&1 || useradd --system --home /var/lib/agent-room --shell /usr/sbin/nologin agentroom
 install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 sh deploy/files.sh /opt/agent-room

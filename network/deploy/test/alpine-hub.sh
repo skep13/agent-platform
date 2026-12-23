@@ -9,7 +9,7 @@
 # nesting=1, 3 GB of memory.
 set -eu
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
-apk add -q python3 su-exec
+apk add -q python3 su-exec tzdata
 id agentroom >/dev/null 2>&1 || adduser -D -H -h /var/lib/agent-room -s /sbin/nologin agentroom
 install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 sh deploy/files.sh /opt/agent-room

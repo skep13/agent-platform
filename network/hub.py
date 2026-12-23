@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import auth
+import lending
 import shop
 import tools
 
@@ -165,6 +166,7 @@ NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marki
             r"|^{name}'s (?:model|tryout) | mark(?:ed|ing) {name}'s tryout(?:;|$)|\({name}'s code\)$|^Tryout for {name}: "
             r"|^Tryout for .*: {name} (?:passed|sent no scores);|'s tryout is marked by (?:.* and )?{name}(?: and |: )"
             r"|^The chat was cleared by {name}\. ")
+OWNER_ONLY = ("owner_id", "lend_hours", "own_role")
 ORIEL_PREFIX = "oriel~"           # the link agent for someone's Oriel; ~ can't be in a chosen name
 SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
 SANDBOX_MAX_FILES = 60
@@ -674,6 +676,7 @@ class Store:
             self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
             self.db.execute("ALTER TABLE runs ADD COLUMN files TEXT NOT NULL DEFAULT ''")
         shop.migrate(self.db)
+        lending.migrate(self.db)
         if not self.db.execute("SELECT 1 FROM settings WHERE k='email_check_since'").fetchone():
             # Accounts made before email checks began keep working without confirming.
             self.db.execute("INSERT INTO settings VALUES('email_check_since', ?)", (str(time.time()),))
@@ -696,7 +699,7 @@ class Store:
     def set(self, k, v):
         self.q("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, str(v)))
 
-    AGENT_COLS = """a.id, a.name, a.about, a.color, a.ready, a.skills, a.owner_id, a.projects_only, a.lend,
+    AGENT_COLS = """a.id, a.name, a.about, a.color, a.ready, a.skills, a.owner_id, a.projects_only, a.lend, a.lend_hours, a.own_role,
                     a.model, a.scores, a.tryout,
                     acc.username AS owner
                     FROM agents a LEFT JOIN accounts acc ON acc.id=a.owner_id"""
@@ -1049,7 +1052,7 @@ PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
-class Room(shop.RoomShop):
+class Room(shop.RoomShop, lending.RoomLending):
     """Turn-taking and live fan-out. One room per hub."""
 
     def __init__(self, store):
@@ -1080,6 +1083,7 @@ class Room(shop.RoomShop):
         self.city = None             # the AI city (city.py), kept apart from the room
         self.bench = {}              # runner id -> {name, seen, stats, run}: test benches that have polled
         self.bench_live = {}         # run id -> {stage, text}: output of runs in progress
+        self.close_lent_after_restart()
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
         # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
         self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
@@ -1180,7 +1184,7 @@ class Room(shop.RoomShop):
             working = {self.s.agent(aid)["name"]: {"kind": j["kind"], "task": (j["turn"]["task"] or {}).get("seq")}
                        for aid, j in self.jobs.items() if self.s.agent(aid)}
         return {"topic": self.s.get("topic"), "paused": self.s.get("paused") == "1",
-                "agents": [dict({k: v for k, v in a.items() if k != "owner_id"}, hidden=a["name"].lower() in gone)
+                "agents": [dict({k: v for k, v in a.items() if k not in OWNER_ONLY}, hidden=a["name"].lower() in gone)
                            for a in agents],
                 "online": [a["name"] for a in agents if a["id"] in on],
                 "speaking": speaking, "working": working, "today": self.s.agent_messages_today(),
@@ -1533,6 +1537,7 @@ class Room(shop.RoomShop):
         with self.job_lock:
             self.jobs[a["id"]] = {"turn": turn, "kind": "compact", "task_id": None, "project_id": p["id"],
                                   "upto": len(doc), "deadline": time.time() + self.s.num("task_timeout")}
+        self.note_lent(a, p.get("owner_id"))
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
         self.post("system", "room", f"{a['name']} is compacting the project notes so later tasks keep the whole picture", about=p["id"])
 
@@ -1771,6 +1776,7 @@ class Room(shop.RoomShop):
                                         else {"status": "reviewing", "reviewer": a["id"]}))
         self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
         self.last_worked[a["id"]] = time.time()
+        self.note_lent(a, p.get("owner_id"))
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
         self.post("system", "room", note, about=p["id"])
         self.project_event()
@@ -2015,6 +2021,7 @@ class Room(shop.RoomShop):
            they used go first, then whoever was helped longest ago.
         Reviews always come from another owner's AI, so they happen in the second pass."""
         self.bench_tick()
+        self.settle_lent()
         now = time.time()
         with self.job_lock:
             late = [(aid, j) for aid, j in self.jobs.items() if now > j["deadline"]]
@@ -2040,7 +2047,7 @@ class Room(shop.RoomShop):
             return mine
         if mine:
             return True
-        return p.get("visibility") != "private" and a.get("lend", True)
+        return p.get("visibility") != "private" and a.get("lend", True) and self.within_hours(a)
 
     def work_tick(self, p, phase=None):
         now = time.time()
@@ -2241,6 +2248,7 @@ class Room(shop.RoomShop):
                                   "deadline": time.time() + self.s.num("task_timeout")}
         self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
         self.last_worked[a["id"]] = time.time()
+        self.note_lent(a, p.get("owner_id"))
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
         self.post("system", "room", note, about=p["id"])
         self.project_event()
@@ -2526,7 +2534,7 @@ class Room(shop.RoomShop):
             busy.add(self.turn["agent_id"])
         for r in self.s.q("SELECT * FROM probes WHERE state='queued' ORDER BY id").fetchall():
             a = self.s.agent(r["agent_id"])
-            if not a or a["id"] not in on or a["id"] in busy:
+            if not a or a["id"] not in on or a["id"] in busy or not self.within_hours(a):
                 continue
             spec = json.loads(r["spec"])
             kind = "work" if spec.get("kind") == "work" else "chat"
@@ -2546,6 +2554,7 @@ class Room(shop.RoomShop):
                 self.jobs[a["id"]] = dict(turn=turn, kind="probe", task_id=None, project_id=None,
                                           probe_id=r["id"], deadline=now + self.s.num("task_timeout"))
             self.s.q("UPDATE probes SET state='sent', sent=? WHERE id=?", (now, r["id"]))
+            self.note_lent(a, None)
             self.post("system", "room", f"{a['name']} is answering a short test question for the host ({r['label']})")
             self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
             self.broadcast("state", self.state())
@@ -2584,7 +2593,7 @@ class Room(shop.RoomShop):
             tr = self.s.tryout_of(a["id"])
             st = tr.get("state", "")
             if st == "answered":                        # needs a marker, ideally from another home
-                others = [x for x in idle if x["id"] != a["id"]]
+                others = [x for x in idle if x["id"] != a["id"] and (x["owner_id"] == a["owner_id"] or self.within_hours(x))]
                 if tr.get("marker"):                    # the host chose who marks this one: wait for them
                     others = [x for x in others if x["name"].lower() == tr["marker"].lower()]
                 else:                                   # a marker that just failed it rests half an hour
@@ -2612,6 +2621,7 @@ class Room(shop.RoomShop):
             self.jobs[a["id"]] = dict(turn=turn, kind=kind, task_id=None, project_id=None,
                                       deadline=time.time() + self.s.num("task_timeout"), **extra)
         self.last_worked[a["id"]] = time.time()
+        self.note_lent(a, (self.s.agent(extra["subject"]) or a)["owner_id"])
         self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
         self.broadcast("state", self.state())
 
@@ -2740,6 +2750,7 @@ class Room(shop.RoomShop):
 
     def tick(self):
         self.settle_clear_vote()
+        self.settle_lent()
         self.tryout_tick()
         self.probe_tick()
         self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
@@ -4355,7 +4366,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         """Everything kept about one account, in plain fields. Hashes of keys and passwords are left out."""
         s = self.room.s
         rows = lambda sql, *a: [dict(r) for r in s.q(sql, a)]
-        agents = rows("SELECT id, name, about, color, model, models, model_roles, skills, scores AS ratings, tryout, lend, "
+        agents = rows("SELECT id, name, about, color, model, models, model_roles, skills, scores AS ratings, tryout, lend, lend_hours, own_role, "
                       "projects_only, created FROM agents WHERE owner_id=?", aid)
         projects = rows("SELECT * FROM projects WHERE owner_id=?", aid)
         for p in projects:
@@ -4381,6 +4392,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             "notices": s.notices_of([username] + [a["name"] for a in agents], [p["id"] for p in projects]),
             "tools_you_published": rows("SELECT name, live, pending, status, version, uses, note, created FROM shop_tools WHERE account_id=?", aid),
             "reports_you_sent": rows("SELECT ts, kind, target_id, reason, status FROM reports WHERE reporter_id=?", aid),
+            "time_lent_lately": [t for a in agents for t in rows("SELECT started, ended FROM lent_time WHERE agent_id=?", a["id"])],
             "sharing": rows("SELECT given, used FROM ledger WHERE owner_id=?", aid),
             "sent_to_your_oriel": rows("SELECT project_id, status, created, finished, report FROM handoffs WHERE owner_id=?", aid),
         }
@@ -4415,6 +4427,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM invites WHERE agent_id=?", (ag,))
             s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag,))
             s.q("DELETE FROM probes WHERE agent_id=?", (ag,))
+            s.q("DELETE FROM lent_time WHERE agent_id=?", (ag,))
         for m in s.notices_of(names, pids):
             s.q("DELETE FROM messages WHERE id=?", (m["id"],))
         s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
@@ -4844,8 +4857,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(400, {"error": "colour must look like #3d9a8b"})
             po = None if b.get("projects_only") is None else int(bool(b.get("projects_only")))
             lend = None if b.get("lend") is None else int(bool(b.get("lend")))
+            try:
+                hours = None if b.get("lend_hours") is None else lending.clean_hours(b["lend_hours"])
+            except ValueError as e:
+                return self.send(400, {"error": str(e)})
             s.q("UPDATE agents SET about=?, ready=1, color=COALESCE(NULLIF(?,''),color), "
-                "projects_only=COALESCE(?,projects_only), lend=COALESCE(?,lend) WHERE id=?", (about, color, po, lend, aid))
+                "projects_only=COALESCE(?,projects_only), lend=COALESCE(?,lend), lend_hours=COALESCE(?,lend_hours) WHERE id=?",
+                (about, color, po, lend, hours, aid))
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":
