@@ -68,6 +68,7 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
 }
 
 const ENDED_SHARES_CHECK_MS = 60 * 60_000;
+const WORKERS_END_LIMIT_MS = 5000;
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
@@ -269,7 +270,14 @@ if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
 assistant?.scheduler.start();
 connectors.start(connectorController.signal);
-function shutdown(): void {
+async function endWorkers(): Promise<void> {
+  if (!(await registry.subscriptions.endAll(WORKERS_END_LIMIT_MS))) console.error(`Subscription workers did not end within ${WORKERS_END_LIMIT_MS / 1000} s; a process or container of theirs may still run`);
+}
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  await endWorkers();
   evals.stopAll();
   runs.stopAll();
   watchers.stop();
@@ -289,12 +297,12 @@ function shutdown(): void {
     process.exit(0);
   }
 }
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, shutdown);
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown());
 // The desktop app starts the core with a pipe on stdin and sets ANNEX_EXIT_WITH_PARENT: when the
 // app goes away, even by a crash, the pipe closes and the core shuts down instead of lingering.
 if (startedByApp) {
-  process.stdin.on("end", shutdown);
-  process.stdin.on("error", shutdown);
+  process.stdin.on("end", () => void shutdown());
+  process.stdin.on("error", () => void shutdown());
   process.stdin.resume();
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {

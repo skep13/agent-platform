@@ -23,6 +23,7 @@ const ROUTES_ADDED_LATER: readonly SubscriptionId[] = ["opencode", "artycode"];
 const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
 const READS_LEADING_MARKS_AS_COMMANDS = new Set<SubscriptionId>(["artycode"]);
 const RETRIES_WITHOUT_NETWORK = new Set<SubscriptionId>(["opencode"]);
+const untilTheCoreExits = (): Promise<never> => new Promise(() => undefined);
 const LEADING_MARK = /^[/!#?=]/;
 const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
 const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
@@ -126,6 +127,8 @@ export class SubscriptionWorkers {
   private runs = emptyRuns();
   private active = new Map<SubscriptionId, Set<AbortController>>();
   private file: string;
+  private underway = new Set<Promise<string>>();
+  private ending = false;
   readonly ledgerProblem: string | null = null;
   private entryProblems: Partial<Record<SubscriptionId, string>> = {};
 
@@ -214,7 +217,28 @@ export class SubscriptionWorkers {
     this.runs = next;
   }
 
+  async endAll(limitMs: number): Promise<boolean> {
+    this.ending = true;
+    for (const id of SUBSCRIPTION_IDS) this.abortRuns(id);
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), limitMs); });
+    const ended = Promise.allSettled(this.underway).then(() => true);
+    return Promise.race([ended, limit]).finally(() => clearTimeout(timer));
+  }
+
   async run(id: SubscriptionId, instruction: string, options: SubscriptionRunOptions): Promise<string> {
+    if (this.ending) return untilTheCoreExits();
+    const work = this.launch(id, instruction, options);
+    this.underway.add(work);
+    try {
+      return await work;
+    } finally {
+      this.underway.delete(work);
+      if (this.ending) await untilTheCoreExits();
+    }
+  }
+
+  private async launch(id: SubscriptionId, instruction: string, options: SubscriptionRunOptions): Promise<string> {
     if (options.signal.aborted) throw new Error("Subscription worker stopped");
     const status = this.status(id);
     if (!status.available) throw new SubscriptionRefusedError(status.reason!);
