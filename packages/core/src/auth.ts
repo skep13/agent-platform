@@ -259,7 +259,7 @@ export class Auth {
     return this.tokens.map(({ name, createdAt }) => ({ name, createdAt }));
   }
 
-  createToken(name: string): CreatedToken {
+  checkNewName(name: string): void {
     if (!TOKEN_NAME.test(name)) {
       throw new TokenNameError("A token name is 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit", "invalid");
     }
@@ -268,6 +268,10 @@ export class Auth {
     if (this.tokens.some((t) => t.name.toLowerCase() === lower)) {
       throw new TokenNameError(`A token named "${name}" already exists`, "taken");
     }
+  }
+
+  createToken(name: string): CreatedToken {
+    this.checkNewName(name);
     const token = newSecret();
     const createdAt = new Date().toISOString();
     const next = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex") }];

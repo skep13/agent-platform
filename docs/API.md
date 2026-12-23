@@ -133,7 +133,8 @@ wrong token gets **401** with the usual error shape and a
 ```
 
 `invalid token` is the message for a wrong or revoked token. Open routes:
-`GET /api/health`, `GET /api/core-proof`, `POST /api/login` and `POST /api/logout`. Everything else
+`GET /api/health`, `GET /api/core-proof`, `POST /api/login`, `POST /api/logout`
+and `POST /api/pair`, which takes a one-time code ([pairing](#pairing-a-phone)). Everything else
 under `/api`, including unknown paths and the event stream, answers 401
 without a token. The web app shell itself (not under `/api`) is public and
 holds nothing.
@@ -223,6 +224,24 @@ list), else the owner token file when the server is on loopback:
 `$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
 character other than a letter, digit, `-` or `_` is refused with an error that
 does not repeat it.
+
+## Pairing a phone
+
+How the phone app ([MOBILE.md](MOBILE.md)) gets its own named token without anyone
+typing one. Replies carry `Cache-Control: no-store`; with `server.auth: "off"`
+these answer 409.
+
+| Route | Reply |
+|---|---|
+| `GET /api/pairing` | Owner only. `{ "addresses": ["https://annex.example.com"] }`: the entries of `server.allowedHosts` a phone could use, `https` for names and `http` for private addresses in numbers |
+| `POST /api/pairing` with `{ "name"?, "address"? }` | Owner only. **201** `{ "name", "address", "code", "expires", "link", "qr" }`. `address` must be one of the list and is its first entry when left out; `name` follows the rules above and is `phone`, `phone-2` and so on when left out. `link` is `annex://pair?address=…&code=…` and `qr` the same as rows of `0` and `1`. 409 when the core has no address a phone can reach |
+| `POST /api/pair` with `{ "code" }` | Needs no token: the code is the proof. **201** `{ "name", "token" }`, a new named token. 403 for a code that is wrong, used or ended |
+| `POST /api/unpair` | The named token that asks is revoked: `{ "revoked": "phone" }`. 403 for the owner token |
+
+A code is 10 letters and digits (50 bits), works once, and ends after 5 minutes,
+after 10 wrong tries, when another is made, or when the core restarts. Only its hash is kept, in
+memory. Anyone who can reach the core can use up the 10 tries, which costs you a new code and gives them
+nothing. In the terminal: `annex phone [<name>] [--address <url>]`.
 
 ## Errors
 

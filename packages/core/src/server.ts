@@ -10,6 +10,7 @@ import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { parseJobBrowser } from "./job-browser-policy.js";
 import { previewPolicy } from "./previews.js";
+import { mountPairing } from "./pairing-routes.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Model, Registry } from "./registry.js";
@@ -153,6 +154,7 @@ const PUBLIC_ROUTES = [
   { method: "POST", path: "/api/login" },
   { method: "POST", path: "/api/logout" },
   { method: "GET", path: "/api/core-proof" },
+  { method: "POST", path: "/api/pair" },
 ];
 const WEBHOOK_PATH = "/api/connectors/webhook";
 const SHARED_PAGE = /^\/api\/shared\/[^/]+$/;
@@ -467,6 +469,8 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return c.json(reply.body, reply.status);
     });
   }
+
+  mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name) });
 
   app.get("/api/info", (c) =>
     c.json({ name: config.brand.name, version: "0.1.0", auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
