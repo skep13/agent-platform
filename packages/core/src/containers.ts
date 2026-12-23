@@ -95,8 +95,17 @@ function gitMount(root: string): string[] {
   return existsSync(git) ? ["--mount", `type=bind,source=${git},target=${WORK_GIT},readonly`] : [];
 }
 
-export function runArgs(job: JobContainer, root: string, name: string, words: string[], keepStdinOpen = false): string[] {
-  if (root.includes(",")) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
+export interface ContainerExtras {
+  envNames: string[];
+  socketFolder?: string;
+  isReadOnly?: boolean;
+  hasNetwork?: boolean;
+}
+
+export const CONTAINER_SOCKET_FOLDER = "/annex-socket";
+
+export function runArgs(job: JobContainer, root: string, name: string, words: string[], keepStdinOpen = false, extras: ContainerExtras = { envNames: [] }): string[] {
+  if ([root, extras.socketFolder ?? ""].some((path) => path.includes(","))) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
   const { settings } = job;
   return [
     ...job.runtime.prefix,
@@ -108,7 +117,7 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
     "--label",
     `${TASK_LABEL}=${job.taskId}`,
     ...(job.instance ? ["--label", `${INSTANCE_LABEL}=${job.instance}`] : []),
-    ...(settings.network ? [] : ["--network", "none"]),
+    ...(settings.network && extras.hasNetwork !== false ? [] : ["--network", "none"]),
     "--cpus",
     String(settings.cpus),
     "--memory",
@@ -123,14 +132,16 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
     "--tmpfs",
     "/tmp",
     "--mount",
-    `type=bind,source=${root},target=${WORK_DIR}`,
+    `type=bind,source=${root},target=${WORK_DIR}${extras.isReadOnly ? ",readonly" : ""}`,
     ...gitMount(root),
+    ...(extras.socketFolder === undefined ? [] : ["--mount", `type=bind,source=${extras.socketFolder},target=${CONTAINER_SOCKET_FOLDER},readonly`]),
     "-w",
     WORK_DIR,
     "-e",
     "CI=1",
     "-e",
     "HOME=/tmp",
+    ...extras.envNames.flatMap((name) => ["-e", name]),
     ...userArgs(job.runtime),
     settings.image,
     ...words,

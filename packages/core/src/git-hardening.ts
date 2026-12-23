@@ -93,6 +93,7 @@ export interface HardenedGitOptions {
   maxBuffer?: number;
   killSignal?: NodeJS.Signals;
   settings?: readonly [string, string][];
+  wrap?: (file: string, args: string[], cwd: string) => { file: string; args: string[] };
 }
 
 export interface GitRun {
@@ -113,7 +114,8 @@ function captureGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv
       if (finished && exited) resolveRun(finished);
     };
     const timeoutMs = opts.timeoutMs ?? GIT_TIMEOUT_MS;
-    const child = execFile("git", hardenedGit(args), { cwd, timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, killSignal: opts.killSignal, windowsHide: true, env }, (error, stdout, stderr) => {
+    const launch = opts.wrap ? opts.wrap("git", hardenedGit(args), cwd) : { file: "git", args: hardenedGit(args) };
+    const child = execFile(launch.file, launch.args, { cwd, timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, killSignal: opts.killSignal, windowsHide: true, env }, (error, stdout, stderr) => {
       finished = { stdout, stderr, error };
       if (error) killAfterGrace();
       settleOnceExited();
