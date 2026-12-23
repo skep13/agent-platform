@@ -11,7 +11,7 @@ const seen = (...tasks: Task[]) => seenIn(tasks, tasks);
 
 function asApp(invoke = vi.fn(async (..._given: unknown[]): Promise<unknown> => true)) {
   const kept = new Map<string, string>();
-  vi.stubGlobal("window", { __ANNEX_PHONE_APP__: KEY, __TAURI__: { core: { invoke } } });
+  vi.stubGlobal("window", { __ANNEX_PHONE_APP__: { key: async () => KEY }, __TAURI__: { core: { invoke } } });
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
   return invoke;
 }
@@ -53,7 +53,7 @@ describe("the bridge to the phone app", () => {
     expect(inPhoneApp()).toBe(false);
     vi.stubGlobal("window", { __TAURI__: { core: { invoke: vi.fn() } } });
     expect(inPhoneApp()).toBe(false);
-    vi.stubGlobal("window", { __ANNEX_PHONE_APP__: KEY });
+    vi.stubGlobal("window", { __ANNEX_PHONE_APP__: { key: async () => KEY } });
     expect(inPhoneApp()).toBe(false);
     asApp();
     expect(inPhoneApp()).toBe(true);
@@ -62,6 +62,18 @@ describe("the bridge to the phone app", () => {
   it("passes on what the app says went wrong", async () => {
     asApp(vi.fn(async () => { throw "not allowed"; }));
     await expect(phoneApp.setNotifications(true)).rejects.toThrow("not allowed");
+  });
+
+  it("asks for the page's key at every call, and calls nothing when the app gives none", async () => {
+    const invoke = asApp();
+    const key = vi.fn(async () => "first");
+    vi.stubGlobal("window", { __ANNEX_PHONE_APP__: { key }, __TAURI__: { core: { invoke } } });
+    await phoneApp.signOut();
+    key.mockResolvedValueOnce("second");
+    await phoneApp.signOut();
+    key.mockRejectedValueOnce(new Error("The app did not answer this page."));
+    await expect(phoneApp.signOut()).rejects.toThrow("did not answer");
+    expect(invoke.mock.calls).toEqual([["sign_out", { page: "first" }], ["sign_out", { page: "second" }]]);
   });
 
   it("signs in again once, and not in a loop", async () => {

@@ -3,10 +3,11 @@ mod device;
 #[cfg(test)]
 mod tests;
 
+use commands::go_to_start_page;
 use device::DeviceVault;
 use phone_link::{
-    address::{travel, CoreAddress, Travel},
-    page::PageKey,
+    address::{is_own_page, travel, CoreAddress, Travel},
+    page::{script_that_waits_for_a_key, PageKey},
     phone::Phone,
 };
 use std::sync::{Mutex, MutexGuard};
@@ -44,19 +45,31 @@ fn held<T>(place: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shell {
-    fn new(vault: DeviceVault) -> Result<Self, String> {
-        Ok(Shell {
+    fn new(vault: DeviceVault) -> Self {
+        Shell {
             phone: Phone::new(vault),
             start_page: Mutex::default(),
             core: Mutex::default(),
             allowed: Mutex::default(),
-            page_key: PageKey::new()?,
+            page_key: PageKey::default(),
             sign_out_warning: Mutex::default(),
-        })
+        }
     }
 
     fn core(&self) -> Option<CoreAddress> {
         held(&self.core).clone()
+    }
+
+    fn is_start_page(&self, url: &Url) -> bool {
+        held(&self.start_page).as_ref().is_some_and(|start| start.scheme() == url.scheme() && start.host_str() == url.host_str() && start.port() == url.port())
+    }
+
+    fn is_phone_page(&self, url: &Url) -> bool {
+        self.core().is_some_and(|core| core.is_phone_page(url))
+    }
+
+    fn is_of_a_core_signed_out_of(&self, url: &Url) -> bool {
+        held(&self.start_page).is_some() && self.core().is_none() && !self.is_start_page(url)
     }
 }
 
@@ -94,6 +107,32 @@ fn may_go_to(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
+fn page_loaded(window: &WebviewWindow, event: PageLoadEvent, url: &Url) {
+    let shell = window.state::<Shell>();
+    if is_own_page(url) {
+        held(&shell.start_page).get_or_insert_with(|| url.clone());
+    }
+    if event == PageLoadEvent::Started {
+        log_failure("make a key for this page", shell.page_key.renew());
+        if shell.is_of_a_core_signed_out_of(url) {
+            log_failure("leave the page of a core it signed out of", go_to_start_page(window, &shell));
+        }
+    }
+    if !shell.is_start_page(url) && !shell.is_phone_page(url) {
+        return;
+    }
+    if let Some(script) = shell.page_key.script_that_gives_it(PAGE_KEY_NAME) {
+        log_failure("give this page its key", window.eval(script).map_err(|error| error.to_string()));
+    }
+    device::forget_way_back(window.app_handle());
+}
+
+fn log_failure(what: &str, result: Result<(), String>) {
+    if let Err(why) = result {
+        eprintln!("The app could not {what}: {why}");
+    }
+}
+
 fn refuse_every_device(_: tauri::Webview<Runtime>, _: PermissionKind) -> PermissionResponse {
     PermissionResponse::Deny
 }
@@ -117,19 +156,12 @@ fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
-            let page_key = app.state::<Shell>().page_key.script_for_the_top_page(PAGE_KEY_NAME);
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
                 .background_color(BACKGROUND)
-                .initialization_script(page_key)
+                .initialization_script(script_that_waits_for_a_key(PAGE_KEY_NAME))
                 .on_permission_request(refuse_every_device)
                 .on_navigation(move |url| may_go_to(&handle, url))
-                .on_page_load(|window, page| {
-                    let shell = window.state::<Shell>();
-                    let is_phone_page = shell.core().is_some_and(|core| core.is_phone_page(page.url()));
-                    if page.event() == PageLoadEvent::Finished && is_phone_page {
-                        device::forget_way_back(window.app_handle());
-                    }
-                })
+                .on_page_load(|window, page| page_loaded(&window, page.event(), page.url()))
                 .build()?;
             Ok(())
         })

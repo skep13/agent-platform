@@ -48,7 +48,7 @@ impl Vault for DeviceVault {
 pub fn init() -> TauriPlugin<Runtime> {
     Builder::new("device")
         .setup(|app, _| {
-            app.manage(Shell::new(DeviceVault)?);
+            app.manage(Shell::new(DeviceVault));
             Ok(())
         })
         .build()

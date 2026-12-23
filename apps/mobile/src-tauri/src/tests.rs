@@ -1,11 +1,11 @@
-use crate::{allow_phone_page, assemble, device::Rehearsal, held, refuse_every_device, AppHandle, Runtime, Shell, WebviewWindow, WINDOW};
+use crate::{allow_phone_page, assemble, device::Rehearsal, held, page_loaded, refuse_every_device, AppHandle, Runtime, Shell, WebviewWindow, WINDOW};
 use phone_link::{address::CoreAddress, vault::Vault};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::SeqCst;
 use tauri::{
     ipc::{CallbackFn, InvokeBody},
     test::{get_ipc_response, mock_builder, INVOKE_KEY},
-    webview::{InvokeRequest, PermissionKind, PermissionResponse},
+    webview::{InvokeRequest, PageLoadEvent, PermissionKind, PermissionResponse},
     App, Manager, Url,
 };
 
@@ -28,6 +28,7 @@ impl PhoneApp {
         let mut app = PhoneApp(assemble(mock_builder()).build(tauri::generate_context!()).unwrap());
         #[allow(deprecated)]
         app.0.run_iteration(|_, _| {});
+        app.load();
         app.call("open_phone", json!({})).unwrap();
         app
     }
@@ -59,11 +60,22 @@ impl PhoneApp {
 
     fn go_to(&self, url: &str) {
         self.window().navigate(Url::parse(url).unwrap()).unwrap();
+        self.load();
+    }
+
+    fn load(&self) {
+        for event in [PageLoadEvent::Started, PageLoadEvent::Finished] {
+            page_loaded(&self.window(), event, &self.window().url().unwrap());
+        }
+    }
+
+    fn ways_back_forgotten(&self) -> usize {
+        self.rehearsal().ways_back_forgotten.swap(0, SeqCst)
     }
 
     fn key(&self) -> String {
-        let script = self.shell().page_key.script_for_the_top_page("mark");
-        script.split('"').nth(3).unwrap().to_string()
+        let script = self.shell().page_key.script_that_gives_it("mark").unwrap();
+        script.split('"').nth(1).unwrap().to_string()
     }
 
     fn call(&self, command: &str, given: Value) -> Result<Value, String> {
@@ -170,6 +182,7 @@ fn the_first_page_says_what_could_not_be_wiped_until_it_is_wiped_or_dismissed() 
     let opened = app.call("open_phone", json!({})).unwrap();
     assert_eq!(opened, json!({ "state": "leftBehind", "text": "This phone could not wipe the web data." }));
     assert_eq!(app.call("open_phone", json!({})).unwrap(), opened);
+    app.load();
     assert_eq!(app.call("sign_out", json!({})).unwrap(), opened["text"]);
     assert_eq!(app.rehearsal().wipes.load(SeqCst), 2);
     assert_eq!(app.call("open_phone", json!({})).unwrap(), opened);
@@ -192,6 +205,52 @@ fn the_first_page_warns_of_a_token_that_may_still_work_until_it_is_dismissed() {
     assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "leftBehind", "text": warning }));
     app.call("dismiss_warning", json!({})).unwrap();
     assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "notPaired" }));
+}
+
+#[test]
+fn every_load_of_the_top_page_gets_a_new_key_and_ends_the_last_one() {
+    let app = PhoneApp::at_the_phone_page();
+    let first = app.key();
+    assert_eq!(app.call_with_key("notifications_on", json!({}), &first).unwrap(), json!(false));
+    app.load();
+    assert_ne!(app.key(), first);
+    assert_eq!(app.call_with_key("notifications_on", json!({}), &first).unwrap_err(), REFUSED);
+    app.go_to(PREVIEW);
+    let of_the_preview = app.key();
+    app.go_to(&format!("{CORE}/#phone"));
+    assert_eq!(app.call_with_key("notifications_on", json!({}), &of_the_preview).unwrap_err(), REFUSED);
+}
+
+#[test]
+fn a_page_that_finished_loading_keeps_the_key_it_was_given_at_the_start() {
+    let app = PhoneApp::at_the_phone_page();
+    let given = app.key();
+    page_loaded(&app.window(), PageLoadEvent::Finished, &app.window().url().unwrap());
+    assert_eq!(app.key(), given);
+}
+
+#[test]
+fn the_way_back_is_forgotten_on_the_phone_page_and_after_signing_out() {
+    let app = PhoneApp::at_the_phone_page();
+    assert!(app.ways_back_forgotten() > 0);
+    app.go_to(PREVIEW);
+    assert_eq!(app.ways_back_forgotten(), 0);
+    app.go_to(&format!("{CORE}/#phone"));
+    app.ways_back_forgotten();
+    app.call("sign_out", json!({})).unwrap();
+    app.load();
+    assert!(app.is_at_its_start_page() && app.ways_back_forgotten() > 0);
+}
+
+#[test]
+fn going_back_to_a_core_after_signing_out_leads_to_the_first_page() {
+    let app = PhoneApp::at_the_phone_page();
+    app.call("sign_out", json!({})).unwrap();
+    for left in [format!("{CORE}/#phone"), PREVIEW.into()] {
+        app.window().navigate(Url::parse(&left).unwrap()).unwrap();
+        page_loaded(&app.window(), PageLoadEvent::Started, &Url::parse(&left).unwrap());
+        assert!(app.is_at_its_start_page(), "{left}");
+    }
 }
 
 #[test]

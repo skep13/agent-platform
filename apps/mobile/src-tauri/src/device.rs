@@ -29,7 +29,7 @@ mod trial {
                 let vault = DeviceVault::default();
                 #[cfg(test)]
                 app.manage(Rehearsal { vault: vault.clone(), ..Default::default() });
-                app.manage(Shell::new(vault)?);
+                app.manage(Shell::new(vault));
                 Ok(())
             })
             .build()
@@ -46,6 +46,7 @@ mod trial {
         pub vault: DeviceVault,
         pub fails: std::sync::atomic::AtomicBool,
         pub wipes: std::sync::atomic::AtomicUsize,
+        pub ways_back_forgotten: std::sync::atomic::AtomicUsize,
     }
 
     #[cfg(test)]
@@ -58,5 +59,11 @@ mod trial {
         })]
     }
 
+    #[cfg(not(test))]
     pub fn forget_way_back(_: &AppHandle) {}
+
+    #[cfg(test)]
+    pub fn forget_way_back(app: &AppHandle) {
+        app.state::<Rehearsal>().ways_back_forgotten.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }

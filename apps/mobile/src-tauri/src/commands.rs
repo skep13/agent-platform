@@ -31,7 +31,7 @@ fn on_phone_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<()
         return Err(ONLY_THE_PHONE_PAGE.into());
     }
     let url = window.url().map_err(|error| error.to_string())?;
-    if shell.core().is_some_and(|core| core.is_phone_page(&url)) { Ok(()) } else { Err(ONLY_THE_PHONE_PAGE.into()) }
+    if shell.is_phone_page(&url) { Ok(()) } else { Err(ONLY_THE_PHONE_PAGE.into()) }
 }
 
 fn on_start_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<bool, String> {
@@ -39,7 +39,7 @@ fn on_start_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<bo
         return Ok(false);
     }
     let url = window.url().map_err(|error| error.to_string())?;
-    Ok(held(&shell.start_page).as_ref().is_some_and(|start| start.scheme() == url.scheme() && start.host_str() == url.host_str() && start.port() == url.port()))
+    Ok(shell.is_start_page(&url))
 }
 
 fn go_to_phone_page(app: &AppHandle, window: &WebviewWindow, shell: &Shell) -> Result<Opened, String> {
@@ -56,7 +56,7 @@ fn go_to_phone_page(app: &AppHandle, window: &WebviewWindow, shell: &Shell) -> R
     }
 }
 
-fn go_to_start_page(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
+pub fn go_to_start_page(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
     let start = held(&shell.start_page).clone().ok_or("the app's first page is not known")?;
     window.navigate(start).map_err(|error| error.to_string())
 }

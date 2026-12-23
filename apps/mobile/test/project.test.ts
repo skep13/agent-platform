@@ -47,7 +47,8 @@ describe("the camera, frames and signing out", () => {
 
   it("gives no page a camera or a microphone, and only the top page the key", () => {
     expect(shell).toContain(".on_permission_request(refuse_every_device)");
-    expect(shell).toContain(".initialization_script(page_key)");
+    expect(shell).toContain(".initialization_script(script_that_waits_for_a_key(PAGE_KEY_NAME))");
+    expect(shell).toContain(".on_page_load(|window, page| page_loaded(&window, page.event(), page.url()))");
   });
 
   it("wipes the web data first and never asks the plugin to remove notifications without a list", () => {

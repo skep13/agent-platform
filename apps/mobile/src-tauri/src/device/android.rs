@@ -45,7 +45,7 @@ pub fn init() -> TauriPlugin<Runtime> {
         .setup(|app, api| {
             let device = api.register_android_plugin(PACKAGE, CLASS)?;
             app.manage(Device(device.clone()));
-            app.manage(Shell::new(DeviceVault(device))?);
+            app.manage(Shell::new(DeviceVault(device)));
             Ok(())
         })
         .build()

@@ -4,7 +4,7 @@ const NO_CAMERA = "The camera could not be used here. Type the address and the c
 
 const part = (id) => document.getElementById(id);
 const call = (command, given) => window.__TAURI__.core.invoke(command, given);
-const callFromPage = (command, given) => call(command, { page: window.__ANNEX_PHONE_APP__, ...given });
+const callFromPage = async (command, given) => call(command, { page: await window.__ANNEX_PHONE_APP__.key(), ...given });
 const camera = (command, given) => call(`plugin:barcode-scanner|${command}`, given);
 const wordsOf = (error) => (typeof error === "string" ? error : (error?.message ?? String(error)));
 

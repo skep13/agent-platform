@@ -1,7 +1,7 @@
 use crate::{
     address::{read_share_link, travel, CoreAddress, Invitation, Travel},
     core::CoreClient,
-    page::PageKey,
+    page::{script_that_waits_for_a_key, PageKey},
     phone::{Notice, Opening, Phone, Token},
     vault::{MemoryVault, Pairing, Vault},
     wipe::WipeStep,
@@ -492,10 +492,20 @@ fn the_phone_is_wiped_before_the_core_is_asked() {
 }
 
 #[test]
-fn the_page_key_is_new_each_time_and_given_to_the_top_page_only() {
-    let (one, other) = (PageKey::new().unwrap(), PageKey::new().unwrap());
-    let script = one.script_for_the_top_page("mark");
-    let key = script.split('"').nth(3).unwrap();
-    assert!(script.starts_with("if (window.top === window) "));
-    assert!(key.len() == 64 && one.is(key) && !other.is(key) && !one.is(""));
+fn a_page_key_ends_when_the_next_one_is_made() {
+    let key = PageKey::default();
+    assert!(!key.is("") && key.script_that_gives_it("mark").is_none());
+    let next = || {
+        key.renew().unwrap();
+        key.script_that_gives_it("mark").unwrap().split('"').nth(1).unwrap().to_string()
+    };
+    let (first, second) = (next(), next());
+    assert_eq!((first.len(), second.len()), (64, 64));
+    assert!(key.is(&second) && !key.is(&first) && !key.is(""));
+}
+
+#[test]
+fn only_the_top_page_waits_for_a_key() {
+    let script = script_that_waits_for_a_key("mark");
+    assert!(script.starts_with("if (window.top === window) {") && script.contains("\"mark\"") && script.ends_with("\n}"));
 }
