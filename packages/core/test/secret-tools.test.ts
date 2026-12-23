@@ -29,7 +29,7 @@ let answer: (res: ServerResponse) => void = (res) => void res.end("fine");
 let host = "";
 let desk: SecretDesk;
 let used: [string, string][] = [];
-let asked: { command: string; reason: string; tier?: string }[] = [];
+let asked: { command: string; reason: string; tier?: string; secret?: string }[] = [];
 let decide: () => boolean = () => true;
 
 const script = (dir: string, name: string, body: string): void => {
@@ -122,7 +122,7 @@ describe("asking for a request", () => {
     const result = await call("secret_request", { secret: "shop-api", url: `https://${host}/me`, method: "POST", body: "hello" });
     expect(result.ok).toBe(true);
     expect(result.output).toContain("Status 200");
-    expect(asked).toEqual([{ command: `use secret shop-api: POST https://${host}/me`, reason: expect.stringContaining("Body: hello"), tier: "publish" }]);
+    expect(asked).toEqual([{ command: `use secret shop-api: POST https://${host}/me`, reason: expect.stringContaining("Body: hello"), tier: "publish", secret: "shop-api" }]);
     expect(asked[0]!.reason).toContain("Authorization");
     expect(used).toEqual([["shop-api", `POST https://${host}/me`]]);
     expect(hits).toEqual([{ url: "/me", authorization: `Bearer ${VALUE}` }]);
@@ -187,7 +187,7 @@ describe.runIf(jailAvailable())("a program that is handed a secret", () => {
     expect(result.output).toContain("args list");
     expect(result.output.includes(VALUE.slice(0, 4))).toBe(false);
     expect(used).toEqual([["shop-api", `${PROGRAM} list`]]);
-    expect(asked).toEqual([{ command: `use secret shop-api: ${PROGRAM} list`, reason: expect.stringContaining(join(bin, PROGRAM)), tier: "publish" }]);
+    expect(asked).toEqual([{ command: `use secret shop-api: ${PROGRAM} list`, reason: expect.stringContaining(join(bin, PROGRAM)), tier: "publish", secret: "shop-api" }]);
   });
 
   it("truly holds the value", async () => {

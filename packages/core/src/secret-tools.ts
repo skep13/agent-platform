@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { relative, sep, isAbsolute } from "node:path";
 import { findOnPath } from "./delegates.js";
-import { OWNER_ONLY_TIER } from "./owner-tools.js";
+import { OWNER_ONLY_TIER, type NamedSecret } from "./owner-tools.js";
 import { escapeNonAscii } from "./run-files.js";
 import { checkOutgoing, openSecretSocket, RequestRefused, sendWithSecret, type Outgoing, type Reach, type Reply } from "./secret-proxy.js";
 import { headerParts, type OpenSecret, type SecretStore, type SecretView } from "./secret-store.js";
@@ -12,6 +12,7 @@ export interface SecretUser {
   project?: string;
   hasProject: boolean;
   byToken: boolean;
+  unattended?: { job: string; secrets: string[] };
 }
 
 export type SecretUse = (name: string, use: string) => void;
@@ -37,6 +38,9 @@ function mayUse(secret: SecretView, user: SecretUser): boolean {
   const byProject = user.hasProject && user.project !== undefined && secret.projects.includes(user.project);
   return byProject || user.ids.some((id) => secret.jobs.includes(id));
 }
+
+const isNamedForJob = (secret: SecretView, { unattended }: SecretUser): boolean =>
+  unattended !== undefined && (unattended.secrets.includes(secret.name) || secret.jobs.includes(unattended.job));
 
 function describe(secret: SecretView): string {
   const uses = [...(secret.hosts.length ? [`requests to ${secret.hosts.join(", ")}`] : []), ...(secret.programs.length ? [`the program ${secret.programs.join(", ")} (reads ${secret.env})`] : [])];
@@ -74,6 +78,10 @@ export class SecretDesk {
     return this.store.problem || !this.isOwnerKnown ? [] : this.store.list().filter((secret) => mayUse(secret, user));
   }
 
+  forJobsOf(project: string | undefined, byToken: boolean): NamedSecret[] {
+    return project === undefined ? [] : this.usable({ ids: [], project, hasProject: true, byToken }).map((secret) => ({ name: secret.name, use: describe(secret) }));
+  }
+
   private open(name: string, user: SecretUser): OpenSecret | null {
     const secret = this.isOwnerKnown ? this.store.open(name) : null;
     return secret && mayUse(secret, user) ? secret : null;
@@ -81,7 +89,8 @@ export class SecretDesk {
 
   private async approved(secret: OpenSecret, who: () => SecretUser, ctx: ToolContext, command: string, reason: string): Promise<string | null> {
     if (!ctx.approve) return "Using a secret needs the owner's approval, and nobody can give it here. Nothing was sent.";
-    if (!(await ctx.approve({ command: this.mask.hide(command), reason: this.mask.hide(reason), tier: OWNER_ONLY_TIER }))) return NOT_APPROVED;
+    const mustAsk = !isNamedForJob(secret, who());
+    if (mustAsk && !(await ctx.approve({ command: this.mask.hide(command), reason: this.mask.hide(reason), tier: OWNER_ONLY_TIER, secret: secret.name }))) return NOT_APPROVED;
     return this.open(secret.name, who()) === secret && !ctx.signal?.aborted ? null : CHANGED;
   }
 

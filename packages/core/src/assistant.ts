@@ -18,15 +18,16 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
   const tell = async (text: string) => (discord.configured ? discord.send(text) : telegram.broadcast(text));
 
   /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
-  const unattended = async (title: string, access: Access, put: typeof ask, web?: JobWeb, data?: DataLevel, project?: string, creator?: ScheduleCreator, repo?: string, providers?: ProviderRule, schedule?: string) => {
+  const unattended = async (title: string, access: Access, put: typeof ask, web?: JobWeb, data?: DataLevel, project?: string, creator?: ScheduleCreator, repo?: string, providers?: ProviderRule, job?: { schedule: string; secrets: string[] }) => {
+    const askOwner: Approver = (req) => put(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true);
     const base: Approver | undefined =
-      access === "full" ? async () => true : access === "ask" ? (req) => put(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true) : undefined;
+      access === "full" ? async (req) => req.secret === undefined || askOwner(req) : access === "ask" ? askOwner : undefined;
     // Web use the owner allowed when setting the job up needs no question; other requests go as before.
     const isWeb = (command: string) => /^(search|fetch)\s/.test(command);
     const approver: Approver | undefined = web
       ? async (req) => (isWeb(req.command) && (await jobWebAllows(web, req.command, undefined, req.pin))) || (base ? base(req) : false)
       : base;
-    return (await chats.create({ repo: repo ?? folder(), anyFolder: repo === undefined, mode: "plan", title, unattended: true, writes: access !== "read", approver, data, providers, ...(project === undefined ? {} : { project }), ...(schedule === undefined ? {} : { schedule }), ...(creator ?? {}) })).id;
+    return (await chats.create({ repo: repo ?? folder(), anyFolder: repo === undefined, mode: "plan", title, unattended: true, writes: access !== "read", approver, data, providers, ...(project === undefined ? {} : { project }), ...(job === undefined ? {} : { schedule: job.schedule, ...(access === "full" ? { secretsWithoutAsking: job.secrets } : {}) }), ...(creator ?? {}) })).id;
   };
 
   const run = async (chat: string, text: string, access: Access, creator?: ScheduleCreator, onSharedFolder = true) => {
@@ -58,7 +59,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     const access = s.access ?? "read";
     const creator = s.by === undefined ? undefined : { by: s.by, ...(s.byToken === undefined ? {} : { byToken: s.byToken }) };
     const repo = creator ? chats.projectRepo(s.project) : undefined;
-    const chat = await unattended(`${input === undefined ? JOB_RUN_TITLE : HOOK_RUN_TITLE}${s.name}`, access, askForSchedule, s.web, s.data, s.project, creator, repo, s.providers, s.id);
+    const chat = await unattended(`${input === undefined ? JOB_RUN_TITLE : HOOK_RUN_TITLE}${s.name}`, access, askForSchedule, s.web, s.data, s.project, creator, repo, s.providers, { schedule: s.id, secrets: s.secrets ?? [] });
     const refusal = scheduler.creatorRefusal(s);
     if (refusal) {
       await chats.remove(chat);

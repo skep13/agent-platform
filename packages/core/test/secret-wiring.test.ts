@@ -15,6 +15,7 @@ import { runDelegate } from "../src/delegates.js";
 import { Guard } from "../src/guard.js";
 import { hideSignInsFromCommands, jailAvailable, shield } from "../src/jail.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
+import { scheduleTools } from "../src/owner-tools.js";
 import { PreviewStore } from "../src/previews.js";
 import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
@@ -24,6 +25,7 @@ import { secretRoutes } from "../src/secret-routes.js";
 import { SecretStore } from "../src/secret-store.js";
 import { SecretDesk } from "../src/secret-tools.js";
 import { createApp } from "../src/server.js";
+import { DEFAULT_COMMAND_POLICY } from "../src/tools.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
 import { certificateFor } from "./test-certificate.js";
 
@@ -293,6 +295,57 @@ describe("a scheduled job that uses a secret", () => {
       expect(s.offered(), id).not.toContain("secret_request");
     }
     expect(hits).toBe(1);
+  });
+
+  it("asks for a secret of its project, also with full access, unless the owner named that secret for this job", async () => {
+    const s = await setup();
+    await s.store();
+    s.play([ask()]);
+    const unnamed = s.assistant.scheduler.add({ ...job, access: "full", project: PROJECT });
+    await s.assistant.scheduler.fire(unnamed.id);
+    expect(s.offered()).toContain("secret_request");
+    expect(hits).toBe(0);
+    const named = s.assistant.scheduler.add({ ...job, name: "named", access: "full", project: PROJECT, secrets: ["shop-api"] });
+    await s.assistant.scheduler.fire(named.id);
+    expect(hits).toBe(1);
+    await s.store({ projects: ["other"] });
+    await s.assistant.scheduler.fire(named.id);
+    expect(s.offered()).not.toContain("secret_request");
+    expect(hits).toBe(1);
+  });
+
+  it("keeps running its other commands unasked with full access", async () => {
+    const s = await setup();
+    await s.store();
+    const full = s.assistant.scheduler.add({ ...job, access: "full", project: PROJECT });
+    s.play([call("run_command", { command: "sh -c 'echo ran-unasked'" })]);
+    await s.assistant.scheduler.fire(full.id);
+    expect(JSON.stringify(s.sent.at(-1)!.messages)).toContain("ran-unasked");
+  });
+
+  it("can name a secret only with full access, and only by a secret's name", async () => {
+    const { scheduler } = (await setup()).assistant;
+    expect(() => scheduler.add({ ...job, access: "ask", secrets: ["shop-api"] })).toThrow("Only a job with full access");
+    expect(() => scheduler.add({ ...job, secrets: ["shop-api"] })).toThrow("Only a job with full access");
+    expect(() => scheduler.add({ ...job, access: "full", secrets: ["../x"] })).toThrow("names of stored secrets");
+    expect(() => scheduler.add({ ...job, access: "full", secrets: "shop-api" })).toThrow("names of stored secrets");
+  });
+
+  it("is set up with a question that lists its secrets, and says which it uses without asking", async () => {
+    const s = await setup();
+    await s.store();
+    const questions: { reason: string; tier?: string }[] = [];
+    const tool = scheduleTools(s.assistant.scheduler, undefined, PROJECT, undefined, undefined, () => s.secrets.forJobsOf(PROJECT, false)).find((each) => each.spec.name === "schedule_job")!;
+    const make = (changed: Record<string, unknown>) => tool.run({ ...job, access: "full", ...changed }, { root: s.folder, policy: DEFAULT_COMMAND_POLICY, commandTimeoutMs: 1_000, approve: async (req) => (questions.push(req), true) });
+    expect((await make({})).ok).toBe(true);
+    expect(questions[0]!.reason).toContain(`It asks you before each use of these stored secrets: "shop-api" for requests to ${host}.`);
+    expect((await make({ name: "free", secrets: ["shop-api"] })).ok).toBe(true);
+    expect(questions[1]!.reason).toContain(`It uses these stored secrets WITHOUT asking you, each time it runs: "shop-api" for requests to ${host}.`);
+    expect(questions[1]!.tier).toBe("publish");
+    expect(s.assistant.scheduler.list().map((each) => each.secrets)).toEqual([undefined, ["shop-api"]]);
+    expect((await make({ secrets: ["other-key"] })).output).toContain("No secret by that name");
+    expect((await make({ secrets: ["shop-api"], access: "ask" })).output).toContain("Only a job with full access");
+    expect(questions).toHaveLength(2);
   });
 
   it("asks the owner when its access is ask, and gets no when nobody answers", async () => {

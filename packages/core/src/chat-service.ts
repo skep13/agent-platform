@@ -80,7 +80,7 @@ export type ChatStatus = "idle" | "running" | "waiting";
 export type Mode = "plan" | "build";
 export type Decision = "once" | "always" | "deny";
 
-export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; ownerOnly?: boolean }) => Promise<boolean>;
+export type Approver = (req: { command: string; reason: string; pin?: (addresses: string[]) => void; tier?: Tier; secret?: string; ownerOnly?: boolean }) => Promise<boolean>;
 
 export type RunStarter = (given: RunRequest) => { id: string; name: string };
 
@@ -201,6 +201,7 @@ interface Live {
   project?: string;
   onSharedFolder?: boolean;
   schedule?: string;
+  secretsWithoutAsking?: string[];
   ownerTurns: OwnerTurn[];
   /** Pages this chat read with web_fetch (URL to title), for a report's sources. */
   fetched: Map<string, string>;
@@ -304,6 +305,7 @@ export class ChatService {
       ...(l.project === undefined ? {} : { project: l.project }),
       hasProject: access.every((each) => each === "full"),
       byToken: this.causedByToken(l, actor),
+      ...(l.schedule === undefined || l.secretsWithoutAsking === undefined ? {} : { unattended: { job: l.schedule, secrets: l.secretsWithoutAsking } }),
     };
   }
 
@@ -493,7 +495,7 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string; schedule?: string }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string; schedule?: string; secretsWithoutAsking?: string[] }): Promise<ChatSummary> {
     if (opts.project !== undefined && !this.deps.projects?.get(opts.project)) throw new ChatStateError(`No project called "${opts.project}".`, "invalid");
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
@@ -526,6 +528,7 @@ export class ChatService {
     l.onSharedFolder = opensOnSharedFolder(sandbox.repo);
     l.project = opts.project;
     l.schedule = opts.schedule;
+    l.secretsWithoutAsking = opts.secretsWithoutAsking;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
     l.approver = opts.approver;
@@ -800,7 +803,7 @@ export class ChatService {
     return runtime ? { runtime, settings, taskId: l.id, instance: this.deps.instance } : undefined;
   }
 
-  private async askOwner(l: Live, req: Parameters<Approver>[0] & { tier?: Tier }): Promise<boolean> {
+  private async askOwner(l: Live, req: Parameters<Approver>[0]): Promise<boolean> {
     if (l.unattended) return l.approver ? l.approver({ ...req, ownerOnly: req.tier === "publish" || this.deps.projects?.ruleFor(l.project, "commands") === "owner" }).catch(() => false) : false;
     const key = approvalKey(req.command);
     const everyTime = asksEveryTime(req.tier) || !rememberable(req.command);
