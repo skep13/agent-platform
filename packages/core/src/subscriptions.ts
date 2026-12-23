@@ -8,7 +8,7 @@ import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
-import { jail, jailAvailable, NO_JAIL } from "./jail.js";
+import { jail, jailAvailable, jailName, NO_JAIL } from "./jail.js";
 import { killGroup, killGroupAndDescendants } from "./process-tree.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
@@ -22,6 +22,7 @@ const ROUTES_ADDED_LATER: readonly SubscriptionId[] = ["opencode", "artycode"];
 /** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
 const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
 const READS_LEADING_MARKS_AS_COMMANDS = new Set<SubscriptionId>(["artycode"]);
+const RETRIES_WITHOUT_NETWORK = new Set<SubscriptionId>(["opencode"]);
 const LEADING_MARK = /^[/!#?=]/;
 const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
 const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
@@ -250,6 +251,7 @@ export class SubscriptionWorkers {
       launchArgs = launch.args;
       windowsVerbatimArguments = launch.windowsVerbatimArguments;
       if ((options.jailAvailable ?? jailAvailable)()) {
+        if (RETRIES_WITHOUT_NETWORK.has(id)) throw new SubscriptionRefusedError(`opencode cannot reach a model from ${jailName()}, which has no network, and would keep trying until the time limit, so it was not started. Choose another worker for this job, or set subscriptions.${id}.enabled to false on this machine`);
         isolation = "jail";
         const jailed = jail(command, launchArgs, options.root, { readable: [command] });
         command = jailed.file;

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -66,4 +66,12 @@ it("runs in a container whatever is in the folders above, which it cannot see, b
   expect(await opencode().run("opencode", "task", { ...runOptions(root), container })).toBe("ran in the container");
   writeFileSync(join(root, "opencode.json"), "{}");
   await refusedUncounted(opencode(), "task", /worktree has its own/, { ...runOptions(root), container });
+});
+
+it("does not start opencode in the sandbox, where it would retry until the time limit, and says what to do", async () => {
+  const root = temp();
+  const started = program("require('node:fs').writeFileSync('started', '')");
+  const workers = opencode({ args: [started, "--", "{task}"] });
+  await refusedUncounted(workers, "task", /no network.*Choose another worker.*subscriptions\.opencode\.enabled to false/, { ...runOptions(root), jailAvailable: () => true });
+  expect(existsSync(join(root, "started"))).toBe(false);
 });
