@@ -336,6 +336,16 @@ describe("a scheduled job that uses a secret", () => {
     expect(hits).toBe(1);
   });
 
+  it.each(["full", "ask"] as const)("takes only the owner's own answer on the phone (access: %s)", async (access) => {
+    const s = await setup();
+    await s.store();
+    s.play([ask()]);
+    const confirm = vi.spyOn(s.assistant.telegram, "confirm").mockResolvedValue(true);
+    await s.assistant.scheduler.fire(s.assistant.scheduler.add({ ...job, access, project: PROJECT }).id);
+    expect(hits).toBe(1);
+    expect(confirm.mock.calls.map(([, , options]) => options)).toEqual([{ ownerOnly: true }]);
+  });
+
   it("keeps running its other commands unasked with full access", async () => {
     const s = await setup();
     await s.store();

@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { runDelegate } from "../src/delegates.js";
@@ -76,6 +76,57 @@ describe.skipIf(ownPlatform === "win32")("the macOS rules while a secret is stor
     expect(rules.join("\n")).toContain(`(subpath "${store.folder}")`);
     expect(rules).toContain('(deny network-outbound (subpath "/"))');
     expect(rules).not.toContain("(deny network*)");
+  });
+});
+
+describe.skipIf(ownPlatform === "win32")("what the macOS rules decide while a secret is stored", () => {
+  type Rule = { allows: boolean; operations: string[]; paths: { isWhole: boolean; path: string }[]; isForAll: boolean };
+  const PLACE = /\((subpath|literal) "((?:[^"\\]|\\.)*)"\)/g;
+  const readRule = (line: string): Rule[] => {
+    const head = /^\((allow|deny) ((?:file-[a-z*-]+ ?)+)/.exec(line);
+    if (!head) return [];
+    const paths = [...line.matchAll(PLACE)].map(([, kind, path]) => ({ isWhole: kind === "subpath", path: path! }));
+    return [{ allows: head[1] === "allow", operations: head[2]!.trim().split(" "), paths, isForAll: !/[(]/.test(line.slice(1)) }];
+  };
+  const decide = (profile: string, operation: string, path: string): boolean => {
+    const covers = (rule: Rule): boolean => rule.operations.some((each) => each === operation || (each.endsWith("*") && operation.startsWith(each.slice(0, -1)))) && (rule.isForAll || rule.paths.some((at) => path === at.path || (at.isWhole && path.startsWith(`${at.path}/`))));
+    return profile.split("\n").flatMap(readRule).findLast(covers)?.allows ?? true;
+  };
+
+  const home = join(base, "home");
+  const project = join(home, "projects", "app");
+  const put = (path: string): string => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "x");
+    return path;
+  };
+  const shown = ["notes.txt", ".cargo/bin/cargo", ".rustup/toolchains/x", ".local/share/uv/python/x", "projects/other/a.txt", "projects/app/a.txt", "projects/app/.git/config"].map((name) => join(home, name));
+  const hidden = [".ssh/id", ".cargo/credentials.toml", ".stack/config.yaml", ".cabal/config", ".local/share/uv/credentials/x", ".config/gh/hosts.yml", "Library/Keychains/x", "Library/Caches/Google/x", "snap/x/token"].map((name) => join(home, name));
+  const starts = { "a chat's command": shield, "an unattended command": jail } as const;
+
+  beforeAll(() => {
+    [...shown, ...hidden].forEach(put);
+    mkdirSync(join(project, "nested", ".git"), { recursive: true });
+    writeFileSync(join(project, "nested", ".git", "HEAD"), "x");
+  });
+
+  it.each(Object.entries(starts))("%s reads the listed parts of the home folder only, and never the store", (_who, start) => {
+    vi.stubEnv("HOME", home);
+    setPlatform("darwin");
+    const { args, done } = start("/bin/true", [], project);
+    done();
+    for (const path of shown) expect(decide(args[1]!, "file-read-data", path), path).toBe(true);
+    for (const path of [...hidden, join(home, ".made-later", "token"), join(home, ".cargo", "made-later"), store.folder, join(store.folder, "key")]) expect(decide(args[1]!, "file-read-data", path), path).toBe(false);
+    for (const path of [home, join(home, ".cargo"), join(home, ".local", "share")]) expect(decide(args[1]!, "file-read-metadata", path), path).toBe(true);
+  });
+
+  it.each(Object.entries(starts))("%s writes in its folder, but in no git folder there", (_who, start) => {
+    vi.stubEnv("HOME", home);
+    setPlatform("darwin");
+    const { args, done } = start("/bin/true", [], project);
+    done();
+    expect(decide(args[1]!, "file-write-data", join(project, "a.txt"))).toBe(true);
+    for (const path of [join(project, ".git", "hooks", "post-commit"), join(project, "nested", ".git", "config"), join(home, "notes.txt"), join(home, ".cargo", "bin", "cargo"), join(store.folder, "key")]) expect(decide(args[1]!, "file-write-data", path), path).toBe(false);
   });
 });
 

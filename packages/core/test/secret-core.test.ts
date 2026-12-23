@@ -85,7 +85,7 @@ describe.runIf(jailAvailable())("the real core while a secret is stored", () => 
     writeFileSync(join(home, ".annex", "providers.json"), "[]");
     const config = join(home, "config.yaml");
     writeFileSync(config, `server:\n  port: 0\n  auth: token\ndataDir: ./data\ntasks:\n  workspace: ${repo}\nproviders:\n  - id: home\n    baseUrl: ${await scriptedModel()}\nmodels:\n  home/small:\n    roles: [worker]\n    skills: [code]\n    score: 0.5\n`);
-    const core = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], { cwd: coreDir, env: { ...process.env, HOME: home, USERPROFILE: home, PATH: `${join(repo, "bin")}:${process.env.PATH}`, AGENT_PLATFORM_CONFIG: config, ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files" } });
+    const core = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], { cwd: coreDir, env: { ...process.env, HOME: home, USERPROFILE: home, PATH: `${join(repo, "bin")}:${join(home, ".annex", "sandboxes", "tools")}:${process.env.PATH}`, AGENT_PLATFORM_CONFIG: config, ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files" } });
     const closed = new Promise((ended) => core.on("close", ended));
     cleanups.push(async () => (core.kill("SIGKILL"), closed));
     core.stdin.on("error", () => undefined);
@@ -130,13 +130,14 @@ describe.runIf(jailAvailable())("the real core while a secret is stored", () => 
     expect(JSON.stringify(heard)).not.toContain(VALUE);
   }, START_MS);
 
-  it("lists no program from the repository agents work in", async () => {
-    mkdirSync(join(repo, "bin"));
-    writeFileSync(join(repo, "bin", "shopcli"), "#!/bin/sh\necho hi\n", { mode: 0o755 });
+  it.each([["the repository agents work in", join(repo, "bin")], ["the folder of agents' working copies", join(home, ".annex", "sandboxes", "tools")]])("lists no program from %s", async (_where, folder) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "shopcli"), "#!/bin/sh\necho hi\n", { mode: 0o755 });
     const body = JSON.stringify({ value: VALUE, programs: ["shopcli"], env: "SHOP_TOKEN", trustPrograms: true });
     const refused = await fetch(`${url}/api/secrets/cli-key`, { method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body });
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { error: string }).error).toContain("lies in a folder agents work in");
+    rmSync(join(folder, "shopcli"));
   });
 
   it("the question for a job in a project names the secrets it would use", async () => {
