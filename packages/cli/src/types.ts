@@ -250,6 +250,11 @@ export interface StoredSecret {
   changed?: ChangedProgram[];
 }
 
+export interface RepairedList {
+  stores: string[];
+  setAside: string[];
+}
+
 export interface RunningCommand {
   id: string;
   what: string;

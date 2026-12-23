@@ -31,7 +31,7 @@ export interface SecretFlags {
   "keep-running"?: boolean;
 }
 
-export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings; running?: WhatRuns } | { name: "secretRemove"; secret: string };
+export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings; running?: WhatRuns } | { name: "secretRemove"; secret: string } | { name: "secretRepair" };
 
 export const SECRET_USAGE = `  secrets                       List stored secrets and who may use them, never a value
   secret set <name> [secret options]
@@ -40,6 +40,7 @@ export const SECRET_USAGE = `  secrets                       List stored secrets
                                 reads it from a pipe. To change who may use one, give
                                 all its options and the value again
   secret remove <name>          Remove a stored secret
+  secret repair                 Rebuild the list of secret stores when it cannot be read
 Secret options (lists are separated by commas):
   --hosts <hosts>       Where it may be sent, over https only: api.example.com
   --header <line>       The header that carries it
@@ -79,7 +80,13 @@ function settingsFrom(flags: SecretFlags): SecretSettings {
 
 export function buildSecretCommand(positionals: string[], flags: SecretFlags): SecretCommand {
   const [sub, secret, ...extra] = positionals;
-  if (sub !== "set" && sub !== "remove") throw new UsageError("Use annex secrets, annex secret set <name> or annex secret remove <name>");
+  if (sub === "repair") {
+    if (secret !== undefined) throw new UsageError("annex secret repair takes no name");
+    const [option] = secretFlagsGiven(flags);
+    if (option) throw new UsageError(`${option} does not apply to annex secret repair`);
+    return { name: "secretRepair" };
+  }
+  if (sub !== "set" && sub !== "remove") throw new UsageError("Use annex secrets, annex secret set <name>, annex secret remove <name> or annex secret repair");
   if (extra.length) throw new UsageError(`annex secret ${sub} takes only a name. A value is never given on the command line: it would stay in the shell's history. You are asked for it, or it is read from a pipe`);
   if (!secret?.trim()) throw new UsageError(`annex secret ${sub} needs the secret's name`);
   const given = secretFlagsGiven(flags);

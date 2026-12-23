@@ -262,6 +262,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     case "secrets":
     case "secretSet":
     case "secretRemove":
+    case "secretRepair":
       return secretCommand(client, command, print, json, io.readSecret, io.askOnce);
     case "unshare":
       return unshareCommand(client, command.id, print, json);

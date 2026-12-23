@@ -63,6 +63,18 @@ describe("annex secret against a core", () => {
     expect(listed.out).toContain("CHANGED   gh: its size went from 10 to 12 bytes (/usr/bin/gh). It gets nothing until you look at it and store the secret again");
   });
 
+  it("rebuilds the list of stores, and says which part of it was lost", async () => {
+    const asked: string[] = [];
+    const repaired = (setAside: string[]) => cli(["secret", "repair"], "http://127.0.0.1:9", { env: { ANNEX_TOKEN: "x" }, fetch: async (url, init) => (asked.push(`${init?.method} ${new URL(String(url)).pathname}`), Response.json({ stores: ["/srv/kept"], setAside })) });
+    expect((await repaired([])).out).toBe("The list can be read again. It names:\n  /srv/kept");
+    const { out } = await repaired(["/home/x/a.damaged"]);
+    expect(out).toContain("/home/x/a.damaged");
+    expect(out).toContain("NOT hidden from agents");
+    expect(asked).toEqual(Array(2).fill("POST /api/secret-stores/repair"));
+    expect(() => parse(["secret", "repair", "github"])).toThrow(/takes no name/);
+    expect(() => parse(["secret", "repair", "--tokens"])).toThrow(/--tokens does not apply/);
+  });
+
   it("stores nothing without a value", async () => {
     for (const extra of [{}, { readSecret: async () => "" }, { readSecret: () => Promise.reject(new Error("closed")) }]) {
       const refused = await owner(["secret", "set", "github", "--hosts", "api.github.com"], extra);

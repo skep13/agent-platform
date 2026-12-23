@@ -3,7 +3,7 @@ import { RequestError } from "./errors.js";
 import { printable } from "./printable.js";
 import type { RunningChoice, SecretCommand, WhatRuns } from "./secret-args.js";
 import { isLoopbackServer } from "./token.js";
-import type { RunningCommand, StoredSecret } from "./types.js";
+import type { RepairedList, RunningCommand, StoredSecret } from "./types.js";
 
 type Print = (text: string) => void;
 type Ask = (question: string) => Promise<string>;
@@ -63,6 +63,12 @@ async function store(client: Client, name: string, settings: Parameters<Client["
   }
 }
 
+function whatWasRepaired({ stores, setAside }: RepairedList): string {
+  const kept = stores.length ? `The list can be read again. It names:\n${stores.map((store) => `  ${store}`).join("\n")}` : "The list can be read again. It names no store.";
+  const lost = setAside.length ? `\nThis could not be read and was set aside:\n${setAside.map((path) => `  ${path}`).join("\n")}\nA store that only it named is NOT hidden from agents now. Before an agent works again, start every other core that keeps secrets once: it puts its store back on the list.` : "";
+  return printable(`${kept}${lost}`);
+}
+
 export async function secretCommand(client: Client, command: SecretCommand, print: Print, json: boolean, readSecret?: Ask, ask?: Ask): Promise<void> {
   if (command.name === "secrets") {
     const listed = await client.secrets();
@@ -73,6 +79,10 @@ export async function secretCommand(client: Client, command: SecretCommand, prin
   if (command.name === "secretRemove") {
     await client.removeSecret(command.secret);
     return print(json ? JSON.stringify({ removed: command.secret }) : `Removed ${command.secret}. If it may have been seen anywhere, also revoke it where it was made.`);
+  }
+  if (command.name === "secretRepair") {
+    const repaired = await client.repairStoreList();
+    return print(json ? JSON.stringify(repaired, null, 2) : whatWasRepaired(repaired));
   }
   refuseInClear(client.server);
   print(json ? JSON.stringify({ warning: LIMITS }) : LIMITS);
