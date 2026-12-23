@@ -144,12 +144,11 @@ function foldersGitChanges(cwd: string, pinned?: PinnedGitDir): string[] {
   }
 }
 
-const NO_FILE = "/dev/null";
-
 function shieldedGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): GitStart {
   const folders = foldersGitChanges(cwd, opts.pinned);
-  const started = shield(helperProgram("git", [cwd, ...folders]), hardenedGit(args), cwd, { isHelper: true, hasNetwork: args.some((arg) => NETWORK_COMMANDS.has(arg)), writes: [...folders, ...(opts.writes ?? [])] });
-  const base = { PATH: dirname(helperProgram("git", [cwd, ...folders])), LANG: HELPER_LANGUAGE, ...started.env, GIT_CONFIG_GLOBAL: NO_FILE, GIT_CONFIG_SYSTEM: NO_FILE, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
+  const program = helperProgram("git", [cwd, ...folders]);
+  const started = shield(program, hardenedGit(args), cwd, { isHelper: true, hasNetwork: args.some((arg) => NETWORK_COMMANDS.has(arg)), writes: [...folders, ...(opts.writes ?? [])] });
+  const base = { PATH: dirname(program), LANG: HELPER_LANGUAGE, ...started.env, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
   return { ...started, isShielded: true, env: hardenedGitEnv(base, [...overrides, ...(opts.signIn ?? [])], opts.pinned) };
 }
 
