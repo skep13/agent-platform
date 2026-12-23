@@ -356,7 +356,8 @@ and on macOS and Windows anything that left the tree. Prefer an independently
 provisioned boundary.
 
 Stopping the core (SIGTERM, Ctrl+C, or quitting the desktop app) ends its
-workers first and waits at most five seconds for them. **A core that is killed
+workers first and waits at most five seconds for them, also while it is still
+starting and a job from before has already begun. **A core that is killed
 (SIGKILL) or crashes cannot do that**: an unsandboxed worker then runs on until
 it finishes, with no time limit from Annex, so end it yourself. A task container
 runs on until the core starts again, which removes it.

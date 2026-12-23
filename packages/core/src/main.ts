@@ -56,6 +56,24 @@ import { previewsFolder, PreviewStore } from "./previews.js";
 import { shareRoutes } from "./share-routes.js";
 import { ShareStore } from "./shares.js";
 
+let endWorkers = async (): Promise<void> => undefined;
+let closeParts = (): void => undefined;
+let shuttingDown = false;
+async function shutdown(): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  await endWorkers();
+  closeParts();
+  process.exit(0);
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown());
+const startedByApp = process.env.ANNEX_EXIT_WITH_PARENT === "1";
+function stopWhenTheAppClosesOurStdin(): void {
+  for (const ended of ["end", "error"] as const) process.stdin.on(ended, () => void shutdown());
+  process.stdin.resume();
+}
+if (startedByApp) stopWhenTheAppClosesOurStdin();
+
 adoptLegacy();
 
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
@@ -99,7 +117,6 @@ function takePortOrExit(): Promise<AddressInfo> {
   });
 }
 
-const startedByApp = process.env.ANNEX_EXIT_WITH_PARENT === "1";
 if (startedByApp && pageUrl(config.server.host, config.server.port) === null) {
   console.error(`config error: no page can be opened at server.host ${config.server.host}; set it to 127.0.0.1, or to :: for every address`);
   process.exit(1);
@@ -111,6 +128,9 @@ holdDataFolderOrExit(config.dataDir);
 const { port } = await takePortOrExit();
 
 const registry = new Registry(config);
+endWorkers = async () => {
+  if (!(await registry.subscriptions.endAll(WORKERS_END_LIMIT_MS))) console.error(`Subscription workers did not end within ${WORKERS_END_LIMIT_MS / 1000} s; a process or container of theirs may still run`);
+};
 if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
 const reportWorkerProblem = (problem: string) => console.error(`worker config error: ${problem}`);
 registry.subscriptions.problems().forEach(reportWorkerProblem);
@@ -153,6 +173,14 @@ function openTasksOrExit(): TaskStore {
   }
 }
 const tasks = openTasksOrExit();
+function closeTasks(): void {
+  try {
+    tasks.close();
+  } catch (e) {
+    console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
+  }
+}
+closeParts = closeTasks;
 function openProjectsOrExit(): ProjectStore {
   try {
     return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), knownProvider: (name) => registry.namesProvider(name), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
@@ -270,14 +298,7 @@ if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
 assistant?.scheduler.start();
 connectors.start(connectorController.signal);
-async function endWorkers(): Promise<void> {
-  if (!(await registry.subscriptions.endAll(WORKERS_END_LIMIT_MS))) console.error(`Subscription workers did not end within ${WORKERS_END_LIMIT_MS / 1000} s; a process or container of theirs may still run`);
-}
-let shuttingDown = false;
-async function shutdown(): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  await endWorkers();
+closeParts = () => {
   evals.stopAll();
   runs.stopAll();
   watchers.stop();
@@ -289,22 +310,8 @@ async function shutdown(): Promise<void> {
   chats?.browser?.stop();
   chats?.stopAll();
   mcp?.stop();
-  try {
-    tasks.close();
-  } catch (e) {
-    console.error(`storage error: closing the task database failed: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
-  } finally {
-    process.exit(0);
-  }
-}
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown());
-// The desktop app starts the core with a pipe on stdin and sets ANNEX_EXIT_WITH_PARENT: when the
-// app goes away, even by a crash, the pipe closes and the core shuts down instead of lingering.
-if (startedByApp) {
-  process.stdin.on("end", () => void shutdown());
-  process.stdin.on("error", () => void shutdown());
-  process.stdin.resume();
-}
+  closeTasks();
+};
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
   ...(webhook ? { webhook } : {}),

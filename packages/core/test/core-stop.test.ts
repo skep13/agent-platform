@@ -1,4 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,47 +36,79 @@ function workspace(home: string): string {
   return path;
 }
 
-async function coreWithWorker() {
+const SLOW_MCP = { name: "slow", command: process.execPath, args: ["-e", `setTimeout(() => process.exit(), ${GIVES_UP_MS})`] };
+
+function savedJob() {
+  const at = new Date().toISOString();
+  return { id: randomUUID(), prompt: "Fix code", status: "queued", skill: null, createdAt: at, updatedAt: at, result: null, events: [{ type: "created", at, prompt: "Fix code" }], options: { skill: "code", review: false }, createdBy: { kind: "owner" } };
+}
+
+function homeWithWorker(): string {
   const home = temp();
-  const config = join(home, "config.yaml");
   const worker = { enabled: true, command: process.execPath, args: ["-e", HANGING_CLI], allowUnsandboxed: true };
-  writeFileSync(config, JSON.stringify({ server: { port: 0, auth: "token" }, dataDir: "./data", tasks: { workspace: workspace(home) }, subscriptions: { "codex-cli": worker } }));
+  writeFileSync(join(home, "config.yaml"), JSON.stringify({ server: { port: 0, auth: "token" }, dataDir: "./data", tasks: { workspace: workspace(home) }, subscriptions: { "codex-cli": worker } }));
+  return home;
+}
+
+function startCore(home: string) {
   const child = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], {
     cwd: coreDir,
-    env: { ...process.env, HOME: home, USERPROFILE: home, AGENT_PLATFORM_CONFIG: config, ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files" },
+    env: { ...process.env, HOME: home, USERPROFILE: home, AGENT_PLATFORM_CONFIG: join(home, "config.yaml"), ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files" },
   });
   const exit = new Promise<number | null>((done) => child.on("close", done));
   cleanups.push(async () => {
     child.kill("SIGKILL");
     await exit;
   });
-  const url = await new Promise<string>((found, failed) => {
-    let output = "";
-    child.stderr.on("data", (d: Buffer) => (output += d.toString("utf8")));
-    child.stdout.on("data", (d: Buffer) => {
-      output += d.toString("utf8");
-      const ready = /^annex-ready (\S+)$/m.exec(output);
-      if (ready) found(ready[1]!);
-    });
-    child.on("close", () => failed(new Error(`the core stopped before it was ready: ${output}`)));
-  });
-  const headers = { "content-type": "application/json", authorization: `Bearer ${readFileSync(join(home, "data", "owner-token"), "utf8").trim()}` };
-  await fetch(`${url}/api/tasks`, { method: "POST", headers, body: JSON.stringify({ prompt: "Fix code", skill: "code", review: false }) });
+  let output = "";
+  for (const stream of [child.stdout, child.stderr]) stream.on("data", (d: Buffer) => (output += d.toString("utf8")));
+  const ready = async () => {
+    await vi.waitFor(() => expect(output + (child.exitCode ?? "")).toMatch(/^annex-ready \S+$/m), { timeout: START_MS, interval: BEAT_MS });
+    return /^annex-ready (\S+)$/m.exec(output)![1]!;
+  };
   const sandboxes = join(home, ".annex", "sandboxes");
   const beats = () => {
     const files = existsSync(sandboxes) ? readdirSync(sandboxes, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith("beats")) : [];
     return files.reduce((sum, name) => sum + statSync(join(sandboxes, name)).size, 0);
   };
-  await vi.waitFor(() => expect(beats()).toBeGreaterThan(0), { timeout: START_MS, interval: BEAT_MS });
-  return { child, exit, beats, stored: () => JSON.parse(readFileSync(join(home, "data", "tasks.json"), "utf8")) as { status: string; events: { type: string }[] }[] };
+  const working = () => vi.waitFor(() => expect(beats()).toBeGreaterThan(0), { timeout: START_MS, interval: BEAT_MS });
+  const stored = () => JSON.parse(readFileSync(join(home, "data", "tasks.json"), "utf8")) as { status: string; events: { type: string }[] }[];
+  return { child, exit, output: () => output, ready, beats, working, stored };
 }
 
+async function coreWithWorker() {
+  const home = homeWithWorker();
+  const core = startCore(home);
+  const url = await core.ready();
+  const headers = { "content-type": "application/json", authorization: `Bearer ${readFileSync(join(home, "data", "owner-token"), "utf8").trim()}` };
+  await fetch(`${url}/api/tasks`, { method: "POST", headers, body: JSON.stringify({ prompt: "Fix code", skill: "code", review: false }) });
+  await core.working();
+  return core;
+}
+
+async function coreStillStarting() {
+  const home = homeWithWorker();
+  mkdirSync(join(home, "data"), { recursive: true });
+  writeFileSync(join(home, "data", "tasks.json"), JSON.stringify([savedJob()]));
+  mkdirSync(join(home, ".annex"), { recursive: true });
+  writeFileSync(join(home, ".annex", "mcp.json"), JSON.stringify({ servers: [SLOW_MCP] }));
+  const core = startCore(home);
+  await core.working();
+  expect(core.output()).not.toContain("annex-ready");
+  return core;
+}
+
+const STOPS = process.platform === "win32" ? ["closed stdin"] : ["closed stdin", "SIGTERM"];
+
 describe("an ordinary stop of the core", () => {
-  it.each(process.platform === "win32" ? ["closed stdin"] : ["closed stdin", "SIGTERM"])("ends the worker it was running first, on %s", async (how) => {
-    const { child, exit, beats, stored } = await coreWithWorker();
+  it.each([
+    ["is up", coreWithWorker],
+    ["is still starting", coreStillStarting],
+  ].flatMap(([when, core]) => STOPS.map((how) => [when, how, core] as [string, string, typeof coreWithWorker])))("ends the worker it was running first, when it %s, on %s", async (_when, how, core) => {
+    const { child, exit, beats, stored } = await core();
     if (how === "SIGTERM") child.kill("SIGTERM");
     else child.stdin.end();
-    expect(await exit).toBe(0);
+    expect(await Promise.race([exit, wait(LONG_ENOUGH_MS).then(() => "still running")])).toBe(0);
     const atExit = beats();
     await wait(BEAT_MS * 8);
     expect(beats()).toBe(atExit);
