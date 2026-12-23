@@ -205,6 +205,51 @@ it("takes an event once, also when the homeserver sends it again", async () => {
   await vi.waitFor(() => expect(receive.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual(["job: once", "after it"]));
 });
 
+async function whileAway(happens: () => void) {
+  home.down = true;
+  await vi.waitFor(() => expect(matrix.status().state).not.toBe("connected"));
+  happens();
+  home.down = false;
+  await state("connected");
+}
+
+it("reads what a busy room pushed out of the sync, in order, and only from owners", async () => {
+  const answer = matrix.confirm("Run a command?", controller.signal);
+  const asked = await home.question();
+  home.timelineLimit = 5;
+  await whileAway(() => {
+    home.say("first");
+    home.react(asked.id, YES);
+    for (let n = 0; n < 250; n++) home.say(`chatter ${n}`, "@stranger:example.org");
+    home.say("second");
+    for (let n = 0; n < 10; n++) home.say(`more ${n}`, "@stranger:example.org");
+    home.say("third");
+  });
+  expect(await answer).toEqual({ yes: true, who: OWNER });
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(3));
+  expect(receive.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual(["first", "second", "third"]);
+  expect(home.gapReads.length).toBeGreaterThan(1);
+  expect(home.gapReads[0]!.get("from")).toBe("s1");
+  expect(home.notices().join()).not.toContain("could not be read");
+});
+
+it("tells the owner when a gap cannot be read, or is too long", async () => {
+  home.timelineLimit = 5;
+  home.isHistoryReadable = false;
+  await whileAway(() => { for (let n = 0; n < 10; n++) home.say(`chatter ${n}`, "@stranger:example.org"); });
+  await vi.waitFor(() => expect(home.notices().filter((n) => n.includes("could not be read"))).toHaveLength(1));
+  home.isHistoryReadable = true;
+  await whileAway(() => { for (let n = 0; n < 1100; n++) home.say(`chatter ${n}`, "@stranger:example.org"); });
+  await vi.waitFor(() => expect(home.notices().filter((n) => n.includes("could not be read"))).toHaveLength(2));
+  expect(matrix.status().state).toBe("connected");
+});
+
+it("tells the owner when more messages wait than it can hold", async () => {
+  receive.mockImplementation(() => new Promise(() => undefined));
+  for (let n = 0; n < 101; n++) home.say(`message ${n}`);
+  await vi.waitFor(() => expect(home.notices().join()).toContain("could not be read"));
+});
+
 it("notices when it is put out of the room while it runs", async () => {
   home.kicked = true;
   home.joined = [];

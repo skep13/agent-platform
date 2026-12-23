@@ -19,6 +19,10 @@ const YES = "✅";
 const NO = "❌";
 const EMOJI_STYLE = /\uFE0F/g;
 const REPLY_FALLBACK = /^> (?:\* )?<@[^\s>]+>[^\n]*\n(?:>[^\n]*\n)*\n/;
+const GAP_PAGE = 100;
+const MAX_GAP_PAGES = 10;
+const MISSED_NOTICE = "Some messages or reactions in this room could not be read. If something of yours was not answered, send it again; an open question can be answered in the app.";
+const UNREADABLE_HISTORY = [400, 403, 404];
 const API_FAILURE = "Matrix request failed";
 const CONNECTION_FAILURE = "Matrix connection failed";
 const ENCRYPTED_ROOM = "The Matrix room is encrypted, which this connector cannot read; use a room without encryption";
@@ -34,6 +38,7 @@ interface Options {
 class MatrixProblem extends Error {}
 
 const nothing = { not_types: ["*"] };
+const OWNER_EVENTS = ["m.room.message", "m.reaction"];
 
 function syncFilter(roomId: string): string {
   return JSON.stringify({
@@ -44,7 +49,7 @@ function syncFilter(roomId: string): string {
       account_data: nothing,
       ephemeral: nothing,
       state: { types: ["m.room.encryption"] },
-      timeline: { limit: TIMELINE_LIMIT, types: ["m.room.message", "m.reaction", "m.room.encryption"] },
+      timeline: { limit: TIMELINE_LIMIT, types: [...OWNER_EVENTS, "m.room.encryption"] },
     },
   });
 }
@@ -63,6 +68,7 @@ export class MatrixConnector implements Connector {
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
   private isRoomUsable = false;
+  private hasMissed = false;
   private position: string | undefined;
   private readonly approvals = new Approvals();
   private readonly questions = new Map<string, string>();
@@ -71,7 +77,7 @@ export class MatrixConnector implements Connector {
 
   constructor(private readonly settings: MatrixSettings, receive: (message: ConnectorMessage) => Promise<string>, private readonly options: Options = {}) {
     this.alertChannel = settings.roomId;
-    this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { this.error = "Matrix message handling failed"; });
+    this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { if (this.state === "connected") this.error = "Matrix message handling failed"; });
   }
 
   status(): ConnectorStatus {
@@ -127,7 +133,10 @@ export class MatrixConnector implements Connector {
   }
 
   private async call(method: "GET" | "PUT", path: string, body: RecordValue | undefined, signal: AbortSignal, waitMs = 0): Promise<RecordValue> {
-    const { status, json } = await this.request(method, path, body, signal, waitMs);
+    return this.checked(await this.request(method, path, body, signal, waitMs));
+  }
+
+  private checked({ status, json }: { status: number; json: RecordValue }): RecordValue {
     if (status === 401) throw new MatrixProblem(`The homeserver refused the access token in ${this.settings.tokenEnv}`);
     if (status < 200 || status > 299) throw new Error(API_FAILURE);
     return json;
@@ -163,7 +172,7 @@ export class MatrixConnector implements Connector {
     const joined = (await this.call("GET", "/joined_rooms", undefined, signal)).joined_rooms;
     if (!Array.isArray(joined) || !joined.includes(this.settings.roomId)) this.leaveRoomAlone(NOT_IN_ROOM);
     if (this.position === undefined) this.position = this.positionIn(await this.sync(0, signal));
-    if (await this.isEncrypted(signal)) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    if (await this.roomState("m.room.encryption", signal)) this.leaveRoomAlone(ENCRYPTED_ROOM);
     signal.throwIfAborted();
     this.isRoomUsable = true;
   }
@@ -173,10 +182,10 @@ export class MatrixConnector implements Connector {
     throw new MatrixProblem(problem);
   }
 
-  private async isEncrypted(signal: AbortSignal): Promise<boolean> {
-    const { status, json } = await this.request("GET", `${this.room()}/state/m.room.encryption`, undefined, signal);
-    if (status === 404 && json.errcode === "M_NOT_FOUND") return false;
-    if (status === 200) return true;
+  private async roomState(type: string, signal: AbortSignal): Promise<RecordValue | undefined> {
+    const { status, json } = await this.request("GET", `${this.room()}/state/${type}`, undefined, signal);
+    if (status === 404 && json.errcode === "M_NOT_FOUND") return undefined;
+    if (status === 200) return json;
     throw new Error(API_FAILURE);
   }
 
@@ -194,6 +203,29 @@ export class MatrixConnector implements Connector {
     return synced.next_batch;
   }
 
+  private async readGap(until: unknown, signal: AbortSignal): Promise<boolean> {
+    let from = this.position!;
+    for (let page = 0; page < MAX_GAP_PAGES; page++) {
+      const filter = JSON.stringify({ senders: this.settings.ownerIds, types: OWNER_EVENTS });
+      const query = new URLSearchParams({ dir: "f", from, limit: String(GAP_PAGE), filter, ...(typeof until === "string" ? { to: until } : {}) });
+      const response = await this.request("GET", `${this.room()}/messages?${query}`, undefined, signal);
+      if (UNREADABLE_HISTORY.includes(response.status)) return false;
+      const { chunk, end } = this.checked(response);
+      if (signal.aborted) return true;
+      if (Array.isArray(chunk)) for (const event of chunk.map(object)) this.take(event, signal);
+      if (typeof end !== "string" || end === from || end === until) return true;
+      from = end;
+    }
+    return false;
+  }
+
+  private tellMissed(): void {
+    this.hasMissed = false;
+    void this.send(this.settings.roomId, MISSED_NOTICE).catch(() => {
+      if (this.state === "connected") this.error = "Matrix messages were missed, and the notice could not be sent";
+    });
+  }
+
   private async readNext(waitMs: number, signal: AbortSignal): Promise<void> {
     const synced = await this.sync(waitMs, signal);
     if (signal.aborted) return;
@@ -203,9 +235,14 @@ export class MatrixConnector implements Connector {
     const room = object(object(rooms.join)[this.settings.roomId]);
     const eventsOf = (part: unknown) => { const { events } = object(part); return Array.isArray(events) ? events.map(object) : []; };
     const timeline = eventsOf(room.timeline);
-    if ([...eventsOf(room.state), ...timeline].some((event) => event.type === "m.room.encryption")) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    const recent = [...eventsOf(room.state), ...timeline];
+    if (recent.some((event) => event.type === "m.room.encryption")) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    const { limited, prev_batch: gapEnd } = object(room.timeline);
+    if (limited === true && !(await this.readGap(gapEnd, signal))) this.hasMissed = true;
+    if (signal.aborted) return;
     for (const event of timeline) this.take(event, signal);
     this.position = next;
+    if (this.hasMissed) this.tellMissed();
   }
 
   private take(event: RecordValue, signal: AbortSignal): void {
@@ -219,7 +256,7 @@ export class MatrixConnector implements Connector {
     if (event.type !== "m.room.message" || content.msgtype !== "m.text" || relation.rel_type === "m.replace" || typeof content.body !== "string") return;
     const text = ownWords(content);
     if (!text.trim() || text.length > MAX_TEXT) return;
-    if (!this.inbox.accept({ connector: this.id, channel: this.settings.roomId, user, text }, signal)) this.error = "Matrix message queue is full";
+    if (!this.inbox.accept({ connector: this.id, channel: this.settings.roomId, user, text }, signal)) this.hasMissed = true;
   }
 
   private takeReaction(user: string, relation: RecordValue): void {
@@ -231,7 +268,8 @@ export class MatrixConnector implements Connector {
 
   private async post(type: "m.room.message" | "m.reaction", content: RecordValue, signal = this.signal()): Promise<string> {
     if (!this.isRoomUsable) throw new Error("Matrix room is not ready");
-    const id = (await this.call("PUT", `${this.room()}/send/${type}/${randomUUID()}`, content, signal)).event_id;
+    const response = await this.request("PUT", `${this.room()}/send/${type}/${randomUUID()}`, content, signal);
+    const id = this.checked(response).event_id;
     if (typeof id !== "string") throw new Error(API_FAILURE);
     this.error = undefined;
     return id;
