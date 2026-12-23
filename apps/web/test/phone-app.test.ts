@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Task, TaskEvent, TaskStatus } from "../src/api";
 import { inPhoneApp, maySignInAgain, noticesSince, phoneApp, seenIn, signInAgainOnce } from "../src/phone-app";
-import { phoneRoute, reloadOnSignInLink, signInLink } from "../src/phone-lib";
+import { phoneRoute, reloadOnSignInLink, signInLink, takeSignInLink } from "../src/phone-lib";
 
 const KEY = "0f".repeat(32);
 const AT = "2026-12-23T12:00:00.000Z";
@@ -24,6 +24,15 @@ describe("the sign-in link of the apps", () => {
     expect(signInLink("#login=abc_-1")).toEqual({ token: "abc_-1", next: "" });
     expect(phoneRoute("#phone").view).toBe("approvals");
     for (const hash of ["", "#phone", "#login=", "#login=abc&view=tasks"]) expect(signInLink(hash), hash).toBeNull();
+  });
+
+  it("takes the token out of the address, and leaves other addresses alone", () => {
+    const replaceState = vi.fn();
+    const at = (hash: string) => takeSignInLink({ location: { hash, pathname: "/", search: "?a=1" }, history: { replaceState } });
+    expect(at("#phone/ask")).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+    expect(at("#login=abc_-1&view=phone")).toBe("abc_-1");
+    expect(replaceState.mock.calls).toEqual([[null, "", "/?a=1#phone"]]);
   });
 
   it("is used too when it reaches a page that is already open, as after the core restarted", () => {

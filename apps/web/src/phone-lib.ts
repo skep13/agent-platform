@@ -14,6 +14,14 @@ export function signInLink(hash: string): { token: string; next: string } | null
   return found ? { token: decodeURIComponent(found[1]!), next: found[2] ? "#phone" : "" } : null;
 }
 
+export function takeSignInLink(page: { location: Pick<Location, "hash" | "pathname" | "search">; history: Pick<History, "replaceState"> }): string | null {
+  const { hash, pathname, search } = page.location;
+  const given = signInLink(hash);
+  if (!given) return null;
+  page.history.replaceState(null, "", pathname + search + given.next);
+  return given.token;
+}
+
 export function reloadOnSignInLink(page: Pick<Window, "addEventListener"> & { location: Pick<Location, "hash" | "reload"> }): void {
   page.addEventListener("hashchange", () => {
     if (signInLink(page.location.hash)) page.location.reload();
