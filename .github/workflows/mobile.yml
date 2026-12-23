@@ -34,6 +34,7 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           npm -w @agent-platform/mobile run android:debug
+          npm -w @agent-platform/mobile run android:test
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: oriel-android-debug

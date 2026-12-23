@@ -6,7 +6,10 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
-    "android:debug": "node scripts/android-debug.mjs",
+    "android:debug": "node scripts/android.mjs debug",
+    "android:release": "node scripts/android.mjs release",
+    "android:bundle": "node scripts/android.mjs bundle",
+    "android:test": "node scripts/android.mjs test",
     "ios:simulator": "tauri ios build --debug --target aarch64-sim --ci",
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run"
