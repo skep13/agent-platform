@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, posix, resolve } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -38,6 +38,7 @@ const CLONE_ADDRESS = /git clone (https:\/\/\S+?)(?:\.git)?\s/;
 const HEADING = /^h[1-6]$/;
 const BLOCKS = new Set(["p", "li", "td", "th", "tr", "pre", "br", "blockquote"]);
 const CONTENTS_FROM = 4;
+const PICTURE = /\.(avif|gif|ico|jpe?g|png|svg|webp)$/i;
 
 export const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
 
@@ -80,6 +81,17 @@ function indexHeadings(page) {
   };
 }
 
+const isHidden = (path) => path.split(/[\\/]/).some((part) => part.startsWith("."));
+
+function pictureFault(root, target) {
+  const real = realpathSync(join(root, target));
+  const place = relative(realpathSync(root), real);
+  if (isAbsolute(place) || place.split(sep)[0] === "..") return "it leads outside the repository";
+  if (isHidden(target) || isHidden(place)) return "it is hidden or in a hidden folder";
+  if (!PICTURE.test(target) || !PICTURE.test(place) || !statSync(real).isFile()) return "it is not a picture file";
+  return undefined;
+}
+
 function linker({ root, page, pages, repoAddress, problems, links, copies }) {
   return (url, key) => {
     if (defaultUrlTransform(url) === "") return "";
@@ -98,7 +110,9 @@ function linker({ root, page, pages, repoAddress, problems, links, copies }) {
       return url;
     }
     if (key === "src") {
-      copies.add(target);
+      const fault = pictureFault(root, target);
+      if (fault) problems.push(`${page.source}: cannot copy picture ${url}: ${fault}`);
+      else copies.add(target);
       return `files/${target}`;
     }
     if (!repoAddress) {

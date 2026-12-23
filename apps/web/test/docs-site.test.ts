@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,14 +42,14 @@ const README = "# Project\n\n[Guide](docs/GUIDE.md#set-up) and\n\n```sh\ngit clo
 const MENU = [{ title: "Start", pages: ["README.md", "docs/GUIDE.md"] }];
 
 function fixture(files: Record<string, string> = {}) {
-  const from = tmp();
+  const from = join(tmp(), "repository");
   const all = { "README.md": README, "docs/GUIDE.md": "# Guide\n\n## Set up\n", "brand/tokens.css": ":root {}", "brand/oriel.svg": "<svg/>", ...files };
   for (const [name, content] of Object.entries(all)) {
     mkdirSync(dirname(join(from, name)), { recursive: true });
     writeFileSync(join(from, name), content);
   }
   const out = join(tmp(), "site");
-  return { out, build: (leftOut: string[] = []) => buildSite({ root: from, out, menu: MENU, leftOut }) };
+  return { from, out, build: (leftOut: string[] = []) => buildSite({ root: from, out, menu: MENU, leftOut }) };
 }
 
 describe("the docs site of this repository", () => {
@@ -125,6 +125,55 @@ describe("building the docs site", () => {
     expect(html).toContain('href="https://git.example/owner/project/tree/main/brand"');
     expect(html).toContain('src="files/brand/oriel.svg"');
     expect(faults(out)).toEqual([]);
+  });
+
+  const HIDDEN = "it is hidden or in a hidden folder";
+  const NO_PICTURE = "it is not a picture file";
+  const OUTSIDE_REPOSITORY = "it leads outside the repository";
+  const picturePage = (target: string) => ({ "docs/GUIDE.md": `# Guide\n\n## Set up\n\n![a](${target})` });
+
+  it("stops on a picture that is hidden or is not a picture, and copies nothing", () => {
+    const cases = [
+      ["../.env", ".env", HIDDEN],
+      ["../.private/a.png", ".private/a.png", HIDDEN],
+      ["../notes.txt", "notes.txt", NO_PICTURE],
+      ["GUIDE.md", "docs/GUIDE.md", NO_PICTURE],
+    ] as const;
+    for (const [target, name, reason] of cases) {
+      const { out, build } = fixture({ [name]: "SECRET=1", ...picturePage(target) });
+      expect(build, target).toThrow(`docs/GUIDE.md: cannot copy picture ${target}: ${reason}`);
+      expect(existsSync(out), target).toBe(false);
+    }
+    const { from, build } = fixture(picturePage("../folder.png"));
+    mkdirSync(join(from, "folder.png"));
+    expect(build).toThrow("docs/GUIDE.md: cannot copy picture ../folder.png: it is not a picture file");
+  });
+
+  it.skipIf(process.platform === "win32")("stops on a linked picture whose real file is outside, hidden or not a picture", () => {
+    const elsewhere = tmp();
+    writeFileSync(join(elsewhere, "real.png"), "outside");
+    const cases = [
+      [join(elsewhere, "real.png"), "../a.png", OUTSIDE_REPOSITORY],
+      ["../.env", "../brand/a.png", HIDDEN],
+      ["notes.txt", "../a.png", NO_PICTURE],
+      [elsewhere, "../shots/real.png", OUTSIDE_REPOSITORY],
+    ] as const;
+    for (const [real, target, reason] of cases) {
+      const { from, out, build } = fixture({ ".env": "SECRET=1", "notes.txt": "notes", ...picturePage(target) });
+      symlinkSync(real, join(from, target.startsWith("../shots/") ? "shots" : target.slice(3)));
+      expect(build, real).toThrow(`docs/GUIDE.md: cannot copy picture ${target}: ${reason}`);
+      expect(existsSync(out), real).toBe(false);
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("copies a picture linked to another picture of the repository, from a repository that is itself linked", () => {
+    const { from } = fixture({ "brand/real.PNG": "picture", ...picturePage("../a.png") });
+    symlinkSync("brand/real.PNG", join(from, "a.png"));
+    const linkedRoot = join(tmp(), "linked");
+    symlinkSync(from, linkedRoot);
+    const out = join(tmp(), "site");
+    buildSite({ root: linkedRoot, out, menu: MENU, leftOut: [] });
+    expect(read(out, "files/a.png")).toBe("picture");
   });
 
   it("names headings the way the repository host does, so links written for it work", () => {
