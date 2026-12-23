@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The cloud providers joined, two gaps closed, and a trial guide
+
+- Bedrock, Vertex AI and Foundry are in the same line as the chat apps and the coding workers. Only docs clashed.
+  `annex doctor` lists both the workers' and the clouds' checks.
+- A start that fails by itself now ends the workers (`endFailedStart` in `main.ts`). To give up during a start after
+  the tasks are open, throw a `StartError`; do not call `process.exit`. Do not put an `await` between opening the tasks
+  and `useProjects`: a queued job would begin before its project's rules and budget are there. This closes the known
+  gap in an entry below.
+- opencode's options are checked on the whole command line, and `RUN` counts as `run`. So `npx --yes opencode-ai run`
+  is refused: leave `--yes` out.
+- `core-stop.test.ts` hides the sandbox from the core it starts. With bubblewrap installed a worker dies with the core,
+  and those tests could not fail.
+- [TRIALS.md](TRIALS.md) and `scripts/trials/` are for trying a fresh install. No model or account is needed.
+- Seen while writing them: nothing removes what `install.sh` made (TRIALS.md does it by hand), and in the Docker image
+  there are no chats, only tasks, since it has no git and no folder to work in.
+- Not tried: Docker, macOS, Windows, a real tunnel, web host or phone, and `annex install` from the guide.
+- Run `npm ci` after pulling.
+
 ### 2026-12-23 · drew-codes-things · Docs pictures read strictly, and hidden characters in `annex share --json`
 
 - The docs build no longer looks for bad patterns in an SVG, as the entry below says. `apps/web/scripts/svg-check.mjs`
