@@ -1384,6 +1384,7 @@ async function refreshDoc(scroll){
       const a = el("a", null, u.name); a.href = `/api/projects/${p.id}/uploads/${u.id}${q}`; a.target = "_blank"; a.rel = "noopener";
       a.append(el("span", "hint", `  ${Math.max(1, Math.round(u.size / 1024))} KB · ${u.mime}`));
       ub.append(a);
+      if (u.mime === "application/pdf" && !u.has_text) ub.append(withoutText(p, u));
     }
     $("doc-upload-wrap").hidden = !ownsDoc(p); $("doc-upload").dataset.pid = p.id;
     const hb = $("doc-handoff"); hb.replaceChildren();
@@ -1494,12 +1495,28 @@ const runSearch = async () => {
 $("search-q").oninput = () => { clearTimeout(searchT); searchT = setTimeout(runSearch, 250); };
 $("search-all").onchange = runSearch;
 function ownsDoc(p){ return !!(state && (state.host || (me && me.username && p.created_by === me.username))); }
+function withoutText(p, u){
+  const line = el("p", "hint", `${u.name} is here without its text${u.unread ? ": " + u.unread : ""}. `);
+  if (ownsDoc(p)) {
+    const again = el("button", "ghost", "Try again"); again.type = "button";
+    again.onclick = async () => {
+      again.disabled = true; again.textContent = "Reading…";
+      const r = await api(`/api/projects/${p.id}/uploads/${u.id}/read`, {}), d = await r.json().catch(() => ({}));
+      if (!d.has_text) say(d.error || d.unread || "couldn't read it");
+      refreshDoc(false);
+    };
+    line.append(again);
+  }
+  return line;
+}
 $("doc-upload").onchange = async e => {
   const pid = e.target.dataset.pid;
   for (const f of [...e.target.files]) {
     const r = await fetch(`/api/projects/${pid}/uploads`, {method: "POST", body: f, credentials: "same-origin",
       headers: {"X-Filename": encodeURIComponent(f.name)}}).catch(() => null);
-    if (!r || !r.ok) { say((r && (await r.json().catch(() => ({}))).error) || `couldn't upload ${f.name}`); break; }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { say(d.error || `couldn't upload ${f.name}`); break; }
+    if (d.unread) say(`${f.name} is saved without its text: ${d.unread}`);
   }
   e.target.value = ""; refreshDoc(false); };
 function openDoc(id){ docId = id; show("docview"); $("projbar").hidden = true; refreshDoc(true); }

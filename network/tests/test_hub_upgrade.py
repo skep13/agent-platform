@@ -9,7 +9,7 @@ from livehub import hub
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEFORE = os.path.join(HERE, "fixtures", "hub-before-lending.sql")
-NEW_COLUMNS = {"agents": {"lend_hours", "own_role"}, "tasks": {"helpers"}, "uploads": {"text"},
+NEW_COLUMNS = {"agents": {"lend_hours", "own_role"}, "tasks": {"helpers"}, "uploads": {"text", "unread"},
                "projects": {"lead_state", "lead_by", "lead_note"}}
 NEW_TABLES = {"lent_time", "checkpoints"}
 

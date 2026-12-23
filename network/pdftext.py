@@ -6,18 +6,23 @@ import json
 import os
 import pkgutil
 import platform
+import select
 import subprocess
 import sys
 import tempfile
-import threading
+import time
 
 MOST_PAGES = 200
 MOST_CHARS = 60_000
-MOST_SECONDS = 20
+START_SECONDS = 20
+PAGE_SECONDS = 3
+WHOLE_SECONDS = 8
+CLOSING_SECONDS = 1
 MOST_MEMORY = 512 * 1024 * 1024
 MOST_ANSWER = 4 * 1024 * 1024
-EXTRA_PACKAGES = ""
-ONE_AT_A_TIME = threading.BoundedSemaphore(1)
+EXTRA_PACKAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packages")
+STEP_DONE = b"."
+TRY_LATER = ("busy", "limit")
 
 SYSTEMS = {
     "x86_64": (0xC000003E, (0, 1, 3, 5, 8, 9, 10, 11, 12, 13, 14, 15, 24, 25, 28, 39, 60, 202, 228, 231, 318)),
@@ -37,7 +42,9 @@ WHY = {
     "empty": "there's no text in that PDF: its pages may be pictures",
     "memory": "that PDF needs too much memory to read",
     "slow": "that PDF took too long to read",
-    "busy": "another PDF is being read: try again in a moment",
+    "page": "a page of that PDF took too long to read",
+    "busy": "other PDFs are being read: try again in a moment",
+    "limit": "that's today's limit for the shared tools",
 }
 
 
@@ -47,28 +54,33 @@ class PdfError(Exception):
         self.reason = reason
 
 
+def why_not():
+    try:
+        read_pdf(b"")
+    except PdfError as e:
+        return str(e) if e.reason in ("missing", "unsafe") else ""
+    return ""
+
+
 def read_pdf(data):
     if sys.platform != "linux" or platform.machine() not in SYSTEMS:
         raise PdfError("unsafe")
-    if not ONE_AT_A_TIME.acquire(timeout=MOST_SECONDS):
-        raise PdfError("busy")
-    try:
-        with tempfile.TemporaryFile() as given, tempfile.TemporaryFile() as got:
-            given.write(data)
-            given.seek(0)
+    with tempfile.TemporaryFile() as given:
+        given.write(data)
+        given.seek(0)
+        with subprocess.Popen([sys.executable, "-I", "-B", os.path.abspath(__file__), EXTRA_PACKAGES], stdin=given, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, env={}, cwd="/", start_new_session=True) as run:
             try:
-                run = subprocess.run([sys.executable, "-I", "-B", os.path.abspath(__file__), EXTRA_PACKAGES], stdin=given, stdout=got,
-                                     stderr=subprocess.DEVNULL, env={}, cwd="/", timeout=MOST_SECONDS, start_new_session=True)
+                heard = listen(run.stdout.fileno())
+                run.wait(CLOSING_SECONDS)
             except subprocess.TimeoutExpired:
-                raise PdfError("slow") from None
-            got.seek(0)
-            answer = got.read(MOST_ANSWER)
-    finally:
-        ONE_AT_A_TIME.release()
+                raise PdfError("broken") from None
+            finally:
+                run.kill()
     if run.returncode:
         raise PdfError("slow" if run.returncode < 0 else "broken")
     try:
-        said = json.loads(answer)
+        said = json.loads(heard.lstrip(STEP_DONE))
         text, cut = said.get("text"), bool(said.get("cut"))
     except (ValueError, AttributeError):
         raise PdfError("broken") from None
@@ -77,9 +89,29 @@ def read_pdf(data):
     return text[:MOST_CHARS], cut
 
 
+def listen(pipe):
+    ready, heard = select.poll(), b""
+    ready.register(pipe, select.POLLIN)
+    whole, step = time.monotonic() + START_SECONDS, None
+    while len(heard) <= MOST_ANSWER:
+        until = whole if step is None else min(whole, step)
+        left = until - time.monotonic()
+        if left <= 0:
+            raise PdfError("slow" if until == whole else "page")
+        if not ready.poll(left * 1000):
+            continue
+        new = os.read(pipe, 65536)
+        if not new:
+            return heard
+        if not heard:
+            whole = time.monotonic() + WHOLE_SECONDS
+        step, heard = time.monotonic() + PAGE_SECONDS, heard + new
+    raise PdfError("broken")
+
+
 def set_limits():
     import resource
-    for what, most in ((resource.RLIMIT_AS, MOST_MEMORY), (resource.RLIMIT_CPU, MOST_SECONDS), (resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, MOST_ANSWER)):
+    for what, most in ((resource.RLIMIT_AS, MOST_MEMORY), (resource.RLIMIT_CPU, START_SECONDS + WHOLE_SECONDS), (resource.RLIMIT_CORE, 0), (resource.RLIMIT_FSIZE, MOST_ANSWER)):
         resource.setrlimit(what, (most, most))
 
 
@@ -139,16 +171,22 @@ def extract(pypdf, data):
             return {"why": "password"}
     if len(doc.pages) > MOST_PAGES:
         return {"why": "pages"}
+    step_done()
     out, size, words = [], 0, False
     for number, page in enumerate(doc.pages, 1):
         text = (page.extract_text() or "").replace("\0", "").encode("utf-8", "replace").decode("utf-8").strip()
         words = words or bool(text)
         out.append(f"[page {number}]\n{text}")
         size += len(out[-1]) + 2
+        step_done()
         if size > MOST_CHARS:
             break
     whole = "\n\n".join(out)
     return {"text": whole[:MOST_CHARS], "cut": len(whole) > MOST_CHARS or len(out) < len(doc.pages)} if words else {"why": "empty"}
+
+
+def step_done():
+    os.write(1, STEP_DONE)
 
 
 def answer(said):
@@ -171,6 +209,7 @@ def main():
         shut_in()
     except Exception:
         answer({"why": "unsafe"})
+    step_done()
     try:
         said = extract(pypdf, data)
     except MemoryError:

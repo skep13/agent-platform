@@ -15,8 +15,6 @@ import ssl
 import zipfile
 from urllib.parse import urljoin, urlparse
 
-import pdftext
-
 FETCH_MAX_BYTES = 2 * 1024 * 1024
 FETCH_TIMEOUT = 12
 FETCH_REDIRECTS = 4
@@ -199,6 +197,10 @@ def _xml_text(xml, para_tags):
     return re.sub(r"\n\s*\n+", "\n\n", _h.unescape(text)).strip()
 
 
+def is_pdf(data):
+    return data[:5] == b"%PDF-"
+
+
 def read_document(name, data):
     """Plain text from a document: Word (.docx), OpenDocument (.odt), HTML, Markdown and other text."""
     if len(data) > DOC_MAX_BYTES:
@@ -220,16 +222,10 @@ def read_document(name, data):
                 raise ToolError("that zip isn't a Word or OpenDocument file")
         except zipfile.BadZipFile:
             raise ToolError("that file is damaged")
-    elif data[:5] == b"%PDF-":
-        try:
-            text, cut = pdftext.read_pdf(data)
-        except pdftext.PdfError as e:
-            raise ToolError(str(e))
-        return {"name": name[:120], "text": text, "cut": cut}
     elif ext in ("html", "htm") or data.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
         text = html_text(decode(data))[1]
     else:
-        if b"\x00" in data[:4096]:
+        if is_pdf(data) or b"\x00" in data[:4096]:
             raise ToolError("that isn't a document this can read")
         text = decode(data)
     return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}

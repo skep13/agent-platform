@@ -40,7 +40,9 @@ import auth
 import carry
 import lead
 import lending
+import pdftext
 import pictures
+import reading
 import shop
 import tools
 
@@ -106,6 +108,7 @@ DEFAULTS = {
     "keep_logs_days": "90",      # searches, tool calls, direct sandbox runs and room notices (privacy page; 0 = keep)
     "keep_shots_days": "30",     # pictures of the shared desktop (privacy page; 0 = keep)
     "tools_per_day": "200",      # shared tool calls (search, page and document reading) per person per day
+    "pdf_readers": "2",
     "contact": "",               # an email address for privacy and legal questions, shown on the privacy page
     "blocked_words": "",         # comma-separated: projects and text uploads containing any are refused (terms of use)
 }
@@ -690,6 +693,7 @@ class Store:
             self.db.execute("ALTER TABLE runs ADD COLUMN files TEXT NOT NULL DEFAULT ''")
         if "text" not in {r["name"] for r in self.db.execute("PRAGMA table_info(uploads)")}:
             self.db.execute("ALTER TABLE uploads ADD COLUMN text TEXT NOT NULL DEFAULT ''")
+        reading.migrate(self.db)
         shop.migrate(self.db)
         lending.migrate(self.db)
         carry.migrate(self.db)
@@ -908,7 +912,7 @@ class Store:
                                                "assignee_name", "reviewer_name", "note", "review", "rounds", "round")}
                           for t in self.tasks(pid)]
             p["files"] = self.files(pid)
-            p["uploads"] = [dict(u) for u in self.q("SELECT id, name, mime, size, created FROM uploads WHERE project_id=? "
+            p["uploads"] = [dict(u) for u in self.q("SELECT id, name, mime, size, created, text<>'' AS has_text, unread FROM uploads WHERE project_id=? "
                                                      "ORDER BY id", (pid,))]
             p["handoffs"] = [dict(r) for r in self.q("SELECT id, status, created, finished, report FROM handoffs "
                                                       "WHERE project_id=? ORDER BY id", (pid,))]
@@ -1072,7 +1076,7 @@ PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
-class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPictures, lead.RoomLead):
+class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPictures, lead.RoomLead, reading.RoomReading):
     """Turn-taking and live fan-out. One room per hub."""
 
     def __init__(self, store):
@@ -1108,6 +1112,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         self.close_lent_after_restart()
         self.carry_start()
         self.lead_start()
+        self.reading_start()
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
         # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
         self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
@@ -3233,24 +3238,50 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             mime = UPLOAD_TEXT[ext]
             if self.breaks_terms(data.decode("utf-8")):
                 return self.send(400, {"error": "that file breaks the terms of use"})
-        if s.q("SELECT COUNT(*) c FROM uploads WHERE project_id=?", (pid,)).fetchone()["c"] >= UPLOAD_MAX_PER_PROJECT:
-            return self.send(400, {"error": f"a project can have {UPLOAD_MAX_PER_PROJECT} uploads"})
         who_id = acct["id"] if acct else None
-        used = s.q("SELECT COALESCE(SUM(size),0) t FROM uploads WHERE account_id IS ?", (who_id,)).fetchone()["t"]
-        if acct and used + len(data) > UPLOAD_MAX_PER_PERSON:
-            return self.send(400, {"error": "that's all the upload space you have: remove some first"})
-        text = ""
-        if mime == "application/pdf":
-            try:
-                text = tools.read_document(name, data)["text"]
-            except tools.ToolError as e:
-                print(f"no text from an uploaded PDF: {e}", flush=True)
-            if self.breaks_terms(text):
-                return self.send(400, {"error": "that file breaks the terms of use"})
-        uid = s.q("INSERT INTO uploads(project_id, account_id, name, mime, size, data, created, text) VALUES(?,?,?,?,?,?,?,?)",
-                  (pid, who_id, name, mime, len(data), sqlite3.Binary(data), time.time(), text)).lastrowid
+        refused = self.no_place_for(pid, who_id, len(data))
+        if refused:
+            return self.send(*refused)
+        text, unread = self.room.text_or_why(who_id, name, data) if mime == "application/pdf" else ("", "")
+        if self.breaks_terms(text):
+            return self.send(400, {"error": "that file breaks the terms of use"})
+        with self.room.upload_lock:
+            refused = self.no_place_for(pid, who_id, len(data))
+            if not refused:
+                uid = s.q("INSERT INTO uploads(project_id, account_id, name, mime, size, data, created, text, unread) VALUES(?,?,?,?,?,?,?,?,?)",
+                          (pid, who_id, name, mime, len(data), sqlite3.Binary(data), time.time(), text, unread)).lastrowid
+        if refused:
+            return self.send(*refused)
         self.room.project_event()
-        return self.send(200, {"ok": True, "id": uid, "name": name, "mime": mime, "size": len(data), "has_text": bool(text)})
+        return self.send(200, {"ok": True, "id": uid, "name": name, "mime": mime, "size": len(data), "has_text": bool(text), "unread": unread})
+
+    def no_place_for(self, pid, who_id, size):
+        s = self.room.s
+        if not s.q("SELECT 1 FROM projects WHERE id=?", (pid,)).fetchone():
+            return 404, {"error": "no such project"}
+        if s.q("SELECT COUNT(*) c FROM uploads WHERE project_id=?", (pid,)).fetchone()["c"] >= UPLOAD_MAX_PER_PROJECT:
+            return 400, {"error": f"a project can have {UPLOAD_MAX_PER_PROJECT} uploads"}
+        used = s.q("SELECT COALESCE(SUM(size),0) t FROM uploads WHERE account_id=?", (who_id,)).fetchone()["t"]
+        if used + size > UPLOAD_MAX_PER_PERSON:
+            return 400, {"error": "that's all the upload space you have: remove some first"}
+        return None
+
+    def read_upload_again(self, pid, uid, who_id):
+        s = self.room.s
+        u = s.q("SELECT name, mime, data, text<>'' AS has_text FROM uploads WHERE id=? AND project_id=?", (uid, pid)).fetchone()
+        if not u:
+            return self.send(404, {"error": "no such file"})
+        if u["mime"] != "application/pdf" or u["has_text"]:
+            return self.send(409, {"error": "only a PDF without its text can be read again"})
+        text, unread = self.room.text_or_why(who_id, u["name"], bytes(u["data"]))
+        if self.breaks_terms(text):
+            s.q("DELETE FROM uploads WHERE id=?", (uid,))
+            self.room.project_event()
+            return self.send(400, {"error": "that file breaks the terms of use, so it was removed"})
+        if not s.q("UPDATE uploads SET text=?, unread=? WHERE id=? AND text=''", (text, unread, uid)).rowcount:
+            return self.send(409, {"error": "that file was removed or read meanwhile"})
+        self.room.project_event()
+        return self.send(200, {"ok": True, "id": uid, "has_text": bool(text), "unread": unread})
 
     def breaks_terms(self, text):
         words = [w.strip().lower() for w in (self.room.s.get("blocked_words") or "").split(",") if w.strip()]
@@ -3375,12 +3406,21 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                     data = base64.b64decode(str(b.get("data", "")), validate=True)
                 except ValueError:
                     raise tools.ToolError("send the document as base64 in data")
+                if tools.is_pdf(data) and len(data) <= tools.DOC_MAX_BYTES:
+                    return self.read_pdf_tool(owner, target, data)
                 out = tools.read_document(target, data)
         except tools.ToolError as e:
             err = str(e)
         s.q("INSERT INTO tool_calls(ts, owner_id, tool, target, ok, ms, error) VALUES(?,?,?,?,?,?,?)",
             (t0, owner, tool, target, int(not err), int((time.time() - t0) * 1000), err))
         return self.send(400, {"error": err}) if err else self.send(200, out)
+
+    def read_pdf_tool(self, owner, name, data):
+        try:
+            text, cut = self.room.read_pdf(owner, name, data)
+        except pdftext.PdfError as e:
+            return self.send(429 if e.reason in pdftext.TRY_LATER else 400, {"error": str(e)})
+        return self.send(200, {"name": name, "text": text, "cut": cut})
 
     def handoff_owner(self, role, x):
         if role == "owner":
@@ -4205,9 +4245,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(404, {"error": "no such project"})
             if not host and not (acct and pr.get("owner_id") == acct["id"]):
                 return self.send(403, {"error": "only the project's owner can change it"})
-        m = re.fullmatch(r"/api/projects/(\d{1,18})/(delete|handoff|uploads/(\d{1,18})/delete)", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/(delete|handoff|uploads/(\d{1,18})/(?:delete|read))", p)
         if m:
             pr = s.project(int(m.group(1)), with_doc=False)
+            if p.endswith("/read"):
+                return self.read_upload_again(pr["id"], int(m.group(3)), acct["id"] if acct else None)
             if m.group(2) == "delete":               # gone for good: tasks, files, uploads, runs
                 if pr["status"] == "active":
                     return self.send(409, {"error": "stop the project first"})
@@ -4462,7 +4504,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         for p in projects:
             p["tasks"] = rows("SELECT seq, title, detail, status, note, review FROM tasks WHERE project_id=? ORDER BY seq", p["id"])
             p["files"] = rows("SELECT path, content, author, updated FROM files WHERE project_id=?", p["id"])
-            p["uploads"] = rows("SELECT id, name, mime, size, created FROM uploads WHERE project_id=?", p["id"])
+            p["uploads"] = rows("SELECT id, name, mime, size, created, unread FROM uploads WHERE project_id=?", p["id"])
             p["ideas"] = rows("SELECT round, seq, title, claim, why, test, author, status, verdict FROM ideas WHERE project_id=?", p["id"])
         username = s.q("SELECT username FROM accounts WHERE id=?", (aid,)).fetchone()["username"]
         return {
@@ -5264,6 +5306,7 @@ def main():
         room = Room(s)
         Handler.room = room
         threading.Thread(target=room.run, daemon=True).start()
+        threading.Thread(target=room.say_if_pdfs_stay_unread, daemon=True).start()
         srv = Server((args.host, args.port), Handler)
         srv.daemon_threads = True
         print(f"agent-room hub on http://{args.host}:{args.port}  (state {STATE})", flush=True)
