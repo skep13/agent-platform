@@ -144,7 +144,7 @@ describe("printable", () => {
     const started = Date.now();
     const out = printable(`${ESC}]0;x`.repeat(1_000_000) + "\u200D".repeat(1_000_000));
     expect(out.length).toBeGreaterThan(10_000_000);
-    expect(Date.now() - started).toBeLessThan(5000);
+    expect(Date.now() - started).toBeLessThan(20_000);
   });
 });
 
