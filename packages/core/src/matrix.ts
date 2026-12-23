@@ -1,0 +1,283 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+import type { MatrixSettings } from "./connector-config.js";
+import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, splitText, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
+import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
+
+const CLIENT_API = "/_matrix/client/v3";
+const MESSAGE_CHUNK = 8000;
+const MAX_EVENT_BYTES = 60_000;
+const TIMELINE_LIMIT = 50;
+const SEEN_LIMIT = 2000;
+const REQUEST_TIMEOUT = 20_000;
+const SYNC_WAIT_MS = 30_000;
+const FIRST_BACKOFF_MS = 1000;
+const MAX_BACKOFF = 60_000;
+const STABLE_CONNECTION_MS = 60_000;
+const APPROVAL_TIMEOUT = 10 * 60_000;
+const YES = "✅";
+const NO = "❌";
+const EMOJI_STYLE = /\uFE0F/g;
+const QUOTED_LINES = /^(?:>[^\n]*(?:\n|$))+\n?/;
+const API_FAILURE = "Matrix request failed";
+const CONNECTION_FAILURE = "Matrix connection failed";
+const ENCRYPTED_ROOM = "The Matrix room is encrypted, which this connector cannot read; use a room without encryption";
+const NOT_IN_ROOM = "The Matrix bot is not in the configured room; invite it and accept with its account";
+const TOKEN_OF_OWNER = "The Matrix access token belongs to an owner; the bot needs an account of its own";
+
+interface Options {
+  env?: NodeJS.ProcessEnv;
+  reconnectMs?: number;
+  syncWaitMs?: number;
+}
+
+class MatrixProblem extends Error {}
+
+const nothing = { not_types: ["*"] };
+
+function syncFilter(roomId: string): string {
+  return JSON.stringify({
+    presence: nothing,
+    account_data: nothing,
+    room: {
+      rooms: [roomId],
+      account_data: nothing,
+      ephemeral: nothing,
+      state: { types: ["m.room.encryption"] },
+      timeline: { limit: TIMELINE_LIMIT, types: ["m.room.message", "m.reaction", "m.room.encryption"] },
+    },
+  });
+}
+
+function ownWords(content: RecordValue): string {
+  const body = String(content.body);
+  const isReply = object(object(content["m.relates_to"])["m.in_reply_to"]).event_id !== undefined;
+  return isReply ? body.replace(QUOTED_LINES, "") : body;
+}
+
+export class MatrixConnector implements Connector {
+  readonly id = "matrix";
+  readonly alertChannel: string;
+  private controller: AbortController | undefined;
+  private state: ConnectorStatus["state"] = "stopped";
+  private error: string | undefined;
+  private isRoomUsable = false;
+  private position: string | undefined;
+  private readonly approvals = new Approvals();
+  private readonly questions = new Map<string, string>();
+  private readonly seen = new Set<string>();
+  private readonly inbox: Inbox;
+
+  constructor(private readonly settings: MatrixSettings, receive: (message: ConnectorMessage) => Promise<string>, private readonly options: Options = {}) {
+    this.alertChannel = settings.roomId;
+    this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { this.error = "Matrix message handling failed"; });
+  }
+
+  status(): ConnectorStatus {
+    return { id: this.id, state: this.state, pendingApprovals: this.approvals.size, ...(this.error ? { error: this.error } : {}) };
+  }
+
+  start(signal: AbortSignal): void {
+    if (this.controller || signal.aborted || !this.settings.enabled) return;
+    const controller = new AbortController();
+    this.controller = controller;
+    const stop = () => this.stop();
+    signal.addEventListener("abort", stop, { once: true });
+    controller.signal.addEventListener("abort", () => signal.removeEventListener("abort", stop), { once: true });
+    this.state = "connecting";
+    void this.listen(controller.signal);
+  }
+
+  stop(): void {
+    this.controller?.abort();
+    this.controller = undefined;
+    this.approvals.closeAll();
+    this.isRoomUsable = false;
+    this.position = undefined;
+    this.state = "stopped";
+    this.error = undefined;
+  }
+
+  private signal(): AbortSignal {
+    if (!this.controller || this.controller.signal.aborted) throw new Error("Matrix connector is stopped");
+    return this.controller.signal;
+  }
+
+  private token(): string {
+    const token = (this.options.env ?? process.env)[this.settings.tokenEnv]?.trim();
+    if (!token) throw new MatrixProblem(`Environment variable ${this.settings.tokenEnv} with the Matrix access token is missing`);
+    return token;
+  }
+
+  private async request(method: "GET" | "PUT", path: string, body: RecordValue | undefined, signal: AbortSignal, waitMs = 0): Promise<{ status: number; json: RecordValue }> {
+    const token = this.token();
+    try {
+      const response = await fetchWithinLimits(() => fetch(`${this.settings.homeserver}${CLIENT_API}${path}`, {
+        method,
+        redirect: "error",
+        headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT + waitMs)]),
+      }), signal);
+      return { status: response.status, json: object(await response.json()) };
+    } catch {
+      throw new Error(API_FAILURE);
+    }
+  }
+
+  private async call(method: "GET" | "PUT", path: string, body: RecordValue | undefined, signal: AbortSignal, waitMs = 0): Promise<RecordValue> {
+    const { status, json } = await this.request(method, path, body, signal, waitMs);
+    if (status === 401) throw new MatrixProblem(`The homeserver refused the access token in ${this.settings.tokenEnv}`);
+    if (status < 200 || status > 299) throw new Error(API_FAILURE);
+    return json;
+  }
+
+  private async listen(signal: AbortSignal): Promise<void> {
+    const firstBackoff = this.options.reconnectMs ?? FIRST_BACKOFF_MS;
+    let backoff = firstBackoff;
+    while (!signal.aborted) {
+      this.state = "connecting";
+      const since = Date.now();
+      try {
+        await this.link(signal);
+        this.state = "connected";
+        this.error = undefined;
+        while (!signal.aborted) await this.readNext(this.options.syncWaitMs ?? SYNC_WAIT_MS, signal);
+      } catch (error) {
+        if (signal.aborted) break;
+        this.state = "error";
+        this.error = error instanceof MatrixProblem ? error.message : CONNECTION_FAILURE;
+      }
+      if (signal.aborted) break;
+      if (Date.now() - since > STABLE_CONNECTION_MS) backoff = firstBackoff;
+      await delay(backoff, undefined, { signal }).catch(() => undefined);
+      backoff = Math.min(backoff * 2, MAX_BACKOFF);
+    }
+  }
+
+  private async link(signal: AbortSignal): Promise<void> {
+    const bot = (await this.call("GET", "/account/whoami", undefined, signal)).user_id;
+    if (typeof bot !== "string") throw new Error(API_FAILURE);
+    if (this.settings.ownerIds.includes(bot)) throw new MatrixProblem(TOKEN_OF_OWNER);
+    const joined = (await this.call("GET", "/joined_rooms", undefined, signal)).joined_rooms;
+    if (!Array.isArray(joined) || !joined.includes(this.settings.roomId)) this.leaveRoomAlone(NOT_IN_ROOM);
+    if (this.position === undefined) this.position = this.positionIn(await this.sync(0, signal));
+    if (await this.isEncrypted(signal)) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    signal.throwIfAborted();
+    this.isRoomUsable = true;
+  }
+
+  private leaveRoomAlone(problem: string): never {
+    this.isRoomUsable = false;
+    throw new MatrixProblem(problem);
+  }
+
+  private async isEncrypted(signal: AbortSignal): Promise<boolean> {
+    const { status, json } = await this.request("GET", `${this.room()}/state/m.room.encryption`, undefined, signal);
+    if (status === 404 && json.errcode === "M_NOT_FOUND") return false;
+    if (status === 200) return true;
+    throw new Error(API_FAILURE);
+  }
+
+  private room(): string {
+    return `/rooms/${encodeURIComponent(this.settings.roomId)}`;
+  }
+
+  private sync(waitMs: number, signal: AbortSignal): Promise<RecordValue> {
+    const query = new URLSearchParams({ filter: syncFilter(this.settings.roomId), timeout: String(waitMs), ...(this.position === undefined ? {} : { since: this.position }) });
+    return this.call("GET", `/sync?${query}`, undefined, signal, waitMs);
+  }
+
+  private positionIn(synced: RecordValue): string {
+    if (typeof synced.next_batch !== "string") throw new Error(API_FAILURE);
+    return synced.next_batch;
+  }
+
+  private async readNext(waitMs: number, signal: AbortSignal): Promise<void> {
+    const synced = await this.sync(waitMs, signal);
+    if (signal.aborted) return;
+    const next = this.positionIn(synced);
+    const rooms = object(synced.rooms);
+    if (object(rooms.leave)[this.settings.roomId] !== undefined) this.leaveRoomAlone(NOT_IN_ROOM);
+    const room = object(object(rooms.join)[this.settings.roomId]);
+    const eventsOf = (part: unknown) => { const { events } = object(part); return Array.isArray(events) ? events.map(object) : []; };
+    const timeline = eventsOf(room.timeline);
+    if ([...eventsOf(room.state), ...timeline].some((event) => event.type === "m.room.encryption")) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    for (const event of timeline) this.take(event, signal);
+    this.position = next;
+  }
+
+  private take(event: RecordValue, signal: AbortSignal): void {
+    const user = String(event.sender);
+    if (!this.settings.ownerIds.includes(user) || typeof event.event_id !== "string" || this.seen.has(event.event_id)) return;
+    this.seen.add(event.event_id);
+    if (this.seen.size > SEEN_LIMIT) this.seen.delete(this.seen.values().next().value!);
+    const content = object(event.content);
+    const relation = object(content["m.relates_to"]);
+    if (event.type === "m.reaction") return this.takeReaction(user, relation);
+    if (event.type !== "m.room.message" || content.msgtype !== "m.text" || relation.rel_type === "m.replace" || typeof content.body !== "string") return;
+    const text = ownWords(content);
+    if (!text.trim() || text.length > MAX_TEXT) return;
+    if (!this.inbox.accept({ connector: this.id, channel: this.settings.roomId, user, text }, signal)) this.error = "Matrix message queue is full";
+  }
+
+  private takeReaction(user: string, relation: RecordValue): void {
+    const key = String(relation.key).replace(EMOJI_STYLE, "");
+    if (relation.rel_type !== "m.annotation" || ![YES, NO].includes(key)) return;
+    const question = this.questions.get(String(relation.event_id));
+    if (question) this.approvals.answer(question, user, key === YES);
+  }
+
+  private async post(type: "m.room.message" | "m.reaction", content: RecordValue, signal = this.signal()): Promise<string> {
+    if (!this.isRoomUsable) throw new Error("Matrix room is not ready");
+    const id = (await this.call("PUT", `${this.room()}/send/${type}/${randomUUID()}`, content, signal)).event_id;
+    if (typeof id !== "string") throw new Error(API_FAILURE);
+    this.error = undefined;
+    return id;
+  }
+
+  private ownSecrets(): string[] {
+    return [this.token()];
+  }
+
+  async send(channel: string, text: string): Promise<void> {
+    if (channel !== this.settings.roomId) throw new Error("Invalid Matrix room");
+    for (const body of splitText(clipText(withoutSecrets(text, this.ownSecrets())), MESSAGE_CHUNK)) await this.post("m.room.message", { msgtype: "m.notice", body, "m.mentions": {} });
+  }
+
+  private async offerReactions(question: string, signal: AbortSignal): Promise<void> {
+    for (const key of [YES, NO]) await this.post("m.reaction", { "m.relates_to": { rel_type: "m.annotation", event_id: question, key } }, signal);
+  }
+
+  private async showOutcome(question: string, answer: Answer): Promise<void> {
+    await this.post("m.room.message", { msgtype: "m.notice", body: describeOutcome(answer, "Matrix"), "m.mentions": {}, "m.relates_to": { "m.in_reply_to": { event_id: question } } });
+  }
+
+  async confirm(question: string, signal: AbortSignal, waitMs = APPROVAL_TIMEOUT): Promise<Answer> {
+    if (!question.trim() || question.length > MAX_TEXT || signal.aborted || this.state !== "connected" || this.approvals.isFull) return NO_ANSWER;
+    if (withoutSecrets(question, this.ownSecrets()) !== question) {
+      await this.send(this.settings.roomId, SECRET_NOTICE);
+      throw new SecretInQuestionError();
+    }
+    const person = this.settings.ownerIds[0]!;
+    const content = { msgtype: "m.text", body: `${question}\n\nReact ${YES} to allow this once or ${NO} to refuse. Only a reaction by ${person} counts.`, "m.mentions": { user_ids: [person] } };
+    if (Buffer.byteLength(JSON.stringify(content)) > MAX_EVENT_BYTES) return NO_ANSWER;
+    const lifetime = AbortSignal.any([signal, this.signal(), AbortSignal.timeout(waitMs)]);
+    const id = randomUUID();
+    const answer = this.approvals.ask(id, person, lifetime);
+    const isOpen = new AbortController();
+    void this.post("m.room.message", content, lifetime).then(async (event) => {
+      this.questions.set(event, id);
+      const offered = this.offerReactions(event, AbortSignal.any([lifetime, isOpen.signal])).catch(() => undefined);
+      const settled = await answer;
+      isOpen.abort();
+      this.questions.delete(event);
+      await offered;
+      if (this.controller) await this.showOutcome(event, settled);
+    }).catch(() => {
+      this.approvals.close(id);
+      if (this.controller) this.error = "Matrix approval message could not be sent or closed";
+    });
+    return answer;
+  }
+}

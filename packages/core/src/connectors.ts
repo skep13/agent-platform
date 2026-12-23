@@ -14,6 +14,7 @@ export interface ConnectorStatus {
 
 export interface Connector {
   readonly id: string;
+  readonly alertChannel?: string | null;
   start(signal: AbortSignal): void;
   stop(): void;
   status(): ConnectorStatus;
@@ -40,6 +41,13 @@ export class ConnectorRegistry {
 
   private available(): Connector | undefined {
     return this.connectors.find((c) => c.status().state === "connected");
+  }
+
+  alertChannels(): { name: string; send: (text: string) => Promise<void> }[] {
+    return this.connectors.flatMap((c) => {
+      const channel = c.alertChannel;
+      return channel && c.status().state === "connected" ? [{ name: c.id, send: (text: string) => c.send(channel, text) }] : [];
+    });
   }
 
   reachable(): boolean {

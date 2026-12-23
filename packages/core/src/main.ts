@@ -40,6 +40,7 @@ import { readBranchChecks, Watchers } from "./watchers.js";
 import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
 import { ConnectorRegistry } from "./connectors.js";
 import { ConnectorService } from "./connector-service.js";
+import { MatrixConnector } from "./matrix.js";
 import { SlackConnector } from "./slack.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
@@ -196,7 +197,10 @@ const scheduler: Scheduler | undefined = assistant?.scheduler;
 scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));
 const connectorController = new AbortController();
 const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
-const connectors: ConnectorRegistry = new ConnectorRegistry(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []);
+const connectors: ConnectorRegistry = new ConnectorRegistry([
+  ...(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []),
+  ...(config.connectors.matrix?.enabled ? [new MatrixConnector(config.connectors.matrix, connectorService.receive)] : []),
+]);
 connectors.start(connectorController.signal);
 const remoteApprover: RemoteApprover = {
   reachable: () => connectors.reachable() || Boolean(assistant?.remote.reachable()),
@@ -206,7 +210,6 @@ const remoteApprover: RemoteApprover = {
     : assistant?.remote.confirm(question, signal, ownerOnly) ?? Promise.resolve({ yes: false, who: "" }),
 };
 tasks.setRemoteApprover(remoteApprover);
-const slackChannel = config.connectors.slack?.channelId ?? null;
 const quietNow = () => isQuietAt(config.quietHours, new Date());
 tasks.setQuietHours(quietNow);
 const push = new PushService(join(config.dataDir, "push"));
@@ -214,7 +217,7 @@ const pushSubject = () => `https://${config.server.allowedHosts[0] ?? "localhost
 const alerts = new Alerts(() => [
   ...(assistant?.discord.configured ? [{ name: "discord", send: (text: string) => assistant.discord.send(text) }] : []),
   ...(assistant && !assistant.discord.configured && assistant.telegram.status().allowed.length ? [{ name: "telegram", send: (text: string) => assistant.telegram.broadcast(text) }] : []),
-  ...(slackChannel && connectors.reachable() ? [{ name: "slack", send: (text: string) => connectors.send("slack", slackChannel, text) }] : []),
+  ...connectors.alertChannels(),
   ...pushAlertChannels(push, pushSubject, (name) => config.watchers.find((w) => w.name === name)?.kind),
 ], () => new Date(), quietNow);
 alerts.startSendingHeld();

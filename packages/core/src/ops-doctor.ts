@@ -61,7 +61,7 @@ function alertsCheck(alerts: Alerts): DoctorCheck {
   const channels = alerts.channelNames();
   const failures = alerts.recent().slice(-RECENT_FAILURES).flatMap((a) => a.failed);
   if (failures.length) return { name: "Alerts", ok: false, detail: `Recent alerts could not be sent: ${failures.join("; ")}` };
-  if (!channels.length) return { name: "Alerts", ok: null, detail: "Kept for annex alerts only: set up Discord, Telegram or connectors.slack.channelId to receive them." };
+  if (!channels.length) return { name: "Alerts", ok: null, detail: "Kept for annex alerts only: set up Discord, Telegram, Slack with a channel or Matrix to receive them (docs/CONNECTORS.md)." };
   return { name: "Alerts", ok: true, detail: `Sent to ${channels.join(", ")}.` };
 }
 

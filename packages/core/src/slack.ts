@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
 import { clipText, describeOutcome, MAX_TEXT, object, splitText, type Answer, type RecordValue } from "./connector-kit.js";
-import type { SlackSettings } from "./slack-config.js";
+import type { SlackSettings } from "./connector-config.js";
 
 const API_URL = "https://slack.com/api";
 const MESSAGE_CHUNK = 3000;
@@ -40,6 +40,7 @@ function plainSection(text: string): RecordValue {
 
 export class SlackConnector implements Connector {
   readonly id = "slack";
+  readonly alertChannel: string | null;
   private controller: AbortController | undefined;
   private socket: WebSocket | undefined;
   private state: ConnectorStatus["state"] = "stopped";
@@ -52,6 +53,7 @@ export class SlackConnector implements Connector {
   private lastFrameAt = 0;
 
   constructor(private readonly settings: SlackSettings, private readonly receive: Receive, private readonly options: Options = {}) {
+    this.alertChannel = settings.channelId;
     this.apiUrl = options.apiUrl ?? API_URL;
     if (this.apiUrl !== API_URL && !/^http:\/\/127\.0\.0\.1:\d+$/.test(this.apiUrl)) throw new Error("Slack test API must use loopback");
   }

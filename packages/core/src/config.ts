@@ -7,7 +7,7 @@ import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_C
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
-import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
+import { normalizeConnectors, type ConnectorSettings } from "./connector-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
@@ -39,7 +39,7 @@ export type AuthMode = "token" | "off";
 export const AUTH_MODES: AuthMode[] = ["token", "off"];
 
 export interface Config {
-  connectors: { slack: SlackSettings | null };
+  connectors: ConnectorSettings;
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
   tasks: {
@@ -75,7 +75,7 @@ export interface BrowserSettings {
 }
 
 export const DEFAULT_CONFIG: Config = {
-  connectors: { slack: null },
+  connectors: { slack: null, matrix: null },
   brand: { name: "Oriel" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE, uploads: DEFAULT_UPLOAD_LIMITS },
