@@ -262,6 +262,41 @@ describe("what a link shows", () => {
     expect(page).toContain("https://docs.example.org/guide");
   });
 
+  it("hides a path after a colon and bare local names, and keeps public names and code that look alike", async () => {
+    const answer = ["cwd:/home/other/x", "Open box.corp, nas.home:8080 or nas.home.", "Path.home() and https://www.home.example.org/guide and https://docs.example.org:8443/home/start stay."].join("\n");
+    const { run, share, visit } = await setup({ answer });
+    const page = await (await visit((await share({ task: (await run()).id, title: "Names" })).json.path)).text();
+    for (const hidden of ["/home/other", "box.corp", "nas.home"]) expect(page, hidden).not.toContain(hidden);
+    for (const kept of ["Path.home()", "https://www.home.example.org/guide", "https://docs.example.org:8443/home/start"]) expect(page).toContain(kept);
+  });
+
+  it("hides what only reads whole once comments, dropped tags and quotes are gone", async () => {
+    const { share, show, visit } = await setup();
+    const html = `<p>192.168.<!-- -->1.5</p><p>10.1.<script>1</script>2.3</p><p>/home/<!-- -->someone/notes</p><p title='token="abcd1234efgh"'>x</p><style>b::after { content: "172.16./* */4.4" }</style><img src="/home/logo.png">`;
+    const preview = show({ "index.html": html, "home/logo.png": Buffer.from("PNGDATA") }, "site", "index.html").id;
+    const inner = innerPage(await (await visit((await share({ preview })).json.path)).text());
+    for (const hidden of ["192.168", "10.1.", "someone", "abcd1234efgh", "172.16"]) expect(inner, hidden).not.toContain(hidden);
+    expect(inner).toContain(`data:image/png;base64,${Buffer.from("PNGDATA").toString("base64")}`);
+  });
+
+  it("keeps a style whole when a single-quoted picture in it holds double quotes", async () => {
+    const { share, show, visit } = await setup();
+    const html = `<style>b { background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"/>') } i { color: teal }</style>`;
+    const inner = innerPage(await (await visit((await share({ preview: show({ "index.html": html }, "site", "index.html").id })).json.path)).text());
+    expect(inner).toContain(`url("data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>") } i { color: teal }`);
+  });
+
+  it("cleans an .svg picture: no scripts, outside addresses, comments or private details", async () => {
+    const { share, show, visit } = await setup();
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" onload="steal()"><!-- HIDDEN-COMMENT --><script>INLINE</script><image href="https://evil.example/t.png"/><text>nas at 192.168.1.5</text><circle r="4"/></svg>`;
+    for (const [files, kind, path] of [[{ "a.svg": svg }, "design", "a.svg"], [{ "index.html": '<img src="a.svg">', "a.svg": svg }, "site", "index.html"]] as const) {
+      const page = await (await visit((await share({ preview: show(files, kind, path).id })).json.path)).text();
+      const picture = Buffer.from(/data:image\/svg\+xml;base64,([A-Za-z0-9+/=]+)/.exec(page)![1]!, "base64").toString();
+      expect(picture).toContain('<circle r="4"/>');
+      for (const hidden of ["onload", "HIDDEN-COMMENT", "INLINE", "evil.example", "192.168.1.5"]) expect(picture, hidden).not.toContain(hidden);
+    }
+  });
+
   it("shows markup in an answer or a title as text", async () => {
     const { run, share, visit } = await setup({ answer: '</pre><script>alert(1)</script><img src=x onerror="alert(1)">' });
     const { json } = await share({ task: (await run()).id, title: '</title><script>alert("t")</script>' });
@@ -304,6 +339,15 @@ describe("what a link shows", () => {
     expect(await (await visit(json.path)).text()).toContain(`<img src="data:image/png;base64,${Buffer.from("PNGDATA").toString("base64")}"`);
     const big = await share({ preview: show({ "b.png": Buffer.alloc(6 * 1024 * 1024) }, "design", "b.png").id });
     expect(big.status).toBe(413);
+  });
+
+  it("takes up to 1 MB of text, from a task or a file", async () => {
+    const most = "a ".repeat(512 * 1024);
+    for (const [text, status] of [[most, 201], [`${most}a`, 413]] as const) {
+      const { run, share, show } = await setup({ answer: `${text.slice(0, -1)}b` });
+      expect((await share({ task: (await run()).id })).status).toBe(status);
+      expect((await share({ preview: show({ "a.md": text }, "document", "a.md").id })).status).toBe(status);
+    }
   });
 });
 

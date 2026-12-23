@@ -18,8 +18,8 @@ const ADDRESS_WITH_SIGN_IN = /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/"'`<>@]{1,300}@[
 const FILE_ADDRESS = /\bfile:\/\/[^\s"'`<>)\]]*/gi;
 const IPV4_ADDRESS = /(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?::\d{1,5})?(?![\w.]*\d)/g;
 const IPV6_ADDRESS = /\[[0-9a-f:.]{2,45}\](?::\d{1,5})?|(?<![\w:])[0-9a-f:]{2,39}(?![\w:])/gi;
-const LOCAL_NAME = /(?<![\w.-])(?:localhost|[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.(?:local|lan|internal|intranet|ts\.net|home\.arpa))(?::\d{1,5})?(?![\w-])/gi;
-const MACHINE_PATH = new RegExp(`(?<![\\w.:/-])(?:~|/(?:home|Users|root|tmp|var|mnt|media|srv|opt|etc|private|run))/${REST_OF_PATH}`, "g");
+const LOCAL_NAME = /(?<![\w.-])(?:localhost|[\w-]{1,63}(?:\.[\w-]{1,63}){0,4}\.(?:local|lan|internal|intranet|ts\.net|home\.arpa|corp|home(?!\()))(?::\d{1,5})?(?![\w-]|\.\w)/gi;
+const MACHINE_PATH = new RegExp(`(?<![\\w./-])(?:~|/(?:home|Users|root|tmp|var|mnt|media|srv|opt|etc|private|run))/${REST_OF_PATH}`, "g");
 const WINDOWS_PATH = new RegExp(`(?<![\\w])[A-Za-z]:\\\\${REST_OF_PATH}`, "g");
 
 export class ShareTooBigError extends Error {}
@@ -93,10 +93,11 @@ const PAGE = /\.html?$/i;
 const SVG = /\.svg$/i;
 const TEXT = /\.(?:md|markdown|txt)$/i;
 const EMBEDDED_TYPE = /^(?:image|font)\//;
+const PICTURE_DATA = /(\bdata:(?:image|font)\/[\w.+-]{1,40};base64,[A-Za-z0-9+/=]*)/;
 
 function bodyOf(preview: Preview, store: PreviewStore, names: PrivateNames): SharedBody {
   const files = new PreviewFiles(preview, store, names);
-  if (TEXT.test(preview.entry)) return { text: files.text(preview.entry) };
+  if (TEXT.test(preview.entry)) return { text: withoutPrivateDetails(files.text(preview.entry), names) };
   if (PAGE.test(preview.entry)) return { html: stillPage(files.text(preview.entry), preview.entry, files) };
   return { image: files.dataUri(preview.entry) ?? missing(preview) };
 }
@@ -107,6 +108,7 @@ function missing(preview: Preview): never {
 
 class PreviewFiles {
   private embedded = 0;
+  private embeddedUris = new Set<string>();
 
   constructor(private preview: Preview, private store: PreviewStore, private names: PrivateNames) {}
 
@@ -114,7 +116,11 @@ class PreviewFiles {
     const found = this.store.file(this.preview.id, encodeURIComponent(path));
     if (!found) return missing(this.preview);
     if (statSync(found.path).size > MAX_SHARED_TEXT_BYTES) limited(" ".repeat(MAX_SHARED_TEXT_BYTES + 1));
-    return withoutPrivateDetails(limited(readFileSync(found.path, "utf8")), this.names);
+    return limited(readFileSync(found.path, "utf8"));
+  }
+
+  hide(text: string): string {
+    return text.split(PICTURE_DATA).map((part) => (this.embeddedUris.has(part) ? part : withoutPrivateDetails(part, this.names))).join("");
   }
 
   has(path: string): boolean {
@@ -127,13 +133,15 @@ class PreviewFiles {
     if (!found || !EMBEDDED_TYPE.test(type)) return null;
     this.embedded += Math.ceil(statSync(found.path).size / 3) * 4;
     if (this.embedded > MAX_SHARED_PAGE_BYTES) throw new ShareTooBigError(`This preview is too big for a share link (over ${MAX_SHARED_PAGE_BYTES / 1024 / 1024} MB with its pictures and fonts).`);
-    const bytes = SVG.test(path) ? Buffer.from(stillPage(this.text(path), path, NO_FILES)) : readFileSync(found.path);
-    return `data:${type};base64,${bytes.toString("base64")}`;
+    const bytes = SVG.test(path) ? Buffer.from(stillPage(this.text(path), path, { ...NO_FILES, hide: (text) => this.hide(text) })) : readFileSync(found.path);
+    const uri = `data:${type};base64,${bytes.toString("base64")}`;
+    this.embeddedUris.add(uri);
+    return uri;
   }
 }
 
-type Embeds = Pick<PreviewFiles, "text" | "has" | "dataUri">;
-const NO_FILES: Embeds = { text: () => "", has: () => false, dataUri: () => null };
+type Embeds = Pick<PreviewFiles, "text" | "has" | "dataUri" | "hide">;
+const NO_FILES: Omit<Embeds, "hide"> = { text: () => "", has: () => false, dataUri: () => null };
 
 function localPath(address: string, from: string): string | null {
   const bare = address.trim().replace(/[?#].*$/s, "");
@@ -174,7 +182,7 @@ function stillStyle(css: string, from: string, files: Embeds): string {
       const address = double ?? single ?? bare ?? "";
       if (address.trim().startsWith("#")) return whole;
       const uri = embedded(address, from, files);
-      return uri ? `url("${uri}")` : "none";
+      return uri ? `url("${uri.replaceAll('"', "%22")}")` : "none";
     })
     .replace(/<\/?style/gi, "");
 }
@@ -211,7 +219,7 @@ function stillTag(tag: string, name: string, inside: string, from: string, files
   const kept = attributesOf(inside).flatMap(([attribute, value]) => {
     if (value === undefined) return DROPPED_ATTRIBUTES.test(attribute.toLowerCase()) ? [] : [` ${attribute}`];
     const still = stillAttribute(tag, attribute, value, from, files);
-    return still === null ? [] : [` ${attribute}="${encoded(still)}"`];
+    return still === null ? [] : [` ${attribute}="${encoded(files.hide(still))}"`];
   });
   return `<${name}${kept.join("")}${/\/\s*$/.test(inside) ? "/" : ""}>`;
 }
@@ -236,7 +244,9 @@ function endOfTag(html: string, start: number): number {
   return -1;
 }
 
-function stillPage(html: string, from: string, files: Embeds): string {
+const stillPage = (html: string, from: string, files: Embeds): string => files.hide(stillMarkup(html, from, files));
+
+function stillMarkup(html: string, from: string, files: Embeds): string {
   const source = without(html, "<!--", "-->");
   const lower = source.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
   const out: string[] = [];

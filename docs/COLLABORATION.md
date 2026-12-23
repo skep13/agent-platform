@@ -51,6 +51,8 @@ changes that touch the same files should be done one at a time, not in parallel.
   have no such mark, so only their current level and uploads count.
 - `strictestLevel` in `data-policy.ts` decides for tasks, chats and previews alike whether something may
   be shared. A chat keeps the level it was made with, so its project's present level is asked as well.
+- Shared pages are cleaned first and checked for private details last, so nothing that is taken out can
+  leave an address whole. Only pictures the core built into the page itself skip that check.
 - Not tried: a real model showing a preview from a job, the desktop app, and a link through a real
   tunnel, from a phone, or in Safari or Firefox.
 
