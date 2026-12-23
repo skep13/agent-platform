@@ -78,6 +78,12 @@ describe.runIf(jailAvailable())("programs that lie in a hidden folder", () => {
     expect((await runProgram([odd], context())).output).toBe("odd");
   });
 
+  it("a folder on the PATH that holds a sign-in stays hidden", async () => {
+    put(join(home, ".docker", "config.json"), "sign-in-5521", 0o600);
+    pathOf(join(home, ".docker"));
+    expect((await runProgram(["sh", "-c", `cat ${home}/.docker/config.json 2>/dev/null; echo end`], context())).output).toBe("end");
+  });
+
   it("the PATH opens neither the core's own folders nor one that holds something hidden", async () => {
     put(join(dataDir, "owner-token"), "sign-in-5521", 0o600);
     put(join(home, ".holds", "inner", "token"), "sign-in-5521", 0o600);
@@ -106,10 +112,11 @@ describe.runIf(jailAvailable() && process.platform === "linux")("what the core's
     expect(network).not.toBe(ourNetwork);
   });
 
-  it("git has the network only to push and fetch", async () => {
+  it("git has the network only to push and fetch, and is told to leave the system's settings alone", async () => {
     spyGit();
     await runHardenedGit(project, ["status"]);
     expect(heard()).toMatch(/network net:/);
+    expect(heard()).toContain("GIT_CONFIG_NOSYSTEM=1");
     expect(heard()).not.toContain(ourNetwork);
     await runHardenedGit(project, ["fetch", "origin"]);
     expect(heard()).toContain(`network ${ourNetwork}`);

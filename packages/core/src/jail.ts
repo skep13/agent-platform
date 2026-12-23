@@ -280,7 +280,8 @@ function hiddenInside(root: string, hidden: string[], isReadOnly = false): strin
 function programFolders(file: string, hidden: string[]): string[] {
   const named = [...(process.env.PATH ?? "").split(delimiter), ...(isAbsolute(file) ? [file] : [])].filter((p) => isAbsolute(p) && existsSync(p));
   const own = [...keptFolders(), ...privatePaths().filter(existsSync).map(real)];
-  return named.filter((p) => hidden.some((top) => isInside(top, real(p))) && !hidden.some((top) => top !== real(p) && isInside(real(p), top)) && !own.some((top) => isInside(top, real(p)) || isInside(real(p), top)));
+  const opensAHiddenOne = (p: string): boolean => hidden.some((top) => isInside(p, top) && (top !== p || isFolder(p)));
+  return named.filter((p) => hidden.some((top) => isInside(top, real(p))) && !opensAHiddenOne(real(p)) && !own.some((top) => isInside(top, real(p)) || isInside(real(p), top)));
 }
 
 const holdsOwnCode = (root: string): boolean => isInside(root, ownCode());
