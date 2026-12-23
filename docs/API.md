@@ -2154,6 +2154,7 @@ then asks, naming the task or preview and the server; `--yes` skips the question
 and with nothing to ask and no `--yes` it makes no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
 task (`annex show <id> --json`). With `--json`, `share` prints the warning and
 reach as one object, the request as another when it asks, then the reply of `POST /api/shares` as another.
+Invisible and direction characters in the first two are written as `\u` escapes.
 
 ## Other endpoints
 

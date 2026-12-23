@@ -127,6 +127,15 @@ describe("annex share against a core", () => {
     expect(inJson.out).toContain(JSON.stringify({ request: imitation }));
   });
 
+  it("escapes hidden characters of a request in the JSON shown before the question, and keeps its text", async () => {
+    const request = "a\u007fb\u009b2Jc\u202ed\u2066e\u200bf\u{E0041}g";
+    const id = await finishedTask(request);
+    const { out } = await owner(["share", id, "--json"], { ask: async () => "n" });
+    const line = out.split("\n").find((text) => text.startsWith('{"request"'))!;
+    expect(line).toBe(String.raw`{"request":"a\u007fb\u009b2Jc\u202ed\u2066e\u200bf\udb40\udc41g"}`);
+    expect(JSON.parse(line)).toEqual({ request });
+  });
+
   it("refuses the start of an id that fits more than one task, before asking", async () => {
     const ids = [await finishedTask()];
     while (new Set(ids.map((id) => id[0])).size === ids.length) ids.push(await finishedTask());

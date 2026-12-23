@@ -1,5 +1,6 @@
 import type { Client } from "./client.js";
 import { RequestError } from "./errors.js";
+import { printableJson } from "./printable.js";
 import { renderShares, shortId, shortRequest } from "./render.js";
 import type { SharedItem } from "./types.js";
 
@@ -23,7 +24,7 @@ const itemName = (item: SharedItem) => ("task" in item ? `task ${shortId(item.ta
 async function printRequest(client: Client, item: SharedItem, print: Print, json: boolean): Promise<void> {
   if (!("task" in item)) return;
   const request = shortRequest((await client.task(item.task)).prompt);
-  print(json ? JSON.stringify({ request }) : `${REQUEST_MARK}${request}`);
+  print(json ? printableJson({ request }) : `${REQUEST_MARK}${request}`);
 }
 
 function shareQuestion(client: Client, item: SharedItem, days: number): string {
@@ -39,7 +40,7 @@ async function confirmed(client: Client, item: SharedItem, days: number, ask: As
 export async function shareCommand(client: Client, command: { id: string; days?: number; yes: boolean }, print: Print, json: boolean, io: { ask?: Ask; signal?: AbortSignal }): Promise<void> {
   const { reach } = await client.shares();
   const item = await sharedItem(client, command.id);
-  if (json) print(JSON.stringify({ warning: WARNING, reach }));
+  if (json) print(printableJson({ warning: WARNING, reach }));
   else [WARNING, reach.note].forEach(print);
   const days = command.days ?? DEFAULT_DAYS;
   if (!command.yes && io.ask) await printRequest(client, item, print, json);
