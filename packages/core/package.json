@@ -13,6 +13,7 @@
     "check": "tsc -p tsconfig.json --noEmit && vitest run"
   },
   "dependencies": {
+    "@agent-platform/agents": "0.0.1",
     "@agent-platform/registry": "0.0.1",
     "@agent-platform/router": "0.0.1",
     "@hono/node-server": "^1.13.0",
