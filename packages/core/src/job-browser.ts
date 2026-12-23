@@ -103,6 +103,7 @@ export interface JobBrowserOptions {
   lookup?: Lookup;
   rules?: AddressRules;
   trusted?: string;
+  asksEveryAddress?: () => boolean;
 }
 
 export type AskToSend = (request: SendingRequest) => Promise<boolean>;
@@ -257,6 +258,10 @@ export class JobBrowser {
 
   placeOf(address: string): Place | null {
     return placeOf(this.options.access, new URL(address));
+  }
+
+  asksEveryAddress(): boolean {
+    return this.options.asksEveryAddress?.() ?? false;
   }
 
   takeNotes(): Note[] {
@@ -652,7 +657,7 @@ export class JobBrowser {
     const isShown = this.step?.shown !== undefined && opensAsShown(this.step.shown, method, address);
     const isListed = tab.home !== undefined || this.placeOf(address) === "site";
     const isAnotherZone = tab.home === undefined && this.placeOf(address) === "local";
-    return !isAnotherZone && (isAsked || isShown || isListed);
+    return !isAnotherZone && (isAsked || isShown || (isListed && !this.asksEveryAddress()));
   }
 
   private async worldOf(tab: Tab): Promise<number> {

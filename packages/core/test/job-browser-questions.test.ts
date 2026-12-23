@@ -65,6 +65,21 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a question or an
     expect(w.outside.asked).toEqual(["GET shop.example/"]);
   });
 
+  it("is asked before every new address of a local-only job, also on a listed site, with the whole address", async () => {
+    let isLocalOnly = true;
+    const w = await world({ "shop.example/": page(`<a href="/a?note=1">A</a>`), "shop.example/a": page(`<p>Page A</p><script>if (!location.hash) location.href = "/b?secret"</script>`), "shop.example/b": page("<p>Page B</p>") }, { answer: () => true, asksEveryAddress: () => isLocalOnly });
+    const home = w.at("shop.example/");
+    const read = await w.use("browser_open", { url: home });
+    const next = await w.use("browser_click", { n: w.numberOf(read, "A") });
+    expect(outsideMarks(next.output)).toContain("may not open by itself");
+    await w.use("browser_open", { url: home });
+    expect(said(w)).toEqual([`browser open ${home}`, `browser open ${home}a?note=1`]);
+    expect(w.outside.asked).not.toContain("GET shop.example/b?secret");
+    isLocalOnly = false;
+    expect((await w.use("browser_open", { url: `${home}b` })).output).toContain("Page B");
+    expect(w.asked).toHaveLength(2);
+  });
+
   it("does not use up the browser's time while the owner thinks", async () => {
     const w = await world({ "shop.example/": page("<button>Go</button>") }, { limits: { minutes: 0.1 }, answer: async () => (await pause(6_500), true) });
     await w.use("browser_open", { url: w.at("shop.example/") });

@@ -97,6 +97,7 @@ export interface JobBrowserToolOptions {
 
 export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOptions): Tool[] {
   const riskyLinks = new Set<string>();
+  const allowed = new Set<string>();
 
   const show = (page: ReadPage): ToolResult => {
     for (const { address, words, named } of page.controls) if (address && saysItActs(`${words} ${named}`)) riskyLinks.add(addressKey(address));
@@ -113,6 +114,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
     const key = addressKey(url.href);
     if (browser.placeOf(url.href) === null) return `${url.host} is not on the list of sites for this job, and opening an address can carry information to it.`;
     if (isRiskyLink || riskyLinks.has(key) || addressActs(url)) return "The address or its link reads as if opening it does something, such as signing in, sending or deleting.";
+    if (browser.asksEveryAddress() && !allowed.has(key)) return "This job is local-only, so each new address is put to you, also on a site you listed: opening it can carry information out.";
     return null;
   };
 
@@ -122,6 +124,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
       const words = link ? ` It is the link ${wordsOn(link)}. ${PAGE_WORDS_NOTE}` : "";
       if (words.length > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
       if (!(await ask(ctx, `browser open ${url.href}`, `${why}${words}`))) return fail(NOT_ALLOWED);
+      allowed.add(addressKey(url.href));
     }
     return show(await browser.open(url.href));
   };

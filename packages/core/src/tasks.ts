@@ -1360,6 +1360,7 @@ export class TaskStore extends EventEmitter {
     const browser = new JobBrowser({
       ...setup,
       access: task.options!.browser!,
+      asksEveryAddress: () => this.jobOf(task).data === "local-only",
       limits: settings,
       onNews: (news) => {
         if (!signal.aborted) this.push(task, { type: "browser", at: now(), ...news });

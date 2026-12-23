@@ -30,9 +30,10 @@ interface Setup {
   chrome?: string | undefined;
   vision?: boolean;
   steps?: Turn[];
+  level?: string;
 }
 
-async function core({ settings = { enabled: true }, vision = false, steps = [], ...rest }: Setup = {}) {
+async function core({ settings = { enabled: true }, vision = false, steps = [], level, ...rest }: Setup = {}) {
   const chrome = "chrome" in rest ? rest.chrome : FAKE_CHROME;
   const workspace = tmp("repo");
   git(workspace, "init", "-q", "-b", "main");
@@ -46,7 +47,7 @@ async function core({ settings = { enabled: true }, vision = false, steps = [], 
     return replies.shift() ?? say("Done.");
   };
   const chat: ChatFn = async () => '{"verdict":"approve","reason":"x"}';
-  const cfg = normalizeConfig({ server: { auth: "token" }, providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9, ...(vision ? { vision: true } : {}) } } });
+  const cfg = normalizeConfig({ server: { auth: "token" }, providers: [{ id: "home", baseUrl: "http://home.test/v1" }], models: { "home/coder": { roles: ["worker"], skills: ["code"], score: 0.9, ...(vision ? { vision: true } : {}), ...(level ? { data: level } : {}) } } });
   const registry = new Registry(cfg, async () => ["coder"]);
   await registry.refresh();
   const data = tmp("data");
@@ -170,6 +171,19 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     expect(env.tasks.actionsOf(id).filter((a) => a.action.startsWith("browser")).every((a) => a.tier === "publish")).toBe(true);
     await until(() => profilesIn(PROFILES).length === 0, "the profile to go");
     expect((await env.ask(`/api/tasks/${id}/browser/picture`)).status).toBe(404);
+  });
+
+  it("asks before a listed site's address when the job is local-only, and not otherwise", async () => {
+    const pages = { "shop.example/": page("<p>Forty engines</p>") };
+    const env = await real(pages, { level: "local-only" });
+    env.replies.push(call("browser_open", { url: env.at("/?q=1") }));
+    const { id } = (await env.start({ data: "local-only" })).body;
+    expect(await nextQuestion(env.tasks, id)).toMatchObject({ command: `browser open ${env.at("/?q=1")}`, tier: "publish" });
+    expect(env.outside.asked).toEqual([]);
+    await env.ask(`/api/tasks/${id}/stop`, {});
+    const free = await real(pages);
+    free.replies.push(call("browser_open", { url: free.at("/") }));
+    expect(events(await free.ended((await free.start()).body.id), "approval")).toEqual([]);
   });
 
   it("closes the browser when the job is stopped in the middle of a question", async () => {

@@ -94,10 +94,11 @@ export interface DriveOptions {
   mayUse?: () => boolean;
   rules?: AddressRules;
   profiles?: string;
+  asksEveryAddress?: () => boolean;
   trusted?: string;
 }
 
-export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, trusted }: DriveOptions): Driven {
+export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, asksEveryAddress, trusted }: DriveOptions): Driven {
   const root = mkdtempSync(join(tmpdir(), "annex-job-root-"));
   const news: JobBrowserNews[] = [];
   const asked: Question[] = [];
@@ -110,6 +111,7 @@ export function drive({ access = {}, limits = {}, answer = () => false, corePort
     lookup,
     rules,
     ...(corePort === undefined ? {} : { corePort }),
+    ...(asksEveryAddress ? { asksEveryAddress } : {}),
     ...(trusted ? { trusted } : {}),
   });
   const tools: Tool[] = jobBrowserTools(browser, { seesPictures, mayUse });
