@@ -65,10 +65,15 @@ let receiver: FakeReceiver;
 let webhook: WebhookConnector;
 let controller: AbortController;
 let clock: number;
+let clockSetBackBy: number;
+function setClockBack(ms: number) {
+  clock -= ms;
+  clockSetBackBy += ms;
+}
 let dataDir: string;
 const receive = vi.fn(async (_message: unknown) => "answer");
 const settings = () => ({ enabled: true, url: receiver.url, ownerIds: ["ann", "ben"], secretEnv: "TEST_WEBHOOK" });
-const make = (env: NodeJS.ProcessEnv = { TEST_WEBHOOK: SECRET }) => new WebhookConnector(settings(), receive, dataDir, { env, reconnectMs: 20, checkEveryMs: 50, now: () => clock });
+const make = (env: NodeJS.ProcessEnv = { TEST_WEBHOOK: SECRET }) => new WebhookConnector(settings(), receive, dataDir, { env, reconnectMs: 20, checkEveryMs: 50, now: () => clock, uptimeMs: () => clock + clockSetBackBy });
 const seenFile = () => join(dataDir, "webhook-seen.json");
 function restart() {
   webhook.stop();
@@ -98,6 +103,7 @@ async function asked(text: string) {
 beforeEach(async () => {
   receive.mockReset().mockImplementation(async () => "answer");
   clock = Date.now();
+  clockSetBackBy = 0;
   dataDir = mkdtempSync(join(tmpdir(), "webhook-data-"));
   receiver = new FakeReceiver();
   await receiver.start();
@@ -139,6 +145,18 @@ it("refuses a message older than five minutes, and one signed before this start"
   clock = start + 400_000;
   expect(send(message(), { at: start + 90_000 }).status).toBe(401);
   expect(send(message(), { at: start + 110_000 }).status).toBe(202);
+});
+
+it("goes on taking messages when the clock is set back after the start, and none from before it", async () => {
+  clock += 20_000;
+  const taken = signed(message());
+  expect(webhook.accept(taken).status).toBe(202);
+  setClockBack(3600_000);
+  expect(send(message()).status).toBe(202);
+  expect(send(message(), { at: clock - 15_000 }).status).toBe(202);
+  expect(send(message(), { at: clock - 25_000 }).status).toBe(401);
+  setClockBack(-3600_000);
+  expect(webhook.accept(taken)).toEqual({ status: 200, body: { ok: true, repeated: true } });
 });
 
 it("takes a message once, however often it is sent again", async () => {

@@ -32,6 +32,7 @@ interface Options {
   reconnectMs?: number;
   checkEveryMs?: number;
   now?: () => number;
+  uptimeMs?: () => number;
 }
 
 export interface SignedRequest {
@@ -95,7 +96,8 @@ export class WebhookConnector implements Connector, WebhookReceiver {
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
   private isGone = false;
-  private oldestAccepted = 0;
+  private startedAtUptime = 0;
+  private refusedAfterStartMs = 0;
   private readonly approvals = new Approvals();
   private readonly seen: SeenIds;
   private readonly inbox: Inbox;
@@ -116,9 +118,10 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     const stop = () => this.stop();
     signal.addEventListener("abort", stop, { once: true });
     controller.signal.addEventListener("abort", () => signal.removeEventListener("abort", stop), { once: true });
-    this.oldestAccepted = this.nowSeconds();
+    this.startedAtUptime = this.uptimeMs();
+    this.refusedAfterStartMs = 0;
     if (!this.seen.load()) {
-      this.oldestAccepted += TOLERANCE_SECONDS + 1;
+      this.refusedAfterStartMs = (TOLERANCE_SECONDS + 1) * 1000;
       console.warn(`${SEEN_FILE} cannot be read, so the webhook refuses messages for the next ${TOLERANCE_SECONDS / 60} minutes to take none twice.`);
     }
     this.state = "connecting";
@@ -150,8 +153,21 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     }
   }
 
+  private nowMs(): number {
+    return (this.options.now ?? Date.now)();
+  }
+
   private nowSeconds(): number {
-    return Math.floor((this.options.now ?? Date.now)() / 1000);
+    return Math.floor(this.nowMs() / 1000);
+  }
+
+  private uptimeMs(): number {
+    return (this.options.uptimeMs ?? (() => performance.now()))();
+  }
+
+  private oldestAccepted(): number {
+    const passed = this.uptimeMs() - this.startedAtUptime;
+    return Math.floor((Math.round(this.nowMs() - passed) + this.refusedAfterStartMs) / 1000);
   }
 
   private signal(): AbortSignal {
@@ -241,7 +257,7 @@ export class WebhookConnector implements Connector, WebhookReceiver {
 
   private isAuthentic(request: { id: string; timestamp: string; signature: string; body: string }): boolean {
     const at = Number(request.timestamp);
-    if (Math.abs(this.nowSeconds() - at) > TOLERANCE_SECONDS || at < this.oldestAccepted) return false;
+    if (Math.abs(this.nowSeconds() - at) > TOLERANCE_SECONDS || at < this.oldestAccepted()) return false;
     try {
       return isSigned(this.key(), request);
     } catch {
@@ -288,7 +304,7 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     const lifetime = AbortSignal.any([signal, this.signal(), AbortSignal.timeout(waitMs)]);
     const id = randomUUID();
     const answer = this.approvals.ask(id, person, lifetime);
-    const expiresAt = new Date((this.options.now ?? Date.now)() + waitMs).toISOString();
+    const expiresAt = new Date(this.nowMs() + waitMs).toISOString();
     void this.deliver({ type: "question", question: id, user: person, text: question, expiresAt }, lifetime).then(async () => {
       const settled = await answer;
       const outcome = settled.yes ? "allowed" : settled.who ? "denied" : "closed";

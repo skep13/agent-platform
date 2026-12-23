@@ -177,7 +177,8 @@ stopped or cannot note down the ID.
   the connector is on. From another machine the core's host name must be in
   `server.allowedHosts`, and a proxy or tunnel needs `server.auth: token`.
 - A request is refused when its time is more than five minutes off, or before
-  this start of the core. For another try after a while, sign again with a new
+  this start of the core. The start is counted in time that has passed, so a
+  clock that is set back later does not shut requests out. For another try after a while, sign again with a new
   time and the same ID.
 - Each ID counts once for 30 days, also over a restart: the core keeps them in
   `webhook-seen.json` in its data folder, up to 50000, and answers `429` when
