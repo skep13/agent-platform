@@ -46,6 +46,8 @@ changes that touch the same files should be done one at a time, not in parallel.
   app shows the same page, so it needed nothing of its own.
 - The app's page has `Cross-Origin-Opener-Policy: same-origin`, so windows opened from other
   previews in the pane get no opener. Browsers ignore it over plain http from another machine.
+- `install.sh` takes only a whole number from 1 to 65535 as a port. `ORIEL_PORT` is checked before
+  anything else happens; `server.port` in a config after the build, since reading it needs `yaml`.
 
 ### 2026-12-23 · drew-codes-things · Fixes after a review of previews, coding workers and the install script
 

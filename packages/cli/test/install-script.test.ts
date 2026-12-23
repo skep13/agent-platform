@@ -95,6 +95,21 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(m.calls()).toBe("");
   }, 60_000);
 
+  it.each(["0", "00", "080", "65536", "99999", "123456", "18446744073709551617", "-1", "+80", "80.5", "1e3", "0x50", " 80", "80\n", "http"])("refuses %j as ORIEL_PORT, before it changes anything", (port) => {
+    const m = machine();
+    const r = m.run([], { ORIEL_PORT: port });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("ORIEL_PORT must be a whole number from 1 to 65535");
+    expect(m.calls()).toBe("");
+    expect(readdirSync(m.home)).toEqual([]);
+  });
+
+  it.each(["1", "65535"])("takes %s as ORIEL_PORT", (port) => {
+    const m = machine();
+    expect(m.run([], { ORIEL_PORT: port }).code).toBe(0);
+    expect(readFileSync(m.config, "utf8")).toContain(`port: ${port}\n`);
+  });
+
   it("refuses folders whose names would run as commands in the files it writes", () => {
     const m = machine();
     for (const dir of ['/x/$(touch owned)', "/x/`id`", '/x/a"b', "/x/a\\b", "/x/a\nb", "relative"]) expect(m.run(["--dir", dir]).code, dir).toBe(1);
@@ -193,11 +208,12 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
   it("stops before it writes the commands when the config cannot be read", () => {
     const m = machine();
     mkdirSync(dirname(m.config));
-    for (const config of ["server: [", "server:\n  port: soon\n"]) {
+    for (const config of ["server: [", ...["soon", "0", "65536", "-1", "80.5", "true", '""'].map((port) => `server:\n  port: ${port}\n`)]) {
       writeFileSync(m.config, config);
       const r = m.run();
       expect(r.code).toBe(1);
       expect(r.out).toContain("cannot read server.port from");
+      if (config !== "server: [") expect(r.out, config).toContain("server.port must be a whole number from 1 to 65535");
       expect(existsSync(m.annex)).toBe(false);
     }
   });

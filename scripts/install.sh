@@ -18,8 +18,8 @@ MARK=".installed-by-install-sh"
 READ_PORT='
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
-const port = Number(parse(readFileSync(process.argv[1], "utf8"))?.server?.port ?? 4400);
-if (!Number.isInteger(port)) throw new Error("server.port is not a number");
+const port = String(parse(readFileSync(process.argv[1], "utf8"))?.server?.port ?? 4400);
+if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) throw new Error("server.port must be a whole number from 1 to 65535");
 console.log(port);
 '
 
@@ -95,7 +95,8 @@ esac
 plain "AGENT_PLATFORM_CONFIG" "$CONFIG"
 case "$REF" in "" | -* | *:*) fail "--ref must be a branch or tag, not \"$REF\"" ;; esac
 case "$REPO" in "" | -*) fail "ORIEL_REPO must be a repository address" ;; esac
-case "$PORT" in "" | *[!0-9]*) fail "ORIEL_PORT must be a number" ;; esac
+case "$PORT" in "" | 0* | *[!0-9]* | ??????*) PORT=0 ;; esac
+[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || fail "ORIEL_PORT must be a whole number from 1 to 65535"
 
 # ---- what it needs
 command -v git >/dev/null 2>&1 || fail "git is not installed. Install it, then run this again."
