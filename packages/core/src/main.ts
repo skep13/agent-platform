@@ -38,6 +38,7 @@ import { isQuietAt } from "./ops-config.js";
 import { findBottlenecks, type Bottleneck } from "./bottlenecks.js";
 import { readBranchChecks, Watchers } from "./watchers.js";
 import { GitHubApi, NO_TOKEN, readToken } from "./github.js";
+import { discordConnector, telegramConnector } from "./bot-connectors.js";
 import { ConnectorRegistry } from "./connectors.js";
 import { ConnectorService } from "./connector-service.js";
 import { MatrixConnector } from "./matrix.js";
@@ -203,15 +204,9 @@ const connectors: ConnectorRegistry = new ConnectorRegistry([
   ...(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []),
   ...(config.connectors.matrix?.enabled ? [new MatrixConnector(config.connectors.matrix, connectorService.receive)] : []),
   ...(webhook ? [webhook] : []),
+  ...(assistant ? [discordConnector(assistant.discord), telegramConnector(assistant.telegram)] : []),
 ]);
-connectors.start(connectorController.signal);
-const remoteApprover: RemoteApprover = {
-  reachable: () => connectors.reachable() || Boolean(assistant?.remote.reachable()),
-  channel: () => connectors.reachable() ? connectors.channel() : assistant?.remote.channel() ?? "connectors",
-  confirm: (question, signal, ownerOnly) => connectors.reachable()
-    ? connectors.confirm(question, signal, ownerOnly)
-    : assistant?.remote.confirm(question, signal, ownerOnly) ?? Promise.resolve({ yes: false, who: "" }),
-};
+const remoteApprover: RemoteApprover = connectors;
 tasks.setRemoteApprover(remoteApprover);
 const quietNow = () => isQuietAt(config.quietHours, new Date());
 tasks.setQuietHours(quietNow);
@@ -270,8 +265,7 @@ const watchers = new Watchers({
 if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
 assistant?.scheduler.start();
-void assistant?.telegram.start();
-void assistant?.discord.start();
+connectors.start(connectorController.signal);
 function shutdown(): void {
   evals.stopAll();
   runs.stopAll();
@@ -282,8 +276,6 @@ function shutdown(): void {
   connectors.stop();
   assistant?.scheduler.stop();
   chats?.browser?.stop();
-  assistant?.telegram.stop();
-  assistant?.discord.stop();
   chats?.stopAll();
   mcp?.stop();
   try {

@@ -19,7 +19,7 @@ export interface Connector {
   stop(): void;
   status(): ConnectorStatus;
   send(channel: string, text: string): Promise<void>;
-  confirm(question: string, signal: AbortSignal, waitMs?: number): Promise<{ yes: boolean; who: string }>;
+  confirm(question: string, signal: AbortSignal, waitMs?: number, ownerOnly?: boolean): Promise<{ yes: boolean; who: string }>;
 }
 
 export class ConnectorRegistry {
@@ -58,8 +58,8 @@ export class ConnectorRegistry {
     return this.available()?.id ?? "connectors";
   }
 
-  async confirm(question: string, signal: AbortSignal, _ownerOnly: boolean): Promise<{ yes: boolean; who: string }> {
-    return this.available()?.confirm(question, signal) ?? { yes: false, who: "" };
+  async confirm(question: string, signal: AbortSignal, ownerOnly: boolean): Promise<{ yes: boolean; who: string }> {
+    return this.available()?.confirm(question, signal, undefined, ownerOnly) ?? { yes: false, who: "" };
   }
 
   async send(id: string, channel: string, text: string): Promise<void> {
