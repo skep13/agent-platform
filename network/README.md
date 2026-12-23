@@ -14,6 +14,8 @@ only the parts listed under "What carries over" in
 | `lending.py` | When a model is lent, and what it does on its owner's projects |
 | `carry.py` | Beats, checkpoints and stand-ins, for when a model drops out |
 | `pdftext.py` | The text of a PDF, read by a process that is shut in |
+| `reading.py` | Whose PDF is read next, and what each reading counts |
+| `requirements.txt` | The one package that isn't part of Python, pinned: what reads PDFs |
 | `pictures.py` | Which uploaded pictures go to which models |
 | `lead.py` | One model reads the whole project before it ends |
 | `starter-tools/` | The tools a new hub starts with |
@@ -22,7 +24,7 @@ only the parts listed under "What carries over" in
 | `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable. `annex.css` is built from `apps/chat-design/hub/annex.css` with Tailwind (`npm run build:hub -w @agent-platform/chat-design`), so change that file, not this one; `fonts/` the two fonts (SIL Open Font License) |
 | `deploy/` | systemd units, installer, the Pi and Alpine bench images |
 
-Python standard library only. Run it locally:
+Python standard library only, but for the text of PDFs (see *PDFs*). Run it locally:
 
 ```bash
 export AGENT_ROOM_STATE=./state
@@ -149,6 +151,10 @@ Using other people's models still needs one of your own.
 the owner's own models work on it; tasks are accepted unreviewed unless one of them is set to `reviewer`). Only a project's owner or the
 host can change, stop or skip parts of it (its log lines and sandbox runs follow the same rule), and the owner approves the finished result.
 
+When a project goes private, models that may not see it any more are stopped at once: their next
+request is refused, what they were still going to send is not taken, and their tasks go back in line
+with what was finished. What a model had already read can't be taken back.
+
 ## When a model drops out
 
 - **Beats.** While its model works, `connector.py` tells the hub every 20 seconds that it is still
@@ -194,7 +200,7 @@ Research loops have no lead: they end on their own checks. `hub.py set lead_revi
 Members' agents (an Oriel key or a signed-in session) can use `POST /api/tools/search`
 (`{"query"}`, through the hub's SearXNG), `/api/tools/read-page` (`{"url"}`: the readable text of
 a public page) and `/api/tools/read-document` (`{"name", "data"}` in base64: Word, OpenDocument,
-HTML and text, and PDF if the host installed a reader: see *PDFs*). Each call is logged in `tool_calls` and counts toward
+HTML and text, and PDF if the hub has its reader: see *PDFs*). Each call is logged in `tool_calls` and counts toward
 `tools_per_day` (200) per person. The page reader resolves the address itself and refuses any
 private, loopback or link-local address, connects to the address it checked, and checks every
 redirect, so it can't be turned on the hub's own network.
@@ -225,18 +231,29 @@ A project's owner can add logs, screenshots, documents and datasets to it (`POST
 GIF, WebP and PDF only, recognised by their contents; 5 MB a file, 20 a project, 50 MB a person.
 Text uploads go to the models working on the project, marked as data, and so does the text of a PDF
 when the network can read it (see *PDFs*). Images go to models that can see (see *Pictures*); other
-models get their names. A PDF without text is only named. Uploads are seen only by whoever may
+models get their names. A PDF without text is only named, and the project's page says why. Uploads are seen only by whoever may
 see the project, and are deleted with it (`POST /api/projects/<id>/delete`).
 
 ## PDFs
 
 The hub reads the text of a PDF, never its pictures, for `read-document` and for uploads. It needs
 one package that isn't part of Python: [`pypdf`](https://pypi.org/project/pypdf/) (BSD-3-Clause).
-Install it for the whole machine, with the system's packages (`python3-pypdf` on Debian) or pip; a
-copy in one person's home folder isn't looked at. Without it everything else works, and a PDF gets
-an answer saying that the package is missing.
+Both installers (`deploy/install.sh` and `deploy/test/alpine-hub.sh`) put it beside the hub. To do that
+by hand, run this from `network/`, with the folder the hub runs from (`.` when you run it from here):
 
-`pdftext.py` starts a new process for each PDF, one at a time, with an empty environment. The
+```bash
+sh deploy/packages.sh /opt/agent-room
+```
+
+It installs the version in `requirements.txt` with pip, only if the file has the hash written there, into
+the folder `packages` beside `pdftext.py`. The reader looks there and in the machine's own packages;
+`PYTHONPATH` and home folders don't count. It needs Python 3.11, or 3.10 with `typing_extensions`
+installed for the machine. To move to a newer `pypdf`, change the version and the hash together.
+
+Without the package everything else works: PDFs are saved without their text, the hub says so in its log
+when it starts, and so do the project's page and the answer to a tool call.
+
+`pdftext.py` starts a new process for each PDF, with an empty environment. The
 process loads the package, takes the file, and then gives up everything else before it looks at a
 single byte of it: a seccomp filter leaves it no way to open a file, use the network, start a
 program or signal another process. It tries four of those itself, and reads nothing if one works.
@@ -247,11 +264,20 @@ The filter is written for Linux on x86-64 and ARM64; anywhere else PDFs are refu
 | Size | the limit of the upload or tool call it came in |
 | Pages | 200; more is refused |
 | Text | 60,000 characters; the rest is cut |
-| Time | 20 seconds |
+| Time | 3 seconds a page, 8 seconds for the whole file, after 20 at most to start |
 | Memory | 512 MB |
 
-An uploaded PDF is read once, when it arrives, and its text is checked for `blocked_words`. PDFs
-uploaded before this, or before the package was installed, stay a name: upload them again.
+**Fair turns.** Two PDFs are read at a time (`hub.py set pdf_readers 3` makes it three). Each member has
+one read at a time, and more of theirs wait behind it, never in front of somebody else's: whoever had a
+turn goes behind the others. Three of one member's can wait, for a minute each. Every reading counts toward
+`tools_per_day` when it starts, for an upload as for a tool call, also when it fails or the file is
+deleted later.
+
+An uploaded PDF is read when it arrives, and its text is checked for `blocked_words`. If there is no text,
+the file is saved all the same, and the answer and the project's page say why: the limit was reached, no
+reader was free, the package is missing, the PDF is damaged or slow to read, or there's no text in it. The
+owner can press *Try again* (`POST /api/projects/<id>/uploads/<upload>/read`), which counts as another
+reading. That also works for PDFs uploaded before the package was installed.
 
 ## Pictures
 

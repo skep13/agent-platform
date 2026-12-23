@@ -368,7 +368,7 @@ stacked on #47, since merged and live):
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
 - **Since (2026-12-23):** lending for some hours a day or between two times; what each of your models
   does on your own projects; checkpoints and stand-ins when a model drops mid-task; the text of PDFs,
-  once the host installs `pypdf`; uploaded pictures for models whose connector says they can see; a
+  read with the pinned `pypdf` the installer brings, in fair turns; uploaded pictures for models whose connector says they can see; a
   lead model that reads the whole project and can send tasks back once. How each works is in
   [network/README.md](../network/README.md).
 

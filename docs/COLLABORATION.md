@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · What the review of the global network found
+
+- PDFs: `reading.py` decides whose is read next. Every reading counts toward `tools_per_day` when it starts,
+  uploads too. Two readers (`pdf_readers`), one reading at a time for each member, 3 seconds a page and 8 a file.
+  A PDF over the daily limit is saved without its text, not refused. The page says why and has *Try again*.
+- `pypdf` is pinned with its hash in `network/requirements.txt`. `deploy/packages.sh` puts it in `packages` beside
+  the hub, for both installers and the checks on every push. The Docker image holds the core, not the hub, so
+  nothing changed there. `deploy/autoupdate.py` still follows the old repository and doesn't install packages.
+- Private: `let_outsiders_go` stops the jobs of models that may not see a project any more, and puts their tasks
+  back in line. Use `may_read` wherever something of a project is handed to a model.
+- A job stays in `room.jobs` while its answer is read, so nothing that runs in between ends its lent time or gives
+  its model another. Numbers from a connection go through `whole()` in `tools.py`, not `int()`.
+- Older and left alone: a link to a project's site (`/site/<id>/<token>`) keeps working after it goes private.
+- Not tried: `deploy/packages.sh` with the real pip, and both installers (a stand-in for pip is in the tests);
+  the filter on ARM64; the hub on its host; real models. The hash is that of a copy of the file kept here, not
+  compared with the one on PyPI. The real `pypdf` 7.4.2 was tried inside the filter on x86-64.
+
 ### 2026-12-23 · drew-codes-things · The open items of the global network
 
 - Hub: `lending.py` (when a model is lent, its role on its owner's projects), `carry.py` (beats, checkpoints,
