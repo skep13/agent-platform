@@ -7,6 +7,7 @@ export const HIDDEN_SECRET = "[secret hidden from this model]";
 const WHOLE_SECRETS = [
   /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{20,}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|xox[abeoprs]-[\w-]{10,}|xapp-[\w-]{20,}|AIza[\w-]{35}|(?:AKIA|ASIA)[A-Z0-9]{16}(?!\w))/g,
   /(?<![\w-])(?:SG\.[\w-]{16,64}\.[\w-]{16,64}|GOCSPX-[\w-]{20,}|hv[sbr]\.[\w-]{20,}|AGE-SECRET-KEY-(?:PQ-)?1[0-9A-Z]{40,})/g,
+  /(?<![\w-])(?:ABSK[A-Za-z0-9+/]{60,}={0,2}|bedrock-api-key-[A-Za-z0-9+/]{40,}={0,2}|ya29\.[\w.-]{20,})/g,
   /(?<![\w.-])[MNO][\w-]{23,27}\.[\w-]{6}\.(?=[\w-]{0,45}\d)[\w-]{27,45}(?![\w-])/g,
   /(?<![\w-])sk-(?=[\w-]{0,200}\d)[\w-]{20,}/g,
   /(?<![\w-])eyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/g,

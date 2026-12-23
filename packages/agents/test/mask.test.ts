@@ -9,6 +9,7 @@ describe("finding secrets in text", () => {
     fake("ghp_", 36), fake("github_pat_", 40), fake("glpat-", 20), fake("sk-ant-", 40), fake("sk-proj-", 40), fake("AIza", 35), fake("xoxb-", 30), fake("npm_", 36), fake("hf_", 34), fake("sk_live_", 24),
     `SG.${fake("", 22)}.${fake("", 43)}`, `GOCSPX-${fake("", 28)}`, `hvs.${fake("", 24)}`, `AGE-SECRET-KEY-1${"QPZRY9X8GF".repeat(6).slice(0, 58)}`, `M${fake("", 23)}.${fake("", 6)}.${fake("", 38)}`,
     `AKIA${"A1B2".repeat(4)}`, `${fake("eyJ", 20)}.${fake("eyJ", 30)}.${fake("", 30)}`, `123456789:${fake("", 35)}`, PEM(""), PEM("RSA "), PEM("OPENSSH "),
+    fake("ABSK", 128), `${fake("ABSK", 126)}==`, fake("bedrock-api-key-", 200), fake("ya29.", 120),
   ])("hides %s wherever it stands", (secret) => {
     for (const around of [(s: string) => s, (s: string) => `see "${s}", then`, (s: string) => `12\tkey: ${s}\n13\tnext`]) {
       const masked = maskSecrets(around(secret));
