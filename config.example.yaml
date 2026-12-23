@@ -23,6 +23,17 @@ connectors:
     channelId: null
     appTokenEnv: ANNEX_SLACK_APP_TOKEN
     botTokenEnv: ANNEX_SLACK_BOT_TOKEN
+  matrix:
+    enabled: false
+    homeserver: https://matrix.example.org
+    roomId: "!room:example.org"
+    ownerIds: ["@owner:example.org"]
+    tokenEnv: ANNEX_MATRIX_TOKEN
+  webhook:
+    enabled: false
+    url: https://bridge.example.org/annex
+    ownerIds: [ann]
+    secretEnv: ANNEX_WEBHOOK_SECRET
 
 tasks:
   split:

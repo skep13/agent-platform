@@ -1,13 +1,29 @@
 # Connectors
 
+Slack, Matrix and a signed webhook can bring Oriel into the apps you already
+use. All are off until you turn them on in `config.yaml`.
+
 The core starts configured connectors through `ConnectorRegistry`. A connector
 implements `start(signal)`, `stop()`, `status()`, `send(channel, text)` and
-`confirm(question, signal)`. Inbound owner messages go through `ConnectorService`
+`confirm(question, signal, waitMs, ownerOnly)`. Inbound owner messages go through `ConnectorService`
 to read-only unattended chats or the existing job runner. Job work and command
 approval answers use the existing task timeline and action log.
 
-Telegram and Discord keep their existing implementations. They can move onto
-this interface later. No new SDK or runtime dependency is required.
+Telegram and Discord are on the registry for starting, stopping, status and the
+approval questions of jobs (`bot-connectors.ts`). Their setup, pairing, access
+level and chats stay their own. No new SDK or runtime dependency is required.
+
+## Which app is asked
+
+A question of a job nobody is watching goes to one app: the first that is
+connected of Slack, Matrix, the webhook, Discord, Telegram. If that app loses
+its connection, the next question goes to the next one. The web app and the
+command line can always answer too, and the first answer counts. Scheduled jobs
+and Telegram or Discord chats with the `ask` level still ask on Discord or
+Telegram only.
+
+`GET /api/info` lists every connector with its state. For Discord and Telegram
+`stopped` also means not set up or nobody paired.
 
 ## Slack setup
 
@@ -54,7 +70,123 @@ See Slack's [Socket Mode guide](https://docs.slack.dev/apis/events-api/using-soc
 [button payload reference](https://docs.slack.dev/reference/interaction-payloads/block_actions-payload/),
 and [rate-limit rules](https://docs.slack.dev/apis/web-api/rate-limits/).
 
+## Matrix setup
+
+1. Make an account for the bot on your homeserver. It must not be your own
+   account: the connector refuses a token that belongs to one of `ownerIds`.
+2. Make a room **without encryption** and invite the bot. Accept the invitation
+   with the bot's account; the connector does not join rooms by itself. The
+   connector cannot read encrypted rooms, and stops using a room when encryption
+   is switched on. Many apps encrypt new private rooms by default and it cannot
+   be switched off again, so check this when you make the room.
+3. Put the bot's access token in the service's environment, as
+   `ANNEX_MATRIX_TOKEN` or the name you give in `tokenEnv`.
+4. Copy the room's internal ID, which starts with `!` (not the `#` address), and
+   your full user ID into the config. Restart the core.
+
+```yaml
+connectors:
+  matrix:
+    enabled: true
+    homeserver: https://matrix.example.org
+    roomId: "!room:example.org"
+    ownerIds: ["@owner:example.org"]
+    tokenEnv: ANNEX_MATRIX_TOKEN
+```
+
+The homeserver must be an `https` address, or `http` on this machine. The
+connector uses the client-server API: `account/whoami`, `joined_rooms`, `sync`
+with a filter for the one room, and `send` with a transaction ID, so a repeated
+request does not post twice. See the
+[Matrix specification](https://spec.matrix.org/latest/client-server-api/).
+
+A question is one message, and it is answered with a reaction on that message:
+✅ allows it once, ❌ refuses. Only a reaction by the first ID in `ownerIds`
+counts. The other owners can chat and start jobs, but cannot answer questions.
+The bot adds both reactions itself, so you only have to tap one.
+
+## Signed webhook setup
+
+For an app of your own, an automation tool, or a chat app that has no connector
+here. The core posts to one address, and that service posts back to the core.
+
+1. Make a secret of 24 to 64 random bytes, in base64 with `whsec_` in front:
+   `node -e "console.log('whsec_' + require('crypto').randomBytes(32).toString('base64'))"`.
+2. Put it in the environment of the core, as `ANNEX_WEBHOOK_SECRET` or the name
+   in `secretEnv`, and in your service. Both sides sign with it.
+3. Set the address of your service and restart the core.
+
+```yaml
+connectors:
+  webhook:
+    enabled: true
+    url: https://bridge.example.org/annex
+    ownerIds: [ann]
+    secretEnv: ANNEX_WEBHOOK_SECRET
+```
+
+`url` must be `https`, or `http` on this machine, with no password or query in it.
+
+Every request in both directions is a JSON `POST` with three headers, as in
+[Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md):
+`webhook-id`, `webhook-timestamp` (seconds since 1970) and `webhook-signature`,
+which is `v1,` and the base64 HMAC-SHA256 of `<id>.<timestamp>.<body>` with the
+decoded secret as key. Check it in your service before you believe a request.
+
+The core sends these to `url`, and takes any 2xx as received:
+
+| `type` | Other fields | Meaning |
+|---|---|---|
+| `hello` | | Sent at the start and every minute, to see that the address works |
+| `text` | `channel`, `text` | An answer or a job's result for that channel; alerts have the channel `alerts` |
+| `question` | `question` (its ID), `user`, `text`, `expiresAt` | Ask this person; show the whole text |
+| `closed` | `question`, `user`, `outcome` (`allowed`, `denied` or `closed`), `text` | The question no longer waits |
+
+Your service sends these to `POST /api/connectors/webhook` on the core:
+
+| `type` | Other fields | Meaning |
+|---|---|---|
+| `message` | `user`, `channel`, `text` | What an owner wrote. `channel` is your own name for the conversation, and answers come back with it |
+| `answer` | `question`, `user`, `answer` (`allow` or `deny`) | That person's answer to that question |
+
+`202` means taken, `200` with `repeated` that this ID was taken before. `400` is
+a request that makes no sense, `401` a wrong signature or time, `403` a person
+who is not in `ownerIds` or was not asked, `409` a question that is not waiting,
+`413` one that is too large, `429` too many at once, `503` a connector that is
+stopped.
+
+- The address needs no token: the signature is the proof. It exists only while
+  the connector is on. From another machine the core's host name must be in
+  `server.allowedHosts`, and a proxy or tunnel needs `server.auth: token`.
+- A request is refused when its time is more than five minutes off, or before
+  this start of the core. Each ID counts once. For another try after a while,
+  sign again with a new time and the same ID.
+- **Your service decides who `user` is, and the core believes it.** Whoever has
+  the secret can answer every question. Send an `answer` only for a button that
+  person pressed on that question, never for words they typed or forwarded.
+
 ## Messages and owner rules
+
+Matrix and the webhook start the same read-only chats and `job:` jobs with the
+`ask` tier as Slack, described below, and:
+
+- Only IDs in `ownerIds` are answered. Everyone else is ignored.
+- An answer belongs to one question and one person, the first in `ownerIds`. No
+  answer in ten minutes, a stop or a question that cannot be delivered is a no.
+- Words are never a yes, whether typed, quoted, replied or forwarded: only the
+  reaction, or the signed `answer`. In a Matrix reply the quoted lines are cut
+  off before the message is read. Edits are ignored.
+- What looks like a secret, and the connector's own token, is replaced by
+  `[secret hidden]` in what is posted. A question that holds one is not posted.
+  The app gets a note that a question is waiting, and you answer it in the web
+  app or the command line. For a training run or watcher, which can ask nowhere
+  else, that counts as a no. This is a guess from the shape of the text, as in
+  [API.md](API.md#secrets-are-masked), and can miss one.
+- Alerts go to the Matrix room, and to the webhook with the channel `alerts`.
+- Everyone in the Matrix room, and the people who run the homeserver, can read
+  questions, results and alerts.
+
+### Slack
 
 Send ordinary text to chat. Chats read the shared drop folder and cannot edit,
 run commands, save memory or manage schedules. `tasks.workspace` must be set to
@@ -92,6 +224,23 @@ even though they cannot issue requests or answer buttons. Prefer owner DMs or a
 private channel restricted to owners.
 
 ## Limits and recovery
+
+### Matrix and webhook
+
+- One room or one address per core. No attachments.
+- Messages up to 16000 characters; longer results are clipped with a notice. A
+  question that does not fit in one message is refused.
+- 100 waiting messages and 100 open questions. Rate limits (`429`) are honoured
+  as on Slack; a Matrix `retry_after_ms` counts too.
+- Messages written in the Matrix room before the core started are not read. After
+  a lost connection it reads on from where it was, up to 50 messages.
+- A webhook address that fails is tried again after one second, and then less
+  often, up to once a minute. Lost messages are not sent again.
+- Chats, reply channels and open questions are in memory, as on Slack.
+- Tested with local stand-in servers only. No real homeserver or webhook service
+  has been used.
+
+### Slack
 
 - One configured workspace and one optional channel per core. No attachments,
   threads, Slack slash-command registration, org-wide installs or OAuth setup UI.

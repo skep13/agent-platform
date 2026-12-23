@@ -50,8 +50,10 @@ Some later pieces were built first, to make it usable every day.
   comparison; watchers for CI, model servers, scheduled jobs and the queue;
   quiet hours, bottleneck warnings and more `annex doctor` checks. What is
   left out is listed under M3 below.
-- **Still to build:** other chat apps, a browser the agent drives, secrets the
-  agent never sees.
+- **Other chat apps (2026-12-23):** Matrix and a signed webhook on the connectors
+  framework, and Telegram and Discord approvals through it. Tested with local
+  stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
+- **Still to build:** a browser the agent drives, secrets the agent never sees.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
@@ -183,8 +185,9 @@ Some later pieces were built first, to make it usable every day.
   ([API.md](API.md#projects)).
 - Connectors framework, with Slack, Arty and the old Room of AIs network first (simple
   Telegram and Discord links are built). **Built:** the framework and a Slack
-  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). The other
-  connectors listed are not built yet.
+  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)), and since
+  2026-12-23 Matrix and a signed webhook. Arty and the old Room of AIs network
+  are not built.
 - SQLite storage. **First slice built:** `storage.backend: sqlite` keeps tasks
   and their timelines in `annex.db` with a one-way import of `tasks.json`; the
   other stores stay files (see [SERVICE.md](SERVICE.md)).

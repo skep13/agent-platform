@@ -43,7 +43,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 Authenticated `GET /api/info` includes `connectors` when the connector registry
 is wired by the core. Each entry has `id`, `state` (`stopped`, `connecting`,
 `connected`, or `error`), `pendingApprovals`, and an optional sanitized `error`.
-No token values or Slack API response bodies are returned. Setup and limits:
+No token values or response bodies of a service are returned. Setup and limits:
 [CONNECTORS.md](CONNECTORS.md).
 
 ## Who may call it
@@ -710,7 +710,8 @@ before it runs (never by the prompt):
   (trimmed; left out when empty) goes on the `approval_answer` event for the
   owner's record; the job itself is told only yes or no. `annex code` asks in the terminal, and the web app shows the
   question on the task with Allow once, Always for this job and Deny.
-- For a task started without `interactive` (nobody is at a terminal for it),
+- For a task started without `interactive` (nobody is at a terminal for it), and
+  with no [connector](CONNECTORS.md#which-app-is-asked) connected,
   the same question also goes to Discord, or to the paired Telegram phones
   when Discord is not set up: the bots already used for scheduled jobs and
   chats. The first answer from any of them counts. A phone answer is "once"
@@ -723,7 +724,7 @@ before it runs (never by the prompt):
   status); another paired phone that answers is told "Only the owner's phone
   can answer this one." and its answer does not count.
 - The `approval_answer` event has `decision`, `note` when one was given, and `by`: `owner`,
-  `token <name>` for a named token, `discord <user id>`, `telegram <name>`
+  `token <name>` for a named token, `slack <user id>`, `matrix <user id>`, `webhook <user>`, `discord <user id>`, `telegram <name>`
   (the paired person who answered), `stopped`, or
   `nobody (no answer in time)`.
 - Any valid token can answer an `outside` question, as it can approve or
@@ -1892,7 +1893,8 @@ against the run's rules, and reports what it notices.
   done only on a yes. With nobody to ask, it alerts and notes why. A run
   in a tracker cannot be stopped by Annex.
 - **Alerts** go to Discord (or Telegram when Discord is not set up) and to
-  Slack's `channelId` when the Slack connector is on, and every alert is in
+  Slack's `channelId`, the Matrix room and the webhook address when those
+  connectors are on, and every alert is in
   `GET /api/alerts`. A run that ends sends one with its last metrics. Alerts
   in a Slack channel are seen by every member of that channel, so they name
   runs, metrics and failing checks to all of them: pick a private channel

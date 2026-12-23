@@ -3,6 +3,13 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
+## Unreleased
+
+### Oriel
+
+- **Matrix and webhooks.** Chat, start jobs and answer approval questions in a Matrix room, or connect a service of
+  your own with signed webhooks. Both are off until you set them up, and have been tested with stand-ins only.
+
 ## 0.1.0 · 2026-12-25
 
 The first release.

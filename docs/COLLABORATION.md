@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Other chat apps: Matrix and a signed webhook
+
+- The docs named no chat app beyond Slack, Telegram and Discord, so these two were picked: neither needs a company's
+  approval. `matrix.ts`, `webhook.ts`, and what they share in `connector-kit.ts`. Off by default, no new dependency.
+- A question goes to the first of `ownerIds`, and only that person's reaction (Matrix) or signed `answer` (webhook)
+  counts. Text is never a yes. Slack still takes an answer from any of its owners.
+- A question that holds something like a secret is not posted: `confirm` throws, so the task keeps waiting for an answer
+  in the app. Do not turn that into a "no" or a masked question: what is hidden could be the part that matters.
+- `POST /api/connectors/webhook` skips the token check only while the connector is on (`AppExtras.webhook`).
+- Matrix refuses an encrypted room and a token that belongs to an owner; the bot's own ✅ would otherwise be a yes.
+- Telegram and Discord are on the registry through `bot-connectors.ts`; the two classes and their tests are unchanged.
+  Their chats are not on `ConnectorService`, which has no access levels. `assistant.remote` is gone, and `/api/info` now
+  lists both. An alert goes to Slack only when Slack itself is connected, not when any connector is.
+- Scheduled jobs with the `ask` level still ask on Discord or Telegram only. The Arty connector stays out.
+- Not tried: a real homeserver, any Matrix app, a real webhook service, real Telegram, Discord or Slack accounts, and
+  Windows or macOS. The Matrix and Standard Webhooks documents were not opened while building this; the stand-ins follow
+  them from memory, so compare them on the first real try.
+
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
 - `npm run docs` builds `docs-site/` (`apps/web/scripts/build-docs.mjs`; styles and scripts beside
