@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Native phone app, and pairing
+
+- `apps/mobile` is a Tauri 2 shell around `/#phone` ([MOBILE.md](MOBILE.md)). `src-tauri/link` holds the rules (addresses,
+  pairing, proof, sign-out) and is tested without a phone; the rest of `src-tauri` is glue. `gen/android` is in the
+  repository and edited by hand; the Xcode project is made in CI.
+- Core: `pairing.ts`, `pairing-routes.ts` and a small QR encoder. `POST /api/pair` is a new open route. The address rules are
+  in the core and in Rust; both tests read `link/tests/addresses.json`.
+- A new function the page may call has to be named in `build.rs`, `lib.rs` and `test/project.test.ts`, and must
+  check the page itself, since Tauri's own list cannot tell `/` from another path of the core.
+- For the owner to decide: the app's id and name, the store accounts, push through Apple and Google, and whether a phone's
+  token may ever see Runs and Watchers (it may not now).
+- Seen, not changed: `annex share <id>` refuses a preview id that starts with `-` (1 in 64), as it reads it as an
+  option. `annex share -- <id>` works. The share test in the CLI fails now and then for the same reason.
+- Not tried: any Android or iPhone build (this machine has no NDK or Android target for Rust), the CI jobs, a real phone,
+  the Keystore and Keychain code, the scanner, and notifications.
+
 ### 2026-12-24 · drew-codes-things · What removing a login takes with it, and space for the upgrade
 
 - The host's *Remove* now lists what is deleted, stopped and kept (`removeLoginWords` in `index.html`).

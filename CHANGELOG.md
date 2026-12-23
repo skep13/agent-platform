@@ -7,6 +7,9 @@ change between versions. Newest first.
 
 ### Oriel
 
+- **Pair a phone.** `annex phone`, or Phone app in the side panel, shows a one-time code that gives a phone its own
+  token, which you can end at any time. It is for the native Android and iPhone app, which is written but not yet
+  built or in the stores.
 - **Matrix and webhooks.** Chat, start jobs and answer approval questions in a Matrix room, or connect a service of
   your own with signed webhooks. Both are off until you set them up, and have been tested with stand-ins only.
 - **Slack: one owner answers.** Only the first of `ownerIds`, or the one in `approverId`, can answer approval questions;

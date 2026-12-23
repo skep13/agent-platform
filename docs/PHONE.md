@@ -1,5 +1,8 @@
 # Phone app
 
+This page is about the web app. The native app for Android and iPhone, which
+shows the same views and pairs with a code, is in [MOBILE.md](MOBILE.md).
+
 The core's own web app, installed to the home screen, is the phone client
 (see "Phone and remote access" in [DECISIONS.md](DECISIONS.md)). It has these
 views at `/#phone`:
