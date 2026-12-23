@@ -38,6 +38,35 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · drew-codes-things · Previews from jobs, and share links
+
+- Previews belong to a chat or a task (`Preview.chat` or `Preview.task`). Coding jobs get
+  `show_preview`, a `preview` event goes on the timeline, and `TaskView` shows the pane.
+- Share links: `shares.ts` (store), `share-copy.ts` (what goes in the copy), `share-page.ts` (the page
+  and its policy), `share-routes.ts` (routes and the try limit), `share-box.tsx` in the web app. The
+  copy is an allow-list: add a field on purpose, never by passing the task through.
+- `answerWithoutChanges` in `tasks.ts` cuts what the core adds to a coding answer (checks, files, diff).
+  A new line added there needs its first words in `CODING_NOTES`, or it would be shared.
+- `Task.workedLocalOnly` stays on a task that ever worked as local-only. Tasks from before this change
+  have no such mark, so only their current level and uploads count.
+- `strictestLevel` in `data-policy.ts` decides for tasks, chats and previews alike whether something may
+  be shared. A chat keeps the level it was made with, so its project's present level is asked as well.
+- Shared pages are cleaned first and checked for private details last, so nothing that is taken out can
+  leave an address whole. Only pictures the core built into the page itself skip that check.
+- Not tried: a real model showing a preview from a job, the desktop app, and a link through a real
+  tunnel, from a phone, or in Safari or Firefox.
+
+### 2026-12-23 · drew-codes-things · Windows from previews, and ports in the install script
+
+- A local-only preview can no longer open a window: no `allow-popups` in the pane's frame or in the
+  policy it is served with, and links and sources the pane draws itself are plain addresses. Keep
+  `frameSandbox` in `preview-pane.tsx` and `previewPolicy` in `previews.ts` the same. The desktop
+  app shows the same page, so it needed nothing of its own.
+- The app's page has `Cross-Origin-Opener-Policy: same-origin`, so windows opened from other
+  previews in the pane get no opener. Browsers ignore it over plain http from another machine.
+- `install.sh` takes only a whole number from 1 to 65535 as a port. `ORIEL_PORT` is checked before
+  anything else happens; `server.port` in a config after the build, since reading it needs `yaml`.
+
 ### 2026-12-23 · drew-codes-things · Fixes after a review of previews, coding workers and the install script
 
 - Previews: a local-only preview no longer has "Open ↗". In a tab of its own its page could set

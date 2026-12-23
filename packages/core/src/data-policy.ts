@@ -14,6 +14,10 @@ export function stricterOf(a: DataLevel, b: DataLevel): DataLevel {
   return strictness(a) <= strictness(b) ? a : b;
 }
 
+export function strictestLevel(levels: unknown[]): DataLevel | null {
+  return levels.length > 0 && levels.every(isDataLevel) ? levels.reduce(stricterOf) : null;
+}
+
 export function mayReceive(destination: DataLevel, job: DataLevel): boolean {
   return strictness(destination) <= strictness(job);
 }

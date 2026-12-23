@@ -11,6 +11,11 @@ yet: `main` is the version to run. Newest first.
 
 ### Oriel
 
+- **Share links.** Make a read-only link to one finished task or one preview. It shows a fixed copy, ends after 7 days
+  (30 at most) and can be revoked at once. Local-only work can't be shared. If your core is only on this computer, the
+  link opens only there, and the app says so.
+- **Previews from jobs.** A queued coding task or a job handed off from a chat can show a site, document, report or
+  design on its own page.
 - **Steadier work.** A dropped connection or a busy model server is tried again instead of ending the job, and if the
   model does go away, what it did so far is kept. An empty or cut-off reply is picked up where it stopped, and a
   model that keeps making the same call is stopped.

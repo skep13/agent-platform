@@ -659,7 +659,7 @@ installs `main` as it is that day, not the tag you checked out.
   folder, and `ANNEX_SERVER` to the port in the config.
 - It writes `~/.annex/config.yaml` only when it is missing and
   `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400
-  (`ORIEL_PORT`), an Ollama on this machine, and `~/annex-files` as the folder
+  (`ORIEL_PORT`, a whole number from 1 to 65535), an Ollama on this machine, and `~/annex-files` as the folder
   chats work in (made a git repository with one empty commit if new or empty).
   The desktop app reads and writes the same file, so the two share one core.
 - `--service` runs `annex install` at the end, so the core starts on login.

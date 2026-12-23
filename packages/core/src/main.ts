@@ -50,6 +50,8 @@ import type { DataView } from "./data-policy.js";
 import type { ProjectMemory } from "./knowledge.js";
 import { ProjectStore } from "./projects.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
+import { shareRoutes } from "./share-routes.js";
+import { ShareStore } from "./shares.js";
 
 adoptLegacy();
 
@@ -62,6 +64,7 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   }
 }
 
+const ENDED_SHARES_CHECK_MS = 60 * 60_000;
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
@@ -126,7 +129,9 @@ const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : u
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
 const instance = loadInstanceId(config.dataDir);
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance } : undefined;
+const annexHome = join(homedir(), ".annex");
+const previews = new PreviewStore(previewsFolder(annexHome));
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance, previews } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
@@ -142,7 +147,6 @@ function openTasksOrExit(): TaskStore {
   }
 }
 const tasks = openTasksOrExit();
-const annexHome = join(homedir(), ".annex");
 function openProjectsOrExit(): ProjectStore {
   try {
     return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), knownProvider: (name) => registry.namesProvider(name), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
@@ -184,7 +188,7 @@ const chats = agent
       guard,
       projects,
       startJob: (prompt, options) => tasks.create(prompt, options),
-      previews: new PreviewStore(previewsFolder(annexHome)),
+      previews,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
@@ -233,6 +237,8 @@ function openRunsOrExit(): RunStore {
     process.exit(1);
   }
 }
+const shares = new ShareStore(join(config.dataDir, "shares"));
+setInterval(() => shares.removeEnded(), ENDED_SHARES_CHECK_MS).unref();
 const runs = openRunsOrExit();
 runs.startPolling();
 function currentBottlenecks(): Bottleneck[] {
@@ -292,7 +298,7 @@ if (startedByApp) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 openApp!(app);

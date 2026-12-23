@@ -151,6 +151,7 @@ const PUBLIC_ROUTES = [
   { method: "POST", path: "/api/logout" },
   { method: "GET", path: "/api/core-proof" },
 ];
+const SHARED_PAGE = /^\/api\/shared\/[^/]+$/;
 const PROOF_PART = /^[0-9a-f]{64}$/;
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
 const OWNER_ONLY_MESSAGE = "only the owner token can manage tokens";
@@ -252,6 +253,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
     // So does a preview: its id is unguessable, and its pages run sandboxed with no cookies.
     if (c.req.method === "GET" && c.req.path.startsWith("/api/previews/")) return next();
+    if (c.req.method === "GET" && SHARED_PAGE.test(c.req.path)) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
     if (header !== undefined && presented === null) return unauthorized(c, "authorization must be: Bearer <token>");
@@ -1283,6 +1285,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return c.body(readFileSync(target), 200, {
         "content-type": TYPES[extname(target)] ?? "application/octet-stream",
         ...(target === join(dist, "sw.js") ? { "cache-control": "no-cache" } : {}),
+        ...(target === index ? { "cross-origin-opener-policy": "same-origin" } : {}),
       });
     });
   }
