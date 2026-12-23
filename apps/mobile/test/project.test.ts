@@ -51,11 +51,22 @@ describe("the camera, frames and signing out", () => {
     expect(shell).toContain(".on_page_load(|window, page| page_loaded(&window, page.event(), page.url()))");
   });
 
-  it("wipes the web data first and never asks the plugin to remove notifications without a list", () => {
-    const steps = [...android.matchAll(/WipeStep::new\("([^"]+)"/g)].map((found) => found[1]);
-    expect(steps).toEqual(["the cookies and storage of your core's pages", "the cache of the web view", "the notifications on show"]);
-    expect(android).toContain("remove_active(Vec::new())");
-    expect(android).not.toContain("remove_all_active");
+  const stepsOf = (source: string) => [...source.matchAll(/WipeStep::new\("([^"]+)", \|\| (.+)\),\n/g)].map((found) => [found[1], found[2]]);
+
+  it("wipes the web data, the cache and the notifications on Android, and hears of each failure", () => {
+    expect(stepsOf(android)).toEqual([
+      ["the cookies and storage of your core's pages", 'call::<Nothing>(&app.state::<Device>().0, "wipeWebData", ()).map(|_| ())'],
+      ["the cache of the web view", 'call::<Nothing>(&app.state::<Device>().0, "wipeCache", ()).map(|_| ())'],
+      ["the notifications on show", "app.notification().remove_active(Vec::new()).map_err(|error| error.to_string())"],
+    ]);
+    expect(android).toContain('call::<Nothing>(&app.state::<Device>().0, "forgetWayBack", ())');
+  });
+
+  it("wipes the web data and the notifications on an iPhone", () => {
+    expect(stepsOf(read("src-tauri/src/device/ios.rs"))).toEqual([
+      ["the cookies, storage and cache of your core's pages", "window.clear_all_browsing_data().map_err(|error| error.to_string())"],
+      ["the notifications on show", "app.notification().remove_all_active().map_err(|error| error.to_string())"],
+    ]);
   });
 });
 
@@ -95,7 +106,6 @@ describe("the Android project", () => {
     const plugin = read("src-tauri/gen/android/app/src/main/java/com/skep13/annex/phone/DevicePlugin.kt");
     expect(plugin).toContain('"AndroidKeyStore"');
     expect(plugin).toContain("noBackupFilesDir");
-    expect(plugin).toContain("removeAllCookies");
   });
 
   it("carries no signing key, and names what a build is missing", () => {

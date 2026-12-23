@@ -51,10 +51,10 @@ pub fn init() -> TauriPlugin<Runtime> {
         .build()
 }
 
-pub fn web_data<'a>(app: &'a AppHandle, window: &'a WebviewWindow) -> Vec<WipeStep<'a>> {
+pub fn web_data<'a>(app: &'a AppHandle, _: &'a WebviewWindow) -> Vec<WipeStep<'a>> {
     vec![
         WipeStep::new("the cookies and storage of your core's pages", || call::<Nothing>(&app.state::<Device>().0, "wipeWebData", ()).map(|_| ())),
-        WipeStep::new("the cache of the web view", || window.clear_all_browsing_data().map_err(|error| error.to_string())),
+        WipeStep::new("the cache of the web view", || call::<Nothing>(&app.state::<Device>().0, "wipeCache", ()).map(|_| ())),
         WipeStep::new("the notifications on show", || app.notification().remove_active(Vec::new()).map_err(|error| error.to_string())),
     ]
 }
