@@ -51,6 +51,20 @@ file). Chats work in ~/annex-files. Run it again to update to the newest REF.
 EOF
 }
 
+discard_work() {
+  rm -rf "$WORK"
+  git -C "$DIR" worktree prune
+}
+
+put_work_in_place() {
+  git -C "$DIR" checkout --quiet --detach FETCH_HEAD
+  (cd "$WORK" && find . -type d \( -name node_modules -o -name dist \) -prune -print) | while IFS= read -r built; do
+    mkdir -p "$(dirname "$DIR/$built")"
+    [ ! -e "$DIR/$built" ] || mv "$DIR/$built" "$WORK/$built.replaced"
+    mv "$WORK/$built" "$DIR/$built"
+  done
+}
+
 # Everything runs from main, called on the last line, so a download that is cut off does nothing.
 main() {
 while [ $# -gt 0 ]; do
@@ -93,12 +107,17 @@ NODE="$(command -v node)"
 plain "The path of node" "$NODE"
 
 # ---- the code
+WORK="$DIR"
 if [ -e "$DIR" ]; then
   [ -f "$DIR/$MARK" ] || fail "$DIR already exists and this script did not make it. Move it away, or pick another folder with --dir."
   [ -z "$(git -C "$DIR" status --porcelain --untracked-files=no)" ] || fail "$DIR has changes of its own. Commit or remove them first; this script will not overwrite them."
   say "Updating $DIR to $REF"
   git -C "$DIR" fetch --quiet --tags origin "$REF"
-  git -C "$DIR" checkout --quiet --detach FETCH_HEAD
+  WORK="$(mktemp -d "$DIR.new.XXXXXX")"
+  trap discard_work EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM HUP
+  git -C "$DIR" worktree add --quiet --detach "$WORK" FETCH_HEAD
 else
   say "Downloading into $DIR"
   mkdir -p "$(dirname "$DIR")"
@@ -110,12 +129,13 @@ else
   git -C "$DIR" checkout --quiet --detach FETCH_HEAD
 fi
 say "Installing packages (this takes a minute)"
-(cd "$DIR" && npm ci --no-audit --no-fund --update-notifier=false --loglevel=error)
+(cd "$WORK" && npm ci --no-audit --no-fund --update-notifier=false --loglevel=error)
 say "Building"
-(cd "$DIR" && npm run build --silent >/dev/null)
+(cd "$WORK" && npm run build --silent >/dev/null)
 if [ -f "$CONFIG" ]; then
-  PORT="$(cd "$DIR/packages/core" && "$NODE" --input-type=module -e "$READ_PORT" "$CONFIG")" || fail "cannot read server.port from $CONFIG. Correct that file, then run this again."
+  PORT="$(cd "$WORK/packages/core" && "$NODE" --input-type=module -e "$READ_PORT" "$CONFIG")" || fail "cannot read server.port from $CONFIG. Correct that file, then run this again."
 fi
+[ "$WORK" = "$DIR" ] || put_work_in_place
 
 # ---- the commands
 mkdir -p "$BIN"

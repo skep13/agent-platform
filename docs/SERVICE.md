@@ -663,7 +663,9 @@ installs `main` as it is that day, not the tag you checked out.
   chats work in (made a git repository with one empty commit if new or empty).
   The desktop app reads and writes the same file, so the two share one core.
 - `--service` runs `annex install` at the end, so the core starts on login.
-- Run it again with a newer tag to update: it fetches `--ref` and builds again. It only
+- Run it again with a newer tag to update: it fetches `--ref`, builds
+  it in a folder beside the installed one and puts it in place once that worked,
+  so an update that fails leaves `annex` as it was. It only
   changes a folder it made (it leaves a marker file there), refuses one with
   changes of its own, and never overwrites a command in `--bin` it did not
   write.

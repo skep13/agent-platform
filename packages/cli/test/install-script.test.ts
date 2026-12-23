@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -33,14 +33,21 @@ case "$*" in
 esac`,
 };
 
-function machine() {
+const REAL_GIT_NPM = `[ ! -e "$FAKE_LOG.$1-fails" ] || { rm -rf node_modules packages/cli/dist; exit 1; }
+case "$1" in
+  ci) rm -rf node_modules; mkdir node_modules; ln -s '${posix(YAML)}' node_modules/yaml; cp version.txt node_modules/version.txt ;;
+  run) mkdir -p packages/cli/dist; cp version.txt packages/cli/dist/main.js ;;
+esac`;
+
+function machine(changed: Record<string, string | null> = {}) {
   const top = mkdtempSync(join(tmpdir(), "annex-install-sh-"));
   const bin = join(top, "fakes");
   const home = join(top, "home");
   const log = join(top, "log");
   mkdirSync(bin);
   mkdirSync(home);
-  for (const [name, body] of Object.entries(FAKES)) {
+  for (const [name, body] of Object.entries({ ...FAKES, ...changed })) {
+    if (body === null) continue;
     writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
     chmodSync(join(bin, name), 0o755);
   }
@@ -189,5 +196,51 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
       expect(r.out).toContain("cannot read server.port from");
       expect(existsSync(m.annex)).toBe(false);
     }
+  });
+});
+
+describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+
+  function published() {
+    const m = machine({ git: null, npm: REAL_GIT_NPM });
+    const origin = join(m.top, "origin");
+    mkdirSync(join(origin, "packages/core"), { recursive: true });
+    writeFileSync(join(origin, "packages/core/package.json"), "{}");
+    writeFileSync(join(origin, ".gitignore"), "node_modules/\ndist/\ndata/\n");
+    git(origin, "init", "-q", "-b", "main");
+    const release = (tag: string) => {
+      writeFileSync(join(origin, "version.txt"), tag);
+      git(origin, "add", "-A");
+      git(origin, "commit", "-q", "-m", tag);
+      git(origin, "tag", tag);
+    };
+    release("one");
+    const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin });
+    const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
+    return { ...m, release, install, versions };
+  }
+
+  it.each(["ci", "run"])("keeps the old install whole when npm %s fails in an update, and updates when run again", (step) => {
+    const m = published();
+    expect(m.install("one").out).toContain("Installed.");
+    expect(m.versions()).toEqual(["one", "one", "one"]);
+    mkdirSync(join(m.code, "data"));
+    writeFileSync(join(m.code, "data/keep.txt"), "mine");
+    const command = readFileSync(m.annex, "utf8");
+
+    m.release("two");
+    writeFileSync(`${m.log}.${step}-fails`, "");
+    expect(m.install("two").code).not.toBe(0);
+    expect(m.versions()).toEqual(["one", "one", "one"]);
+    expect(readFileSync(m.annex, "utf8")).toBe(command);
+    expect(readdirSync(dirname(m.code))).toEqual(["agent-platform"]);
+
+    rmSync(`${m.log}.${step}-fails`);
+    expect(m.install("two").out).toContain("Installed.");
+    expect(m.versions()).toEqual(["two", "two", "two"]);
+    expect(readFileSync(join(m.code, "data/keep.txt"), "utf8")).toBe("mine");
+    expect(readdirSync(dirname(m.code))).toEqual(["agent-platform"]);
+    expect(git(m.code, "worktree", "list").trim().split("\n")).toHaveLength(1);
   });
 });
