@@ -58,7 +58,8 @@ Some later pieces were built first, to make it usable every day.
 - **M5 built (2026-12-23), not tried against the real services:** models through
   AWS Bedrock, Google Vertex AI and Microsoft Foundry with each cloud's official
   client and own sign-in; settings in the environment add no header, address or
-  named key, and Bedrock lists only profiles that stay in the region's area. What
+  named key, Bedrock lists only profiles that stay in the region's area, and a
+  Bedrock provider refuses to work when FIPS addresses are asked for. What
   is left out is listed under the provider work below.
 - **Still to build:** a browser the agent drives, secrets the agent never sees.
 

@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Cloud providers, share question and docs pictures: fixes after a recheck
+
+- A Bedrock provider refuses to list and to send when FIPS is asked for, by `AWS_USE_FIPS_ENDPOINT` or by
+  `use_fips_endpoint` in the profile in use. This replaces the note described in the entry below. `true` counts in any
+  letter case; `AWS_USE_FIPS_ENDPOINT=false` overrides a profile, as in AWS's client. Dual-stack keeps its note, for the
+  variable only.
+- With `GOOGLE_CLOUD_QUOTA_PROJECT` set, the quota project in the Google credentials file is now sent; only the
+  variable is ignored. This too replaces what the entry below says.
+- `@smithy/core` (Bedrock) and `google-auth-library` (Claude) are now named as dependencies. Both were installed
+  already, so the lock file gains no package.
+- `annex share` prints a task's request on a marked line before the question instead of inside it. With `--json` it is an
+  object of its own.
+- The docs build refuses an SVG with a script, an event handler, HTML, entities or anything that points outside the
+  file. It looks for patterns, so it may refuse a harmless one.
+- Not tried: any real AWS or Google account, so whether Google accepts the file's quota project is assumed; `npm ci`
+  with the changed lock file; macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Cloud providers: fixes after review
 
 - `annex doctor` no longer calls a named key, or an AWS sign-in with `include`, "signed in" before it was used: it says
