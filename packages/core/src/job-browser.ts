@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
-import { JobBrowserGate } from "./job-browser-gate.js";
+import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
 import { memoryOfTree } from "./job-browser-memory.js";
-import { clickOn, factsOf, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type ReadPage } from "./job-browser-page.js";
+import { clickOn, factsOf, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type ReadPage } from "./job-browser-page.js";
 import { placeOf, type AddressRules, type JobBrowserAccess, type JobBrowserSettings, type Place } from "./job-browser-policy.js";
+import { opensAsShown, sendsAsShown } from "./job-browser-sends.js";
+import { fromPage } from "./job-browser-words.js";
 import type { Lookup } from "./web-policy.js";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -18,6 +20,13 @@ const CALL_TIMEOUT_MS = 20_000;
 const LOAD_TIMEOUT_MS = 20_000;
 const LOAD_CHECK_MS = 150;
 const SETTLE_MS = 400;
+const SETTLE_AFTER_STEP_MS = 800;
+const MAX_QUESTIONS_PER_STEP = 5;
+const MAX_NOTES = 10;
+const MAX_NEWS_ADDRESS_CHARS = 1_000;
+const MAX_TITLE_CHARS = 200;
+const MAX_TEXT_CHARS = 12_000;
+const MAX_ERROR_CHARS = 300;
 const EXIT_WAIT_MS = 5_000;
 const EXIT_CHECK_MS = 25;
 const MEMORY_CHECK_MS = 1_000;
@@ -33,13 +42,14 @@ const NO_CHROME = "No Chrome or Chromium was found on the machine the core runs 
 const QUIET_FEATURES = "PreconnectToSearch,NetworkTimeServiceQuerying,OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication";
 const NOWHERE = "http://127.0.0.1:9";
 
-const chromeArgs = (profile: string, gatePort: number): string[] => [
+const chromeArgs = (profile: string, gatePort: number, gatePin: string): string[] => [
   "--headless=new",
   "--remote-debugging-pipe",
   `--user-data-dir=${profile}`,
   `--window-size=${BROWSER_VIEW.width},${BROWSER_VIEW.height}`,
   `--proxy-server=http://127.0.0.1:${gatePort}`,
   "--proxy-bypass-list=<-loopback>",
+  `--ignore-certificate-errors-spki-list=${gatePin}`,
   "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
   "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
   "--webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -87,13 +97,39 @@ export interface JobBrowserOptions {
   onNews?: (news: JobBrowserNews) => void;
   lookup?: Lookup;
   rules?: AddressRules;
+  trusted?: string;
+}
+
+export type AskToSend = (request: SendingRequest) => Promise<boolean>;
+
+export interface Note {
+  say: string;
+  pageWords?: string;
+}
+
+interface Zone {
+  context: string;
+  home?: string;
+}
+
+interface Step {
+  ask: AskToSend;
+  shown?: FormSend;
+  questions: number;
+  lastAnswer: Promise<unknown>;
 }
 
 interface Tab {
   target: string;
   session: string;
-  place: Place | null;
+  home?: string;
+  passed: Set<string>;
   world?: number;
+}
+
+interface Attached {
+  sessionId: string;
+  targetInfo: { targetId: string; browserContextId?: string };
 }
 
 interface Waiter {
@@ -114,8 +150,9 @@ interface Message {
 interface PausedRequest {
   requestId: string;
   frameId: string;
+  resourceType: string;
   redirectedRequestId?: string;
-  request: { url: string };
+  request: { url: string; method: string; headers: Record<string, string> };
 }
 
 export function addressKey(address: string): string {
@@ -159,11 +196,6 @@ function shareFontList(profile: string, fonts: string): void {
   symlinkSync(fonts, join(profile, ".cache", "fontconfig"));
 }
 
-const withoutQuery = (address: string): string => {
-  const url = new URL(address);
-  return `${url.origin}${url.pathname}`;
-};
-
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export class JobBrowser {
@@ -178,10 +210,12 @@ export class JobBrowser {
   private next = 1;
   private waiting = new Map<number, Waiter>();
   private tabs: Tab[] = [];
-  private notes: string[] = [];
+  private zone: Zone | undefined;
+  private notes: Note[] = [];
   private attaching = 0;
   private going: string | undefined;
-  private sendingTo: string | undefined;
+  private step: Step | undefined;
+  private asking = 0;
   private pages = 0;
   private msLeft: number;
   private clock: { timer: NodeJS.Timeout; since: number } | undefined;
@@ -193,11 +227,12 @@ export class JobBrowser {
     this.gate = new JobBrowserGate({
       access: options.access,
       maxBytes: options.limits.megabytes * BYTES_PER_MB,
-      mayReachLocal: () => this.tabs.every((tab) => tab.place !== "site"),
+      maySend: (request) => this.maySend(request),
       onOverLimit: () => this.end(`it moved more than ${options.limits.megabytes} MB, the limit for one job`),
       ...(options.corePort === undefined ? {} : { corePort: options.corePort }),
       ...(options.lookup ? { lookup: options.lookup } : {}),
       ...(options.rules ? { rules: options.rules } : {}),
+      ...(options.trusted ? { trusted: options.trusted } : {}),
     });
   }
 
@@ -217,19 +252,22 @@ export class JobBrowser {
     return placeOf(this.options.access, new URL(address));
   }
 
-  takeNotes(): string[] {
+  takeNotes(): Note[] {
     const refused = [...new Set(this.gate.takeRefusals())];
-    return [...this.notes.splice(0), ...(refused.length ? [`The gate refused: ${refused.join(", ")}.`] : [])];
+    return [...this.notes.splice(0), ...(refused.length ? [{ say: "The gate refused some of what the page asked for.", pageWords: refused.join(", ") }] : [])];
+  }
+
+  private note(say: string, pageWords?: string): void {
+    const isKnown = this.notes.some((one) => one.say === say && one.pageWords === pageWords);
+    if (!isKnown && this.notes.length < MAX_NOTES) this.notes.push({ say, ...(pageWords === undefined ? {} : { pageWords }) });
   }
 
   async open(address: string): Promise<ReadPage> {
-    await this.start();
-    const tab = this.tab;
-    if (tab.place === "site" && this.placeOf(address) === "local") await this.clear(tab);
+    await this.start(address);
     this.going = addressKey(address);
     try {
-      const answer = await this.send<{ errorText?: string }>("Page.navigate", { url: address }, tab.session);
-      if (answer.errorText) throw new BrowserError(`Could not open that page: ${answer.errorText}.${this.explain()}`);
+      const answer = await this.send<{ errorText?: string }>("Page.navigate", { url: address }, this.tab.session);
+      if (answer.errorText) throw new BrowserError(`Could not open that page: ${answer.errorText}.`);
       const page = await this.read();
       this.visited.set(this.going, page.title);
       return page;
@@ -238,41 +276,40 @@ export class JobBrowser {
     }
   }
 
-  private async clear(tab: Tab): Promise<void> {
-    await this.send("Page.navigate", { url: BLANK }, tab.session);
-    await this.settle();
-    tab.place = null;
-  }
-
   async read(): Promise<ReadPage> {
     this.mustRun();
     await this.settle();
-    const page = await this.readAgain<ReadPage>(READ_PAGE);
-    if (!/^https?:/.test(page.address)) throw new BrowserError(`No page is open.${this.explain()} Open one with browser_open.`);
+    return this.readNow();
+  }
+
+  private async readNow(): Promise<ReadPage> {
+    const raw = await this.readAgain<ReadPage>(READ_PAGE);
+    if (!/^https?:/.test(raw.address)) throw new BrowserError("No page is open. Open one with browser_open.");
+    const page = { ...raw, title: fromPage(raw.title, MAX_TITLE_CHARS), text: fromPage(raw.text, MAX_TEXT_CHARS, "lines") };
     this.visited.set(addressKey(page.address), page.title);
-    this.tell({ phase: "page", address: page.address, title: page.title });
+    this.tell({ phase: "page", address: fromPage(page.address, MAX_NEWS_ADDRESS_CHARS), title: page.title });
     return page;
   }
 
-  async look(n: number): Promise<{ address: string; control: Control }> {
+  async look(n: number, isSending: boolean): Promise<{ address: string; control: Control }> {
     this.mustRun();
-    const found = await this.evaluate<{ address: string; control: Control } | null>(this.tab, factsOf(n));
+    const found = await this.evaluate<{ address: string; control: Control } | null>(this.tab, factsOf(n, isSending));
     if (!found) throw new BrowserError(`There is no control ${n} on the page now. Read the page again.`);
     return found;
   }
 
-  async click(n: number, address: string, control: Control): Promise<ReadPage> {
-    return this.act(control, clickOn(n, address, control));
+  async click(n: number, address: string, control: Control, ask: AskToSend): Promise<ReadPage> {
+    return this.act(clickOn(n, address, control), ask, control.sends);
   }
 
-  async type(n: number, address: string, control: Control, text: string, submit: boolean): Promise<ReadPage> {
-    return this.act(control, typeInto(n, address, control, text, submit));
+  async type(n: number, address: string, control: Control, text: string, submit: boolean, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
+    return this.act(typeInto(n, address, control, text, submit), ask, shown);
   }
 
-  private async act(control: Control, script: string): Promise<ReadPage> {
+  private async act(script: string, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
     this.mustRun();
     const tab = this.tab;
-    this.sendingTo = control.sendsTo && URL.canParse(control.sendsTo) ? withoutQuery(control.sendsTo) : undefined;
+    this.step = { ask, questions: 0, lastAnswer: Promise.resolve(), ...(shown ? { shown } : {}) };
     try {
       const outcome = await this.evaluate<ActOutcome>(tab, script).catch((e: unknown): ActOutcome => {
         if (leftThePage(e)) return { ok: true };
@@ -280,9 +317,36 @@ export class JobBrowser {
       });
       if (!outcome.ok) throw new BrowserError(OUTCOME_WORDS[outcome.why]);
       if (outcome.needsEnter) await this.pressEnter(tab);
-      return await this.read();
+      await this.settle(SETTLE_AFTER_STEP_MS);
     } finally {
-      this.sendingTo = undefined;
+      this.step = undefined;
+    }
+    this.mustRun();
+    return this.readNow();
+  }
+
+  private async maySend(request: SendingRequest): Promise<boolean> {
+    const { step } = this;
+    if (step?.shown && sendsAsShown(step.shown, request)) {
+      delete step.shown;
+      return true;
+    }
+    if (!step || ++step.questions > MAX_QUESTIONS_PER_STEP) {
+      this.note(`Something in the browser tried to send with ${request.method} ${step ? "too many times in one step" : "without a step the owner allowed"}, which was refused.`, request.address);
+      return false;
+    }
+    this.asking++;
+    const answer = step.lastAnswer.then(() => step.ask(request));
+    step.lastAnswer = answer.catch(() => undefined);
+    try {
+      const isAllowed = await answer;
+      if (!isAllowed) this.note(`The owner did not allow the page to send with ${request.method}, so it was not sent.`, request.address);
+      return isAllowed;
+    } catch (e) {
+      this.note(`The page tried to send with ${request.method}, which was refused: ${e instanceof BrowserError ? e.message : "the owner could not be asked."}`, request.address);
+      return false;
+    } finally {
+      this.asking--;
     }
   }
 
@@ -339,11 +403,6 @@ export class JobBrowser {
     if (!this.toChrome) throw new BrowserError("No page is open. Open one with browser_open.");
   }
 
-  private explain(): string {
-    const notes = this.takeNotes();
-    return notes.length ? ` ${notes.join(" ")}` : "";
-  }
-
   private tell(news: JobBrowserNews): void {
     const said = JSON.stringify(news);
     if (said === this.lastNews) return;
@@ -351,13 +410,30 @@ export class JobBrowser {
     this.options.onNews?.(news);
   }
 
-  private async start(): Promise<void> {
+  private async start(address: string): Promise<void> {
     this.mustNotHaveEnded();
     if (!this.toChrome) await (this.starting ??= this.launch());
-    if (!this.tabs.length) {
-      await this.send("Target.createTarget", { url: BLANK });
-      await this.firstTab();
-    }
+    await this.enter(this.placeOf(address) === "local" ? new URL(address).origin : undefined);
+    if (this.tabs.length) return;
+    await this.send("Target.createTarget", { url: BLANK, browserContextId: this.zone!.context });
+    await this.firstTab();
+  }
+
+  private async enter(home: string | undefined): Promise<void> {
+    if (this.zone && this.zone.home === home) return;
+    await this.leave();
+    const { browserContextId: context } = await this.send<{ browserContextId: string }>("Target.createBrowserContext");
+    this.zone = { context, ...(home === undefined ? {} : { home }) };
+    await this.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId: context });
+  }
+
+  private async leave(): Promise<void> {
+    if (!this.zone) return;
+    const { context } = this.zone;
+    this.zone = undefined;
+    this.tabs = [];
+    this.gate.dropTickets();
+    await this.send("Target.disposeBrowserContext", { browserContextId: context });
   }
 
   private async launch(): Promise<void> {
@@ -368,7 +444,7 @@ export class JobBrowser {
     });
     this.mustNotHaveEnded();
     this.profile = newProfile(this.options.profiles);
-    this.proc = spawn(this.options.chrome, chromeArgs(this.profile, port), {
+    this.proc = spawn(this.options.chrome, chromeArgs(this.profile, port, this.gate.certificatePin), {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
       env: chromeEnv(this.profile),
       cwd: this.profile,
@@ -384,9 +460,7 @@ export class JobBrowser {
     this.startClock();
     this.memoryTimer = setInterval(() => void this.checkMemory(), MEMORY_CHECK_MS);
     try {
-      await this.send("Browser.setDownloadBehavior", { behavior: "deny" });
       await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }, { exclude: true }] });
-      await this.firstTab();
     } catch (e) {
       this.end(`Chrome did not start (${e instanceof Error ? e.message : String(e)})`);
       this.mustRun();
@@ -466,14 +540,14 @@ export class JobBrowser {
     const tab = this.tabs.find(({ session }) => session === message.sessionId);
     switch (message.method) {
       case "Target.attachedToTarget":
-        return void this.attach(params as { sessionId: string; targetInfo: { targetId: string; openerId?: string } });
+        return void this.attach(params as unknown as Attached);
       case "Target.detachedFromTarget":
         this.tabs = this.tabs.filter(({ session }) => session !== params.sessionId);
         return;
       case "Fetch.requestPaused":
         return void this.decide(message.sessionId!, params as unknown as PausedRequest);
       case "Page.javascriptDialogOpening":
-        this.notes.push(`The page showed a ${String(params.type)} box, which was closed without agreeing to it.`);
+        this.note(`The page showed a ${fromPage(params.type, 20)} box, which was closed without agreeing to it.`);
         return void this.send("Page.handleJavaScriptDialog", { accept: params.type === "beforeunload" }, message.sessionId).catch(() => undefined);
       case "Page.frameNavigated":
         if (tab && !(params.frame as { parentId?: string }).parentId) delete tab.world;
@@ -486,7 +560,7 @@ export class JobBrowser {
     if (!waiter) return;
     this.waiting.delete(message.id!);
     clearTimeout(waiter.timer);
-    if (message.error) waiter.reject(new BrowserError(message.error.message));
+    if (message.error) waiter.reject(new BrowserError(fromPage(message.error.message, MAX_ERROR_CHARS)));
     else waiter.resolve(message.result);
   }
 
@@ -495,64 +569,83 @@ export class JobBrowser {
     if (!toChrome || this.ended !== undefined) return Promise.reject(new BrowserError(`The browser was closed: ${this.ended ?? "it is not running"}.`));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const waiter: Waiter = { resolve: resolve as (value: unknown) => void, reject, timer: setTimeout(() => giveUp(), CALL_TIMEOUT_MS) };
+      const giveUp = () => {
+        if (this.asking) return void (waiter.timer = setTimeout(giveUp, CALL_TIMEOUT_MS));
         this.waiting.delete(id);
         reject(new BrowserError(`Chrome did not answer ${method}.`));
-      }, CALL_TIMEOUT_MS);
-      this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
+      };
+      this.waiting.set(id, waiter);
       toChrome.write(`${JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) })}\0`);
     });
   }
 
-  private async attach({ sessionId, targetInfo }: { sessionId: string; targetInfo: { targetId: string; openerId?: string } }): Promise<void> {
-    const isPopup = targetInfo.openerId !== undefined;
-    const tab: Tab = { target: targetInfo.targetId, session: sessionId, place: isPopup ? "site" : null };
+  private async attach({ sessionId, targetInfo }: Attached): Promise<void> {
+    const { zone } = this;
+    if (!zone || targetInfo.browserContextId !== zone.context) return;
+    const isOpenedByPage = this.tabs.length > 0;
+    const tab: Tab = { target: targetInfo.targetId, session: sessionId, passed: new Set(), ...(zone.home === undefined ? {} : { home: zone.home }) };
     this.attaching++;
     try {
       if (this.tabs.length >= MAX_TABS) throw new BrowserError(`A page tried to open more than ${MAX_TABS} windows.`);
-      await this.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] }, sessionId);
+      await this.send("Fetch.enable", { patterns: [{ urlPattern: "*", requestStage: "Request", ...(tab.home === undefined ? { resourceType: "Document" } : {}) }] }, sessionId);
       await this.send("Page.enable", {}, sessionId);
       await this.send("Page.setInterceptFileChooserDialog", { enabled: true }, sessionId);
       await this.send("Page.addScriptToEvaluateOnNewDocument", { source: NOTE_PASSWORD_FIELDS, worldName: WORLD, runImmediately: true }, sessionId);
       await this.send("Emulation.setDeviceMetricsOverride", { ...BROWSER_VIEW, deviceScaleFactor: 1, mobile: false }, sessionId);
       this.tabs.push(tab);
-      if (isPopup) this.notes.push("A new window opened. It is the page you see now.");
+      if (isOpenedByPage) this.note("A new window opened. It is the page you see now.");
       await this.send("Runtime.runIfWaitingForDebugger", {}, sessionId);
     } catch (e) {
-      if (this.ended !== undefined) return;
+      if (this.ended !== undefined || this.zone !== zone) return;
       this.tabs = this.tabs.filter((other) => other !== tab);
-      this.notes.push(e instanceof Error ? e.message : String(e));
+      this.note(e instanceof Error ? e.message : String(e));
+      const isGoingOn = this.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => undefined);
       await this.send("Target.closeTarget", { targetId: tab.target }).catch(() => undefined);
+      await isGoingOn;
     } finally {
       this.attaching--;
     }
   }
 
-  private async decide(session: string, { requestId, frameId, redirectedRequestId, request }: PausedRequest): Promise<void> {
+  private async decide(session: string, paused: PausedRequest): Promise<void> {
+    const { requestId, request } = paused;
     const tab = this.tabs.find((one) => one.session === session);
-    const isTopPage = tab?.target === frameId;
-    const refusal = isTopPage || !tab ? this.refusalOf(tab, request.url, redirectedRequestId !== undefined) : null;
-    if (refusal) this.notes.push(refusal);
-    const verdict = refusal ? this.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session) : this.send("Fetch.continueRequest", { requestId }, session);
+    const refusal = this.refusalOf(tab, paused);
+    if (refusal) this.note(refusal, request.url);
+    const verdict = refusal ? this.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session) : this.send("Fetch.continueRequest", { requestId, ...this.ticketFor(tab!, paused) }, session);
     await verdict.catch(() => undefined);
   }
 
-  private refusalOf(tab: Tab | undefined, address: string, isRedirect: boolean): string | null {
+  private ticketFor(tab: Tab, { requestId, redirectedRequestId, request }: PausedRequest): { headers?: { name: string; value: string }[] } {
+    const isSentOnFromElsewhere = redirectedRequestId !== undefined && !tab.passed.has(redirectedRequestId);
+    if (tab.home === undefined || originOf(request.url) !== tab.home || isSentOnFromElsewhere) return {};
+    tab.passed.add(requestId);
+    const headers = Object.entries(request.headers).map(([name, value]) => ({ name, value }));
+    return { headers: [...headers, this.gate.ticketFor(request.method, request.url)] };
+  }
+
+  private refusalOf(tab: Tab | undefined, { frameId, resourceType, redirectedRequestId, request }: PausedRequest): string | null {
     if (!tab) return "A window was not ready, so it opened nothing.";
-    const key = addressKey(address);
-    const place = this.placeOf(address);
-    const isSentTo = this.sendingTo !== undefined && this.sendingTo === withoutQuery(address);
-    const isAsked = this.going !== undefined && (this.going === key || (isRedirect && new URL(this.going).hostname === new URL(address).hostname));
-    const mayOpen = isAsked || isSentTo || place === "site" || (place === "local" && tab.place === "local");
-    if (!mayOpen) return `The page tried to go to ${JSON.stringify(address)}, which this job may not open by itself. If it is needed, call browser_open with that address.`;
+    if (resourceType !== "Document") return null;
+    const isTopPage = tab.target === frameId;
+    if (tab.home !== undefined && originOf(request.url) !== tab.home) return isTopPage ? MAY_NOT_OPEN : "A frame from elsewhere is not shown on a page of a host on the owner's network.";
+    if (!isTopPage) return null;
+    const isRedirect = redirectedRequestId !== undefined;
+    if (!this.mayOpen(request.url, request.method, isRedirect, tab)) return MAY_NOT_OPEN;
     if (!isRedirect && ++this.pages > this.options.limits.pages) {
       this.end(`it opened more than ${this.options.limits.pages} pages, the limit for one job`);
       return "The job has opened all the pages it may.";
     }
-    const wasLocal = tab.place === "local";
-    tab.place = place === "local" ? "local" : "site";
-    if (wasLocal && tab.place === "site") this.gate.dropLocal();
     return null;
+  }
+
+  private mayOpen(address: string, method: string, isRedirect: boolean, tab: Tab): boolean {
+    const isAsked = this.going !== undefined && (this.going === addressKey(address) || (isRedirect && new URL(this.going).hostname === new URL(address).hostname));
+    const isShown = this.step?.shown !== undefined && opensAsShown(this.step.shown, method, address);
+    const isListed = tab.home !== undefined || this.placeOf(address) === "site";
+    const isAnotherZone = tab.home === undefined && this.placeOf(address) === "local";
+    return !isAnotherZone && (isAsked || isShown || isListed);
   }
 
   private async worldOf(tab: Tab): Promise<number> {
@@ -579,12 +672,18 @@ export class JobBrowser {
     }
   }
 
-  private async settle(): Promise<void> {
-    const deadline = Date.now() + LOAD_TIMEOUT_MS;
-    await pause(SETTLE_MS);
+  private async settle(quietMs = SETTLE_MS): Promise<void> {
+    let deadline = Date.now() + LOAD_TIMEOUT_MS;
+    await pause(quietMs);
     while (Date.now() < deadline && this.isRunning) {
+      if (this.asking) {
+        while (this.asking && this.isRunning) await pause(LOAD_CHECK_MS);
+        await pause(quietMs);
+        deadline = Date.now() + LOAD_TIMEOUT_MS;
+        continue;
+      }
       const state = this.attaching ? "loading" : await this.evaluate<string>(this.tab, "document.readyState").catch(() => "loading");
-      if (state === "complete") return;
+      if (state === "complete" && !this.asking) return;
       await pause(LOAD_CHECK_MS);
     }
   }
@@ -595,6 +694,10 @@ export class JobBrowser {
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...key }, tab.session);
   }
 }
+
+const MAY_NOT_OPEN = "The page tried to go to an address this job may not open by itself. If it is needed, call browser_open with that address.";
+
+const originOf = (address: string): string => new URL(address).origin;
 
 const leftThePage = (e: unknown): boolean => e instanceof BrowserError && /destroyed|navigated or closed/i.test(e.message);
 

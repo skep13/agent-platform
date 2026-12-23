@@ -7,10 +7,21 @@ export interface Control {
   does: "opens" | "acts" | "types" | "chooses" | "uploads";
   secret: boolean;
   address?: string;
-  sendsTo?: string;
-  method?: string;
+  field?: string;
+  sends?: FormSend;
   value?: string;
   choices?: string[];
+}
+
+export interface FormField {
+  name: string;
+  value: string | null;
+}
+
+export interface FormSend {
+  method: "GET" | "POST";
+  address: string;
+  fields: FormField[];
 }
 
 export interface ReadPage {
@@ -25,16 +36,33 @@ export type ActOutcome = { ok: true; needsEnter?: boolean } | { ok: false; why: 
 
 const MAX_CONTROLS = 150;
 const MAX_TEXT_CHARS = 12_000;
-const MAX_WORDS_CHARS = 200;
+const MAX_WORDS_CHARS = 4_000;
+const MAX_FIELDS = 1_000;
 const MAX_CHOICES = 20;
 const SCREENS_READ = 3;
 const FOUND = "__controls";
 
 const TIDY = `((text) => String(text || "").replace(/[\\p{C}\\p{Z}\\s]+/gu, " ").trim())`;
 
-const FACTS = `((el) => {
+const FORM_SEND = `((el, form, isButton) => {
+  const attribute = (of, name) => Element.prototype.getAttribute.call(of, name);
+  const own = (name) => (isButton && attribute(el, "form" + name)) || attribute(form, name) || "";
+  const kind = own("method").toLowerCase();
+  if (kind === "dialog") return undefined;
+  let address;
+  try { address = new URL(own("action") || document.URL, document.baseURI).href; } catch { return undefined; }
+  const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get.call(form);
+  const secrets = new Set(Array.from(elements).filter((one) => (${SECRET_FIELD})(one)).map((one) => attribute(one, "name")));
+  const fields = Array.from(new FormData(form, isButton ? el : null), ([name, value]) => ({
+    name: name.slice(0, ${MAX_WORDS_CHARS}),
+    value: secrets.has(name) ? null : (typeof value === "string" ? value : value.name).slice(0, ${MAX_WORDS_CHARS}),
+  }));
+  return { method: kind === "post" ? "POST" : "GET", address, fields: fields.slice(0, ${MAX_FIELDS}) };
+})`;
+
+const FACTS = `((el, isSending) => {
   const tidy = ${TIDY};
-  const cut = (text) => (text.length > ${MAX_WORDS_CHARS} ? text.slice(0, ${MAX_WORDS_CHARS}) + "... (cut)" : text);
+  const cut = (text) => text.slice(0, ${MAX_WORDS_CHARS});
   const tag = el.tagName.toLowerCase();
   const type = (el.getAttribute("type") || "").toLowerCase();
   const isButton = tag === "button" || (tag === "input" && /^(submit|button|reset|image)$/.test(type));
@@ -58,16 +86,15 @@ const FACTS = `((el) => {
       if (/^https?:$/.test(url.protocol) && !samePage) address = url.href;
     } catch {}
   }
-  const facts = { role: el.getAttribute("role") || (tag === "a" ? "link" : isField ? (tag === "textarea" ? "text box" : (type || "text") + " field") : isTick ? type : tag === "select" ? "choice" : tag === "input" ? "button" : tag), words, named, secret, does: "acts" };
+  const facts = { role: cut(el.getAttribute("role") || (tag === "a" ? "link" : isField ? (tag === "textarea" ? "text box" : tag === "input" ? el.type + " field" : "text field") : isTick ? type : tag === "select" ? "choice" : tag === "input" ? "button" : tag)), words, named, secret, does: "acts" };
   if (type === "file" && tag === "input") facts.does = "uploads";
   else if (address) { facts.does = "opens"; facts.address = address; }
   else if (tag === "select") { facts.does = "chooses"; facts.choices = Array.from(el.options, (o) => cut(tidy(o.text))).slice(0, ${MAX_CHOICES}); }
   else if (isField) facts.does = "types";
-  const form = el.form || el.closest("form");
-  if (form && facts.does !== "opens") {
-    const from = (name, own) => (isButton && el.hasAttribute("form" + name) ? el.getAttribute("form" + name) : form.getAttribute(name)) || own;
-    try { facts.sendsTo = new URL(from("action", location.href), location.href).href; } catch { facts.sendsTo = "an address that cannot be read"; }
-    facts.method = String(from("method", "get")).toUpperCase();
+  const isSubmitter = isButton && (el.type === "submit" || el.type === "image");
+  if (isSending && el.form && (isSubmitter || facts.does === "types" || facts.does === "chooses")) {
+    facts.sends = (${FORM_SEND})(el, el.form, isSubmitter);
+    facts.field = cut(el.getAttribute("name") || "");
   }
   if (!secret && (isField || tag === "select") && el.value) facts.value = tidy(tag === "select" ? el.selectedOptions[0]?.text : el.value).slice(0, 60);
   return facts;
@@ -79,25 +106,25 @@ export const READ_PAGE = `(() => {
   const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05 && r.bottom > 0 && r.top < innerHeight * ${SCREENS_READ}; };
   const all = Array.from(document.querySelectorAll(pick)).filter((el) => !el.disabled && visible(el));
   globalThis.${FOUND} = all.slice(0, ${MAX_CONTROLS});
-  return { address: location.href, title: ${TIDY}(document.title).slice(0, ${MAX_WORDS_CHARS}), text: (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${MAX_TEXT_CHARS}), controls: globalThis.${FOUND}.map(facts), more: all.length > ${MAX_CONTROLS} };
+  return { address: location.href, title: ${TIDY}(document.title).slice(0, ${MAX_WORDS_CHARS}), text: (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${MAX_TEXT_CHARS}), controls: globalThis.${FOUND}.map((el) => facts(el, false)), more: all.length > ${MAX_CONTROLS} };
 })()`;
 
 const located = (n: number) => `const el = (globalThis.${FOUND} || [])[${n - 1}]; if (!el || !el.isConnected)`;
 
-export const factsOf = (n: number): string => `(() => { ${located(n)} return null; return { address: location.href, control: (${FACTS})(el) }; })()`;
+export const factsOf = (n: number, isSending: boolean): string => `(() => { ${located(n)} return null; return { address: location.href, control: (${FACTS})(el, ${isSending}) }; })()`;
 
-const sameAs = (n: number, address: string, control: Control): string => `${located(n)} return { ok: false, why: "gone" };
-  if (location.href !== ${JSON.stringify(address)} || JSON.stringify((${FACTS})(el)) !== ${JSON.stringify(JSON.stringify(control))}) return { ok: false, why: "changed" };`;
+const sameAs = (n: number, address: string, control: Control, isSending: boolean): string => `${located(n)} return { ok: false, why: "gone" };
+  if (location.href !== ${JSON.stringify(address)} || JSON.stringify((${FACTS})(el, ${isSending})) !== ${JSON.stringify(JSON.stringify(control))}) return { ok: false, why: "changed" };`;
 
 export const clickOn = (n: number, address: string, control: Control): string => `(() => {
-  ${sameAs(n, address, control)}
+  ${sameAs(n, address, control, true)}
   el.scrollIntoView({ block: "center", inline: "center" });
   el.click();
   return { ok: true };
 })()`;
 
 export const typeInto = (n: number, address: string, control: Control, text: string, submit: boolean): string => `(() => {
-  ${sameAs(n, address, control)}
+  ${sameAs(n, address, control, submit)}
   const text = ${JSON.stringify(text)};
   el.scrollIntoView({ block: "center", inline: "center" });
   el.focus();
@@ -113,7 +140,7 @@ export const typeInto = (n: number, address: string, control: Control, text: str
     document.execCommand(text ? "insertText" : "delete", false, text);
   }
   if (!${submit}) return { ok: true };
-  if (el.form) { el.form.requestSubmit(); return { ok: true }; }
+  if (el.form) { HTMLFormElement.prototype.requestSubmit.call(el.form); return { ok: true }; }
   return { ok: true, needsEnter: document.activeElement === el };
 })()`;
 

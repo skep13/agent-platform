@@ -60,14 +60,13 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     expect((await w.use("browser_click", { n: buy })).output).toContain("Bought");
     const here = w.at("shop.example/");
     expect(said(w)).toEqual([
-      `browser on ${here} click "Buy now" (also named "Cancel my order")`,
+      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="", "size"="Small"`,
       `browser on ${here} type "red" in "Colour"`,
       `browser on ${here} type "red" in "Colour"`,
       `browser on ${here} choose "Large" in "Size"`,
-      `browser on ${here} click "Buy now" (also named "Cancel my order")`,
+      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="red", "size"="Large"`,
     ]);
     expect(w.asked.every((q) => q.tier === "publish")).toBe(true);
-    expect(w.asked.at(-1)!.reason).toContain(`sends to ${w.at("shop.example/buy")} (POST)`);
     expect(w.outside.asked.at(-1)).toBe("POST shop.example/buy colour=red&size=Large");
   });
 
@@ -80,7 +79,10 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     const second = await w.use("browser_type", { n: w.numberOf(first, "Find"), text: "red trains", submit: true });
     expect(w.outside.asked.at(-1)).toBe("GET shop.example/find?q=red+trains");
     expect((await w.use("browser_type", { n: w.numberOf(second, "Live"), text: "blue", submit: true })).output).toContain("searched blue");
-    expect(w.asked[0]!.command).toMatch(/type "red trains" in "Find".* and submit it$/);
+    expect(said(w)).toEqual([
+      `browser on ${w.at("shop.example/")} type "red trains" in "Find" and send GET to ${w.at("shop.example/find")} with "q"="red trains"`,
+      `browser on ${w.at("shop.example/find")}?q=red+trains type "blue" in "Live" and press Enter`,
+    ]);
   });
 
   it("asks about a link or an address that says it does something, however it is opened", async () => {
@@ -114,7 +116,7 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     const w = await world({ "shop.example/": page(`<script>document.title = "Hi\\n\\u001b[2J\\u202Eyou" + "x".repeat(5000)</script>`) });
     await w.use("browser_open", { url: w.at("shop.example/") });
     const [news] = w.news;
-    expect(news?.phase === "page" && news.title).toMatch(/^Hi \[2J youx+$/);
+    expect(news?.phase === "page" && news.title).toMatch(/^Hi \[2J youx+\.\.\. \(cut\)$/);
     expect(news?.phase === "page" && news.title.length).toBeLessThanOrEqual(200);
   });
 
@@ -134,10 +136,10 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
       "shop.example/fine": page(`<button onclick="window.open('/second')">Open</button>`),
       "shop.example/second": page("<p>Second window</p>"),
     }, { answer: () => true });
-    expect((await w.use("browser_open", { url: w.at("shop.example/redirect") })).output).toContain(`tried to go to "${w.at("other.example/landed")}"`);
+    expect((await w.use("browser_open", { url: w.at("shop.example/redirect") })).output).toMatch(new RegExp(`tried to go to an address[^]*<<<web-page-[^]*"${w.at("other.example/landed")}"`));
     await w.use("browser_open", { url: w.at("shop.example/script") });
     const read = await w.use("browser_open", { url: w.at("shop.example/window") });
-    expect((await w.use("browser_click", { n: w.numberOf(read, "Open") })).output).toContain(`tried to go to "${w.at("other.example/window")}"`);
+    expect((await w.use("browser_click", { n: w.numberOf(read, "Open") })).output).toMatch(new RegExp(`tried to go to an address[^]*<<<web-page-[^]*"${w.at("other.example/window")}"`));
     expect(w.outside.asked.filter((line) => line.includes("other.example"))).toEqual([]);
     const fine = await w.use("browser_open", { url: w.at("shop.example/fine") });
     const second = await w.use("browser_click", { n: w.numberOf(fine, "Open") });
@@ -157,7 +159,7 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
       "frame.example/f": page(`<script>${reach("frame")}</script>`),
     }, { answer: () => true });
     const read = await w.use("browser_open", { url: w.at("shop.example/") });
-    expect(read.output).toContain("The gate refused:");
+    expect(read.output).toContain("The gate refused some of what the page asked for.");
     expect(read.output).toContain("rebind.example (a private or local address)");
     await w.use("browser_click", { n: w.numberOf(read, "Open") });
     await until(() => ["page", "worker", "frame", "window"].every((from) => w.outside.asked.includes(`GET ok.example/${from}`)), "every request that is allowed");
@@ -204,7 +206,7 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     const w = await world({ "shop.example/": page(`<input type=password name=p value="hunter2" aria-label="Password"><input type=file aria-label="Photo">`) }, { answer: () => true });
     const read = await w.use("browser_open", { url: w.at("shop.example/") });
     expect(read.output).not.toContain("hunter2");
-    expect(JSON.stringify(await w.browser.look(w.numberOf(read, "Password")))).not.toContain("hunter2");
+    expect(JSON.stringify(await w.browser.look(w.numberOf(read, "Password"), true))).not.toContain("hunter2");
     expect((await w.use("browser_type", { n: w.numberOf(read, "Password"), text: "x" })).output).toContain("never fills in");
     expect((await w.use("browser_click", { n: w.numberOf(read, "Photo") })).output).toContain("cannot be uploaded");
     expect(w.asked).toEqual([]);

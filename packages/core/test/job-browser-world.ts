@@ -25,7 +25,15 @@ export class PublicLoopback extends AddressRules {
 
 export const lookup = async (host: string): Promise<string[]> => [host.endsWith(".lan") || host.startsWith("rebind.") ? PRIVATE : PUBLIC];
 
-export type Pages = Record<string, string | { redirect: string }>;
+export interface Reply {
+  redirect?: string;
+  status?: number;
+  headers?: Record<string, string>;
+  body?: string;
+  waitMs?: number;
+}
+
+export type Pages = Record<string, string | Reply>;
 
 export interface Web {
   port: number;
@@ -44,8 +52,10 @@ async function serve(pages: Pages, host: string, port: number): Promise<Web> {
       if (path !== "/favicon.ico") asked.push(`${req.method} ${name}${req.url}${body ? ` ${body}` : ""}`);
       const page = pages[`${name}${path}`];
       if (page === undefined) return void res.writeHead(404, { "access-control-allow-origin": "*" }).end();
-      if (typeof page !== "string") return void res.writeHead(302, { location: page.redirect.replaceAll("PORT", String(at)) }).end();
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "access-control-allow-origin": "*" }).end(page.replaceAll("PORT", String(at)));
+      const { redirect, status = redirect ? 302 : 200, headers = {}, body: text = "", waitMs = 0 } = typeof page === "string" ? { body: page } : page;
+      const filled = (value: string) => value.replaceAll("PORT", String(at));
+      const answer = () => res.writeHead(status, { "content-type": "text/html; charset=utf-8", "access-control-allow-origin": "*", ...(redirect ? { location: filled(redirect) } : {}), ...headers }).end(filled(text));
+      setTimeout(answer, waitMs);
     });
   });
   await new Promise<void>((done, failed) => server.once("error", failed).listen({ port, host, ipv6Only: host === PRIVATE }, done));
@@ -84,9 +94,10 @@ export interface DriveOptions {
   mayUse?: () => boolean;
   rules?: AddressRules;
   profiles?: string;
+  trusted?: string;
 }
 
-export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES }: DriveOptions): Driven {
+export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, trusted }: DriveOptions): Driven {
   const root = mkdtempSync(join(tmpdir(), "annex-job-root-"));
   const news: JobBrowserNews[] = [];
   const asked: Question[] = [];
@@ -99,6 +110,7 @@ export function drive({ access = {}, limits = {}, answer = () => false, corePort
     lookup,
     rules,
     ...(corePort === undefined ? {} : { corePort }),
+    ...(trusted ? { trusted } : {}),
   });
   const tools: Tool[] = jobBrowserTools(browser, { seesPictures, mayUse });
   const ctx: ToolContext = {
