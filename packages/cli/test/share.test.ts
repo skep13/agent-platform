@@ -136,6 +136,19 @@ describe("annex share against a core", () => {
     expect(JSON.parse(line)).toEqual({ request });
   });
 
+  it("does not print the request when nothing is asked", async () => {
+    const id = await finishedTask("A request to keep off the screen");
+    const ask = vi.fn(async () => "n");
+    for (const flags of [["--yes"], ["--yes", "--json"]]) {
+      const made = await owner(["share", id, ...flags], { ask });
+      expect(made.code).toBe(0);
+      expect(made.out).not.toMatch(/Request in this task|"request"/);
+    }
+    expect(ask).not.toHaveBeenCalled();
+    expect((await owner(["share", id])).out).not.toContain("Request in this task");
+    for (const link of await links()) await owner(["unshare", link.id]);
+  });
+
   it("refuses the start of an id that fits more than one task, before asking", async () => {
     const ids = [await finishedTask()];
     while (new Set(ids.map((id) => id[0])).size === ids.length) ids.push(await finishedTask());

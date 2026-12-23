@@ -221,6 +221,7 @@ describe("signing in", () => {
     it.each<[string, Record<string, string>, Record<string, string>, string | undefined, string]>([
       ["the variable", {}, { AWS_USE_FIPS_ENDPOINT: "true" }, undefined, inEnvironment],
       ["the variable in capitals", {}, { AWS_USE_FIPS_ENDPOINT: "TRUE" }, undefined, inEnvironment],
+      ["the variable with spaces around it", {}, { AWS_USE_FIPS_ENDPOINT: " true " }, undefined, inEnvironment],
       ["the provider's profile", { ".aws/config": `[profile work]\n${FIPS}` }, {}, "work", inProfile("work")],
       ["a profile in mixed case", { ".aws/config": "[profile work]\nuse_fips_endpoint=True\n" }, {}, "work", inProfile("work")],
       ["the default profile", { ".aws/config": `[default]\n${FIPS}` }, {}, undefined, inProfile("default")],
@@ -250,6 +251,17 @@ describe("signing in", () => {
       setUp(files, variables);
       replies.push(converse([{ text: "ok" }]));
       expect(await adapter.chat({ provider, model: CLAUDE, messages: [hello] }, {})).toBe("ok");
+    });
+
+    it("starts no request when the caller stops while the setting is looked up", async () => {
+      vi.stubEnv("AWS_USE_FIPS_ENDPOINT", "false");
+      const send = vi.spyOn(BedrockRuntimeClient.prototype, "send");
+      const stop = new AbortController();
+      const work = failureOf(adapter.chat({ provider, model: CLAUDE, messages: [hello], signal: stop.signal }, {}));
+      stop.abort();
+      expect(await work).toMatch(/: stopped$/);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(send).not.toHaveBeenCalled();
     });
 
     it("notices a profile that starts to ask while the core runs", async () => {
