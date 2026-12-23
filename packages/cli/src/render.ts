@@ -15,6 +15,8 @@ export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
 
+export const shortRequest = (prompt: string) => cut(oneLine(prompt), LIST_PROMPT_CHARS);
+
 export function formatTime(at: unknown): string {
   if (typeof at !== "string") return NO_TIME;
   const date = new Date(at);
@@ -212,7 +214,7 @@ export function renderResult(result: string): string {
 
 export function renderList(tasks: TaskSummary[]): string {
   if (!tasks.length) return "No tasks.";
-  const rows = tasks.map((t) => [shortId(t.id), statusText(t), t.skill ?? "-", `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`, cut(oneLine(t.prompt), LIST_PROMPT_CHARS)]);
+  const rows = tasks.map((t) => [shortId(t.id), statusText(t), t.skill ?? "-", `${t.createdAt.slice(0, 10)} ${formatTime(t.createdAt)}`, shortRequest(t.prompt)]);
   const header = ["ID", "STATUS", "SKILL", "CREATED", "REQUEST"];
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i]!.length)));
   const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c.padEnd(widths[i]!))).join("  ");

@@ -1,6 +1,7 @@
 import type { Client } from "./client.js";
 import { RequestError } from "./errors.js";
-import { renderShares, shortId } from "./render.js";
+import { printable } from "./printable.js";
+import { renderShares, shortId, shortRequest } from "./render.js";
 import type { SharedItem } from "./types.js";
 
 const WARNING = "Anyone with the link can read a fixed copy, without signing in, until it ends or you revoke it. Later changes do not reach the copy.";
@@ -17,9 +18,17 @@ async function sharedItem(client: Client, id: string): Promise<SharedItem> {
   return isPreviewId(id) ? { preview: id } : { task: await client.resolveId(id) };
 }
 
-async function confirmed(days: number, ask: Ask | undefined, signal: AbortSignal | undefined): Promise<boolean> {
+const itemName = (item: SharedItem) => ("task" in item ? `task ${shortId(item.task)}` : `preview ${item.preview}`);
+
+async function shareQuestion(client: Client, item: SharedItem, days: number): Promise<string> {
+  const title = "task" in item ? ` "${printable(shortRequest((await client.task(item.task)).prompt))}"` : "";
+  return `Make a link to ${itemName(item)}${title} on ${client.server} that lasts ${days} ${days === 1 ? "day" : "days"}? [y/N] `;
+}
+
+async function confirmed(client: Client, item: SharedItem, days: number, ask: Ask | undefined, signal: AbortSignal | undefined): Promise<boolean> {
   if (!ask) throw new RequestError("No link was made: run annex share in a terminal to confirm, or add --yes");
-  const answer = (await ask(`Make a link that lasts ${days} ${days === 1 ? "day" : "days"}? [y/N] `, signal).catch(() => "")).trim().toLowerCase();
+  const question = await shareQuestion(client, item, days);
+  const answer = (await ask(question, signal).catch(() => "")).trim().toLowerCase();
   return answer === "y" || answer === "yes";
 }
 
@@ -29,10 +38,10 @@ export async function shareCommand(client: Client, command: { id: string; days?:
   if (json) print(JSON.stringify({ warning: WARNING, reach }));
   else [WARNING, reach.note].forEach(print);
   const days = command.days ?? DEFAULT_DAYS;
-  if (!command.yes && !(await confirmed(days, io.ask, io.signal))) return print("No link was made.");
+  if (!command.yes && !(await confirmed(client, item, days, io.ask, io.signal))) return print("No link was made.");
   const made = await client.makeShare(item, days);
   if (json) return print(JSON.stringify(made, null, 2));
-  print(`Made link ${made.share.id} to ${"task" in item ? `task ${shortId(item.task)}` : `preview ${item.preview}`}, ends ${made.share.expires.slice(0, 10)}. It is shown only now:`);
+  print(`Made link ${made.share.id} to ${itemName(item)}, ends ${made.share.expires.slice(0, 10)}. It is shown only now:`);
   print(made.url);
 }
 
