@@ -174,8 +174,8 @@ describe("work a CLI leaves behind", () => {
 });
 
 describe("opencode", () => {
-  const problemWith = (args: string[]) => {
-    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: { enabled: true, args } } });
+  const problemWith = (args: string[], command = "opencode") => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: { enabled: true, command, args } } });
     return new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).problems().join();
   };
 
@@ -185,7 +185,6 @@ describe("opencode", () => {
     [["run", "--", "--standalone"]],
     [["--print-logs", "run", "--"]],
     [["--standalone", "run", "--"]],
-    [["run", "--standalone", "--no-standalone", "--"]],
     [["run", "--standalone", "--standalone=false", "--"]],
     [["run", "--standalone", "false", "--"]],
     [["--", "run"]],
@@ -196,10 +195,24 @@ describe("opencode", () => {
   it.each([
     [["run", "--standalone", "--"]],
     [["run", "--standalone=true", "--"]],
-    [["run", "--no-standalone", "--standalone", "--"]],
+    [["run", "--standalone", "-m", "a/b", "--agent", "build", "--title=--auto", "--format", "json", "--thinking", "--log-level", "DEBUG", "-f", "rules.md", "--"]],
     [["--print-logs", "run", "--model", "a/b", "--standalone", "--"]],
   ])("is accepted with %j, which gives the run its own server", (args) => {
     expect(problemWith([...args, "{task}"])).toBe("");
+  });
+
+  it.each([
+    "--server", "--server=http://10.0.0.5:4096", "--auto", "--auto=true", "--continue", "-c", "--session", "-s", "--fork", "--share", "--worktree", "-w", "--no-standalone", "--no-standalone=true", "-cm", "--made-up",
+  ])("is refused with %s wherever it stands, and the message names it", (option) => {
+    const named = new RegExp(`has "${option.split("=")[0]}", which is not one of the options`);
+    for (const args of [["run", "--standalone", option], ["run", option, "x", "--standalone"], ["run", "--standalone", "--title", option], [option, "run", "--standalone"]]) expect(problemWith([...args, "--", "{task}"]), args.join(" ")).toMatch(named);
+    expect(problemWith(["--yes", "opencode-ai", option, "run", "--standalone", "--", "{task}"], "npx")).toMatch(named);
+    expect(problemWith([option, "--", "{task}"], "/usr/bin/opencode")).toMatch(named);
+  });
+
+  it("does not repeat the value of a refused option, and leaves alone what is not opencode's", () => {
+    expect(problemWith(["run", "--standalone", "--server=http://me:hidden@10.0.0.5", "--", "{task}"])).not.toContain("hidden");
+    expect(problemWith(["--yes", "opencode-ai", "run", "--standalone", "--", "--auto", "{task}"], "npx")).toBe("");
   });
 
   it("changes the job's own worktree with the default arguments, and says only its answer", async () => {

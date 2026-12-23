@@ -202,10 +202,17 @@ on Linux; see [What was run](#what-was-run).
   own. Without it, `opencode run` hands the work to opencode's background
   service when you have one running, and that service carries on after Annex
   stops the job or its time runs out, and has its own environment. **A worker
-  whose `args` have `run` without `--standalone` after it is refused.** Every
-  option between `run` and `--` counts and the last one wins, so
-  `--no-standalone` after it is refused too, and `--standalone=true` is fine.
-  An entry copied from an earlier version of this page needs the flag added.
+  whose `args` have `run` without `--standalone` after it is refused.** The last
+  one between `run` and `--` wins, so `--standalone=false` after it is refused
+  too, and `--standalone=true` is fine. An entry copied from an earlier version
+  of this page needs the flag added.
+- opencode: `args` may use only these options: `--standalone`, `--model` (`-m`),
+  `--agent`, `--format`, `--file` (`-f`), `--title`, `--thinking`, `--log-level`
+  and `--print-logs`. Any other turns the worker off, and the message names it.
+  Others can send the work to another server or folder (`--server`,
+  `--worktree`), pick up an old session (`--continue`, `--session`, `--fork`) or
+  skip its questions (`--auto`), and one a later version adds is refused until
+  it has been looked at. The list is from the help of opencode 2.2.6.
 - opencode's permission rules allow edits and commands by default, **also
   outside the worktree**: in a test it wrote a file elsewhere without asking.
   Add `deny` rules in your own opencode config to narrow that. A question it

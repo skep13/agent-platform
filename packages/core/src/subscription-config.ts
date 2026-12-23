@@ -8,7 +8,7 @@ const USER_SETTINGS_ONLY = "user";
 const STRICT_MCP_CONFIG = "--strict-mcp-config";
 const OPENCODE_RUN = "run";
 const OWN_SERVER = "--standalone";
-const NO_OWN_SERVER = "--no-standalone";
+const OPENCODE_OPTIONS = [OWN_SERVER, "--model", "-m", "--agent", "--format", "--file", "-f", "--title", "--thinking", "--log-level", "--print-logs"];
 const OFF_UNTIL_CORRECTED = "This worker is off; correct the entry and restart the core.";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
@@ -57,16 +57,36 @@ function keepsRepositorySettingsOut(id: SubscriptionId, args: string[]): boolean
 function ownServerChoices(args: string[]): boolean[] {
   return args.flatMap((arg, index) => {
     if (arg === OWN_SERVER) return [args[index + 1] !== "false"];
-    if (arg.startsWith(`${OWN_SERVER}=`)) return [arg === `${OWN_SERVER}=true`];
-    return arg === NO_OWN_SERVER ? [false] : [];
+    return arg.startsWith(`${OWN_SERVER}=`) ? [arg === `${OWN_SERVER}=true`] : [];
   });
+}
+
+function beforeEndOfOptions(args: string[]): string[] {
+  const end = args.indexOf(END_OF_OPTIONS);
+  return end < 0 ? args : args.slice(0, end);
 }
 
 function startsItsOwnServer(id: SubscriptionId, args: string[]): boolean {
   if (id !== "opencode" || !args.includes(OPENCODE_RUN)) return true;
-  const endOfOptions = args.indexOf(END_OF_OPTIONS);
-  const options = args.slice(args.indexOf(OPENCODE_RUN) + 1, endOfOptions < 0 ? undefined : endOfOptions);
-  return ownServerChoices(options).at(-1) === true;
+  return ownServerChoices(beforeEndOfOptions(args.slice(args.indexOf(OPENCODE_RUN) + 1))).at(-1) === true;
+}
+
+function namesOpencode(word: string): boolean {
+  return word.split(/[\\/]/).at(-1)!.startsWith("opencode");
+}
+
+function wordsForOpencode(command: string, args: string[]): string[] {
+  const words = beforeEndOfOptions(args);
+  const run = words.indexOf(OPENCODE_RUN);
+  const program = [command, ...(run < 0 ? words : words.slice(0, run))].findIndex(namesOpencode);
+  if (program >= 0) return words.slice(program);
+  return run < 0 ? [] : words.slice(run + 1);
+}
+
+function refusedOpencodeOption(id: SubscriptionId, command: string, args: string[]): string | undefined {
+  if (id !== "opencode") return undefined;
+  const options = wordsForOpencode(command, args).filter((word) => word.startsWith("-")).map((word) => word.split("=")[0]!);
+  return options.find((option) => !OPENCODE_OPTIONS.includes(option));
 }
 
 function bareNameOrAbsolutePath(command: string): boolean {
@@ -88,6 +108,8 @@ function readWorker(id: SubscriptionId, raw: unknown): SubscriptionSettings {
   if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
   if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
   if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
+  const refusedOption = refusedOpencodeOption(id, settings.command, settings.args);
+  if (refusedOption) throw new Error(`subscriptions.${id}.args has "${refusedOption}", which is not one of the options a job may use (${OPENCODE_OPTIONS.join(", ")}). Others can send the work to another server, folder or session, or skip opencode's questions`);
   if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
   if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
   for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
