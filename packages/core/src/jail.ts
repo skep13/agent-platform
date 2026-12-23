@@ -84,6 +84,7 @@ const CLOUD_SIGN_IN_SETTINGS = [
   "AZURE_FEDERATED_TOKEN_FILE",
 ];
 const extraSecrets = new Set<string>();
+const keptFromCommands = new Map<string, () => boolean>();
 
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
@@ -97,6 +98,60 @@ function secretsInHome(home: string): string[] {
 /** Folders the server knows to be private, such as the one holding the owner's token. */
 export function protectFromJail(...paths: string[]): void {
   for (const p of paths) extraSecrets.add(resolve(p));
+}
+
+export function keepFromCommands(folder: string, isInUse: () => boolean): void {
+  keptFromCommands.set(resolve(folder), isInUse);
+}
+
+const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
+const inOneCase = (path: string): string => (NAMES_IGNORE_CASE ? path.toLowerCase() : path);
+
+export const isKeptFromCommands = (path: string): boolean => [...keptFromCommands.keys()].some((folder) => [path, real(path)].some((given) => [folder, real(folder)].some((kept) => isInside(inOneCase(kept), inOneCase(given)))));
+
+const keptFolders = (): string[] => [...keptFromCommands.keys()].filter(existsSync).map(real);
+
+export const commandsNeedShield = (): boolean => [...keptFromCommands.values()].some((isInUse) => isInUse());
+
+export const NO_SHIELD = "This server keeps secrets, and it has no sandbox to keep them from a command, so nothing was run.";
+
+const STARTS_OTHER_PROGRAMS = '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))';
+
+function foldersAbove(path: string): string[] {
+  const above = dirname(path);
+  return above === path ? [] : [above, ...foldersAbove(above)];
+}
+
+function keptRules(folders: string[]): string[] {
+  if (!folders.length) return [];
+  const moved = [...new Set(folders.flatMap(foldersAbove))];
+  return [`(deny file-read* file-write* ${folders.map((p) => `(subpath ${quote(p)})`).join(" ")})`, `(deny file-write-unlink ${moved.map((p) => `(literal ${quote(p)})`).join(" ")})`];
+}
+
+export function shield(file: string, args: string[], cwd: string, opts: { diesWithAnnex?: boolean } = {}): { file: string; args: string[] } {
+  if (!jailAvailable()) throw new Error(NO_SHIELD);
+  const kept = keptFolders();
+  if (process.platform !== "linux") {
+    const profile = ["(version 1)", "(allow default)", ...keptRules(kept), "(deny lsopen)", "(deny appleevent-send)", STARTS_OTHER_PROGRAMS, '(allow process-exec (literal "/bin/ps") (with no-sandbox))'].join("\n");
+    return { file: SANDBOX, args: ["-p", profile, file, ...args] };
+  }
+  const session = `/run/user/${process.getuid!()}`;
+  const hidden = [...kept, ...(existsSync(session) ? [session] : [])];
+  return {
+    file: linuxSandbox()!,
+    args: [
+      ...(opts.diesWithAnnex === false ? [] : ["--die-with-parent"]),
+      "--unshare-pid",
+      "--dev-bind", "/", "/",
+      "--proc", "/proc",
+      ...hidden.flatMap((p) => ["--tmpfs", p]),
+      ...hidden.flatMap((p) => ["--remount-ro", p]),
+      "--chdir", cwd,
+      "--",
+      file,
+      ...args,
+    ],
+  };
 }
 
 export interface Jailed {
@@ -146,14 +201,24 @@ function pathResolutionThrough(folders: string[]): string[] {
   return folders.length ? [`(allow file-read-metadata ${folders.map((p) => `(literal ${quote(p)})`).join(" ")})`] : [];
 }
 
+export interface JailOptions {
+  readable?: string[];
+  socketFolder?: string;
+  isReadOnly?: boolean;
+  hasNetwork?: boolean;
+}
+
+const RESOLVER_SETTINGS = "/etc/resolv.conf";
+
 /** `readable`: folders under /tmp that must stay visible (read-only), such as a store check's own files. */
-export function jail(file: string, args: string[], writable: string, opts: { readable?: string[] } = {}): Jailed {
+export function jail(file: string, args: string[], writable: string, opts: JailOptions = {}): Jailed {
   if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
   const root = real(writable);
   const watch = watchGitFilesDuring(root);
   const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
-  const secrets = [...secretsInHome(homedir()), ...extraSecrets, dropDir()].map(real).filter((p) => p !== root);
+  const kept = keptFolders();
+  const secrets = [...secretsInHome(homedir()), ...extraSecrets, ...kept, dropDir()].map(real).filter((p) => p !== root);
   const done = () => {
     rmSync(scratch, { recursive: true, force: true });
     watch.finish();
@@ -164,16 +229,18 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
     // Applied in order: later mounts win, so the job folder stays writable even under a hidden one.
     const hidden = secrets.filter(existsSync);
     const hide = hidden.flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
-    const show = (opts.readable ?? []).map(real).filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
+    const show = [...(opts.readable ?? []), ...(opts.hasNetwork ? [RESOLVER_SETTINGS] : [])].map(real).filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
     // The empty folders put over /tmp, /run and secrets would take writes that vanish afterwards,
     // so a command could seem to succeed; make them read-only once everything is mounted.
-    const seal = ["/tmp", "/run", ...hidden.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
+    const keptInside = kept.filter((p) => isInside(root, p));
+    const seal = ["/tmp", "/run", ...keptInside, ...hidden.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
     const releaseGit = keepGitFolderFromBeingMade(git);
     return {
       file: bwrap,
       args: [
         "--unshare-all", // no network (only its own loopback), its own processes, no other users' view
+        ...(opts.hasNetwork ? ["--share-net"] : []),
         "--die-with-parent",
         "--new-session", // cannot type into the terminal that started it
         "--cap-drop", "ALL",
@@ -184,10 +251,12 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
         "--tmpfs", "/run", // sockets for the desktop session, ssh-agent and docker
         ...hide,
         ...show,
-        "--bind", root, root,
+        opts.isReadOnly ? "--ro-bind" : "--bind", root, root,
         ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
         ...gitFolders.filter((p) => p !== git).flatMap((p) => ["--ro-bind", p, p]),
+        ...keptInside.flatMap((p) => ["--tmpfs", p]),
         "--bind", scratch, scratch,
+        ...(opts.socketFolder ? ["--ro-bind", opts.socketFolder, opts.socketFolder] : []),
         ...seal,
         "--chdir", root,
         "--",
@@ -204,11 +273,11 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
   const profile = [
     "(version 1)",
     "(allow default)",
-    "(deny network*)",
+    ...(opts.hasNetwork ? [] : ["(deny network*)"]),
     // Each direction on its own: a rule on the local address alone would also let a connection out.
     '(allow network-bind network-inbound (local ip "localhost:*"))',
     "(deny file-write*)",
-    `(allow file-write* (subpath ${quote(root)}) (subpath ${quote(scratch)}) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`,
+    `(allow file-write* ${opts.isReadOnly ? "" : `(subpath ${quote(root)}) `}(subpath ${quote(scratch)}) (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`,
     // macOS mktemp ignores TMPDIR and always uses the user's temporary folder; only its own names.
     '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/tmp\\.[^/]+(/|$)"))',
     // Git runs hooks from here, outside any sandbox, when Annex later commits or diffs.
@@ -218,10 +287,12 @@ export function jail(file: string, args: string[], writable: string, opts: { rea
     // The job's own folder stays readable even if it sits under a protected one.
     `(allow file-read* (subpath ${quote(root)}))`,
     ...pathResolutionThrough(hiddenFoldersAbove(root, secrets)),
+    ...keptRules(kept),
+    ...(opts.socketFolder ? [`(allow file-read* (subpath ${quote(real(opts.socketFolder))}))`, `(allow network-outbound (subpath ${quote(real(opts.socketFolder))}))`] : []),
     "(deny lsopen)",
     "(deny appleevent-send)",
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))',
-    '(deny process-exec (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/bin/launchctl"))',
+    STARTS_OTHER_PROGRAMS,
     // ps is setuid, which the sandbox cannot run; it only lists processes.
     '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
   ].join("\n");

@@ -123,7 +123,7 @@ function withFile<T>(fd: number, use: (fd: number) => T): T {
   }
 }
 
-function readTextIfPresent(path: string): string | undefined {
+export function readTextIfPresent(path: string): string | undefined {
   let fd: number;
   try {
     fd = openRegular(path, constants.O_RDONLY);
@@ -134,7 +134,7 @@ function readTextIfPresent(path: string): string | undefined {
   return withFile(fd, (open) => readFileSync(open, "utf8"));
 }
 
-function writePrivateFile(path: string, content: string): void {
+export function writePrivateFile(path: string, content: string): void {
   const tmp = `${path}.tmp`;
   refuseLink(path);
   const fd = openRegular(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, PRIVATE_FILE_MODE);
