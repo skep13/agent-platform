@@ -39,6 +39,14 @@ Commands:
                                 (png, jpg, webp, gif, txt, md, log, json, csv); repeat
                                 it for more files
   list [--project <id>]         List tasks, newest first
+  share <task or preview> [--days <n>] [--yes]
+                                Make a read-only link to a finished task or a preview
+                                (owner only). Anyone with the link can read a fixed
+                                copy; it lasts 7 days, or --days from 1 to 30. Says
+                                where it opens, then asks before making it unless
+                                --yes. A preview's id is in annex show <id> --json
+  shares                        List share links, and where they open
+  unshare <id>                  Revoke a share link
   show <id>                     Show one task with its timeline and result
   watch <id> [--timeout <s>]    Follow a task's timeline live
   approve <id>                  Approve a task that is waiting for approval
@@ -178,6 +186,9 @@ export type Command =
   | { name: "install"; print: boolean; force: boolean; system: boolean; config?: string }
   | SetupCommand
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
+  | { name: "share"; id: string; days?: number; yes: boolean }
+  | { name: "shares" }
+  | { name: "unshare"; id: string }
   | { name: "doctor" }
   | { name: "open" }
   | RunCommand;
@@ -193,6 +204,7 @@ const OPTIONS = {
   skill: { type: "string" },
   max: { type: "string" },
   yes: { type: "boolean" },
+  days: { type: "string" },
   server: { type: "string" },
   token: { type: "string" },
   json: { type: "boolean" },
@@ -296,6 +308,7 @@ interface Flags {
   skill?: string;
   max?: string;
   yes?: boolean;
+  days?: string;
   watch: boolean;
   all: boolean;
   print: boolean;
@@ -463,6 +476,14 @@ function parseMaxModels(value: string): number {
   return max;
 }
 
+const MAX_SHARE_DAYS = 30;
+
+function parseShareDays(value: string): number {
+  const days = Number(value);
+  if (!WHOLE_NUMBER.test(value) || days < 1 || days > MAX_SHARE_DAYS) throw new UsageError(`--days needs a whole number from 1 to ${MAX_SHARE_DAYS}, got "${value}"`);
+  return days;
+}
+
 function buildEvalCommand(positionals: string[], flags: Flags): Command {
   if (flags.skill !== undefined && !EVAL_SKILLS.includes(flags.skill as EvalSkill)) throw new UsageError("--skill must be answer, code, research or ops");
   if (flags.all && positionals.length) throw new UsageError("Give model ids or --all, not both");
@@ -479,7 +500,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--watch", !flags.watch || name === "start", name);
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
-  onlyFor("--yes", !flags.yes || name === "eval", name);
+  onlyFor("--yes", !flags.yes || name === "eval" || name === "share", name);
+  onlyFor("--days", flags.days === undefined || name === "share", name);
   onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project" || name === "run", name);
   const runOptions = runFlagsGiven(flags);
   onlyFor(runOptions[0] ?? "", !runOptions.length || name === "run", name);
@@ -514,6 +536,17 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   switch (name) {
     case "eval":
       return buildEvalCommand(positionals, flags);
+    case "share": {
+      const [id] = exactly(positionals, ["task or preview"], name);
+      return { name, id: nonBlank(id!, "task or preview id"), ...(flags.days === undefined ? {} : { days: parseShareDays(flags.days) }), yes: flags.yes === true };
+    }
+    case "shares":
+      exactly(positionals, [], name);
+      return { name };
+    case "unshare": {
+      const [id] = exactly(positionals, ["id"], name);
+      return { name, id: nonBlank(id!, "share link id") };
+    }
     case "help":
       exactly(positionals, [], name);
       return { name };
@@ -645,7 +678,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim() });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim() });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

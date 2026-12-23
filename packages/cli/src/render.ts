@@ -1,4 +1,4 @@
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo, UploadInfo, Project } from "./types.js";
+import type { Share, ShareReach, ActionEntry, PullRequestStatus, QueueSnapshot, InnerEvent, Task, TaskDiff, TaskEvent, TaskSummary, TokenInfo, UploadInfo, Project } from "./types.js";
 
 const uploadNote = (uploads: UploadInfo[] | undefined) => (uploads?.length ? ` (with ${uploads.map((u) => u.name).join(", ")})` : "");
 
@@ -267,3 +267,9 @@ export function renderOutcome(task: Task): string[] {
 
 const waitingHint = (id: string) =>
   `Waiting for your approval. Run "annex approve ${shortId(id)}", or send a note with: annex message ${shortId(id)} "<note>"`;
+
+export function renderShares(shares: Share[], reach: ShareReach): string {
+  if (!shares.length) return "No share links.";
+  const rows = shares.map(({ id, of, title, expires }) => `${id}  ends ${expires.slice(0, 10)}  ${"task" in of ? `task ${shortId(of.task)}` : `preview ${of.preview}`}  ${oneLine(title)}`);
+  return [...rows, reach.note].join("\n");
+}

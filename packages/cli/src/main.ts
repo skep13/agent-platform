@@ -13,7 +13,7 @@ const given = words(process.argv.slice(2));
 const command = given[0];
 /** `annex chat`, or `annex code` with no request: a session where Ctrl-C stops the turn, not the program. */
 const session = command === "chat" || (command === "code" && given.length === 1);
-const ASKING_COMMANDS = new Set(["code", "chat", "reviews", "setup", "eval"]);
+const ASKING_COMMANDS = new Set(["code", "chat", "reviews", "setup", "eval", "share"]);
 const interactive = ASKING_COMMANDS.has(command ?? "") && Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = interactive ? createInterface({ input: process.stdin, output: process.stdout }) : undefined;
 const abort = new AbortController();

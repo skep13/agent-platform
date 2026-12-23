@@ -1,0 +1,47 @@
+import type { Client } from "./client.js";
+import { RequestError } from "./errors.js";
+import { renderShares, shortId } from "./render.js";
+import type { SharedItem } from "./types.js";
+
+const WARNING = "Anyone with the link can read a fixed copy, without signing in, until it ends or you revoke it. Later changes do not reach the copy.";
+const DEFAULT_DAYS = 7;
+const PREVIEW_ID = /^[A-Za-z0-9_-]{22}$/;
+const TASK_ID_PREFIX = /^[0-9a-f-]+$/;
+
+type Print = (text: string) => void;
+type Ask = (question: string, signal?: AbortSignal) => Promise<string>;
+
+const isPreviewId = (id: string) => PREVIEW_ID.test(id) && !TASK_ID_PREFIX.test(id);
+
+async function sharedItem(client: Client, id: string): Promise<SharedItem> {
+  return isPreviewId(id) ? { preview: id } : { task: await client.resolveId(id) };
+}
+
+async function confirmed(days: number, ask: Ask | undefined, signal: AbortSignal | undefined): Promise<boolean> {
+  if (!ask) throw new RequestError("No link was made: run annex share in a terminal to confirm, or add --yes");
+  const answer = (await ask(`Make a link that lasts ${days} ${days === 1 ? "day" : "days"}? [y/N] `, signal).catch(() => "")).trim().toLowerCase();
+  return answer === "y" || answer === "yes";
+}
+
+export async function shareCommand(client: Client, command: { id: string; days?: number; yes: boolean }, print: Print, json: boolean, io: { ask?: Ask; signal?: AbortSignal }): Promise<void> {
+  const { reach } = await client.shares();
+  const item = await sharedItem(client, command.id);
+  if (json) print(JSON.stringify({ warning: WARNING, reach }));
+  else [WARNING, reach.note].forEach(print);
+  const days = command.days ?? DEFAULT_DAYS;
+  if (!command.yes && !(await confirmed(days, io.ask, io.signal))) return print("No link was made.");
+  const made = await client.makeShare(item, days);
+  if (json) return print(JSON.stringify(made, null, 2));
+  print(`Made link ${made.share.id} to ${"task" in item ? `task ${shortId(item.task)}` : `preview ${item.preview}`}, ends ${made.share.expires.slice(0, 10)}. It is shown only now:`);
+  print(made.url);
+}
+
+export async function sharesCommand(client: Client, print: Print, json: boolean): Promise<void> {
+  const listed = await client.shares();
+  print(json ? JSON.stringify(listed, null, 2) : renderShares(listed.shares, listed.reach));
+}
+
+export async function unshareCommand(client: Client, id: string, print: Print, json: boolean): Promise<void> {
+  await client.revokeShare(id);
+  print(json ? JSON.stringify({ revoked: id }) : `Revoked link ${id}. It no longer opens.`);
+}

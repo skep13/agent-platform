@@ -3,7 +3,7 @@ import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
 import type { AlertEntry, RunComparison, RunDetail, RunSummary, WatcherView } from "./runs-view.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, Share, SharedItem, ShareReach } from "./types.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -364,6 +364,18 @@ export class Client {
 
   async revokeToken(name: string): Promise<void> {
     await this.call<{ revoked: string }>("DELETE", `/api/tokens/${encodeURIComponent(name)}`);
+  }
+
+  shares(): Promise<{ shares: Share[]; reach: ShareReach }> {
+    return this.call("GET", "/api/shares");
+  }
+
+  makeShare(item: SharedItem, days: number): Promise<{ share: Share; path: string; url: string; reach: ShareReach }> {
+    return this.call("POST", "/api/shares", { ...item, days });
+  }
+
+  async revokeShare(id: string): Promise<void> {
+    await this.call<{ ok: true }>("DELETE", `/api/shares/${encodeURIComponent(id)}`);
   }
 
   async resolveId(given: string): Promise<string> {
