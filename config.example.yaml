@@ -138,6 +138,14 @@ budgets:
 # in to sites. Chats of named tokens get it only when this is true.
 browser:
   tokens: false
+  # A browser of its own for a coding job that asks for one (docs/BROWSER.md): a
+  # new empty profile each time, never yours. Needs Chrome or Chromium here.
+  jobs:
+    enabled: false
+    pages: 50
+    minutes: 15
+    memoryMB: 1500
+    megabytes: 200
 
 # Optional: experiment trackers that training runs are read from
 # (annex run track, or tracker on annex run start). Keys come from the

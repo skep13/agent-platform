@@ -8,23 +8,25 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { parseJobBrowser } from "./job-browser-policy.js";
 import { previewPolicy } from "./previews.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
-import type { Registry } from "./registry.js";
+import type { Model, Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
 import { decideSkill, KnowledgeError, listPending, listSkills, MEMORY_MAX, readMemory, readSkill, removeSkill, writeMemory, writeSkill } from "./knowledge.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
-import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
+import { BROWSER_VIEW, BrowserError, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
+import { WebPolicyError } from "./web-policy.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, UNSETTLED, uploadsOf, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 import { withPdfText } from "./pdf-text.js";
@@ -216,6 +218,14 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   const parsed = parsedHost(origin);
   if (parsed === null || !origin.includes("://")) return false;
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
+}
+
+const BROWSER_TIERS: (TierLevel | undefined)[] = [undefined, "commands", "ask"];
+
+function browserMisfit(options: TaskOptions, wanted: Model | undefined): string | null {
+  if (options.skill !== "code") return 'only a coding job can have a browser: give skill "code" with it';
+  if (!BROWSER_TIERS.includes(options.tier)) return `a ${options.tier} job cannot have a browser: use the tier "commands" or "ask"`;
+  return wanted && subscriptionId(wanted.id) ? `${wanted.id} runs its own tools, so it cannot use the browser: choose another model` : null;
 }
 
 export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, extras: AppExtras = {}): Hono<Env> {
@@ -648,7 +658,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/tasks", limitBodyWithFiles, async (c) => {
     const read = await readBodyWithFiles(c);
     if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
-    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; budget?: unknown; project?: unknown; files?: unknown };
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; budget?: unknown; project?: unknown; browser?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -728,11 +738,34 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
       options.project = usable.id;
     }
+    if (body.browser !== undefined) {
+      if (!heldByOwner(c)) return ownerTokenOnly(c, "give a job a browser");
+      const problem = tasks.browserProblem() ?? browserMisfit(options, options.model ? tasks.findModel(options.model) : undefined);
+      if (problem) return c.json({ error: problem }, 400);
+      try {
+        options.browser = parseJobBrowser(body.browser);
+      } catch (e) {
+        if (!(e instanceof WebPolicyError)) throw e;
+        return c.json({ error: e.message }, 400);
+      }
+    }
     try {
       return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files, tokenStampOf(c.get("principal")))), 201);
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);
+    }
+  });
+
+  app.get("/api/tasks/:id/browser/picture", async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "watch a job's browser");
+    try {
+      const picture = await tasks.browserPicture(c.req.param("id"));
+      return c.body(new Uint8Array(picture), 200, { "content-type": "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "private, no-store" });
+    } catch (e) {
+      if (e instanceof BrowserError) return c.json({ error: e.message }, 409);
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
     }
   });
 

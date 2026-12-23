@@ -14,6 +14,7 @@ import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
 import { isCloudKind, normalizeCloudProvider } from "./cloud-providers.js";
+import { DEFAULT_JOB_BROWSER, JOB_BROWSER_LIMITS, type JobBrowserSettings } from "./job-browser-policy.js";
 import { DEFAULT_RUNS, normalizeQuietHours, normalizeRuns, normalizeWatchers, type QuietHours, type RunSettings, type WatcherSettings } from "./ops-config.js";
 
 export { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill };
@@ -74,6 +75,7 @@ export interface Config {
 
 export interface BrowserSettings {
   tokens: boolean;
+  jobs: JobBrowserSettings;
 }
 
 export const DEFAULT_CONFIG: Config = {
@@ -90,7 +92,7 @@ export const DEFAULT_CONFIG: Config = {
   slots: {},
   dataPolicy: DEFAULT_DATA_LEVEL,
   budgets: NO_BUDGETS,
-  browser: { tokens: false },
+  browser: { tokens: false, jobs: DEFAULT_JOB_BROWSER },
   trackers: NO_TRACKERS,
   runs: DEFAULT_RUNS,
   watchers: [],
@@ -304,7 +306,17 @@ function normalizeStorage(raw: unknown): { backend: StorageBackend } {
 function normalizeBrowser(raw: unknown): BrowserSettings {
   const browser = { ...DEFAULT_CONFIG.browser, ...readSection(raw, "browser", Object.keys(DEFAULT_CONFIG.browser)) };
   if (typeof browser.tokens !== "boolean") throw new Error("browser.tokens must be true or false");
-  return browser;
+  return { tokens: browser.tokens, jobs: normalizeJobBrowser(browser.jobs) };
+}
+
+function normalizeJobBrowser(raw: unknown): JobBrowserSettings {
+  const jobs = { ...DEFAULT_JOB_BROWSER, ...readSection(raw, "browser.jobs", Object.keys(DEFAULT_JOB_BROWSER)) };
+  if (typeof jobs.enabled !== "boolean") throw new Error("browser.jobs.enabled must be true or false");
+  for (const [key, { min, max }] of Object.entries(JOB_BROWSER_LIMITS) as [keyof typeof JOB_BROWSER_LIMITS, { min: number; max: number }][]) {
+    const value = jobs[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) throw new Error(`browser.jobs.${key} must be a whole number from ${min} to ${max}`);
+  }
+  return jobs;
 }
 
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */

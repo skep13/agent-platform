@@ -20,8 +20,12 @@ import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContaine
 import { ActionLog, type ActionEntry } from "./actions.js";
 import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
 import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
+import { JobBrowser, type JobBrowserNews } from "./job-browser.js";
+import type { AddressRules, JobBrowserAccess, JobBrowserSettings } from "./job-browser-policy.js";
+import { JOB_BROWSER_NOTE, jobBrowserTools } from "./job-browser-tools.js";
 import { profileFor } from "./profiles.js";
-import { createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
+import type { Lookup } from "./web-policy.js";
+import { BROWSER_JOB_PREVIEW_NOTE, createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { findFiles, searchText } from "./tools-extra.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn, type Tool } from "./tools.js";
 import type { AgentStep } from "./agent.js";
@@ -93,6 +97,7 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: Preview }
   | { type: "secret"; at: string; name: string; use: string }
+  | ({ type: "browser"; at: string } & JobBrowserNews)
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string; note?: string }
@@ -132,6 +137,7 @@ export interface TaskOptions {
   providers?: ProviderRule;
   budget?: TaskBudget;
   project?: string;
+  browser?: JobBrowserAccess;
 }
 
 export interface QueuedTask extends Task {
@@ -144,6 +150,7 @@ export interface RemoteApprover {
   confirm(question: string, settled: AbortSignal, ownerOnly: boolean): Promise<{ yes: boolean; who: string }>;
 }
 
+const BROWSING_MAX_TURNS = 40;
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const REMOTE_CHECK_MS = 1_000;
 const MS_PER_MINUTE = 60_000;
@@ -288,6 +295,16 @@ export interface AgentSettings {
   githubToken?: TokenSource;
   instance?: string;
   previews?: PreviewStore;
+  browser?: JobBrowserSetup;
+}
+
+export interface JobBrowserSetup {
+  settings: JobBrowserSettings;
+  chrome: string | undefined;
+  profiles: string;
+  corePort?: number;
+  lookup?: Lookup;
+  rules?: AddressRules;
 }
 
 export interface PullRequestOptions {
@@ -569,6 +586,7 @@ export class TaskStore extends EventEmitter {
   private alwaysFromTokens = new Map<string, Set<string>>();
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
+  private browsers = new Map<string, JobBrowser>();
   private remote?: RemoteApprover;
   private isQuiet: () => boolean = () => false;
   private projects?: ProjectStore;
@@ -663,7 +681,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private workerAmong(task: Task, skill: Skill, barred: string[]): Model | undefined {
-    return this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred);
+    return this.agent ? this.registry.pickTaskWorker(skill, this.maySubscribe(task), barred) : this.registry.pick("worker", skill, barred);
   }
 
   private freeOverflowModel(task: Task, skill: Skill, isWanted: (model: string) => boolean): Model | undefined {
@@ -841,6 +859,7 @@ export class TaskStore extends EventEmitter {
   }
 
   close(): void {
+    for (const browser of this.browsers.values()) void browser.close();
     this.persistence?.close();
   }
 
@@ -1293,7 +1312,7 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
     this.revisedBy.set(task.id, { name: spender });
-    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task), files);
+    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.maySubscribe(task), files);
     let uploads: Upload[];
     try {
       if (!worker) throw new TaskStateError(this.noModelForUploads(task, "worker", files).message, "unavailable");
@@ -1312,6 +1331,48 @@ export class TaskStore extends EventEmitter {
 
   private ownersOwn(task: Task): boolean {
     return task.createdBy?.kind === "owner";
+  }
+
+  private maySubscribe(task: Task): boolean {
+    return this.ownersOwn(task) && !task.options?.browser;
+  }
+
+  private mayBrowse(task: Task): boolean {
+    return this.agent?.browser?.settings.enabled === true && task.options?.browser !== undefined && this.ownersOwn(task) && !task.touchedByToken && this.jobOf(task).by === OWNER;
+  }
+
+  browserProblem(): string | null {
+    const browser = this.agent?.browser;
+    if (!browser) return "this server runs no coding jobs, so it has no browser for them (tasks.workspace)";
+    if (!browser.settings.enabled) return "the browser for jobs is off on this server (browser.jobs.enabled in config.yaml)";
+    return browser.chrome ? null : "no Chrome or Chromium was found on the machine the core runs on (set ANNEX_BROWSER to its path)";
+  }
+
+  async browserPicture(id: string): Promise<Buffer> {
+    const browser = this.browsers.get(this.find(id).id);
+    if (!browser?.isRunning) throw new TaskStateError(`Task ${id} has no browser open now`, "not_found");
+    return browser.picture();
+  }
+
+  private browserFor(task: Task, signal: AbortSignal): JobBrowser | undefined {
+    if (!this.mayBrowse(task)) return undefined;
+    const { settings, ...setup } = this.agent!.browser!;
+    const browser = new JobBrowser({
+      ...setup,
+      access: task.options!.browser!,
+      limits: settings,
+      onNews: (news) => {
+        if (!signal.aborted) this.push(task, { type: "browser", at: now(), ...news });
+      },
+    });
+    this.browsers.set(task.id, browser);
+    signal.addEventListener("abort", () => void browser.close(), { once: true });
+    return browser;
+  }
+
+  private async closeBrowser(task: Task, browser: JobBrowser): Promise<void> {
+    await browser.close();
+    if (this.browsers.get(task.id) === browser) this.browsers.delete(task.id);
   }
 
   private runsJailed(task: Task): boolean {
@@ -1507,7 +1568,7 @@ export class TaskStore extends EventEmitter {
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
     const barred = this.barredForUploads(task);
-    let worker = task.options?.model ? this.findModel(task.options.model) : (this.movedWorker(task, barred) ?? this.registry.pickTaskWorker("code", this.ownersOwn(task), barred));
+    let worker = task.options?.model ? this.findModel(task.options.model) : (this.movedWorker(task, barred) ?? this.registry.pickTaskWorker("code", this.maySubscribe(task), barred));
     if (!worker) throw this.noModelForUploads(task, "worker");
     this.guard.check(worker, this.jobOf(task));
     const lane = this.lane(task, signal);
@@ -1517,7 +1578,7 @@ export class TaskStore extends EventEmitter {
     const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
     this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}), ...(sandbox.gitDir ? { gitDir: sandbox.gitDir } : {}) });
     const excluded: string[] = [];
-    const pick = () => this.registry.pickTaskWorker("code", this.ownersOwn(task), [...excluded, ...this.barredForUploads(task)]);
+    const pick = () => this.registry.pickTaskWorker("code", this.maySubscribe(task), [...excluded, ...this.barredForUploads(task)]);
     const passOnAnyWorker = async (first: Model, instruction: string): Promise<Draft> => {
       let by = first;
       for (;;) {
@@ -1571,14 +1632,18 @@ export class TaskStore extends EventEmitter {
     };
     const profile = profileFor(worker.name);
     const explore = exploreTool({ provider, model: worker.name, turn, contextTokens: profile.contextTokens, onStep });
-    const previewing = this.previewTools(task, sandbox);
+    const browser = this.browserFor(task, signal);
+    const browsing = browser ? jobBrowserTools(browser, { seesPictures: seesImages(worker), mayUse: () => this.mayBrowse(task) }) : [];
+    const previewing = this.previewTools(task, sandbox, browser);
+    const previewNote = browser ? BROWSER_JOB_PREVIEW_NOTE : JOB_PREVIEW_NOTE;
     const result = await runAgent({
       provider,
       model: worker.name,
       turn,
       contextTokens: profile.contextTokens,
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
-      system: previewing.length ? AGENT_SYSTEM + JOB_PREVIEW_NOTE : AGENT_SYSTEM,
+      system: `${AGENT_SYSTEM}${previewing.length ? previewNote : ""}${browser ? JOB_BROWSER_NOTE : ""}`,
+      ...(browser ? { maxTurns: BROWSING_MAX_TURNS } : {}),
       ...this.projectNotes(task),
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
@@ -1586,10 +1651,10 @@ export class TaskStore extends EventEmitter {
       jail: jailed,
       container,
       ...(this.secrets ? { hide: this.hide } : {}),
-      tools: [...TOOLS, searchText, findFiles, explore, ...previewing, ...this.secretTools(task, `worker ${worker.id}`)].filter((t) => toolsAllowed(level)(t.spec.name)),
+      tools: [...TOOLS, searchText, findFiles, explore, ...previewing, ...this.secretTools(task, `worker ${worker.id}`), ...browsing].filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker, jailed),
       onStep,
-    });
+    }).finally(() => (browser ? this.closeBrowser(task, browser) : undefined));
     if (signal.aborted) throw new StoppedError();
     const diff = this.hideIn(await diffSandbox(sandbox, signal));
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
@@ -1605,12 +1670,12 @@ export class TaskStore extends EventEmitter {
     return this.hide(`${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`);
   }
 
-  private previewTools(task: Task, sandbox: Sandbox): Tool[] {
+  private previewTools(task: Task, sandbox: Sandbox, browser?: JobBrowser): Tool[] {
     const store = this.agent?.previews;
     if (!store) return [];
-    const noPagesRead = () => new Map<string, string>();
+    const pagesRead = () => browser?.visited ?? new Map<string, string>();
     const show = (preview: Preview) => this.push(task, { type: "preview", at: now(), preview });
-    return [createPreviewTool(store, { task: task.id }, () => sandbox.path, noPagesRead, show, () => this.jobOf(task).data === "local-only")];
+    return [createPreviewTool(store, { task: task.id }, () => sandbox.path, pagesRead, show, () => this.jobOf(task).data === "local-only", browser !== undefined)];
   }
 
   private recordSubscriptionRefusals(task: Task): void {
