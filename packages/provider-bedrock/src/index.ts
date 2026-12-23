@@ -196,6 +196,8 @@ function clientSettings(provider: ProviderInfo, credentials: Credentials, endpoi
   return {
     region: provider.region,
     endpoint,
+    useFipsEndpoint: false,
+    useDualstackEndpoint: false,
     userAgentAppId: "",
     defaultUserAgentProvider: async () => USER_AGENT,
     maxAttempts: MAX_ATTEMPTS,

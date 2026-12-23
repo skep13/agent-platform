@@ -187,6 +187,8 @@ describe("signing in", () => {
       AWS_EXECUTION_ENV: "another-place",
       AWS_LAMBDA_FUNCTION_NAME: "another-function",
       _X_AMZN_TRACE_ID: "another-trace",
+      AWS_USE_FIPS_ENDPOINT: "true",
+      AWS_USE_DUALSTACK_ENDPOINT: "true",
     };
     for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value);
     replies.push(converse([{ text: "ok" }]), json(200, { modelSummaries: [] }), json(200, { inferenceProfileSummaries: [] }));
@@ -194,6 +196,13 @@ describe("signing in", () => {
     await adapter.listModels({ ...provider, baseUrl: controlAddress }, { apiKey: BEDROCK_KEY }, 3000);
     expect(seen.map((request) => request.authorization)).toEqual(Array(3).fill(`Bearer ${BEDROCK_KEY}`));
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
+  });
+
+  it.each(["use_fips_endpoint", "use_dualstack_endpoint"])("still calls the address of the region when a profile sets %s", async (setting) => {
+    writeFileSync(join(home, ".aws/config"), `[profile work]\n${setting} = true\n`);
+    writeFileSync(join(home, ".aws/credentials"), `[work]\naws_access_key_id = ${KEY_ID}\naws_secret_access_key = ${SECRET}\n`);
+    replies.push(converse([{ text: "ok" }]));
+    expect(await adapter.chat({ provider: { ...provider, profile: "work" }, model: CLAUDE, messages: [hello] }, {})).toBe("ok");
   });
 
   it("says how to sign in when there is no sign-in, sending nothing", async () => {

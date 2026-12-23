@@ -417,6 +417,11 @@ providers:
   followed. No variable adds a header either: `ANTHROPIC_CUSTOM_HEADERS`,
   `OPENAI_CUSTOM_HEADERS` and `GOOGLE_CLOUD_QUOTA_PROJECT` are not used for these
   kinds.
+- **FIPS and dual-stack addresses are not used.** `AWS_USE_FIPS_ENDPOINT`,
+  `AWS_USE_DUALSTACK_ENDPOINT` and the same settings in an AWS profile change
+  nothing: calls go to the region's usual address. `annex doctor` says so when one
+  of the variables is `true`, but does not read profiles. If you must use FIPS
+  addresses, do not use this kind.
 - **Not supported:** the AWS regions in China, sovereign Azure clouds, private
   endpoints and gateways.
 - **Where your text is processed.** A Bedrock model whose name starts with `us.`,
