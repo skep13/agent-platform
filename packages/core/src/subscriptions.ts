@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, win32 } from "node:path";
+import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
@@ -24,17 +25,7 @@ const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
-export interface SubscriptionUsage {
-  enabled: boolean;
-  available: boolean;
-  hour: number;
-  day: number;
-  runsPerHour: number;
-  runsPerDay: number;
-  maxRunTimeMs: number;
-  resetsAt: string | null;
-  reason: string | null;
-}
+export type { SubscriptionUsage };
 
 export interface SubscriptionRunOptions {
   root: string;
