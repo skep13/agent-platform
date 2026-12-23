@@ -137,7 +137,7 @@ export function shield(file: string, args: string[], cwd: string, opts: { diesWi
   if (!jailAvailable()) throw new Error(NO_SHIELD);
   const kept = [...keptFolders(), ...[...signIns].filter(existsSync).map(real)];
   if (process.platform !== "linux") {
-    const profile = ["(version 1)", "(allow default)", ...keptRules(kept), "(deny lsopen)", "(deny appleevent-send)", STARTS_OTHER_PROGRAMS, '(allow process-exec (literal "/bin/ps") (with no-sandbox))'].join("\n");
+    const profile = ["(version 1)", "(allow default)", ...keptRules(kept), "(deny lsopen)", "(deny appleevent-send)", STARTS_OTHER_PROGRAMS].join("\n");
     return { file: SANDBOX, args: ["-p", profile, file, ...args] };
   }
   const session = `/run/user/${process.getuid!()}`;
@@ -304,7 +304,7 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
     '(deny mach-lookup (global-name "com.apple.SecurityServer") (global-name "com.apple.securityd"))',
     STARTS_OTHER_PROGRAMS,
     // ps is setuid, which the sandbox cannot run; it only lists processes.
-    '(allow process-exec (literal "/bin/ps") (with no-sandbox))',
+    ...(commandsNeedShield() ? [] : ['(allow process-exec (literal "/bin/ps") (with no-sandbox))']),
   ].join("\n");
   return {
     file: SANDBOX,
