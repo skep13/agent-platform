@@ -214,6 +214,7 @@ export class JobBrowser {
   private toChrome: Writable | undefined;
   private starting: Promise<void> | undefined;
   private closing: Promise<void> | undefined;
+  private over = new AbortController();
   private ended: string | undefined;
   private next = 1;
   private waiting = new Map<number, Waiter>();
@@ -379,10 +380,11 @@ export class JobBrowser {
     return this.readAgain<string>(as === "html" ? wholePage(maxChars) : wholeText(maxChars));
   }
 
-  async whileOwnerDecides<T>(decide: () => Promise<T>): Promise<T> {
+  async whileOwnerDecides<T>(decide: (until: AbortSignal) => Promise<T>): Promise<T> {
+    this.mustNotHaveEnded();
     this.stopClock();
     try {
-      return await decide();
+      return await decide(this.over.signal);
     } finally {
       if (this.isRunning) this.startClock();
     }
@@ -424,7 +426,7 @@ export class JobBrowser {
 
   private async start(address: string): Promise<void> {
     this.mustNotHaveEnded();
-    if (!this.toChrome) await (this.starting ??= this.launch());
+    if (!this.toChrome) await (this.starting ??= this.launchOrEnd());
     await this.enter(this.placeOf(address) === "local" ? new URL(address).origin : undefined);
     if (this.tabs.length) return;
     await this.send("Target.createTarget", { url: BLANK, browserContextId: this.zone!.context });
@@ -446,6 +448,15 @@ export class JobBrowser {
     this.tabs = [];
     this.gate.dropTickets();
     await this.send("Target.disposeBrowserContext", { browserContextId: context });
+  }
+
+  private async launchOrEnd(): Promise<void> {
+    try {
+      await this.launch();
+    } catch (e) {
+      this.end(`Chrome did not start (${e instanceof Error ? e.message : String(e)})`);
+      throw e;
+    }
   }
 
   private async launch(): Promise<void> {
@@ -471,12 +482,7 @@ export class JobBrowser {
     this.listen(proc.stdio[DEVTOOLS_OUT] as Readable);
     this.startClock();
     this.memoryTimer = setInterval(() => void this.checkMemory(), MEMORY_CHECK_MS);
-    try {
-      await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }, { exclude: true }] });
-    } catch (e) {
-      this.end(`Chrome did not start (${e instanceof Error ? e.message : String(e)})`);
-      this.mustRun();
-    }
+    await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }, { exclude: true }] });
     this.gate.open();
   }
 
@@ -514,9 +520,9 @@ export class JobBrowser {
   }
 
   private async stopEverything(): Promise<void> {
+    this.gate.close();
     this.stopClock();
     clearInterval(this.memoryTimer);
-    this.gate.close();
     for (const waiter of this.waiting.values()) {
       clearTimeout(waiter.timer);
       waiter.reject(new BrowserError(`The browser was closed: ${this.ended}.`));
@@ -528,6 +534,9 @@ export class JobBrowser {
       this.toChrome?.destroy();
       (proc.stdio[DEVTOOLS_OUT] as Readable).destroy();
       killTree(proc);
+    }
+    this.over.abort();
+    if (proc && proc.pid !== undefined) {
       const deadline = Date.now() + EXIT_WAIT_MS;
       while (isTreeAlive(proc) && Date.now() < deadline) await pause(EXIT_CHECK_MS);
     }

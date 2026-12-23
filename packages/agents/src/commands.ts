@@ -11,7 +11,7 @@ export interface CommandPolicy {
 }
 
 /** Asked before a command outside the allowlist runs. Resolves true to run it. */
-export type ApproveFn = (request: { command: string; reason: string; tier?: Tier; secret?: string; pin?: (addresses: string[]) => void }) => Promise<boolean>;
+export type ApproveFn = (request: { command: string; reason: string; tier?: Tier; secret?: string; pin?: (addresses: string[]) => void; until?: AbortSignal }) => Promise<boolean>;
 
 export interface CommandClass {
   words: string[];

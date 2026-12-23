@@ -699,7 +699,7 @@ export class TaskStore extends EventEmitter {
     if (!offer) return undefined;
     const job = this.jobOf(task);
     const question = moveQuestion(offer, { task: task.id.slice(0, SHORT_ID_CHARS), from, waitedMinutes: Math.round(waitedMs / MS_PER_MINUTE), data: job.data, cost: this.guard.likelyCost(offer, job) });
-    await this.askOwner(task, signal, question, "service", false, waiting);
+    await this.askOwner(task, signal, question, "service", false, { signal: waiting, why: "nobody (it got its own turn)" });
     return approved();
   }
 
@@ -859,7 +859,7 @@ export class TaskStore extends EventEmitter {
   }
 
   close(): void {
-    for (const browser of this.browsers.values()) void browser.close();
+    for (const id of this.browsers.keys()) this.running.get(id)?.abort();
     this.persistence?.close();
   }
 
@@ -1005,8 +1005,8 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     this.requireStatus(task, ACTIVE, "stop");
     const revising = isRevising(task);
-    this.denyPending(id);
     this.running.get(id)?.abort();
+    this.denyPending(id);
     this.running.delete(id);
     this.record(task, by, null, "stop", "", revising ? "the revision was stopped; the earlier answer still waits" : "stopped");
     this.removeContainers(task);
@@ -1210,7 +1210,7 @@ export class TaskStore extends EventEmitter {
     if (level === "read-only" || level === "workspace-write") return undefined;
     return async (req) => {
       if (req.tier === "outside" && level !== "ask") throw new Error(req.reason);
-      return this.askOwner(task, signal, req, `worker ${worker.id}`, jailed);
+      return this.askOwner(task, signal, req, `worker ${worker.id}`, jailed, req.until && { signal: req.until, why: "nobody (what asked is closed)" });
     };
   }
 
@@ -1243,7 +1243,8 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
-  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean, waiting?: AbortSignal): Promise<boolean> {
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean, withdrawn?: { signal: AbortSignal; why: string }): Promise<boolean> {
+    if (signal.aborted || withdrawn?.signal.aborted) return false;
     const tier = req.tier ?? "outside";
     const everyTime = asksEveryTime(tier);
     const program = approvalKey(req.command);
@@ -1269,15 +1270,15 @@ export class TaskStore extends EventEmitter {
         stopAskingRemote();
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
-        waiting?.removeEventListener("abort", onTurn);
+        withdrawn?.signal.removeEventListener("abort", onWithdrawn);
         this.pending.delete(key);
         resolve({ decision, by, note });
       };
       const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
       const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
-      const onTurn = () => finish("deny", "nobody (it got its own turn)");
-      waiting?.addEventListener("abort", onTurn, { once: true });
+      const onWithdrawn = () => finish("deny", signal.aborted ? "stopped" : withdrawn!.why);
+      withdrawn?.signal.addEventListener("abort", onWithdrawn, { once: true });
       const askRemote = () => {
         stopAskingRemote();
         stopAskingRemote = this.askRemote(task, { ...req, tier }, finish);
@@ -1367,6 +1368,7 @@ export class TaskStore extends EventEmitter {
       },
     });
     this.browsers.set(task.id, browser);
+    signal.addEventListener("abort", () => void browser.close(), { once: true });
     return browser;
   }
 

@@ -73,6 +73,7 @@ async function core({ settings = { enabled: true }, vision = false, steps = [], 
 }
 
 const events = <T extends TaskEvent["type"]>(task: Task, type: T) => task.events.filter((e): e is Extract<TaskEvent, { type: T }> => e.type === type);
+const browserOf = (env: { tasks: TaskStore }, id: string) => (env.tasks as unknown as { browsers: Map<string, { end: (reason: string) => void }> }).browsers.get(id)!;
 const nextQuestion = async (tasks: TaskStore, id: string) => {
   const open = () => events(tasks.get(id)!, "approval").at(-1);
   await until(() => open() !== undefined, "a question", 40_000);
@@ -198,15 +199,74 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     expect(events(await free.ended((await free.start()).body.id), "approval")).toEqual([]);
   });
 
-  it("closes the browser when the job is stopped in the middle of a question", async () => {
-    const env = await real({ "shop.example/": page("<button>Buy</button>") });
+  const STOPPED_WITHIN_MS = 1_000;
+  const LATER_MS = 1_500;
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+  const isGone = () => processesWith(PROFILES).length === 0;
+  const expectNothingMore = async (env: Awaited<ReturnType<typeof real>>, id: string, stop: () => unknown) => {
+    const stoppedAt = Date.now();
+    await stop();
+    await until(isGone, "Chrome to be gone", STOPPED_WITHIN_MS);
+    expect(Date.now() - stoppedAt).toBeLessThan(STOPPED_WITHIN_MS);
+    const [sent, questions] = [env.outside.asked.length, events(env.tasks.get(id)!, "approval").length];
+    await pause(LATER_MS);
+    expect(env.outside.asked).toHaveLength(sent);
+    expect(events(env.tasks.get(id)!, "approval")).toHaveLength(questions);
+    await until(() => profilesIn(PROFILES).length === 0, "the profile to go");
+  };
+
+  it("closes the browser at once when the job is stopped while a page loads", async () => {
+    const env = await real({ "shop.example/": page(`<script>setInterval(() => fetch("/more"), 50)</script><img src="/never">`), "shop.example/more": "ok", "shop.example/never": { waitMs: 60_000 } });
+    env.replies.push(call("browser_open", { url: env.at("/") }));
+    const { id } = (await env.start()).body;
+    await until(() => env.outside.asked.filter((line) => line.endsWith("/more")).length > 5, "the page to be busy", 40_000);
+    await expectNothingMore(env, id, () => env.ask(`/api/tasks/${id}/stop`, {}));
+  });
+
+  it("asks and sends nothing more when the job is stopped after a press the owner allowed", async () => {
+    const env = await real({ "shop.example/": page(`<button onclick="fetch('/pressed'); setTimeout(() => fetch('/later', { method: 'POST' }), 500)">Buy</button>`), "shop.example/pressed": "ok", "shop.example/later": "ok" });
     env.replies.push(call("browser_open", { url: env.at("/") }), call("browser_click", { n: 1 }));
     const { id } = (await env.start()).body;
-    await nextQuestion(env.tasks, id);
-    expect(profilesIn(PROFILES)).toHaveLength(1);
-    expect((await env.ask(`/api/tasks/${id}/stop`, {})).status).toBeLessThan(300);
-    await until(() => profilesIn(PROFILES).length === 0, "the profile to go");
-    await until(() => processesWith(PROFILES).length === 0, "Chrome to be gone", 2_000);
+    await env.ask(`/api/tasks/${id}/approvals/${(await nextQuestion(env.tasks, id)).id}`, { decision: "once" });
+    await until(() => env.outside.asked.includes("GET shop.example/pressed"), "the press");
+    await expectNothingMore(env, id, () => env.ask(`/api/tasks/${id}/stop`, {}));
+    expect(events(env.tasks.get(id)!, "approval")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the owner stops the job", (env: Awaited<ReturnType<typeof real>>, id: string) => env.ask(`/api/tasks/${id}/stop`, {}), "stopped"],
+    ["the core closes", (env: Awaited<ReturnType<typeof real>>) => env.tasks.close(), "stopped"],
+    ["the browser reaches a limit", (env: Awaited<ReturnType<typeof real>>, id: string) => browserOf(env, id).end("a limit"), "nobody (what asked is closed)"],
+  ])("refuses a question about a request, and sends nothing, when %s", async (_when, stop, who) => {
+    const env = await real({ "shop.example/": page(`<button onclick="fetch('/bought', { method: 'POST' })">Buy</button>`), "shop.example/bought": "ok" });
+    env.replies.push(call("browser_open", { url: env.at("/") }), call("browser_click", { n: 1 }));
+    const { id } = (await env.start()).body;
+    await env.ask(`/api/tasks/${id}/approvals/${(await nextQuestion(env.tasks, id)).id}`, { decision: "once" });
+    await until(() => events(env.tasks.get(id)!, "approval").length === 2, "the question about the request", 40_000);
+    const waiting = events(env.tasks.get(id)!, "approval")[1]!;
+    await expectNothingMore(env, id, () => stop(env, id));
+    expect((await env.ask(`/api/tasks/${id}/approvals/${waiting.id}`, { decision: "once" })).status).toBe(404);
+    expect(env.tasks.actionsOf(id).filter((a) => a.action === "answer").at(-1)).toMatchObject({ who, result: "denied" });
+    expect(env.outside.asked.filter((line) => line.startsWith("POST"))).toEqual([]);
+  });
+
+  it("puts no question to the owner for a job that is over, whatever asks it", { timeout: 5_000 }, async () => {
+    const env = await core();
+    const { id } = (await env.start()).body;
+    const task = await env.ended(id);
+    const { askOwner } = env.tasks as unknown as { askOwner: (task: Task, signal: AbortSignal, req: object, asker: string, jailed: boolean) => Promise<boolean> };
+    expect(await askOwner.call(env.tasks, task, AbortSignal.abort(), { command: "npm publish", reason: "late", tier: "publish" }, "worker", false)).toBe(false);
+    expect(events(task, "approval")).toEqual([]);
+  });
+
+  it("closes the browser when the job's token budget is used up, before the job counts as over", async () => {
+    const env = await real({ "shop.example/": page("<p>Shop</p>") });
+    env.replies.push({ ...call("browser_open", { url: env.at("/") }), usage: { inputTokens: 90, outputTokens: 20 } });
+    const { id } = (await env.start({ budget: { tokens: 100 } })).body;
+    const task = await env.ended(id);
+    expect(events(task, "browser")).toHaveLength(1);
+    expect(env.asked).toHaveLength(1);
+    expect([isGone(), profilesIn(PROFILES)]).toEqual([true, []]);
   });
 
   it("counts a page it opened as read when a report names it, and hands a picture to a model that sees", async () => {

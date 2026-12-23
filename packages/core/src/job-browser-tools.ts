@@ -107,7 +107,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
   const ask = async (ctx: ToolContext, command: string, reason: string): Promise<boolean> => {
     if (!ctx.approve) throw new BrowserError("This needs the owner's yes, and nobody can be asked in this job.");
     if (command.length > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
-    return browser.whileOwnerDecides(() => ctx.approve!({ command, reason, tier: "publish" }));
+    return browser.whileOwnerDecides((until) => ctx.approve!({ command, reason, tier: "publish", until }));
   };
 
   const whyAsk = (url: URL, isRiskyLink: boolean): string | null => {

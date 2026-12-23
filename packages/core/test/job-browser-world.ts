@@ -96,14 +96,15 @@ export interface DriveOptions {
   profiles?: string;
   asksEveryAddress?: () => boolean;
   trusted?: string;
+  chrome?: string;
 }
 
-export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, asksEveryAddress, trusted }: DriveOptions): Driven {
+export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, asksEveryAddress, trusted, chrome = findChrome() }: DriveOptions): Driven {
   const root = mkdtempSync(join(tmpdir(), "annex-job-root-"));
   const news: JobBrowserNews[] = [];
   const asked: Question[] = [];
   const browser = new JobBrowser({
-    chrome: findChrome(),
+    chrome,
     profiles,
     access: { sites: [], local: [], ...access },
     limits: { ...DEFAULT_JOB_BROWSER, ...limits },

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -9,6 +9,8 @@ import { closeWorlds, drive, page, processesWith, profilesIn, removeProfiles, TI
 
 afterEach(closeWorlds);
 afterAll(removeProfiles);
+
+const isListening = (browser: unknown): boolean => (browser as { gate: { server: { listening: boolean } } }).gate.server.listening;
 
 describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Chrome", { timeout: TIMEOUT_MS, concurrent: false }, () => {
   it("scrolls, saves the page as new files in the job's folder, and takes a picture only for a model that sees", async () => {
@@ -92,6 +94,28 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
     expect((await opening).output).toContain("The browser was closed");
     expect(profilesIn(w.profiles)).toEqual([]);
     expect(processesWith(w.profiles)).toEqual([]);
+  });
+
+  it.runIf(process.platform !== "win32")("closes for good, its gate too, when Chrome does not start", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "annex-job-broken-"));
+    for (const [name, chrome] of [["missing", join(bin, "missing")], ["broken", join(bin, "broken")]] as const) {
+      if (name === "broken") writeFileSync(chrome, "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+      const w = await world({ "shop.example/": page("x") }, { chrome });
+      expect((await w.use("browser_open", { url: w.at("shop.example/") })).ok, name).toBe(false);
+      expect((await w.use("browser_open", { url: w.at("shop.example/") })).output, name).toContain("The browser was closed: Chrome");
+      expect(isListening(w.browser), name).toBe(false);
+      await until(() => profilesIn(w.profiles).length === 0, "the profile to go");
+    }
+    const w = await world({ "shop.example/": page("x") }, { profiles: join(bin, "broken", "profiles") });
+    await expect(async () => w.use("browser_open", { url: w.at("shop.example/") })).rejects.toThrow();
+    expect(isListening(w.browser)).toBe(false);
+  });
+
+  it("asks nothing more once it is closed", async () => {
+    const w = await world({ "other.example/": page("x") });
+    await w.browser.close();
+    expect((await w.use("browser_open", { url: w.at("other.example/") })).output).toContain("The browser was closed");
+    expect(w.asked).toEqual([]);
   });
 
   it("is off as soon as the job may not use it", async () => {
