@@ -12,6 +12,10 @@ planning papers for the people working on the project are left out; links to the
 and to other files in the repository, go to the repository named by the
 `git clone` line in the README.
 
+A picture from the repository is copied into the site. The build stops when it is
+hidden or in a hidden folder, is not a picture file, or is a link to a file outside
+the repository.
+
 Raw HTML in a Markdown file is shown as text. The one exception is the logo above
 the README's title, which is dropped.
 
