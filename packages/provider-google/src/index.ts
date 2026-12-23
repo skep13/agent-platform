@@ -94,6 +94,7 @@ const VERTEX_API_VERSION = "v1beta1";
 const VERTEX_MODEL_PREFIX = /^publishers\/google\/models\//;
 const VERTEX_CHAT_MODEL = /^gemini-(?!.*(?:embedding|image|tts|live|audio))/;
 const VERTEX_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
+const QUOTA_PROJECT_HEADER = "x-goog-user-project";
 const VERTEX_SIGN_IN = "sign in with gcloud auth application-default login, or name a credentials file in GOOGLE_APPLICATION_CREDENTIALS";
 const REFUSED_SIGN_IN_STATUSES = [401, 403];
 const JSON_INSTRUCTION = "Reply with one JSON object and nothing else.";
@@ -151,6 +152,12 @@ function fetchBoundTo(signal: AbortSignal): typeof fetch {
   return (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }
 
+function vertexRequest(init: RequestInit | undefined): RequestInit {
+  const headers = new Headers(init?.headers);
+  if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) headers.delete(QUOTA_PROJECT_HEADER);
+  return { ...init, headers, redirect: "manual" };
+}
+
 function withConsoleSilenced<T>(build: () => T): T {
   const saved = QUIETED_CONSOLE_METHODS.map((name) => [name, console[name]] as const);
   for (const name of QUIETED_CONSOLE_METHODS) console[name] = () => {};
@@ -191,7 +198,7 @@ function startCall(where: string, provider: ProviderInfo, access: Access, reques
   let hasReachedApi = false;
   const client = clientFor(provider, access, (input, init) => {
     hasReachedApi = true;
-    return boundFetch(input, isVertex ? { ...init, redirect: "manual" } : init);
+    return boundFetch(input, isVertex ? vertexRequest(init) : init);
   });
   let reason: StopReason | undefined;
   const stopWith = (why: StopReason) => {

@@ -1,5 +1,6 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +54,11 @@ const elsewhere = (res: ServerResponse) => {
 };
 
 const ask = (provider: ProviderInfo) => ({ provider: provider as never, model: MODEL, messages: [{ role: "user" as const, content: "Hi" }] });
+
+function variablesReadBy(entry: string): string[] {
+  const source = readFileSync(createRequire(import.meta.url).resolve(entry), "utf8");
+  return [...source.matchAll(/readEnv\)?\(["']([A-Z_]+)["']\)/g)].map((match) => match[1]!);
+}
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -124,6 +130,24 @@ describe("Claude on Vertex AI", () => {
     vi.stubEnv("METADATA_SERVER_DETECTION", "none");
     await expect(adapter.chat(ask(vertex), {})).rejects.toThrow(/^gcp\/claude-test: no usable cloud sign-in was found; sign in with gcloud/);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("the environment", () => {
+  it("adds no header, address or key to either client, and stays as it was", async () => {
+    const names = ["@anthropic-ai/sdk/client", "@anthropic-ai/vertex-sdk/client", "@anthropic-ai/foundry-sdk/client"].flatMap(variablesReadBy);
+    expect(names).toEqual(expect.arrayContaining(["ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FOUNDRY_API_KEY", "ANTHROPIC_VERTEX_PROJECT_ID"]));
+    for (const name of names) vi.stubEnv(name, name.endsWith("_URL") ? "http://127.0.0.1:9/another-address" : `another-${name}`);
+    for (const name of ["GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCLOUD_PROJECT", "ANTHROPIC_ORG_ID"]) vi.stubEnv(name, `another-${name}`);
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "X-Gateway-Secret: another-secret\nanthropic-version: another-version");
+    for (const [provider, credentials] of [[vertex, {}], [foundry, { apiKey: KEY }]] as const) {
+      replies.push(json(200, message([{ type: "text", text: "Hello." }])), streamed);
+      await adapter.chat(ask(provider), credentials);
+      await adapter.turn({ ...ask(provider), onText: () => {} }, credentials);
+    }
+    expect(seen).toHaveLength(4);
+    expect(JSON.stringify(seen)).not.toMatch(/another-|gateway/i);
+    expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toContain("another-secret");
   });
 });
 

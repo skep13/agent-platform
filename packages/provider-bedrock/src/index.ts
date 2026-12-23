@@ -125,6 +125,8 @@ const REFUSED_REASONS = ["content_filtered", "guardrail_intervened", "refusal"];
 const RUNTIME_HOST_PREFIX = "//bedrock-runtime.";
 const CONTROL_HOST_PREFIX = "//bedrock.";
 const IMAGE_FORMATS: Record<string, ImageFormat> = { "image/png": "png", "image/jpeg": "jpeg", "image/gif": "gif", "image/webp": "webp" };
+const USER_AGENT: [string, string?][] = [["aws-sdk-js"]];
+const TRACE_HEADERS_TAG = "TRACE_CONTEXT_PROPAGATION";
 const SILENT_LOGGER = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 
 const STATUS_OF_STREAM_ERROR: Record<string, number> = {
@@ -191,11 +193,20 @@ function signInWith(provider: ProviderInfo, credentials: Credentials): SignIn {
 
 function clientSettings(provider: ProviderInfo, credentials: Credentials, endpoint: string) {
   if (!provider.region) throw new KnownFailure(`${provider.id}: a Bedrock provider needs a region`);
-  return { region: provider.region, endpoint, maxAttempts: MAX_ATTEMPTS, logger: SILENT_LOGGER, ...signInWith(provider, credentials) };
+  return {
+    region: provider.region,
+    endpoint,
+    userAgentAppId: "",
+    defaultUserAgentProvider: async () => USER_AGENT,
+    maxAttempts: MAX_ATTEMPTS,
+    logger: SILENT_LOGGER,
+    ...signInWith(provider, credentials),
+  };
 }
 
 function runtimeClient(call: Call, provider: ProviderInfo, credentials: Credentials): BedrockRuntimeClient {
   const client = new BedrockRuntimeClient(clientSettings(provider, credentials, provider.baseUrl));
+  client.middlewareStack.removeByTag(TRACE_HEADERS_TAG);
   call.onFinish(() => client.destroy());
   return client;
 }
@@ -203,6 +214,7 @@ function runtimeClient(call: Call, provider: ProviderInfo, credentials: Credenti
 async function controlClient(call: Call, provider: ProviderInfo, credentials: Credentials): Promise<BedrockClient> {
   const { BedrockClient } = await import("@aws-sdk/client-bedrock");
   const client = new BedrockClient(clientSettings(provider, credentials, provider.baseUrl.replace(RUNTIME_HOST_PREFIX, CONTROL_HOST_PREFIX)));
+  client.middlewareStack.removeByTag(TRACE_HEADERS_TAG);
   call.onFinish(() => client.destroy());
   return client;
 }

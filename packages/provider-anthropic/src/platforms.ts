@@ -20,6 +20,8 @@ export type Platform = keyof typeof PLATFORM_SIGN_IN;
 export const isPlatform = (kind: string | undefined): kind is Platform => kind !== undefined && Object.hasOwn(PLATFORM_SIGN_IN, kind);
 
 const ENTRA_SCOPE = "https://ai.azure.com/.default";
+const HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS";
+const QUOTA_PROJECT_HEADER = "x-goog-user-project";
 
 export class SignInFailed extends Error {
   constructor() {
@@ -44,16 +46,35 @@ async function readEntraToken(): Promise<string> {
   }
 }
 
+function withoutVariable<T>(name: string, build: () => T): T {
+  const saved = process.env[name];
+  delete process.env[name];
+  try {
+    return build();
+  } finally {
+    if (saved !== undefined) process.env[name] = saved;
+  }
+}
+
+function withoutQuotaProject(send: Transport["fetch"]): Transport["fetch"] {
+  return (input, init) => {
+    const headers = new Headers(init?.headers);
+    if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) headers.delete(QUOTA_PROJECT_HEADER);
+    return (send ?? fetch)(input, { ...init, headers });
+  };
+}
+
 async function connectToVertex(provider: ProviderInfo, transport: Transport): Promise<Connection> {
   const { AnthropicVertex } = await import("@anthropic-ai/vertex-sdk");
-  const client = new AnthropicVertex({ ...transport, baseURL: `${provider.baseUrl}/v1`, region: provider.region ?? null, projectId: provider.project ?? null });
+  const settings = { ...transport, fetch: withoutQuotaProject(transport.fetch), baseURL: `${provider.baseUrl}/v1`, region: provider.region ?? null, projectId: provider.project ?? null };
+  const client = withoutVariable(HEADERS_VARIABLE, () => new AnthropicVertex(settings));
   return { messages: client.messages, headers: { Authorization: null, "X-Api-Key": null } };
 }
 
 async function connectToFoundry(provider: ProviderInfo, credentials: Credentials, transport: Transport): Promise<Connection> {
   const { AnthropicFoundry } = await import("@anthropic-ai/foundry-sdk");
   const token = credentials.apiKey ?? (await readEntraToken());
-  const client = new AnthropicFoundry({ ...transport, baseURL: `${provider.baseUrl}/anthropic`, resource: null, apiKey: token });
+  const client = withoutVariable(HEADERS_VARIABLE, () => new AnthropicFoundry({ ...transport, baseURL: `${provider.baseUrl}/anthropic`, resource: null, apiKey: token }));
   return { messages: client.messages, headers: credentials.apiKey ? { Authorization: null, "X-Api-Key": token } : { Authorization: `Bearer ${token}`, "X-Api-Key": null } };
 }
 

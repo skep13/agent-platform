@@ -414,8 +414,11 @@ providers:
   `vertex`; for `foundry` it may be your resource's `services.ai.azure.com` or
   `openai.azure.com` address and nothing else. Variables such as
   `AWS_ENDPOINT_URL` and `OPENAI_BASE_URL` change nothing, and a redirect is not
-  followed. The AWS regions in China, sovereign Azure clouds, private endpoints
-  and gateways are not supported.
+  followed. No variable adds a header either: `ANTHROPIC_CUSTOM_HEADERS`,
+  `OPENAI_CUSTOM_HEADERS` and `GOOGLE_CLOUD_QUOTA_PROJECT` are not used for these
+  kinds.
+- **Not supported:** the AWS regions in China, sovereign Azure clouds, private
+  endpoints and gateways.
 - **Where your text is processed.** A Bedrock model whose name starts with `us.`,
   `eu.` or `global.` is an inference profile, and AWS may run it in other regions
   than the one you set. `global` on Vertex AI is any region too. A Foundry
@@ -425,10 +428,12 @@ providers:
   goes to Anthropic's client and any other to Google's or OpenAI's. Keep `claude`
   in the name of a Claude deployment on Foundry.
 - **The model list.** Bedrock lists the text models and inference profiles of the
-  region, whether or not your account may use each. Vertex AI lists Google's
-  Gemini chat models; name Claude models in `include`. Foundry lists nothing to a
+  region, whether or not your account may use each. Vertex
+  AI lists Google's Gemini chat models; name Claude models in `include`. Foundry lists nothing to a
   model client, so `include` is required. With `include` only the sign-in is
-  checked: a name with a mistake shows up when it is first used.
+  checked: a name with a mistake shows up when it is first used. A key you name,
+  and any AWS sign-in, is then only found, not tried: `annex doctor` says so and
+  marks it neither good nor bad.
 - **The same rules as other cloud models:** data levels, masking of secrets,
   budgets, `vision: true` for images, and stop. They send tokens but no cost, so
   set a `price` before a spend limit can count them. Prompt caching is asked for

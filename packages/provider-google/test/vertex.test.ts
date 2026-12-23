@@ -85,6 +85,16 @@ describe("Gemini on Vertex AI", () => {
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
   });
 
+  it("takes no header, address or key from any variable its client or its sign-in reads", async () => {
+    for (const name of ["GOOGLE_VERTEX_BASE_URL", "GOOGLE_GEMINI_BASE_URL"]) vi.stubEnv(name, "http://127.0.0.1:9/another-address");
+    for (const name of ["GOOGLE_API_KEY", "GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION", "GCLOUD_PROJECT", "GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_GENAI_API_VERSION", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_ENTERPRISE"]) vi.stubEnv(name, `another-${name}`);
+    replies.push(json(200, reply([{ text: "Hello." }])), json(200, { publisherModels: [] }));
+    await adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "Hi" }] }, {});
+    await adapter.listModels(provider, {}, 3000);
+    expect(seen).toHaveLength(2);
+    expect(JSON.stringify(seen)).not.toMatch(/another-/);
+  });
+
   it("does not follow a redirect, so that neither the sign-in nor a message goes elsewhere", async () => {
     replies.push(elsewhere);
     await expect(adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "Hi" }] }, {})).rejects.toThrow(/^gcp\/gemini-test: /);

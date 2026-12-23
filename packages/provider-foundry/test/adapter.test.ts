@@ -1,5 +1,6 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -62,6 +63,11 @@ async function failureOf(work: Promise<unknown>): Promise<string> {
   return error!.message;
 }
 
+function variablesReadBy(entry: string): string[] {
+  const source = readFileSync(createRequire(import.meta.url).resolve(entry), "utf8");
+  return [...source.matchAll(/readEnv\)?\(["']([A-Z_]+)["']\)/g)].map((match) => match[1]!);
+}
+
 function standInAzureCli(script: string): void {
   writeFileSync(join(folder, "az"), `#!/bin/sh\n${script}\n`);
   chmodSync(join(folder, "az"), 0o755);
@@ -117,6 +123,20 @@ describe("signing in", () => {
     expect(JSON.stringify(seen[0]!.headers)).not.toMatch(/another-/);
   });
 
+  it("takes no header, address or key from any variable its client reads, and leaves them set", async () => {
+    const names = variablesReadBy("openai/client");
+    expect(names).toEqual(expect.arrayContaining(["OPENAI_CUSTOM_HEADERS", "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_ORG_ID"]));
+    for (const name of names) vi.stubEnv(name, `another-${name}`);
+    vi.stubEnv("OPENAI_BASE_URL", "http://127.0.0.1:9/another-address");
+    vi.stubEnv("OPENAI_CUSTOM_HEADERS", "X-Gateway-Secret: another-secret\nAuthorization: Bearer another-key");
+    replies.push(completion({ content: "Hello." }), stream([chunk({ role: "assistant", content: "Hello." }), chunk({}, "stop")]));
+    await adapter.chat(question(), { apiKey: KEY });
+    await adapter.turn(ask({ onText: () => {} }), { apiKey: KEY });
+    expect(seen).toHaveLength(2);
+    expect(JSON.stringify(seen)).not.toMatch(/another-|gateway/i);
+    expect(process.env.OPENAI_CUSTOM_HEADERS).toContain("another-secret");
+  });
+
   it.skipIf(process.platform === "win32")("uses the Entra sign-in of the Azure CLI, asks it for the Foundry scope, and keeps the token until it is due", async () => {
     const asked = join(folder, "asked");
     standInAzureCli(`echo "$@" >> '${asked}'\necho '{"accessToken":"${ENTRA_TOKEN}","expires_on":${Math.floor(Date.now() / 1000) + 3600}}'`);
@@ -124,7 +144,6 @@ describe("signing in", () => {
     await adapter.chat(question(), {});
     await adapter.chat(question(), {});
     expect(seen.map((request) => request.headers.authorization)).toEqual([`Bearer ${ENTRA_TOKEN}`, `Bearer ${ENTRA_TOKEN}`]);
-    const { readFileSync } = await import("node:fs");
     const calls = readFileSync(asked, "utf8").trim().split("\n");
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain("https://ai.azure.com");

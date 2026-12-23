@@ -1,4 +1,4 @@
-import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError, OpenAIError } from "openai";
+import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError, OpenAIError, type ClientOptions } from "openai";
 
 type Completion = OpenAI.Chat.Completions.ChatCompletion;
 type CompletionRequest = OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming;
@@ -86,6 +86,7 @@ const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const MAX_RETRIES = 2;
 const API_PATH = "/openai/v1";
 const ENTRA_SCOPE = "https://ai.azure.com/.default";
+const HEADERS_VARIABLE = "OPENAI_CUSTOM_HEADERS";
 const JSON_INSTRUCTION = "Reply with one JSON object and nothing else.";
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const ERROR_WORD = /^[A-Za-z_]{1,64}$/;
@@ -167,10 +168,20 @@ function fetchBoundTo(signal: AbortSignal): typeof fetch {
   return (input, init) => fetch(input, { ...init, redirect: "manual", signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }
 
+function withoutVariable<T>(name: string, build: () => T): T {
+  const saved = process.env[name];
+  delete process.env[name];
+  try {
+    return build();
+  } finally {
+    if (saved !== undefined) process.env[name] = saved;
+  }
+}
+
 async function connect(call: Call, provider: ProviderInfo, credentials: Credentials): Promise<Connection> {
   const token = credentials.apiKey ?? (await readEntraToken());
   call.signal.throwIfAborted();
-  const client = new OpenAI({
+  const settings: ClientOptions = {
     apiKey: token,
     adminAPIKey: null,
     organization: null,
@@ -181,7 +192,8 @@ async function connect(call: Call, provider: ProviderInfo, credentials: Credenti
     logLevel: "off",
     logger: SILENT_LOGGER,
     fetch: fetchBoundTo(call.signal),
-  });
+  };
+  const client = withoutVariable(HEADERS_VARIABLE, () => new OpenAI(settings));
   return { client, options: { signal: call.signal, timeout: call.timeoutMs, headers: { Authorization: `Bearer ${token}` } } };
 }
 

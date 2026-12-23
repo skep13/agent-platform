@@ -18,6 +18,7 @@ const NOVA = "amazon.nova-test-v1:0";
 interface Seen {
   url: string;
   authorization: string;
+  headers: IncomingMessage["headers"];
   body: any;
 }
 
@@ -39,7 +40,7 @@ function answer(req: IncomingMessage, res: ServerResponse): void {
   req.on("data", (chunk: Buffer) => chunks.push(chunk));
   req.on("end", () => {
     const text = Buffer.concat(chunks).toString("utf8");
-    seen.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? ""), body: text ? JSON.parse(text) : null });
+    seen.push({ url: req.url ?? "", authorization: String(req.headers.authorization ?? ""), headers: { ...req.headers }, body: text ? JSON.parse(text) : null });
     (replies.shift() ?? json(500, { message: "no reply queued" }))(res);
   });
 }
@@ -166,6 +167,33 @@ describe("signing in", () => {
     vi.stubEnv("AWS_ENDPOINT_URL_BEDROCK_RUNTIME", "http://127.0.0.1:9");
     replies.push(converse([{ text: "ok" }]));
     expect(await adapter.chat({ provider, model: CLAUDE, messages: [hello] }, {})).toBe("ok");
+  });
+
+  it("takes no header, address or key from the environment when a key is named", async () => {
+    const settings = {
+      AWS_ENDPOINT_URL: "http://127.0.0.1:9/another-address",
+      AWS_ENDPOINT_URL_BEDROCK: "http://127.0.0.1:9/another-address",
+      AWS_ENDPOINT_URL_BEDROCK_RUNTIME: "http://127.0.0.1:9/another-address",
+      AWS_BEARER_TOKEN_BEDROCK: "another-key",
+      AWS_ACCESS_KEY_ID: "another-key",
+      AWS_SECRET_ACCESS_KEY: "another-key",
+      AWS_SESSION_TOKEN: "another-key",
+      AWS_AUTH_SCHEME_PREFERENCE: "sigv4",
+      AWS_PROFILE: "another-profile",
+      AWS_ACCOUNT_ID: "another-account",
+      AWS_REGION: "another-region",
+      AWS_DEFAULT_REGION: "another-region",
+      AWS_SDK_UA_APP_ID: "another-app",
+      AWS_EXECUTION_ENV: "another-place",
+      AWS_LAMBDA_FUNCTION_NAME: "another-function",
+      _X_AMZN_TRACE_ID: "another-trace",
+    };
+    for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value);
+    replies.push(converse([{ text: "ok" }]), json(200, { modelSummaries: [] }), json(200, { inferenceProfileSummaries: [] }));
+    await adapter.chat({ provider, model: CLAUDE, messages: [hello] }, { apiKey: BEDROCK_KEY });
+    await adapter.listModels({ ...provider, baseUrl: controlAddress }, { apiKey: BEDROCK_KEY }, 3000);
+    expect(seen.map((request) => request.authorization)).toEqual(Array(3).fill(`Bearer ${BEDROCK_KEY}`));
+    expect(JSON.stringify(seen)).not.toMatch(/another-/);
   });
 
   it("says how to sign in when there is no sign-in, sending nothing", async () => {
