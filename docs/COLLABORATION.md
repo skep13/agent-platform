@@ -49,6 +49,8 @@ changes that touch the same files should be done one at a time, not in parallel.
   A new line added there needs its first words in `CODING_NOTES`, or it would be shared.
 - `Task.workedLocalOnly` stays on a task that ever worked as local-only. Tasks from before this change
   have no such mark, so only their current level and uploads count.
+- `strictestLevel` in `data-policy.ts` decides for tasks, chats and previews alike whether something may
+  be shared. A chat keeps the level it was made with, so its project's present level is asked as well.
 - Not tried: a real model showing a preview from a job, the desktop app, and a link through a real
   tunnel, from a phone, or in Safari or Firefox.
 

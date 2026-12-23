@@ -2125,7 +2125,9 @@ copied with any details stored inside it. Read the page before you send the link
 
 **What is refused.** A task that isn't finished, or was rejected (409). Anything
 `local-only`: a task that ever worked as `local-only`, or has a `local-only` upload,
-and previews of such tasks or chats (403). More than 1 MB of text or a page over
+and previews of such tasks or chats (403). The strictest of the work's own level, its
+project's level now and its uploads counts, each time a link is made or opened, and a
+level that can't be read is refused too. More than 1 MB of text or a page over
 5 MB (413). A 101st link (409).
 
 **What opens.** The link has 32 random bytes; only their SHA-256 is stored, in

@@ -318,13 +318,11 @@ export class ChatService {
     return l.project !== undefined && !this.deps.projects?.get(l.project);
   }
 
-  dataLevelOf(id: string): DataLevel | null {
-    const live = this.live.get(id);
-    if (live) return this.levelOf(live);
-    const saved = this.store.load(id);
-    if (!saved) return null;
-    const isProjectGone = saved.project !== undefined && !this.deps.projects?.get(saved.project);
-    return isProjectGone ? DATA_LEVEL_OF_REMOVED_PROJECT : (saved.data ?? this.guard.jobLevel(undefined, true));
+  dataLevelsOf(id: string): (DataLevel | undefined)[] | null {
+    const chat = this.live.get(id) ?? this.store.load(id);
+    if (!chat) return null;
+    const own = chat.data ?? this.guard.jobLevel(undefined, true);
+    return chat.project === undefined ? [own] : [own, this.deps.projects?.dataBase(chat.project, this.guard.installLevel)];
   }
 
   private levelOf(l: Live): DataLevel {

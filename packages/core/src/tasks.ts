@@ -854,9 +854,12 @@ export class TaskStore extends EventEmitter {
     return this.actions.read(this.find(id).id);
   }
 
-  isLocalOnly(id: string): boolean {
+  dataLevelsOf(id: string): (DataLevel | undefined)[] {
     const task = this.find(id);
-    return task.workedLocalOnly === true || this.jobOf(task).data === "local-only" || uploadsOf(task).some((u) => u.data === "local-only");
+    const project = task.options?.project;
+    const own = task.workedLocalOnly ? "local-only" : this.jobOf(task).data;
+    const ofProject = project === undefined ? [] : [this.projects?.dataBase(project, this.guard.installLevel)];
+    return [own, ...ofProject, ...uploadsOf(task).map((u) => u.data)];
   }
 
   noteShare(id: string, action: string, detail: string, result: string): void {

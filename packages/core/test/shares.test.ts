@@ -61,7 +61,7 @@ async function setup({ data, hosts = [], auth: mode = "token", answer = "The cap
   const owner = auth ? readFileSync(auth.ownerTokenPath, "utf8").trim() : "";
   const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
     running.app.request(`${LOCAL}${path}`, { method, headers: { ...(owner ? { authorization: `Bearer ${owner}` } : {}), "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const visit = (path: string, headers: Record<string, string> = {}, method = "GET") => running.app.request(`${LOCAL}${path}`, { method, headers });
+  const visit = (path: string, headers: Record<string, string> = {}, method = "GET", socket?: string) => running.app.request(`${LOCAL}${path}`, { method, headers }, socket === undefined ? undefined : { incoming: { socket: { remoteAddress: socket } } });
   const finished = async (id: string) => {
     while (["queued", "running"].includes(tasks.get(id)!.status)) await new Promise((done) => setTimeout(done, 5));
     return tasks.get(id)!;
@@ -179,6 +179,54 @@ describe("local-only work", () => {
     expect((await visit(open.json.path)).status).toBe(404);
     projects.update("home", { data: "allow" });
     expect((await visit(open.json.path)).status).toBe(404);
+  });
+
+  it("closes the links of a chat's preview when its project is closed or removed, and makes no new one", async () => {
+    const { chats, projects, share, show, visit, workspace } = await setup();
+    for (const [id, close] of [["closed", () => projects.update("closed", { data: "local-only" })], ["removed", () => projects.remove("removed")]] as const) {
+      projects.create({ id, data: "allow" }, "owner");
+      const chat = (await chats.create({ repo: workspace, model: "home/coder", project: id })).id;
+      const preview = show({ "a.md": "hi" }, "document", "a.md", {}, chat).id;
+      const made = await share({ preview });
+      expect((await visit(made.json.path)).status, id).toBe(200);
+      close();
+      expect((await visit(made.json.path)).status, id).toBe(404);
+      expect((await share({ preview })).status, id).toBe(403);
+    }
+  });
+
+  it("follows a closed project also for a task and its preview that were given a level of their own", async () => {
+    const { projects, run, share, show, visit } = await setup();
+    projects.create({ id: "home", data: "allow" }, "owner");
+    const task = (await run("open question", { project: "home", data: "allow" })).id;
+    const preview = show({ "a.md": "hi" }, "document", "a.md", {}, { task }).id;
+    const made = [await share({ task }), await share({ preview })];
+    projects.update("home", { data: "local-only" });
+    for (const { json } of made) expect((await visit(json.path)).status).toBe(404);
+    expect([(await share({ task })).status, (await share({ preview })).status]).toEqual([403, 403]);
+  });
+
+  it("refuses a preview marked offline, also when its chat is open", async () => {
+    const { share, show } = await setup();
+    expect((await share({ preview: show({ "a.md": "hi" }, "document", "a.md", { offline: true }).id })).status).toBe(403);
+  });
+
+  it("refuses a preview of a local-only chat, also when the preview is not marked offline", async () => {
+    const { share, show } = await setup({ data: "local-only" });
+    expect((await share({ preview: show({ "a.md": "hi" }, "document", "a.md").id })).status).toBe(403);
+  });
+
+  it("refuses a task with a local-only upload, and one with a level it cannot read", async () => {
+    const { run, share, tasks, visit } = await setup();
+    const withUpload = async (data: unknown) => {
+      const { id } = await run();
+      const { json } = await share({ task: id });
+      const created = tasks.get(id)!.events.find((e) => e.type === "created")!;
+      Object.assign(created, { uploads: [{ id: "u", name: "a.txt", type: "text/plain", kind: "text", size: 1, data }] });
+      return { again: (await share({ task: id })).status, old: (await visit(json.path)).status };
+    };
+    expect(await withUpload("allow")).toEqual({ again: 201, old: 200 });
+    for (const data of ["local-only", "secret", undefined]) expect(await withUpload(data), String(data)).toEqual({ again: 403, old: 404 });
   });
 });
 
@@ -342,6 +390,32 @@ describe("misusing a link", () => {
     expect((await from("8.8.4.4", json.path)).status).toBe(429);
     clock.now += 60_000;
     expect((await from("7.7.7.7", json.path)).status).toBe(200);
+  });
+
+  it("counts tries by the address a visitor connects from, whatever the visitor's headers say", async () => {
+    const { run, share, visit } = await setup({ hosts: [PUBLIC_NAME] });
+    const { json } = await share({ task: (await run()).id });
+    const from = (socket: string, claimed: string) => visit(json.path, { "x-forwarded-for": claimed }, "GET", socket);
+    for (let i = 0; i < 30; i++) expect((await from("7.7.7.7", `9.9.9.${i}`)).status).toBe(200);
+    expect((await from("7.7.7.7", "9.9.9.99")).status).toBe(429);
+    expect((await from("8.8.8.8", "9.9.9.99")).status).toBe(200);
+  });
+
+  it("refuses a request over 16 KB", async () => {
+    const { run, share } = await setup();
+    const task = (await run()).id;
+    expect((await share({ task, title: "x".repeat(16 * 1024) })).status).toBe(413);
+    expect((await share({ task, title: "x".repeat(15 * 1024) })).status).toBe(201);
+  });
+
+  it("refuses a 101st link until one is revoked", async () => {
+    const { run, send, share } = await setup();
+    const task = (await run()).id;
+    const first = await share({ task });
+    for (let i = 1; i < 100; i++) expect((await share({ task })).status).toBe(201);
+    expect((await share({ task })).status).toBe(409);
+    await send("DELETE", `/api/shares/${first.json.share.id}`);
+    expect((await share({ task })).status).toBe(201);
   });
 
   it("is sent with a strict policy, no referrer and no cache, also when it is wrong", async () => {

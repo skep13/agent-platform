@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { ChatService } from "./chat-service.js";
 import type { Config } from "./config.js";
+import { strictestLevel } from "./data-policy.js";
 import type { PreviewStore } from "./previews.js";
 import type { Env, RouteMount } from "./server.js";
 import { copyOfPreview, copyOfTask, NothingToShareError, ShareTooBigError, type PrivateNames } from "./share-copy.js";
@@ -18,6 +19,7 @@ const GIVEN_KEYS = new Set(["task", "preview", "days", "title"]);
 const FINISHED: TaskStatus[] = ["awaiting_approval", "done", "approved"];
 const LOOPBACK = ["127.0.0.1", "::1", "::ffff:127.0.0.1"];
 const LOCAL_ONLY = "This is local-only work, so it cannot be shared.";
+const UNKNOWN_LEVEL = "It cannot be read who may see this work, so it cannot be shared.";
 const OWNER_ONLY = "only the owner token can use share links";
 const HERE_ONLY = "This core answers only on this computer, so the link opens only on this computer. Nothing was opened up for it. docs/REMOTE.md says how to give the core a name other devices can reach.";
 
@@ -83,24 +85,29 @@ export function shareRoutes({ shares, tasks, chats, previews, server, privateNam
   const names: PrivateNames = { hosts: server.allowedHosts, paths: privateNames };
   const limit = new TryLimit(now);
 
-  const refuseTask = (id: string): void => {
-    const task = tasks.get(id);
-    if (!task) throw new ShareRefusal("No such task.", 404);
-    if (tasks.isLocalOnly(id)) throw new ShareRefusal(LOCAL_ONLY, 403);
-    if (task.status === "rejected") throw new ShareRefusal("This task was rejected, so there is nothing to share.", 409);
-  };
-
-  const refusePreview = (id: string): void => {
-    const preview = previews.get(id);
+  const levelsOf = (of: SharedItem): unknown[] => {
+    if ("task" in of) {
+      if (!tasks.get(of.task)) throw new ShareRefusal("No such task.", 404);
+      return tasks.dataLevelsOf(of.task);
+    }
+    const preview = previews.get(of.preview);
     if (!preview) throw new ShareRefusal("No such preview.", 404);
-    if (preview.offline) throw new ShareRefusal(LOCAL_ONLY, 403);
-    if (preview.task !== undefined) return refuseTask(preview.task);
-    const level = preview.chat === undefined ? null : (chats?.dataLevelOf(preview.chat) ?? null);
-    if (level === null) throw new ShareRefusal("The chat this preview belongs to is gone.", 404);
-    if (level === "local-only") throw new ShareRefusal(LOCAL_ONLY, 403);
+    const own = preview.offline ? ["local-only"] : [];
+    if (preview.task !== undefined) return [...own, ...levelsOf({ task: preview.task })];
+    const ofChat = preview.chat === undefined ? null : (chats?.dataLevelsOf(preview.chat) ?? null);
+    if (ofChat === null) throw new ShareRefusal("The chat this preview belongs to is gone.", 404);
+    return [...own, ...ofChat];
   };
 
-  const refuse = (of: SharedItem): void => ("task" in of ? refuseTask(of.task) : refusePreview(of.preview));
+  const taskOf = (of: SharedItem): string | undefined => ("task" in of ? of.task : previews.get(of.preview)?.task);
+
+  const refuse = (of: SharedItem): void => {
+    const level = strictestLevel(levelsOf(of));
+    if (level === null) throw new ShareRefusal(UNKNOWN_LEVEL, 403);
+    if (level === "local-only") throw new ShareRefusal(LOCAL_ONLY, 403);
+    const task = taskOf(of);
+    if (task !== undefined && tasks.get(task)?.status === "rejected") throw new ShareRefusal("This task was rejected, so there is nothing to share.", 409);
+  };
 
   const mayStillShow = (of: SharedItem): boolean => {
     try {
@@ -120,7 +127,6 @@ export function shareRoutes({ shares, tasks, chats, previews, server, privateNam
     return copyOfTask(task, title, names);
   };
 
-  const taskOf = (of: SharedItem): string | undefined => ("task" in of ? of.task : previews.get(of.preview)?.task);
   const note = (of: SharedItem, action: string, detail: string, result: string): void => {
     const task = taskOf(of);
     if (task !== undefined) tasks.noteShare(task, action, detail, result);
