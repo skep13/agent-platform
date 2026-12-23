@@ -38,6 +38,27 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · drew-codes-things · Fixes after a review of previews, coding workers and the install script
+
+- Previews: a local-only preview no longer has "Open ↗". In a tab of its own its page could set
+  `location.href`, or use a meta refresh, and send its text to another machine; in the pane both
+  are blocked. Other previews keep the link.
+- `jail.ts` hides opencode's and ArtyCode's logins (`~/.local/share/opencode`, `~/.config/arty-cli`,
+  and where the XDG variables move them). `jail-logins.test.ts` reads the list in SUBSCRIPTIONS.md
+  and checks it against the macOS and the Linux jail, so add a new CLI's folder to both.
+- A `subscription-usage.json` with a route's runs missing turns the workers off again: `{}` started
+  the run limits over. Only opencode and ArtyCode may be missing, and only both together.
+- README and SERVICE.md no longer pipe a script from `main` into `sh`. They clone, check out a tag
+  and run `install.sh --ref <tag>`. Left for the owner: this needs a release tag that has
+  `scripts/install.sh` in it.
+- `install.sh` reads the port with the `yaml` package, from `AGENT_PLATFORM_CONFIG` when that is set,
+  and both commands use that same config. An update is built in a folder beside the installed one
+  and put in place once it worked, so a failed `npm ci` leaves `annex` as it was.
+- Tests for guards that could be removed unnoticed, in all four branches. No behaviour changed in
+  the terminal session.
+- Left: a page in the pane can still open a new tab when the owner clicks in it, also in a
+  local-only preview (`allow-popups`).
+
 ### 2026-12-22 · drew-codes-things · Private keys and speed in `mask.ts`
 
 - `private-keys.ts` is new. From a `BEGIN` mark to its `END` mark everything is
