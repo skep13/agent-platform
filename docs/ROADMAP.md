@@ -366,11 +366,13 @@ stacked on #47, since merged and live):
   models through a line in their reply; a privacy policy at `/privacy`, a data download, and limits on
   how long logs, pictures and backups are kept.
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
+- **Since (2026-12-23):** lending for some hours a day or between two times; what each of your models
+  does on your own projects; checkpoints and stand-ins when a model drops mid-task; the text of PDFs,
+  once the host installs `pypdf`; uploaded pictures for models whose connector says they can see; a
+  lead model that reads the whole project and can send tasks back once. How each works is in
+  [network/README.md](../network/README.md).
 
-Still open: lending "hours a day"; your model's role on your own projects;
-images and PDFs reaching vision models; PDF reading; a lead model reviewing
-the whole project; checkpoints and stand-ins when a model drops mid-task;
-safeguarding if under-18s ever join (the terms say 18+ for now).
+Still open: safeguarding if under-18s ever join (the terms say 18+ for now).
 
 ## Provider work by milestone
 

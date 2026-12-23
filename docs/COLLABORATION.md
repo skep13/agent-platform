@@ -58,6 +58,28 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The open items of the global network
+
+- Hub: `lending.py` (when a model is lent, its role on its owner's projects), `carry.py` (beats, checkpoints,
+  stand-ins), `pdftext.py`, `pictures.py`, `lead.py`. A new module goes in `deploy/files.sh`;
+  `test_hub_upgrade.py` fails if the hub imports one that isn't there.
+- Databases upgrade when the hub starts. The test opens one made by the code from before this work
+  (`tests/fixtures/hub-before-lending.sql`). Connectors from before go on working: they send no beats, so they
+  keep the 15 minute limit, and they are told the names of pictures.
+- A job is counted in give to get when it is handed in, once. Before, every look or search on the way counted too.
+  After a restart, half-done tasks go back in line; before, they stayed stuck.
+- Everyone whose draft went into a task counts as its writer, so none of their owners' models may review it.
+  A lead may send back only what no model of its own owner had a hand in, except on a private project.
+- PDFs need `pypdf` (BSD-3-Clause), which nothing here installs. Without it a PDF is refused with the reason. The
+  process that reads one gives up files, network and programs with a seccomp filter, on Linux only. If a new
+  `pypdf` needs a system call that isn't in `SYSTEMS`, the PDF is called damaged: look there first.
+- `lead_review` is on, because NETWORK.md describes the step. `hub.py set lead_review off` turns it off. "Let the
+  best model lead" is not a choice in the settings: the hub picks the model that may judge the most.
+- The guide has the new parts. `help.html` and `guide-text.ts` were made with the code of `build.mjs`, without
+  npm, so run `npm run build:hub -w @agent-platform/chat-design -- --check` once.
+- Not tried: the real `pypdf`, with real PDFs; the filter on ARM64; a real model that sees; real models as lead
+  or stand-in; the hub on its host; `npm run check`, since `npm ci` could not reach the registry here.
+
 ### 2026-12-24 · drew-codes-things · A page cannot use the hiding of passwords against the owner
 
 - After a fourth review. A page could stop the core for minutes with some hundred password fields, and could mask its
