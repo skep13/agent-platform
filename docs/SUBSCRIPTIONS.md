@@ -267,7 +267,9 @@ In the sandbox neither can work, as [below](#what-annex-controls-and-what-it-doe
 opencode does not give up there, so Annex refuses it before it starts, on
 Linux and macOS alike, and counts nothing against its limits. Another worker
 takes the job, unless the job named opencode. On such a machine choose another
-worker or leave the route off. The refusal, how the arguments are read and the
+worker or leave the route off. A task container without network is refused the
+same way; `tasks.container.network: true` lifts that, for the containers of all
+jobs. The refusal, how the arguments are read and the
 clean-up below were tested with stand-in programs, not again with opencode or
 ArtyCode. Not tried: a task container with either program, macOS, Windows, and
 real sign-ins.
@@ -292,7 +294,7 @@ In practice: the host jail has no network and a private HOME, and a task
 container has no network unless the container setting allows it and no CLI
 login. A signed-in CLI therefore cannot reach its provider in either, and runs
 there fail (each failed run still counts toward the limits, except that opencode
-is refused in the jail before it starts). Today a run
+is refused before it starts in the jail and in a container without network). Today a run
 that can reach the provider needs a host with no jail (Windows, or Linux
 without bubblewrap) and no task container, plus `allowUnsandboxed: true` for
 that route. A jail or container that lets a signed-in CLI through safely is

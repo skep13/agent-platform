@@ -115,6 +115,10 @@ function asPlainRequest(id: SubscriptionId, instruction: string): string {
   return READS_LEADING_MARKS_AS_COMMANDS.has(id) && LEADING_MARK.test(instruction) ? ` ${instruction}` : instruction;
 }
 
+function refuseEndlessRetries(id: SubscriptionId, place: string, remedy: string): void {
+  if (RETRIES_WITHOUT_NETWORK.has(id)) throw new SubscriptionRefusedError(`opencode cannot reach a model from ${place}, which has no network, and would keep trying until the time limit, so it was not started. Choose another worker for this job, or ${remedy}`);
+}
+
 function launchOrRefuse(command: string, args: string[], env: Record<string, string>): Launch {
   try {
     return hostLaunch(command, args, env);
@@ -261,6 +265,7 @@ export class SubscriptionWorkers {
     if (options.container) {
       isolation = "container";
       const job = options.container;
+      if (!job.settings.network) refuseEndlessRetries(id, "a task container", "set tasks.container.network to true, which goes for the containers of all jobs");
       const name = containerName(job.taskId);
       command = job.runtime.command;
       env = containerRuntimeEnv(process.env);
@@ -273,7 +278,7 @@ export class SubscriptionWorkers {
       launchArgs = launch.args;
       windowsVerbatimArguments = launch.windowsVerbatimArguments;
       if ((options.jailAvailable ?? jailAvailable)()) {
-        if (RETRIES_WITHOUT_NETWORK.has(id)) throw new SubscriptionRefusedError(`opencode cannot reach a model from ${jailName()}, which has no network, and would keep trying until the time limit, so it was not started. Choose another worker for this job, or set subscriptions.${id}.enabled to false on this machine`);
+        refuseEndlessRetries(id, jailName(), `set subscriptions.${id}.enabled to false on this machine`);
         isolation = "jail";
         const jailed = jail(command, launchArgs, options.root, { readable: [command] });
         command = jailed.file;
