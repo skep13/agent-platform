@@ -128,6 +128,15 @@ describe.skipIf(ownPlatform === "win32")("what the macOS rules decide while a se
     expect(decide(args[1]!, "file-write-data", join(project, "a.txt"))).toBe(true);
     for (const path of [join(project, ".git", "hooks", "post-commit"), join(project, "nested", ".git", "config"), join(home, "notes.txt"), join(home, ".cargo", "bin", "cargo"), join(store.folder, "key")]) expect(decide(args[1]!, "file-write-data", path), path).toBe(false);
   });
+
+  it.each(Object.entries(starts))("%s makes no git folder where there is none", (_who, start) => {
+    vi.stubEnv("HOME", home);
+    setPlatform("darwin");
+    const { args, done } = start("/bin/true", [], join(home, "projects", "other"));
+    done();
+    expect(decide(args[1]!, "file-write-data", join(home, "projects", "other", "a.txt"))).toBe(true);
+    expect(decide(args[1]!, "file-write-data", join(home, "projects", "other", ".git", "config"))).toBe(false);
+  });
 });
 
 describe("other ways to the folder", () => {
