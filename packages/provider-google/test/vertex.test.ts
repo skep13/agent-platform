@@ -95,6 +95,13 @@ describe("Gemini on Vertex AI", () => {
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
   });
 
+  it("does not take a model name that is refused for a missing sign-in", async () => {
+    await expect(adapter.turn({ provider, model: "gemini..test", messages: [hello] }, {})).rejects.toThrow(/^gcp\/gemini\.\.test: Google's client did not accept this request, so nothing was sent; check the name of the model$/);
+    expect(seen).toEqual([]);
+    replies.push(json(404, { error: { code: 404, status: "NOT_FOUND", message: TOKEN } }));
+    await expect(adapter.turn({ provider, model: MODEL, messages: [hello] }, {})).rejects.toThrow(/^gcp\/gemini-test: HTTP 404 NOT_FOUND$/);
+  });
+
   it("does not follow a redirect, so that neither the sign-in nor a message goes elsewhere", async () => {
     replies.push(elsewhere);
     await expect(adapter.chat({ provider, model: MODEL, messages: [{ role: "user", content: "Hi" }] }, {})).rejects.toThrow(/^gcp\/gemini-test: /);

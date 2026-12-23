@@ -115,6 +115,13 @@ class KnownFailure extends Error {
   }
 }
 
+class SignInFailed extends Error {
+  constructor() {
+    super("sign-in failed");
+    this.name = "SignInFailed";
+  }
+}
+
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 function imagePart(where: string, image: ImageInput): Part {
@@ -274,7 +281,8 @@ function signInAdvice(call: Call, status: number): string {
 function failureText(call: Call, error: unknown): string {
   if (error instanceof KnownFailure) return error.message;
   if (error instanceof ApiError && Number.isInteger(error.status)) return `${call.where}: HTTP ${error.status}${apiStatusWord(error)}${signInAdvice(call, error.status)}`;
-  if (call.isVertex && !call.hasReachedApi()) return `${call.where}: no usable Google Cloud sign-in was found; ${VERTEX_SIGN_IN}`;
+  if (error instanceof SignInFailed) return `${call.where}: no usable Google Cloud sign-in was found; ${VERTEX_SIGN_IN}`;
+  if (call.isVertex && !call.hasReachedApi()) return `${call.where}: Google's client did not accept this request, so nothing was sent; check the name of the model`;
   const codes = errorCodes(error);
   if (codes.some((code) => TIMEOUT_CODE.test(code))) return `${call.where}: the connection timed out`;
   if (codes.some((code) => CONNECTION_CODE.test(code))) return `${call.where}: the connection to the API failed`;
@@ -322,7 +330,13 @@ async function runCall<T>(where: string, provider: ProviderInfo, credentials: Cr
   const call = startCallOrExplain(where, provider, accessFor(where, provider, credentials), timeoutMs, callerSignal);
   return explainFailures(call, async () => {
     call.signal.throwIfAborted();
-    return run(call);
+    try {
+      return await run(call);
+    } catch (e) {
+      const mayLackSignIn = call.isVertex && !call.hasReachedApi() && !(e instanceof KnownFailure);
+      if (mayLackSignIn) await checkVertexSignIn();
+      throw e;
+    }
   });
 }
 
@@ -519,7 +533,11 @@ function canGenerateContent(model: Model): boolean {
 
 async function checkVertexSignIn(): Promise<void> {
   const { GoogleAuth } = await import("google-auth-library");
-  await new GoogleAuth({ scopes: VERTEX_SCOPE }).getAccessToken();
+  try {
+    await new GoogleAuth({ scopes: VERTEX_SCOPE }).getAccessToken();
+  } catch {
+    throw new SignInFailed();
+  }
 }
 
 async function listVertexModelIds(call: Call, include: string[] | undefined): Promise<string[]> {
