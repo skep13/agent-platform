@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +15,14 @@ const source = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
 /** The path as the script's own shell writes it: Git's sh has /c/x for C:\x. */
 const posix = (path: string) => path.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replace(/\\/g, "/");
 
+const YAML = dirname(createRequire(new URL("../../core/package.json", import.meta.url)).resolve("yaml/package.json"));
+
 const FAKES: Record<string, string> = {
   uname: "echo Linux",
   id: "echo 1000",
-  node: 'case "$1" in -p) echo 22 ;; *) echo v22.0.0 ;; esac',
-  npm: 'echo "npm $*" >> "$FAKE_LOG"',
+  node: `case "$1" in -p) echo 22 ;; --input-type=*) exec '${posix(process.execPath)}' "$@" ;; *) echo v22.0.0 ;; esac`,
+  npm: `echo "npm $*" >> "$FAKE_LOG"
+[ "$1" != ci ] || { mkdir -p packages/core node_modules && ln -s '${posix(YAML)}' node_modules/yaml; }`,
   git: `echo "git $*" >> "$FAKE_LOG"
 case "$*" in
   *"clone "*) for last; do :; done; mkdir -p "$last/.git/info" "$last/packages/cli/dist" ;;
@@ -147,5 +151,43 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
       expect(manual(path), path).toMatch(/git checkout <tag>\r?\nsh scripts\/install\.sh --ref <tag>/);
     }
     expect(source).not.toMatch(/curl[^\n]*\| sh/);
+  });
+
+  it.each([
+    ["a remark after it", "server:\n  port: 45871 # mine\n", "45871"],
+    ["other spacing and quotes", 'dataDir: ./data\nserver:\n      auth: token\n      "port":   "45871"\n', "45871"],
+    ["the section on one line", "server: { host: 127.0.0.1, port: 45871 }\n", "45871"],
+    ["a port of something else first", "other:\n  port: 9\nserver:\n  port: 45871\n", "45871"],
+    ["no port, which is the core's own default", "server:\n  auth: token\n", "4400"],
+  ])("reads the port of a config with %s", (_what, config, port) => {
+    const m = machine();
+    mkdirSync(dirname(m.config));
+    writeFileSync(m.config, config);
+    const r = m.run([], { ORIEL_PORT: "5123" });
+    expect(r.out).toContain("Installed.");
+    expect(readFileSync(m.annex, "utf8")).toContain(`http://127.0.0.1:${port}}`);
+    expect(readFileSync(m.config, "utf8")).toBe(config);
+  });
+
+  it("points both commands at your own AGENT_PLATFORM_CONFIG and at its port", () => {
+    const m = machine();
+    const mine = join(m.top, "mine.yaml");
+    writeFileSync(mine, "server:\n  port: 45871\n");
+    expect(m.run([], { AGENT_PLATFORM_CONFIG: posix(mine) }).code).toBe(0);
+    expect(readFileSync(m.annex, "utf8")).toContain("http://127.0.0.1:45871");
+    for (const command of [m.annex, `${m.annex}-core`]) expect(readFileSync(command, "utf8")).toContain(`AGENT_PLATFORM_CONFIG:=${posix(mine)}}`);
+    expect(existsSync(m.config)).toBe(false);
+  });
+
+  it("stops before it writes the commands when the config cannot be read", () => {
+    const m = machine();
+    mkdirSync(dirname(m.config));
+    for (const config of ["server: [", "server:\n  port: soon\n"]) {
+      writeFileSync(m.config, config);
+      const r = m.run();
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("cannot read server.port from");
+      expect(existsSync(m.annex)).toBe(false);
+    }
   });
 });

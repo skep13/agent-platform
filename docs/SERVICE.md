@@ -653,7 +653,8 @@ installs `main` as it is that day, not the tag you checked out.
   `npm ci` and `npm run build` there.
 - It writes two commands to `~/.local/bin` (`--bin`, or `ORIEL_BIN`): `annex`,
   and `annex-core`, which starts the core in the terminal. Both default
-  `AGENT_PLATFORM_CONFIG` to `~/.annex/config.yaml`; `annex` also defaults
+  `AGENT_PLATFORM_CONFIG` to the config of the install: your own if that
+  variable is set when the script runs, else `~/.annex/config.yaml`; `annex` also defaults
   `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
   folder, and `ANNEX_SERVER` to the port in the config.
 - It writes `~/.annex/config.yaml` only when it is missing and

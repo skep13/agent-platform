@@ -15,6 +15,14 @@ PORT="${ORIEL_PORT:-4400}"
 SERVICE=0
 MARK=".installed-by-install-sh"
 
+READ_PORT='
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+const port = Number(parse(readFileSync(process.argv[1], "utf8"))?.server?.port ?? 4400);
+if (!Number.isInteger(port)) throw new Error("server.port is not a number");
+console.log(port);
+'
+
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
@@ -65,6 +73,12 @@ esac
 plain "HOME" "$HOME"
 plain "--dir" "$DIR"
 plain "--bin" "$BIN"
+CONFIG="${AGENT_PLATFORM_CONFIG:-$CONFIG_HOME/config.yaml}"
+case "$CONFIG" in
+  /*) ;;
+  *) CONFIG="$DIR/packages/core/$CONFIG" ;;
+esac
+plain "AGENT_PLATFORM_CONFIG" "$CONFIG"
 case "$REF" in "" | -* | *:*) fail "--ref must be a branch or tag, not \"$REF\"" ;; esac
 case "$REPO" in "" | -*) fail "ORIEL_REPO must be a repository address" ;; esac
 case "$PORT" in "" | *[!0-9]*) fail "ORIEL_PORT must be a number" ;; esac
@@ -99,6 +113,9 @@ say "Installing packages (this takes a minute)"
 (cd "$DIR" && npm ci --no-audit --no-fund --update-notifier=false --loglevel=error)
 say "Building"
 (cd "$DIR" && npm run build --silent >/dev/null)
+if [ -f "$CONFIG" ]; then
+  PORT="$(cd "$DIR/packages/core" && "$NODE" --input-type=module -e "$READ_PORT" "$CONFIG")" || fail "cannot read server.port from $CONFIG. Correct that file, then run this again."
+fi
 
 # ---- the commands
 mkdir -p "$BIN"
@@ -110,20 +127,17 @@ write_command() { # name, script
   printf '%s\n' "$2" > "$target"
   chmod 755 "$target"
 }
-CONFIG="$CONFIG_HOME/config.yaml"
-[ ! -f "$CONFIG" ] || PORT="$(sed -n 's/^  port: *\([0-9][0-9]*\) *$/\1/p' "$CONFIG" | head -n 1)"
-[ -n "$PORT" ] || PORT=4400
 # The config and data folder default to ~/.annex, so the commands work from any folder.
 write_command annex "#!/bin/sh
 # $MARK: the annex command from $DIR. Run install.sh again to update.
-: \"\${AGENT_PLATFORM_CONFIG:=$CONFIG_HOME/config.yaml}\"
+: \"\${AGENT_PLATFORM_CONFIG:=$CONFIG}\"
 : \"\${ANNEX_DATA_DIR:=$CONFIG_HOME/data}\"
 : \"\${ANNEX_SERVER:=http://127.0.0.1:$PORT}\"
 export AGENT_PLATFORM_CONFIG ANNEX_DATA_DIR ANNEX_SERVER
 exec \"$NODE\" \"$DIR/packages/cli/dist/main.js\" \"\$@\""
 write_command annex-core "#!/bin/sh
 # $MARK: starts the core from $DIR in this terminal. Ctrl-C stops it.
-: \"\${AGENT_PLATFORM_CONFIG:=$CONFIG_HOME/config.yaml}\"
+: \"\${AGENT_PLATFORM_CONFIG:=$CONFIG}\"
 export AGENT_PLATFORM_CONFIG
 cd \"$DIR/packages/core\" && exec \"$NODE\" dist/main.js \"\$@\""
 
