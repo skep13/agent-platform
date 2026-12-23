@@ -132,6 +132,13 @@ describe("building the docs site", () => {
   const OUTSIDE_REPOSITORY = "it leads outside the repository";
   const picturePage = (target: string) => ({ "docs/GUIDE.md": `# Guide\n\n## Set up\n\n![a](${target})` });
 
+  it("stops on a link that leads out of the repository, even to a file that is there", () => {
+    const { from, build } = fixture({ "docs/GUIDE.md": "# Guide\n\n## Set up\n\n[out](../../outside.md)" });
+    const outside = join(dirname(from), "outside.md");
+    writeFileSync(outside, "# Outside\n");
+    expect(build).toThrow("docs/GUIDE.md: broken link ../../outside.md");
+  });
+
   it("stops on a picture that is hidden or is not a picture, and copies nothing", () => {
     const cases = [
       ["../.env", ".env", HIDDEN],
