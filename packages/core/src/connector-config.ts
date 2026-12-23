@@ -15,9 +15,17 @@ export interface MatrixSettings {
   tokenEnv: string;
 }
 
+export interface WebhookSettings {
+  enabled: boolean;
+  url: string;
+  ownerIds: string[];
+  secretEnv: string;
+}
+
 export interface ConnectorSettings {
   slack: SlackSettings | null;
   matrix: MatrixSettings | null;
+  webhook: WebhookSettings | null;
 }
 
 const MAX_OWNERS = 20;
@@ -26,10 +34,11 @@ const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SLACK_USER = /^[UW][A-Z0-9]+$/;
 const MATRIX_USER = /^@[\w.=/+-]{1,200}:[A-Za-z0-9.:[\]-]{1,200}$/;
 const MATRIX_ROOM = /^![^\s/?#]{1,254}$/;
+const WEBHOOK_USER = /^[\w.:@+-]{1,128}$/;
 
 export function normalizeConnectors(raw: unknown): ConnectorSettings {
-  const section = raw === undefined || raw === null ? {} : map(raw, ["slack", "matrix"], "connectors");
-  return { slack: normalizeSlack(section.slack), matrix: normalizeMatrix(section.matrix) };
+  const section = raw === undefined || raw === null ? {} : map(raw, ["slack", "matrix", "webhook"], "connectors");
+  return { slack: normalizeSlack(section.slack), matrix: normalizeMatrix(section.matrix), webhook: normalizeWebhook(section.webhook) };
 }
 
 function normalizeSlack(raw: unknown): SlackSettings | null {
@@ -61,6 +70,17 @@ function normalizeMatrix(raw: unknown): MatrixSettings | null {
     roomId: given.roomId,
     ownerIds: owners(given.ownerIds, MATRIX_USER, "connectors.matrix.ownerIds"),
     tokenEnv: variableName(given.tokenEnv ?? "ANNEX_MATRIX_TOKEN", "connectors.matrix.tokenEnv"),
+  };
+}
+
+function normalizeWebhook(raw: unknown): WebhookSettings | null {
+  if (raw === undefined || raw === null) return null;
+  const given = map(raw, ["enabled", "url", "ownerIds", "secretEnv"], "connectors.webhook");
+  return {
+    enabled: onOrOff(given.enabled ?? false, "connectors.webhook.enabled"),
+    url: safeAddress(given.url, "connectors.webhook.url"),
+    ownerIds: owners(given.ownerIds, WEBHOOK_USER, "connectors.webhook.ownerIds"),
+    secretEnv: variableName(given.secretEnv ?? "ANNEX_WEBHOOK_SECRET", "connectors.webhook.secretEnv"),
   };
 }
 

@@ -1,0 +1,274 @@
+import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { serve } from "@hono/node-server";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Auth } from "../src/auth.js";
+import { normalizeConfig } from "../src/config.js";
+import { ConnectorRegistry } from "../src/connectors.js";
+import { Registry } from "../src/registry.js";
+import { createApp, type AppExtras } from "../src/server.js";
+import { TaskStore } from "../src/tasks.js";
+import { WebhookConnector } from "../src/webhook.js";
+
+const KEY = randomBytes(32);
+const SECRET = `whsec_${KEY.toString("base64")}`;
+const HELLO = "hello";
+
+const signatureOf = (key: Buffer, id: string, timestamp: string, body: string) => `v1,${createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest("base64")}`;
+
+class FakeReceiver {
+  got: { id: string; at: number; body: any; raw: string; headers: Record<string, string> }[] = [];
+  forged = 0;
+  down = false;
+  rateLimit = "";
+  url = "";
+  private server = createServer(async (req, res) => {
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(Buffer.from(part));
+    const raw = Buffer.concat(parts).toString();
+    const headers = { id: String(req.headers["webhook-id"]), timestamp: String(req.headers["webhook-timestamp"]), signature: String(req.headers["webhook-signature"]) };
+    if (headers.signature !== signatureOf(KEY, headers.id, headers.timestamp, raw)) this.forged++;
+    if (this.down) return void res.writeHead(500).end(`saw ${SECRET}`);
+    this.got.push({ id: headers.id, at: Date.now(), body: JSON.parse(raw), raw, headers });
+    if (this.rateLimit) {
+      res.writeHead(429, { "retry-after": this.rateLimit }).end();
+      this.rateLimit = "";
+      return;
+    }
+    res.writeHead(204).end();
+  });
+
+  async start() {
+    await new Promise<void>((resolve) => this.server.listen(0, "127.0.0.1", resolve));
+    this.url = `http://127.0.0.1:${(this.server.address() as { port: number }).port}/annex`;
+  }
+
+  async close() {
+    this.server.closeAllConnections();
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  of(type: string) {
+    return this.got.filter((g) => g.body.type === type);
+  }
+}
+
+let receiver: FakeReceiver;
+let webhook: WebhookConnector;
+let controller: AbortController;
+let clock: number;
+const receive = vi.fn(async (_message: unknown) => "answer");
+const settings = () => ({ enabled: true, url: receiver.url, ownerIds: ["ann", "ben"], secretEnv: "TEST_WEBHOOK" });
+const make = (env: NodeJS.ProcessEnv = { TEST_WEBHOOK: SECRET }) => new WebhookConnector(settings(), receive, { env, reconnectMs: 20, checkEveryMs: 50, now: () => clock });
+const settledOf = (answer: Promise<unknown>) => Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve("still open"), 60))]);
+
+function signed(payload: unknown, over: { key?: Buffer; id?: string; at?: number } = {}) {
+  const body = typeof payload === "string" ? payload : JSON.stringify(payload);
+  const id = over.id ?? `msg_${randomUUID()}`;
+  const timestamp = String(Math.floor((over.at ?? clock) / 1000));
+  return { id, timestamp, signature: signatureOf(over.key ?? KEY, id, timestamp, body), body };
+}
+
+const message = (over: Record<string, unknown> = {}) => ({ type: "message", user: "ann", channel: "desk", text: "hello", ...over });
+const send = (payload: unknown, over: Parameters<typeof signed>[1] = {}) => webhook.accept(signed(payload, over));
+
+async function asked(text: string) {
+  return vi.waitFor(() => {
+    const question = receiver.of("question").find((q) => q.body.text === text);
+    expect(question).toBeDefined();
+    return question!;
+  });
+}
+
+beforeEach(async () => {
+  receive.mockReset().mockImplementation(async () => "answer");
+  clock = Date.now();
+  receiver = new FakeReceiver();
+  await receiver.start();
+  controller = new AbortController();
+  webhook = make();
+  webhook.start(controller.signal);
+  await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
+});
+
+afterEach(async () => {
+  controller.abort();
+  webhook.stop();
+  await receiver.close();
+});
+
+it("passes on a signed message from an owner and signs what it sends back", async () => {
+  expect(send(message())).toEqual({ status: 202, body: { ok: true } });
+  await vi.waitFor(() => expect(receiver.of("text").map((g) => g.body)).toEqual([{ type: "text", channel: "desk", text: "answer" }]));
+  expect(receive.mock.calls).toEqual([[{ connector: "webhook", channel: "desk", user: "ann", text: "hello" }]]);
+  expect(receiver.forged).toBe(0);
+  expect(receiver.of(HELLO).length).toBeGreaterThan(0);
+});
+
+it("refuses a wrong key, a changed body, a missing header, an old or early time and an unknown person", () => {
+  expect(send(message(), { key: randomBytes(32) }).status).toBe(401);
+  expect(webhook.accept({ ...signed(message()), body: JSON.stringify(message({ text: "job: other" })) }).status).toBe(401);
+  expect(webhook.accept({ ...signed(message()), id: "msg_other" }).status).toBe(401);
+  expect(webhook.accept({ ...signed(message()), signature: undefined }).status).toBe(401);
+  expect(webhook.accept({ ...signed(message()), signature: "" }).status).toBe(401);
+  expect(send(message(), { at: clock + 301_000 }).status).toBe(401);
+  expect(send(message({ user: "eve" })).status).toBe(403);
+  expect(send(message({ user: ["ann"] })).status).toBe(403);
+  expect(receive).not.toHaveBeenCalled();
+});
+
+it("refuses a message older than five minutes, and one signed before this start", () => {
+  const start = clock;
+  expect(send(message(), { at: start - 2000 }).status).toBe(401);
+  clock = start + 400_000;
+  expect(send(message(), { at: start + 90_000 }).status).toBe(401);
+  expect(send(message(), { at: start + 110_000 }).status).toBe(202);
+});
+
+it("takes a message once, however often it is sent again", async () => {
+  const once = signed(message(), { at: clock + 200_000 });
+  expect(webhook.accept(once).status).toBe(202);
+  expect(webhook.accept(once)).toEqual({ status: 200, body: { ok: true, repeated: true } });
+  clock += 450_000;
+  expect(webhook.accept(once)).toEqual({ status: 200, body: { ok: true, repeated: true } });
+  clock += 60_000;
+  expect(webhook.accept(once).status).toBe(401);
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+});
+
+it("accepts any of several signatures, for a change of secret at the sender", () => {
+  const given = signed(message());
+  expect(webhook.accept({ ...given, signature: `v1a,other v1,${"A".repeat(43)}= ${given.signature}` }).status).toBe(202);
+});
+
+it("counts one answer, to one question, by the person it was put to", async () => {
+  const first = webhook.confirm("First?", controller.signal);
+  const second = webhook.confirm("Second?", controller.signal);
+  const one = await asked("First?");
+  const two = await asked("Second?");
+  expect(one.body).toMatchObject({ user: "ann", question: expect.any(String), expiresAt: expect.any(String) });
+  const answer = (over: Record<string, unknown> = {}) => send({ type: "answer", user: "ann", question: one.body.question, answer: "allow", ...over }).status;
+  expect(answer({ user: "ben" })).toBe(403);
+  expect(answer({ user: "eve" })).toBe(403);
+  expect(answer({ question: randomUUID() })).toBe(409);
+  expect(answer({ answer: "yes" })).toBe(400);
+  expect(answer({ answer: true })).toBe(400);
+  expect(await settledOf(first)).toBe("still open");
+  expect(answer()).toBe(202);
+  expect(answer({ answer: "deny" })).toBe(409);
+  expect(await first).toEqual({ yes: true, who: "ann" });
+  expect(await settledOf(second)).toBe("still open");
+  expect(answer({ question: two.body.question, answer: "deny" })).toBe(202);
+  expect(await second).toEqual({ yes: false, who: "ann" });
+  await vi.waitFor(() => expect(receiver.of("closed").map((g) => [g.body.question, g.body.outcome])).toEqual([[one.body.question, "allowed"], [two.body.question, "denied"]]));
+});
+
+it("never takes words for a yes, nor its own question sent back", async () => {
+  const answer = webhook.confirm("Run it?", controller.signal);
+  const question = await asked("Run it?");
+  for (const text of ["yes", "allow", `allow ${question.body.question}`, question.raw]) expect(send(message({ text })).status).toBe(202);
+  expect(webhook.accept({ ...question.headers, body: question.raw } as Parameters<typeof webhook.accept>[0]).status).toBe(400);
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(4));
+  expect(await settledOf(answer)).toBe("still open");
+  webhook.stop();
+  expect(await answer).toEqual({ yes: false, who: "" });
+});
+
+it("denies on abort, on timeout and when the question cannot be delivered", async () => {
+  const abort = new AbortController();
+  const aborted = webhook.confirm("Cancel?", abort.signal);
+  await asked("Cancel?");
+  abort.abort();
+  expect(await aborted).toEqual({ yes: false, who: "" });
+  expect(await webhook.confirm("Late?", controller.signal, 50)).toEqual({ yes: false, who: "" });
+  receiver.down = true;
+  expect(await webhook.confirm("Undelivered?", controller.signal)).toEqual({ yes: false, who: "" });
+  expect(webhook.status().pendingApprovals).toBe(0);
+});
+
+it("posts no secret, and leaves a question that holds one to the app", async () => {
+  await webhook.send("desk", `it is ${SECRET} or ${SECRET.slice(6)} or ghp_${"a1".repeat(18)}`);
+  expect(receiver.of("text")[0]!.body.text).toBe("it is [secret hidden] or [secret hidden] or [secret hidden]");
+  await expect(webhook.confirm(`Run TOOL_TOKEN=abc123def456 tool?`, controller.signal)).rejects.toThrow(/answer it in the app/);
+  expect(receiver.of("question")).toEqual([]);
+  expect(receiver.of("text")[1]!.body).toMatchObject({ channel: "alerts", text: expect.stringContaining("looks like a secret") });
+});
+
+it("is not reachable while its address fails, and comes back by itself", async () => {
+  const registry = new ConnectorRegistry([webhook]);
+  receiver.down = true;
+  await vi.waitFor(() => expect(registry.reachable()).toBe(false));
+  expect(webhook.status().error).toBe("Webhook delivery failed");
+  receiver.down = false;
+  await vi.waitFor(() => expect(registry.reachable()).toBe(true));
+  expect(registry.alertChannels().map((c) => c.name)).toEqual(["webhook"]);
+});
+
+it("waits as long as a rate limit says and sends the same id again", async () => {
+  webhook.stop();
+  webhook = new WebhookConnector(settings(), receive, { env: { TEST_WEBHOOK: SECRET }, reconnectMs: 20 });
+  webhook.start(controller.signal);
+  await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
+  receiver.rateLimit = "1";
+  await webhook.send("desk", "limited");
+  const [first, second] = receiver.of("text");
+  expect(second!.at - first!.at).toBeGreaterThanOrEqual(950);
+  expect(second!.id).toBe(first!.id);
+});
+
+it("refuses more messages than it can hold", async () => {
+  receive.mockImplementation(() => new Promise(() => undefined));
+  const statuses = Array.from({ length: 101 }, () => send(message()).status);
+  expect(statuses.filter((s) => s === 202)).toHaveLength(100);
+  expect(statuses.at(-1)).toBe(429);
+});
+
+it("names the variable of a missing or weak secret, never its value", async () => {
+  webhook.stop();
+  for (const [value, problem] of [[undefined, "is missing"], ["whsec_c2hvcnQ=", "24 to 64 random bytes"], [KEY.toString("base64"), "must hold whsec_"]] as const) {
+    const connector = make({ TEST_WEBHOOK: value });
+    connector.start(controller.signal);
+    await vi.waitFor(() => expect(connector.status().error).toContain(problem));
+    expect(connector.accept(signed(message())).status).toBe(401);
+    if (value) expect(JSON.stringify(connector.status())).not.toContain(value);
+    connector.stop();
+  }
+  expect(webhook.accept(signed(message())).status).toBe(503);
+});
+
+it("is reached over HTTP without a token only when it is on, and opens nothing else", async () => {
+  const config = normalizeConfig({});
+  const registry = new Registry(config, async () => []);
+  const over = async (extras: AppExtras, path: string, request: ReturnType<typeof signed>) => {
+    const tasks = new TaskStore(registry, async () => "answer", null);
+    const app = createApp(config, registry, tasks, new Auth(mkdtempSync(join(tmpdir(), "webhook-route-"))), undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, extras);
+    const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 });
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    try {
+      const response = await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}${path}`, { method: "POST", headers: { "webhook-id": request.id, "webhook-timestamp": request.timestamp, "webhook-signature": request.signature }, body: request.body });
+      return response.status;
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  };
+  const path = "/api/connectors/webhook";
+  expect(await over({ webhook }, path, signed(message()))).toBe(202);
+  expect(await over({ webhook }, path, signed(message(), { key: randomBytes(32) }))).toBe(401);
+  expect(await over({ webhook }, path, signed(message({ text: "x".repeat(300_000) })))).toBe(413);
+  expect(await over({ webhook }, "/api/tasks", signed(message()))).toBe(401);
+  expect(await over({}, path, signed(message()))).toBe(401);
+  expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("is off by default and checks its settings", () => {
+  const given = { url: "https://hooks.example.org/annex", ownerIds: ["ann"] };
+  const read = (webhookSettings: unknown) => normalizeConfig({ connectors: { webhook: webhookSettings } }).connectors.webhook;
+  expect(normalizeConfig({}).connectors.webhook).toBeNull();
+  expect(read(given)).toEqual({ enabled: false, url: given.url, ownerIds: ["ann"], secretEnv: "ANNEX_WEBHOOK_SECRET" });
+  for (const wrong of [{ url: "http://hooks.example.org" }, { url: "https://u:p@hooks.example.org" }, { url: "https://hooks.example.org/?key=1" }, { ownerIds: [] }, { ownerIds: [7] }, { secret: SECRET }, { secretEnv: SECRET }]) {
+    expect(() => read({ ...given, ...wrong }), JSON.stringify(wrong)).toThrow();
+  }
+});

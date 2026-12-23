@@ -37,6 +37,7 @@ import { DATA_LEVELS, isDataLevel, readProviderRule, type ProviderRule } from ".
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 import type { DoctorCheck } from "./ops-doctor.js";
+import type { WebhookReceiver } from "./webhook.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
@@ -151,6 +152,7 @@ const PUBLIC_ROUTES = [
   { method: "POST", path: "/api/logout" },
   { method: "GET", path: "/api/core-proof" },
 ];
+const WEBHOOK_PATH = "/api/connectors/webhook";
 const SHARED_PAGE = /^\/api\/shared\/[^/]+$/;
 const PROOF_PART = /^[0-9a-f]{64}$/;
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
@@ -163,6 +165,7 @@ export type RouteMount = (app: Hono<Env>) => void;
 export interface AppExtras {
   mounts?: RouteMount[];
   push?: PushService;
+  webhook?: WebhookReceiver;
   doctorChecks?: () => Promise<DoctorCheck[]>;
 }
 
@@ -253,6 +256,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
     // So does a preview: its id is unguessable, and its pages run sandboxed with no cookies.
     if (c.req.method === "GET" && c.req.path.startsWith("/api/previews/")) return next();
+    if (extras.webhook && c.req.method === "POST" && c.req.path === WEBHOOK_PATH) return next();
     if (c.req.method === "GET" && SHARED_PAGE.test(c.req.path)) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
@@ -444,6 +448,15 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return c.json({ error: e.message }, 500);
     }
   }));
+
+  const { webhook } = extras;
+  if (webhook) {
+    app.post(WEBHOOK_PATH, limitBody, async (c) => {
+      const body = await c.req.text();
+      const reply = webhook.accept({ id: c.req.header("webhook-id"), timestamp: c.req.header("webhook-timestamp"), signature: c.req.header("webhook-signature"), body });
+      return c.json(reply.body, reply.status);
+    });
+  }
 
   app.get("/api/info", (c) =>
     c.json({ name: config.brand.name, version: "0.1.0", auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
