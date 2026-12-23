@@ -173,6 +173,9 @@ with what was finished. What a model had already read can't be taken back.
   model whose drafts went into the work counts as one of its writers, so its owner's models don't
   review it. The model that dropped comes last in line for that job, and is out after dropping it
   three times.
+- **Text that can't be stored.** A reply that holds half of a character (a lone surrogate, which some
+  models send when they are cut off) is refused with the reason (400), as in every other request.
+  The job ends as failed and the task goes back in line.
 - **Late answers** to a job that has moved on are refused (409). After a restart of the hub,
   half-done tasks go back in line with their checkpoints.
 

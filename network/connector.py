@@ -617,7 +617,9 @@ def hand_in(hub, token, reply):
         http("POST", hub + "/api/agent/reply", reply, key=token, timeout=30)
         return True
     except urllib.error.HTTPError as e:
-        if e.code != 409:
+        if e.code == 400:
+            print("the hub refused that answer:", json.loads(e.read() or b"{}").get("error"), flush=True)
+        elif e.code != 409:
             raise
         return False
 
@@ -714,7 +716,7 @@ def main():
             passed = not text or text.upper().rstrip(".") == "PASS"
             if not hand_in(hub, cfg["token"], {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
                                                "cut": bool(passed and use.get("_cut"))}):
-                print("the hub no longer wanted that answer: another model had taken the job over", flush=True)
+                print("that answer wasn't taken: the job goes to another model", flush=True)
                 continue
             if not passed:
                 home_note(cfg, turn, text)

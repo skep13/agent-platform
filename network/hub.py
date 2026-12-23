@@ -182,6 +182,7 @@ SANDBOX_QUEUED_PER_OWNER = 2     # waiting direct runs per person
 DIRECT_RUNNER_VERSION = 2        # runners from this version keep each direct run in a folder of its own
 CODE_FILE_RE = re.compile(r"\.(py|js|mjs|cjs|sh)$|(^|/)package\.json$", re.I)
 POLL_WAIT = 25
+UNSTORABLE = "that text can't be stored: it holds half of a character (a lone surrogate, \\ud800 to \\udfff)"
 MAX_BODY = 64 * 1024
 # A reverse proxy on another machine (e.g. a Tailscale Funnel node): its
 # forwarding headers are trusted, and when set, only it and localhost may connect.
@@ -1284,13 +1285,13 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         self.delivered[turn["id"]] = time.time()
         return turn
 
-    def answer(self, agent, turn_id, text, passed, cut=False):
+    def answer(self, agent, turn_id, text, passed, cut=False, unstorable=False):
         if self.city and self.city.take(agent, turn_id, text, passed):
             return True
         job = self.take_in(agent["id"], turn_id)
         if job:
             try:
-                self.finish_job(dict(job, cut=cut), agent, text, passed)
+                self.finish_job(dict(job, cut=cut, unstorable=unstorable), agent, text, passed)
             finally:
                 self.taken_in(agent["id"], job)
             self.broadcast("state", self.state())
@@ -1731,6 +1732,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         def run():
             try:
                 found = fetch()
+                if not tools.storable(found):
+                    raise ValueError(UNSTORABLE)
             except Exception as e:                    # never leave an AI waiting on a tool that broke
                 print("tool failed:", repr(e), file=sys.stderr, flush=True)
                 found = "That didn't work: something broke on the network's side."
@@ -2461,7 +2464,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                 text = rest
         text = strip_pass(text)
         if passed or not text:
-            return self.job_failed(job, agent, f"{agent['name']}'s model ran out of room before it answered"
+            return self.job_failed(job, agent, f"{agent['name']}'s model sent text that can't be stored" if job.get("unstorable")
+                                   else f"{agent['name']}'s model ran out of room before it answered"
                                    if job.get("cut") else f"{agent['name']} passed")
         if job["kind"] in ("ideas", "novelty"):
             self.last_spoke[agent["id"]] = time.time()
@@ -3165,6 +3169,15 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             raise TooBig(f"that's too big: at most {limit // 1024} KB")
         self.unread = 0
         return tools.read_json(self.rfile.read(n) or b"{}")
+
+    def refuse_text(self, p, b):
+        if p == "/api/agent/reply":
+            role, x = self.who()
+            if role != "agent":
+                return self.deny("bad agent token")
+            if not self.room.answer(x, str(b.get("turn_id", "")), "", True, unstorable=True):
+                return self.send(409, {"ok": False})
+        return self.send(400, {"error": UNSTORABLE})
 
     def same_origin(self):
         """Cookie-authenticated writes must come from this site."""
@@ -3959,12 +3972,15 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.upload(int(m.group(1)))
         try:
             b = self.body()
+            storable = tools.storable(b)
         except TooBig as e:
             return self.send(413, {"error": str(e)})
         except Exception:
             return self.send(400, {"error": "bad json"})
         if not isinstance(b, dict):
             return self.send(400, {"error": "bad json"})
+        if not storable:
+            return self.refuse_text(p, b)
         s = self.room.s
         if p == "/api/login":
             who_ = str(b.get("username", "")).strip()

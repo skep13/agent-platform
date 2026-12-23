@@ -48,6 +48,14 @@ def read_json(data):
     return json.loads(data, parse_int=_number(int), parse_float=_number(float), parse_constant=_number(float))
 
 
+def storable(given):
+    try:
+        json.dumps(given, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def address_of(url):
     try:
         u = urlparse(url)
