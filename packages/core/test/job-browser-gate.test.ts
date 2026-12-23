@@ -1,11 +1,12 @@
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { connect, createServer as createRawServer, type AddressInfo, type Socket } from "node:net";
 import { connect as connectSecurely, createServer as createSecureServer } from "node:tls";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { newCertificate } from "../src/job-browser-certificate.js";
 import { JobBrowserGate, type GateOptions, type SendingRequest } from "../src/job-browser-gate.js";
 import { addressActs, AddressRules, isListedLocal, parseJobBrowser, placeOf, saysItActs } from "../src/job-browser-policy.js";
 
+const LONG_AGO_MS = 90 * 86_400_000;
 const open: { close: () => unknown }[] = [];
 afterEach(() => {
   for (const one of open.splice(0)) one.close();
@@ -44,8 +45,7 @@ async function rawSite(answer: (socket: Socket, asked: string) => void): Promise
   return (server.address() as AddressInfo).port;
 }
 
-async function secureSite(name: string): Promise<{ port: number; cert: string; asked: string[] }> {
-  const { key, cert } = newCertificate(name);
+async function secureSite(name: string, { key, cert } = newCertificate(name)): Promise<{ port: number; cert: string; asked: string[] }> {
   const asked: string[] = [];
   const inner = createServer((req, res) => {
     asked.push(`${req.method} ${req.headers.host}${req.url}`);
@@ -296,6 +296,26 @@ describe("safe connections through the gate", () => {
     expect((await unknown.getSecurely(`https://garden.example:${garden.port}/`)).status).toBe(403);
     expect(unknown.made.takeRefusals().join()).toContain("garden.example (no safe connection to it:");
     expect(garden.asked).toHaveLength(1);
+  });
+
+  it("are checked whatever the core's environment says: expired, for another name, or self-made", async () => {
+    vi.useFakeTimers({ now: Date.now() - LONG_AGO_MS, toFake: ["Date"] });
+    const old = newCertificate("old.example");
+    vi.useRealTimers();
+    const [expired, garden] = [await secureSite("old.example", old), await secureSite("garden.example")];
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
+    try {
+      const trusting = await gate({ rules: new LoopbackIsPublic([]), trusted: expired.cert + garden.cert });
+      const plain = await gate({ rules: new LoopbackIsPublic([]) });
+      expect((await trusting.getSecurely(`https://garden.example:${garden.port}/`)).status).toBe(200);
+      expect((await trusting.getSecurely(`https://old.example:${expired.port}/`)).status).toBe(403);
+      expect((await trusting.getSecurely(`https://other.example:${garden.port}/`)).status).toBe(403);
+      expect((await plain.getSecurely(`https://garden.example:${garden.port}/`)).status).toBe(403);
+      expect([...trusting.made.takeRefusals(), ...plain.made.takeRefusals()].map((why) => why.split(": ")[1])).toEqual(["CERT_HAS_EXPIRED)", "ERR_TLS_CERT_ALTNAME_INVALID)", "DEPTH_ZERO_SELF_SIGNED_CERT)"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect([expired.asked, garden.asked.length]).toEqual([[], 1]);
   });
 
   it("refuse Chrome's own calls without a word about them", async () => {

@@ -208,7 +208,7 @@ export class JobBrowserGate {
 
   private async secured(line: Socket, host: string): Promise<TLSSocket> {
     const { trusted } = this.options;
-    const socket = connectSecurely({ socket: line, host, ALPNProtocols: HTTP_1, ...(isIP(host) ? {} : { servername: host }), ...(trusted ? { ca: trusted } : {}) });
+    const socket = connectSecurely({ rejectUnauthorized: true, socket: line, host, ALPNProtocols: HTTP_1, ...(isIP(host) ? {} : { servername: host }), ...(trusted ? { ca: trusted } : {}) });
     this.keep(socket);
     try {
       await opened(socket, "secureConnect");
