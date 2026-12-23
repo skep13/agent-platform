@@ -17,6 +17,7 @@ annex secret set shop-api --hosts api.example.com --projects shop
 annex secret set github --programs gh --env GH_TOKEN --projects shop --trust-programs
 annex secrets
 annex secret remove shop-api
+annex secret repair
 ```
 
 The terminal asks for the value without showing it, or reads it from a pipe. It is
@@ -117,10 +118,27 @@ with the same things hidden.
 data folder, does not have the configuration of the core that holds your secrets. So each core puts
 its data folder on a list beside your own settings, in `~/.annex/secret-stores`, before it stores the
 first secret, or when it starts and finds one. Every program reads the list again for each command.
-All stores on it are hidden, together with the default data folder and the one the configuration in
-use names, and one stored secret in any of them turns the shield on. If the list, or a configuration
-of your own, can't be read, that counts as "a secret is stored". If the list can't be written, nothing
-is stored.
+All stores on it are hidden, and one stored secret in any of them turns the shield on. If the list
+can't be written, nothing is stored.
+
+**Hidden with or without the list:** `~/.annex` with the default data folder, the data folder and file
+of the configuration in `AGENT_PLATFORM_CONFIG`, of `~/.annex/config.yaml` and of the service that
+`annex install` set up, and a data folder where a core started in the same place, or from the same
+code, would have it. In that last case it must be one: with a stored secret or its key, an owner token
+or a core's lock file in it that your account made, or a folder that can't be looked into. A project's
+own `data/` and `config.yaml` stay as they are.
+
+**If the list can't be read**, or one entry of it, a store it names can't be hidden. So no command of an
+agent starts, in any program, until it is repaired. The stores that can still be read there stay hidden,
+and the core's own git goes on. The message names the file. As the owner, either
+
+- run `annex secret repair`, with the core running and `server.auth: token`. It takes back the right to
+  read the list, puts the stores it finds in the places above on it, and sets aside what stays
+  unreadable. It names what was set aside: a store that only that entry named is **not** hidden until its
+  own core has started once, so start every other core that keeps secrets before an agent works again.
+- or delete the file that is named, and start each core that keeps secrets once.
+
+A configuration of your own that can't be read counts as "a secret is stored".
 
 **Read-only:** the whole machine, your home folder included. A command can write in the job's
 folder and in a private temporary folder, and nowhere else. `.git` in the job's folder is
@@ -144,7 +162,10 @@ tool nobody has thought of yet. A sign-in folder you moved with a setting such a
 | A folder on your `PATH` that lies inside a hidden one, such as `.some-tool/bin` | Its programs run | To read only |
 
 Only the named parts of a tool's folder are there. `.cargo/credentials.toml`, `.stack/config.yaml`,
-`.cabal/config` or `.m2/settings.xml` are not, nor is anything a tool puts beside them later. The
+`.cabal/config`, `.m2/settings.xml` or the private keys in `.dotnet/corefx` are not, nor is anything a tool
+puts beside them later. In the folders that are shown whole, the places where a tool is known to keep a
+sign-in are left out: `etc/npmrc` of a Node version, `pip.conf` of a virtual environment, cargo's
+credentials under asdf, opam-publish's tokens and the browser profiles in Playwright's cache. The
 full list is in `home-view.ts`; a build tool that misses a folder is added there.
 
 **What the core runs itself** (git, `gh` for its token, Docker) starts from outside the home
@@ -226,6 +247,8 @@ the values again.
   before you store the first secret if you are not sure.
 - The core lists its own programs only. A command that `annex-chat`, `annex-code` or a second core
   started before the first secret was stored goes on without the shield. Close them first.
+- A password you wrote into some other file of a tool's own program folder, such as `conf/settings.xml` of
+  a Maven in `.sdkman`, can be read. Put it in the tool's settings in your home folder.
 - The list of stores is kept for each home folder. A program started with another `HOME` does not
   know of a store that only the list names.
 - Transcripts, logs and task files from before you stored a value stay on disk as they are. The

@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Secrets: a damaged list of stores, and a project's own data folder
+
+- A recheck: a cut-off or locked entry in `~/.annex/secret-stores` turned the shield on but did not hide the
+  store it named. Now no agent's command starts until the list is whole (`refuseWithoutStoreList` in
+  `jail.ts`; a new way to start a program that uses neither `shield` nor `jail` must call it). The owner
+  runs `annex secret repair`. Entries are written beside the list, synced and then put in place.
+- `store-places.ts` holds where a store can be without the list. A folder near a project counts only with a
+  mark of a core in it, so a project's own `data/` and `config.yaml` are no longer hidden. The owner's own
+  configurations, and the installed service's, need no mark.
+- `home-view.ts`: `.dotnet`, Deno's cache and, on macOS, `Library/Developer` and `Library/Android` are shown
+  by part. `SIGN_INS_OF_TOOLS` lists the sign-ins inside folders that are shown whole. Add one there.
+- Eleven guards that no test noticed the loss of have one now, and none had to go.
+- Not tried: macOS, an installed service (its files are only read as text), a real power cut (a failing sync
+  stands in for it), and the real tools: where they keep a sign-in is from what is known of them, with
+  stand-in files.
+
 ### 2026-12-23 · drew-codes-things · Secrets: known wherever a program starts, and what already runs
 
 - A second review: `annex-chat` started in a project did not know the store of the core. `known-stores.ts`

@@ -2108,9 +2108,10 @@ are sent with `no-store` and never hold a value.
 
 | Endpoint | Reply |
 |---|---|
-| `GET /api/secrets` | `{ secrets, canStore, problem, running }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or is `null`. `running` lists what was started without the shield and could read a store, each with `id`, `what` and `since` |
+| `GET /api/secrets` | `{ secrets, canStore, problem, running }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or why no command runs, or is `null`. `running` lists what was started without the shield and could read a store, each with `id`, `what` and `since` |
 | `PUT /api/secrets/:name` | Stores or replaces one: `{ secret }`, without the value |
 | `DELETE /api/secrets/:name` | `{ ok: true }`, or 404 |
+| `POST /api/secret-stores/repair` | Rebuilds the [list of stores](SECRETS.md#the-shield): `{ stores, setAside }`, the data folders it names now and the files that could not be read and were put aside. 409 with `server.auth: off`, or when it can't be repaired |
 
 ```json
 { "value": "...", "hosts": ["api.example.com"], "projects": ["shop"] }
