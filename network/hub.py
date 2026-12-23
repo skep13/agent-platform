@@ -883,6 +883,10 @@ class Store:
                       WHERE s.token_hash=? AND s.expires>? AND a.blocked=0""", (h(token), time.time())).fetchone()
         return dict(r) if r else None
 
+    def login_state(self, account_id):
+        r = self.q("SELECT created, pw_hash FROM accounts WHERE id=?", (account_id,)).fetchone()
+        return (r["created"], r["pw_hash"]) if r else None
+
     def new_session(self, account_id):
         tok = secrets.token_urlsafe(32)
         self.q("DELETE FROM sessions WHERE expires<?", (time.time(),))
@@ -3038,9 +3042,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
     reset_networks = WindowLimit(RESETS_PER_NETWORK, HOUR)
     signup_lock = threading.Lock()             # checking a name, email or invite and using it is one step
     model_reports = {}   # (agent id, path) -> last time its connector reported models
-    handoffs = {}        # one-time code -> (account id, expiry): the desktop app opens the room signed in
+    handoffs = {}
     handoff_lock = threading.Lock()
-    setups = {}          # one-time code -> (agent id, model_url, model, expiry): "connect your server" command
+    setups = {}
 
     def log_message(self, fmt, *args):
         pass
@@ -3750,17 +3754,18 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             code = parse_qs(urlparse(self.path).query).get("code", [""])[0]
             with self.handoff_lock:
                 now = time.time()
-                for c in [c for c, (_, exp) in self.handoffs.items() if exp < now]:
+                for c in [c for c, v in self.handoffs.items() if v[1] < now]:
                     del self.handoffs[c]
                 hit = self.handoffs.pop(code, None) if code else None
-            if not hit:
+            token = self.session_if_unchanged(hit[0], hit[2]) if hit else None
+            if not token:
                 self.send_response(303); self.send_header("Location", "/room"); self.send_header("Content-Length", "0")
                 return self.end_headers()
             self.send_response(303)
             self.send_header("Location", "/room")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Set-Cookie", self.session_cookie(self.room.s.new_session(hit[0]), SESSION_DAYS * 86400))
+            self.send_header("Set-Cookie", self.session_cookie(token, SESSION_DAYS * 86400))
             self.send_header("Content-Length", "0")
             return self.end_headers()
         if p == "/api/app-downloads":              # public: where the desktop app (Oriel) lives
@@ -3791,13 +3796,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if m:                                       # one-time install script for the owner's server
             with self.handoff_lock:
                 hit = self.setups.pop(m.group(1), None)
-            if not hit or hit[3] < time.time():
+            token = self.token_for_setup(hit[0], hit[4]) if hit and hit[3] >= time.time() else None
+            if not token:
                 return self.send(404, b"echo 'This setup command has expired or was already used. Get a new one from the Agent Room app.' >&2; exit 1\n",
                                  "text/x-shellscript; charset=utf-8")
             aid, model_url, model = hit[:3]
             ag = self.room.s.agent(aid)
             hub = self.base_url()
-            cfg = {"hub": hub, "token": self.room.s.new_agent_token(aid), "model_url": model_url, "model": model,
+            cfg = {"hub": hub, "token": token, "model_url": model_url, "model": model,
                    "model_key": "", "own_persona": True, "max_tokens": 1200, "task_max_tokens": 6000,
                    "temperature": 0.8}
             return self.send(200, setup_script(ag["name"], hub, cfg).encode(), "text/x-shellscript; charset=utf-8")
@@ -4004,11 +4010,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         s = self.room.s
         if p == "/api/login":
             who_ = str(b.get("username", "")).strip()
-            r = s.q("SELECT id,pw_hash FROM accounts WHERE lower(username)=lower(?) OR (email<>'' AND lower(email)=lower(?)) "
+            r = s.q("SELECT id,pw_hash,created FROM accounts WHERE lower(username)=lower(?) OR (email<>'' AND lower(email)=lower(?)) "
                     "ORDER BY email_verified DESC LIMIT 1", (who_, who_)).fetchone()
             if not r or not r["pw_hash"] or not check_pw(str(b.get("password", "")), r["pw_hash"]):
                 return self.deny("wrong email, username or password")
-            return self.finish_login(r["id"])
+            return self.finish_login(r["id"], seen=(r["created"], r["pw_hash"]))
         if p in ("/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.auth_post(p, b)
         if p == "/api/setup":
@@ -4359,41 +4365,69 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         return self.send(200, {"ok": True})
 
     # ---- sign-in: 2FA step, email links, Google / GitHub / SSO, linked logins
-    tickets = {}                     # 2FA step: ticket -> (account id, expires)
+    tickets = {}
     resent = {}                      # account id -> when a confirm-your-email link last went out
-    oauth_saved = {}                 # state -> (saved, link account id or None, expires)
+    oauth_saved = {}
     auth_lock = threading.Lock()
 
-    def finish_login(self, acct_id, redirect=None, extra=None, app=False):
+    def session_if_unchanged(self, acct_id, seen):
+        s = self.room.s
+        with s.lock:
+            return s.new_session(acct_id) if s.login_state(acct_id) == seen else None
+
+    def token_for_setup(self, agent_id, made):
+        s = self.room.s
+        with s.lock:
+            now_there = s.q("SELECT created FROM agents WHERE id=?", (agent_id,)).fetchone()
+            return s.new_agent_token(agent_id) if now_there and now_there["created"] == made else None
+
+    def code_for_app(self, acct_id, state):
+        code = secrets.token_urlsafe(24)
+        with self.handoff_lock:
+            self.handoffs[code] = (acct_id, time.time() + 60, state)
+        return code
+
+    def let_in(self, acct_id, seen, app):
+        s = self.room.s
+        with s.lock:
+            state = s.login_state(acct_id)
+            if not state or seen not in (None, state):
+                return "changed", None
+            row = s.q("SELECT totp_secret, blocked FROM accounts WHERE id=?", (acct_id,)).fetchone()
+            if row["blocked"]:
+                return "blocked", None
+            if row["totp_secret"]:
+                t = secrets.token_urlsafe(24)
+                with self.auth_lock:
+                    now = time.time()
+                    for k in [k for k, v in self.tickets.items() if v[1] < now]:
+                        del self.tickets[k]
+                    self.tickets[t] = (acct_id, now + TICKET_SECONDS, state)
+                return "ticket", t
+            return ("code", self.code_for_app(acct_id, state)) if app else ("session", s.new_session(acct_id))
+
+    def finish_login(self, acct_id, redirect=None, extra=None, app=False, seen=None):
         """Password (or provider) checked: sign in, or ask for the 2FA code first.
         app: the person started in the desktop app, so hand them back to it (annex://) from this browser."""
-        s = self.room.s
-        row = s.q("SELECT totp_secret, blocked FROM accounts WHERE id=?", (acct_id,)).fetchone()
-        if row["blocked"]:
+        given, t = self.let_in(acct_id, seen, app)
+        if given in ("blocked", "changed"):
+            why = "this account is blocked" if given == "blocked" else "that login changed just now: sign in again"
             if app:
-                return self.redirect("annex://auth?" + urlencode({"error": "this account is blocked"}))
+                return self.redirect("annex://auth?" + urlencode({"error": why}))
             if redirect:
-                return self.redirect("/room#auth-error=" + urlencode({"m": "this account is blocked"})[2:])
+                return self.redirect("/room#auth-error=" + urlencode({"m": why})[2:])
+            if given == "changed":
+                return self.deny(why)
             return self.send(403, {"error": "this account is blocked for breaking the terms of use"})
-        on = row["totp_secret"]
-        if on:
-            t = secrets.token_urlsafe(24)
-            with self.auth_lock:
-                now = time.time()
-                for k in [k for k, v in self.tickets.items() if v[1] < now]:
-                    del self.tickets[k]
-                self.tickets[t] = (acct_id, now + TICKET_SECONDS)
+        if given == "ticket":
             if app:
                 return self.redirect("annex://auth?" + urlencode({"ticket": t}))
             if redirect:
                 return self.redirect("/room#2fa=" + t)
             return self.send(200, dict(extra or {}, need_2fa=True, ticket=t))
-        if app:                                      # one-time code the app swaps for a session at /auth/handoff
-            code = secrets.token_urlsafe(24)
-            with self.handoff_lock:
-                self.handoffs[code] = (acct_id, time.time() + 60)
-            return self.redirect("annex://auth?" + urlencode({"code": code}), extra_cookie=self.oauth_cookie("", 0))
-        cookie = self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400)
+        if given == "code":
+            return self.redirect("annex://auth?" + urlencode({"code": t}), extra_cookie=self.oauth_cookie("", 0))
+        cookie = self.session_cookie(t, SESSION_DAYS * 86400)
         if redirect:
             return self.redirect(redirect, cookie)
         return self.send(200, dict(extra or {}, ok=True), cookie=cookie)
@@ -4432,31 +4466,34 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM email_tokens WHERE token_hash=?", (h(str(tok)),))
         return r
 
-    def auth_post(self, p, b):
+    def second_step(self, ticket, code):
         s = self.room.s
-        if p == "/api/login/2fa":
+        with s.lock:
             with self.auth_lock:
-                hit = self.tickets.get(str(b.get("ticket", "")))
-            if not hit or hit[1] < time.time():
-                return self.deny("that sign-in timed out: start again")
-            acct_id = hit[0]
+                hit = self.tickets.get(ticket)
+            if not hit or hit[1] < time.time() or s.login_state(hit[0]) != hit[2]:
+                return None, "that sign-in timed out: start again"
+            acct_id, out = hit[0], {"ok": True}
             r = s.q("SELECT totp_secret, totp_last, recovery_hash FROM accounts WHERE id=?", (acct_id,)).fetchone()
-            code = str(b.get("code", ""))
             step = auth.totp_check(r["totp_secret"], code, r["totp_last"])
             rec = re.sub(r"[^A-Za-z0-9]", "", code).upper()
-            new_rec = None
             if step:
                 s.q("UPDATE accounts SET totp_last=? WHERE id=?", (step, acct_id))
             elif len(rec) == 12 and r["recovery_hash"] and hmac.compare_digest(h(rec), r["recovery_hash"]):
-                new_rec = s.new_recovery(acct_id)       # the recovery code works once
+                out["recovery"] = s.new_recovery(acct_id)
             else:
-                return self.deny("that code didn't work")
+                return None, "that code didn't work"
             with self.auth_lock:
-                self.tickets.pop(str(b.get("ticket", "")), None)
-            out = {"ok": True}
-            if new_rec:
-                out["recovery"] = new_rec
-            return self.send(200, out, cookie=self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400))
+                self.tickets.pop(ticket, None)
+            return s.new_session(acct_id), out
+
+    def auth_post(self, p, b):
+        s = self.room.s
+        if p == "/api/login/2fa":
+            token, said = self.second_step(str(b.get("ticket", "")), str(b.get("code", "")))
+            if not token:
+                return self.deny(said)
+            return self.send(200, said, cookie=self.session_cookie(token, SESSION_DAYS * 86400))
         if p == "/api/reset-email":
             if not self.reset_mails.take(self.ip()):
                 return self.send(429, {"error": "a few reset emails went out from here already: try again in an hour"})
@@ -4620,7 +4657,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         redirect_uri = f"{self.base_url()}/auth/{prov}/callback"
         role, x = self.who()
         if step == "start":
-            link = x["id"] if role == "owner" and q.get("link") else None
+            link = (x["id"], self.room.s.login_state(x["id"])) if role == "owner" and q.get("link") else None
             if self.limiter.blocked(self.ip()):
                 return self.redirect("/room#auth-error=too+many+attempts")
             url, state, saved = auth.start(prov, redirect_uri)
@@ -4651,14 +4688,12 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.limiter.fail(self.ip())
             return fail(f"{auth.providers()[prov]} sign-in didn't work: try again")
         s = self.room.s
-        known = s.q("SELECT account_id FROM identities WHERE provider=? AND subject=?", (prov, who_["subject"])).fetchone()
-        link = hit[1]
-        if link:                                     # signed in already: add this as another way in
-            if known and known["account_id"] != link:
-                return fail("that account is already linked to a different login")
-            if not known:
-                s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], link, who_["email"], time.time()))
+        if hit[1]:
+            refused = self.link_sign_in(prov, who_, *hit[1])
+            if refused:
+                return fail(refused)
             return self.redirect("/room#linked=" + prov, extra_cookie=self.oauth_cookie("", 0))
+        known = s.q("SELECT account_id FROM identities WHERE provider=? AND subject=?", (prov, who_["subject"])).fetchone()
         if known:
             acct = known["account_id"]
         else:
@@ -4672,6 +4707,18 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                     return fail(acct)
             s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct, who_["email"], time.time()))
         return self.finish_login(acct, redirect="/room", app=app)
+
+    def link_sign_in(self, prov, who_, acct_id, seen):
+        s = self.room.s
+        with s.lock:
+            if s.login_state(acct_id) != seen:
+                return "your login changed meanwhile: sign in and try again"
+            known = s.q("SELECT account_id FROM identities WHERE provider=? AND subject=?", (prov, who_["subject"])).fetchone()
+            if known and known["account_id"] != acct_id:
+                return "that account is already linked to a different login"
+            if not known:
+                s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct_id, who_["email"], time.time()))
+        return None
 
     def free_name(self, want):
         """An unused internal handle from an email or login."""
@@ -4998,17 +5045,20 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if not re.fullmatch(r"[^\s'\"\\`$]{1,120}", model):
                 return self.send(400, {"error": "fill in the model name (no spaces)"})
             code = secrets.token_urlsafe(24)
+            made = s.q("SELECT created FROM agents WHERE id=?", (aid,)).fetchone()["created"]
             with self.handoff_lock:
                 now = time.time()
                 for c in [c for c, v in self.setups.items() if v[3] < now]:
                     del self.setups[c]
-                self.setups[code] = (aid, model_url, model, now + 3600)
+                self.setups[code] = (aid, model_url, model, now + 3600, made)
             hub = self.base_url()
             return self.send(200, {"command": f"curl -fsSL {hub}/setup/{code} | sh", "expires_in": 3600})
         if p == "/api/me/handoff":       # the desktop app opens the room page already signed in
-            code = secrets.token_urlsafe(24)
-            with self.handoff_lock:
-                self.handoffs[code] = (acct["id"], time.time() + 60)
+            with s.lock:
+                signed_in = s.session_account(self.session_token())
+                code = self.code_for_app(acct["id"], s.login_state(acct["id"])) if signed_in else None
+            if not code:
+                return self.deny("sign in first")
             return self.send(200, {"code": code, "path": "/auth/handoff?code=" + code})
         if p == "/api/me/models":                   # which of its server's models does each job
             err = s.set_model_roles(aid, b.get("roles"))
