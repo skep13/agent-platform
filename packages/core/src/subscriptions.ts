@@ -128,8 +128,9 @@ export class SubscriptionWorkers {
   private active = new Map<SubscriptionId, Set<AbortController>>();
   private file: string;
   readonly ledgerProblem: string | null = null;
+  private entryProblems: Partial<Record<SubscriptionId, string>> = {};
 
-  constructor(readonly settings: SubscriptionConfig, dataDir: string, private now: () => number = Date.now, private hasJail: () => boolean = jailAvailable) {
+  constructor(readonly settings: SubscriptionConfig, dataDir: string, private now: () => number = Date.now, private hasJail: () => boolean = jailAvailable, private unknownProblems: string[] = []) {
     this.file = join(dataDir, "subscription-usage.json");
     try {
       this.runs = this.readLedger();
@@ -160,7 +161,29 @@ export class SubscriptionWorkers {
 
   setEnabled(id: SubscriptionId, enabled: boolean): void {
     this.settings[id].enabled = enabled;
-    if (!enabled) for (const controller of this.active.get(id) ?? []) controller.abort();
+    if (!enabled) this.abortRuns(id);
+  }
+
+  switchTo(next: SubscriptionConfig, unknownProblems: string[]): void {
+    this.unknownProblems = unknownProblems;
+    for (const id of SUBSCRIPTION_IDS) {
+      this.entryProblems[id] = next[id].problem;
+      this.setEnabled(id, next[id].enabled);
+      if (next[id].problem) this.abortRuns(id);
+    }
+  }
+
+  problems(): string[] {
+    const ofWorkers = SUBSCRIPTION_IDS.filter((id) => this.settings[id].enabled).map((id) => this.problemOf(id));
+    return [...ofWorkers.filter((problem) => problem !== undefined), ...this.unknownProblems];
+  }
+
+  private problemOf(id: SubscriptionId): string | undefined {
+    return this.entryProblems[id] ?? this.settings[id].problem;
+  }
+
+  private abortRuns(id: SubscriptionId): void {
+    for (const controller of this.active.get(id) ?? []) controller.abort();
   }
 
   status(id: SubscriptionId): SubscriptionUsage {
@@ -176,7 +199,7 @@ export class SubscriptionWorkers {
     ];
     const resetsAt = waits.length ? new Date(Math.max(...waits)).toISOString() : null;
     const canLaunch = this.hasJail() || settings.allowUnsandboxed;
-    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : !canLaunch ? NO_SANDBOX_HERE : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null);
+    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : this.problemOf(id) ?? (!canLaunch ? NO_SANDBOX_HERE : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null));
     return { enabled: settings.enabled, available: reason === null, hour: hour.length, day: day.length, runsPerHour: settings.runsPerHour, runsPerDay: settings.runsPerDay, maxRunTimeMs: settings.maxRunTimeMs, resetsAt, reason };
   }
 

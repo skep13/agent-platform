@@ -393,7 +393,7 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
   );
 }
 
-function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Info | null; models: Model[]; slots: Slots | null; onRefresh: () => void; refreshing: boolean }) {
+export function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Info | null; models: Model[]; slots: Slots | null; onRefresh: () => void; refreshing: boolean }) {
   const slotOf = (id: string) => (slots ? (Object.entries(slots).filter(([, m]) => m === id).map(([r]) => r)) : []);
   return (
     <aside className="panel">
@@ -434,6 +434,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
             <div className="model-tags">
               {m.roles.map((r) => <span key={r} className={`tag ${slotOf(m.id).includes(r) ? "tag-on" : ""}`}>{r}</span>)}
             </div>
+            {m.usage?.enabled && m.usage.reason && <p className="model-problem">{m.usage.reason}</p>}
           </li>
         ))}
       </ul>

@@ -125,11 +125,15 @@ describe("work a CLI starts in a process group of its own", () => {
 });
 
 describe("opencode", () => {
+  const problemWith = (args: string[]) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: { enabled: true, args } } });
+    return new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).problems().join();
+  };
+
   it("is refused when its work could go to the background service, out of reach of a stop", () => {
-    const withArgs = (args: string[]) => () => normalizeConfig({ subscriptions: { opencode: { args } } });
-    expect(withArgs(["run", "--", "{task}"])).toThrow(/--standalone/);
-    expect(withArgs(["run", "--", "--standalone", "{task}"])).toThrow(/--standalone/);
-    expect(withArgs(["run", "--standalone", "--", "{task}"])).not.toThrow();
+    expect(problemWith(["run", "--", "{task}"])).toMatch(/--standalone/);
+    expect(problemWith(["run", "--", "--standalone", "{task}"])).toMatch(/--standalone/);
+    expect(problemWith(["run", "--standalone", "--", "{task}"])).toBe("");
   });
 
   it("changes the job's own worktree with the default arguments, and says only its answer", async () => {

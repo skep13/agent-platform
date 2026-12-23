@@ -8,7 +8,7 @@ import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings }
 import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type ConnectorSettings } from "./connector-config.js";
-import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
+import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, unknownWorkerProblems, type SubscriptionConfig } from "./subscription-config.js";
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
@@ -57,6 +57,7 @@ export interface Config {
   storage: { backend: StorageBackend };
   providers: ProviderConfig[];
   subscriptions: SubscriptionConfig;
+  unknownWorkerProblems: string[];
   /** Keyed "provider/model". */
   models: Record<string, ModelSettings>;
   /** Pins: slot role -> "provider/model". */
@@ -83,6 +84,7 @@ export const DEFAULT_CONFIG: Config = {
   storage: { backend: DEFAULT_STORAGE_BACKEND },
   providers: [],
   subscriptions: DEFAULT_SUBSCRIPTIONS,
+  unknownWorkerProblems: [],
   models: {},
   slots: {},
   dataPolicy: DEFAULT_DATA_LEVEL,
@@ -331,6 +333,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     storage: normalizeStorage(r.storage),
     providers,
     subscriptions: normalizeSubscriptions(r.subscriptions),
+    unknownWorkerProblems: unknownWorkerProblems(r.subscriptions),
     models: normalizeModels(r.models),
     slots: r.slots ?? {},
     dataPolicy: readDataLevel(r.dataPolicy, "dataPolicy") ?? DEFAULT_DATA_LEVEL,

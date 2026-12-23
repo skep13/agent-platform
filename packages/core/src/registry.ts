@@ -21,7 +21,7 @@ export class Registry extends ModelRegistry {
 
   constructor(config: Config, lister: Lister = (p) => listModels(p)) {
     const evals = new EvalStore(config.dataDir);
-    const subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir);
+    const subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir, undefined, undefined, config.unknownWorkerProblems);
     super(config, { listModels: lister, evalScores: () => evals.allScores(), subscriptionModels: () => subscriptionModels(config, subscriptions) });
     this.subscriptions = subscriptions;
   }

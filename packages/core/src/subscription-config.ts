@@ -8,6 +8,7 @@ const USER_SETTINGS_ONLY = "user";
 const STRICT_MCP_CONFIG = "--strict-mcp-config";
 const OPENCODE_RUN = "run";
 const OWN_SERVER = "--standalone";
+const OFF_UNTIL_CORRECTED = "This worker is off; correct the entry and restart the core.";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
 export interface SubscriptionSettings {
@@ -20,6 +21,7 @@ export interface SubscriptionSettings {
   maxRunTimeMs: number;
   maxOutputBytes: number;
   allowUnsandboxed: boolean;
+  problem?: string;
 }
 
 export type SubscriptionConfig = Record<SubscriptionId, SubscriptionSettings>;
@@ -67,23 +69,42 @@ function section(raw: unknown, name: string): Record<string, unknown> {
   return raw as Record<string, unknown>;
 }
 
+function readWorker(id: SubscriptionId, raw: unknown): SubscriptionSettings {
+  const value = section(raw, `subscriptions.${id}`);
+  for (const key of Object.keys(value)) if (!(key in DEFAULT_SUBSCRIPTIONS[id])) throw new Error(`subscriptions.${id}.${key} is not a known setting`);
+  const settings = { ...DEFAULT_SUBSCRIPTIONS[id], ...value };
+  for (const key of ["enabled", "allowUnsandboxed"] as const) if (typeof settings[key] !== "boolean") throw new Error(`subscriptions.${id}.${key} must be true or false`);
+  for (const key of ["command", "routeLabel"] as const) if (typeof settings[key] !== "string" || !settings[key].trim() || /[\0\r\n]/.test(settings[key])) throw new Error(`subscriptions.${id}.${key} must be non-empty text without line breaks`);
+  if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
+  if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
+  if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
+  if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
+  if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
+  for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
+    if (!Number.isSafeInteger(settings[key]) || settings[key] < 1 || settings[key] > max) throw new Error(`subscriptions.${id}.${key} must be a whole number from 1 to ${max}`);
+  }
+  return { ...settings, args: [...settings.args] };
+}
+
+function isSwitchedOff(raw: unknown): boolean {
+  if (raw === undefined || raw === null) return true;
+  if (typeof raw !== "object" || Array.isArray(raw)) return false;
+  const { enabled } = raw as { enabled?: unknown };
+  return enabled === undefined || enabled === false;
+}
+
 export function normalizeSubscriptions(raw: unknown): SubscriptionConfig {
   const given = section(raw, "subscriptions");
-  for (const id of Object.keys(given)) if (!SUBSCRIPTION_IDS.includes(id as SubscriptionId)) throw new Error(`Unknown subscription CLI: ${id}`);
   return Object.fromEntries(SUBSCRIPTION_IDS.map((id) => {
-    const value = section(given[id], `subscriptions.${id}`);
-    for (const key of Object.keys(value)) if (!(key in DEFAULT_SUBSCRIPTIONS[id])) throw new Error(`subscriptions.${id}.${key} is not a known setting`);
-    const settings = { ...DEFAULT_SUBSCRIPTIONS[id], ...value };
-    for (const key of ["enabled", "allowUnsandboxed"] as const) if (typeof settings[key] !== "boolean") throw new Error(`subscriptions.${id}.${key} must be true or false`);
-    for (const key of ["command", "routeLabel"] as const) if (typeof settings[key] !== "string" || !settings[key].trim() || /[\0\r\n]/.test(settings[key])) throw new Error(`subscriptions.${id}.${key} must be non-empty text without line breaks`);
-    if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
-    if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
-    if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
-    if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
-    if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
-    for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
-      if (!Number.isSafeInteger(settings[key]) || settings[key] < 1 || settings[key] > max) throw new Error(`subscriptions.${id}.${key} must be a whole number from 1 to ${max}`);
+    try {
+      return [id, readWorker(id, given[id] ?? undefined)];
+    } catch (error) {
+      return [id, { ...DEFAULT_SUBSCRIPTIONS[id], enabled: !isSwitchedOff(given[id]), problem: `${(error as Error).message}. ${OFF_UNTIL_CORRECTED}` }];
     }
-    return [id, { ...settings, args: [...settings.args] }];
   })) as SubscriptionConfig;
+}
+
+export function unknownWorkerProblems(raw: unknown): string[] {
+  const unknown = Object.entries(section(raw, "subscriptions")).filter(([id, entry]) => !SUBSCRIPTION_IDS.includes(id as SubscriptionId) && !isSwitchedOff(entry));
+  return unknown.map(([id]) => `subscriptions.${id} is not a worker Annex knows; the names are ${SUBSCRIPTION_IDS.join(", ")}. ${OFF_UNTIL_CORRECTED}`);
 }

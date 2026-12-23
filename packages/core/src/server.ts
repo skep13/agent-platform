@@ -1195,6 +1195,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
       const ledgerProblem = registry.subscriptions.ledgerProblem;
       if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
+      for (const problem of registry.subscriptions.problems()) add("Subscriptions", false, problem);
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);

@@ -187,7 +187,8 @@ describe("repository files cannot widen a CLI's own permissions", () => {
     [["-p", "--setting-sources", "user,project", "--strict-mcp-config"]],
     [["-p", "--setting-sources", "user"]],
   ])("refuses Claude Code arguments that would load project settings or MCP servers: %j", (args) => {
-    expect(() => normalizeConfig({ subscriptions: { "claude-code": { args } } })).toThrow(/--setting-sources user.*--strict-mcp-config/);
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "claude-code": { enabled: true, args } } });
+    expect(new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).status("claude-code")).toMatchObject({ available: false, reason: expect.stringMatching(/--setting-sources user.*--strict-mcp-config/) });
   });
 
   it("refuses Codex in a worktree that carries its own .codex folder, before the run is counted", async () => {
@@ -275,7 +276,7 @@ describe("repository files cannot widen a CLI's own permissions", () => {
   it.runIf(process.platform === "win32")("refuses a task with line breaks for a plain .cmd, rather than failing the job", async () => {
     const command = join(temp(), "opencode.cmd");
     writeFileSync(command, "@echo off\r\n");
-    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ command, args: ["run", "--", "{task}"] }) } });
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ command, args: ["run", "--standalone", "--", "{task}"] }) } });
     const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
     const run = workers.run("opencode", "one\ntwo", runOptions(temp()));
     await expect(run).rejects.toBeInstanceOf(SubscriptionRefusedError);
@@ -286,9 +287,9 @@ describe("repository files cannot widen a CLI's own permissions", () => {
   it("hands the CLI a task that starts with a dash and holds line breaks and quotes, unchanged and as one argument", async () => {
     const task = '--help "x"\n%PATH% $(id)\n-- \\';
     const show = fake("process.stdout.write(JSON.stringify(process.argv.slice(2)))");
-    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ args: [show, "run", "--", "{task}"] }), artycode: entry({ args: [show, "-p{task}"] }) } });
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { opencode: entry({ args: [show, "run", "--standalone", "--", "{task}"] }), artycode: entry({ args: [show, "-p{task}"] }) } });
     const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
-    expect(JSON.parse(await workers.run("opencode", task, runOptions(temp())))).toEqual(["run", "--", task]);
+    expect(JSON.parse(await workers.run("opencode", task, runOptions(temp())))).toEqual(["run", "--standalone", "--", task]);
     expect(JSON.parse(await workers.run("artycode", task, runOptions(temp())))).toEqual([`-p${task}`]);
   });
 
@@ -361,18 +362,27 @@ describe("a damaged usage file", () => {
     expect(readFileSync(ledger(cfg.dataDir), "utf8")).toBe(content);
   });
 
-  it("is reported by the doctor", async () => {
-    const cfg = withFallback();
+  async function doctorChecks(cfg: ReturnType<typeof withFallback>) {
     cfg.server.auth = "off";
-    writeFileSync(ledger(cfg.dataDir), "{");
     const registry = new Registry(cfg, async () => ["fallback"]);
     await registry.refresh();
     const home = temp();
     const chats = new ChatService({ registry, turn: async () => ({ content: "x", toolCalls: [] }), home, sandboxDir: join(home, "s"), repos: () => [], resolveRepo: () => null });
     const assistant = createAssistant(chats, home, () => temp());
     const app = createApp(cfg, registry, new TaskStore(registry, async () => "x", null), undefined, chats, { ...assistant, home });
-    const { checks } = (await (await app.request("/api/doctor")).json()) as { checks: { name: string; ok: boolean | null; detail: string }[] };
+    return ((await (await app.request("/api/doctor")).json()) as { checks: { name: string; ok: boolean | null; detail: string }[] }).checks;
+  }
+
+  it("is reported by the doctor", async () => {
+    const cfg = withFallback();
+    writeFileSync(ledger(cfg.dataDir), "{");
+    const checks = await doctorChecks(cfg);
     expect(checks).toContainEqual(expect.objectContaining({ name: "Subscriptions", ok: false, detail: expect.stringContaining(ledger(cfg.dataDir)) }));
+  });
+
+  it("has a wrong worker entry beside it in the doctor", async () => {
+    const checks = await doctorChecks(withFallback({}, { args: ["{task}"] }));
+    expect(checks).toContainEqual(expect.objectContaining({ name: "Subscriptions", ok: false, detail: expect.stringContaining("subscriptions.codex-cli.args") }));
   });
 });
 

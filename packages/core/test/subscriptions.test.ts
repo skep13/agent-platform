@@ -64,10 +64,29 @@ describe("subscription configuration", () => {
     { enabled: "yes" }, { command: "" }, { command: "./bin/codex" }, { command: "bin\\codex.cmd" }, { args: "-p" }, { args: ["{task}"] }, { args: ["-p", "{task}", "--"] },
     { routeLabel: "" }, { runsPerHour: 0 }, { runsPerDay: -1 }, { maxRunTimeMs: Infinity },
     { allowUnsandboxed: "yes" }, { maxOutputBytes: 0 }, { typo: true },
-  ])("rejects invalid worker settings %j", (bad) => expect(() => config(bad)).toThrow());
+  ])("refuses only the worker with invalid settings %j, and does not judge it while it is off", async (bad) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "codex-cli": entry(bad), "claude-code": { enabled: true, allowUnsandboxed: true } } });
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const setting = `subscriptions.codex-cli.${Object.keys(bad)[0]}`;
+    expect(workers.status("codex-cli")).toMatchObject({ enabled: true, available: false, reason: expect.stringContaining(setting) });
+    expect(workers.problems()).toEqual([workers.status("codex-cli").reason]);
+    await expect(workers.run("codex-cli", "task", runOptions())).rejects.toThrow(setting);
+    expect(workers.status("codex-cli").hour).toBe(0);
+    expect(workers.status("claude-code").available).toBe(true);
+    if ("enabled" in bad) return;
+    const off = config({ ...bad, enabled: false });
+    expect(new SubscriptionWorkers(off.subscriptions, off.dataDir).problems()).toEqual([]);
+  });
 
-  it("rejects unknown CLI entries and reserved provider ids", () => {
-    expect(() => normalizeConfig({ subscriptions: { other: entry() } })).toThrow();
+  it.each([true, 5, ["-p"]])("refuses only the worker whose entry is %j and not a settings map", (bad) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { "codex-cli": bad } });
+    expect(new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).problems()).toEqual([expect.stringContaining("subscriptions.codex-cli must be a settings map")]);
+  });
+
+  it("reports an entry for a worker it does not know, unless it is off, and rejects reserved provider ids", () => {
+    const problemsOf = (other: unknown) => new Registry(normalizeConfig({ dataDir: temp(), subscriptions: { other } })).subscriptions.problems();
+    expect(problemsOf(entry())).toEqual([expect.stringContaining("subscriptions.other is not a worker Annex knows")]);
+    expect(problemsOf(entry({ enabled: false }))).toEqual([]);
     expect(() => normalizeConfig({ providers: [{ id: "subscription", baseUrl: "http://localhost/v1" }] })).toThrow();
   });
 });
@@ -286,6 +305,54 @@ describe("config off switch", () => {
       writeFileSync(path, "subscriptions: [");
       await vi.waitFor(() => expect(onError).toHaveBeenCalled(), { timeout: 60_000 });
       expect(workers.status("codex-cli").enabled).toBe(false);
+    } finally {
+      stop();
+    }
+  });
+});
+
+
+describe("a worker entry that turns wrong while the core runs", () => {
+  const wrong = { args: ["{task}"] };
+
+  async function watching(start: Record<string, unknown>) {
+    const path = join(temp(), "config.yaml");
+    const write = (settings: Record<string, unknown>) => writeFileSync(path, JSON.stringify({ subscriptions: { "codex-cli": entry(settings) } }));
+    write(start);
+    const cfg = config(start);
+    const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+    const onProblem = vi.fn();
+    const onError = vi.fn();
+    const stop = watchSubscriptionSwitch(path, workers, onError, onProblem);
+    const available = (value: boolean) => vi.waitFor(() => expect(workers.status("codex-cli").available).toBe(value), { timeout: 60_000 });
+    return { write, workers, onProblem, onError, stop, available };
+  }
+
+  it("ends that worker's run, says so once, and lets it work again when corrected", async () => {
+    const { write, workers, onProblem, onError, stop, available } = await watching({});
+    try {
+      const run = workers.run("codex-cli", fake("setInterval(() => {}, 1000)"), runOptions()).catch((error: Error) => error.message);
+      write(wrong);
+      expect(await run).toMatch(/stopped/);
+      expect(workers.status("codex-cli").reason).toContain("subscriptions.codex-cli.args");
+      write({ ...wrong, runsPerHour: 3 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(onProblem.mock.calls).toEqual([[workers.status("codex-cli").reason]]);
+      write({});
+      await available(true);
+      expect(onError).not.toHaveBeenCalled();
+    } finally {
+      stop();
+    }
+  });
+
+  it("does not run with the wrong settings it started with when it is switched on, or corrected without a restart", async () => {
+    const { write, workers, onProblem, stop } = await watching({ ...wrong, enabled: false });
+    try {
+      expect(workers.problems()).toEqual([]);
+      write({});
+      await vi.waitFor(() => expect(onProblem).toHaveBeenCalledWith(expect.stringContaining("restart the core")), { timeout: 60_000 });
+      expect(workers.status("codex-cli")).toMatchObject({ enabled: true, available: false });
     } finally {
       stop();
     }

@@ -165,6 +165,7 @@ export interface Model {
   score: number;
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  usage?: { enabled: boolean; reason: string | null };
 }
 
 export interface ProviderStatus {

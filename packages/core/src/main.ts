@@ -111,7 +111,9 @@ const { port } = await takePortOrExit();
 
 const registry = new Registry(config);
 if (registry.subscriptions.ledgerProblem) console.error(registry.subscriptions.ledgerProblem);
-if (path) watchSubscriptionSwitch(path, registry.subscriptions, () => console.error("Subscription workers disabled because the config could not be reloaded"));
+const reportWorkerProblem = (problem: string) => console.error(`worker config error: ${problem}`);
+registry.subscriptions.problems().forEach(reportWorkerProblem);
+if (path) watchSubscriptionSwitch(path, registry.subscriptions, () => console.error("Subscription workers disabled because the config could not be reloaded"), reportWorkerProblem);
 await registry.refresh();
 const slots = registry.slots();
 const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
