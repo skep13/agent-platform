@@ -70,11 +70,11 @@ describe.skipIf(ownPlatform === "win32").each(["darwin", "linux"] as const)("the
     expect(hiddenOn(platform, home)).toEqual(expect.arrayContaining([...listed, ...moved]));
   });
 
-  it("hides the opencode and ArtyCode logins where the XDG variables put them", () => {
+  it("hides the opencode and ArtyCode logins where the XDG variables put them, and any left in the home folder", () => {
     const home = temp();
     vi.stubEnv("XDG_DATA_HOME", join(home, "data"));
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "settings"));
-    const moved = [folder(home, "data/opencode"), folder(home, "settings/arty-cli")];
-    expect(hiddenOn(platform, home)).toEqual(expect.arrayContaining(moved));
+    const logins = ["data/opencode", "settings/arty-cli", ".local/share/opencode", ".config/arty-cli"].map((path) => folder(home, path));
+    expect(hiddenOn(platform, home)).toEqual(expect.arrayContaining(logins));
   });
 });
