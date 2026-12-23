@@ -132,7 +132,7 @@ wrong token gets **401** with the usual error shape and a
 ```
 
 `invalid token` is the message for a wrong or revoked token. Open routes:
-`GET /api/health`, `POST /api/login` and `POST /api/logout`. Everything else
+`GET /api/health`, `GET /api/core-proof`, `POST /api/login` and `POST /api/logout`. Everything else
 under `/api`, including unknown paths and the event stream, answers 401
 without a token. The web app shell itself (not under `/api`) is public and
 holds nothing.
@@ -310,6 +310,7 @@ event; nothing happens off the timeline.
 |---|---|---|
 | `created` | `prompt`, `uploads?` | The task is created. `uploads` lists the files sent with it (see [uploads](#uploads)) |
 | `requeued` | | The service restarted while the task waited for a slot; it is back in the queue and will run |
+| `moved` | `from`, `to`, `waitedSeconds` | The task waited too long for a slot on `from`, the owner said yes, and it starts on `to` instead (see [the queue](#the-queue)) |
 | `routed` | `skill`, `reason`, `by` | The router chose a skill. `by` is the model id, or `null` for the keyword fallback |
 | `plan` | `by`, `split`, `reason`, `subtasks` | The overseer was asked whether to split the task. `subtasks` is a list of `{ id, title, instructions, dependsOn, skill }`; empty when `split` is false |
 | `assigned` | `role` (`worker` or `overseer`), `model` | A model took a role |
@@ -330,7 +331,7 @@ event; nothing happens off the timeline.
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
 | `budget` | `scope`, `limit`, `phase` (`warning` or `reached`), `used`, `of` | A call made for this task took a budget past its warning line or its limit (see [budgets](#budgets-and-spend)) |
-| `skipped` | `role` (`worker` or `overseer`), `model`, `reason` | The budget or data policy stopped a review or the rework a reviewer asked for. The latest answer is kept and the task carries on to `awaiting_approval`; `reason` says which limit and what was kept |
+| `skipped` | `role` (`worker` or `overseer`), `model`, `reason` | A model did not answer, so another one is looked for (see [when a provider is down](#when-a-provider-is-down)). Or the budget or data policy stopped a review or the rework a reviewer asked for. The latest answer is kept and the task carries on to `awaiting_approval`; `reason` says which limit and what was kept |
 
 ## Start a task
 
@@ -357,8 +358,14 @@ event; nothing happens off the timeline.
   task's data may be shared (see [data policies](#data-policies)). Default:
   `dataPolicy` in `config.yaml`, which is `allow` unless set. A named token can
   only make it stricter than `dataPolicy`. 400 for any other value.
+- `providers` (optional): which providers the task may or may not use, as
+  `{ "allow": [...] }` or `{ "forbid": [...] }` (see
+  [provider rules](#provider-rules)).
+- `budget` (optional): the most the whole task may use, as
+  `{ "spend": 0.5 }`, `{ "tokens": 200000 }` or both (see
+  [a budget for one task](#a-budget-for-one-task)).
 - `project` (optional): the id of a [project](#projects) the caller may use.
-  The task then follows the project's data level, budget, repository and
+  The task then follows the project's data level, provider rule, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
   project or one a named token is not granted.
 - `files` (optional): screenshots, logs and documents for the task, as
@@ -568,6 +575,37 @@ one for that model starts (`running`) and gets
 `"started": { "at", "model" }`. A revision (a note, review comments) goes
 straight to work without queueing again; model calls inside a job are still
 limited per model by `tasks.split.maxConcurrency` as before.
+
+A task that waits too long can move to another model, after asking. This is off
+until `tasks.queue.overflow` lists the models that may be offered:
+
+```yaml
+tasks:
+  queue:
+    overflow: { afterMinutes: 15, models: ["anthropic/some-model"] }
+```
+
+After `afterMinutes` (1 to 1440) the core looks for the best model on the list
+that has the skill, has a free slot at that moment and is allowed by the
+task's data level, provider rule, budget and files. It asks the owner with an
+`approval` event (`command`: `move this task to <model>`, tier `publish`, so no
+named token can answer it). The `reason` names the task, how long it waited,
+both data levels and the likely cost: the average of the same person's earlier
+jobs on that model this month, or else its `price`. The task stays `queued` and
+keeps its place while the question is open.
+
+- After a yes it starts on that model and the timeline gets a `moved` event. If
+  the model has no free slot any more, it moves when one is free; if the budget
+  ran out meanwhile, it stays.
+- After a no, or no answer in ten minutes, it stays in its place and is not
+  asked again for that model, also not after a restart. Another listed model
+  may still be offered.
+- If its own turn comes first, it starts there and the question is closed.
+- During [quiet hours](#quiet-hours-and-bottlenecks) it does not ask; it asks
+  when they end if the task still waits.
+
+It looks again every ten seconds. A task that names its `model` is never asked
+about. The wait starts again after a restart.
 
 A waiting task, wherever it is returned (`GET /api/tasks`,
 `GET /api/tasks/:id`, `POST /api/tasks`), has:
@@ -1101,7 +1139,7 @@ skill and `scoreSource` for the overall score.
 ## Push notifications
 
 The phone app (see [PHONE.md](PHONE.md)) can ask the core to send Web Push
-notifications. All three routes take the owner token or the owner's session;
+notifications. All of these routes take the owner token or the owner's session;
 a named token gets 403. Replies carry `Cache-Control: no-store`.
 
 | Endpoint | Reply |
@@ -1109,6 +1147,8 @@ a named token gets 403. Replies carry `Cache-Control: no-store`.
 | `GET /api/push/public-key` | `{ "publicKey" }`: the core's VAPID public key, base64url, for `pushManager.subscribe`. Made on first use |
 | `POST /api/push/subscribe` | Body: the browser's `PushSubscription.toJSON()`, `{ "endpoint", "keys": { "p256dh", "auth" } }`. `{ "ok": true }`, or 400 when the keys are not a P-256 key and a 16-byte secret, or the endpoint is not `https` on the default port, carries a user name, password or fragment, or has a name that does not resolve only to public addresses (loopback, private, link-local, Tailscale and documentation ranges are refused). The same endpoint again replaces the old entry; at most 32 are kept |
 | `POST /api/push/unsubscribe` | Body `{ "endpoint" }`. `{ "ok": true }`, also when the endpoint was not subscribed |
+| `GET /api/push/alerts` | `{ "runs", "watchers", "bottlenecks" }`, each `true` or `false`: which kinds of alert are pushed. All `true` at first |
+| `PUT /api/push/alerts` | Body: one or more of the three. The reply is all three; 400 for another key or a value that is not `true` or `false` |
 
 A notification is sent when a task asks for an approval (`Approval
 requested`), finishes (`Task finished`) or fails (`Task failed`). The
@@ -1125,8 +1165,11 @@ quiet hours`): never a run's name, a metric or a watcher's finding. During
 [quiet hours](#quiet-hours-and-bottlenecks) nothing is pushed; when they end
 the held alerts go out as one `held` push, and stay held if the push service
 takes none. Only the owner token can subscribe, so a named token's device
-never gets these alerts. There is no setting to turn one kind off; turning
-notifications off on a device stops all of them. Each send looks the push service's name up again, refuses it if it now
+never gets these alerts. A kind turned off with `PUT /api/push/alerts`
+is pushed to no device: such an alert is still listed and still goes to the
+other channels, and the push after quiet hours is left out when every held alert
+is of a kind that is off. Turning notifications off on a device stops all of
+them there. Each send looks the push service's name up again, refuses it if it now
 resolves to a non-public address, connects to the address it checked, follows
 no redirect, gives up after 5 seconds and reads at most 4 KB of the answer. A
 subscription the push service answers 404 or 410 for is removed.
@@ -1157,9 +1200,15 @@ A task can carry files: screenshots, logs and documents. Send them with
   `VP8 `/`VP8L`/`ANMF` inside `VP8X`), taking the largest, and it may be at
   most 40 megapixels. One whose size cannot be read is refused, and so is a
   JPEG with more than one frame header or an image with more than 4096
-  frames. PDF is refused (no PDF reader comes with
-  the core; send the text as `.txt`), and so are SVG, HTML and every other
-  type.
+  frames. SVG, HTML and every other type are refused.
+- PDF: `.pdf` is taken for its text only. The text is read out page by page,
+  each marked `[page N]`, and kept as a text file named after the PDF
+  (`report.pdf.txt`), so it is fenced and cut like any other; the PDF itself is
+  not kept. At most 200 pages and 1,000,000 characters. The reader runs in a
+  worker thread of its own, one PDF at a time, and is stopped after 20 seconds
+  or when it needs more than 512 MB. A PDF with a password, one that cannot be
+  read and one with no text in it (a scan: send its pages as images) are
+  refused with 400, and one over a limit with 413.
 - Limits: 5 files per task, 4 MB per file, 12 MB per task in all, counting
   files sent with messages. The rest of the body (everything but the files'
   `data`) must still fit in 256 KB.
@@ -1284,6 +1333,8 @@ models:
   the task fails with `Not sent to <model>: ...`.
 - When no online model qualifies, the task fails with `No worker model may
   take this job: ...` and the reasons, and nothing is sent anywhere.
+- A `local-only` task or chat is the exception: it asks first, see
+  [below](#asking-before-a-local-only-job-uses-the-cloud).
 - `GET /api/models` lists each model's `data` level (and `price`, below).
 
 Chats take `data` the same way on `POST /api/chats`; the chat's summary has
@@ -1306,13 +1357,127 @@ chat at its own level or a looser one:
 - Skills a chat proposes wait for the owner, who decides what goes into
   every chat.
 
+### Asking before a local-only job uses the cloud
+
+When no local model can take a `local-only` task or chat, the owner is asked
+before anything leaves the machine. The question is an `approval` event that
+names one model, such as `send this task to anthropic/some-model`; a
+`no-training` model is offered before an `allow` one, and only a model that
+the budget, the provider rule and the files allow.
+
+- It is at the `publish` tier: only the owner can answer, a named token gets
+  403, and it goes to Slack, Discord or Telegram like any other question. On a
+  task, no answer in ten minutes is a no.
+- A no, no answer or a stop sends nothing: the task fails, or the chat's
+  message ends with an error and the next message asks again.
+- A yes holds for that model and that task or chat only, over restarts. It is
+  kept as `cloudModel` with what the question named: `{ "model", "provider",
+  "data", "sends" }`. When any of it is different later, such as a provider that
+  is marked `allow` now, or cannot be read, the yes no longer counts and the
+  owner is asked again (a message to a finished task is refused instead). A yes
+  saved by an earlier version, which held only the model's id, counts as a no.
+  The level stays `local-only`, so every other cloud model stays barred, and what
+  comes of it is kept as local-only.
+- When the core restarts while the question is open, the task goes back to the
+  queue and asks again, unless a local model can take it by then. A coding job
+  that has its worktree already, or a task that was split, fails as it does at
+  any restart.
+- What goes and what stays is in the question. The model gets what the job itself
+  holds: the request, its files, what was said and what the agent read. It does
+  not get notes, and in a chat each earlier result of `search_chats`,
+  `list_jobs` or `forget` is replaced by a line that says it was left out. An
+  answer in which the agent repeated some of that is part of the chat and goes
+  along. For the same reason the summary of a long chat, at any level, is
+  written without those results.
+- A chat with such a yes has no `remember`, `search_chats`, job, handoff and
+  training-run tools.
+- Nothing is asked, and the job is refused as before, when it names its own
+  `model`, when nobody is watching the chat (a schedule, a webhook, Telegram),
+  when its project was removed, and for a message to a finished task.
+
+### When a provider is down
+
+A connection that fails, a reply that does not come in time, or HTTP 408, 425,
+429 or 5xx counts as down; any other error fails the task as before. The model
+is left out for the rest of that run (all models of the provider, when it could
+not be reached), the timeline gets a `skipped` event with the reason, and the
+next model for the slot takes over.
+
+- Only a model that the task's level, provider rule, budget and files allow. A
+  task that names its `model` is not moved.
+- When only a cloud model is left for a `local-only` task, the owner is asked as
+  above, once for all sub-tasks.
+- A coding job goes on in the same worktree, and the new worker is told so.
+- The review goes to another overseer. With none left the task fails with the
+  error, or, when the worker's outage already showed that provider to be down,
+  the review is skipped and the timeline says so.
+- An outage while a text answer is being revised, or during a revision you asked
+  for, ends as before: the task fails, or keeps its earlier answer.
+
+### Secrets are masked
+
+Before a message goes to a model that is not marked `local-only`, the core
+replaces the secrets it recognises with `[secret hidden from this model]`: in
+instructions, files, command output, uploads and what was typed.
+
+- This is a guess from the shape of the text, and it misses things: a password
+  in a sentence, a key format it does not know, a value that looks like a word or
+  a variable (`password = hunter22` on its own), a secret that was split or
+  encoded. Now and then it also hides something harmless, such as an example
+  password. Do not rely on it: only the data level keeps a file at home.
+- It looks for private key blocks, the key formats of well-known services
+  (GitHub, GitLab, AWS, Google, Slack, SendGrid, Discord, Vault, npm, age and
+  others), JWTs, webhook addresses, passwords in URLs, in `curl -u` and in
+  `.netrc`, `Bearer` and `Basic` values, and values given to a name, a setting or
+  a flag that ends in password, secret, token, API key or the like.
+- From the `BEGIN` line of a private key to its `END` line everything is hidden,
+  code between them too. When the `END` line is missing, the lines that look like
+  a key are hidden, also behind a file name, a line number, a comment mark or a
+  quote.
+- The timeline and the chat on your own machine still show the real text.
+- A tool call that contains the placeholder is refused, so a model cannot write
+  it over the secret in a file.
+- A server of your own counts as a cloud model until its provider is marked
+  `data: local-only`.
+- Not covered: images, and the subscription CLIs, which read the worktree
+  themselves.
+
+### Provider rules
+
+A level says how private a provider is. A rule names providers: `providers`
+on a task, a chat, a scheduled job or a [project](#projects).
+
+```json
+{ "prompt": "Sort these invoices", "providers": { "forbid": ["openrouter"] } }
+```
+
+- `allow` lists the only providers that may be used, `forbid` the ones that
+  may not. With both, `forbid` wins. The names are the provider ids in
+  `config.yaml`; `subscription` means both subscription CLIs, and
+  `subscription/claude-code` or `subscription/codex-cli` one of them. A name
+  that is no provider, an empty list or another key is 400, so a typing
+  mistake cannot leave a provider open.
+- A rule comes on top of the data level and never loosens it. A project's
+  rule holds for everything in the project, the owner's work included, next
+  to the task's or chat's own rule. A removed project's rule still holds for
+  the tasks and chats that carry its id.
+- It holds for every model a job uses: router, worker, overseer, planner and
+  combiner. When no model is left, the job fails with the reason and nothing
+  is sent.
+- A job that a chat schedules or hands off keeps the chat's own rule. What was
+  said in a chat with a rule is found with `search_chats` only by a chat that
+  is at least as strict, and such a chat has no `remember`, since notes have a
+  level but no rule. In a project, use the project's rule: its chats and notes
+  stay inside it.
+
 ## Budgets and spend
 
 Every model call made for a task or chat is written to `usage.jsonl` in the
 data directory (mode 0600): when, which provider and model, which token
 (`owner` or the token's name), which task or chat, the input and output
 tokens and the cost. Tokens and cost are what the provider reported, never
-guessed:
+guessed (a failed call in [a budget for one task](#a-budget-for-one-task) is the
+one exception):
 
 - a cost the provider sends in its `usage` is used as it is (`costFrom:
   "provider"`);
@@ -1327,10 +1492,18 @@ guessed:
 
 The OpenAI-compatible client reads `usage` from plain replies and from the
 chunks of a streamed reply when the server sends it; a later chunk only
-replaces the fields it gives. The Anthropic and Google adapters do not report
-usage yet, so their calls count as unknown, and the core logs a warning at
-start-up for every spend limit that covers such a provider. Each finished
+replaces the fields it gives. The Anthropic and Google adapters report tokens
+(cached input is part of the input, thinking is part of the output) but those
+services send no cost, so it needs a `price`; without one the calls count as
+unknown, and the core logs a warning at start-up for every spend limit that
+covers such a provider. A reply the adapter refuses to pass on (a refusal, a
+cut-off tool call) is still written, since it is billed. Each finished
 subscription CLI run is written as one free call with unknown tokens.
+
+`price` may also give `cacheRead` and `cacheWrite`, per million tokens, for a
+service that bills cached input apart (look them up on its price page).
+Without them cached input counts at the `input` price, which is more than a
+cache read costs and, on Anthropic, less than a cache write costs.
 
 ```yaml
 providers:
@@ -1340,6 +1513,10 @@ providers:
   - id: lab
     baseUrl: http://my-model-server:8080/v1
     price: { input: 0, output: 0 }
+  - id: anthropic
+    kind: anthropic
+    apiKeyEnv: ANTHROPIC_API_KEY
+    price: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } # example figures
 budgets:
   monthly: 50
   daily: 5
@@ -1384,6 +1561,32 @@ budgets:
   started or sent a message to, `budget` events are only for that token's
   own scope, and a refusal names any other limit without its amounts.
 
+### A budget for one task
+
+`budget` on `POST /api/tasks` limits what one task uses from its first call to
+its last, revisions included, however many months or restarts that takes. It is
+one more limit next to the others, so it can only stop work sooner, and a named
+token may set it too.
+
+- `spend` is an amount in the providers' billing currency. When it is used up,
+  free models still run (none with `onLimit: refuse`). `tokens` counts input
+  plus output and stops free models too.
+- What a limit cannot count, it does not let through: after a call with
+  unknown cost, a task with a `spend` budget makes no more paid calls, and
+  after a call with unknown tokens (a subscription CLI run is one), a task with
+  a `tokens` budget makes no more calls. The reason says so.
+- A call that fails and reports no use is counted for this budget with an
+  estimate on the high side: the text that was sent, plus, when a reply may have
+  been under way (it broke off or timed out), the longest reply that was asked
+  for. An HTTP 5xx counts the text that was sent. An HTTP 4xx other than 408, or
+  a server that could not be reached, counts nothing. The cost comes from the
+  `price`, or else from what this month's other calls to the model cost for each
+  token; with neither it is an unknown cost. Such a call is a line with
+  `estimate` in `usage.jsonl`, written only for a task with a `budget`, and no
+  other limit or total includes it.
+- `budget` events and refusals call this scope `this task`, with `taskSpend`
+  or `taskTokens` as the `limit`. The budget is fixed when the task is made.
+
 `GET /api/budgets`: owner only (a named token gets 403). `{ "settings",
 "status" }`, where `status` is `{ "dataPolicy", "warnAt", "onLimit",
 "overall", "providers": { id: ... }, "tokens": { name: ... }, "ledgerProblem"
@@ -1411,10 +1614,10 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
 
 | Route | Who | Reply |
 |---|---|---|
-| `GET /api/projects` | Anyone | `{ "projects": [...] }`. The owner gets every project in full; a named token gets only the projects it is granted, as `{ "id", "name", "repo"?, "data"?, "approvals" }` (no grant list, no budget) |
-| `POST /api/projects` | Owner | **201** with the project. Body: `{ "id", "name"?, "repo"?, "data"?, "budget"?, "approvals"?, "tokens"? }` |
+| `GET /api/projects` | Anyone | `{ "projects": [...] }`. The owner gets every project in full; a named token gets only the projects it is granted, as `{ "id", "name", "repo"?, "data"?, "providers"?, "approvals" }` (no grant list, no budget) |
+| `POST /api/projects` | Owner | **201** with the project. Body: `{ "id", "name"?, "repo"?, "data"?, "providers"?, "budget"?, "approvals"?, "tokens"? }` |
 | `GET /api/projects/:id` | Owner, or a granted token | The owner gets the project plus `memory` (the notes folder) and `usage` (this month's and today's calls, spend and tokens, with `state` against the project budget); a granted token gets the short form. 404 otherwise |
-| `PATCH /api/projects/:id` | Owner | The changed project. Any of `name`, `repo`, `data`, `budget`, `approvals`, `tokens`; `null` clears `repo`, `data` or `budget`; `approvals` is merged, `tokens` replaces the list |
+| `PATCH /api/projects/:id` | Owner | The changed project. Any of `name`, `repo`, `data`, `providers`, `budget`, `approvals`, `tokens`; `null` clears `repo`, `data`, `providers` or `budget`; `approvals` is merged, `tokens` replaces the list |
 | `DELETE /api/projects/:id` | Owner | `{ "removed", "memory" }`. 409 while the project has a queued, running or waiting task, a chat or a scheduled job. Its notes stay on disk, its finished tasks stay, and the id can never be used again |
 | `POST /api/projects/:id/tokens` with `{ "name" }` | Owner | Grants a named token the project |
 | `DELETE /api/projects/:id/tokens/:name` | Owner | Takes the grant away. 404 for a token with no grant |
@@ -1430,6 +1633,8 @@ and macOS); each project's notes are in `projects/<id>/memory.md` there.
   `dataPolicy`. It is the base that the [data policy](#data-policies) rule
   works from: the owner may still set any level on a task or chat in the
   project; a named token may only make it stricter than the project's level.
+- `providers`: the [provider rule](#provider-rules) for everything in the
+  project. Neither the owner nor a token can leave it for one task.
 - `budget`: `monthly`, `daily`, `monthlyTokens` and `dailyTokens`, as in
   [budgets](#budgets-and-spend). It is one more limit next to the overall,
   provider and token ones, so it can only stop work sooner. Each ledger line
@@ -1590,7 +1795,9 @@ POST /api/chats/:id/messages
   runs with their rights. At most five can wait at once.
 - The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
   `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
-  `{ "state": "passed" | "failed" | "not_run", "command"? }`, from the commands that ran.
+  `{ "state": "passed" | "failed" | "not_run" | "unknown", "command"? }`, from the commands that ran.
+  `unknown` means something that may have changed the code ran after the check: `was` says how the check
+  went and `after` names what ran.
 - When the model stops answering part way, the chat gets an `error` event and keeps the work done so far.
 
 ## Hand a chat off to a job
@@ -1715,7 +1922,9 @@ trackers:
 | TensorBoard | the run name | The scalars plugin's HTTP routes (`/data/plugin/scalars/tags` and `/scalars`); TensorBoard has no run status |
 
 Followed runs are read every minute. The MLflow and TensorBoard readers were
-tested against local fake servers; the Weights & Biases reader against a fake
+tried against real local servers (MLflow 3.19 with a SQLite store, TensorBoard
+2.22); their automatic tests use fake servers. The Weights & Biases reader was
+only tested against a fake
 GraphQL server shaped after the documented API, never the real service.
 
 `annex runs`, `annex run start|track|show|stop|restart|compare` and
@@ -1813,8 +2022,9 @@ older ones were dropped. If no channel takes the message, they stay held and
 are tried again each minute. Runs and watchers do not ask to stop, fix or
 rerun anything during quiet hours. A watcher asks at its first check after
 they end if the problem is still there; a run notes that it did not ask, and
-`annex run stop` still works. Task approvals, Telegram and Discord chats are
-not affected.
+`annex run stop` still works. A task that [waits too long](#the-queue) is not
+offered another model until they end. Other task approvals, Telegram and
+Discord chats are not affected.
 
 Held alerts also include the Web Push alert (see
 [Push notifications](#push-notifications)); they go out as one push.
@@ -1870,6 +2080,7 @@ These exist for the web UI and are not covered by the terminal client.
 | Endpoint | Reply |
 |---|---|
 | `GET /api/health` | `{ "ok": true }`; needs no token |
+| `GET /api/core-proof?nonce=&claim=` | `{ "proof" }`; needs no token. How the desktop app checks that the program on the port is a core that knows its token before it hands the token over. `nonce` is 64 random hex digits. `claim` and `proof` are hex HMAC-SHA256 over `claim` or `core`, the nonce, and the address and port the connection arrived at (such as `127.0.0.1` and `4400`), joined by line breaks, with the SHA-256 of the token as the key. A claim this core's tokens do not match gets `404` |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
 | `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code` and `subscription/codex-cli` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |

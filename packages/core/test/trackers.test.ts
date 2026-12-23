@@ -50,6 +50,14 @@ describe("MLflow", () => {
     expect(fake.seen.every((s) => s.auth === "Bearer tok")).toBe(true);
   });
 
+  it("reads the largest number as infinite, which is how a real server stores infinity", async () => {
+    const fake = await fakeServer((req, _body, res) => {
+      if (req.url!.includes("/runs/get?")) return json(res, { run: { info: { status: "RUNNING" }, data: { metrics: [{ key: "loss" }] } } });
+      json(res, '{"metrics":[{"key":"loss","value":1.7976931348623157e+308,"step":1},{"key":"loss","value":-1.7976931348623157e+308,"step":2}]}');
+    });
+    expect((await new MlflowTracker(fake.url, null).read("abc")).metrics.loss!.map((p) => p.value)).toEqual([Infinity, -Infinity]);
+  });
+
   it("says when the server refuses, without repeating the token", async () => {
     const fake = await fakeServer((_req, _body, res) => json(res, { message: "bad token tok" }, 401));
     const err = await new MlflowTracker(fake.url, "tok").read("abc").catch((e: unknown) => e);

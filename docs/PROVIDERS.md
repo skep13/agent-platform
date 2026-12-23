@@ -91,9 +91,14 @@ Built so far (M2): three levels, `local-only`, `no-training` and `allow`, set
 on providers, models, tasks and chats, with an install-wide default
 (`dataPolicy`) of `allow`, so existing setups route as before. A project can
 set its own level, which its tasks, chats and jobs start from instead of
-`dataPolicy`; a new project uses `dataPolicy` unless the owner gives one. Not
-built yet: named providers and asking before a local-only job uses a cloud
-model. See [API.md](API.md#data-policies) and [API.md](API.md#projects).
+`dataPolicy`; a new project uses `dataPolicy` unless the owner gives one.
+Named providers are a rule next to the level (`providers`, with `allow` or
+`forbid`) on a task, chat, scheduled job or project. A local-only task or
+chat that no local model can take asks the owner before one named cloud model
+gets it. Secrets that can be recognised by their shape or name are masked in
+every message to a model that is not `local-only`
+([API.md](API.md#secrets-are-masked)). See [API.md](API.md#data-policies) and
+[API.md](API.md#projects).
 
 ## Choosing between local and cloud
 
@@ -112,6 +117,12 @@ Rules, in order:
    checks cheap work without doing all of it.
 5. If a provider is down or rate-limited, fall back to the next model in the
    slot and note it on the timeline.
+
+Built so far (M2): rule 5 for tasks. When a worker's or overseer's provider
+cannot be reached, is rate-limited or answers with a server error, the task
+goes on with the next model it may use, and asks first when only a cloud model
+is left for a local-only task ([API.md](API.md#when-a-provider-is-down)). A
+chat keeps its model and shows the error.
 
 The eval suite scores cloud models on the same tasks as local ones and also
 records cost and time, so slot choices can weigh quality against price.
@@ -149,9 +160,9 @@ records cost and time, so slot choices can weigh quality against price.
 Built so far (M2): a usage ledger from the providers' own usage figures
 (unknown cost stays unknown), monthly and daily spend and token limits
 overall, per provider and per named token, warnings and hard stops that fall
-back to free models or refuse, and a budget per project. No limits are set by
-default. Not built yet: budgets per task, and usage from the Anthropic and
-Google adapters. See [API.md](API.md#budgets-and-spend).
+back to free models or refuse, and budgets per project and per task. No
+limits are set by default. The Anthropic and Google adapters report tokens but no cost, so set a
+`price` on them. See [API.md](API.md#budgets-and-spend).
 
 ## In the app
 

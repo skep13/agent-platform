@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { gzipSync } from "node:zlib";
 import { RequestError, UsageError } from "./errors.js";
-import { refuseControlCharacters, type ServiceHost } from "./install.js";
+import { ADAPTER_FOLDERS, refuseControlCharacters, type ServiceHost } from "./install.js";
 import type { SystemInstallOptions, SystemUninstallOptions } from "./system-service.js";
 import { OWNER_TOKEN_FILE, WINDOWS_OWNER_COPIES_FOLDER, WINDOWS_SERVICE_FOLDER } from "./token.js";
 
@@ -465,6 +465,17 @@ function makeAccount(): string[] {
   ];
 }
 
+function copyBuiltAdapter(name: string): string[] {
+  return [
+    `if (Test-Path -LiteralPath (Join-Path $Source 'packages\\${name}\\dist\\index.js')) {`,
+    `  $StagedAdapter = Join-Path $StagingDir 'node_modules\\@agent-platform\\${name}'`,
+    "  New-Item -ItemType Directory -Force -Path $StagedAdapter | Out-Null",
+    `  Copy-Item -LiteralPath (Join-Path $Source 'packages\\${name}\\package.json') -Destination $StagedAdapter`,
+    `  Copy-Tree (Join-Path $Source 'packages\\${name}\\dist') (Join-Path $StagedAdapter 'dist')`,
+    "}",
+  ];
+}
+
 function copyProgram(): string[] {
   return [
     "Write-Host \"2/6 Copying the built program to $ProgramDir\"",
@@ -479,6 +490,7 @@ function copyProgram(): string[] {
     "Copy-Item -LiteralPath (Join-Path $Source 'packages\\core\\package.json') -Destination $StagedCore",
     "Copy-Tree (Join-Path $Source 'packages\\core\\dist') (Join-Path $StagedCore 'dist')",
     "if (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\node_modules')) { Copy-Tree (Join-Path $Source 'packages\\core\\node_modules') (Join-Path $StagedCore 'node_modules') }",
+    ...ADAPTER_FOLDERS.flatMap(copyBuiltAdapter),
     "if (Test-Path -LiteralPath (Join-Path $Source 'apps\\web\\dist')) { Copy-Tree (Join-Path $Source 'apps\\web\\dist') (Join-Path $StagingDir 'apps\\web\\dist') }",
     "Copy-Item -LiteralPath $Node -Destination (Join-Path $StagingDir 'bin\\node.exe')",
     `Set-Content -LiteralPath (Join-Path $StagingDir ${quotePowerShell(RUN_SCRIPT_NAME)}) -Encoding ASCII -Value @'`,

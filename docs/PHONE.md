@@ -83,6 +83,10 @@ hours" arrives for all of them. The prompt, command,
 result, error and note, and the name or metrics of a run, are never in it. A notification can arrive after the
 question was answered somewhere else.
 
+The Watchers tab, and Watchers in the chat's side panel, have a switch each for
+pushed run alerts, watcher alerts and bottleneck warnings. They hold for all your
+devices; approvals, finished tasks and failed tasks are always pushed.
+
 Turn notifications off on the device before you stop using it: signing out
 ends the session but not the browser's push subscription.
 
@@ -90,7 +94,7 @@ How it works:
 
 - The core makes a VAPID key pair (P-256) on first use and keeps it, with the
   list of subscriptions, in `<dataDir>/push/` (`push-vapid.json`,
-  `push-subscriptions.json`; files mode 0600, folder 0700 on Linux and macOS;
+  `push-subscriptions.json` and `push-alerts.json`; files mode 0600, folder 0700 on Linux and macOS;
   on Windows the data folder's permissions apply). The private key is never
   sent or logged. Deleting the folder makes a new key; each phone then has to
   turn notifications on again.

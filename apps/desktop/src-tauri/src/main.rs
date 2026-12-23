@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{fs, process::Command};
+mod core;
+
+use std::{fs, process::Command, sync::{Mutex, MutexGuard, TryLockError}, thread};
 use tauri::{
+    image::Image,
+    ipc::CapabilityBuilder,
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
     window::Color,
@@ -13,8 +17,7 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 const DEFAULT_CORE: &str = "http://127.0.0.1:4400";
 
 fn home_file(rel: &str) -> Option<String> {
-    let home = std::env::var("HOME").ok()?;
-    fs::read_to_string(format!("{home}/{rel}")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+    fs::read_to_string(core::home()?.join(rel)).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 /// Where Annex runs: ANNEX_SERVER, else the first line of ~/.annex/server-url, else this machine.
@@ -23,14 +26,166 @@ fn core_url() -> Url {
     raw.and_then(|r| Url::parse(r.lines().next().unwrap_or("").trim()).ok()).unwrap_or_else(|| Url::parse(DEFAULT_CORE).unwrap())
 }
 
-/// A token to sign in with, from the same places the annex command looks.
-fn token() -> Option<String> {
-    std::env::var("ANNEX_TOKEN")
-        .ok()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| home_file(".config/annex/token"))
-        .or_else(|| home_file(".annex/token"))
-        .or_else(|| home_file("agent-platform/data/owner-token"))
+/// The tokens there may be to sign in with, from the same places the annex command looks:
+/// ANNEX_TOKEN, the copy `annex install` leaves for its owner, and the data folder of the config
+/// the app writes.
+fn tokens() -> Vec<String> {
+    let given = std::env::var("ANNEX_TOKEN").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let files = [".config/annex/owner-token", ".config/annex/token", ".annex/data/owner-token", ".annex/token", "agent-platform/data/owner-token"];
+    given.into_iter().chain(files.into_iter().filter_map(home_file)).collect()
+}
+
+/// The core this app started, if it started one; stopped when the app quits.
+#[derive(Default)]
+struct Started(Mutex<Option<core::LocalCore>>);
+
+/// Held while the app looks for or starts a core, so that two clicks never start two.
+#[derive(Default)]
+struct Connecting(Mutex<()>);
+
+/// The place of the one search that may run at a time; None while another holds it.
+fn only_one(place: &Mutex<()>) -> Option<MutexGuard<'_, ()>> {
+    match place.try_lock() {
+        Ok(held) => Some(held),
+        Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    }
+}
+
+/// Origins of cores on other machines that were given notifications this run.
+#[derive(Default)]
+struct Trusted(Mutex<Vec<String>>);
+
+/// The address pattern for a core's own pages, as a capability's remote URL. In a pattern a colon
+/// starts a name, so the ones in an IPv6 address are escaped.
+fn origin_pattern(url: &Url) -> Option<String> {
+    let host = url.host_str()?.replace(':', "\\:");
+    let port = url.port().map(|p| format!(":{p}")).unwrap_or_default();
+    matches!(url.scheme(), "http" | "https").then(|| format!("{}://{host}{port}/*", url.scheme()))
+}
+
+/// The chat page of a core on another machine may show notifications too, like the one here.
+/// Only the core the app was pointed at gets it, and nothing else is granted.
+fn allow_notifications_from(app: &AppHandle, core: &Url) {
+    let Some(pattern) = origin_pattern(core) else { return };
+    let trusted = app.state::<Trusted>();
+    let mut list = trusted.0.lock().unwrap();
+    if list.contains(&pattern) {
+        return;
+    }
+    let capability = CapabilityBuilder::new(format!("remote-core-{}", list.len()))
+        .window("main")
+        .remote(pattern.clone())
+        .permission("notification:default");
+    match app.add_capability(capability) {
+        Ok(()) => list.push(pattern),
+        Err(e) => eprintln!("notifications from {core} could not be allowed: {e}"),
+    }
+}
+
+/// Tells the starting page what is happening. Text goes in as JSON, so it cannot break out.
+fn tell(app: &AppHandle, kind: &str, text: &str) {
+    if let Some(win) = app.get_webview_window("main") {
+        let text = serde_json::to_string(text).unwrap_or_default();
+        let _ = win.eval(&format!("window.say && window.say({}, {text})", serde_json::to_string(kind).unwrap_or_default()));
+    }
+}
+
+fn go(app: &AppHandle, url: Url) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.navigate(url);
+    }
+}
+
+/// Finds a core and opens the chat page on it. A core that already answers stays in charge.
+/// Otherwise, for this machine, the bundled core is started (with a default config on first
+/// launch). A core on another machine is never started from here.
+fn connect(app: &AppHandle) {
+    let connecting = app.state::<Connecting>();
+    let Some(_place) = only_one(&connecting.0) else { return };
+    let target = core::numeric_loopback(&core_url());
+    let state = app.state::<Started>();
+    {
+        let mut started = state.0.lock().unwrap();
+        if let Some(local) = started.as_mut() {
+            if local.running() {
+                let url = start_page(&local.url, local.token());
+                drop(started);
+                return go(app, url);
+            }
+            *started = None;
+        }
+    }
+    // An https core can't be checked without TLS here; the page itself shows whether it loads.
+    if !is_this_machine(&target) || target.scheme() != "http" {
+        if target.scheme() == "http" && !core::core_answers(&target) {
+            return tell(app, "problem", &format!("No core answers at {target}. Check that it is running and that this computer can reach it."));
+        }
+        allow_notifications_from(app, &target);
+        return go(app, start_page(&target, None));
+    }
+    match core::look_at(&target) {
+        core::Found::Core => return go(app, start_page(&target, core::known_token(&target, tokens()))),
+        core::Found::Other => {
+            let other_port = core::home().map(|h| format!(" To use another port instead, {}.", core::port_advice(&h))).unwrap_or_default();
+            return tell(app, "problem", &format!("Something else is using {target}, or the core there is too busy to answer. Stop it and try again.{other_port}"));
+        }
+        core::Found::Nothing => {}
+    }
+    let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let resources = app.path().resource_dir().ok();
+    let Some(bundle) = core::find_bundle(exe_dir.as_deref(), resources.as_deref()) else {
+        return tell(app, "problem", &format!("No core is running at {target}, and this build has no core inside it. Start one with npm start in the repository, then reload."));
+    };
+    let Some(home) = core::home() else {
+        return tell(app, "problem", "Your home folder could not be found, so there is nowhere to keep the core's settings.");
+    };
+    let port = target.port_or_known_default().unwrap_or(4400);
+    let config = match core::ensure_config(&home, port) {
+        Ok((path, _)) => path,
+        Err(e) => return tell(app, "problem", &format!("The settings file could not be written: {e}")),
+    };
+    tell(app, "status", "Starting the core on this computer…");
+    let log = home.join(".annex").join("logs").join("desktop-core.log");
+    match core::LocalCore::start(&bundle, &config, &home, log.clone()) {
+        Ok(local) => {
+            let url = start_page(&local.url, local.token());
+            *state.0.lock().unwrap() = Some(local);
+            go(app, url);
+        }
+        Err(e) => {
+            let why = match e {
+                core::StartError::Spawn(e) => format!("it could not be started ({e})"),
+                core::StartError::Exited(code) => {
+                    let said = core::last_line(&log).unwrap_or_else(|| format!("exit code {}", code.map_or("none".into(), |c| c.to_string())));
+                    let address = home.join(".annex").join("server-url");
+                    format!("it stopped while starting ({said}). If a core already runs at another address, put that address in {}", address.display())
+                }
+                core::StartError::Timeout => "it did not start listening in time".into(),
+            };
+            tell(app, "problem", &format!("The core on this computer did not start: {why}. Its output is in {}.", log.display()));
+        }
+    }
+}
+
+fn connect_in_background(app: &AppHandle) {
+    let app = app.clone();
+    thread::spawn(move || connect(&app));
+}
+
+/// The Retry button on the starting page.
+#[tauri::command]
+fn retry(app: AppHandle) {
+    connect_in_background(&app);
+}
+
+/// Stops the core this app started. A core that was already running is left alone.
+fn stop_started(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Started>() {
+        if let Some(local) = state.0.lock().unwrap().take() {
+            local.stop();
+        }
+    }
 }
 
 /// Only Annex on this machine gets the token read from this machine's files.
@@ -50,11 +205,21 @@ fn start_page(core: &Url, token: Option<String>) -> Url {
 }
 
 fn show(app: &AppHandle) {
+    // A hidden app has to be brought back itself before its window can take focus.
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
         let _ = win.show();
         let _ = win.set_focus();
     }
+}
+
+/// ⌘⇧Space on a Mac, Ctrl+Shift+Space elsewhere: the same keys the tray menu shows
+/// (CmdOrCtrl+Shift+Space).
+fn shortcut() -> Shortcut {
+    let main = if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+    Shortcut::new(Some(main | Modifiers::SHIFT), Code::Space)
 }
 
 fn toggle(app: &AppHandle) {
@@ -138,6 +303,10 @@ fn landing(hub: &Url, link: &Url) -> Option<Url> {
 
 fn main() {
     let app = tauri::Builder::default()
+        .manage(Started::default())
+        .manage(Trusted::default())
+        .manage(Connecting::default())
+        .invoke_handler(tauri::generate_handler![retry])
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(
@@ -150,10 +319,10 @@ fn main() {
                 .build(),
         )
         .setup(|app| {
-            let core = core_url();
             let hub = hub_url();
             let nav_hub = hub.clone();
-            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(start_page(&core, token())))
+            // The starting page shows until a core answers; connect() then opens the chat page.
+            let win = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Oriel")
                 .inner_size(1280.0, 820.0)
                 .min_inner_size(720.0, 520.0)
@@ -175,29 +344,34 @@ fn main() {
             let reload = MenuItem::with_id(app, "reload", "Reload", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Oriel", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &reload, &PredefinedMenuItem::separator(app)?, &quit])?;
-            let reload_core = core.clone();
             let mut tray = TrayIconBuilder::with_id("annex").tooltip("Oriel").menu(&menu).show_menu_on_left_click(true);
+            // macOS: a one-colour bird the menu bar tints to suit light and dark. Elsewhere the
+            // app icon, which stays visible on any taskbar.
+            #[cfg(target_os = "macos")]
+            {
+                tray = tray.icon_templated(Image::from_bytes(include_bytes!("../icons/tray.png"))?);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon() {
                 tray = tray.icon(icon.clone());
             }
             tray.on_menu_event(move |app, event| match event.id.as_ref() {
                 "show" => show(app),
                 "reload" => {
-                    if let Some(win) = app.get_webview_window("main") {
-                        let _ = win.navigate(start_page(&reload_core, token()));
-                        show(app);
-                    }
+                    connect_in_background(app);
+                    show(app);
                 }
                 "quit" => app.exit(0),
                 _ => {}
             })
             .build(app)?;
 
-            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings Annex up from anywhere, or hides it.
-            let shortcut = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::Space);
-            if let Err(e) = app.global_shortcut().register(shortcut) {
+            // ⌘⇧Space (Ctrl+Shift+Space elsewhere) brings the window up from anywhere, or hides it.
+            if let Err(e) = app.global_shortcut().register(shortcut()) {
                 eprintln!("The Oriel shortcut is taken by another app: {e}");
             }
+
+            connect_in_background(app.handle());
 
             let handle = app.handle().clone();
             app.deep_link().on_open_url(move |event| {
@@ -237,7 +411,10 @@ fn main() {
         if let RunEvent::Reopen { .. } = event {
             show(app);
         }
-        let _ = (app, event);
+        // Quitting (the menu, ⌘Q, logging out) stops the core this app started.
+        if let RunEvent::Exit = event {
+            stop_started(app);
+        }
     });
 }
 
@@ -266,6 +443,43 @@ mod tests {
         assert_eq!(start_page(&named, Some("tok_1".into())).fragment(), None);
         let local = Url::parse("http://localhost:4400").unwrap();
         assert_eq!(start_page(&local, Some("tok_1".into())).fragment(), Some("login=tok_1"));
+    }
+
+    #[test]
+    fn the_shortcut_matches_the_menu() {
+        let keys = shortcut();
+        assert_eq!(keys.key, Code::Space);
+        let main = if cfg!(target_os = "macos") { Modifiers::SUPER } else { Modifiers::CONTROL };
+        assert_eq!(keys.mods, main | Modifiers::SHIFT);
+    }
+
+    #[test]
+    fn a_remote_core_is_trusted_by_its_own_origin_only() {
+        assert_eq!(origin_pattern(&Url::parse("http://192.168.3.7:4400/").unwrap()).as_deref(), Some("http://192.168.3.7:4400/*"));
+        assert_eq!(origin_pattern(&Url::parse("https://oriel.example.com/chat").unwrap()).as_deref(), Some("https://oriel.example.com/*"));
+        assert_eq!(origin_pattern(&Url::parse("file:///etc/passwd").unwrap()), None);
+    }
+
+    #[test]
+    fn only_one_search_for_a_core_runs_at_a_time() {
+        let place = Mutex::new(());
+        let first = only_one(&place);
+        assert!(first.is_some());
+        assert!(only_one(&place).is_none());
+        drop(first);
+        assert!(only_one(&place).is_some());
+    }
+
+    #[test]
+    fn every_trusted_address_is_a_pattern_tauri_can_read() {
+        for address in ["http://192.168.3.7:4400/", "https://oriel.example.com/chat", "http://[fd00::7]:4400/"] {
+            let url = Url::parse(address).unwrap();
+            if let Some(pattern) = origin_pattern(&url) {
+                let read = pattern.parse::<tauri::utils::url::UrlPattern>();
+                assert!(read.is_ok(), "{pattern}: {:?}", read.err());
+                assert!(read.unwrap().test(&url), "{pattern} does not cover {address}");
+            }
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProviderAdapter } from "../../core/src/adapters.js";
-import { adapter } from "../src/index.js";
+import { adapter, type AgentMessage, type Turn, type TurnRequest } from "../src/index.js";
 
 const FAKE_KEY = "sk-ant-fake-test-key";
 const MODEL = "claude-test";
@@ -212,7 +212,7 @@ describe("turns with tools", () => {
       },
       { apiKey: FAKE_KEY },
     );
-    expect(turn).toEqual({ content: "Reading it.", toolCalls: [{ id: "toolu_2", name: "read_file", arguments: '{"path":"b.ts"}' }] });
+    expect(turn).toEqual({ content: "Reading it.", toolCalls: [{ id: "toolu_2", name: "read_file", arguments: '{"path":"b.ts"}' }], usage: { inputTokens: 10, outputTokens: 5 } });
     const body = seen[0]!.body!;
     expect(body.max_tokens).toBe(4096);
     expect(body.system).toBe("You edit code.");
@@ -256,7 +256,7 @@ describe("turns with tools", () => {
     const pieces: string[] = [];
     const turn = await adapter.turn({ provider, model: MODEL, messages: [{ role: "user", content: "list src" }], onText: (d) => pieces.push(d) }, { apiKey: FAKE_KEY });
     expect(pieces.join("")).toBe("Let me check.");
-    expect(turn).toEqual({ content: "Let me check.", toolCalls: [{ id: "toolu_9", name: "list_files", arguments: '{"dir":"src"}' }] });
+    expect(turn).toEqual({ content: "Let me check.", toolCalls: [{ id: "toolu_9", name: "list_files", arguments: '{"dir":"src"}' }], usage: { inputTokens: 10, outputTokens: 12 } });
     expect(seen[0]!.body!.stream).toBe(true);
   });
 
@@ -454,5 +454,133 @@ describe("time limits beyond what a timer can hold", () => {
   it("treats a huge timeoutMs as the longest timer, not as one millisecond", async () => {
     replies.push(json(200, message([{ type: "text", text: "in time" }])));
     expect(await adapter.chat({ provider, model: MODEL, timeoutMs: 2 ** 32, messages: [{ role: "user", content: "x" }] }, { apiKey: FAKE_KEY })).toBe("in time");
+  });
+});
+
+describe("usage figures", () => {
+  const CACHED = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 200, cache_creation_input_tokens: 30 };
+  const TOTALS = { inputTokens: 240, outputTokens: 5, cacheReadTokens: 200, cacheWriteTokens: 30 };
+  const user = [{ role: "user" as const, content: "Hi" }];
+
+  it("reports a chat's tokens, with cached input counted in the total", async () => {
+    replies.push(json(200, { ...message([{ type: "text", text: "Hello" }]), usage: CACHED }));
+    const seenUsage: unknown[] = [];
+    await adapter.chat({ provider, model: MODEL, messages: user, onUsage: (usage) => seenUsage.push(usage) }, { apiKey: FAKE_KEY });
+    expect(seenUsage).toEqual([TOTALS]);
+  });
+
+  it("puts a turn's tokens on the turn, plain and streamed", async () => {
+    replies.push(json(200, { ...message([{ type: "text", text: "Hello" }]), usage: CACHED }));
+    expect((await adapter.turn({ provider, model: MODEL, messages: user }, { apiKey: FAKE_KEY })).usage).toEqual(TOTALS);
+    replies.push(sse([
+      { type: "message_start", message: { ...message([]), stop_reason: null, usage: { ...CACHED, output_tokens: 1 } } },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+      { type: "message_stop" },
+    ]));
+    expect((await adapter.turn({ provider, model: MODEL, messages: user, onText: () => undefined }, { apiKey: FAKE_KEY })).usage).toEqual(TOTALS);
+  });
+
+  it("reports the tokens of a reply it refuses to pass on, since they are billed", async () => {
+    replies.push(json(200, message([], "refusal")));
+    const seenUsage: unknown[] = [];
+    await expect(adapter.turn({ provider, model: MODEL, messages: user, onUsage: (usage) => seenUsage.push(usage) }, { apiKey: FAKE_KEY })).rejects.toThrow(/refused/);
+    expect(seenUsage).toEqual([{ inputTokens: 10, outputTokens: 5 }]);
+  });
+
+  it("leaves usage out when the reply has none", async () => {
+    const { usage: _usage, ...bare } = message([{ type: "text", text: "Hello" }]);
+    replies.push(json(200, bare));
+    expect(await adapter.turn({ provider, model: MODEL, messages: user }, { apiKey: FAKE_KEY })).toEqual({ content: "Hello", toolCalls: [] });
+  });
+});
+
+describe("thinking blocks between tool turns", () => {
+  const THINKING = { type: "thinking", thinking: "", signature: "sig-1" };
+  const HIDDEN = { type: "redacted_thinking", data: "opaque" };
+  const CALL = { type: "tool_use", id: "toolu_1", name: "list_files", input: { path: "src" } };
+  const SAID = { type: "text", text: "Looking." };
+  const SECOND_CALL = { ...CALL, id: "toolu_2", input: { path: "test" } };
+  const REPLY = [THINKING, HIDDEN, SAID, CALL, { ...THINKING, signature: "sig-2" }, SECOND_CALL];
+  const TOOLS = [{ name: "list_files", description: "List", parameters: { type: "object" } }];
+  const START: AgentMessage[] = [{ role: "system", content: "Be brief." }, { role: "user", content: "list src" }];
+  const ask = (messages: AgentMessage[], extra: Partial<TurnRequest> = {}) => adapter.turn({ provider, model: MODEL, messages, tools: TOOLS, ...extra }, { apiKey: FAKE_KEY });
+  const answered = (turn: Turn, start = START): AgentMessage[] => [
+    ...start,
+    { role: "assistant", content: turn.content, toolCalls: turn.toolCalls },
+    ...turn.toolCalls.map((c): AgentMessage => ({ role: "tool", toolCallId: c.id, content: "a.ts" })),
+  ];
+  const assistantsSent = () => (seen.at(-1)!.body!.messages as { role: string; content: unknown }[]).filter((m) => m.role === "assistant").map((m) => m.content);
+  const PLAIN = [SAID, CALL, SECOND_CALL];
+
+  async function firstTurn(extra: Partial<TurnRequest> = {}): Promise<Turn> {
+    replies.push(json(200, message(REPLY, "tool_use")));
+    const turn = await ask(START, extra);
+    replies.push(json(200, message([{ type: "text", text: "Done." }])));
+    return turn;
+  }
+
+  it("sends them back unchanged and in their first order, also after the chat was saved and opened again", async () => {
+    const turn = await firstTurn();
+    expect(turn.toolCalls.map(({ id, name, arguments: args }) => ({ id, name, args }))).toEqual([{ id: "toolu_1", name: "list_files", args: '{"path":"src"}' }, { id: "toolu_2", name: "list_files", args: '{"path":"test"}' }]);
+    await ask(JSON.parse(JSON.stringify(answered(turn))) as AgentMessage[]);
+    expect(assistantsSent()).toEqual([REPLY]);
+  });
+
+  it("does the same for a streamed reply", async () => {
+    replies.push(
+      sse([
+        { type: "message_start", message: { ...message([]), stop_reason: null } },
+        { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+        { type: "content_block_delta", index: 0, delta: { type: "thinking_delta", thinking: "Look first." } },
+        { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "sig-s" } },
+        { type: "content_block_stop", index: 0 },
+        { type: "content_block_start", index: 1, content_block: { ...CALL, input: {} } },
+        { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: '{"path":"src"}' } },
+        { type: "content_block_stop", index: 1 },
+        { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 5 } },
+        { type: "message_stop" },
+      ]),
+      json(200, message([{ type: "text", text: "Done." }])),
+    );
+    const turn = await ask(START, { onText: () => undefined });
+    await ask(answered(turn));
+    expect(assistantsSent()).toEqual([[{ type: "thinking", thinking: "Look first.", signature: "sig-s" }, CALL]]);
+  });
+
+  it("keeps them over several tool turns", async () => {
+    const first = answered(await firstTurn());
+    replies.length = 0;
+    const later = [{ ...THINKING, signature: "sig-3" }, { ...CALL, id: "toolu_3" }];
+    replies.push(json(200, message(later, "tool_use")), json(200, message([{ type: "text", text: "Done." }])));
+    await ask(answered(await ask(first), first));
+    expect(assistantsSent()).toEqual([REPLY, later]);
+  });
+
+  it.each<[string, (messages: AgentMessage[]) => AgentMessage[], Partial<TurnRequest>]>([
+    ["another model", (m) => m, { model: "claude-other" }],
+    ["changed tools", (m) => m, { tools: [] }],
+    ["a changed system prompt", (m) => [{ role: "system", content: "Be long." }, ...m.slice(1)], {}],
+    ["a changed earlier message", (m) => [m[0]!, { role: "user", content: "summary" }, ...m.slice(2)], {}],
+    ["changed text next to the calls", (m) => m.map((x) => ("toolCalls" in x ? { ...x, content: "Looking" } : x)), {}],
+  ])("leaves them all out with %s, since the service would refuse them", async (_what, change, extra) => {
+    const turn = await firstTurn();
+    await ask(change(answered(turn)), extra);
+    const sent = JSON.stringify(assistantsSent());
+    expect(sent).not.toMatch(/thinking|sig-|opaque/);
+    expect(sent).toContain("toolu_2");
+  });
+
+  it("leaves them out, not the calls, when one call is gone", async () => {
+    const turn = await firstTurn();
+    await ask(answered({ ...turn, toolCalls: turn.toolCalls.slice(0, 1) }));
+    expect(assistantsSent()).toEqual([PLAIN.slice(0, 2)]);
+  });
+
+  it("adds nothing to a turn without thinking", async () => {
+    replies.push(json(200, message([CALL], "tool_use")));
+    expect((await ask(START)).toolCalls).toEqual([{ id: "toolu_1", name: "list_files", arguments: '{"path":"src"}' }]);
   });
 });

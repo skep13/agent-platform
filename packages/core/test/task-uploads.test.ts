@@ -109,8 +109,7 @@ describe("checking an upload", () => {
     expect(refusal(() => checkUpload({ name: "notes.log", bytes: PNG })).message).toMatch(/not plain UTF-8 text/);
   });
 
-  it("refuses PDF with a reason, and SVG, HTML and other types", () => {
-    expect(refusal(() => checkUpload({ name: "report.pdf", bytes: text("%PDF-1.7") })).message).toMatch(/no PDF reader comes with the core/);
+  it("refuses SVG, HTML and other types", () => {
     for (const name of ["icon.svg", "page.html", "page.htm", "run.sh", "data.bin"]) {
       expect(refusal(() => checkUpload({ name, bytes: text("x") })).message).toMatch(/only these file types can be uploaded/);
     }

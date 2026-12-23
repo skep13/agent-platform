@@ -47,12 +47,13 @@ export type TaskEvent =
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }
+  | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
   | { type: "review_comments"; at: string; ids: string[] }
   | { type: "applied"; at: string; branch: string; merged: boolean; mode?: "merge" | "ff" | "patch"; target?: string | null }
   | { type: "container"; at: string; runtime: string | null; image: string; network: boolean; cpus: number; memory: string; notice?: string }
   | { type: "subscription"; at: string; model: string; routeLabel: string; phase: "started" | "finished" | "refused" | "failed"; usage: SubscriptionUsage; isolation?: "container" | "jail" | "unsandboxed"; reason?: string }
-  | { type: "budget"; at: string; scope: string; limit: "monthly" | "daily" | "monthlyTokens" | "dailyTokens"; phase: "warning" | "reached"; used: number; of: number };
+  | { type: "budget"; at: string; scope: string; limit: "monthly" | "daily" | "monthlyTokens" | "dailyTokens" | "taskSpend" | "taskTokens"; phase: "warning" | "reached"; used: number; of: number };
 
 export interface SubscriptionUsage {
   enabled: boolean;
@@ -212,7 +213,7 @@ export type ChatEvent =
   | { type: "compact"; before: number; after: number }
   | { type: "changes"; files: string[] }
   | { type: "notice"; text: string }
-  | { type: "done"; summary: string; stopReason: string; checks?: { state: "passed" | "failed" | "not_run"; command?: string } }
+  | { type: "done"; summary: string; stopReason: string; checks?: { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string } }
   | { type: "error"; message: string }
   | { type: "mode"; mode: "plan" | "build" }
   | { type: "model"; model: string }
