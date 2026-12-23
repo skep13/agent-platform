@@ -1,9 +1,18 @@
 import { hiddenSecretNamed } from "./mask.js";
+import { decodedText, mayBeEscaped } from "./secret-forms.js";
 
 export interface NamedValue {
   name: string;
   value: string;
 }
+
+interface Span {
+  from: number;
+  to: number;
+  mark: string;
+}
+
+type Range = [from: number, to: number];
 
 const FRAGMENT_CHARS = 12;
 const SHORTEST_FORM = 8;
@@ -12,31 +21,10 @@ const BYTE_VALUES = 256;
 const BASE64_GROUP = 3;
 const BITS_PER_BYTE = 8;
 const BITS_PER_BASE64_CHAR = 6;
-const MAY_BE_ESCAPED = /[%&\\+\n]/;
 const PRINTABLE = /^[\x20-\x7e]+$/;
 const BASE64_TEXT = /^[A-Za-z0-9+/_-]+={0,2}$/;
-const NAMED_ENTITIES: Record<string, string> = { "&": "amp", "<": "lt", ">": "gt", '"': "quot", "'": "apos" };
-
-const inPattern = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
-const hexInAnyCase = (hex: string): string => hex.replace(/[a-f]/g, (digit) => `[${digit}${digit.toUpperCase()}]`);
-const hexOf = (value: number, digits: number): string => hexInAnyCase(value.toString(16).padStart(digits, "0"));
-const mixesLettersAndDigits = (text: string): boolean => /\d/.test(text) && /[A-Za-z]/.test(text);
-
-function anyFormOf(char: string): string {
-  if (char === "\n") return "(?:(?:\\r?\\n|(?:\\\\{1,4}r)?\\\\{1,4}n)(?:[ \\t]*\\d{1,6}\\t)?|(?:%0[dD])?%0[aA])";
-  const code = char.codePointAt(0)!;
-  const forms = [
-    ...(/[^\w\s]/.test(char) ? [`\\\\{0,4}${inPattern(char)}`] : [inPattern(char)]),
-    [...Buffer.from(char, "utf8")].map((byte) => `%${hexOf(byte, 2)}`).join(""),
-    `&#0{0,6}${code};`,
-    `&#[xX]0{0,6}${hexInAnyCase(code.toString(16))};`,
-    ...(code < 0x10000 ? [`\\\\{1,4}u${hexOf(code, 4)}`] : []),
-    ...(code < BYTE_VALUES ? [`\\\\{1,4}x${hexOf(code, 2)}`] : []),
-    ...(NAMED_ENTITIES[char] ? [`&${NAMED_ENTITIES[char]};`] : []),
-    ...(char === " " ? ["\\+"] : []),
-  ];
-  return `(?:${forms.join("|")})`;
-}
+const KEY_FILE_BORDER = /^-----.*$/gm;
+const SIGN_IN_ADDRESS = /^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@([^/?#]*)/i;
 
 function base64Cores(bytes: Buffer): string[] {
   return [0, 1, 2].flatMap((before) => {
@@ -61,75 +49,102 @@ function encodedForms(value: string): string[] {
   return [...base64Cores(bytes), hex, hex.toUpperCase()];
 }
 
-interface HiddenValue {
-  mark: string;
-  forms: string[];
-  escaped: RegExp;
-}
-
 function plainTexts(value: string): string[] {
   const lines = value.includes("\n") ? value.split(/\r?\n/).filter((line) => line.length >= SHORTEST_LINE && !line.startsWith("-----")) : [];
   return [value, ...lines, ...decodedParts(value)].filter((text) => text.length >= SHORTEST_FORM);
 }
 
-export class SecretMask {
-  private values = new Map<string, HiddenValue[]>();
-  private fragments = new Map<string, string>();
-  private starts = new Uint8Array(BYTE_VALUES * BYTE_VALUES);
+function publicParts(text: string): Range[] {
+  const borders = [...text.matchAll(KEY_FILE_BORDER)].map((match): Range => [match.index, match.index + match[0].length]);
+  const address = SIGN_IN_ADDRESS.exec(text);
+  if (!address) return borders;
+  const end = address[0].length;
+  return [...borders, [0, address[1]!.length], [end - address[2]!.length, end]];
+}
 
-  add({ name, value }: NamedValue): void {
-    const mark = hiddenSecretNamed(name);
-    const texts = plainTexts(value);
-    const hidden = texts.map((text) => ({ mark, forms: [...new Set([text, ...encodedForms(text)])].filter((form) => form.length >= SHORTEST_FORM), escaped: new RegExp([...text.replaceAll("\r\n", "\n")].map(anyFormOf).join(""), "g") }));
-    this.values.set(value, hidden);
-    for (const text of texts) {
-      this.addFragments(text, mark, mixesLettersAndDigits);
-      for (const form of encodedForms(text)) this.addFragments(form, mark, () => true);
-    }
-  }
+const isOneCharRepeated = (text: string): boolean => text === text[0]!.repeat(text.length);
+
+class PieceIndex {
+  private readonly pieces = new Map<string, string>();
+  private readonly starts = new Uint8Array(BYTE_VALUES * BYTE_VALUES);
+  private readonly wholes = new Map<string, string>();
 
   private startOf(text: string, at: number): number {
     return (text.charCodeAt(at) % BYTE_VALUES) * BYTE_VALUES + (text.charCodeAt(at + 1) % BYTE_VALUES);
   }
 
-  private addFragments(form: string, mark: string, isTelling: (fragment: string) => boolean): void {
-    for (let at = 0; at + FRAGMENT_CHARS <= form.length; at++) {
-      const fragment = form.slice(at, at + FRAGMENT_CHARS);
-      if (!isTelling(fragment)) continue;
-      this.fragments.set(fragment, mark);
-      this.starts[this.startOf(fragment, 0)] = 1;
+  addWhole(text: string, mark: string): void {
+    if (text.length >= SHORTEST_FORM) this.wholes.set(text, mark);
+  }
+
+  addPieces(text: string, mark: string, isPublic: (from: number, to: number) => boolean = () => false): void {
+    if (text.length < FRAGMENT_CHARS) return this.addWhole(text, mark);
+    for (let at = 0; at + FRAGMENT_CHARS <= text.length; at++) {
+      const piece = text.slice(at, at + FRAGMENT_CHARS);
+      if (isOneCharRepeated(piece) || isPublic(at, at + FRAGMENT_CHARS)) continue;
+      this.pieces.set(piece, mark);
+      this.starts[this.startOf(piece, 0)] = 1;
+    }
+  }
+
+  find(text: string): Span[] {
+    const found: Span[] = [];
+    for (const [whole, mark] of this.wholes) {
+      for (let at = text.indexOf(whole); at !== -1; at = text.indexOf(whole, at + whole.length)) found.push({ from: at, to: at + whole.length, mark });
+    }
+    for (let at = 0; at + FRAGMENT_CHARS <= text.length; at++) {
+      const mark = this.starts[this.startOf(text, at)] ? this.pieces.get(text.slice(at, at + FRAGMENT_CHARS)) : undefined;
+      if (mark === undefined) continue;
+      let to = at + FRAGMENT_CHARS;
+      while (this.pieces.has(text.slice(to - FRAGMENT_CHARS + 1, to + 1))) to++;
+      found.push({ from: at, to, mark });
+      at = to - 1;
+    }
+    return found;
+  }
+}
+
+function withMarks(text: string, found: Span[]): string {
+  const kept: string[] = [];
+  let done = 0;
+  for (const { from, to, mark } of found.sort((a, b) => a.from - b.from || b.to - a.to)) {
+    if (from >= done) kept.push(text.slice(done, from), mark);
+    done = Math.max(done, to);
+  }
+  return kept.join("") + text.slice(done);
+}
+
+export class SecretMask {
+  private readonly asWritten = new PieceIndex();
+  private readonly unescaped = new PieceIndex();
+  private isEmpty = true;
+
+  add({ name, value }: NamedValue): void {
+    const mark = hiddenSecretNamed(name);
+    this.isEmpty = false;
+    for (const text of plainTexts(value)) {
+      const open = publicParts(text);
+      const isPublic = (from: number, to: number): boolean => open.some(([first, last]) => from >= first && to <= last);
+      this.asWritten.addWhole(text, mark);
+      this.asWritten.addPieces(text, mark, isPublic);
+      for (const form of encodedForms(text)) this.asWritten.addPieces(form, mark);
+      const plain = decodedText(text);
+      this.unescaped.addWhole(plain.text, mark);
+      this.unescaped.addPieces(plain.text, mark, (from, to) => isPublic(plain.from[from]!, plain.to[to - 1]!));
     }
   }
 
   readonly hide = (text: string): string => {
-    if (!this.values.size || text.length < SHORTEST_FORM) return text;
-    let out = text;
-    for (const { mark, forms, escaped } of [...this.values.values()].flat()) {
-      for (const form of forms) if (out.includes(form)) out = out.replaceAll(form, () => mark);
-      if (MAY_BE_ESCAPED.test(out)) out = out.replace(escaped, () => mark);
+    if (this.isEmpty || text.length < SHORTEST_FORM) return text;
+    const found = this.asWritten.find(text);
+    if (mayBeEscaped(text)) {
+      const plain = decodedText(text);
+      for (const { from, to, mark } of this.unescaped.find(plain.text)) found.push({ from: plain.from[from]!, to: plain.to[to - 1]!, mark });
     }
-    return this.hideFragments(out);
+    return found.length ? withMarks(text, found) : text;
   };
 
-  private hideFragments(text: string): string {
-    const kept: string[] = [];
-    let done = 0;
-    let at = 0;
-    while (at + FRAGMENT_CHARS <= text.length) {
-      const mark = this.starts[this.startOf(text, at)] ? this.fragments.get(text.slice(at, at + FRAGMENT_CHARS)) : undefined;
-      if (mark === undefined) {
-        at++;
-        continue;
-      }
-      let end = at + FRAGMENT_CHARS;
-      while (this.fragments.has(text.slice(end - FRAGMENT_CHARS + 1, end + 1))) end++;
-      kept.push(text.slice(done, at), mark);
-      done = at = end;
-    }
-    return done === 0 ? text : kept.join("") + text.slice(done);
-  }
-
-  readonly hideIn = <T>(value: T): T => (this.values.size ? (this.hideDeep(value) as T) : value);
+  readonly hideIn = <T>(value: T): T => (this.isEmpty ? value : (this.hideDeep(value) as T));
 
   private hideDeep(value: unknown): unknown {
     if (typeof value === "string") return this.hide(value);
