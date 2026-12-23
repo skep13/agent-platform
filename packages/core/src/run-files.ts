@@ -9,6 +9,17 @@ const RUN_ID = /^[0-9a-f]{12}$/;
 const STATUSES = ["running", "finished", "failed", "stopped", "lost", "unknown"];
 const NON_FINITE = new Set(["NaN", "Infinity", "-Infinity"]);
 
+const PRINTABLE_ASCII_FIRST = 0x20;
+const PRINTABLE_ASCII_LAST = 0x7e;
+
+export const escapeNonAscii = (text: string): string =>
+  Array.from(text, (ch) => {
+    const code = ch.codePointAt(0)!;
+    return code >= PRINTABLE_ASCII_FIRST && code <= PRINTABLE_ASCII_LAST ? ch : `\\u{${code.toString(16)}}`;
+  }).join("");
+
+export const quotedForQuestion = (text: string): string => `"${escapeNonAscii(text.replace(/[\\"]/g, "\\$&"))}"`;
+
 export const encodeValue = (value: number): StoredValue => (Number.isFinite(value) ? value : (String(value) as StoredValue));
 
 export const decodeValue = (value: unknown): number | null => {

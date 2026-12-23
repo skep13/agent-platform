@@ -55,8 +55,7 @@ const TEXT_EXTENSIONS = [".txt", ".md", ".log", ".json", ".csv"];
 
 export const ALLOWED_EXTENSIONS = [...Object.keys(IMAGE_EXTENSIONS), ...TEXT_EXTENSIONS];
 
-const PDF_EXTENSION = ".pdf";
-const PDF_REFUSAL = "PDF files cannot be uploaded, since no PDF reader comes with the core. Save the text as a .txt file and upload that";
+const TYPES_TAKEN = [...ALLOWED_EXTENSIONS, ".pdf"];
 const NAME_UNSAFE = /[^\p{L}\p{N} ._()[\]-]/gu;
 const LEADING_DOTS_AND_SPACES = /^[.\s]+/;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -299,8 +298,7 @@ export function checkUpload(file: UploadFile): CheckedUpload {
   const name = cleanUploadName(file.name);
   const extension = extname(name).toLowerCase();
   const size = file.bytes.byteLength;
-  if (extension === PDF_EXTENSION) throw new UploadError(`${name}: ${PDF_REFUSAL}`, "invalid");
-  if (!ALLOWED_EXTENSIONS.includes(extension)) throw new UploadError(`${name}: only these file types can be uploaded: ${ALLOWED_EXTENSIONS.join(", ")}`, "invalid");
+  if (!ALLOWED_EXTENSIONS.includes(extension)) throw new UploadError(`${name}: only these file types can be uploaded: ${TYPES_TAKEN.join(", ")}`, "invalid");
   if (size === 0) throw new UploadError(`${name} is empty`, "invalid");
   if (size > MAX_UPLOAD_BYTES) throw new UploadError(`${name} is over ${megabytes(MAX_UPLOAD_BYTES)}`, "too_large");
   const image = sniffImage(file.bytes);

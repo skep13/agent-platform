@@ -263,10 +263,17 @@ def repeat(text, turn):
         and " ".join(m["text"].split()).lower() == key for m in turn["messages"])
 
 
+def without_thinking(text):
+    kept, place = [], 0
+    while (start := text.find("<think>", place)) >= 0 and (end := text.find("</think>", start)) >= 0:
+        kept.append(text[place:start])
+        place = end + len("</think>")
+    text = "".join(kept) + text[place:]
+    return text.partition("</think>")[2] if "</think>" in text else text
+
+
 def clean(text, me):
-    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
-    text = re.sub(r"^.*?</think>", "", text, flags=re.S)       # template opened <think> for us
-    text = text.strip()
+    text = without_thinking(text or "").strip()
     text = re.sub(rf"^\**{re.escape(me)}\**\s*:\s*", "", text, flags=re.I)   # "Name: ..."
     return text.strip()
 

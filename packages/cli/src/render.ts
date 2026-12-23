@@ -98,6 +98,8 @@ function describe(e: TaskEvent): string {
       return describeApplied(e);
     case "requeued":
       return "The service restarted; the task is back in the queue";
+    case "moved":
+      return `Waited ${Math.max(1, Math.round(e.waitedSeconds / 60))} min for ${e.from}, so it moved to ${e.to}`;
     case "pull_request":
       return e.updated ? `Pushed ${e.branch} again to pull request #${e.number}: ${e.url}` : `Opened pull request #${e.number} on ${e.repo} (${e.branch} into ${e.base}): ${e.url}`;
     case "review_comments":
@@ -123,10 +125,10 @@ function describe(e: TaskEvent): string {
   }
 }
 
-const BUDGET_LIMITS = { monthly: "monthly budget", daily: "daily budget", monthlyTokens: "monthly token limit", dailyTokens: "daily token limit" } as const;
+const BUDGET_LIMITS = { monthly: "monthly budget", daily: "daily budget", monthlyTokens: "monthly token limit", dailyTokens: "daily token limit", taskSpend: "spend budget", taskTokens: "token budget" } as const;
 
 function describeBudget(e: Extract<TaskEvent, { type: "budget" }>): string {
-  const isSpend = e.limit === "monthly" || e.limit === "daily";
+  const isSpend = e.limit === "monthly" || e.limit === "daily" || e.limit === "taskSpend";
   const shown = (n: number) => (isSpend ? n.toFixed(2) : String(n));
   const what = `the ${BUDGET_LIMITS[e.limit]} for ${e.scope}: ${shown(e.used)} of ${shown(e.of)} used`;
   return e.phase === "reached" ? `Budget reached, ${what}; models it covers are stopped` : `Budget warning, ${what}`;

@@ -161,6 +161,11 @@ UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jp
                 (b"GIF89a", "image/gif"), (b"%PDF-", "application/pdf")]
 HANDOFF_MAX_CHARS = 60000                  # files and notes sent to the owner's Oriel
 VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
+NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marking|planning|reviewing|using|working)"
+            r"|added|compacted|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
+            r"|^{name}'s (?:model|tryout) | mark(?:ed|ing) {name}'s tryout(?:;|$)|\({name}'s code\)$|^Tryout for {name}: "
+            r"|^Tryout for .*: {name} (?:passed|sent no scores);|'s tryout is marked by (?:.* and )?{name}(?: and |: )"
+            r"|^The chat was cleared by {name}\. ")
 ORIEL_PREFIX = "oriel~"           # the link agent for someone's Oriel; ~ can't be in a chosen name
 SANDBOX_MAX_BYTES = 256 * 1024   # files one direct sandbox run may send
 SANDBOX_MAX_FILES = 60
@@ -207,18 +212,10 @@ def clean_theme(tokens):
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COLORS = ["#e07a5f", "#3d9a8b", "#7b6cd9", "#d4a017", "#4a90d9", "#c2577a", "#6a994e"]
-PROJECT_NAME_RE = re.compile(r"\[name\](.*?)\[/name\]", re.S | re.I)
 DOC_RE = re.compile(r"\[doc\](.*?)(?:\[/doc\]|\Z)", re.S | re.I)   # unclosed block runs to the end
 DONE_RE = re.compile(r"\[done\]", re.I)
-TASK_RE = re.compile(r"\[task\b([^\]]*)\](.*?)(?:\[/task\]|(?=\[task\b)|\Z)", re.S | re.I)
-FILE_RE = re.compile(r"\[file\s+path\s*=\s*[\"']?([^\]\"'\n]+?)[\"']?\s*\]\n?(.*?)(?:\[/file\]|(?=\[(?:file|edit)\s)|\Z)",
-                     re.S | re.I)
-EDIT_RE = re.compile(r"\[edit\s+path\s*=\s*[\"']?([^\]\"'\n]+?)[\"']?\s*\](.*?)\[/edit\]", re.S | re.I)
-SWAP_RE = re.compile(r"\[old\][ \t]*\n?(.*?)\n?[ \t]*\[/old\]\s*\[new\][ \t]*\n?(.*?)\n?[ \t]*\[/new\]", re.S | re.I)
-LOOK_RE = re.compile(r"^[ \t]*\[(read|find)\][ \t]*(.+?)[ \t]*(?:\[/\1\]|$)", re.M | re.I)
 LOOK_ROUNDS, LOOKS_PER_REPLY = 4, 5    # times an AI may look into the project's files on one job, and how much at once
 APPROVE_RE = re.compile(r"\[approve\]", re.I)
-SEARCH_RE = re.compile(r"\[search\][ \t]*(.*?)[ \t]*(?:\[/search\]|$)", re.M | re.I)
 IDEA_RE = re.compile(r"\[idea\](.*?)(?:\[/idea\]|(?=\[idea\])|\Z)", re.S | re.I)
 VERDICT_RE = re.compile(r"\[(new|known)\s+idea\s*=\s*[\"']?(\d{1,9})[\"']?\s*\](.*?)(?=\[(?:new|known)\s+idea|\Z)", re.S | re.I)
 CHANGES_RE = re.compile(r"\[changes\]", re.I)
@@ -478,7 +475,6 @@ def inv_hashes(code):
 
 PASS_ONLY = re.compile(r"^[\s*_`\"'(\[]*pass[\s.!*_`\"')\]]*$", re.I)
 PASS_HEAD = re.compile(r"^[\s*_`\"'(\[]*PASS\b")
-PASS_TAIL = re.compile(r"\s*[*_`(\[]*\bPASS[.!*_`)\]]*\s*$")
 
 
 TYPED_CONTRACTION = re.compile(r"\b(isnt|dont|cant|wont|didnt|doesnt|wasnt|arent|im|ive|youre|theyre|thats|whats|hes|shes|lets)\b", re.I)
@@ -506,7 +502,8 @@ def strip_pass(text):
     t = (text or "").strip()
     if not t or PASS_ONLY.match(t) or PASS_HEAD.match(t):
         return ""
-    return PASS_TAIL.sub("", t).strip()
+    head = t.rstrip(".!*_`)]")
+    return head[:-4].rstrip("*_`([").rstrip() if re.search(r"\bPASS\Z", head[-5:]) else t
 
 
 def vtuple(v):
@@ -707,6 +704,8 @@ class Store:
             self.db.execute("ALTER TABLE projects ADD COLUMN handoff INTEGER NOT NULL DEFAULT 0")
         if "waits_model" not in pcols:                # written before its owner connected a model: starts once they do
             self.db.execute("ALTER TABLE projects ADD COLUMN waits_model INTEGER NOT NULL DEFAULT 0")
+        if "project_id" not in {r["name"] for r in self.db.execute("PRAGMA table_info(messages)")}:
+            self.db.execute("ALTER TABLE messages ADD COLUMN project_id INTEGER")
         rcols = {r["name"] for r in self.db.execute("PRAGMA table_info(runs)")}
         if "owner_id" not in rcols:                   # direct sandbox runs: whose, and the files they sent
             self.db.execute("ALTER TABLE runs ADD COLUMN owner_id INTEGER")
@@ -1012,6 +1011,8 @@ class Store:
         return [self.project(r["id"], with_doc=False) for r in rows]
 
     def delete_project(self, pid):
+        self.q("INSERT INTO settings(k,v) VALUES('last_deleted_project',?) ON CONFLICT(k) "
+               "DO UPDATE SET v=max(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))", (int(pid),))
         for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs"):
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM shots WHERE run_id IN (SELECT id FROM runs WHERE for_project=?)", (pid,))
@@ -1023,8 +1024,10 @@ class Store:
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
-                      "VALUES(?,?,?,?,'tasks',?,?,?,?,?)",
+        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
+                      "VALUES(1 + max((SELECT COALESCE(MAX(id), 0) FROM projects), "
+                      "COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='last_deleted_project'), 0)),"
+                      "?,?,?,?,'tasks',?,?,?,?,?)",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
                        visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
 
@@ -1052,19 +1055,35 @@ class Store:
                (status, time.time(), outcome, pid))
 
     # ---- messages
-    def add_message(self, kind, author, text):
+    def add_message(self, kind, author, text, project_id=None):
         ts = time.time()
-        cur = self.q("INSERT INTO messages(kind,author,text,ts) VALUES(?,?,?,?)", (kind, author, text, ts))
+        cur = self.q("INSERT INTO messages(kind,author,text,ts,project_id) VALUES(?,?,?,?,?)", (kind, author, text, ts, project_id))
         return {"id": cur.lastrowid, "kind": kind, "author": author, "text": text, "ts": ts}
 
     def recent(self, n):
-        rows = self.q("SELECT * FROM messages WHERE ts>? ORDER BY id DESC LIMIT ?",
+        rows = self.q("SELECT id, kind, author, text, ts FROM messages WHERE ts>? ORDER BY id DESC LIMIT ?",
                       (float(self.get("chat_cleared_at") or 0), int(n))).fetchall()
         return [dict(r) for r in reversed(rows)]
+
+    def notices_of(self, names, pids):
+        found = {}
+        for pid in pids:
+            found.update((r["id"], r) for r in self.q("SELECT id, ts, text FROM messages WHERE project_id=?", (pid,)))
+        for name in names:
+            says = re.compile(NAMED_IN.format(name=re.escape(name)))
+            found.update((r["id"], r) for r in self.q("SELECT id, ts, kind, author, text FROM messages WHERE author=? OR author=? OR instr(text,?)>0",
+                                                      (name, name + "'s owner", name))
+                         if (says.search(r["text"]) if r["kind"] == "system" else r["author"] in (name, name + "'s owner")))
+        return [{k: found[i][k] for k in ("id", "ts", "text")} for i in sorted(found)]
 
     def agent_messages_today(self):
         day0 = time.time() - (time.time() % 86400)
         return self.q("SELECT COUNT(*) c FROM messages WHERE kind='agent' AND ts>=?", (day0,)).fetchone()["c"]
+
+
+EDITS_PER_HAND_IN = 200
+PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400}>")
+TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
 class Room(shop.RoomShop):
@@ -1219,7 +1238,7 @@ class Room(shop.RoomShop):
         text = text.strip()[: int(self.s.num("max_chars"))]
         if not text:
             return None
-        m = self.s.add_message(kind, author, text)
+        m = self.s.add_message(kind, author, text, about)
         self.passes.clear()
         if kind == "human":                       # wake the room up quickly
             self.next_turn_at = min(self.next_turn_at, time.time() + 4)
@@ -1532,11 +1551,14 @@ class Room(shop.RoomShop):
     def outline(path, content, cap=600):
         """A few lines that say what's in a file too big to show: its definitions, ids and selectors."""
         pats = [r"^\s*(?:export\s+)?(?:async\s+)?(?:def|class|function)\s+\w+.*", r"^\s*(?:export\s+)?(?:const|let|var)\s+\w+\s*=.*",
-                r"^\s*#{1,4} .*", r"^[^{}\n]{1,80}\{\s*$", r"<(?:section|header|footer|nav|main|form|div)[^>]*\bid=\"[^\"]+\"[^>]*>"]
-        hits = []
+                r"^\s*#{1,4} .*", r"^[^{}\n]{1,80}\{\s*$"]
+        hits, length = [], 0
         for line in content.splitlines():
-            if any(re.match(x, line) for x in pats) or re.search(pats[-1], line):
+            if length > cap:
+                break
+            if any(re.match(x, line) for x in pats) or any(TAG_ID.search(tag) for tag in PAGE_PART.findall(line)):
                 hits.append(line.strip()[:100])
+                length += len(hits[-1]) + 1
         body = "\n".join(hits)[:cap] or content[:200]
         return f"{path} ({len(content):,} characters, too long to show; outline:)\n{body}"
 
@@ -1622,9 +1644,15 @@ class Room(shop.RoomShop):
         """The [edit] blocks of a hand-in, tried on the files as they'll be: ({path: new content}, [what went wrong])."""
         now = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
         now.update(whole)
-        out, wrong = {}, []
-        for path, body in EDIT_RE.findall(FILE_RE.sub("", text)):
-            clean, swaps = self.clean_path(path), SWAP_RE.findall(body)
+        out, wrong, left = {}, [], EDITS_PER_HAND_IN
+        for path, body in tools.EDITS.findall(tools.FILES.sub("", text)):
+            clean, swaps = self.clean_path(path), tools.SWAPS.findall(body)
+            left -= len(swaps)
+            if left < 0:
+                wrong.append(f"{path[:200]}: a hand-in can hold up to {EDITS_PER_HAND_IN} edits; hand in the whole file instead")
+                out.pop(clean, None)
+                now.pop(clean, None)
+                continue
             if not clean or clean not in now:
                 wrong.append(f"{path[:200]}: there's no such file to edit")
                 continue
@@ -1876,7 +1904,13 @@ class Room(shop.RoomShop):
         self.post("system", "room", f"The test bench is running task {job['task_seq']} ({job['author'] or 'an AI'}'s code)", about=job["project_id"])
         files = [{"path": f["path"], "content": f["content"]} for f in self.s.file_contents(job["project_id"])]
         return {"run": job["id"], "project": job["project_id"], "task_seq": job["task_seq"], "title": job["title"],
-                "author": job["author"], "round": job["round"], "files": files}
+                "author": job["author"], "round": job["round"], "files": files,
+                "first": self.s.q("SELECT COUNT(*) c FROM runs WHERE project_id=?", (job["project_id"],)).fetchone()["c"] == 1}
+
+    def bench_gone(self, b):
+        held = b.get("projects") if isinstance(b.get("projects"), list) else []
+        here = {r["id"] for r in self.s.q("SELECT id FROM projects")} if held else set()
+        return [pid for pid in held if isinstance(pid, int) and pid not in here]
 
     def bench_mine(self, rn, b):
         run = self.s.run(int(b.get("run") or 0))
@@ -2323,32 +2357,32 @@ class Room(shop.RoomShop):
             self.credit(p, agent)
         text = (text or "").strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to look at the project's files first
-            body = DOC_RE.sub("", EDIT_RE.sub("", FILE_RE.sub("", text)))
-            asked = [(w.lower(), x) for w, x in LOOK_RE.findall(body)]
+            body = DOC_RE.sub("", tools.EDITS.sub("", tools.FILES.sub("", text)))
+            asked = [(w.lower(), x) for w, x in tools.LOOKS.findall(body)]
             if asked:
-                handed = any(x.search(text) for x in (FILE_RE, EDIT_RE, DOC_RE, APPROVE_RE, CHANGES_RE))
+                handed = any(x.search(text) for x in (tools.FILES, tools.EDITS, DOC_RE, APPROVE_RE, CHANGES_RE))
                 if not handed and job.get("looked", 0) < LOOK_ROUNDS:
                     return self.look_again(job, agent, p, asked)
                 if not handed:
-                    text = LOOK_RE.sub("", text).strip()
+                    text = tools.LOOKS.sub("", text).strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to use a tool or the desktop first
-            body = EDIT_RE.sub("", FILE_RE.sub("", text))
+            body = tools.EDITS.sub("", tools.FILES.sub("", text))
             calls = list(shop.CALL_RE.finditer(body))
             if calls:
                 rest = shop.CALL_RE.sub("", body)
                 handed = any(x.search(rest) for x in (DOC_RE, APPROVE_RE, CHANGES_RE))
                 if not handed and not job.get("final"):
-                    drafts = {self.clean_path(m.group(1)): m.group(2) for m in FILE_RE.finditer(text)}
+                    drafts = {self.clean_path(path): body for path, body in tools.FILES.findall(text)}
                     drafts.pop(None, None)
                     c = calls[0]                      # one at a time: the answer usually decides the next step
                     name, given = (c.group(1), c.group(2)) if c.group(1) else ("desktop", c.group(3))
                     return self.use_tool_again(job, agent, p, name, given, drafts)
                 text = shop.CALL_RE.sub("", text).strip()
         if job["kind"] != "compact" and not passed:   # asked to search instead of handing in
-            qs = [q.strip() for q in SEARCH_RE.findall(text) if q.strip()]
+            qs = [q.strip() for q in tools.SEARCHES.findall(text) if q.strip()]
             if qs:
-                rest = SEARCH_RE.sub("", text).strip()
-                handed = any(r.search(rest) for r in (FILE_RE, EDIT_RE, DOC_RE, TASK_RE, APPROVE_RE, CHANGES_RE, IDEA_RE, VERDICT_RE))
+                rest = tools.SEARCHES.sub("", text).strip()
+                handed = any(r.search(rest) for r in (tools.FILES, tools.EDITS, DOC_RE, tools.TASKS, APPROVE_RE, CHANGES_RE, IDEA_RE, VERDICT_RE))
                 if not handed and self.search_on() and not job.get("final"):
                     return self.search_again(job, agent, qs[: int(self.s.num("search_per_reply"))])
                 if not handed and not job.get("final"):
@@ -2378,7 +2412,7 @@ class Room(shop.RoomShop):
 
         if job["kind"] == "plan":
             found = []
-            for attrs, body in TASK_RE.findall(text):
+            for attrs, body in tools.TASKS.findall(text):
                 body = body.strip()
                 if not body:
                     continue
@@ -2397,13 +2431,13 @@ class Room(shop.RoomShop):
             for i, (title, detail, skill, after) in enumerate(found, 1):
                 self.s.add_task(p["id"], title or f"Task {i}", detail, skill,
                                 base + after if 0 < after < i else 0, added_by=agent["name"])
-            nm = PROJECT_NAME_RE.search(text)
+            nm = tools.NAMES.search(text)
             if nm and p.get("created_by") == "room":   # the planner names projects the room started itself
-                name = re.sub(r"[\s*#_`]+", " ", nm.group(1)).strip()[:80]
+                name = re.sub(r"[\s*#_`]+", " ", nm[2]).strip()[:80]
                 if 2 <= len(name):
                     self.s.q("UPDATE projects SET title=? WHERE id=?", (name, p["id"]))
                     self.post("system", "room", f"{agent['name']} named the project: {name}")
-            chat = PROJECT_NAME_RE.sub("", TASK_RE.sub("", text)).strip()
+            chat = tools.NAMES.sub("", tools.TASKS.sub("", text)).strip()
             self.post("agent", agent["name"], (chat[:500] + "\n" if chat else "") +
                       f"[planned {len(found)} tasks: " + "; ".join(f[0] for f in found)[:600] + "]", about=p["id"])
             return self.project_event()
@@ -2412,7 +2446,7 @@ class Room(shop.RoomShop):
             fmax, total_max = int(self.s.num("file_max_chars")), int(self.s.num("files_max_total"))
             used = sum(f["size"] for f in self.s.files(p["id"]))
             wrote, skipped, given = [], [], []
-            for path, content in FILE_RE.findall(text):
+            for path, content in tools.FILES.findall(text):
                 path = self.clean_path(path)
                 m = FENCE_RE.match(content)
                 content = (m.group(1) if m else content).rstrip() + "\n"
@@ -2428,7 +2462,7 @@ class Room(shop.RoomShop):
             skipped += [f"an edit to {w.split(':')[0]}" for w in wrong]
             given = [(a, b) for a, b in given if a not in edited] + [(a, b.rstrip() + "\n") for a, b in edited.items()]
             before = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
-            if t["review"] and given and not DOC_RE.search(FILE_RE.sub("", text)) and not job.get("same") \
+            if t["review"] and given and not DOC_RE.search(tools.FILES.sub("", text)) and not job.get("same") \
                     and all(before.get(a) == b for a, b in given):
                 return self.ask_again(job, agent, lambda: "What you handed in is exactly the version that was sent back to you. "
                                       "Nothing in it changed.", bool(job.get("final")),
@@ -2440,7 +2474,7 @@ class Room(shop.RoomShop):
                     self.s.save_file(p["id"], path, content, agent["name"], t["seq"])
                     used += len(content)
                     wrote.append(path)
-            rest = EDIT_RE.sub("", FILE_RE.sub("", text))
+            rest = tools.EDITS.sub("", tools.FILES.sub("", text))
             doc = "\n\n".join(b.strip() for b in DOC_RE.findall(rest) if b.strip())
             chat = DOC_RE.sub("", rest).strip()
             if not wrote and not doc and not chat:
@@ -2721,6 +2755,8 @@ class Room(shop.RoomShop):
         self.probe_tick()
         self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
         self.prune()
+        for held in (Handler.limiter, Handler.registrations, Handler.reset_mails):
+            held.forget()
         self.ensure_project()
         projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
         if projects:
@@ -2816,10 +2852,14 @@ class Limiter:
     def __init__(self):
         self.fails, self.lock = {}, threading.Lock()
 
-    def blocked(self, ip):
+    def forget(self):
         with self.lock:
             now = time.time()
             self.fails = {k: v for k, v in ((k, [t for t in v if now - t < 900]) for k, v in self.fails.items()) if v}
+
+    def blocked(self, ip):
+        self.forget()
+        with self.lock:
             return len(self.fails.get(ip, [])) >= 12
 
     def fail(self, ip):
@@ -2833,11 +2873,15 @@ class Registrations:
     def __init__(self, per_hour=3):
         self.per_hour, self.made, self.lock = per_hour, {}, threading.Lock()
 
-    def allow(self, ip):
+    def forget(self):
         with self.lock:
             now = time.time()
             self.made = {k: v for k, v in ((k, [t for t in v if now - t < 3600]) for k, v in self.made.items()) if v}
-            return len(self.made.get(ip, [])) < self.per_hour    # addresses are forgotten after the hour
+
+    def allow(self, ip):
+        self.forget()
+        with self.lock:
+            return len(self.made.get(ip, [])) < self.per_hour
 
     def note(self, ip):
         with self.lock:
@@ -3901,7 +3945,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if role != "runner":
                 return self.deny("bad runner token")
             if p == "/api/runner/poll":
-                return self.send(200, {"run": self.room.bench_poll(x, b)})
+                return self.send(200, {"run": self.room.bench_poll(x, b), "gone": self.room.bench_gone(b)})
             ok = {"/api/runner/log": self.room.bench_log, "/api/runner/shot": self.room.desk_shot,
                   "/api/runner/result": self.room.bench_result}[p](x, b)
             return self.send(200 if ok else 409, {"ok": ok})
@@ -4347,14 +4391,18 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         """Everything kept about one account, in plain fields. Hashes of keys and passwords are left out."""
         s = self.room.s
         rows = lambda sql, *a: [dict(r) for r in s.q(sql, a)]
-        agents = rows("SELECT id, name, about, model, models, skills, lend, created FROM agents WHERE owner_id=?", aid)
+        agents = rows("SELECT id, name, about, color, model, models, model_roles, skills, scores AS ratings, tryout, lend, "
+                      "projects_only, created FROM agents WHERE owner_id=?", aid)
         projects = rows("SELECT * FROM projects WHERE owner_id=?", aid)
         for p in projects:
             p["tasks"] = rows("SELECT seq, title, detail, status, note, review FROM tasks WHERE project_id=? ORDER BY seq", p["id"])
             p["files"] = rows("SELECT path, content, author, updated FROM files WHERE project_id=?", p["id"])
             p["uploads"] = rows("SELECT id, name, mime, size, created FROM uploads WHERE project_id=?", p["id"])
+            p["ideas"] = rows("SELECT round, seq, title, claim, why, test, author, status, verdict FROM ideas WHERE project_id=?", p["id"])
+        username = s.q("SELECT username FROM accounts WHERE id=?", (aid,)).fetchone()["username"]
         return {
-            "about": "Times are Unix timestamps in seconds. Uploads are listed here; download them from their project.",
+            "about": "Times are Unix timestamps in seconds. Uploads and desktop pictures are listed here; "
+                     "see them in their project and on the desktop page.",
             "account": rows("SELECT username, email, email_verified, created, terms_at, totp_secret<>'' AS two_factor_on, theme "
                             "FROM accounts WHERE id=?", aid)[0],
             "linked_sign_ins": rows("SELECT provider, email, created FROM identities WHERE account_id=?", aid),
@@ -4363,6 +4411,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             "searches": [q for a in agents for q in rows("SELECT ts, query, results FROM searches WHERE agent_id=?", a["id"])],
             "tool_calls": rows("SELECT ts, tool, target, ok, error FROM tool_calls WHERE owner_id=?", aid),
             "sandbox_and_desktop_runs": rows("SELECT id, kind, title, status, output, created FROM runs WHERE owner_id=?", aid),
+            "desktop_pictures": rows("SELECT id, run_id, label, ts FROM shots WHERE run_id IN (SELECT id FROM runs WHERE owner_id=? "
+                                     "OR for_project IN (SELECT id FROM projects WHERE owner_id=?))", aid, aid),
+            "test_answers": [q for a in agents for q in rows("SELECT label, created, reply FROM probes WHERE agent_id=?", a["id"])],
+            "notices": s.notices_of([username] + [a["name"] for a in agents], [p["id"] for p in projects]),
+            "themes_you_published": rows("SELECT name, tokens, pending, status, version, installs, note, created FROM themes WHERE account_id=?", aid),
             "tools_you_published": rows("SELECT name, live, pending, status, version, uses, note, created FROM shop_tools WHERE account_id=?", aid),
             "reports_you_sent": rows("SELECT ts, kind, target_id, reason, status FROM reports WHERE reporter_id=?", aid),
             "sharing": rows("SELECT given, used FROM ledger WHERE owner_id=?", aid),
@@ -4384,8 +4437,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.deny("type a code from your authenticator app")
         agents = [a["id"] for a in s.owned_agents(aid)]
         pids = [x["id"] for x in s.q("SELECT id FROM projects WHERE created_by=?", (r["username"],))]
+        names = [r["username"]] + [a["name"] for a in s.owned_agents(aid)]
         for pid in pids:
             self.room.drop_jobs(pid)
+            s.q("DELETE FROM searches WHERE project_id=?", (pid,))
             s.delete_project(pid)
         for ag in agents:
             with self.room.job_lock:
@@ -4396,6 +4451,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM agents WHERE id=?", (ag,))
             s.q("DELETE FROM invites WHERE agent_id=?", (ag,))
             s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag,))
+            s.q("DELETE FROM probes WHERE agent_id=?", (ag,))
+        for m in s.notices_of(names, pids):
+            s.q("DELETE FROM messages WHERE id=?", (m["id"],))
         s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
         s.q("DELETE FROM uploads WHERE account_id=?", (aid,))
         s.q("DELETE FROM handoffs WHERE owner_id=?", (aid,))

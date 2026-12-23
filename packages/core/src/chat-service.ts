@@ -6,9 +6,9 @@ import { chatSystemPrompt, approvalKey, expandMentions, rememberable } from "./c
 import { asksEveryTime, type Tier } from "./safety.js";
 import { detectRuntime, wantsContainer, type ContainerSettings, type JobContainer, type RuntimeDetector } from "./containers.js";
 import { compactMessages, estimateTokens, SUMMARY_INSTRUCTION } from "./context.js";
-import { runAgent, type AgentStep } from "./agent.js";
+import { parseArgs, runAgent, type AgentStep } from "./agent.js";
 import type { ProviderConfig } from "./config.js";
-import type { AgentMessage, TurnFn } from "./llm.js";
+import type { AgentMessage, ToolCall, TurnFn } from "./llm.js";
 import { profileFor } from "./profiles.js";
 import type { Registry, Model } from "./registry.js";
 import {
@@ -37,10 +37,11 @@ import { HARNESS_MARK } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import type { CheckReport } from "./harness.js";
 import { UntrustedGitError } from "./git-hardening.js";
-import { clip, fail, type Tool } from "./tools.js";
+import { clip, describeCall, fail, normalizeArgs, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 import { createPreviewTool, PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
-import type { DataLevel, DataView } from "./data-policy.js";
+import { cloudOffer, cloudQuestion, cloudRefused, consentTo, readConsent, type CloudConsent } from "./cloud-consent.js";
+import type { DataLevel, DataView, ProviderRule } from "./data-policy.js";
 import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
 
@@ -101,6 +102,7 @@ export interface ChatSummary {
   /** How full the model's context is, 0 to 100. */
   contextPct: number;
   data: DataLevel;
+  providers?: ProviderRule;
   by: string;
   project?: string;
 }
@@ -186,6 +188,8 @@ interface Live {
   log: { seq: number; event: ChatEvent }[];
   listeners: Set<(seq: number, event: ChatEvent) => void>;
   data: DataLevel;
+  providers?: ProviderRule;
+  cloudModel?: CloudConsent;
   by: string;
   byToken?: string;
   project?: string;
@@ -281,7 +285,7 @@ export class ChatService {
   }
 
   private jobOf(l: Live, by = l.by): Job {
-    return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.project === undefined ? {} : { project: l.project }) };
+    return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.providers ? { providers: l.providers } : {}), ...(l.cloudModel === undefined || this.projectGone(l) ? {} : { cloudModel: l.cloudModel }), ...(l.project === undefined ? {} : { project: l.project }) };
   }
 
   // ---- lookup
@@ -368,13 +372,14 @@ export class ChatService {
       todos: l.todos,
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
       data: this.levelOf(l),
+      ...(l.providers ? { providers: l.providers } : {}),
       by: l.by,
       ...(l.project === undefined ? {} : { project: l.project }),
     };
   }
 
   private savedSummary(s: SavedSession): ChatSummary {
-    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
+    return { id: s.id, title: s.title, repo: s.repo, branch: s.branch, model: s.provider && s.model ? `${s.provider}/${s.model}` : null, mode: s.mode, status: "idle", updated: s.updated, created: s.created, todos: s.todos ?? [], contextPct: 0, data: s.data ?? this.guard.jobLevel(undefined, true), ...(s.providers ? { providers: s.providers } : {}), by: s.by ?? OWNER_NAME, ...(s.project === undefined ? {} : { project: s.project }) };
   }
 
   /** A chat in memory, loading it from its saved file if the core was restarted. */
@@ -395,6 +400,8 @@ export class ChatService {
     l.base = readOnlyFolder(sandbox) ? "" : reopened ? saved.base : await headSha(sandbox);
     l.checkpoints = reopened ? saved.checkpoints : [];
     l.data = saved.data ?? this.guard.jobLevel(undefined, true);
+    l.providers = saved.providers;
+    l.cloudModel = readConsent(saved.cloudModel, "chat");
     l.by = saved.by ?? OWNER_NAME;
     l.byToken = saved.byToken;
     l.project = saved.project;
@@ -425,9 +432,31 @@ export class ChatService {
     return found;
   }
 
+  private cloudOffer(job: Job, unattended: boolean): Model | undefined {
+    const isProjectGone = job.project !== undefined && !this.deps.projects?.get(job.project);
+    const { registry } = this.deps;
+    const barred = this.guard.barred(job);
+    if (unattended || isProjectGone || registry.list().some((m) => m.online && !barred.includes(m.id))) return undefined;
+    return cloudOffer(this.guard, registry, job, (excluded) => registry.pick("worker", "code", excluded));
+  }
+
+  private async askBeforeCloud(l: Live, model: Model, job: Job, startTurn: (job: Job) => Promise<void>): Promise<void> {
+    if (!this.guard.refusal(model, job)) return startTurn(job);
+    const isAllowed = await this.askOwner(l, cloudQuestion(model, "chat"));
+    const isStopped = l.abort?.signal.aborted === true;
+    if (isAllowed && !isStopped) l.cloudModel = consentTo(model, "chat");
+    const jobNow = this.jobOf(l, job.by);
+    if (isAllowed && !isStopped && !this.guard.refusal(model, jobNow)) return startTurn(jobNow);
+    l.model = null;
+    const refusal = isAllowed ? this.guard.explain(jobNow, "worker") : cloudRefused(this.guard.explain(jobNow, "worker"), model);
+    this.emit(l, { type: "error", message: isStopped ? "Stopped." : refusal });
+    l.abort = null;
+    this.setStatus(l, "idle");
+  }
+
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; by?: string; byToken?: string; project?: string }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string }): Promise<ChatSummary> {
     if (opts.project !== undefined && !this.deps.projects?.get(opts.project)) throw new ChatStateError(`No project called "${opts.project}".`, "invalid");
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
@@ -442,7 +471,9 @@ export class ChatService {
     if (!repo) throw new ChatStateError(opts.repo ? `"${opts.repo}" is not on this server's list of repositories.` : "This server has no coding repository set (tasks.workspace).", "invalid");
     const by = opts.by ?? OWNER_NAME;
     const data = this.guard.jobLevel(opts.data, by === OWNER_NAME, this.deps.projects?.dataBase(opts.project, this.guard.installLevel));
-    const model = this.pickModel({ data, by, ref: "", ...(opts.project === undefined ? {} : { project: opts.project }) }, opts.model);
+    const job = { data, by, ref: "", ...(opts.providers ? { providers: opts.providers } : {}), ...(opts.project === undefined ? {} : { project: opts.project }) };
+    const isAskedLater = opts.model === undefined && this.cloudOffer(job, opts.unattended === true) !== undefined;
+    const model = isAskedLater ? null : this.pickModel(job, opts.model);
     const sandbox = plain
       ? { path: repo, repo, branch: "" }
       : await this.freshSandbox(repo).catch((e) => {
@@ -452,6 +483,7 @@ export class ChatService {
     l.unattended = opts.unattended === true;
     l.model = model;
     l.data = data;
+    l.providers = opts.providers;
     l.by = by;
     l.byToken = opts.byToken;
     l.onSharedFolder = opensOnSharedFolder(sandbox.repo);
@@ -538,7 +570,7 @@ export class ChatService {
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
     const job = this.jobOf(l, by);
     const keep = l.model && !this.guard.refusal(l.model, job) ? l.model : null;
-    const model = keep ?? this.pickModel(job);
+    const model = keep ?? this.cloudOffer(job, l.unattended) ?? this.pickModel(job);
     if (l.model && model !== l.model) this.emit(l, { type: "model", model: model.id });
     l.model = model;
     const provider: ProviderConfig | undefined = this.deps.registry.provider(model.provider);
@@ -559,7 +591,7 @@ export class ChatService {
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
-    void this.runTurn(l, provider, model, expanded, text, job, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) });
+    void this.askBeforeCloud(l, model, job, (agreed) => this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
   /** Reading looks at the real folder, so uncommitted files are seen, until there is work in the copy. */
@@ -595,7 +627,7 @@ export class ChatService {
     });
     const byToken = this.causedByToken(l, job.by);
     const mcpTools = !byToken ? (this.deps.extraTools?.(this.guard.viewFor(this.levelOf(l)), l.unattended) ?? []) : l.unattended ? [] : (this.deps.tokenTools?.() ?? []);
-    const turn = this.guard.turnFn(this.deps.turn, job);
+    const turn = this.guard.turnFn(this.deps.turn, () => this.jobOf(l, job.by));
     const onStep = (s: AgentStep) => this.emit(l, { type: "step", call: s.call, ok: s.ok, output: clip(s.output, TOOL_VIEW_CHARS) });
     const explore = exploreTool({ provider, model: model.name, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep });
     // Pages read here become a report's sources; the fetch tool itself is unchanged.
@@ -603,11 +635,11 @@ export class ChatService {
     const all: Tool[] = [...reading, explore, todoTool, ...mcpTools];
     const previewing = this.deps.previews ? [createPreviewTool(this.deps.previews, l.id, () => this.rootOf(l), () => l.fetched, (preview) => this.emit(l, { type: "preview", preview }), () => this.levelOf(l) === "local-only")] : [];
     const level = this.levelOf(l);
-    const view = this.guard.viewFor(level);
+    const view = this.guard.viewFor(level, l.providers);
     const access = this.projectAccess(l, job.by);
-    const locked = access === "locked";
+    const locked = access === "locked" || job.cloudModel !== undefined;
     const project = access === "full" ? this.deps.projects!.memory(l.project, level, this.guard.installLevel) : undefined;
-    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
+    const knowledge = knowledgeTools(this.deps.home, !l.unattended && !locked && !byToken && !l.providers, l.id, view, project, chatsShownTo(creator, byToken)).filter((t) => !locked || t.spec.name !== "search_chats");
     const owned = l.unattended || locked ? [] : (this.deps.ownerTools?.(view, project, creator) ?? []).filter((t) => (l.mode !== "plan" || READ_ONLY_OWNER.has(t.spec.name)) && !(byToken && NOTE_WRITERS.has(t.spec.name)));
     const bound = [...knowledge, ...owned].map((t) => this.whileGranted(l, job.by, t));
     const browserOffered = !l.unattended && this.deps.browser?.available && (!byToken || this.deps.browserForTokens === true);
@@ -616,6 +648,7 @@ export class ChatService {
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
     const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
+    const read: string[] = [];
     try {
       const jailed = l.unattended || byToken;
       const container = jailed ? await this.containerFor(l) : undefined;
@@ -625,7 +658,8 @@ export class ChatService {
         turn,
         task: expanded,
         root: this.rootOf(l),
-        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${previewing.length ? PREVIEW_NOTE : ""}${known ? `\n\n${known}` : ""}`,
+        system: `${chatSystemPrompt(l.mode, this.rootOf(l), !byToken && !chatOnSharedFolder(l.onSharedFolder, l.sandbox.repo), this.deps.name)}${previewing.length ? PREVIEW_NOTE : ""}`,
+        ...(known ? { notes: { text: known, level } } : {}),
         history: l.history,
         tools,
         signal,
@@ -638,7 +672,11 @@ export class ChatService {
         onText: (delta) => this.emit(l, { type: "text", delta }),
         onStepStart: (call: string) => this.emit(l, { type: "step_start", call }),
         onStep,
-        takeNotes: () => this.takeNotes(l),
+        takeNotes: () => {
+          const notes = this.takeNotes(l);
+          read.push(...notes);
+          return notes;
+        },
         keepWorkOnError: true,
         onNotice: (text) => this.emit(l, { type: "notice", text }),
         pinned: () => (l.todos.length ? `The to-do list:\n${l.todos.map((t) => `- [${t.status}] ${t.text}`).join("\n")}` : ""),
@@ -651,7 +689,7 @@ export class ChatService {
       if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
       else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
     } catch (e) {
-      if (l.takingNotes) l.history.push({ role: "user", content: expanded }, { role: "assistant", content: "(No answer: the model could not be reached.)" });
+      if (l.takingNotes) l.history.push(...[expanded, ...read].map((content) => ({ role: "user" as const, content })), { role: "assistant", content: "(No answer: the model could not be reached.)" });
       this.keepUnreadNotes(l);
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
     } finally {
@@ -680,7 +718,7 @@ export class ChatService {
     const repo = this.handoffRepo(l);
     if (ask.code && repo === undefined) throw new ChatStateError("This chat's folder is not on the server's list of repositories, so a coding job cannot work on it. Hand it off without code.", "invalid");
     if (l.project !== undefined && this.projectAccess(l, OWNER_NAME) !== "full") throw new ChatStateError(`This chat's project "${l.project}" is gone, so its work cannot be handed off.`, "conflict");
-    const options = { ...(ask.code ? { skill: "code" as const, repo } : {}), data: this.levelOf(l), ...(l.project === undefined ? {} : { project: l.project }) };
+    const options = { ...(ask.code ? { skill: "code" as const, repo } : {}), data: this.levelOf(l), ...(l.providers ? { providers: l.providers } : {}), ...(l.project === undefined ? {} : { project: l.project }) };
     const { id } = this.deps.startJob!(handoffPrompt(ask.request, history, l.ownerTurns, l.title), options);
     this.emit(l, { type: "handoff", task: id, request: ask.request });
     return { task: id };
@@ -876,7 +914,7 @@ export class ChatService {
     const before = estimateTokens(l.history);
     const compacted = await compactMessages(
       [{ role: "system", content: "" }, ...l.history],
-      async (t) => (await this.guard.turnFn(this.deps.turn, this.jobOf(l))({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
+      async (t) => (await this.guard.turnFn(this.deps.turn, () => this.jobOf(l))({ provider, model: model.name, messages: [{ role: "system", content: SUMMARY_INSTRUCTION }, { role: "user", content: t }], maxTokens: 1024 })).content,
       4,
     ).catch(() => null);
     if (!compacted) return null;
@@ -925,6 +963,8 @@ export class ChatService {
       created: l.created,
       updated: (l.updated = new Date().toISOString()),
       data: l.data,
+      ...(l.providers ? { providers: l.providers } : {}),
+      ...(l.cloudModel === undefined ? {} : { cloudModel: l.cloudModel }),
       by: l.by,
       ...(l.byToken === undefined ? {} : { byToken: l.byToken }),
       ...(l.project === undefined ? {} : { project: l.project }),
@@ -942,6 +982,11 @@ export class ChatService {
   }
 }
 
+function stepLine(call: ToolCall): string {
+  const parsed = parseArgs(call.arguments);
+  return describeCall(call.name, "args" in parsed ? normalizeArgs(call.name, parsed.args) : {});
+}
+
 /** The conversation as a client shows it: what was said, and one line per tool result. */
 export function viewOf(history: AgentMessage[]): ChatMessageView[] {
   const out: ChatMessageView[] = [];
@@ -950,7 +995,7 @@ export function viewOf(history: AgentMessage[]): ChatMessageView[] {
     else if (m.role === "user" && typeof m.content === "string") out.push({ role: "user", text: m.content });
     else if (m.role === "assistant") {
       if (m.content) out.push({ role: "assistant", text: m.content });
-      for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: `${c.name} ${clip(c.arguments, 200)}` });
+      for (const c of "toolCalls" in m ? m.toolCalls : []) out.push({ role: "tool", text: stepLine(c) });
     } else if (m.role === "tool") {
       const waiting = out.find((v) => v.role === "tool" && v.output === undefined);
       if (waiting) waiting.output = clip(String(m.content), TOOL_VIEW_CHARS);

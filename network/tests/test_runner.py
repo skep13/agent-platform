@@ -64,6 +64,22 @@ class CommitKeepsGitConfigOutOfReach(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.repo, "pkg", "util.py")))
 
 
+class TheSandboxIsClosed(unittest.TestCase):
+    def test_nothing_is_shared_with_the_machine(self):
+        cfg = {"sandbox": "bwrap", "desk": "/opt/desk/desk.py"}
+        for out in (None, "/out-folder"):
+            argv = runner.sandboxed(cfg, "/tree", "true", out)
+            self.assertIn("--unshare-all", argv)
+            self.assertNotIn("--share-net", argv)
+        argv = runner.sandboxed({"sandbox": "docker"}, "/tree", "true")
+        self.assertEqual(argv[argv.index("--network") + 1], "none")
+
+    def test_the_desktop_only_runs_in_bwrap(self):
+        for kind in ("docker", "none"):
+            with self.subTest(kind=kind), self.assertRaisesRegex(RuntimeError, "bwrap"):
+                runner.sandboxed({"sandbox": kind, "desk": "/desk.py"}, "/tree", "true", "/out-folder")
+
+
 class DirectRunsLeaveNothingBehind(unittest.TestCase):
     """A personal agent's direct run gets a folder of its own, removed once the run is over."""
 
@@ -80,6 +96,29 @@ class DirectRunsLeaveNothingBehind(unittest.TestCase):
         self.assertEqual(result["run"], 7)
         self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "direct-7")))
         self.assertFalse(os.path.exists(os.path.join(tmp.name, "repos", "project-0")))
+
+    def test_locked_folders_dont_break_the_bench_or_stay_behind(self):
+        def lock(cfg, tree, cmd, on_output, out=None):
+            os.makedirs(os.path.join(tree, "a", "b"))
+            os.symlink(outside, os.path.join(tree, "link"))
+            on_output("said\n")
+            for d in filter(None, (os.path.join(tree, "a", "b"), os.path.join(tree, "a"), out)):
+                os.chmod(d, 0)
+            return 0, 5, None
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        outside, scratch = os.path.join(tmp.name, "outside"), os.path.join(tmp.name, "scratch")
+        os.mkdir(outside, 0o755)
+        os.mkdir(scratch)
+        hub = mock.Mock()
+        for kind in ("desktop", "tool"):
+            job = {"run": 7, "project": 0, "direct": True, "kind": kind, "files": [{"path": "main.py", "content": "\n"}]}
+            with self.subTest(kind=kind), mock.patch.object(runner, "execute", lock):
+                result = runner.do_run({"work": tmp.name}, hub, job)
+                self.assertEqual(result["status"], "passed")
+                self.assertIn("said", result["output"])
+                self.assertEqual(os.listdir(scratch), [])
+                self.assertEqual(os.stat(outside).st_mode & 0o777, 0o755, "a link is never followed")
 
 
 if __name__ == "__main__":

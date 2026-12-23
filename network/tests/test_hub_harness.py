@@ -5,6 +5,7 @@ from unittest import mock
 
 from livehub import LiveHub
 import connector
+import hub
 import tools
 
 APP = "def area(w, h):\n    return w + h\n\n\ndef name():\n    return 'box'\n"
@@ -16,6 +17,7 @@ class Edits(unittest.TestCase):
                          ("return w + h   ", "return w * h"), ("def area(w, h):  \n    return w + h", "def area(w, h):\n    return w * h")):
             with self.subTest(old=old):
                 self.assertEqual(tools.replace_once(APP, old, new), APP.replace("w + h", "w * h"))
+        self.assertEqual(tools.replace_once("a = 1\nb = 2\n", "1\ta = 1\n2\tb = 2", "1\ta = 1\nnew = 5\n2\tb = 2"), "a = 1\nnew = 5\nb = 2\n")
         nested = "class A:\n    def f(self):\n        return 1\n"
         self.assertEqual(tools.replace_once(nested, "def f(self):\n    return 1", "def f(self):\n    return 2"), nested.replace("1", "2"))
 
@@ -32,6 +34,26 @@ class Edits(unittest.TestCase):
         self.assertIn("a.py:6: return 'box'", tools.look(files, [("find", "BOX")], 5000))
         self.assertIn("The files: a.py, b/c.txt", tools.look(files, [("read", "../secret")], 5000))
         self.assertLess(len(tools.look({"big": "x" * 9000}, [("read", "big"), ("read", "big")], 1000)), 1200)
+
+    def test_no_text_a_model_sends_can_hold_up_the_hub(self):
+        n, texts = 100_000, []
+        for tag in ("file", "edit", "task", "name", "read", "find", "search", "old"):
+            texts += [f"[{tag}]a" + " " * n + "b", f"[{tag} path=" + " " * n + "x", f"[{tag} path=a" + " " * n + "x",
+                      *((mark * n)[:n] + end for mark in (f"[{tag}]", f"[{tag} ", f"[{tag} path=", f"[{tag} path=a]", f"[{tag} path=\n") for end in ("", "]"))]
+        texts += ["[old]" + " " * n + "[/old]", "[old]a[/old]" + " " * n + "x", "[old]" + "[/old] " * (n // 7), "[old]a[/old][new]" * (n // 17),
+                  "\n" * n + "x", "x" + "*" * n + "y", "x" + " \n" * (n // 2) + "y", "a\n" * (n // 2)]
+        readers = [r for b in (tools.FILES, tools.EDITS, tools.SWAPS, tools.TASKS, tools.NAMES, tools.LOOKS, tools.SEARCHES)
+                   for r in (b.findall, lambda text, b=b: b.sub("", text))]
+        readers += [hub.strip_pass, lambda text: tools.look({}, [("read", text)], 100), lambda text: self.miss(text, text[:n // 2] + "q")]
+        for text in texts:
+            for i, read in enumerate(readers):
+                t0 = time.process_time()
+                read(text)
+                self.assertLess(time.process_time() - t0, 1, (i, text[:30]))
+
+    def miss(self, content, old):
+        with self.assertRaises(tools.ToolError):
+            tools.replace_once(content, old, "x")
 
 
 class Working(LiveHub):
@@ -77,6 +99,12 @@ class Working(LiveHub):
         self.assertEqual(self.file(), APP.replace("w + h", "w * h"))
         self.assertEqual((self.task()["status"], self.task()["note"]), ("review", "Fixed."))
 
+    def test_an_edit_full_of_spaces_is_answered_at_once(self):
+        t0 = time.process_time()
+        self.say("[edit path=app.py][old]" + " " * 20_000 + "[/edit]")
+        self.assertLess(time.process_time() - t0, 1)
+        self.assertIn("an edit needs [old]", self.back()[1])
+
     def test_looking_runs_out(self):
         job = dict(self.job, looked=4)
         self.say("[read]app.py[/read]", job)
@@ -86,6 +114,16 @@ class Working(LiveHub):
     def test_words_like_read_inside_the_work_are_left_alone(self):
         self.say("[file path=notes.md]\n[read]app.py[/read]\n[/file]")
         self.assertEqual(self.task()["status"], "review")
+
+    def test_a_file_keeps_words_that_look_like_a_mark(self):
+        guide = "See [edit this page](x) and [file a bug](y).\n[edit path=a.py][old]1[/old][new]2[/new][/edit]\nThe end.\n"
+        self.say(f"[file path=app.py]\n{guide}[/file]")
+        self.assertEqual(self.file(), guide)
+
+    def test_a_file_left_open_ends_at_the_next_block(self):
+        self.say("[file path=new.py]\npass\n[edit path=app.py][old]w + h[/old][new]w * h[/new][/edit]")
+        self.assertEqual({f["path"]: f["content"] for f in self.store.file_contents(self.pid)},
+                         {"app.py": APP.replace("w + h", "w * h"), "new.py": "pass\n"})
 
     def test_an_edit_that_does_not_fit_saves_nothing_and_gets_one_more_try(self):
         bad = "[edit path=app.py][old]return w - h[/old][new]x[/new][/edit][file path=new.py]\npass\n[/file]"
@@ -97,6 +135,15 @@ class Working(LiveHub):
         self.say(bad, job)
         self.assertEqual(self.task()["status"], "review")
         self.assertEqual(self.file(), APP)
+
+    def test_a_hand_in_with_too_many_edits_is_sent_back(self):
+        there_and_back = "[old]w + h[/old][new]w * h[/new][old]w * h[/old][new]w + h[/new]" * (hub.EDITS_PER_HAND_IN // 2)
+        room, project = self.room, self.store.project(self.pid)
+        self.assertEqual(room.apply_edits(project, f"[edit path=app.py]{there_and_back}[/edit]", {}), ({"app.py": APP}, []))
+        one_more = "[edit path=app.py][old]w + h[/old][new]w * h[/new][/edit]"
+        done, wrong = room.apply_edits(project, f"[edit path=app.py]{there_and_back}[/edit]{one_more}", {})
+        self.assertEqual(done, {})
+        self.assertIn(f"up to {hub.EDITS_PER_HAND_IN} edits", wrong[0])
 
     def test_the_same_version_again_is_pointed_out_once(self):
         self.store.set_task(self.task()["id"], review="multiply, don't add")
@@ -126,11 +173,37 @@ class Patience(unittest.TestCase):
         self.assertEqual(self.ask(self.error(503), connector.urllib.error.URLError(ConnectionRefusedError()), "hi"), "hi")
         self.assertEqual(self.waits, [3, 12])
 
+    def test_the_thinking_is_cut_off_in_one_pass(self):
+        for text, left in (("<think>a</think>hi", "hi"), ("a</think>hi", "hi"), ("x<think>a</think>y<think>b</think>z", "xyz"),
+                           ("<think>a<think>b</think>c</think>d", "d"), ("hi <think>left open", "hi <think>left open"), (None, "")):
+            with self.subTest(text=text):
+                self.assertEqual(connector.clean(text, "Ann"), left)
+        began = time.thread_time()
+        connector.clean("<think>" * 100_000, "Ann")
+        connector.clean("<think></think>" * 100_000, "Ann")
+        self.assertLess(time.thread_time() - began, 1)
+
     def test_a_refusal_or_a_timeout_is_not(self):
         for e in (self.error(401), TimeoutError()):
             with self.subTest(e=e), self.assertRaises(type(e)):
                 self.ask(e)
             self.assertEqual(self.waits, [])
+
+
+class Outline(unittest.TestCase):
+    def test_it_names_the_parts_of_a_page_and_a_program(self):
+        page = '<main class="a" id="top">\n<p id="no">x</p>\n<div id="end" hidden>\n<div class="plain">\nfunction go() {\n## Notes'
+        lines = hub.Room.outline("index.html", page).split("\n")[1:]
+        self.assertEqual(lines, ['<main class="a" id="top">', '<div id="end" hidden>', "function go() {", "## Notes"])
+
+    def test_its_time_grows_with_the_length_and_no_more(self):
+        n = 100_000
+        for start in ('<div id="a" ', "<div ", '<div id="', 'id="a" ', "<div" + " " * 300, "export ", "const a ", "# ", " ", "a", "\u00a0", "{ "):
+            text = (start * n)[:n]
+            for content in (text, text + "\n" + text, "\n".join(text[i:i + 500] for i in range(0, n, 500))):
+                began = time.thread_time()
+                hub.Room.outline("a.html", content)
+                self.assertLess(time.thread_time() - began, 0.5, start)
 
 
 if __name__ == "__main__":

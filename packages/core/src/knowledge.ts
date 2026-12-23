@@ -151,7 +151,7 @@ export function searchChats(home: string, query: string, skip?: string, view: Da
   if (!words.length) return "";
   const hits: { score: number; line: string; at: string }[] = [];
   for (const s of new SessionStore(home).list()) {
-    if (s.id === skip || !view.sees(s.data) || inOtherProject(s.project, project) || !shown(s)) continue;
+    if (s.id === skip || !view.sees(s.data, s.providers) || inOtherProject(s.project, project) || !shown(s)) continue;
     for (const m of s.history) {
       if ((m.role !== "user" && m.role !== "assistant") || typeof m.content !== "string" || !m.content) continue;
       const lower = m.content.toLowerCase();
