@@ -1282,14 +1282,12 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
     def answer(self, agent, turn_id, text, passed, cut=False):
         if self.city and self.city.take(agent, turn_id, text, passed):
             return True
-        with self.job_lock:
-            job = self.jobs.get(agent["id"])
-            if job and job["turn"]["id"] == turn_id:
-                del self.jobs[agent["id"]]
-            else:
-                job = None
+        job = self.take_in(agent["id"], turn_id)
         if job:
-            self.finish_job(dict(job, cut=cut), agent, text, passed)
+            try:
+                self.finish_job(dict(job, cut=cut), agent, text, passed)
+            finally:
+                self.taken_in(agent["id"], job)
             self.broadcast("state", self.state())
             return True
         t = self.turn
@@ -1714,11 +1712,14 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
 
     def ask_again(self, job, agent, last_text, fetch, final, closing, **counts):
         """Give an AI the same job back with something it asked for. fetch() runs off to the side: it can be slow."""
-        job = {k: v for k, v in job.items() if k not in ("delivered", "beat", "sent")}
-        self.keep_step(job, agent, last_text, dict(counts, final=final))
+        answered = job.get("answered")
+        job = {k: v for k, v in job.items() if k not in carry.OF_ONE_STEP}
         hold = dict(job, deadline=time.time() + self.s.num("task_timeout"), holding=True)
         with self.job_lock:                           # keep the AI marked busy meanwhile
+            if self.turn_id_of(agent["id"]) != answered:
+                return
             self.jobs[agent["id"]] = hold
+        self.keep_step(job, agent, last_text, dict(counts, final=final))
         def run():
             try:
                 found = fetch()

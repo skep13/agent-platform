@@ -1,7 +1,9 @@
 import datetime
 import json
+import threading
 import time
 import unittest
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 from livehub import hub
@@ -99,6 +101,38 @@ class LendingHours(Members):
         if started > HOUR:
             self.assertIsNone(self.job(bob))
         self.assertIsNotNone(self.store.q("SELECT ended FROM lent_time ORDER BY id").fetchone()["ended"])
+
+    def test_a_tick_between_the_steps_of_a_job_does_not_end_the_time_it_is_lent(self):
+        bob = self.online("bob", lend_hours=json.dumps({"hours": 4, "zone": "UTC"}))
+        self.project("ann")
+        self.round()
+        turn = self.job(bob)["turn"]["id"]
+        with self.ticks_before("look_again"):
+            self.answers(bob, "[read]a.py[/read]")
+        self.comes_back(bob, turn)
+        self.room.settle_lent()
+        self.assertEqual([r["ended"] for r in self.store.q("SELECT ended FROM lent_time")], [None])
+        self.answers(bob, "[doc]done[/doc]")
+        self.room.settle_lent()
+        self.assertIsNotNone(self.store.q("SELECT ended FROM lent_time").fetchone()["ended"])
+
+    def test_a_tick_while_a_job_is_handed_out_does_not_end_the_time_it_is_lent(self):
+        bob = self.online("bob")
+        self.project("ann")
+        ask, ticks = self.store.q, []
+
+        def ask_and_tick(sql, args=()):
+            got = ask(sql, args)
+            if sql.startswith("INSERT INTO lent_time"):
+                ticks.append(threading.Thread(target=self.room.settle_lent))
+                ticks[0].start()
+                ticks[0].join(0.2)
+            return got
+        with mock.patch.object(self.store, "q", ask_and_tick):
+            self.round()
+            ticks[0].join(5)
+        self.assertIsNotNone(self.job(bob)["lent"])
+        self.assertIsNone(self.store.q("SELECT ended FROM lent_time").fetchone()["ended"])
 
     def test_marking_someone_elses_tryout_is_other_peoples_work(self):
         closed = json.dumps({"from": clock_in(60), "to": clock_in(120), "zone": "UTC"})

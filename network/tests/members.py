@@ -1,4 +1,5 @@
 import time
+from unittest import mock
 
 from livehub import LiveHub, hub
 
@@ -42,6 +43,15 @@ class Members(LiveHub):
 
     def answers(self, aid, text, passed=False):
         return self.room.answer(self.store.agent(aid), self.job(aid)["turn"]["id"], text, passed)
+
+    def ticks_before(self, step):
+        do = getattr(self.room, step)
+
+        def tick_first(*args, **kw):
+            self.room.settle_lent()
+            self.round()
+            return do(*args, **kw)
+        return mock.patch.object(self.room, step, tick_first)
 
     def comes_back(self, aid, old_turn):
         for _ in range(300):

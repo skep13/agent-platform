@@ -96,6 +96,39 @@ class StandIns(Members):
         self.assertIsNotNone(self.job(bob))
         self.assertEqual(self.store.tasks(pid)[0]["status"], "working")
 
+    def test_a_tick_between_two_steps_gives_the_model_no_second_job(self):
+        bob = self.online("bob")
+        pid = self.project("ann", tasks=2)
+        self.store.save_file(pid, "a.py", "x = 1\n", "ann", 1)
+        self.round()
+        first = self.job(bob)["turn"]["id"]
+        with self.ticks_before("look_again"):
+            self.answers(bob, "[read]a.py[/read]")
+        self.assertEqual(self.comes_back(bob, first)["task_id"], self.store.tasks(pid)[0]["id"])
+        self.assertEqual([t["status"] for t in self.store.tasks(pid)], ["working", "todo"])
+
+    def test_a_job_taken_away_while_its_answer_is_read_is_not_given_back(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.round()
+        look = self.room.look_again
+
+        def skipped_first(*args):
+            self.assertEqual(self.request("POST", f"/api/projects/{pid}/tasks/{self.store.tasks(pid)[0]['id']}/skip", {}, cookie=self.cookies["ann"])[0], 200)
+            return look(*args)
+        with mock.patch.object(self.room, "look_again", skipped_first):
+            self.answers(bob, "[read]a.py[/read]")
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.q("SELECT COUNT(*) c FROM checkpoints").fetchone()["c"], 0)
+
+    def test_an_answer_that_breaks_the_hub_does_not_keep_its_model_busy(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        with mock.patch.object(self.room, "finish_job", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.answers(bob, "[doc]done[/doc]")
+        self.assertIsNone(self.job(bob))
+
     def test_a_model_with_a_beating_heart_keeps_its_job(self):
         bob, _ = self.started_by_bob()
         self.quiet_for(bob, 1000)

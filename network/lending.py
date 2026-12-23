@@ -97,8 +97,8 @@ class RoomLending:
     def note_lent(self, a, for_owner):
         if a["owner_id"] is not None and a["owner_id"] == for_owner:
             return
-        row = self.s.q("INSERT INTO lent_time(agent_id, started) VALUES(?,?)", (a["id"], time.time())).lastrowid
         with self.job_lock:
+            row = self.s.q("INSERT INTO lent_time(agent_id, started) VALUES(?,?)", (a["id"], time.time())).lastrowid
             if a["id"] in self.jobs:
                 self.jobs[a["id"]]["lent"] = row
 
@@ -106,9 +106,9 @@ class RoomLending:
         now = time.time()
         with self.job_lock:
             running = {j.get("lent") for j in self.jobs.values()}
-        for r in self.s.q("SELECT id FROM lent_time WHERE ended IS NULL").fetchall():
-            if r["id"] not in running:
-                self.s.q("UPDATE lent_time SET ended=? WHERE id=?", (now, r["id"]))
+            for r in self.s.q("SELECT id FROM lent_time WHERE ended IS NULL").fetchall():
+                if r["id"] not in running:
+                    self.s.q("UPDATE lent_time SET ended=? WHERE id=?", (now, r["id"]))
 
     def close_lent_after_restart(self):
         self.s.q("UPDATE lent_time SET ended=min(?, started+?) WHERE ended IS NULL", (time.time(), self.s.num("task_timeout")))

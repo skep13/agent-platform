@@ -9,6 +9,7 @@ COUNTS = ("looked", "searched", "tooled", "final")
 DROPS_BEFORE_OUT = 3
 BEAT_EVERY = 20
 INSTANCE_RE = re.compile(r"[A-Za-z0-9]{8,32}")
+OF_ONE_STEP = ("delivered", "beat", "sent", "answered", "holding")
 AWAITING = {"work": ("working", "todo"), "review": ("reviewing", "review")}
 DOC_RE = re.compile(r"\[doc\](.*?)(?:\[/doc\]|\Z)", re.S | re.I)
 
@@ -141,6 +142,25 @@ class RoomCarry:
                 job.update(delivered=time.time(), beat=time.time(), instance=instance)
                 return True
         return bool(self.turn) and self.turn["id"] == turn["id"]
+
+    def turn_id_of(self, agent_id):
+        job = self.jobs.get(agent_id)
+        return job["turn"]["id"] if job else None
+
+    def take_in(self, agent_id, turn_id):
+        with self.job_lock:
+            if self.turn_id_of(agent_id) != turn_id:
+                return None
+            job, answered = self.jobs[agent_id], "answered " + turn_id
+            kept = {k: v for k, v in job.items() if k not in OF_ONE_STEP}
+            self.jobs[agent_id] = dict(kept, turn=dict(job["turn"], id=answered), holding=True,
+                                       deadline=time.time() + self.s.num("task_timeout"))
+            return dict(job, answered=answered)
+
+    def taken_in(self, agent_id, job):
+        with self.job_lock:
+            if self.turn_id_of(agent_id) == job["answered"]:
+                del self.jobs[agent_id]
 
     def lost_by_its_connector(self, agent_id, instance):
         with self.job_lock:
