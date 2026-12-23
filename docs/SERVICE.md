@@ -631,12 +631,20 @@ folder, and never skips the ownership and link checks.
 ## Install script
 
 `scripts/install.sh` installs the core and the `annex` command for your own
-user on Linux and macOS, from source:
+user on Linux and macOS, from source. Clone the repository, pick a release tag,
+check it out and run its script for that same tag:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh
-curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh -s -- --service
+git clone https://github.com/skep13/agent-platform.git
+cd agent-platform
+git tag --sort=-creatordate
+git checkout <tag>
+sh scripts/install.sh --ref <tag>
+sh scripts/install.sh --ref <tag> --service
 ```
+
+The last line is the same install, started on login. Without `--ref` the script
+installs `main` as it is that day, not the tag you checked out.
 
 - It needs git and Node 22 or newer with npm, refuses to run as root, and
   never uses sudo.
@@ -654,7 +662,7 @@ curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/
   chats work in (made a git repository with one empty commit if new or empty).
   The desktop app reads and writes the same file, so the two share one core.
 - `--service` runs `annex install` at the end, so the core starts on login.
-- Run it again to update: it fetches `--ref` and builds again. It only
+- Run it again with a newer tag to update: it fetches `--ref` and builds again. It only
   changes a folder it made (it leaves a marker file there), refuses one with
   changes of its own, and never overwrites a command in `--bin` it did not
   write.

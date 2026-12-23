@@ -1,9 +1,6 @@
 #!/bin/sh
 # Installs the personal agent's core and the `annex` command for this user, from source.
 #
-#   curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh
-#   curl -fsSL .../install.sh | sh -s -- --service     # also start the core on login
-#
 # Run it again to update. It never uses sudo, and it only changes the folder it made.
 # Linux and macOS. Needs git, and Node 22 or newer with npm.
 set -eu

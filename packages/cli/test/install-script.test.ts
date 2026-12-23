@@ -139,4 +139,13 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(r.out).toContain("Starting the core on login");
     expect(r.code).toBe(0);
   });
+
+  it("is not offered as a download from a branch that changes: the manuals check out a tag and install that tag", () => {
+    const manual = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
+    for (const path of ["README.md", "docs/SERVICE.md"]) {
+      expect(manual(path), path).not.toMatch(/scripts\/install\.sh \| sh/);
+      expect(manual(path), path).toMatch(/git checkout <tag>\r?\nsh scripts\/install\.sh --ref <tag>/);
+    }
+    expect(source).not.toMatch(/curl[^\n]*\| sh/);
+  });
 });

@@ -192,18 +192,23 @@ and its service and shared resources are not part of a personal install.
 
 ## Quick start
 
-To install it for yourself on Linux or macOS in one command (needs git and
-Node 22 or newer; no sudo):
+To install it for yourself on Linux or macOS (needs git and Node 22 or newer;
+no sudo), clone the repository, pick a release tag, check it out and run its
+script for that same tag:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/install.sh | sh
+git clone https://github.com/skep13/agent-platform.git
+cd agent-platform
+git tag --sort=-creatordate
+git checkout <tag>
+sh scripts/install.sh --ref <tag>
 ```
 
 It puts the code in `~/.local/share/agent-platform`, the `annex` and
 `annex-core` commands in `~/.local/bin`, and a config in
 `~/.annex/config.yaml` (the same file the desktop app uses), written only when
-missing. Add `-s -- --service` after `sh` to start the core on login. Run it
-again to update. See [docs/SERVICE.md](docs/SERVICE.md#install-script) for
+missing. Add `--service` to start the core on login. Run it again with a newer
+tag to update. See [docs/SERVICE.md](docs/SERVICE.md#install-script) for
 its options, and the [Docker](docs/SERVICE.md#docker) section for a
 container instead.
 
