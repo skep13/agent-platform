@@ -16,6 +16,7 @@ const SWITCH_POLL_MS = 25;
 const CLOCK_SKEW_MS = 5 * 60_000;
 /** Files a repository could plant to change a CLI's permissions, hooks, plugins or MCP servers. */
 const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"], opencode: ["opencode.json", "opencode.jsonc", ".opencode"], artycode: [".arty"] };
+const ROUTES_ADDED_LATER: readonly SubscriptionId[] = ["opencode", "artycode"];
 /** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
 const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
 const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
@@ -144,8 +145,11 @@ export class SubscriptionWorkers {
     const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it is not a map of runs");
     const latest = this.now() + CLOCK_SKEW_MS;
+    const predatesLaterRoutes = ROUTES_ADDED_LATER.every((id) => !(id in parsed));
     for (const id of SUBSCRIPTION_IDS) {
       const entries = (parsed as Record<string, unknown>)[id];
+      const mayBeMissing = predatesLaterRoutes && ROUTES_ADDED_LATER.includes(id);
+      if (entries === undefined && !mayBeMissing) throw new Error(`its ${id} runs are missing`);
       if (entries === undefined) continue; // a route added since the file was written has no runs yet
       if (!Array.isArray(entries) || entries.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error(`its ${id} runs are not a list of times`);
       if (entries.some((at: number) => at > latest)) throw new Error(`its ${id} runs include a time in the future`);
