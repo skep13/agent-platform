@@ -1,8 +1,11 @@
 import contextlib
+import http.client
 import io
+import json
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from livehub import LiveHub, hub
@@ -86,6 +89,22 @@ class TextThatCannotBeStored(Members):
                                 ("/api/agent/beat", b'{"turn_id": "%s"}', {"token": "ar_bob"})):
             with self.subTest(path=path):
                 self.assertEqual(self.request("POST", path, raw=body % half, **who)[:2], (400, {"error": hub.UNSTORABLE}))
+
+    def test_a_body_that_cannot_be_checked_gets_an_answer(self):
+        with mock.patch.object(hub.tools, "storable", side_effect=RecursionError):
+            self.assertEqual(self.request("POST", "/api/login", {"username": "x"})[:2], (400, {"error": "bad json"}))
+
+    def test_the_list_of_searches_opens_with_such_text_in_an_address(self):
+        found = json.dumps([{"title": "", "url": "http://a.example/\ud800", "snippet": ""}])
+        self.store.q("INSERT INTO searches(ts, agent, query, results) VALUES(0, 'bob', 'caf\u00e9', ?)", (found,))
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn.request("GET", "/api/admin/searches.csv", headers={"Authorization": "Bearer admin-key"})
+        resp = conn.getresponse()
+        listed = resp.read().decode()
+        conn.close()
+        self.assertEqual(resp.status, 200)
+        self.assertIn("caf\u00e9", listed)
+        self.assertIn("http://a.example/?", listed)
 
     def test_a_tool_that_finds_such_text_leaves_no_model_waiting(self):
         self.project("ann")
