@@ -46,6 +46,8 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: { id: string; kind: string; title: string } }
   | { type: "secret"; at: string; name: string; use: string }
+  | { type: "browser"; at: string; phase: "page"; address: string; title: string }
+  | { type: "browser"; at: string; phase: "closed"; reason: string; pages: number; bytes: number }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }

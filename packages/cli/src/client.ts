@@ -28,6 +28,12 @@ export interface StartOptions {
   tier?: "read-only" | "workspace-write" | "commands" | "ask";
   priority?: "low" | "normal" | "high";
   project?: string;
+  browser?: BrowserAccess;
+}
+
+export interface BrowserAccess {
+  sites: string[];
+  local: string[];
 }
 
 const BAD_PORT = "bad port";

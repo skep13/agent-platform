@@ -94,6 +94,8 @@ function describe(e: TaskEvent): string {
       return `Showed a ${e.preview.kind}: ${oneLine(e.preview.title)} (on the task's page in the app)`;
     case "secret":
       return `Used the secret ${e.name}: ${oneLine(e.use)}`;
+    case "browser":
+      return e.phase === "page" ? `Browser: ${oneLine(e.title) || "a page"} at ${oneLine(e.address)}` : `The browser was closed: ${oneLine(e.reason)}`;
     case "approval":
       return `Needs your approval${e.tier === "publish" ? " (network or publish, asked every time)" : ""}: ${e.command}\n${indent(e.reason, 2)}`;
     case "approval_answer": {

@@ -5,7 +5,7 @@ import { parseInvocation, USAGE, type Command } from "./args.js";
 import type { TypedLines } from "./ask.js";
 import { chatSession } from "./chatsession.js";
 import { setupTunnel } from "./tunnel.js";
-import { Client, type FetchFn, type StartOptions, type UploadBody } from "./client.js";
+import { Client, type BrowserAccess, type FetchFn, type StartOptions, type UploadBody } from "./client.js";
 import { RequestError, UsageError } from "./errors.js";
 import { defaultServiceHost, installService, uninstallService, type ServiceHost } from "./install.js";
 import { installSystemService, uninstallSystemService } from "./system-service.js";
@@ -119,8 +119,8 @@ function appliedText(task: Task): string {
  * allowed list to you, then asks what to do with the result. Everything runs on the server's
  * machine; this side only shows and answers. Plain lines only.
  */
-export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"]; project?: string; files?: UploadBody[] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
-  const task = await client.start(request, { ...(options.files?.length ? { files: options.files } : {}), ...(options.repo ? { repo: options.repo } : {}), ...(options.project ? { project: options.project } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
+export async function codeSession(client: Client, request: string, options: { repo?: string; model?: string; container?: boolean; tier?: StartOptions["tier"]; priority?: StartOptions["priority"]; project?: string; browser?: BrowserAccess; files?: UploadBody[] }, print: Print, io: Pick<Io, "ask" | "signal">, watchOptions: WatchOptions): Promise<void> {
+  const task = await client.start(request, { ...(options.files?.length ? { files: options.files } : {}), ...(options.repo ? { repo: options.repo } : {}), ...(options.project ? { project: options.project } : {}), ...(options.model ? { model: options.model } : {}), ...(options.container ? { container: true } : {}), ...(options.tier ? { tier: options.tier } : {}), ...(options.priority ? { priority: options.priority } : {}), ...(options.browser ? { browser: options.browser } : {}), skill: "code", interactive: io.ask !== undefined, review: false });
   print(`Started task ${shortId(task.id)}${options.repo ? ` on ${options.repo}` : ""}. It runs on the server; ${io.ask ? "you will be asked about anything it needs." : "nothing can be asked here, so commands outside the allowed list are refused, and a command that reaches the network or publishes waits up to 10 minutes for an answer on the web page or by phone, then is refused."}`);
   io.signal?.addEventListener("abort", () => void client.stop(task.id).catch(() => undefined), { once: true });
 
@@ -222,7 +222,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await evalCommand(client, { models: command.models, all: command.all, max: command.max, skill: command.skill }, command.yes, print, json, io);
       return;
     case "code":
-      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, ...readFiles(command.files, cwd) }, print, io, watchOptions);
+      await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, browser: command.browser, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
       await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q, signal) => io.ask!(q, signal).catch(() => null) : undefined, typed: io.typed, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });

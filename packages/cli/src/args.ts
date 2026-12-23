@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import type { BrowserAccess } from "./client.js";
 import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
@@ -21,12 +22,18 @@ Commands:
                                 in, in the terminal. Changes go to a working copy first;
                                 /apply or leaving brings them into your folder
   code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>] [--file <path>]...
+       [--browser] [--site <name>]... [--local-site <host[:port]>]...
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject.
                                 --container runs its commands in a container.
                                 --tier is read-only, workspace-write, commands or
-                                ask (default ask here); see annex log
+                                ask (default ask here); see annex log.
+                                --browser lets the job use a web browser of its own
+                                (off unless browser.jobs is on in the server's config).
+                                It reads the sites named with --site without asking and
+                                asks for every other address; --local-site names a host
+                                on your own network it may reach
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>] [--project <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
@@ -153,7 +160,7 @@ export type Command =
   | { name: "help" }
   | { name: "eval"; models?: string[]; all?: true; max?: number; skill?: EvalSkill; yes: boolean }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; browser?: BrowserAccess; files?: string[] }
   | { name: "log"; id: string }
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
@@ -225,6 +232,9 @@ const OPTIONS = {
   config: { type: "string" },
   mode: { type: "string" },
   container: { type: "boolean" },
+  browser: { type: "boolean" },
+  site: { type: "string", multiple: true },
+  "local-site": { type: "string", multiple: true },
   tier: { type: "string" },
   target: { type: "string" },
   base: { type: "string" },
@@ -356,6 +366,7 @@ interface Flags {
   mode?: string;
   target?: string;
   container?: boolean;
+  browser?: BrowserAccess;
   tier?: string;
   base?: string;
   title?: string;
@@ -447,6 +458,12 @@ function buildProjectCommand(positionals: string[], flags: Flags): Command {
     default:
       throw new UsageError(`Unknown project command "${sub}". Use annex project, project new, show, set, rule, grant, revoke or remove`);
   }
+}
+
+function browserAccess(values: { browser?: boolean; site?: string[]; "local-site"?: string[] }): BrowserAccess | undefined {
+  const sites = (values.site ?? []).map((site) => nonBlank(site, "--site name").trim());
+  const local = (values["local-site"] ?? []).map((host) => nonBlank(host, "--local-site host").trim());
+  return values.browser || sites.length || local.length ? { sites, local } : undefined;
 }
 
 export type Priority = "low" | "normal" | "high";
@@ -557,6 +574,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--config", flags.config === undefined || name === "install", name);
   onlyFor("--mode", flags.mode === undefined || name === "apply", name);
   onlyFor("--container", !flags.container || name === "code", name);
+  onlyFor("--browser, --site and --local-site", flags.browser === undefined || name === "code", name);
   onlyFor("--tier", flags.tier === undefined || name === "code" || name === "start", name);
   onlyFor("--target", flags.target === undefined || name === "apply", name);
   onlyFor("--base", flags.base === undefined || name === "pr", name);
@@ -597,14 +615,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "code": {
       if (positionals.length === 0) {
         // No request: an interactive session in this folder, through the same chats the app shows.
-        for (const [flag, given] of [["--container", flags.container], ["--tier", flags.tier !== undefined], ["--priority", flags.priority !== undefined], ["--file", Boolean(flags.files?.length)]] as const) {
+        for (const [flag, given] of [["--container", flags.container], ["--browser", flags.browser !== undefined], ["--tier", flags.tier !== undefined], ["--priority", flags.priority !== undefined], ["--file", Boolean(flags.files?.length)]] as const) {
           if (given) throw new UsageError(`${flag} is for a code request, not the interactive session`);
         }
         return { name: "chat", coding: true, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true, ...inProject };
       }
       if (flags.resume !== undefined || flags.plan) throw new UsageError("--continue, --resume and --plan are for the interactive session (annex code with no request)");
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...(flags.browser ? { browser: flags.browser } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "chat":
       exactly(positionals, [], name);
@@ -721,7 +739,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens, "trust-programs": values["trust-programs"], "stop-running": values["stop-running"], "keep-running": values["keep-running"] } });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, browser: browserAccess(values), tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens, "trust-programs": values["trust-programs"], "stop-running": values["stop-running"], "keep-running": values["keep-running"] } });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);
