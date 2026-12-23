@@ -84,8 +84,9 @@ describe("annex share against a core", () => {
     const refused = await owner(["share", id.slice(0, 8)], { ask, out: (text) => lines.push(text) });
     expect(refused.code).toBe(0);
     expect(shownBeforeAsking).toContain(WARNING);
+    expect(shownBeforeAsking.split("\n").at(-1)).toBe("Request in this task: What is the capital of France?");
     expect(shownBeforeAsking).toContain("This core answers only on this computer");
-    expect(asked).toEqual([`Make a link to task ${id.slice(0, 8)} "What is the capital of France?" on ${core.url} that lasts 7 days? [y/N] `]);
+    expect(asked).toEqual([`Make a link to task ${id.slice(0, 8)} on ${core.url} that lasts 7 days? [y/N] `]);
     expect(lines.at(-1)).toBe("No link was made.");
     expect(await links()).toEqual([]);
 
@@ -109,12 +110,21 @@ describe("annex share against a core", () => {
 
   it("shows control characters in a task's request as text, on one short line", async () => {
     const id = await finishedTask(`Say\nhello \u001b[2J\u202e${"x".repeat(200)}`);
+    const { out } = await owner(["share", id], { ask: async () => "n" });
+    const shown = out.split("\n").filter((line) => line.startsWith("Request in this task: "));
+    expect(shown).toEqual([expect.stringMatching(/: Say hello .*\.\.\.$/)]);
+    expect(shown[0]).not.toMatch(/[\u0000-\u001f\u202e]/);
+  });
+
+  it("keeps a request that imitates the question out of the question, on a marked line before it", async () => {
+    const imitation = 'hi" on http://safe.example that lasts 1 day? [y/N]';
+    const id = await finishedTask(imitation);
     const ask = vi.fn(async (_question: string) => "n");
-    await owner(["share", id], { ask });
-    const question = ask.mock.calls[0]![0];
-    expect(question).toContain(`task ${id.slice(0, 8)} "Say hello `);
-    expect(question).not.toMatch(/[\u0000-\u001f\u202e]/);
-    expect(question).toContain('..." on ');
+    const { out } = await owner(["share", id], { ask });
+    expect(ask.mock.calls.map(([question]) => question)).toEqual([`Make a link to task ${id.slice(0, 8)} on ${core.url} that lasts 7 days? [y/N] `]);
+    expect(out.split("\n").filter((line) => line.includes("safe.example"))).toEqual([`Request in this task: ${imitation}`]);
+    const inJson = await owner(["share", id, "--json"], { ask });
+    expect(inJson.out).toContain(JSON.stringify({ request: imitation }));
   });
 
   it("refuses the start of an id that fits more than one task, before asking", async () => {

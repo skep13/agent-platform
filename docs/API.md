@@ -2149,11 +2149,11 @@ Making and revoking a link goes on the task's action log, without the link itsel
 
 **In the terminal.** `annex share <task or preview>` takes a task id (or its
 beginning) or a preview id, also one that starts with `-`, with `--days` from 1 to 30. It prints the warning the
-web app shows and `reach.note`, then asks, naming the task or preview and the
-server; `--yes` skips the question, and with nothing to ask and no `--yes` it makes
-no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
+web app shows and `reach.note`, then a task's request on a marked line of its own,
+then asks, naming the task or preview and the server; `--yes` skips the question,
+and with nothing to ask and no `--yes` it makes no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
 task (`annex show <id> --json`). With `--json`, `share` prints the warning and
-reach as one object, then the reply of `POST /api/shares` as another.
+reach as one object, the request as another when it asks, then the reply of `POST /api/shares` as another.
 
 ## Other endpoints
 
