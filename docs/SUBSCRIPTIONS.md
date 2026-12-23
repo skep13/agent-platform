@@ -372,8 +372,10 @@ provisioned boundary.
 
 Stopping the core (SIGTERM, Ctrl+C, or quitting the desktop app) ends its
 workers first and waits at most five seconds for them, also while it is still
-starting and a job from before has already begun. **A core that is killed
-(SIGKILL) or crashes cannot do that**: an unsandboxed worker then runs on until
+starting and a job from before has already begun. A start that fails by itself
+after that, for example because the runs file cannot be read, ends them the same
+way before it exits. **A core that is killed
+(SIGKILL), or crashes once it is up, cannot do that**: an unsandboxed worker then runs on until
 it finishes, with no time limit from Annex, so end it yourself. A task container
 runs on until the core starts again, which removes it.
 

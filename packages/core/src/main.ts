@@ -72,6 +72,18 @@ function stopWhenTheAppClosesOurStdin(): void {
 }
 if (startedByApp) stopWhenTheAppClosesOurStdin();
 
+class StartError extends Error {}
+async function endFailedStart(error: unknown): Promise<void> {
+  console.error(error instanceof StartError ? error.message : error);
+  try {
+    await endWorkers();
+    closeParts();
+  } finally {
+    process.exit(1);
+  }
+}
+process.once("uncaughtException", endFailedStart);
+
 adoptLegacy();
 
 function loadConfigOrExit(): ReturnType<typeof loadConfig> {
@@ -161,16 +173,15 @@ const leftovers = agent ? await removeLeftoverContainers(config.tasks.container,
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
 const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usage.jsonl"));
 if (guard.ledger.problem) console.error(guard.ledger.problem);
-function openTasksOrExit(): TaskStore {
+function openTasks(): TaskStore {
   try {
     return new TaskStore(registry, chat, config.dataDir, DEFAULT_MAX_REVISIONS, config.tasks.split, agent, config.tasks.queue, guard, config.storage.backend, config.tasks.uploads);
   } catch (e) {
     if (!(e instanceof StorageError)) throw e;
-    console.error(`storage error: ${e.message.replace(/\s+/g, " ")}`);
-    process.exit(1);
+    throw new StartError(`storage error: ${e.message.replace(/\s+/g, " ")}`);
   }
 }
-const tasks = openTasksOrExit();
+const tasks = openTasks();
 function closeTasks(): void {
   try {
     tasks.close();
@@ -179,15 +190,14 @@ function closeTasks(): void {
   }
 }
 closeParts = closeTasks;
-function openProjectsOrExit(): ProjectStore {
+function openProjects(): ProjectStore {
   try {
     return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), knownProvider: (name) => registry.namesProvider(name), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
   } catch (e) {
-    console.error(`projects error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
-    process.exit(1);
+    throw new StartError(`projects error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
   }
 }
-const projects = openProjectsOrExit();
+const projects = openProjects();
 tasks.useProjects(projects);
 guard.useProjectBudgets((id) => projects.budgetOf(id));
 guard.useProjectProviders((id) => projects.providersOf(id));
@@ -251,7 +261,7 @@ const alerts = new Alerts(() => [
 alerts.startSendingHeld();
 const trackerSetup = trackersFrom(config.trackers);
 for (const problem of trackerSetup.problems) console.warn(problem);
-function openRunsOrExit(): RunStore {
+function openRuns(): RunStore {
   try {
     return new RunStore({
       dataDir: config.dataDir,
@@ -264,13 +274,12 @@ function openRunsOrExit(): RunStore {
       quiet: quietNow,
     });
   } catch (e) {
-    console.error(`runs error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
-    process.exit(1);
+    throw new StartError(`runs error: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ")}`);
   }
 }
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.removeEnded(), ENDED_SHARES_CHECK_MS).unref();
-const runs = openRunsOrExit();
+const runs = openRuns();
 runs.startPolling();
 function currentBottlenecks(): Bottleneck[] {
   return findBottlenecks({ queue: tasks.queueSnapshot(), models: registry.list(), awaiting: tasks.list().filter((t) => t.status === "awaiting_approval"), now: new Date() });
@@ -320,3 +329,4 @@ openApp!(app);
 console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));
 // One plain line a program that started the core (the desktop app) can wait for.
 if (startedByApp) console.log(`annex-ready ${pageUrl(config.server.host, port)}`);
+process.off("uncaughtException", endFailedStart);

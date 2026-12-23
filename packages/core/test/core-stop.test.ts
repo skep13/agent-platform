@@ -50,8 +50,10 @@ function homeWithWorker(entry: Record<string, unknown> = {}, tasks: Record<strin
   return home;
 }
 
+const WITHOUT_A_SANDBOX = `data:text/javascript,${encodeURIComponent(`import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module"; const real = fs.existsSync; fs.existsSync = (path) => !/\\/(bwrap|sandbox-exec)$/.test(String(path)) && real(path); syncBuiltinESMExports();`)}`;
+
 function startCore(home: string, env: NodeJS.ProcessEnv = {}) {
-  const child = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], {
+  const child = spawn(process.execPath, ["--import", WITHOUT_A_SANDBOX, "--import", "tsx", join(coreDir, "src/main.ts")], {
     cwd: coreDir,
     env: { ...process.env, HOME: home, USERPROFILE: home, AGENT_PLATFORM_CONFIG: join(home, "config.yaml"), ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files", ...env },
   });
@@ -101,6 +103,18 @@ async function coreStillStarting() {
   return core;
 }
 
+const UNREADABLE = "not json";
+
+function homeWithSavedJob(): string {
+  const home = homeWithWorker();
+  mkdirSync(join(home, "data", "runs"), { recursive: true });
+  writeFileSync(join(home, "data", "tasks.json"), JSON.stringify([savedJob()]));
+  mkdirSync(join(home, ".annex"), { recursive: true });
+  const untilTheWorkerRuns = `const { existsSync, readdirSync } = require("node:fs"); const sandboxes = ${JSON.stringify(join(home, ".annex", "sandboxes"))}; setInterval(() => { if (existsSync(sandboxes) && readdirSync(sandboxes, { recursive: true, encoding: "utf8" }).some((name) => name.endsWith("beats"))) process.exit(); }, ${BEAT_MS});`;
+  writeFileSync(join(home, ".annex", "mcp.json"), JSON.stringify({ servers: [{ name: "waits", command: process.execPath, args: ["-e", untilTheWorkerRuns] }] }));
+  return home;
+}
+
 function slowDocker(): { path: string; did: (step: string) => boolean } {
   const path = temp();
   const steps = temp();
@@ -140,6 +154,25 @@ describe("an ordinary stop of the core", () => {
     core.child.kill("SIGINT");
     expect(await core.exit).toBe(0);
     expect(docker.did("removed")).toBe(true);
+  }, START_MS);
+});
+
+describe("a start that fails by itself after a saved job has begun", () => {
+  it.each([
+    ["the runs file cannot be read", (home: string) => writeFileSync(join(home, "data", "runs", "runs.json"), UNREADABLE), /^runs error: The runs file .* could not be read/m],
+    ["the folder of share links is a file", (home: string) => writeFileSync(join(home, "data", "shares"), UNREADABLE), /ENOTDIR/],
+  ] as const)("ends the job's worker before it exits, when %s", async (_when, damage, reason) => {
+    const home = homeWithSavedJob();
+    damage(home);
+    const core = startCore(home);
+    expect(await Promise.race([core.exit, wait(LONG_ENOUGH_MS * 2).then(() => "still running")]), core.output()).toBe(1);
+    const atExit = core.beats();
+    expect(atExit).toBeGreaterThan(0);
+    await wait(BEAT_MS * 8);
+    expect(core.beats()).toBe(atExit);
+    expect(core.output()).toMatch(reason);
+    expect(core.output()).not.toContain("annex-ready");
+    expect(core.stored().map((task) => task.status)).toEqual(["running"]);
   }, START_MS);
 });
 
