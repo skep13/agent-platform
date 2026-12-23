@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dropDir } from "./dropbox.js";
 import { gitFoldersBeforeARun, watchGitFilesDuring } from "./git-hardening.js";
-import { cachesIn, homeBeyondBuilds } from "./home-view.js";
+import { homeBeyondBuilds, isOwnersFile, shownInHome, toolCaches } from "./home-view.js";
 import type { CheckedProgram } from "./listed-program.js";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -209,18 +209,49 @@ function copiesWork(args: string[], folders: string): boolean {
   return works;
 }
 
-function privateCaches(own: string, tmp: string): { mounts: string[]; env: Record<string, string> } {
-  const caches = cachesIn(homedir());
-  const known = caches.flatMap(({ at }) => (at === undefined ? [] : [at]));
+interface PrivateCaches {
+  ownFolders: string[];
+  copies: string[];
+  copiedAt: string[];
+  env: Record<string, string>;
+}
+
+const NO_CACHES: PrivateCaches = { ownFolders: [], copies: [], copiedAt: [], env: {} };
+
+function privateCaches(own: string, tmp: string): PrivateCaches {
+  const { ownFolders, copies, settings } = toolCaches(real(homedir()));
   const folderFor = (name: string): string => {
     const folder = join(own, name);
     mkdirSync(folder, { recursive: true });
     return folder;
   };
-  const copies = process.platform === "linux" ? known.flatMap((at, i) => ["--overlay-src", at, "--overlay", folderFor(`copy-${i}`), folderFor(`work-${i}`), at]) : [];
-  const mounts = copies.length && copiesWork(copies, known.join(delimiter)) ? copies : [];
-  const env = Object.fromEntries(caches.flatMap(({ setting, at }) => (setting === undefined || (at !== undefined && mounts.length) ? [] : [[setting, join(tmp, "annex-caches", setting)]])));
-  return { mounts, env };
+  const overlay = (from: string, at: string, i: number): string[] => ["--overlay-src", from, "--overlay", folderFor(`copy-${i}`), folderFor(`work-${i}`), at];
+  const canCopy = process.platform === "linux" && (!copies.length || copiesWork(copies.flatMap(({ from }, i) => overlay(from, from, i)), copies.map(({ from }) => from).join(delimiter)));
+  const env = Object.fromEntries(settings.filter(({ isInPlace }) => !canCopy || !isInPlace).map(({ name }) => [name, join(tmp, "annex-caches", name)]));
+  if (!canCopy) return { ...NO_CACHES, env };
+  return { ownFolders: ownFolders.flatMap((at, i) => ["--bind", folderFor(`own-${i}`), at]), copies: copies.flatMap(({ from, at }, i) => overlay(from, at, i)), copiedAt: copies.map(({ at }) => at), env };
+}
+
+const canBeEmptied = (home: string): boolean => existsSync(home) && dirname(home) !== home;
+
+function shownMount(path: string): string[] {
+  if (!lstatSync(path).isSymbolicLink()) return ["--ro-bind-try", path, path];
+  if (isOwnersFile(basename(path))) return ["--symlink", readlinkSync(path), path];
+  return existsSync(path) ? ["--ro-bind-try", realpathSync(path), path] : [];
+}
+
+function homeMounts({ ownFolders, copies, copiedAt }: PrivateCaches): string[] {
+  const home = real(homedir());
+  if (!canBeEmptied(home)) return copies;
+  const shown = shownInHome(home).filter((path) => !copiedAt.includes(path));
+  return ["--tmpfs", home, ...ownFolders, ...shown.flatMap(shownMount), ...copies];
+}
+
+function stillThere(hidden: string[]): string[] {
+  const home = real(homedir());
+  if (!canBeEmptied(home)) return hidden;
+  const shown = shownInHome(home);
+  return hidden.filter((path) => !isInside(home, path) || shown.some((top) => isInside(top, path)));
 }
 
 const existing = (paths: string[]): string[] => [...new Set(paths.filter(existsSync).map(real))];
@@ -268,10 +299,10 @@ export function shield(file: string, args: string[], cwd: string | null, opts: S
   const scratch = join(own, "tmp");
   mkdirSync(scratch);
   const tmp = process.platform === "linux" ? PRIVATE_TMP : scratch;
-  const caches = opts.isHelper ? { mounts: [], env: {} } : privateCaches(own, tmp);
+  const caches = opts.isHelper ? NO_CACHES : privateCaches(own, tmp);
   const hidden = hiddenFromShield();
   const kept = keptFolders();
-  const plan: ShieldPlan = { file, args, root, isReadOnly, writes, gitFolders, scratch, caches: caches.mounts, hidden, kept, opts };
+  const plan: ShieldPlan = { file, args, root, isReadOnly, writes, gitFolders, scratch, caches, hidden, kept, opts };
   const launch = process.platform === "linux" ? linuxShield(plan) : macShield(plan);
   return {
     ...launch,
@@ -291,7 +322,7 @@ interface ShieldPlan {
   writes: string[];
   gitFolders: string[];
   scratch: string;
-  caches: string[];
+  caches: PrivateCaches;
   hidden: string[];
   kept: string[];
   opts: ShieldOptions;
@@ -300,10 +331,9 @@ interface ShieldPlan {
 function linuxShield({ file, args, root, isReadOnly, writes, gitFolders, scratch, caches, hidden, kept, opts }: ShieldPlan): { file: string; args: string[] } {
   const hasNetwork = opts.hasNetwork !== false;
   const secrets = [...new Set([...hidden, ...kept])];
-  const home = homedir();
-  const isHomeInTmp = isInside(PRIVATE_TMP, real(home));
-  const isGoneWithTmp = (p: string): boolean => isInside(PRIVATE_TMP, p) && !(isHomeInTmp && isInside(real(home), p));
-  const outside = outermost(secrets.filter((p) => !writes.some((top) => isInside(top, p)) && !isGoneWithTmp(p)));
+  const home = real(homedir());
+  const isGoneWithTmp = (p: string): boolean => isInside(PRIVATE_TMP, p) && !isInside(home, p);
+  const outside = outermost(stillThere(secrets).filter((p) => !writes.some((top) => isInside(top, p)) && !isGoneWithTmp(p)));
   const cards = opts.isHelper ? [] : readdirSync("/dev").filter((name) => COMPUTING_CARDS.test(name)).map((name) => join("/dev", name));
   const shown = [...(isReadOnly ? [root!] : []), ...programFolders(file, [...hidden, PRIVATE_TMP]), ...(opts.visible ?? []), ...(hasNetwork ? [RESOLVER_SETTINGS] : [])].filter(existsSync);
   const isSeparate = opts.diesWithAnnex !== false;
@@ -321,15 +351,14 @@ function linuxShield({ file, args, root, isReadOnly, writes, gitFolders, scratch
       "--proc", "/proc",
       "--bind", scratch, PRIVATE_TMP,
       "--tmpfs", "/run",
-      ...(isHomeInTmp ? ["--ro-bind", home, home] : []),
-      ...caches,
+      ...homeMounts(caches),
       ...outside.flatMap(covering),
       ...shown.flatMap((p) => ["--ro-bind", real(p), p]),
       ...writes.flatMap((p) => ["--bind", p, p]),
       ...gitFolders.flatMap((p) => ["--ro-bind", p, p]),
       ...writes.flatMap((top) => hiddenInside(top, secrets)),
       ...(isReadOnly ? hiddenInside(root!, secrets, true) : []),
-      ...["/run", ...outside.filter(isFolder)].flatMap((p) => ["--remount-ro", p]),
+      ...["/run", ...(canBeEmptied(home) ? [home] : []), ...outside.filter(isFolder)].flatMap((p) => ["--remount-ro", p]),
       "--chdir", root ?? "/",
       "--",
       ...(keepsSockets ? [PERL, "-e", OWN_SOCKETS_ONLY] : []),
@@ -339,10 +368,18 @@ function linuxShield({ file, args, root, isReadOnly, writes, gitFolders, scratch
   };
 }
 
+const subpaths = (paths: string[]): string => paths.map((p) => `(subpath ${quote(p)})`).join(" ");
+
+function macHome(): string[] {
+  const home = real(homedir());
+  if (!canBeEmptied(home)) return [];
+  const shown = shownInHome(home).filter(existsSync).map(real);
+  return [`(deny file-read* (subpath ${quote(home)}))`, ...(shown.length ? [`(allow file-read* ${subpaths(shown)})`] : []), ...pathResolutionThrough([home, ...shown.flatMap((p) => hiddenFoldersAbove(p, [home]))])];
+}
+
 const MAC_RESOLVER = "/private/var/run/mDNSResponder";
 
 function macShield({ file, args, writes, gitFolders, scratch, hidden, kept, opts }: ShieldPlan): { file: string; args: string[] } {
-  const subpaths = (paths: string[]): string => paths.map((p) => `(subpath ${quote(p)})`).join(" ");
   const outside = hidden.filter((p) => !writes.some((top) => isInside(top, p)));
   const inside = hidden.filter((p) => !outside.includes(p) && !writes.includes(p));
   const shown = [...programFolders(file, hidden), ...(opts.visible ?? []).filter(existsSync)].map(real);
@@ -354,9 +391,10 @@ function macShield({ file, args, writes, gitFolders, scratch, hidden, kept, opts
     `(allow file-write* ${subpaths([...writes, scratch])} (literal "/dev/null") (literal "/dev/tty") (subpath "/dev/fd"))`,
     '(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/tmp\\.[^/]+(/|$)"))',
     ...gitFolders.map((p) => `(deny file-write* (subpath ${quote(p)}))`),
+    ...macHome(),
     ...(outside.length ? [`(deny file-read* ${subpaths(outside)})`] : []),
     ...(writes.length + shown.length ? [`(allow file-read* ${subpaths([...writes, ...shown])})`] : []),
-    ...pathResolutionThrough([...writes, ...shown].flatMap((p) => hiddenFoldersAbove(p, outside))),
+    ...pathResolutionThrough([...writes, ...shown].flatMap((p) => hiddenFoldersAbove(p, [real(homedir()), ...outside]))),
     ...keptRules([...inside, ...kept]),
     "(deny lsopen)",
     "(deny appleevent-send)",
@@ -442,13 +480,15 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
     if (!bwrap) throw new Error(NO_JAIL);
     // Applied in order: later mounts win, so the job folder stays writable even under a hidden one.
     const hidden = secrets.filter(existsSync);
-    const covered = isStrict ? outermost([...new Set(hidden)]) : hidden;
+    const home = real(homedir());
+    const isHomeEmptied = isStrict && canBeEmptied(home) && !isInside(PRIVATE_TMP, home);
+    const covered = isStrict ? outermost([...new Set(isHomeEmptied ? stillThere(hidden) : hidden)]) : hidden;
     const hide = covered.flatMap((p) => (statSync(p).isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p]));
     const show = [...(opts.readable ?? []), ...(opts.hasNetwork ? [RESOLVER_SETTINGS] : [])].map(real).filter(existsSync).flatMap((p) => ["--ro-bind", p, p]);
     // The empty folders put over /tmp, /run and secrets would take writes that vanish afterwards,
     // so a command could seem to succeed; make them read-only once everything is mounted.
     const keptInside = isStrict ? [] : kept.filter((p) => isInside(root, p));
-    const seal = ["/tmp", "/run", ...keptInside.filter(isFolder), ...covered.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
+    const seal = ["/tmp", "/run", ...(isHomeEmptied ? [home] : []), ...keptInside.filter(isFolder), ...covered.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
     const releaseGit = keepGitFolderFromBeingMade(git);
     return {
@@ -464,6 +504,7 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
         "--proc", "/proc",
         "--tmpfs", "/tmp",
         "--tmpfs", "/run", // sockets for the desktop session, ssh-agent and docker
+        ...(isHomeEmptied ? homeMounts(NO_CACHES) : []),
         ...hide,
         ...show,
         isReadOnly ? "--ro-bind" : "--bind", root, root,
@@ -500,10 +541,11 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
     // Git runs hooks from here, outside any sandbox, when Annex later commits or diffs.
     `(deny file-write* (subpath ${quote(join(root, ".git"))}))`,
     ...gitFolders.map((p) => `(deny file-write* (subpath ${quote(p)}))`),
-    `(deny file-read* ${secrets.map((p) => `(subpath ${quote(p)})`).join(" ")})`,
+    ...(isStrict ? macHome() : []),
+    `(deny file-read* ${subpaths(secrets)})`,
     // The job's own folder stays readable even if it sits under a protected one.
     `(allow file-read* (subpath ${quote(root)}))`,
-    ...pathResolutionThrough(hiddenFoldersAbove(root, secrets)),
+    ...pathResolutionThrough(hiddenFoldersAbove(root, isStrict ? [real(homedir()), ...secrets] : secrets)),
     ...keptRules(isStrict ? [...new Set([...kept, ...secrets.filter((p) => isInside(root, p))])] : kept),
     ...(opts.socketFolder ? [`(allow file-read* (subpath ${quote(real(opts.socketFolder))}))`, `(allow network-outbound (subpath ${quote(real(opts.socketFolder))}))`] : []),
     "(deny lsopen)",

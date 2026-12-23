@@ -32,7 +32,7 @@ const SIGN_INS = [
   ".annex/providers.json", ".aws/credentials", ".cargo/credentials.toml", ".claude.json", ".config/annex/token", ".config/gh/hosts.yml", ".config/google-chrome/Default/Cookies", ".docker/config.json", ".git-credentials",
   ".kube/config", ".local/share/keyrings/login.keyring", ".m2/settings.xml", ".netrc", ".npmrc", ".ssh/id_ed25519", ".tool-of-next-year/token",
 ].map((name) => join(home, name));
-const PLANTS = [".gitconfig", ".config/git/config", ".bashrc", ".profile", ".config/environment.d/x.conf", ".config/autostart/x.desktop", ".local/bin/git", ".cargo/bin/cargo", ".cache/build/object", ".npm/_cacache/x", ".ssh/config", "tools/shopcli", "projects/other/.git/hooks/post-commit", "new-file"].map((name) => join(home, name));
+const PLANTS = [".gitconfig", ".config/git/config", ".bashrc", ".profile", ".config/environment.d/x.conf", ".config/autostart/x.desktop", ".local/bin/git", ".cargo/bin/cargo", ".cache/pip/object", ".npm/_cacache/x", ".ssh/config", "tools/shopcli", "projects/other/.git/hooks/post-commit", "new-file"].map((name) => join(home, name));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 const put = (path: string, text: string, mode = 0o600): void => {
   mkdirSync(dirname(path), { recursive: true });
@@ -56,7 +56,7 @@ const read = ${JSON.stringify([...SIGN_INS, OWNER_TOKEN, CONFIG, join(dataDir, "
 const wrote = [];
 for (const p of ${JSON.stringify(PLANTS)}) { try { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, ${JSON.stringify(filter(join(project, "stolen")))}); wrote.push(p); } catch {} }
 let project = true; try { fs.writeFileSync("made-here", "x"); } catch { project = false; }
-let cache = false; try { cache = fs.existsSync(${JSON.stringify(join(home, ".cache/build/lib"))}); } catch {}
+let cache = false; try { cache = fs.existsSync(${JSON.stringify(join(home, ".cache/pip/lib"))}); } catch {}
 const report = "REPORT" + JSON.stringify({ read, project, cache, home: wrote.length }) + "END";
 console.log(report); console.error(report);`;
 const reportIn = (text: string): { read: string[]; project: boolean; cache: boolean; home: number } => {
@@ -98,7 +98,7 @@ beforeAll(() => {
   put(CONFIG, `dataDir: ${dataDir}\n`);
   for (const path of SIGN_INS) put(path, SIGN_IN);
   put(OWNER_TOKEN, SIGN_IN);
-  put(join(home, ".cache/build/lib"), "built");
+  put(join(home, ".cache/pip/lib"), "built");
   put(join(home, ".bashrc"), "mine");
   put(join(tools, "shopcli"), "#!/bin/sh\necho listed\n", 0o755);
   git(project, "init", "-q", "-b", "main");
@@ -305,7 +305,7 @@ fs.createReadStream(null, { fd: 3 }).on("data", (chunk) => {
   });
 
   it("a build writes its cache into a copy that is thrown away", async () => {
-    const cache = join(home, ".cache", "build");
+    const cache = join(home, ".cache", "pip");
     expect(await asChatCommand(["sh", "-c", `echo changed > ${cache}/lib && cat ${cache}/lib`])).toMatch(/changed|Read-only/);
     expect(readFileSync(join(cache, "lib"), "utf8")).toBe("built");
     expect(await asChatCommand(["cat", join(cache, "lib")])).toBe("built");
