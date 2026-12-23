@@ -24,9 +24,13 @@ class Answers(LiveHub):
         self.assertIn(self.request("POST", f"/api/projects/{HUGE}/cancel", {}, cookie=self.cookie)[0], (400, 403, 404))
 
     def test_a_tool_id_that_is_not_a_number(self):
-        for bad in ("\x00", "nope", [], [1], {"a": 1}, 10 ** 30, -1, 1.5, True):
+        for bad in ("\x00", "nope", [], [1], {"a": 1}, "9" * 30, -1, 1.5, True):
             for what in ("review", "report", "delete"):
                 self.assertEqual(self.request("POST", f"/api/shop/{what}", {"id": bad}, cookie=self.cookie)[0], 404, (what, bad))
+
+    def test_a_tool_id_too_big_to_read_is_refused_with_the_whole_request(self):
+        for what in ("review", "report", "delete"):
+            self.assertEqual(self.request("POST", f"/api/shop/{what}", {"id": 10 ** 30}, cookie=self.cookie)[0], 400, what)
 
     def test_half_a_character(self):
         for path in ("/api/login", "/api/reset", "/api/invite-info", "/api/projects"):

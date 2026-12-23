@@ -14,10 +14,7 @@ import "../../../brand/snow/snow.js";
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const changed = () => {
-      if (location.hash.startsWith("#login=")) void signInFromApp().then(() => location.reload());
-      else setHash(location.hash);
-    };
+    const changed = () => setHash(location.hash);
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);

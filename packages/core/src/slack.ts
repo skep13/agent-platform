@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
+import { clipText, describeOutcome, MAX_TEXT, object, splitText, type Answer, type RecordValue } from "./connector-kit.js";
 import type { SlackSettings } from "./slack-config.js";
 
 const API_URL = "https://slack.com/api";
-const MAX_TEXT = 16_000;
 const MESSAGE_CHUNK = 3000;
-const CLIP_MARGIN = 64;
 const MAX_PENDING = 100;
 const MAX_QUEUE = 100;
 const SEEN_LIMIT = 2000;
@@ -19,11 +18,8 @@ const STABLE_CONNECTION_MS = 60_000;
 const LIVENESS_WINDOW_MS = 3 * 60_000;
 const APP_TOKEN_PREFIX = "xapp-";
 const BOT_TOKEN_PREFIX = "xoxb-";
-const TRUNCATED_RESULT = "\n[Truncated, see task timeline]";
 const API_FAILURE = "Slack API request failed";
 
-type Answer = { yes: boolean; who: string };
-type RecordValue = Record<string, unknown>;
 type Receive = (message: ConnectorMessage) => Promise<string>;
 interface Options {
   apiUrl?: string;
@@ -32,31 +28,7 @@ interface Options {
   env?: NodeJS.ProcessEnv;
 }
 
-function object(value: unknown): RecordValue {
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? value as RecordValue : {};
-}
-
 class TokenError extends Error {}
-
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-function splitText(text: string, size: number): string[] {
-  const chunks: string[] = [];
-  let current = "";
-  const append = (piece: string) => {
-    if (current.length + piece.length > size && current) {
-      chunks.push(current);
-      current = "";
-    }
-    current += piece;
-  };
-  for (const { segment } of graphemes.segment(text)) {
-    if (segment.length <= size) append(segment);
-    else for (const codePoint of segment) append(codePoint);
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
 
 function escapeControlCharacters(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -64,12 +36,6 @@ function escapeControlCharacters(text: string): string {
 
 function plainSection(text: string): RecordValue {
   return { type: "section", text: { type: "plain_text", text } };
-}
-
-function describeOutcome(answer: Answer): string {
-  if (answer.yes) return `Allowed once by ${answer.who}`;
-  if (answer.who) return `Denied by ${answer.who}`;
-  return "Closed without a Slack answer. See the task timeline for the decision.";
 }
 
 export class SlackConnector implements Connector {
@@ -285,7 +251,7 @@ export class SlackConnector implements Connector {
   private async showOutcome(channel: string, posted: Promise<RecordValue>, sections: RecordValue[], answer: Answer): Promise<void> {
     const ts = (await posted.catch(() => ({} as RecordValue))).ts;
     if (typeof ts !== "string" || !this.controller) return;
-    const outcome = describeOutcome(answer);
+    const outcome = describeOutcome(answer, "Slack");
     try {
       await this.api("chat.update", { channel, ts, text: escapeControlCharacters(outcome), blocks: [...sections, plainSection(outcome)] });
     } catch {
@@ -295,8 +261,7 @@ export class SlackConnector implements Connector {
 
   async send(channel: string, text: string): Promise<void> {
     if (!/^[DCG][A-Z0-9]+$/.test(channel)) throw new Error("Invalid Slack channel");
-    const clipped = text.length > MAX_TEXT ? `${splitText(text.slice(0, MAX_TEXT + CLIP_MARGIN), MAX_TEXT - TRUNCATED_RESULT.length)[0]}${TRUNCATED_RESULT}` : text;
-    for (const chunk of splitText(clipped, MESSAGE_CHUNK)) await this.post(channel, chunk);
+    for (const chunk of splitText(clipText(text), MESSAGE_CHUNK)) await this.post(channel, chunk);
   }
 
   async confirm(question: string, signal: AbortSignal, waitMs = APPROVAL_TIMEOUT): Promise<Answer> {
