@@ -205,7 +205,7 @@ class RoomCarry:
 
     def is_outsider(self, agent_id, project_id):
         a, p = self.s.agent(agent_id), self.s.q("SELECT visibility, owner_id FROM projects WHERE id=?", (project_id,)).fetchone()
-        return bool(p) and not (a and self.may_read(a, p))
+        return not (a and self.may_read(a, p))
 
     def take_from_outsider(self, agent_id):
         job = self.jobs[agent_id]
@@ -225,7 +225,7 @@ class RoomCarry:
     def hand_out(self, agent_id, turn):
         with self.job_lock:
             job = self.jobs.get(agent_id)
-            if not job or job["turn"] is not turn:
+            if not job:
                 return
             shut_out = self.take_from_outsider(agent_id)
             if not shut_out:

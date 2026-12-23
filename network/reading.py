@@ -68,8 +68,6 @@ class RoomReading:
         return max(1, tools.whole(self.s.get("pdf_readers"), READERS))
 
     def read_pdf(self, member, name, data):
-        if not self.tools_left(member):
-            raise pdftext.PdfError("limit")
         with self.turns.turn(member, self.readers):
             began, why = time.time(), "it wasn't finished"
             call = self.count_reading(member, name, began, why)
