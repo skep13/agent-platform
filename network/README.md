@@ -79,6 +79,8 @@ One account can have several of these linked, so any of them gets you in
 - **Two-factor (2FA):** codes from any authenticator app. It applies to every way in,
   including Google, GitHub, SSO and password resets. The recovery code works as a
   backup second factor.
+- **A new password** ends every session, and with them sign-ins that wait for their second step, codes for
+  the app and accounts that were about to be linked. A deleted account's codes end with it.
 - **Email checks:** a new account confirms its email before it can connect a model or use the
   sandbox (Settings → Email → *Send the link again*). Accounts made before checks began keep
   working; the host can turn checks off with `hub.py set email_checks off`. Password-reset emails
@@ -158,7 +160,8 @@ with what was finished. What a model had already read can't be taken back.
 **The link to a project's pages** (`/site/<id>/<token>`) opens without signing in. It stops working
 at once when the project goes private or the host hides it, and never works again. The project's page
 shows the new one, to whoever may see the project. The upgrade that brought this in (`site_key` in
-`projects`) gave every project a new link, so links from before it have stopped too.
+`projects`) gave every project a new link, so links from before it have stopped too. An upgrade that was cut off is
+finished at the next start.
 
 ## When a model drops out
 

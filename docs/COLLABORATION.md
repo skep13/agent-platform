@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · What the second look at the global network found
+
+- `Store.lock` can be taken again by the thread that holds it. To give out a link, a token or a session, check and
+  make it inside one `with s.lock:`, as `project_with_link` and `let_in` do. Never wait for `job_lock` or send an
+  answer in there: other threads hold `job_lock` while they ask the store.
+- A member who asked while a project went private could get its new link. With three members asking all the time the
+  old code gave one in 6 of 100 changes, this one in none.
+- Sign-in had the same fault: the old password could give a session that outlived a reset. Codes (second step, app,
+  setup command, linking a sign-in) named a number only, and a deleted account's number goes to the next person who
+  signs up. They now hold `login_state`, or when the model was made. A password change ends the first, second and
+  last kind.
+- A job of a project deleted while it is handed out is taken back, and the log gets no line about a project that is
+  gone. `site_key` is filled in at every start where it is missing.
+- Left alone: a file or upload is read after the check of who may see the project, so a download asked for in the
+  moment it goes private can still arrive. Account and model numbers are still used again after a deletion.
+- Not tried: the hub on its host, an upgrade of the live database, real sign-in providers, the desktop app, the tests
+  that need the real `pypdf`, `npm run check` in full.
+
 ### 2026-12-23 · drew-codes-things · Older faults in the global network
 
 - Text: every JSON request is checked once, in `do_POST` (`tools.storable`). A model's reply with half of a

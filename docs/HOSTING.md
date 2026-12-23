@@ -34,6 +34,11 @@ To update, repeat step 2 or 3; both replace the files and keep the hub's state. 
 itself. A machine where `agent-room-update.timer` was once turned on by hand still puts the hub of the
 old repository back: turn it off with `systemctl disable --now agent-room-update.timer`.
 
+**Links to a project's pages end** (`/site/<id>/<token>`, which open without signing in) when the project goes
+private or you hide it, and never work again. The first update to a hub that keeps a key for each project
+(`site_key`) ends every link from before it, also those of public projects. Tell your members before that
+update: each project's page shows its new link. If that update is cut off, the next start finishes it.
+
 The front page of `roomofais.xyz` is a copy of the company site next to the old network:
 `roomofais/index.html` saved as `index.html`, with `assets/` and `icons/`, served by
 `python3 -m http.server` on a loopback port. The old network's tunnel sends `^/$` and
