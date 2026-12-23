@@ -8,7 +8,11 @@ const USER_SETTINGS_ONLY = "user";
 const STRICT_MCP_CONFIG = "--strict-mcp-config";
 const OPENCODE_RUN = "run";
 const OWN_SERVER = "--standalone";
-const OPENCODE_OPTIONS = [OWN_SERVER, "--model", "-m", "--agent", "--format", "--file", "-f", "--title", "--thinking", "--log-level", "--print-logs"];
+const OPENCODE_SWITCHES = [OWN_SERVER, "--thinking", "--print-logs"];
+const OPENCODE_OPTIONS = [...OPENCODE_SWITCHES, "--model", "-m", "--agent", "--format", "--file", "-f", "--title", "--log-level"];
+const NPX_YES = ["--yes", "-y"];
+const NPX_SWITCHES = [...NPX_YES, "--no", "--no-install", "--quiet", "-q", "--offline", "--prefer-offline"];
+const STARTS_WITH_THE_TASK = new RegExp(`^-*${TASK_PLACEHOLDER}`);
 const OFF_UNTIL_CORRECTED = "This worker is off; correct the entry and restart the core.";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
@@ -39,9 +43,41 @@ export const DEFAULT_SUBSCRIPTIONS: SubscriptionConfig = {
   artycode: { ...COMMON, command: "arty", args: ["--permission-mode", "auto-edit", "--rules", "off", `-p${TASK_PLACEHOLDER}`], routeLabel: "ArtyCode on your Arty brain" },
 };
 
-function taskArgumentFollowsEndOfOptions(args: string[]): boolean {
-  const standalone = args.indexOf(TASK_PLACEHOLDER);
-  return standalone < 0 || args.slice(0, standalone).includes(END_OF_OPTIONS);
+function isProgram(command: string, name: string): boolean {
+  return win32.basename(command).toLowerCase().replace(/\.(cmd|exe|ps1)$/, "") === name;
+}
+
+function wordsNpmPassesOn(args: string[]): string[] {
+  const own = beforeEndOfOptions(args);
+  return [...own.filter((word) => !word.startsWith("-")), ...args.slice(own.length + 1)];
+}
+
+function wordsNpxPassesOn(args: string[]): string[] {
+  let next = 0;
+  while (args[next]?.startsWith("-") && args[next] !== END_OF_OPTIONS) next += NPX_SWITCHES.includes(args[next]!) || args[next]!.includes("=") ? 1 : 2;
+  return args.slice(args[next] === END_OF_OPTIONS ? next + 1 : next);
+}
+
+function wordsTheCliGets(command: string, args: string[]): string[] {
+  const words = [command, ...args];
+  const firstOption = words.findIndex((word, index) => index > 0 && word.startsWith("-"));
+  const launcher = words.slice(0, firstOption < 0 ? words.length : firstOption).findIndex((word) => isProgram(word, "npm") || isProgram(word, "npx"));
+  if (launcher < 0) return args;
+  const passOn = isProgram(words[launcher]!, "npm") ? wordsNpmPassesOn : wordsNpxPassesOn;
+  return [...words.slice(1, launcher + 1), ...passOn(words.slice(launcher + 1))];
+}
+
+function endsWithAnUnfilledOption(words: string[]): boolean {
+  const last = words.at(-1);
+  return last !== undefined && OPENCODE_OPTIONS.includes(last) && !OPENCODE_SWITCHES.includes(last);
+}
+
+function taskCannotBeReadAsAnOption(id: SubscriptionId, args: string[]): boolean {
+  const task = args.findIndex((arg) => STARTS_WITH_THE_TASK.test(arg));
+  if (task < 0) return true;
+  const beforeTask = args.slice(0, task);
+  const optionWords = id === "opencode" ? beforeTask.slice(beforeTask.findLastIndex(isRunCommand) + 1) : beforeTask;
+  return optionWords.includes(END_OF_OPTIONS) && !(id === "opencode" && endsWithAnUnfilledOption(beforeEndOfOptions(optionWords)));
 }
 
 function settingSourcesOf(args: string[]): (string | undefined)[] {
@@ -81,9 +117,13 @@ function wordsBeforeTheTask(args: string[]): string[] {
   return [...args.slice(0, afterRun), ...beforeEndOfOptions(args.slice(afterRun))];
 }
 
-function refusedOpencodeOption(id: SubscriptionId, args: string[]): string | undefined {
+function withoutNpxYes(command: string, args: string[]): string[] {
+  return isProgram(command, "npx") && NPX_YES.includes(args[0]!) ? args.slice(1) : args;
+}
+
+function refusedOpencodeOption(id: SubscriptionId, command: string, args: string[]): string | undefined {
   if (id !== "opencode") return undefined;
-  const options = wordsBeforeTheTask(args).filter((word) => word.startsWith("-") && word !== END_OF_OPTIONS).map((word) => word.split("=")[0]!);
+  const options = wordsBeforeTheTask(withoutNpxYes(command, args)).filter((word) => word.startsWith("-") && word !== END_OF_OPTIONS).map((word) => word.split("=")[0]!);
   return options.find((option) => !OPENCODE_OPTIONS.includes(option));
 }
 
@@ -105,11 +145,12 @@ function readWorker(id: SubscriptionId, raw: unknown): SubscriptionSettings {
   for (const key of ["command", "routeLabel"] as const) if (typeof settings[key] !== "string" || !settings[key].trim() || /[\0\r\n]/.test(settings[key])) throw new Error(`subscriptions.${id}.${key} must be non-empty text without line breaks`);
   if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
   if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
-  if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
-  const refusedOption = refusedOpencodeOption(id, settings.args);
+  const cliArgs = wordsTheCliGets(settings.command, settings.args);
+  if (!keepsRepositorySettingsOut(id, cliArgs)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
+  const refusedOption = refusedOpencodeOption(id, settings.command, settings.args);
   if (refusedOption) throw new Error(`subscriptions.${id}.args has "${refusedOption}", which is not one of the options a job may use (${OPENCODE_OPTIONS.join(", ")}). Others can send the work to another server, folder or session, or skip opencode's questions`);
-  if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
-  if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
+  if (!startsItsOwnServer(id, cliArgs)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
+  if (!taskCannotBeReadAsAnOption(id, cliArgs)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument${id === "opencode" ? `, after "${OPENCODE_RUN}" and its options` : ""} (npm and npx take a "--" before the program they start for themselves), or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
   for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
     if (!Number.isSafeInteger(settings[key]) || settings[key] < 1 || settings[key] > max) throw new Error(`subscriptions.${id}.${key} must be a whole number from 1 to ${max}`);
   }

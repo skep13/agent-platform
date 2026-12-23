@@ -227,8 +227,48 @@ describe("opencode", () => {
     expect(problemWith(["opencode-ai", "run", "--standalone", "--", "--auto", "{task}"], "npx")).toBe("");
   });
 
-  it("is refused with an option of the program that starts it, since nobody can tell whose it is", () => {
-    expect(problemWith(["--yes", "opencode-ai", "run", "--standalone", "--", "{task}"], "npx")).toMatch(/has "--yes", which is not one of the options/);
+  it.each([
+    ["npx", ["--yes", "opencode-ai", "run", "--standalone", "--", "{task}"]],
+    ["npx", ["-y", "opencode-ai", "run", "--standalone", "--", "{task}"]],
+    ["C:\\node\\npx.cmd", ["--yes", "opencode-ai", "run", "--standalone", "--model", "a/b", "--", "{task}"]],
+    ["npx", ["--yes", "opencode-ai", "run", "--standalone"]],
+    ["npx", ["opencode-ai", "run", "--standalone", "--", "{task}"]],
+    ["npm", ["exec", "--", "opencode", "run", "--standalone", "--", "{task}"]],
+    ["npm", ["run", "oc", "--", "run", "--standalone", "--", "{task}"]],
+    ["oc", ["run", "--standalone", "--title={task}"]],
+  ])("is accepted when %s starts it with %j", (command, args) => {
+    expect(problemWith(args, command)).toBe("");
+  });
+
+  const A_YES = /has "(--yes|-y)", which is not one of the options/;
+  const AN_OPEN_TASK = /must put "--" before a \{task\} argument/;
+  const NO_OWN_SERVER = /must have "--standalone" after "run"/;
+  it.each([
+    ["npx", ["--yes", "--yes", "opencode-ai", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npx", ["--yes", "-y", "opencode-ai", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npx", ["opencode-ai", "--yes", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npx", ["--yes", "opencode-ai", "run", "--standalone", "-y", "--", "{task}"], A_YES],
+    ["npx", ["--yes=true", "opencode-ai", "run", "--standalone", "--", "{task}"], A_YES],
+    ["opencode", ["--yes", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npm", ["--yes", "exec", "--", "opencode", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npx-like", ["--yes", "opencode-ai", "run", "--standalone", "--", "{task}"], A_YES],
+    ["npx", ["--yes", "--auto", "opencode-ai", "run", "--standalone", "--", "{task}"], /has "--auto"/],
+    ["npx", ["--yes", "opencode-ai", "run", "--standalone", "--auto", "--", "{task}"], /has "--auto"/],
+    ["npx", ["--yes", "opencode-ai", "run", "--", "{task}"], NO_OWN_SERVER],
+    ["npx", ["--yes", "opencode-ai", "run", "--standalone", "{task}"], AN_OPEN_TASK],
+    ["npx", ["--yes", "--", "opencode-ai", "run", "--standalone", "{task}"], AN_OPEN_TASK],
+    ["npm", ["exec", "--", "opencode", "run", "--standalone", "{task}"], AN_OPEN_TASK],
+    ["npm", ["run", "oc", "--", "run", "--standalone", "{task}"], AN_OPEN_TASK],
+    ["npm", ["run", "oc", "--", "--auto", "run", "--standalone", "--", "{task}"], /has "--auto"/],
+    ["npm", ["exec", "opencode", "run", "--standalone", "--", "{task}"], NO_OWN_SERVER],
+    ["npm", ["exec", "opencode", "run", "--standalone", "--", "--", "{task}"], NO_OWN_SERVER],
+    ["env", ["npm", "exec", "opencode", "run", "--standalone", "--", "{task}"], NO_OWN_SERVER],
+    ["oc", ["--", "run", "--standalone", "{task}"], AN_OPEN_TASK],
+    ["oc", ["run", "--standalone", "{task} and more"], AN_OPEN_TASK],
+    ["oc", ["run", "--standalone", "{task}", "--", "{task}"], AN_OPEN_TASK],
+    ["oc", ["run", "--standalone", "--title", "--", "{task}"], AN_OPEN_TASK],
+  ])("is refused when %s starts it with %j", (command, args, reason) => {
+    expect(problemWith(args, command)).toMatch(reason);
   });
 
   it("changes the job's own worktree with the default arguments, and says only its answer", async () => {
@@ -239,6 +279,44 @@ describe("opencode", () => {
     expect(task.result).not.toContain("> build");
     expect(task.events).toContainEqual(expect.objectContaining({ type: "diff", files: ["M file.txt"] }));
   }, 20_000);
+});
+
+describe("any worker's task argument", () => {
+  const CLAUDE_KEEPS = ["--setting-sources", "user", "--strict-mcp-config"];
+  const problemWith = (id: "claude-code" | "codex-cli", command: string, args: string[]) => {
+    const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { [id]: { enabled: true, command, args } } });
+    return new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir).problems().join();
+  };
+
+  it.each([
+    ["npm", ["exec", "--", "codex", "exec", "{task}"]],
+    ["npm", ["exec", "codex", "exec", "--", "{task}"]],
+    ["npx", ["--", "codex", "exec", "{task}"]],
+    ["npx", ["--yes", "--", "codex", "exec", "{task}"]],
+    ["npx", ["-p", "@openai/codex", "--", "codex", "exec", "{task}"]],
+    ["codex", ["exec", "{task}!"]],
+    ["codex", ["exec", "--{task}"]],
+    ["codex", ["exec", "{task}", "--", "{task}"]],
+  ])("is refused with %s %j, where a task that starts with -- would be an option", (command, args) => {
+    expect(problemWith("codex-cli", command, args)).toMatch(/must put "--" before a \{task\} argument/);
+  });
+
+  it.each([
+    ["npm", ["exec", "--", "codex", "exec", "--", "{task}"]],
+    ["npx", ["codex", "exec", "--", "{task}"]],
+    ["npx", ["--no", "codex", "exec", "--", "{task}"]],
+    ["npx", ["--package=@openai/codex", "codex", "exec", "--", "{task}"]],
+    ["codex", ["exec", "Do this: {task}"]],
+    ["codex", ["exec", "--prompt={task}"]],
+    ["npm", ["exec", "--", "codex", "exec", "-"]],
+  ])("is accepted with %s %j", (command, args) => {
+    expect(problemWith("codex-cli", command, args)).toBe("");
+  });
+
+  it("does not count options that npm keeps for itself as given to Claude Code", () => {
+    expect(problemWith("claude-code", "npm", ["exec", "--", "claude", "-p", ...CLAUDE_KEEPS])).toBe("");
+    expect(problemWith("claude-code", "npm", ["exec", "claude", "-p", ...CLAUDE_KEEPS])).toMatch(/must keep "--setting-sources user"/);
+  });
 });
 
 describe("ArtyCode", () => {

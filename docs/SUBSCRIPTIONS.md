@@ -41,8 +41,12 @@ no argument names `{task}`, and the task text goes to the CLI on stdin
 (`codex exec -` and `claude -p` both read the prompt there). That way task text
 can never be read as a CLI option or subcommand, and on Windows it never passes
 through cmd.exe quoting or its line length limit. If you do put `{task}` in an
-argument, it is replaced literally; an argument that is exactly `{task}` must
-come after a `--` argument, or the worker is refused. A CLI may still treat a
+argument, it is replaced literally; an argument that starts with `{task}` must
+come after a `--` argument, or the worker is refused. That `--` must reach the
+CLI: npm and npx take one that stands before the program for themselves, and
+npm also takes every option before it, so write
+`npm exec -- codex exec -- {task}`. pnpm, yarn and other starters are not known
+to Annex; check what they pass on. A CLI may still treat a
 task that is exactly one of its subcommand names as that subcommand after
 `--`, so stdin is the safer choice. Keep the CLI non-interactive and configure
 plain final answer output on stdout. Stderr counts toward the shared output cap but is
@@ -210,8 +214,9 @@ on Linux; see [What was run](#what-was-run).
   `--agent`, `--format`, `--file` (`-f`), `--title`, `--thinking`, `--log-level`
   and `--print-logs`. Any other turns the worker off, and the message names it.
   This goes for the whole command line up to the `--` before the task, also for
-  an option of a program that starts opencode: write `npx opencode-ai run ...`
-  without `--yes`, with the package installed already.
+  an option of a program that starts opencode. The one exception is a single
+  `--yes` or `-y` right after `npx`:
+  `npx --yes opencode-ai run --standalone -- {task}`.
   Others can send the work to another server or folder (`--server`,
   `--worktree`), pick up an old session (`--continue`, `--session`, `--fork`) or
   skip its questions (`--auto`), and one a later version adds is refused until
