@@ -58,6 +58,11 @@ describe("web access for jobs", () => {
     for (const ip of ["8.8.8.8", "100.128.0.1", "172.32.0.1", "151.101.0.81", "2606:4700::1111"]) expect(isPrivateAddress(ip), ip).toBe(false);
   });
 
+  it("knows the reserved ranges, and an IPv4 address written inside an IPv6 one", () => {
+    for (const ip of ["192.0.2.1", "192.88.99.1", "198.18.0.1", "198.51.100.7", "203.0.113.9", "224.0.0.1", "255.255.255.255", "::ffff:7f00:1", "::7f00:1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001:0:1::1", "2001:db8::1", "3fff::1", "fe80::1%eth0", "[::1]", "x"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    for (const ip of ["192.0.1.1", "192.88.98.1", "223.255.255.255", "2a01:4f8::1", "[2606:4700::1111]"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+
   it("is saved with the job, and bad sites are refused", () => {
     const s = new Scheduler(mkdtempSync(join(tmpdir(), "annex-webjob-")), async () => ({ chat: "c" }));
     expect(s.add({ name: "news", prompt: "p", every: "daily", time: "08:00", web: { search: true, sites: ["bbc.co.uk"] } }).web).toEqual({ search: true, sites: ["bbc.co.uk"] });

@@ -1,6 +1,6 @@
-import { BlockList, isIP } from "node:net";
+import { isIP, type BlockList } from "node:net";
 import { networkInterfaces } from "node:os";
-import { isPrivateAddress, listed, parseJobWeb, WebPolicyError } from "./web-policy.js";
+import { inNetworks, isPrivateAddress, listed, networkList, parseJobWeb, WebPolicyError } from "./web-policy.js";
 
 export interface JobBrowserAccess {
   sites: string[];
@@ -77,24 +77,6 @@ export function placeOf(access: JobBrowserAccess, url: URL): Place | null {
   return isIP(host) === 0 && listed(host, access.sites) ? "site" : null;
 }
 
-const NOT_PUBLIC_V4 = ["192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "198.51.100.0/24", "203.0.113.0/24"];
-const NOT_PUBLIC_V6 = ["2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"];
-const GLOBAL_V6 = "2000::/3";
-
-const familyOf = (address: string): "ipv4" | "ipv6" => (isIP(address) === 6 ? "ipv6" : "ipv4");
-
-function blockListOf(cidrs: string[]): BlockList {
-  const list = new BlockList();
-  for (const cidr of cidrs) {
-    const [address, bits] = cidr.split("/") as [string, string];
-    list.addSubnet(address, Number(bits), familyOf(address));
-  }
-  return list;
-}
-
-const reserved = blockListOf([...NOT_PUBLIC_V4, ...NOT_PUBLIC_V6]);
-const globalV6 = blockListOf([GLOBAL_V6]);
-
 export function ownNetworks(): string[] {
   return Object.values(networkInterfaces()).flatMap((all) => (all ?? []).flatMap((one) => (one.cidr ? [one.cidr.replace(/%[^/]*/, "")] : [])));
 }
@@ -104,15 +86,12 @@ export class AddressRules {
   private machine: Set<string>;
 
   constructor(networks: string[] = ownNetworks()) {
-    this.own = blockListOf(networks);
+    this.own = networkList(networks);
     this.machine = new Set(networks.map((cidr) => cidr.split("/")[0]!));
   }
 
   isPublic(address: string): boolean {
-    if (isIP(address) === 0 || address.includes("%") || isPrivateAddress(address)) return false;
-    const family = familyOf(address);
-    if (family === "ipv6" && !globalV6.check(address, family)) return false;
-    return !reserved.check(address, family) && !this.own.check(address, family);
+    return !isPrivateAddress(address) && !inNetworks(this.own, address);
   }
 
   isThisMachine(address: string): boolean {

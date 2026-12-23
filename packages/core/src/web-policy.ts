@@ -1,5 +1,5 @@
 import { lookup as dnsLookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 /**
  * What a job may do on the web without anyone to ask: search, and read pages on the sites
@@ -36,20 +36,32 @@ export function parseJobWeb(given: unknown): JobWeb | undefined {
   return { search: search === true, sites: clean };
 }
 
+const familyOf = (address: string): "ipv4" | "ipv6" => (isIP(address) === 6 ? "ipv6" : "ipv4");
+
+export function networkList(cidrs: string[]): BlockList {
+  const list = new BlockList();
+  for (const cidr of cidrs) {
+    const [address, bits] = cidr.split("/") as [string, string];
+    list.addSubnet(address, Number(bits), familyOf(address));
+  }
+  return list;
+}
+
+export const inNetworks = (list: BlockList, address: string): boolean => list.check(address, familyOf(address));
+
+const NOT_PUBLIC_V4 = networkList([
+  "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+  "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+]);
+const GLOBAL_V6 = networkList(["2000::/3"]);
+const NOT_PUBLIC_V6 = networkList(["2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"]);
+
 /** Loopback, private, link-local, carrier-grade NAT (Tailscale) and other non-public addresses. */
 export function isPrivateAddress(ip: string): boolean {
-  const v = ip.toLowerCase().replace(/^\[|\]$/g, "");
-  if (isIP(v) === 4) {
-    const [a, b] = v.split(".").map(Number) as [number, number];
-    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
-  }
-  if (isIP(v) === 6) {
-    if (v === "::" || v === "::1") return true;
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(v)?.[1];
-    if (mapped) return isPrivateAddress(mapped);
-    return /^(fc|fd|fe[89ab])/.test(v) || v.startsWith("fd7a:115c:a1e0");
-  }
-  return true; // not an address at all: refuse
+  const address = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIP(address) === 0 || address.includes("%")) return true;
+  if (isIP(address) === 4) return inNetworks(NOT_PUBLIC_V4, address);
+  return !inNetworks(GLOBAL_V6, address) || inNetworks(NOT_PUBLIC_V6, address);
 }
 
 export const listed = (host: string, sites: string[]) => sites.some((s) => s === "*" || host === s || (s.startsWith("*.") ? host.endsWith(s.slice(1)) : host.endsWith(`.${s}`)));
