@@ -13,6 +13,7 @@ import type { Lookup } from "./web-policy.js";
 const LOOPBACK = "127.0.0.1";
 const CERTIFICATE_NAME = "job browser gate";
 const HTTP_1 = ["http/1.1"];
+const NO_COMMON_HTTP = /NO_APPLICATION_PROTOCOL$/;
 const TLS_HANDSHAKE = 22;
 const CONNECT_TIMEOUT_MS = 10_000;
 const MEASURE_MS = 100;
@@ -213,7 +214,8 @@ export class JobBrowserGate {
     try {
       await opened(socket, "secureConnect");
     } catch (e) {
-      this.refuse(host, `no safe connection to it: ${(e as NodeJS.ErrnoException).code ?? "it did not answer"}`);
+      const code = (e as NodeJS.ErrnoException).code ?? "it did not answer";
+      this.refuse(host, NO_COMMON_HTTP.test(code) ? "it speaks only HTTP/2, which this browser cannot" : `no safe connection to it: ${code}`);
     }
     return socket;
   }

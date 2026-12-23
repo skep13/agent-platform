@@ -1,6 +1,7 @@
 import { createServer, request, type IncomingMessage, type Server } from "node:http";
 import { connect, createServer as createRawServer, type AddressInfo, type Socket } from "node:net";
 import { connect as connectSecurely, createServer as createSecureServer } from "node:tls";
+import { createSecureServer as createHttp2Server } from "node:http2";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newCertificate } from "../src/job-browser-certificate.js";
 import { JobBrowserGate, type GateOptions, type SendingRequest } from "../src/job-browser-gate.js";
@@ -316,6 +317,16 @@ describe("safe connections through the gate", () => {
       vi.unstubAllEnvs();
     }
     expect([expired.asked, garden.asked.length]).toEqual([[], 1]);
+  });
+
+  it("say so when a site speaks only HTTP/2", async () => {
+    const { key, cert } = newCertificate("two.example");
+    const server = createHttp2Server({ key, cert, allowHTTP1: false }, (_req, res) => res.end("two"));
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    open.push(server);
+    const { getSecurely, made } = await gate({ rules: new LoopbackIsPublic([]), trusted: cert });
+    expect((await getSecurely(`https://two.example:${(server.address() as AddressInfo).port}/`)).status).toBe(403);
+    expect(made.takeRefusals()).toEqual(["two.example (it speaks only HTTP/2, which this browser cannot)"]);
   });
 
   it("refuse Chrome's own calls without a word about them", async () => {
