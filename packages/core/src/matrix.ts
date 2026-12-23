@@ -64,8 +64,8 @@ function ownWords(content: RecordValue): string {
   return isReply ? body.replace(REPLY_FALLBACK, "") : body;
 }
 
-function isClosing(event: RecordValue): boolean {
-  return event.type === "m.room.tombstone" && event.state_key === "";
+function isRoomState(event: RecordValue, type: string): boolean {
+  return event.type === type && event.state_key === "";
 }
 
 export class MatrixConnector implements Connector {
@@ -269,13 +269,13 @@ export class MatrixConnector implements Connector {
     const eventsOf = (part: unknown) => { const { events } = object(part); return Array.isArray(events) ? events.map(object) : []; };
     const timeline = eventsOf(room.timeline);
     const recent = [...eventsOf(room.state), ...timeline];
-    if (recent.some((event) => event.type === "m.room.encryption")) this.leaveRoomAlone(ENCRYPTED_ROOM);
+    if (recent.some((event) => isRoomState(event, "m.room.encryption"))) this.leaveRoomAlone(ENCRYPTED_ROOM);
     const { limited, prev_batch: gapEnd } = object(room.timeline);
     if (limited === true && !(await this.readGap(gapEnd, signal, reading))) this.hasMissed = true;
     if (signal.aborted) return;
     for (const event of timeline) this.take(event, signal);
     this.position = next;
-    if (recent.some(isClosing)) this.leaveRoomAlone(ROOM_CLOSED);
+    if (recent.some((event) => isRoomState(event, "m.room.tombstone"))) this.leaveRoomAlone(ROOM_CLOSED);
     if (this.hasMissed) this.tellMissed();
   }
 

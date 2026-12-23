@@ -395,7 +395,7 @@ it("posts no secret, and leaves a question that holds one to the app", async () 
 });
 
 it("does not use an encrypted room, also when encryption is switched on later", async () => {
-  home.event("m.room.encryption", { algorithm: "m.megolm.v1.aes-sha2" }, "@admin:example.org");
+  home.event("m.room.encryption", { algorithm: "m.megolm.v1.aes-sha2" }, "@admin:example.org", undefined, { state_key: "" });
   home.encrypted = true;
   await vi.waitFor(() => expect(matrix.status().error).toContain("encrypted"));
   await expect(matrix.send(ROOM, "plain")).rejects.toThrow("not ready");
@@ -403,6 +403,14 @@ it("does not use an encrypted room, also when encryption is switched on later", 
   await vi.waitFor(() => expect(matrix.status().error).toContain("encrypted"));
   expect(await matrix.confirm("Plain?", controller.signal)).toEqual({ yes: false, who: "" });
   expect(home.sent).toEqual([]);
+});
+
+it("takes only the room's own state for encryption, not a message a member gave that type", async () => {
+  home.event("m.room.encryption", { algorithm: "m.megolm.v1.aes-sha2" }, "@guest:example.org");
+  home.event("m.room.encryption", { algorithm: "m.megolm.v1.aes-sha2" }, "@guest:example.org", undefined, { state_key: "@guest:example.org" });
+  home.say("still here?");
+  await vi.waitFor(() => expect(home.notices()).toContain("answer"));
+  expect(matrix.status()).toEqual({ id: "matrix", state: "connected", pendingApprovals: 0 });
 });
 
 it("needs a bot account of its own that is in the room", async () => {
