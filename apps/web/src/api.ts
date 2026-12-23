@@ -79,6 +79,8 @@ export type TaskEvent =
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: Preview }
   | { type: "secret"; at: string; name: string; use: string }
+  | { type: "browser"; at: string; phase: "page"; address: string; title: string }
+  | { type: "browser"; at: string; phase: "closed"; reason: string; pages: number; bytes: number }
   | { type: "requeued"; at: string }
   | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }

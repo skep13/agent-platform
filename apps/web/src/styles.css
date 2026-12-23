@@ -281,6 +281,8 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
 .task-preview .preview { display: flex; flex-direction: column; gap: 8px; }
 .task-preview .dim { color: var(--dim); }
 .task-preview .chip { font-size: 0.7188rem; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
+.task-browser img { width: 100%; border-radius: 12px; }
+.task-browser-address { overflow-wrap: anywhere; }
 
 .share-box { margin-top: 12px; font-size: 0.875rem; }
 .share-box summary { cursor: pointer; }

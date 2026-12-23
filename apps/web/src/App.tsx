@@ -6,6 +6,7 @@ import { GlobalSpace } from "./annex-global";
 import { DEFAULT_NAME } from "./chat-lib";
 import { PreviewPane, taskPreviews } from "./preview-pane";
 import { ShareBox } from "./share-box";
+import { TaskBrowser } from "./task-browser";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -210,6 +211,9 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
       return <Step icon="⚿" title={<>Used the secret <b>{e.name}</b></>} meta={`${e.use} · ${time(e.at)}`} />;
     case "preview":
       return <Step icon="▣" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
+    case "browser":
+      if (e.phase === "closed") return <Step icon="◫" tone="revise" title="The browser was closed" meta={time(e.at)}><p className="muted">It stopped because {e.reason}.</p></Step>;
+      return <Step icon="◫" title={<>In the browser: <b>{e.title || "a page with no title"}</b></>} meta={time(e.at)}><p className="muted">{e.address}</p></Step>;
     case "done":
       return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":
@@ -356,6 +360,8 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
       </header>
 
       {ask && <ApprovalCard task={task} ask={ask} actions={actions} />}
+
+      <TaskBrowser task={task} />
 
       {task.result && (
         <section className="result">

@@ -1,0 +1,28 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import type { Task, TaskEvent } from "../src/api";
+import { TaskView, type TaskActions } from "../src/App";
+
+const at = "2026-12-23T00:00:00.000Z";
+const opened = (title: string, address = "https://shop.example/a?b=1"): TaskEvent => ({ type: "browser", at, phase: "page", address, title });
+const closed: TaskEvent = { type: "browser", at, phase: "closed", reason: "it opened more than 50 pages, the limit for one job", pages: 51, bytes: 10 };
+const task = (events: TaskEvent[], extra: Partial<Task> = {}): Task => ({ id: "t1", prompt: "look", status: "running", skill: "code", createdAt: at, updatedAt: at, result: null, events, ...extra });
+const actions: TaskActions = { stop: vi.fn(), cancel: vi.fn(), approve: vi.fn(), reject: vi.fn(), answer: vi.fn() };
+const html = (shown: Task) => renderToStaticMarkup(createElement(TaskView, { task: shown, actions }));
+
+describe("a job's browser on its page", () => {
+  it("shows the page it is on with its whole address and a picture, and each page as a step", () => {
+    const shown = html(task([opened("First"), opened("Second <b>")]));
+    expect(shown).toContain("In the browser: <b>First</b>");
+    expect(shown).toContain("https://shop.example/a?b=1");
+    const panel = /<section class="result task-browser".*?<\/section>/.exec(shown)![0];
+    expect(panel).toContain("Second &lt;b&gt;");
+    expect(panel).toContain('src="/api/tasks/t1/browser/picture?turn=0"');
+  });
+
+  it("has no panel when there is no browser, when it closed or when the job is over", () => {
+    for (const shown of [task([]), task([opened("First"), closed]), task([opened("First")], { status: "awaiting_approval" })]) expect(html(shown)).not.toContain("task-browser");
+    expect(html(task([opened("First"), closed]))).toContain("It stopped because it opened more than 50 pages");
+  });
+});
