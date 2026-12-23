@@ -151,7 +151,7 @@ describe("annex install --system --print", () => {
     for (const file of ["package.json", "dist/index.js"]) writeFileSync(nativeJoin(source, "packages", "provider-google", file), file);
     for (const script of [buildSystemInstallScript(hostFor("linux"), { print: true, force: false }), buildMacInstallScript(hostFor("darwin"), "alice", "/srv/repo", "/srv/repo/config.yaml", { print: true, force: false })]) {
       const copy = script.split("\n").filter((line) => line.includes("provider-"));
-      expect(copy).toHaveLength(2);
+      expect(copy).toHaveLength(4);
       expect(script.indexOf(copy[0]!)).toBeLessThan(script.indexOf("chown -R root:"));
       rmSync(nativeJoin(staging, "packages"), { recursive: true, force: true });
       expect((await runShell([`SOURCE='${source}'`, "set -eu", ...copy].join("\n").replaceAll("/opt/annex.new", staging))).code).toBe(0);
