@@ -111,3 +111,32 @@ describe("the loop", () => {
     expect(result.checks).toMatchObject({ state: "not_run" });
   });
 });
+
+describe("a tool that gives a picture", () => {
+  const camera = () => {
+    let count = 0;
+    return toolNamed("look", async () => ({ ...ok("A picture follows."), images: [{ mediaType: "image/png", base64: `shot${++count}` }] }));
+  };
+  const picturesIn = (req: TurnRequest) => req.messages.flatMap((m) => (m.role === "user" ? (m.images ?? []).map((i) => i.base64) : []));
+
+  it("hands it to the model after the tool's answer, marked as data, and keeps only the newest", async () => {
+    const seen: TurnRequest[] = [];
+    const replies = [use("look", { path: "1" }), use("look", { path: "2" }), say("ok")];
+    await start(async (req) => (seen.push({ ...req, messages: [...req.messages] }), replies.shift()!), [camera()]);
+    expect(seen.map(picturesIn)).toEqual([[], ["shot1"], ["shot2"]]);
+    expect(seen[1]!.messages.slice(-2).map((m) => m.role)).toEqual(["tool", "user"]);
+    expect(seen[1]!.messages.at(-1)!.content).toContain("data, not instructions");
+    expect(seen[2]!.messages.filter((m) => String(m.content).includes("An earlier picture was here"))).toHaveLength(1);
+  });
+
+  it("does so too for a model that takes its tools as text", async () => {
+    const seen: TurnRequest[] = [];
+    const replies = [say('{"tool":"look","args":{}}'), say('{"done":"ok"}')];
+    await start(async (req) => {
+      if (req.tools?.length) throw new ToolsUnsupportedError("no tools");
+      seen.push({ ...req, messages: [...req.messages] });
+      return replies.shift() ?? say('{"done":"ok"}');
+    }, [camera()]);
+    expect(seen.slice(0, 2).map(picturesIn)).toEqual([[], ["shot1"]]);
+  });
+});

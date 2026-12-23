@@ -1,10 +1,12 @@
 import type { ApproveFn, CommandPolicy } from "./commands.js";
+import type { ImageInput } from "@agent-platform/registry";
 import type { ToolSpec } from "./turns.js";
 
 export interface ToolResult {
   ok: boolean;
   output: string;
   ran?: false;
+  images?: ImageInput[];
 }
 
 export interface ToolContext<Container = unknown> {
