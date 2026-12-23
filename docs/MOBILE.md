@@ -77,7 +77,9 @@ A page of the paired core can call six functions, and nothing else of the phone:
 They are open only to the paired address, and each call checks again that the window shows that
 address at `/`, so a shared page or a preview from the same core cannot use them.
 
-Pairing and the camera belong to the app's own first page, not to any page of a core. Links to other sites open in the
+No page gets the camera, the microphone, the location or the screen: the app refuses every such
+request without asking you. Only the app's own scanner, on its first page, uses the camera. Pairing
+belongs to that page too. Links to other sites open in the
 phone's browser. No other app can start a pairing: the app registers no link of its own.
 
 ## Notifications

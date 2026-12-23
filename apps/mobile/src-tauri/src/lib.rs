@@ -11,7 +11,7 @@ use phone_link::{
 use std::sync::{Mutex, MutexGuard};
 use tauri::{
     ipc::CapabilityBuilder,
-    webview::PageLoadEvent,
+    webview::{PageLoadEvent, PermissionKind, PermissionResponse},
     window::Color,
     Manager, Url, WebviewUrl, WebviewWindowBuilder,
 };
@@ -91,6 +91,10 @@ fn may_go_to(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
+fn refuse_every_device(_: tauri::Webview<Runtime>, _: PermissionKind) -> PermissionResponse {
+    PermissionResponse::Deny
+}
+
 fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
     let builder = builder.plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_opener::init()).plugin(device::init());
     #[cfg(mobile)]
@@ -112,6 +116,7 @@ fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
                 .background_color(BACKGROUND)
                 .initialization_script(PHONE_APP_MARK)
+                .on_permission_request(refuse_every_device)
                 .on_navigation(move |url| may_go_to(&handle, url))
                 .on_page_load(|window, page| {
                     let shell = window.state::<Shell>();

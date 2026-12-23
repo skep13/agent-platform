@@ -1,11 +1,11 @@
-use crate::{allow_phone_page, assemble, device::Rehearsal, held, AppHandle, Runtime, Shell, WebviewWindow, WINDOW};
+use crate::{allow_phone_page, assemble, device::Rehearsal, held, refuse_every_device, AppHandle, Runtime, Shell, WebviewWindow, WINDOW};
 use phone_link::address::CoreAddress;
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::SeqCst;
 use tauri::{
     ipc::{CallbackFn, InvokeBody},
     test::{get_ipc_response, mock_builder, INVOKE_KEY},
-    webview::InvokeRequest,
+    webview::{InvokeRequest, PermissionKind, PermissionResponse},
     App, Manager, Url,
 };
 
@@ -137,4 +137,12 @@ fn signing_out_says_what_could_not_be_wiped_once_on_the_first_page() {
     assert_eq!(app.call("sign_out", json!({})).unwrap(), opened["text"]);
     assert_eq!(app.rehearsal().wipes.load(SeqCst), 2);
     assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "notPaired" }));
+}
+
+#[test]
+fn no_page_gets_the_camera_or_the_microphone() {
+    let app = PhoneApp::at_its_start_page();
+    for kind in [PermissionKind::Camera, PermissionKind::Microphone, PermissionKind::DisplayCapture, PermissionKind::Geolocation, PermissionKind::Other] {
+        assert_eq!(refuse_every_device(app.window().as_ref().clone(), kind), PermissionResponse::Deny);
+    }
 }
