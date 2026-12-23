@@ -19,10 +19,10 @@ describe("annex secret arguments", () => {
   it("reads who may use it", () => {
     expect(parse(["secrets"])).toEqual({ name: "secrets" });
     expect(parse(["secret", "remove", "github"])).toEqual({ name: "secretRemove", secret: "github" });
-    expect(parse(["secret", "set", "github", "--hosts", "api.github.com, uploads.github.com", "--header", "X-Key: {secret}", "--programs", "gh", "--env", "GH_TOKEN", "--projects", "shop", "--jobs", "j-1", "--tokens"])).toEqual({
+    expect(parse(["secret", "set", "github", "--hosts", "api.github.com, uploads.github.com", "--header", "X-Key: {secret}", "--programs", "gh", "--env", "GH_TOKEN", "--projects", "shop", "--jobs", "j-1", "--tokens", "--trust-programs"])).toEqual({
       name: "secretSet",
       secret: "github",
-      settings: { hosts: ["api.github.com", "uploads.github.com"], header: "X-Key: {secret}", programs: ["gh"], env: "GH_TOKEN", projects: ["shop"], jobs: ["j-1"], tokens: true },
+      settings: { hosts: ["api.github.com", "uploads.github.com"], header: "X-Key: {secret}", programs: ["gh"], env: "GH_TOKEN", projects: ["shop"], jobs: ["j-1"], tokens: true, trustPrograms: true },
     });
   });
 
@@ -52,6 +52,13 @@ describe("annex secret against a core", () => {
     expect((await owner(["secret", "remove", "github"])).code).toBe(0);
     expect((await owner(["secrets"])).out).toBe("No secrets are stored.");
     expect((await owner(["secret", "remove", "github"])).code).toBe(1);
+  });
+
+  it("says which listed program changed, and what to do", async () => {
+    const changed = [{ program: "gh", path: "/usr/bin/gh", what: "its size went from 10 to 12 bytes" }];
+    const secret = { name: "github", createdAt: "", hosts: [], header: "", programs: ["gh"], env: "GH_TOKEN", projects: ["shop"], jobs: [], tokens: false, changed };
+    const listed = await cli(["secrets"], "http://127.0.0.1:9", { env: { ANNEX_TOKEN: "x" }, fetch: async () => Response.json({ secrets: [secret], canStore: true, problem: null }) });
+    expect(listed.out).toContain("CHANGED   gh: its size went from 10 to 12 bytes (/usr/bin/gh). It gets nothing until you look at it and store the secret again");
   });
 
   it("stores nothing without a value", async () => {

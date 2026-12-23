@@ -11,6 +11,7 @@ export interface StoredSecret {
   projects: string[];
   jobs: string[];
   tokens: boolean;
+  changed?: { program: string; path: string; what: string }[];
 }
 
 export interface SecretFields {
@@ -23,6 +24,7 @@ export interface SecretFields {
   projects: string;
   jobs: string;
   tokens: boolean;
+  trustPrograms: boolean;
 }
 
 export interface SecretsState {
@@ -48,7 +50,7 @@ interface SecretsList {
 }
 
 const DEFAULT_HEADER = "Authorization: Bearer {secret}";
-export const NO_FIELDS: SecretFields = { name: "", value: "", hosts: "", header: DEFAULT_HEADER, programs: "", env: "", projects: "", jobs: "", tokens: false };
+export const NO_FIELDS: SecretFields = { name: "", value: "", hosts: "", header: DEFAULT_HEADER, programs: "", env: "", projects: "", jobs: "", tokens: false, trustPrograms: false };
 const LISTS = ["hosts", "programs", "projects", "jobs"] as const;
 const TEXTS: { key: "hosts" | "header" | "projects" | "jobs" | "programs" | "env"; label: string; example: string }[] = [
   { key: "hosts", label: "Hosts it may be sent to", example: "api.example.com" },
@@ -61,11 +63,11 @@ const TEXTS: { key: "hosts" | "header" | "projects" | "jobs" | "programs" | "env
 
 const listOf = (text: string): string[] => text.split(",").map((item) => item.trim()).filter(Boolean);
 
-export function secretBody({ name: _name, value, header, env, tokens, ...lists }: SecretFields): Record<string, unknown> {
-  return { value, ...Object.fromEntries(LISTS.map((key) => [key, listOf(lists[key])])), ...(header.trim() ? { header: header.trim() } : {}), ...(env.trim() ? { env: env.trim() } : {}), tokens };
+export function secretBody({ name: _name, value, header, env, tokens, trustPrograms, ...lists }: SecretFields): Record<string, unknown> {
+  return { value, ...Object.fromEntries(LISTS.map((key) => [key, listOf(lists[key])])), ...(header.trim() ? { header: header.trim() } : {}), ...(env.trim() ? { env: env.trim() } : {}), tokens, ...(trustPrograms ? { trustPrograms } : {}) };
 }
 
-export const fieldsOf = (secret: StoredSecret): SecretFields => ({ name: secret.name, value: "", header: secret.header, env: secret.env ?? "", tokens: secret.tokens, hosts: secret.hosts.join(", "), programs: secret.programs.join(", "), projects: secret.projects.join(", "), jobs: secret.jobs.join(", ") });
+export const fieldsOf = (secret: StoredSecret): SecretFields => ({ name: secret.name, value: "", header: secret.header, env: secret.env ?? "", tokens: secret.tokens, trustPrograms: false, hosts: secret.hosts.join(", "), programs: secret.programs.join(", "), projects: secret.projects.join(", "), jobs: secret.jobs.join(", ") });
 
 function useOf({ hosts, programs, env, projects, jobs, tokens }: StoredSecret): string {
   const where = [...(hosts.length ? [`Sent to ${hosts.join(", ")}.`] : []), ...(programs.length ? [`Handed to ${programs.join(", ")} as ${env}.`] : [])];
@@ -85,6 +87,9 @@ export function SecretsForm({ state, change, save, edit, remove }: { state: Secr
             <div>
               <b>{secret.name}</b>
               <small>{useOf(secret)}</small>
+              {(secret.changed ?? []).map(({ program, path, what }) => (
+                <small key={path} role="alert">{program} ({path}) changed: {what}. It gets nothing until you look at it and save the secret again.</small>
+              ))}
             </div>
             <button type="button" onClick={() => edit(secret)} disabled={busy}>Change</button>
             <button type="button" className="danger" onClick={() => remove(secret.name)} disabled={busy}>Remove</button>
@@ -108,6 +113,11 @@ export function SecretsForm({ state, change, save, edit, remove }: { state: Secr
           <label className="secrets-tokens">
             <input type="checkbox" checked={fields.tokens} onChange={(e) => change({ tokens: e.target.checked })} /> Also where a named token took part
           </label>
+          {fields.programs.trim() && (
+            <label className="secrets-tokens">
+              <input type="checkbox" checked={fields.trustPrograms} onChange={(e) => change({ trustPrograms: e.target.checked })} /> I know these programs print no environment, change no text for an agent and start no other program
+            </label>
+          )}
           {failure && <p className="notice" role="alert">{failure}</p>}
           <button type="submit" disabled={busy}>Save</button>
         </form>

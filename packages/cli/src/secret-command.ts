@@ -17,6 +17,7 @@ function describe(secret: StoredSecret): string {
     ...(secret.hosts.length ? [`sent to   ${secret.hosts.join(", ")} as ${secret.header}`] : []),
     ...(secret.programs.length ? [`handed to ${secret.programs.join(", ")} as ${secret.env}`] : []),
     `used by   ${mayUse(secret)}${secret.tokens ? ", named tokens too" : ""}`,
+    ...(secret.changed ?? []).map(({ program, path, what }) => `CHANGED   ${program}: ${what} (${path}). It gets nothing until you look at it and store the secret again`),
   ];
   return printable([secret.name, ...lines.map((line) => `  ${line}`)].join("\n"));
 }

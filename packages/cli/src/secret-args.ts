@@ -8,6 +8,7 @@ export interface SecretSettings {
   projects?: string[];
   jobs?: string[];
   tokens?: boolean;
+  trustPrograms?: boolean;
 }
 
 export interface SecretFlags {
@@ -18,6 +19,7 @@ export interface SecretFlags {
   projects?: string;
   jobs?: string;
   tokens?: boolean;
+  "trust-programs"?: boolean;
 }
 
 export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings } | { name: "secretRemove"; secret: string };
@@ -37,9 +39,11 @@ Secret options (lists are separated by commas):
   --env <NAME>          The environment variable those programs read
   --projects <ids>      Projects whose chats and tasks may use it
   --jobs <ids>          Single chats, tasks or scheduled jobs that may use it
-  --tokens              Also where a named token took part (default: never)`;
+  --tokens              Also where a named token took part (default: never)
+  --trust-programs      You know the listed programs print no environment, change no
+                        text for an agent and start no other program`;
 
-const FLAG_NAMES: (keyof SecretFlags)[] = ["hosts", "header", "programs", "env", "projects", "jobs", "tokens"];
+const FLAG_NAMES: (keyof SecretFlags)[] = ["hosts", "header", "programs", "env", "projects", "jobs", "tokens", "trust-programs"];
 
 export function secretFlagsGiven(flags: SecretFlags): string[] {
   return FLAG_NAMES.filter((name) => flags[name] !== undefined).map((name) => `--${name}`);
@@ -53,12 +57,12 @@ function listOf(value: string | undefined, flag: string): string[] | undefined {
 }
 
 function settingsFrom(flags: SecretFlags): SecretSettings {
-  const { header, env, tokens } = flags;
+  const { header, env, tokens, "trust-programs": trustPrograms } = flags;
   const lists = (["hosts", "programs", "projects", "jobs"] as const).flatMap((name) => {
     const items = listOf(flags[name], `--${name}`);
     return items ? [[name, items] as const] : [];
   });
-  return { ...Object.fromEntries(lists), ...(header === undefined ? {} : { header }), ...(env === undefined ? {} : { env }), ...(tokens ? { tokens } : {}) };
+  return { ...Object.fromEntries(lists), ...(header === undefined ? {} : { header }), ...(env === undefined ? {} : { env }), ...(tokens ? { tokens } : {}), ...(trustPrograms ? { trustPrograms } : {}) };
 }
 
 export function buildSecretCommand(positionals: string[], flags: SecretFlags): SecretCommand {

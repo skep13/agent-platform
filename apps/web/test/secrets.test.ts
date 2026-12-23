@@ -23,6 +23,17 @@ describe("the secrets panel", () => {
     expect(fieldsOf(stored())).toMatchObject({ name: "github", value: "", hosts: "api.github.com", projects: "shop" });
   });
 
+  it("asks for the owner's word on a listed program only when there is one, and forgets it with every change", () => {
+    expect(form({})).not.toContain("start no other program");
+    expect(form({ fields: { ...NO_FIELDS, programs: "gh" } })).toContain("start no other program");
+    expect(secretBody({ ...NO_FIELDS, programs: "gh", env: "GH_TOKEN", trustPrograms: true })).toMatchObject({ programs: ["gh"], trustPrograms: true });
+    expect(fieldsOf(stored({ programs: ["gh"] })).trustPrograms).toBe(false);
+  });
+
+  it("says which listed program changed", () => {
+    expect(form({ secrets: [stored({ changed: [{ program: "gh", path: "/usr/bin/gh", what: "it is no longer there" }] })] })).toContain("gh (/usr/bin/gh) changed: it is no longer there.");
+  });
+
   it("offers no form where nothing can be stored, and says why", () => {
     const html = form({ canStore: false, problem: "This machine has no sandbox" });
     expect(html).toContain("This machine has no sandbox");

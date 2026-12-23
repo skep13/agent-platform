@@ -247,4 +247,11 @@ export interface StoredSecret {
   projects: string[];
   jobs: string[];
   tokens: boolean;
+  changed?: ChangedProgram[];
+}
+
+export interface ChangedProgram {
+  program: string;
+  path: string;
+  what: string;
 }
