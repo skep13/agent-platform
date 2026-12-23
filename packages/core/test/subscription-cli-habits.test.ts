@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
-import { descendantsOf } from "../src/process-tree.js";
+import { descendantsOf, markedInProc, processTable, WORKER_MARK } from "../src/process-tree.js";
 import { Registry } from "../src/registry.js";
 import { DEFAULT_SUBSCRIPTIONS } from "../src/subscription-config.js";
 import { SubscriptionWorkers } from "../src/subscriptions.js";
@@ -116,10 +116,59 @@ describe("work a CLI starts in a process group of its own", () => {
   it.skipIf(process.platform === "win32")("is found by the process list of each system", async () => {
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
     try {
-      expect(descendantsOf(process.pid)).toContain(child.pid);
-      expect(descendantsOf(process.pid, "darwin")).toContain(child.pid);
+      for (const system of [process.platform, "darwin"] as const) expect(descendantsOf([process.pid], processTable(system).parents())).toContain(child.pid);
     } finally {
       child.kill("SIGKILL");
+    }
+  });
+});
+
+describe("work a CLI leaves behind", () => {
+  const LEAVES_A_LOOP = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(DETACHED_COMMAND)}], { detached: true, stdio: "ignore" }).unref();`;
+  const worker = (source: string, extra: Record<string, unknown> = {}) => {
+    const script = join(temp(), "cli.cjs");
+    writeFileSync(script, source);
+    return workersFor("artycode", { args: [script], ...extra });
+  };
+
+  it.runIf(process.platform === "linux")("ends with a stop, also when what started it has gone", async () => {
+    const root = temp();
+    const controller = new AbortController();
+    const source = `require("node:child_process").spawnSync(process.execPath, ["-e", ${JSON.stringify(LEAVES_A_LOOP)}]); setInterval(() => {}, 1000);`;
+    const outcome = worker(source).run("artycode", "task", runOptions(root, controller.signal)).catch((error: Error) => error.message);
+    await vi.waitFor(() => expect(beats(root)).toBeGreaterThan(0), { timeout: 10_000 });
+    controller.abort();
+    expect(await outcome).toMatch(/stopped/);
+    await expectNoMoreWork(root);
+  }, 20_000);
+
+  it.runIf(process.platform === "linux")("ends when the CLI finishes by itself", async () => {
+    const root = temp();
+    const source = `${LEAVES_A_LOOP} const wait = setInterval(() => { if (require("node:fs").existsSync("beats")) { clearInterval(wait); process.stdout.write("done"); } }, 20);`;
+    expect(await worker(source).run("artycode", "task", runOptions(root))).toBe("done");
+    await expectNoMoreWork(root);
+  }, 20_000);
+
+  it.runIf(process.platform === "linux")("is found by its mark, among this user's processes only", async () => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { ...process.env, [WORKER_MARK]: "one" }, stdio: "ignore" });
+    try {
+      await vi.waitFor(() => expect(markedInProc("one")).toEqual([child.pid]));
+      expect(markedInProc("on")).toEqual([]);
+      expect(markedInProc("one", process.getuid!() + 1)).toEqual([]);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("is ended without a signal to the number the finished CLI had", async () => {
+    const kill = vi.spyOn(process, "kill");
+    try {
+      const pid = Number(await worker("process.stdout.write(String(process.pid))").run("artycode", "task", runOptions(temp())));
+      const targets = kill.mock.calls.map(([target]) => target);
+      expect(targets).toContain(-pid);
+      expect(targets).not.toContain(pid);
+    } finally {
+      kill.mockRestore();
     }
   });
 });
@@ -168,6 +217,15 @@ describe("ArtyCode", () => {
     const root = temp();
     expect(await workersFor("artycode").run("artycode", task, runOptions(root))).toBe(`Asked: ${task}`);
     expect(existsSync(join(root, "command-ran")) || existsSync(join(root, "ARTY.md"))).toBe(false);
+  });
+
+  it("gets such a task as a request on stdin too", async () => {
+    const script = join(temp(), "stdin.cjs");
+    const root = temp();
+    const echo = join(root, "echo.json");
+    writeFileSync(script, `let input = ""; process.stdin.on("data", (d) => input += d).on("end", () => require("node:fs").writeFileSync(${JSON.stringify(echo)}, JSON.stringify(input)));`);
+    await workersFor("artycode", { args: [script] }).run("artycode", "!touch x", runOptions(root));
+    expect(JSON.parse(readFileSync(echo, "utf8"))).toBe(" !touch x");
   });
 
   it("gets any other task unchanged", async () => {

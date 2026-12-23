@@ -458,14 +458,14 @@ describe("worker lifecycle safeguards", () => {
   it("gives the container runtime its connection settings but no API keys, and the task on stdin", async () => {
     const cfg = config({ args: [] });
     const root = temp();
-    const runtime = fake(`const fs=require('node:fs'); const path=require('node:path'); if(process.argv.includes('run')) { let input=''; process.stdin.on('data', (d) => input += d).on('end', () => { fs.writeFileSync(path.join(${JSON.stringify(root)}, 'run.json'), JSON.stringify({ key: process.env.OPENAI_API_KEY ?? 'absent', token: process.env.ANNEX_TOKEN ?? 'absent', host: process.env.DOCKER_HOST ?? 'absent', interactive: process.argv.includes('-i'), input })); process.stdout.write('done'); }); }`);
+    const runtime = fake(`const fs=require('node:fs'); const path=require('node:path'); if(process.argv.includes('run')) { let input=''; process.stdin.on('data', (d) => input += d).on('end', () => { fs.writeFileSync(path.join(${JSON.stringify(root)}, 'run.json'), JSON.stringify({ key: process.env.OPENAI_API_KEY ?? 'absent', token: process.env.ANNEX_TOKEN ?? 'absent', host: process.env.DOCKER_HOST ?? 'absent', mark: process.env.ANNEX_WORKER_RUN ?? 'absent', interactive: process.argv.includes('-i'), input })); process.stdout.write('done'); }); }`);
     vi.stubEnv("OPENAI_API_KEY", "not-forwarded");
     vi.stubEnv("ANNEX_TOKEN", "not-forwarded");
     vi.stubEnv("DOCKER_HOST", "unix:///run/user/1000/docker.sock");
     try {
       const workers = new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
       await workers.run("codex-cli", "owner request", { root, signal: new AbortController().signal, container: { runtime: { name: "docker", command: process.execPath, prefix: [runtime] }, settings: DEFAULT_CONTAINER, taskId: "abcdef" } });
-      expect(JSON.parse(readFileSync(join(root, "run.json"), "utf8"))).toEqual({ key: "absent", token: "absent", host: "unix:///run/user/1000/docker.sock", interactive: true, input: "owner request" });
+      expect(JSON.parse(readFileSync(join(root, "run.json"), "utf8"))).toEqual({ key: "absent", token: "absent", host: "unix:///run/user/1000/docker.sock", mark: "absent", interactive: true, input: "owner request" });
     } finally {
       vi.unstubAllEnvs();
     }

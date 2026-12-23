@@ -9,7 +9,7 @@ import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch }
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { jail, jailAvailable, jailName, NO_JAIL } from "./jail.js";
-import { killGroup, killGroupAndDescendants } from "./process-tree.js";
+import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
 const HOUR_MS = 3_600_000;
@@ -63,7 +63,7 @@ export function hostLaunch(command: string, args: string[], env: Record<string, 
   return resolveLaunch(located, args, platform, comspec);
 }
 
-function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
+function killTree(child: ChildProcess, env: NodeJS.ProcessEnv, mark: string | undefined): Promise<void> {
   const pid = child.pid;
   if (!pid) return Promise.resolve();
   if (process.platform === "win32") {
@@ -75,10 +75,8 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
       } else resolve();
     }));
   }
-  const hasExited = child.exitCode !== null || child.signalCode !== null;
   try {
-    if (hasExited) killGroup(pid);
-    else killGroupAndDescendants(pid);
+    endWorkerProcesses({ leader: pid, leaderExited: child.exitCode !== null || child.signalCode !== null, mark });
   } catch (error) {
     return Promise.reject(error);
   }
@@ -263,6 +261,8 @@ export class SubscriptionWorkers {
         done = watchGitFilesDuring(options.root).finish;
       } else throw new SubscriptionRefusedError(NO_JAIL);
     }
+    const mark = container ? undefined : randomUUID();
+    if (mark) env[WORKER_MARK] = mark;
     const controller = new AbortController();
     const active = this.active.get(id) ?? new Set<AbortController>();
     this.active.set(id, active);
@@ -286,7 +286,7 @@ export class SubscriptionWorkers {
           failure ??= error;
           answerStream.destroy();
           diagnosticStream.destroy();
-          stopping ??= killTree(child, env).catch((error: unknown) => { failure = error instanceof Error ? error : new Error("Could not stop subscription worker"); });
+          stopping ??= killTree(child, env, mark).catch((error: unknown) => { failure = error instanceof Error ? error : new Error("Could not stop subscription worker"); });
         };
         const abort = () => stop(new Error(settings.enabled ? "Subscription worker stopped" : "Subscription worker disabled"));
         const timeout = setTimeout(() => stop(new Error("Subscription worker exceeded its time limit")), settings.maxRunTimeMs);
@@ -306,7 +306,7 @@ export class SubscriptionWorkers {
         }
         child.on("error", () => { failure ??= new Error("Could not start subscription worker; check its command and installation"); });
         child.on("exit", () => {
-          if (process.platform !== "win32") stopping ??= killTree(child, env).catch((error: unknown) => { failure = error instanceof Error ? error : new Error("Could not stop subscription children"); });
+          if (process.platform !== "win32") stopping ??= killTree(child, env, mark).catch((error: unknown) => { failure = error instanceof Error ? error : new Error("Could not stop subscription children"); });
         });
         child.on("close", async (code) => {
           clearTimeout(timeout);
