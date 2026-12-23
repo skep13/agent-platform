@@ -2432,3 +2432,16 @@ entry and the Annex network updates in this log.
   and the `themes` table (dropped at start; Annex never let anyone save one). An old database keeps an empty
   `accounts.theme` column.
 - Not deployed. Tests: `network/tests/test_hub_limits.py`.
+
+### 2026-12-23 · drew-codes-things · Subscription workers: wrong entries, leftovers and stopping the core
+
+- A wrong entry under `subscriptions` turns off only that worker. The log, `annex doctor` and the Models panel give
+  the same sentence. A disabled entry is not judged. An unknown worker name is reported, and no longer stops the core.
+- opencode's `args` are read as a whole: options between `run` and `--`, the last one wins.
+- opencode is refused in the host sandbox before it starts, uncounted. A task container is still allowed.
+- On Linux each process of a worker inherits `ANNEX_WORKER_RUN`, and those that carry it end with the run, also after
+  a normal exit. A process that left the tree and cleared its environment or changed user is missed.
+- SIGTERM, Ctrl+C and the desktop app's stop end the workers first, within five seconds. SIGKILL and a crash cannot.
+- Not tried: the real opencode and ArtyCode with these changes, bubblewrap (not on the test machine), a real
+  container, macOS, Windows, and the Models panel in a browser.
+- Branch `m5-workers`.

@@ -42,7 +42,7 @@ no argument names `{task}`, and the task text goes to the CLI on stdin
 can never be read as a CLI option or subcommand, and on Windows it never passes
 through cmd.exe quoting or its line length limit. If you do put `{task}` in an
 argument, it is replaced literally; an argument that is exactly `{task}` must
-come after a `--` argument, or the config is refused. A CLI may still treat a
+come after a `--` argument, or the worker is refused. A CLI may still treat a
 task that is exactly one of its subcommand names as that subcommand after
 `--`, so stdin is the safer choice. Keep the CLI non-interactive and configure
 plain final answer output on stdout. Stderr counts toward the shared output cap but is
@@ -61,8 +61,17 @@ Code, reading the prompt from stdin with `-p` is inferred from
 
 Changing `enabled` in the loaded config is watched every 100 ms. Disabling
 kills active runs and removes the route from selection without a restart.
-A missing or invalid config disables both routes. Other worker setting changes
-require a restart. CLI cancellation, timeout and output overflow terminate the
+A config that is missing or cannot be read disables every route. Other worker
+setting changes require a restart.
+
+A wrong entry never stops the core: only that worker is refused, and the same
+sentence says why in the core's log, in `annex doctor` and under the worker in
+the Models panel (`usage.reason` in `GET /api/models`). The other workers carry
+on. An entry with `enabled: false` is not judged at all. An entry that turns
+wrong while the core runs ends that worker's runs. An entry for a worker Annex
+does not know is named in the log and in `annex doctor`.
+
+CLI cancellation, timeout and output overflow terminate the
 process tree; a task container is removed too. The owner can also stop a task
 through the existing stop flow. Configuration is the off switch, not a prompt.
 
@@ -135,7 +144,7 @@ permissions, and with `-p` Claude Code shows no workspace trust prompt.
   in the worktree (permission rules, hooks) are not read.
   `--strict-mcp-config` uses only MCP servers given with `--mcp-config`
   (none by default), so `.mcp.json` is ignored. Both flags are in Claude Code
-  2.1.348's `claude --help`. The config is refused if
+  2.1.348's `claude --help`. The worker is refused if
   `subscriptions.claude-code.args` drops either of them or lets `project` or
   `local` sources in. Not run against a real Claude Code: whether project
   skills, agents or commands under `.claude/` still load with these flags is
@@ -192,9 +201,11 @@ on Linux; see [What was run](#what-was-run).
   with `-` is still the prompt. `--standalone` gives the run a server of its
   own. Without it, `opencode run` hands the work to opencode's background
   service when you have one running, and that service carries on after Annex
-  stops the job or its time runs out, and has its own environment. **A config
-  whose `args` have `run` without `--standalone` is refused.** A config copied
-  from an earlier version of this page needs the flag added.
+  stops the job or its time runs out, and has its own environment. **A worker
+  whose `args` have `run` without `--standalone` after it is refused.** Every
+  option between `run` and `--` counts and the last one wins, so
+  `--no-standalone` after it is refused too, and `--standalone=true` is fine.
+  An entry copied from an earlier version of this page needs the flag added.
 - opencode's permission rules allow edits and commands by default, **also
   outside the worktree**: in a test it wrote a file elsewhere without asking.
   Add `deny` rules in your own opencode config to narrow that. A question it
@@ -250,12 +261,16 @@ sign-in or Arty brain was used.
 | Runs per hour and per day | refused at the cap, other worker takes over | same |
 | Its own settings in the repository | refused, not counted, planted command not run | same |
 | Without a sandbox (`allowUnsandboxed: true`) | works | works |
-| In the bubblewrap sandbox | **keeps retrying until the time limit** | fails at once: not set up |
+| In the bubblewrap sandbox | kept retrying until the time limit; **now refused before it starts** | fails at once: not set up |
 
 In the sandbox neither can work, as [below](#what-annex-controls-and-what-it-does-not).
-opencode does not give up there, so a run holds its place in the queue for the
-whole `maxRunTimeMs` (20 minutes by default). Not tried: a task container with
-either program, macOS, Windows, and real sign-ins.
+opencode does not give up there, so Annex refuses it before it starts, on
+Linux and macOS alike, and counts nothing against its limits. Another worker
+takes the job, unless the job named opencode. On such a machine choose another
+worker or leave the route off. The refusal, how the arguments are read and the
+clean-up below were tested with stand-in programs, not again with opencode or
+ArtyCode. Not tried: a task container with either program, macOS, Windows, and
+real sign-ins.
 
 ## What Annex controls, and what it does not
 
@@ -276,7 +291,8 @@ account's files the CLI reads.
 In practice: the host jail has no network and a private HOME, and a task
 container has no network unless the container setting allows it and no CLI
 login. A signed-in CLI therefore cannot reach its provider in either, and runs
-there fail (each failed run still counts toward the limits). Today a run
+there fail (each failed run still counts toward the limits, except that opencode
+is refused in the jail before it starts). Today a run
 that can reach the provider needs a host with no jail (Windows, or Linux
 without bubblewrap) and no task container, plus `allowUnsandboxed: true` for
 that route. A jail or container that lets a signed-in CLI through safely is
@@ -328,8 +344,22 @@ Do not enable the escape hatch on an account with files or capabilities the
 worker must not access. On Windows it is especially relevant because the
 existing host jail is unavailable. Stopping a run ends the CLI and every process
 under it, also those in a process group of their own, as opencode's server and
-both programs' commands are (Windows uses taskkill). A process whose own parent
-had already ended, and external services, are outside that guarantee. Prefer an independently provisioned boundary.
+both programs' commands are (Windows uses taskkill).
+
+On Linux it also ends what has left the tree: a background process whose own
+parent has ended, and one still there after the CLI finished by itself. Each
+process inherits a mark in its environment (`ANNEX_WORKER_RUN`), and Annex ends
+the processes of its own user that carry it. So nothing a run starts outlives
+it, a background service included. Still outside that guarantee: a process that
+left the tree and cleared its environment or changed user, external services,
+and on macOS and Windows anything that left the tree. Prefer an independently
+provisioned boundary.
+
+Stopping the core (SIGTERM, Ctrl+C, or quitting the desktop app) ends its
+workers first and waits at most five seconds for them. **A core that is killed
+(SIGKILL) or crashes cannot do that**: an unsandboxed worker then runs on until
+it finishes, with no time limit from Annex, so end it yourself. A task container
+runs on until the core starts again, which removes it.
 
 Whole CLIs can run commands without going through the core's command allowlist,
 approval queue or per-tool timeline. Only `commands` tier tasks are accepted;

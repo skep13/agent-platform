@@ -13,8 +13,14 @@ change between versions. Newest first.
   before, any of them could. Likely secrets are no longer posted. Scheduled jobs that ask now ask on the first connected
   app, not only on Discord or Telegram.
 - **opencode and ArtyCode as coding workers** were run for real, with a stand-in model. Stopping a job now also ends the
-  commands they started, and an ArtyCode job can take a second pass. If your config sets `args` for opencode, add
-  `--standalone` after `run`: without it the config is refused.
+  commands they started, and an ArtyCode job can take a second pass. On Linux that includes commands left running in
+  the background, unless they cleared their environment or changed user; on macOS and Windows such commands can
+  survive a stop. If your config sets `args` for opencode, add `--standalone` after `run`: without it that worker is
+  refused. opencode is also refused in the sandbox, where it can reach no model.
+- **A mistake in one worker's settings** no longer stops Oriel from starting. Only that worker is off, and the log,
+  `annex doctor` and the Models panel say why.
+- **Stopping Oriel** now ends a coding worker that is still running. If Oriel is killed or crashes, the worker can
+  carry on.
 
 ## 0.1.0 · 2026-12-25
 
