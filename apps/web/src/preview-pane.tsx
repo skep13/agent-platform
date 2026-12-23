@@ -94,7 +94,7 @@ export function PreviewPane({ previews, current, pick }: { previews: Preview[]; 
         ) : (
           <strong title={preview.from}>{preview.title}</strong>
         )}
-        <a className="preview-open" href={previewUrl(preview)} {...outside}>Open ↗</a>
+        {!preview.offline && <a className="preview-open" href={previewUrl(preview)} {...outside}>Open ↗</a>}
       </div>
       <div className="preview-body">
         {view === "frame" && (
