@@ -2,7 +2,8 @@ import { StringDecoder } from "node:string_decoder";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join, win32 } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, join, win32 } from "node:path";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
@@ -13,7 +14,13 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const SWITCH_POLL_MS = 25;
 const CLOCK_SKEW_MS = 5 * 60_000;
-const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"] };
+/** Files a repository could plant to change a CLI's permissions, hooks, plugins or MCP servers. */
+const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code": [], "codex-cli": [".codex"], opencode: ["opencode.json", "opencode.jsonc", ".opencode"], artycode: [".arty"] };
+const ROUTES_ADDED_LATER: readonly SubscriptionId[] = ["opencode", "artycode"];
+/** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
+const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
+const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
+const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
 const RUNTIME_CONNECTION_ENV = ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_CERT_PATH", "DOCKER_TLS_VERIFY", "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINERS_CONF", "XDG_RUNTIME_DIR"];
 
@@ -82,11 +89,38 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
 }
 
 function emptyRuns(): Record<SubscriptionId, number[]> {
-  return { "claude-code": [], "codex-cli": [] };
+  return { "claude-code": [], "codex-cli": [], opencode: [], artycode: [] };
 }
 
 function plantedProjectConfig(id: SubscriptionId, root: string): string | undefined {
   return PROJECT_CONFIG_FOLDERS[id].find((name) => lstatSync(join(root, name), { throwIfNoEntry: false }) !== undefined);
+}
+
+/** Settings planted above the worktree. The home folder is passed over: what is there is the owner's own. */
+function configAbove(id: SubscriptionId, root: string): string | undefined {
+  if (!READS_FOLDERS_ABOVE.has(id)) return undefined;
+  const home = realpathSync.native(homedir());
+  let folder = realpathSync.native(root);
+  while (dirname(folder) !== folder) {
+    folder = dirname(folder);
+    const name = folder === home ? undefined : plantedProjectConfig(id, folder);
+    if (name) return join(folder, name);
+  }
+  return undefined;
+}
+
+function refuseUnpassableArguments(args: string[], platform: NodeJS.Platform = process.platform): void {
+  if (args.some((arg) => arg.includes("\0"))) throw new SubscriptionRefusedError("The task holds a NUL character, which cannot be passed to a CLI");
+  const tooLong = platform === "win32" ? args.reduce((sum, arg) => sum + JSON.stringify(arg).length + 1, 0) > LONGEST_WINDOWS_COMMAND_LINE : args.some((arg) => Buffer.byteLength(arg) > LONGEST_ARGUMENT_BYTES);
+  if (tooLong) throw new SubscriptionRefusedError("The task is too long to pass to this CLI as an argument");
+}
+
+function launchOrRefuse(command: string, args: string[], env: Record<string, string>): Launch {
+  try {
+    return hostLaunch(command, args, env);
+  } catch (error) {
+    throw error instanceof SubscriptionRefusedError ? error : new SubscriptionRefusedError(error instanceof Error ? error.message : String(error));
+  }
 }
 
 export class SubscriptionWorkers {
@@ -111,8 +145,12 @@ export class SubscriptionWorkers {
     const parsed: unknown = JSON.parse(readFileSync(this.file, "utf8"));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("it is not a map of runs");
     const latest = this.now() + CLOCK_SKEW_MS;
+    const predatesLaterRoutes = ROUTES_ADDED_LATER.every((id) => !(id in parsed));
     for (const id of SUBSCRIPTION_IDS) {
       const entries = (parsed as Record<string, unknown>)[id];
+      const mayBeMissing = predatesLaterRoutes && ROUTES_ADDED_LATER.includes(id);
+      if (entries === undefined && !mayBeMissing) throw new Error(`its ${id} runs are missing`);
+      if (entries === undefined) continue; // a route added since the file was written has no runs yet
       if (!Array.isArray(entries) || entries.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error(`its ${id} runs are not a list of times`);
       if (entries.some((at: number) => at > latest)) throw new Error(`its ${id} runs include a time in the future`);
       runs[id] = entries;
@@ -160,10 +198,13 @@ export class SubscriptionWorkers {
     if (!status.available) throw new SubscriptionRefusedError(status.reason!);
     const settings = this.settings[id];
     const planted = plantedProjectConfig(id, options.root);
-    if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted} folder, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
+    if (planted) throw new SubscriptionRefusedError(`The worktree has its own ${planted}, which could change the CLI's sandbox, approvals, hooks or MCP servers, so ${settings.routeLabel} was not started`);
+    const above = options.container ? undefined : configAbove(id, options.root);
+    if (above) throw new SubscriptionRefusedError(`${above} is in a folder above the worktree and could change the CLI's sandbox, approvals, plugins or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));
+    refuseUnpassableArguments(args);
     let command = settings.command;
     let launchArgs = args;
     let windowsVerbatimArguments = false;
@@ -180,7 +221,7 @@ export class SubscriptionWorkers {
       done = watchGitFilesDuring(options.root).finish;
       container = { job, name };
     } else {
-      const launch = hostLaunch(command, args, env);
+      const launch = launchOrRefuse(command, args, env);
       command = launch.command;
       launchArgs = launch.args;
       windowsVerbatimArguments = launch.windowsVerbatimArguments;

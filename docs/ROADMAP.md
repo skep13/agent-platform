@@ -234,7 +234,10 @@ Some later pieces were built first, to make it usable every day.
   2026-12-19: `annex code` with no request works on the folder it is started
   in, through the core on this machine, so the app shows the same session;
   leaving asks whether to apply, keep or discard the changes).
-- opencode and ArtyCode as workers too.
+- opencode and ArtyCode as workers too (built 2026-12-19 as the
+  `subscription/opencode` and `subscription/artycode` routes, off by default,
+  refused when the repository carries its own opencode or `.arty` settings;
+  flags from their docs, not yet run against either CLI).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
   tried in the desktop app). Still to do: previews from queued tasks and

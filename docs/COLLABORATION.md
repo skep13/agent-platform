@@ -2050,6 +2050,19 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
   (macOS `/tmp` is `/private/tmp`), and every open chat reported "now" as its last change, so
   `--continue` and the chat list could pick any of them. Live chats now keep their own time.
 
+### 2026-12-19 · Claude · opencode and ArtyCode as workers
+
+- Two more routes next to Claude Code and Codex: `subscription/opencode` (`opencode run -- {task}`)
+  and `subscription/artycode` (`arty --permission-mode auto-edit -p{task}`). Off by default, with
+  the same limits, off switch and owner-only rule.
+- A run is refused before it is counted when the worktree has `opencode.json`, `opencode.jsonc`,
+  `.opencode` or `.arty` at its top: those can add MCP servers, plugins, hooks or permissions.
+- A `subscription-usage.json` written before these routes existed still loads (missing routes
+  count as no runs); before, any missing route turned every worker off.
+- Neither CLI was installed here: the flags come from their docs and were not run. Drew, a check
+  of `arty -p` against a real brain (and whether a `-p` run in an untrusted folder reads `.arty`)
+  would be welcome.
+
 ### 2026-12-19 · Claude · The desktop app starts its own core
 
 `apps/desktop` now carries a core: `scripts/bundle-core.mjs` copies the built core, web app,

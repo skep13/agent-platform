@@ -46,9 +46,18 @@ function repo(): string {
 describe("subscription configuration", () => {
   it("defaults both routes to disabled and preserves explicit settings", () => {
     const cfg = normalizeConfig({});
-    expect(Object.keys(cfg.subscriptions)).toEqual(["claude-code", "codex-cli"]);
+    expect(Object.keys(cfg.subscriptions)).toEqual(["claude-code", "codex-cli", "opencode", "artycode"]);
     expect(Object.values(cfg.subscriptions).every((s) => !s.enabled)).toBe(true);
     expect(config().subscriptions["codex-cli"].routeLabel).toBe("Owner CLI");
+  });
+
+  it("gives opencode and ArtyCode the task as one argument they cannot read as an option", () => {
+    const { opencode, artycode } = normalizeConfig({}).subscriptions;
+    expect(opencode.command).toBe("opencode");
+    expect(opencode.args.indexOf("--")).toBeLessThan(opencode.args.indexOf("{task}"));
+    expect(artycode.command).toBe("arty");
+    expect(artycode.args).toContain("-p{task}");
+    expect(artycode.args.join(" ")).toContain("--permission-mode auto-edit");
   });
 
   it.each([

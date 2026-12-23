@@ -82,8 +82,9 @@ picked: with no host jail and `allowUnsandboxed: false`, its `usage.reason`
 says so. That holds even with a task container set up, since a container has
 no CLI login either.
 
-If `subscription-usage.json` cannot be read, is not valid, or holds a time
-more than five minutes in the future, the core still starts, both routes stay
+If `subscription-usage.json` cannot be read, is not valid, lacks a route's runs
+(only opencode's and ArtyCode's may both be missing, as in a file from before
+they were routes), or holds a time more than five minutes in the future, the core still starts, both routes stay
 offline with a reason naming the file, the core prints the problem at start,
 and `annex doctor` shows a failing Subscriptions check. The file is left as
 it is: check it, or delete it to reset the counts, then restart.
@@ -146,6 +147,65 @@ permissions, and with `-p` Claude Code shows no workspace trust prompt.
   has a `.codex` entry at its top; the task falls back to another worker
   unless it named the model. Where Codex looks for project `.rules` files
   was not verified.
+- opencode: its config docs say `opencode.json` or `opencode.jsonc` in the
+  project, or a `.opencode/` folder, can set MCP servers, plugins, commands
+  and permissions, and that the search runs up from the working folder. No
+  documented flag skips project config, so a run is refused before it is
+  counted when the worktree has any of the three at its top, or a folder above
+  it has one. Your home folder is passed over: what is there is your own.
+- ArtyCode: its docs say `.arty/settings.json` holds hooks (commands it runs)
+  and permission rules, and `.arty/mcp.json` MCP servers. No documented flag
+  turns project files off, so a run is refused when the worktree has a
+  `.arty` entry at its top. `ARTY.md` and `AGENTS.md` are only read as
+  instructions, as for the other CLIs.
+
+## opencode and ArtyCode
+
+Two more routes, `subscription/opencode` and `subscription/artycode`, work
+the same way as the two above: off by default, the same limits, the same off
+switch, owner's jobs only, and the same refusal of settings planted in the
+repository.
+
+```yaml
+subscriptions:
+  opencode:
+    enabled: false
+    command: opencode
+    args: ["run", "--", "{task}"]
+    routeLabel: opencode with your own sign-ins
+  artycode:
+    enabled: false
+    command: arty
+    args: ["--permission-mode", "auto-edit", "-p{task}"]
+    routeLabel: ArtyCode on your Arty brain
+```
+
+Neither was installed here, so these defaults come from their docs
+(opencode.ai/docs, read 2026-12-19; ArtyCode's README and docs/permissions.md,
+same day) and were not run:
+
+- opencode's documented one-shot form is `opencode run "<prompt>"`. Reading
+  the prompt from stdin is not documented, so the task goes as one argument
+  after `--`. Its permission rules allow edits and commands by default; add
+  `deny` rules in your own opencode config to narrow that. It signs in with
+  `opencode auth login` and keeps keys in its own database under
+  `~/.local/share/opencode/`.
+- ArtyCode's `arty -p "<prompt>"` asks once and exits. `-p{task}` joins the
+  task to the flag, so a task that starts with `-` is still the prompt.
+  `--permission-mode auto-edit` lets it edit files without asking; a `-p` run
+  cannot answer a question, so commands it would ask about are not run. Use
+  `auto` to let it run commands too (its own sandbox exists only on Linux with
+  bubblewrap). Its key is in `~/.config/arty-cli/config.json` or
+  `ARTY_API_KEY`.
+
+A task that is too long for one argument (about 28,000 characters in all on
+Windows, 128 KB elsewhere), or that a `.cmd` file cannot take, is refused
+before it is counted, and another worker takes the job. opencode may use keys
+that are billed by use: a run counts as free in Annex's budgets, so set its
+limits with `runsPerHour`, `runsPerDay` and the provider's own spend limit.
+
+Check the flags with `opencode run --help` and `arty --help` before turning
+either on, as for the other two.
 
 ## What Annex controls, and what it does not
 
@@ -199,8 +259,11 @@ Without a container, the existing macOS or bubblewrap jail is used. It has a
 private HOME, blocks outbound provider traffic, hides protected paths and
 makes git metadata read-only. The protected paths include the CLIs' saved
 logins and settings (`~/.claude`, `~/.claude.json`, `~/.codex`,
-`~/.config/claude`, and `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
-no jailed command in any coding task can read them. Consequently the host login and normal cloud
+`~/.config/claude`, `~/.local/share/opencode`, `~/.config/arty-cli`, and
+`$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
+no jailed command in any coding task can read them. The opencode and ArtyCode
+folders are also hidden under `$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` when
+those are set. Consequently the host login and normal cloud
 CLI operation are not available there. This implementation does not weaken
 those rules or manufacture an authenticated sandbox. A usable authenticated
 sandbox remains an owner provisioning concern and needs separate verification.

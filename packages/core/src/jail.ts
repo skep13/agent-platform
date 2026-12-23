@@ -50,7 +50,9 @@ const SECRET_PATHS = [
   ".claude.json",
   ".codex",
   ".local/share/fish/fish_history",
+  ".local/share/opencode",
   ".config/annex",
+  ".config/arty-cli",
   ".config/claude",
   ".config/gh",
   ".config/gcloud",
@@ -72,8 +74,9 @@ const extraSecrets = new Set<string>();
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
   const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
+  const dataHome = process.env.XDG_DATA_HOME?.trim() || join(home, ".local", "share");
   const movedLogins = CLI_LOGIN_FOLDER_SETTINGS.map((name) => process.env[name]?.trim()).filter((path): path is string => Boolean(path)).map((path) => resolve(path));
-  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"), join(configHome, "claude"), ...movedLogins);
+  return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"), join(configHome, "claude"), join(configHome, "arty-cli"), join(dataHome, "opencode"), ...movedLogins);
 }
 
 
