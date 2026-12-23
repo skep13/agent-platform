@@ -628,6 +628,48 @@ folder, and never skips the ownership and link checks.
   file inside it, and that check runs only after the elevated CLI has
   already started from it (see above).
 
+## Install script
+
+`scripts/install.sh` installs the core and the `annex` command for your own
+user on Linux and macOS, from source. Clone the repository, pick a release tag,
+check it out and run its script for that same tag:
+
+```sh
+git clone https://github.com/skep13/agent-platform.git
+cd agent-platform
+git tag --sort=-creatordate
+git checkout <tag>
+sh scripts/install.sh --ref <tag>
+sh scripts/install.sh --ref <tag> --service
+```
+
+The last line is the same install, started on login. Without `--ref` the script
+installs `main` as it is that day, not the tag you checked out.
+
+- It needs git and Node 22 or newer with npm, refuses to run as root, and
+  never uses sudo.
+- The code goes in `~/.local/share/agent-platform` (`--dir`, or `ORIEL_DIR`),
+  at the branch or tag given by `--ref` (`ORIEL_REF`, default `main`). It runs
+  `npm ci` and `npm run build` there.
+- It writes two commands to `~/.local/bin` (`--bin`, or `ORIEL_BIN`): `annex`,
+  and `annex-core`, which starts the core in the terminal. Both default
+  `AGENT_PLATFORM_CONFIG` to the config of the install: your own if that
+  variable is set when the script runs, else `~/.annex/config.yaml`; `annex` also defaults
+  `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
+  folder, and `ANNEX_SERVER` to the port in the config.
+- It writes `~/.annex/config.yaml` only when it is missing and
+  `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400
+  (`ORIEL_PORT`), an Ollama on this machine, and `~/annex-files` as the folder
+  chats work in (made a git repository with one empty commit if new or empty).
+  The desktop app reads and writes the same file, so the two share one core.
+- `--service` runs `annex install` at the end, so the core starts on login.
+- Run it again with a newer tag to update: it fetches `--ref`, builds
+  it in a folder beside the installed one and puts it in place once that worked,
+  so an update that fails leaves `annex` as it was. It only
+  changes a folder it made (it leaves a marker file there), refuses one with
+  changes of its own, and never overwrites a command in `--bin` it did not
+  write.
+
 ## Docker
 
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The

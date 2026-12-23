@@ -259,6 +259,9 @@ Some later pieces were built first, to make it usable every day.
   for an `oriel-v*` tag ([RELEASE-MACOS.md](RELEASE-MACOS.md)). It needs the owner's
   Developer ID and API key as secrets; only an ad hoc signed build was tried.
 - One-command Docker install.
+- One-command install (built 2026-12-19: `scripts/install.sh` installs the
+  core and `annex` for your own user on Linux and macOS, with `--service` to
+  start on login; Docker through the existing `compose.yaml`).
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.
