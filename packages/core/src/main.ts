@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { protectFromJail } from "./jail.js";
+import { cloudDoctorChecks, keyFilesOf } from "./cloud-providers.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
@@ -194,7 +195,7 @@ const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
 const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
 for (const warning of unmeteredSpendLimits(config.providers, config.budgets, config.models)) console.warn(warning);
-protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []));
+protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []), ...keyFilesOf(config.providers));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const annex = new AnnexNetwork(annexHome);
@@ -313,7 +314,7 @@ const app = createApp(config, registry, tasks, auth, chats, assistant && { ...as
   push,
   ...(webhook ? { webhook } : {}),
   mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
-  doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
+  doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);
 console.log(banner({ name: config.brand.name, version, url: `http://${config.server.host}:${port}`, providers: registry.providers(), slots }));

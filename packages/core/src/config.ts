@@ -13,6 +13,7 @@ import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings } from "./
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
+import { isCloudKind, normalizeCloudProvider } from "./cloud-providers.js";
 import { DEFAULT_RUNS, normalizeQuietHours, normalizeRuns, normalizeWatchers, type QuietHours, type RunSettings, type WatcherSettings } from "./ops-config.js";
 
 export { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill };
@@ -264,7 +265,8 @@ function checkVision(value: unknown, name: string): void {
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
-  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
+  const cloud = isCloudKind(kind) ? normalizeCloudProvider({ ...p, kind }, `providers[${index}]`) : undefined;
+  const baseUrl = cloud?.baseUrl ?? p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
   if (!p?.id || !baseUrl) {
     throw new Error(`providers[${index}] needs an id and a baseUrl`);
   }
@@ -277,7 +279,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   checkVision(p.vision, `providers[${index}].vision`);
   const data = readDataLevel(p.data, `providers[${index}].data`);
   const price = readPrice(p.price, `providers[${index}].price`);
-  return { ...p, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
+  return { ...p, ...cloud, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
 }
 
 function normalizeModels(raw: Config["models"] | undefined): Config["models"] {

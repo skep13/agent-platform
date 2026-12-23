@@ -108,7 +108,7 @@ function startClock(signal: AbortSignal | undefined, limitMs: number | undefined
 
 /** One non-streaming chat completion over the OpenAI-compatible API. */
 export const chat: ChatFn = async (req) => {
-  const adapter = adapterFor(req.provider);
+  const adapter = adapterFor(req.provider, req.model);
   if (adapter) {
     const credentials = adapterCredentials(req.provider);
     return (await adapter).chat(req, credentials);
@@ -286,7 +286,7 @@ async function readStream(res: Response, onText: (delta: string) => void, heard:
 
 /** One chat completion with tools, over the OpenAI-compatible API. Streams when `onText` is set. */
 export const chatTurn: TurnFn = async (req) => {
-  const adapter = adapterFor(req.provider);
+  const adapter = adapterFor(req.provider, req.model);
   if (adapter) {
     const credentials = adapterCredentials(req.provider);
     return (await adapter).turn(req, credentials);

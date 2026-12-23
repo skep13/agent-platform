@@ -50,7 +50,7 @@ describe("provider kinds in the config", () => {
   });
 
   it("refuses an unknown kind", () => {
-    expect(() => normalizeConfig({ providers: [{ id: "x", kind: "bedrock", baseUrl: "https://x.test" }] })).toThrow(/kind must be openai or anthropic/);
+    expect(() => normalizeConfig({ providers: [{ id: "x", kind: "watson", baseUrl: "https://x.test" }] })).toThrow(/kind must be openai or anthropic/);
   });
 
   it("refuses an anthropic address ending in /v1, since the SDK adds it", () => {

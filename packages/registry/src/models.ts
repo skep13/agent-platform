@@ -6,9 +6,9 @@ export type Skill = "answer" | "code" | "research" | "ops";
 export const ROLES: Role[] = ["router", "worker", "overseer"];
 export const SKILLS: Skill[] = ["answer", "code", "research", "ops"];
 
-export type ProviderKind = "openai" | "anthropic" | "google";
+export type ProviderKind = "openai" | "anthropic" | "google" | "bedrock" | "vertex" | "foundry";
 
-export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic", "google"];
+export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic", "google", "bedrock", "vertex", "foundry"];
 
 export interface Price {
   input: number;
@@ -30,6 +30,10 @@ export interface ProviderConfig {
   data?: DataLevel;
   price?: Price;
   vision?: boolean;
+  region?: string;
+  profile?: string;
+  project?: string;
+  resource?: string;
 }
 
 export interface ModelSettings {

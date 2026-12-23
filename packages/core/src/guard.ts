@@ -103,7 +103,7 @@ export function isFree(model: Destination): boolean {
   return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only";
 }
 
-const ADAPTERS_WITHOUT_COST: ProviderConfig["kind"][] = ["anthropic", "google"];
+const ADAPTERS_WITHOUT_COST: ProviderConfig["kind"][] = ["anthropic", "google", "bedrock", "vertex", "foundry"];
 
 export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings, models: Record<string, ModelSettings> = {}): string[] {
   const hasPricedModel = (p: ProviderConfig) => Object.entries(models).some(([id, settings]) => id.startsWith(`${p.id}/`) && settings?.price !== undefined);
