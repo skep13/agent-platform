@@ -5,18 +5,22 @@ import type { DataLevel, ProviderRule } from "./data-policy.js";
 import { dropDir } from "./dropbox.js";
 import { Scheduler, type Access, type ScheduleCreator } from "./schedules.js";
 import { jobWebAllows, type JobWeb } from "./web-policy.js";
+import type { RemoteApprover } from "./tasks.js";
 import { Telegram } from "./telegram.js";
 
 /** The parts that work while nobody is at the screen: scheduled jobs and Telegram. */
 export function createAssistant(chats: ChatService, home: string, folder: () => string = dropDir, fetchFn: typeof fetch = fetch, discordPollMs?: number) {
   /** Discord when it is set up, otherwise a paired Telegram phone. With neither, the answer is no. */
   const ask = (question: string, ownerOnly = false) => (discord.configured ? discord.confirm(question, undefined, { ownerOnly }) : telegram.confirm(question, undefined, { ownerOnly }));
+  let approver: RemoteApprover | undefined;
+  const askForSchedule: typeof ask = async (question, ownerOnly = false) =>
+    approver?.reachable() ? (await approver.confirm(question, new AbortController().signal, ownerOnly)).yes : ask(question, ownerOnly);
   const tell = async (text: string) => (discord.configured ? discord.send(text) : telegram.broadcast(text));
 
   /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
-  const unattended = async (title: string, access: Access, web?: JobWeb, data?: DataLevel, project?: string, creator?: ScheduleCreator, repo?: string, providers?: ProviderRule) => {
+  const unattended = async (title: string, access: Access, put: typeof ask, web?: JobWeb, data?: DataLevel, project?: string, creator?: ScheduleCreator, repo?: string, providers?: ProviderRule) => {
     const base: Approver | undefined =
-      access === "full" ? async () => true : access === "ask" ? (req) => ask(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true) : undefined;
+      access === "full" ? async () => true : access === "ask" ? (req) => put(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true) : undefined;
     // Web use the owner allowed when setting the job up needs no question; other requests go as before.
     const isWeb = (command: string) => /^(search|fetch)\s/.test(command);
     const approver: Approver | undefined = web
@@ -41,7 +45,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
       let chat = open.get(from);
       // Changing the access level starts a new chat, so old rights never carry over.
       const rightsChanged = chat?.access !== access;
-      if (!chat || rightsChanged) open.set(from, (chat = { id: await unattended(title, access), access }));
+      if (!chat || rightsChanged) open.set(from, (chat = { id: await unattended(title, access, ask), access }));
       return run(chat.id, text, access);
     };
   };
@@ -54,7 +58,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     const access = s.access ?? "read";
     const creator = s.by === undefined ? undefined : { by: s.by, ...(s.byToken === undefined ? {} : { byToken: s.byToken }) };
     const repo = creator ? chats.projectRepo(s.project) : undefined;
-    const chat = await unattended(`${input === undefined ? JOB_RUN_TITLE : HOOK_RUN_TITLE}${s.name}`, access, s.web, s.data, s.project, creator, repo, s.providers);
+    const chat = await unattended(`${input === undefined ? JOB_RUN_TITLE : HOOK_RUN_TITLE}${s.name}`, access, askForSchedule, s.web, s.data, s.project, creator, repo, s.providers);
     const refusal = scheduler.creatorRefusal(s);
     if (refusal) {
       await chats.remove(chat);
@@ -66,7 +70,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
     return { chat };
   });
 
-  return { telegram, discord, scheduler };
+  return { telegram, discord, scheduler, useApprover: (given: RemoteApprover) => { approver = given; } };
 }
 
 export type Assistant = ReturnType<typeof createAssistant>;

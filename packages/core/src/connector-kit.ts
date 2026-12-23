@@ -45,7 +45,7 @@ export function describeOutcome(answer: Answer, app: string): string {
 }
 
 export const NO_ANSWER: Answer = { yes: false, who: "" };
-export const SECRET_NOTICE = "A question is waiting that holds something that looks like a secret, so it is not repeated here. Answer it in the app or with the command line.";
+export const SECRET_NOTICE = "A question holds something that looks like a secret, so it is not repeated here. A job's question waits for you in the app and on the command line; one of a scheduled job, a training run or a watcher counts as a no.";
 const SECRET_REFUSAL = "The question holds something that looks like a secret; answer it in the app";
 const HIDDEN_IN_CHAT = "[secret hidden]";
 const MAX_PENDING = 100;

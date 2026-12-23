@@ -208,6 +208,7 @@ const connectors: ConnectorRegistry = new ConnectorRegistry([
 ]);
 const remoteApprover: RemoteApprover = connectors;
 tasks.setRemoteApprover(remoteApprover);
+assistant?.useApprover(remoteApprover);
 const quietNow = () => isQuietAt(config.quietHours, new Date());
 tasks.setQuietHours(quietNow);
 const push = new PushService(join(config.dataDir, "push"));
