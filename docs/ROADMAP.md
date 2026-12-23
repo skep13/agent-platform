@@ -267,7 +267,11 @@ Some later pieces were built first, to make it usable every day.
   start on login; Docker through the existing `compose.yaml`).
 
 ### M5 – Launch
-- Library packages (router, registry, agents) with docs.
+- Library packages (router, registry, agents) with docs (built 2026-12-23: `packages/registry`,
+  `packages/router` and `packages/agents`, which the core itself runs on; each README's example is
+  run by a test in a plain script without the core). They call no model on their own: you pass that
+  function in. Not published to npm. Not tried: the Docker image, and the copies made on macOS and
+  Windows, with the new packages in them.
 - Native mobile app (Tauri) through TestFlight and the stores.
 - Read-only share links for tasks and previews (built 2026-12-23: a fixed copy
   behind a random link that ends after 7 days, 30 at most, and can be revoked;

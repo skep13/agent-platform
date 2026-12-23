@@ -38,6 +38,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · drew-codes-things · Library packages: registry, router and agents
+
+- `packages/registry` (models, scores, slots, data levels and provider rules), `packages/router` (prompt to skill)
+  and `packages/agents` (the agent loop, its rules, command classes, secret masking). The code moved out of the core.
+  The core's modules of the same names re-export it, so imports stay as they were.
+- Still in the core: calling a model (`llm.ts`), the built-in tools and sandbox, the guard (data levels and budgets at
+  every send), eval scores, subscriptions and config. The core passes those in.
+- In the library `tools` must be given; the core's `runAgent` still falls back to its own. The masking and publish
+  tests moved with their rules, apart from the parts that need the core.
+- The core now needs three workspace packages at run time. They are in the Docker image, the desktop bundle,
+  `annex install --system` and `move-core-to-agent.sh`. `packages/cli/test/library-packages.test.ts` fails if a package
+  the core needs is missing from one of them.
+- `npm run check` needs no build first: type checks, tests and `npm run dev` read the libraries' source
+  (`paths` in `tsconfig.base.json`, `library-sources.mjs`). A new library goes in both.
+- Run `npm ci` after pulling, for the links in `node_modules`.
+- Not tried: a Docker build, `ci-move-core.sh`, and the system install on macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Previews from jobs, and share links
 
 - Previews belong to a chat or a task (`Preview.chat` or `Preview.task`). Coding jobs get

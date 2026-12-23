@@ -11,6 +11,8 @@ yet: `main` is the version to run. Newest first.
 
 ### Oriel
 
+- **Libraries.** The model list, the router and the agent loop are packages you can use in your own project, each with
+  a README and an example. They are in the repository, not on npm yet.
 - **Share links.** Make a read-only link to one finished task or one preview. It shows a fixed copy, ends after 7 days
   (30 at most) and can be revoked at once. Local-only work can't be shared. If your core is only on this computer, the
   link opens only there, and the app says so.
