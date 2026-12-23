@@ -1369,8 +1369,10 @@ names one model, such as `send this task to anthropic/some-model`; a
 the budget, the provider rule and the files allow.
 
 - It is at the `publish` tier: only the owner can answer, a named token gets
-  403, and it goes to Slack, Discord or Telegram like any other question. On a
-  task, no answer in ten minutes is a no.
+  403, and it goes to the first connected app of Slack, Matrix, the webhook,
+  Discord and Telegram, like any other question
+  ([which app is asked](CONNECTORS.md#which-app-is-asked)). On a task, no answer
+  in ten minutes is a no.
 - A no, no answer or a stop sends nothing: the task fails, or the chat's
   message ends with an error and the next message asks again.
 - A yes holds for that model and that task or chat only, over restarts. It is
