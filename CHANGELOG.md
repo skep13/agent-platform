@@ -9,6 +9,9 @@ change between versions. Newest first.
 
 - **Matrix and webhooks.** Chat, start jobs and answer approval questions in a Matrix room, or connect a service of
   your own with signed webhooks. Both are off until you set them up, and have been tested with stand-ins only.
+- **Slack: one owner answers.** Only the first of `ownerIds`, or the one in `approverId`, can answer approval questions;
+  before, any of them could. Likely secrets are no longer posted. Scheduled jobs that ask now ask on the first connected
+  app, not only on Discord or Telegram.
 
 ## 0.1.0 · 2026-12-25
 

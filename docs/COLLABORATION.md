@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Fixes after a review of Matrix and the webhook
+
+- Webhook: the IDs taken are kept 30 days in `webhook-seen.json` (`seen-ids.ts`), written before the job starts. Never
+  write one for a refused request. A damaged file refuses everything for five minutes. A 410 is kept in
+  `webhook-gone.json` until the address changes or the connector was off for a start (`webhookFrom`).
+- Matrix: a `limited` sync reads the gap forwards from the last position, so a server that ignores `to` can never hand
+  back messages from before the start. A 403 on a post and an upgraded room make it "not connected". `UndeliverableError`
+  rejects `confirm`, so a job's question stays open in the app; do not turn it into a "no".
+- Slack: only `approverId`, or the first of `ownerIds`, answers, and likely secrets are held back. This replaces the
+  line about Slack in the entry below.
+- Scheduled jobs with the `ask` level ask through the registry (`assistant.useApprover`), with `ownerOnly`. This also
+  sends them to Slack when it is connected. Chats on Telegram and Discord still ask in their own app.
+- An address with `?` or `#`, also at its end, is refused.
+- Not tried: a real homeserver, Matrix app, webhook service, Slack, Telegram or Discord, and Windows or macOS. The
+  specification pages themselves were not read, only search results about them: compare the paging of
+  `/rooms/{roomId}/messages` and the meaning of 410 on the first real try.
+
 ### 2026-12-23 · drew-codes-things · Other chat apps: Matrix and a signed webhook
 
 - The docs named no chat app beyond Slack, Telegram and Discord, so these two were picked: neither needs a company's

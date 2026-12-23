@@ -20,6 +20,7 @@ connectors:
     enabled: false
     teamId: TWORKSPACE
     ownerIds: [UOWNER]
+    approverId: UOWNER
     channelId: null
     appTokenEnv: ANNEX_SLACK_APP_TOKEN
     botTokenEnv: ANNEX_SLACK_BOT_TOKEN

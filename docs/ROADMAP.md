@@ -51,7 +51,8 @@ Some later pieces were built first, to make it usable every day.
   quiet hours, bottleneck warnings and more `annex doctor` checks. What is
   left out is listed under M3 below.
 - **Other chat apps (2026-12-23):** Matrix and a signed webhook on the connectors
-  framework, and Telegram and Discord approvals through it. Tested with local
+  framework, and Telegram and Discord approvals through it. Scheduled jobs ask
+  through it too, and on Slack one named owner answers. Tested with local
   stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
 - **Still to build:** a browser the agent drives, secrets the agent never sees.
 

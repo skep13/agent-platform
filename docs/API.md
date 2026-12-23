@@ -713,7 +713,7 @@ before it runs (never by the prompt):
 - For a task started without `interactive` (nobody is at a terminal for it), and
   with no [connector](CONNECTORS.md#which-app-is-asked) connected,
   the same question also goes to Discord, or to the paired Telegram phones
-  when Discord is not set up: the bots already used for scheduled jobs and
+  when Discord is not set up: the bots also used for scheduled jobs and
   chats. The first answer from any of them counts. A phone answer is "once"
   or "deny". Once the question is settled (answered anywhere, timed out or
   stopped), Discord stops watching for reactions and says "Already
