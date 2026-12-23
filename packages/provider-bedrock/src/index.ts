@@ -13,6 +13,7 @@ import {
   type TokenUsage,
   type Tool,
 } from "@aws-sdk/client-bedrock-runtime";
+import { CONFIG_USE_FIPS_ENDPOINT, ENV_USE_FIPS_ENDPOINT, getProfileName, loadSharedConfigFiles } from "@smithy/core/config";
 
 export interface ProviderInfo {
   id: string;
@@ -184,6 +185,23 @@ function startCall(where: string, requestedTimeoutMs: number, callerSignal: Abor
   };
 }
 
+const isTrueInAnyCase = (value: string | undefined): boolean => value?.trim().toLowerCase() === "true";
+
+async function whereFipsIsAsked(provider: ProviderInfo): Promise<string | undefined> {
+  const variable = process.env[ENV_USE_FIPS_ENDPOINT];
+  if (isTrueInAnyCase(variable)) return `${ENV_USE_FIPS_ENDPOINT} is true in the environment`;
+  if (variable === "false") return undefined;
+  const profile = getProfileName({ profile: provider.profile });
+  const { configFile, credentialsFile } = await loadSharedConfigFiles({ ignoreCache: true });
+  const settings = { ...credentialsFile[profile], ...configFile[profile] };
+  return isTrueInAnyCase(settings[CONFIG_USE_FIPS_ENDPOINT]) ? `${CONFIG_USE_FIPS_ENDPOINT} is true in the AWS profile "${profile}"` : undefined;
+}
+
+async function refuseWhenFipsIsAsked(where: string, provider: ProviderInfo): Promise<void> {
+  const found = await whereFipsIsAsked(provider);
+  if (found) throw new KnownFailure(`${where}: ${found}, but this kind of provider cannot use AWS's FIPS addresses, so nothing was sent; if you must use FIPS, remove this provider, and if not, turn that setting off`);
+}
+
 type SignIn = Pick<BedrockRuntimeClientConfig, "token" | "profile" | "authSchemePreference">;
 
 function signInWith(provider: ProviderInfo, credentials: Credentials): SignIn {
@@ -196,7 +214,6 @@ function clientSettings(provider: ProviderInfo, credentials: Credentials, endpoi
   return {
     region: provider.region,
     endpoint,
-    useFipsEndpoint: false,
     useDualstackEndpoint: false,
     userAgentAppId: "",
     defaultUserAgentProvider: async () => USER_AGENT,
@@ -528,6 +545,8 @@ function readTurn(where: string, reply: Reply, fingerprint: string): Turn {
 async function converseOnce(req: ChatRequest | TurnRequest, credentials: Credentials, defaults: { maxTokens: number; json: boolean; tools: ToolSpec[] }, onText?: (delta: string) => void): Promise<Turn> {
   const where = `${req.provider.id}/${req.model}`;
   return runCall(where, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal, async (call) => {
+    await refuseWhenFipsIsAsked(where, req.provider);
+    call.signal.throwIfAborted();
     const { input, fingerprint } = promptFor(where, req, defaults.maxTokens, defaults.json, defaults.tools);
     const client = runtimeClient(call, req.provider, credentials);
     const unlessStopped = <T>(report: ((value: T) => void) | undefined) => (value: T) => {
@@ -587,6 +606,7 @@ export const adapter = {
 
   async listModels(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Promise<string[]> {
     return runCall(provider.id, timeoutMs, undefined, async (call) => {
+      await refuseWhenFipsIsAsked(provider.id, provider);
       if (!provider.include?.length) return askForModels(call, provider, credentials);
       await checkSignIn(call, provider, credentials);
       return provider.include;

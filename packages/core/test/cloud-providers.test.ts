@@ -257,13 +257,16 @@ describe("what the owner sees of a cloud", () => {
     expect(checks[3]!.detail).toMatch(/: signed in, 1 models$/);
   });
 
-  it("says that AWS's FIPS and dual-stack settings are not followed, and which address is used", () => {
+  it("says that AWS's dual-stack setting is not followed, in any letter case, and which address is used", () => {
     const { providers: clouds } = normalizeConfig({ providers: [BEDROCK, VERTEX] });
     const details = () => cloudDoctorChecks(clouds, []).map((check) => check.detail);
-    vi.stubEnv("AWS_USE_FIPS_ENDPOINT", undefined);
     vi.stubEnv("AWS_USE_DUALSTACK_ENDPOINT", undefined);
     const before = details();
-    vi.stubEnv("AWS_USE_FIPS_ENDPOINT", "true");
-    expect(details()).toEqual([`${before[0]}. AWS_USE_FIPS_ENDPOINT changes nothing here: calls go to bedrock-runtime.us-east-1.amazonaws.com`, before[1]]);
+    for (const value of ["true", "TRUE"]) {
+      vi.stubEnv("AWS_USE_DUALSTACK_ENDPOINT", value);
+      expect(details(), value).toEqual([`${before[0]}. AWS_USE_DUALSTACK_ENDPOINT changes nothing here: calls go to bedrock-runtime.us-east-1.amazonaws.com`, before[1]]);
+    }
+    vi.stubEnv("AWS_USE_DUALSTACK_ENDPOINT", "false");
+    expect(details()).toEqual(before);
   });
 });

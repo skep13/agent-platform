@@ -192,7 +192,6 @@ describe("signing in", () => {
       AWS_EXECUTION_ENV: "another-place",
       AWS_LAMBDA_FUNCTION_NAME: "another-function",
       _X_AMZN_TRACE_ID: "another-trace",
-      AWS_USE_FIPS_ENDPOINT: "true",
       AWS_USE_DUALSTACK_ENDPOINT: "true",
     };
     for (const [name, value] of Object.entries(settings)) vi.stubEnv(name, value);
@@ -203,11 +202,64 @@ describe("signing in", () => {
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
   });
 
-  it.each(["use_fips_endpoint", "use_dualstack_endpoint"])("still calls the address of the region when a profile sets %s", async (setting) => {
-    writeFileSync(join(home, ".aws/config"), `[profile work]\n${setting} = true\n`);
+  it("still calls the address of the region when a profile asks for dual-stack", async () => {
+    writeFileSync(join(home, ".aws/config"), "[profile work]\nuse_dualstack_endpoint = true\n");
     writeFileSync(join(home, ".aws/credentials"), `[work]\naws_access_key_id = ${KEY_ID}\naws_secret_access_key = ${SECRET}\n`);
     replies.push(converse([{ text: "ok" }]));
     expect(await adapter.chat({ provider: { ...provider, profile: "work" }, model: CLAUDE, messages: [hello] }, {})).toBe("ok");
+  });
+
+  describe("when FIPS addresses are asked for", () => {
+    const FIPS = "use_fips_endpoint = true\n";
+    const inEnvironment = "AWS_USE_FIPS_ENDPOINT is true in the environment";
+    const inProfile = (name: string) => `use_fips_endpoint is true in the AWS profile "${name}"`;
+    const setUp = (files: Record<string, string>, variables: Record<string, string>) => {
+      for (const [name, text] of Object.entries(files)) writeFileSync(join(home, name), text);
+      for (const [name, value] of Object.entries(variables)) vi.stubEnv(name, value.replace("~", home));
+    };
+
+    it.each<[string, Record<string, string>, Record<string, string>, string | undefined, string]>([
+      ["the variable", {}, { AWS_USE_FIPS_ENDPOINT: "true" }, undefined, inEnvironment],
+      ["the variable in capitals", {}, { AWS_USE_FIPS_ENDPOINT: "TRUE" }, undefined, inEnvironment],
+      ["the provider's profile", { ".aws/config": `[profile work]\n${FIPS}` }, {}, "work", inProfile("work")],
+      ["a profile in mixed case", { ".aws/config": "[profile work]\nuse_fips_endpoint=True\n" }, {}, "work", inProfile("work")],
+      ["the default profile", { ".aws/config": `[default]\n${FIPS}` }, {}, undefined, inProfile("default")],
+      ["the profile AWS_PROFILE names", { ".aws/config": `[profile other]\n${FIPS}` }, { AWS_PROFILE: "other" }, undefined, inProfile("other")],
+      ["the credentials file", { ".aws/credentials": `[work]\n${FIPS}` }, {}, "work", inProfile("work")],
+      ["a configuration file kept elsewhere", { "moved-config": `[default]\n${FIPS}` }, { AWS_CONFIG_FILE: "~/moved-config" }, undefined, inProfile("default")],
+      ["a credentials file kept elsewhere", { "moved-credentials": `[default]\n${FIPS}` }, { AWS_SHARED_CREDENTIALS_FILE: "~/moved-credentials" }, undefined, inProfile("default")],
+      ["a profile, with a variable AWS's client cannot read", { ".aws/config": `[default]\n${FIPS}` }, { AWS_USE_FIPS_ENDPOINT: "FALSE" }, undefined, inProfile("default")],
+    ])("neither starts nor sends, and names the setting: %s", async (_case, files, variables, profile, found) => {
+      setUp(files, variables);
+      const asked = { ...provider, ...(profile ? { profile } : {}) };
+      const why = `${found}, but this kind of provider cannot use AWS's FIPS addresses, so nothing was sent; if you must use FIPS, remove this provider, and if not, turn that setting off`;
+      for (const credentials of [{}, { apiKey: BEDROCK_KEY }]) {
+        expect(await failureOf(adapter.chat({ provider: asked, model: CLAUDE, messages: [hello] }, credentials))).toBe(`aws/${CLAUDE}: ${why}`);
+        expect(await failureOf(adapter.turn(ask({ provider: asked, onText: () => {} }), credentials))).toBe(`aws/${CLAUDE}: ${why}`);
+        expect(await failureOf(adapter.listModels({ ...asked, baseUrl: controlAddress }, credentials, 3000))).toBe(`aws: ${why}`);
+        expect(await failureOf(adapter.listModels({ ...asked, include: [CLAUDE] }, credentials, 3000))).toBe(`aws: ${why}`);
+      }
+      expect(seen).toEqual([]);
+    });
+
+    it.each<[string, Record<string, string>, Record<string, string>]>([
+      ["another profile asks", { ".aws/config": `[profile other]\n${FIPS}` }, {}],
+      ["the variable switches it off", { ".aws/config": `[default]\n${FIPS}` }, { AWS_USE_FIPS_ENDPOINT: "false" }],
+      ["the configuration file switches off what the credentials file asks", { ".aws/config": "[default]\nuse_fips_endpoint = false\n", ".aws/credentials": `[default]\n${FIPS}` }, {}],
+    ])("sends as usual when %s", async (_case, files, variables) => {
+      setUp(files, variables);
+      replies.push(converse([{ text: "ok" }]));
+      expect(await adapter.chat({ provider, model: CLAUDE, messages: [hello] }, {})).toBe("ok");
+    });
+
+    it("notices a profile that starts to ask while the core runs", async () => {
+      setUp({ ".aws/config": "[default]\nuse_fips_endpoint = false\n" }, {});
+      replies.push(converse([{ text: "ok" }]));
+      await adapter.chat({ provider, model: CLAUDE, messages: [hello] }, {});
+      setUp({ ".aws/config": `[default]\n${FIPS}` }, {});
+      expect(await failureOf(adapter.chat({ provider, model: CLAUDE, messages: [hello] }, {}))).toContain(inProfile("default"));
+      expect(seen).toHaveLength(1);
+    });
   });
 
   it("says how to sign in when there is no sign-in, sending nothing", async () => {

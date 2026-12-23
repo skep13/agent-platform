@@ -123,17 +123,17 @@ function signInResult(provider: CloudProvider, status: ProviderStatus | undefine
   return { ok: true, detail: "signed in; the models named in include are not checked until they are used" };
 }
 
-const UNUSED_AWS_ADDRESS_SETTINGS = ["AWS_USE_FIPS_ENDPOINT", "AWS_USE_DUALSTACK_ENDPOINT"];
+const DUAL_STACK_VARIABLE = "AWS_USE_DUALSTACK_ENDPOINT";
 
-function unusedSettingsNote(provider: CloudProvider): string {
-  const unused = provider.kind === "bedrock" ? UNUSED_AWS_ADDRESS_SETTINGS.filter((name) => process.env[name]?.toLowerCase() === "true") : [];
-  return unused.length ? `. ${unused.join(" and ")} changes nothing here: calls go to ${new URL(provider.baseUrl).hostname}` : "";
+function dualStackNote(provider: CloudProvider): string {
+  const isAsked = provider.kind === "bedrock" && process.env[DUAL_STACK_VARIABLE]?.toLowerCase() === "true";
+  return isAsked ? `. ${DUAL_STACK_VARIABLE} changes nothing here: calls go to ${new URL(provider.baseUrl).hostname}` : "";
 }
 
 export function cloudDoctorChecks(providers: ProviderConfig[], statuses: ProviderStatus[]): DoctorCheck[] {
   return providers.filter(isCloudProvider).map((provider) => {
     const { ok, detail } = signInResult(provider, statuses.find((known) => known.id === provider.id));
-    return { name: `Provider ${provider.id}`, ok, detail: `${cloudRoute(provider)}: ${detail}${unusedSettingsNote(provider)}` };
+    return { name: `Provider ${provider.id}`, ok, detail: `${cloudRoute(provider)}: ${detail}${dualStackNote(provider)}` };
   });
 }
 
