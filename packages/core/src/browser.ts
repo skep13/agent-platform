@@ -76,7 +76,7 @@ export function looksSecret(field: FieldFacts): boolean {
 
 const PASSWORD_FIELDS_SEEN = "__annexPasswordFields";
 
-const NOTE_PASSWORD_FIELDS = `(() => {
+export const NOTE_PASSWORD_FIELDS = `(() => {
   const seen = new WeakSet();
   Object.defineProperty(window, "${PASSWORD_FIELDS_SEEN}", { value: seen });
   new MutationObserver((records) => {
@@ -84,7 +84,7 @@ const NOTE_PASSWORD_FIELDS = `(() => {
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
 })()`;
 
-const SECRET_FIELD = `((el) => {
+export const SECRET_FIELD = `((el) => {
   const type = (el.getAttribute("type") || "").toLowerCase();
   const seen = window["${PASSWORD_FIELDS_SEEN}"];
   if (seen && type === "password") seen.add(el);

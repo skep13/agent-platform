@@ -1,0 +1,124 @@
+import { SECRET_FIELD } from "./browser.js";
+
+export interface Control {
+  role: string;
+  words: string;
+  named: string;
+  does: "opens" | "acts" | "types" | "chooses" | "uploads";
+  secret: boolean;
+  address?: string;
+  sendsTo?: string;
+  method?: string;
+  value?: string;
+  choices?: string[];
+}
+
+export interface ReadPage {
+  address: string;
+  title: string;
+  text: string;
+  controls: Control[];
+  more: boolean;
+}
+
+export type ActOutcome = { ok: true; needsEnter?: boolean } | { ok: false; why: "changed" | "gone" | "no choice" };
+
+const MAX_CONTROLS = 150;
+const MAX_TEXT_CHARS = 12_000;
+const MAX_WORDS_CHARS = 200;
+const MAX_CHOICES = 20;
+const SCREENS_READ = 3;
+const FOUND = "__controls";
+
+const TIDY = `((text) => String(text || "").replace(/[\\p{C}\\p{Z}\\s]+/gu, " ").trim())`;
+
+const FACTS = `((el) => {
+  const tidy = ${TIDY};
+  const cut = (text) => (text.length > ${MAX_WORDS_CHARS} ? text.slice(0, ${MAX_WORDS_CHARS}) + "... (cut)" : text);
+  const tag = el.tagName.toLowerCase();
+  const type = (el.getAttribute("type") || "").toLowerCase();
+  const isButton = tag === "button" || (tag === "input" && /^(submit|button|reset|image)$/.test(type));
+  const isTick = tag === "input" && /^(checkbox|radio)$/.test(type);
+  const isField = (tag === "input" && !isButton && !isTick) || tag === "textarea" || el.isContentEditable;
+  const secret = Boolean((${SECRET_FIELD})(el));
+  const label = Array.from(el.labels || [], (l) => l.innerText.replace(el.innerText, " ")).join(" ");
+  const pictures = Array.from(el.querySelectorAll("img[alt]"), (i) => i.getAttribute("alt")).join(" ");
+  const seen = isField || isTick || tag === "select" ? label : isButton && tag === "input" ? (el.value || el.getAttribute("alt") || type) : [el.innerText, pictures].join(" ");
+  const names = [el.getAttribute("aria-label"), el.getAttribute("placeholder"), el.getAttribute("title")].map(tidy).filter(Boolean);
+  const words = cut(tidy(seen));
+  if (!words && !names.length) names.push(tidy(el.getAttribute("name")));
+  const named = cut(tidy([...new Set(names)].filter((name) => name !== words).join(" / ")));
+  const link = el.closest("a[href]");
+  let address;
+  if (link && !link.hasAttribute("download") && !isButton && !isField && !isTick && tag !== "select") {
+    try {
+      const url = new URL(link.href);
+      const here = new URL(location.href);
+      const samePage = url.origin === here.origin && url.pathname === here.pathname && url.search === here.search;
+      if (/^https?:$/.test(url.protocol) && !samePage) address = url.href;
+    } catch {}
+  }
+  const facts = { role: el.getAttribute("role") || (tag === "a" ? "link" : isField ? (tag === "textarea" ? "text box" : (type || "text") + " field") : isTick ? type : tag === "select" ? "choice" : tag === "input" ? "button" : tag), words, named, secret, does: "acts" };
+  if (type === "file" && tag === "input") facts.does = "uploads";
+  else if (address) { facts.does = "opens"; facts.address = address; }
+  else if (tag === "select") { facts.does = "chooses"; facts.choices = Array.from(el.options, (o) => cut(tidy(o.text))).slice(0, ${MAX_CHOICES}); }
+  else if (isField) facts.does = "types";
+  const form = el.form || el.closest("form");
+  if (form && facts.does !== "opens") {
+    const from = (name, own) => (isButton && el.hasAttribute("form" + name) ? el.getAttribute("form" + name) : form.getAttribute(name)) || own;
+    try { facts.sendsTo = new URL(from("action", location.href), location.href).href; } catch { facts.sendsTo = "an address that cannot be read"; }
+    facts.method = String(from("method", "get")).toUpperCase();
+  }
+  if (!secret && (isField || tag === "select") && el.value) facts.value = tidy(tag === "select" ? el.selectedOptions[0]?.text : el.value).slice(0, 60);
+  return facts;
+})`;
+
+export const READ_PAGE = `(() => {
+  const pick = 'a[href], button, input:not([type=hidden]), select, textarea, [role=button], [role=link], [role=tab], [role=checkbox], [role=menuitem], [role=option], [role=switch], [contenteditable=true], [onclick], summary';
+  const facts = ${FACTS};
+  const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05 && r.bottom > 0 && r.top < innerHeight * ${SCREENS_READ}; };
+  const all = Array.from(document.querySelectorAll(pick)).filter((el) => !el.disabled && visible(el));
+  globalThis.${FOUND} = all.slice(0, ${MAX_CONTROLS});
+  return { address: location.href, title: ${TIDY}(document.title).slice(0, ${MAX_WORDS_CHARS}), text: (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${MAX_TEXT_CHARS}), controls: globalThis.${FOUND}.map(facts), more: all.length > ${MAX_CONTROLS} };
+})()`;
+
+const located = (n: number) => `const el = (globalThis.${FOUND} || [])[${n - 1}]; if (!el || !el.isConnected)`;
+
+export const factsOf = (n: number): string => `(() => { ${located(n)} return null; return { address: location.href, control: (${FACTS})(el) }; })()`;
+
+const sameAs = (n: number, address: string, control: Control): string => `${located(n)} return { ok: false, why: "gone" };
+  if (location.href !== ${JSON.stringify(address)} || JSON.stringify((${FACTS})(el)) !== ${JSON.stringify(JSON.stringify(control))}) return { ok: false, why: "changed" };`;
+
+export const clickOn = (n: number, address: string, control: Control): string => `(() => {
+  ${sameAs(n, address, control)}
+  el.scrollIntoView({ block: "center", inline: "center" });
+  el.click();
+  return { ok: true };
+})()`;
+
+export const typeInto = (n: number, address: string, control: Control, text: string, submit: boolean): string => `(() => {
+  ${sameAs(n, address, control)}
+  const text = ${JSON.stringify(text)};
+  el.scrollIntoView({ block: "center", inline: "center" });
+  el.focus();
+  if (el.tagName === "SELECT") {
+    const option = Array.from(el.options).find((o) => o.text.replace(/\\s+/g, " ").trim() === text.trim());
+    if (!option) return { ok: false, why: "no choice" };
+    el.value = option.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  } else {
+    if ("select" in el) el.select();
+    else getSelection().selectAllChildren(el);
+    document.execCommand(text ? "insertText" : "delete", false, text);
+  }
+  if (!${submit}) return { ok: true };
+  if (el.form) { el.form.requestSubmit(); return { ok: true }; }
+  return { ok: true, needsEnter: document.activeElement === el };
+})()`;
+
+export const scrollBy = (screens: number): string => `window.scrollBy(0, innerHeight * ${screens})`;
+
+export const wholePage = (maxChars: number): string => `document.documentElement.outerHTML.slice(0, ${maxChars + 1})`;
+
+export const wholeText = (maxChars: number): string => `(document.body ? document.body.innerText : "").slice(0, ${maxChars + 1})`;
