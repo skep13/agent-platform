@@ -1,27 +1,11 @@
 import { readFileSync } from "node:fs";
+import type { ChatFn, ChatMessage, ChatRequest, ImageInput, LevelledNotes, ProviderConfig, Usage } from "@agent-platform/registry";
 import { adapterFor, type AdapterCredentials } from "./adapters.js";
-import type { ProviderConfig } from "./config.js";
-import type { DataLevel } from "./data-policy.js";
+
+export type { ChatFn, ChatMessage, ChatRequest, ImageInput, LevelledNotes, Usage };
 
 export const CHAT_MAX_TOKENS = 2048;
 export const TURN_MAX_TOKENS = 4096;
-
-export interface ImageInput {
-  mediaType: string;
-  base64: string;
-}
-
-export interface LevelledNotes {
-  text: string;
-  level: DataLevel;
-}
-
-export interface ChatMessage {
-  role: "system" | "user" | "assistant";
-  content: string;
-  images?: ImageInput[];
-  notes?: LevelledNotes;
-}
 
 function chatContentWire(m: ChatMessage): string | Record<string, unknown>[] {
   if (!m.images?.length) return m.content;
@@ -31,14 +15,6 @@ function chatContentWire(m: ChatMessage): string | Record<string, unknown>[] {
 
 function chatWire(m: ChatMessage): Record<string, unknown> {
   return { role: m.role, content: chatContentWire(m) };
-}
-
-export interface Usage {
-  inputTokens?: number;
-  outputTokens?: number;
-  cost?: number;
-  cacheReadTokens?: number;
-  cacheWriteTokens?: number;
 }
 
 function reportedUsage(raw: { prompt_tokens?: number; completion_tokens?: number; cost?: number } | undefined): Usage | undefined {
@@ -54,22 +30,6 @@ function mergedUsage(earlier: Usage | undefined, later: Usage | undefined): Usag
   }
   return Object.values(merged).some((value) => value !== undefined) ? merged : earlier;
 }
-
-export interface ChatRequest {
-  onUsage?: (usage: Usage) => void;
-  provider: ProviderConfig;
-  model: string;
-  messages: ChatMessage[];
-  temperature?: number;
-  maxTokens?: number;
-  timeoutMs?: number;
-  signal?: AbortSignal;
-  /** Ask for a JSON object (OpenAI response_format). Small models need this to stay on format. */
-  json?: boolean;
-}
-
-/** Anything that can answer a chat request. Swapped for a fake in tests. */
-export type ChatFn = (req: ChatRequest) => Promise<string>;
 
 function readApiKey(provider: ProviderConfig): string | undefined {
   let key = provider.apiKeyEnv ? process.env[provider.apiKeyEnv] : undefined;

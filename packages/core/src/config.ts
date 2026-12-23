@@ -2,59 +2,26 @@ import { randomBytes } from "node:crypto";
 import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMap, isSeq, parse, parseDocument } from "yaml";
+import { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill } from "@agent-platform/registry";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
-import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings, type Price } from "./budgets.js";
+import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
 import { DEFAULT_RUNS, normalizeQuietHours, normalizeRuns, normalizeWatchers, type QuietHours, type RunSettings, type WatcherSettings } from "./ops-config.js";
 
-export type Role = "router" | "worker" | "overseer";
-export type Skill = "answer" | "code" | "research" | "ops";
-
-export const ROLES: Role[] = ["router", "worker", "overseer"];
-export const SKILLS: Skill[] = ["answer", "code", "research", "ops"];
-
-export type ProviderKind = "openai" | "anthropic" | "google";
-
-export const PROVIDER_KINDS: ProviderKind[] = ["openai", "anthropic", "google"];
+export { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill };
 
 export const GOOGLE_DEFAULT_URL = "https://generativelanguage.googleapis.com";
 
 export const ANTHROPIC_DEFAULT_URL = "https://api.anthropic.com";
 
 const ANTHROPIC_PATH_ADDED_BY_SDK = /\/v1$/;
-
-export interface ProviderConfig {
-  id: string;
-  kind?: ProviderKind;
-  baseUrl: string;
-  /** Name of the environment variable holding the API key, if any. */
-  apiKeyEnv?: string;
-  /** A file holding the API key (one line). Used when no environment variable is named. */
-  apiKeyFile?: string;
-  /** Only register these model names from the provider. */
-  include?: string[];
-  data?: DataLevel;
-  price?: Price;
-  vision?: boolean;
-}
-
-export interface ModelSettings {
-  roles?: Role[];
-  skills?: Skill[];
-  score?: number;
-  /** Per-skill scores; override score for that skill. */
-  scores?: Partial<Record<Skill, number>>;
-  data?: DataLevel;
-  price?: Price;
-  vision?: boolean;
-}
 
 export interface SplitSettings {
   enabled: boolean;

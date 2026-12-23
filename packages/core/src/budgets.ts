@@ -1,12 +1,8 @@
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { Price } from "@agent-platform/registry";
 
-export interface Price {
-  input: number;
-  output: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-}
+export type { Price };
 
 const PRICE_KEYS = ["input", "output", "cacheRead", "cacheWrite"];
 
