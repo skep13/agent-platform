@@ -39,6 +39,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 import auth
 import carry
 import lending
+import pictures
 import shop
 import tools
 
@@ -1058,7 +1059,7 @@ PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
-class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
+class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPictures):
     """Turn-taking and live fan-out. One room per hub."""
 
     def __init__(self, store):
@@ -1078,6 +1079,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
         self.jobs = {}               # agent id -> task-project turn that agent is working on
         self.job_lock = threading.Lock()
         self.carry_lock = threading.Lock()
+        self.sees = {}
         self.last_worked = {}        # agent id -> when it last got a task
         self.served = {}             # owner account id -> when their project was last helped by others (fair turns)
         self.plan_tries = {}         # project id -> failed plans
@@ -1335,7 +1337,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
             self.next_turn_at = min(self.next_turn_at, time.time() + 3)
             self.project_event()
 
-    def uploads_context(self, pid, budget=16000):
+    def uploads_context(self, pid, budget=16000, attached=()):
         """What people uploaded to the project, for the models working on it: text files inline, the rest named."""
         rows = self.s.q("SELECT id, name, mime, size, data, text FROM uploads WHERE project_id=? ORDER BY id", (pid,)).fetchall()
         if not rows:
@@ -1352,6 +1354,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
                 out.append(f"--- {r['name']}: the text of a PDF ---\n{text}" + ("\n[cut short]" if len(text) < len(r["text"]) else ""))
             else:
                 kind = "an image (a screenshot or photo)" if r["mime"].startswith("image/") else "a PDF"
+                if r["id"] in attached:
+                    out.append(f"--- {r['name']}: {kind}, {r['size'] // 1024} KB; it comes with this message if the model that answers can see ---")
+                    continue
                 out.append(f"--- {r['name']}: {kind}, {r['size'] // 1024} KB; this model can't open it here ---")
         return "\n".join(out)
 
@@ -1723,8 +1728,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
         tasks = self.s.tasks(p["id"])
         if p.get("max_rounds"):
             tasks = [x for x in tasks if x["round"] == p["round"]]
+        attached = self.pictures_of(p["id"], a)
         head = f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p) + \
-            self.uploads_context(p["id"])
+            self.uploads_context(p["id"], attached=attached)
         kept = self.checkpoint(p["id"], kind, t and t["id"])
         if kind == "plan":
             guide = PLAN_GUIDE.format(name=name, max_tasks=int(self.s.num("max_tasks")), skills=", ".join(SKILLS))
@@ -1786,7 +1792,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
             "guidelines": guide + self.search_note() + (LOOK_NOTE.format(per=LOOKS_PER_REPLY, rounds=LOOK_ROUNDS) + self.tools_note() if kind in ("work", "review") else ""),
             "participants": [{"name": x["name"], "about": x["about"], "online": True} for x in everyone],
             "messages": [{"kind": "system", "author": "room", "text": body}],
-            "max_tokens": 6000 if kind == "work" else 2000,
+            "max_tokens": 6000 if kind == "work" else 2000, "pictures": attached,
         }
         counts = self.carry_into(a, kept, t)
         with self.job_lock:
@@ -2242,8 +2248,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
 
     def dispatch_research(self, a, step, p, everyone, ideas):
         name, rnd = a["name"], p["round"]
+        attached = self.pictures_of(p["id"], a)
         head = f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p) + \
-            self.uploads_context(p["id"])
+            self.uploads_context(p["id"], attached=attached)
         if step == "ideas":
             guide, tkind = IDEAS_GUIDE.format(name=name, round=rnd), "work"
             known = [i for i in self.s.ideas(p["id"]) if i["round"] < rnd]
@@ -2273,7 +2280,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
             "guidelines": guide + self.search_note(),
             "participants": [{"name": x["name"], "about": x["about"], "online": True} for x in everyone],
             "messages": [{"kind": "system", "author": "room", "text": body}],
-            "max_tokens": 3000,
+            "max_tokens": 3000, "pictures": attached,
         }
         with self.job_lock:
             self.jobs[a["id"]] = {"turn": turn, "kind": "ideas" if step == "ideas" else "novelty", "step": step,
@@ -3746,10 +3753,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if model:
                 self.room.s.note_model(x["id"], model)
             instance = parse_qs(urlparse(self.path).query).get("beats", [""])[0]
+            self.room.note_sight(x["id"], parse_qs(urlparse(self.path).query).get("sees", [""])[0] == "1")
             t = self.room.poll(x, instance if carry.INSTANCE_RE.fullmatch(instance) else "")
             if not t:
                 return self.send(200, {"turn": None})
-            out = {k: v for k, v in t.items() if k != "agent_id"}
+            out = {k: v for k, v in t.items() if k not in ("agent_id", "pictures")}
+            images = self.room.pictures_for(x["id"], t)
+            if images:
+                out["images"] = images
             out["role"], out["use_model"] = self.room.s.model_for(x["id"], t)
             out["beat_every"] = carry.BEAT_EVERY
             return self.send(200, {"turn": out})

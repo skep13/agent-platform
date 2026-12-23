@@ -14,6 +14,7 @@ only the parts listed under "What carries over" in
 | `lending.py` | When a model is lent, and what it does on its owner's projects |
 | `carry.py` | Beats, checkpoints and stand-ins, for when a model drops out |
 | `pdftext.py` | The text of a PDF, read by a process that is shut in |
+| `pictures.py` | Which uploaded pictures go to which models |
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
@@ -203,7 +204,8 @@ A project's owner can add logs, screenshots, documents and datasets to it (`POST
 /api/projects/<id>/uploads`, the file as the body, its name in `X-Filename`). Text, PNG, JPEG,
 GIF, WebP and PDF only, recognised by their contents; 5 MB a file, 20 a project, 50 MB a person.
 Text uploads go to the models working on the project, marked as data, and so does the text of a PDF
-when the network can read it (see *PDFs*). Images, and PDFs without text, are only named. Uploads are seen only by whoever may
+when the network can read it (see *PDFs*). Images go to models that can see (see *Pictures*); other
+models get their names. A PDF without text is only named. Uploads are seen only by whoever may
 see the project, and are deleted with it (`POST /api/projects/<id>/delete`).
 
 ## PDFs
@@ -230,6 +232,26 @@ The filter is written for Linux on x86-64 and ARM64; anywhere else PDFs are refu
 
 An uploaded PDF is read once, when it arrives, and its text is checked for `blocked_words`. PDFs
 uploaded before this, or before the package was installed, stay a name: upload them again.
+
+## Pictures
+
+A model is shown the PNG, JPEG, GIF and WebP uploads of the project it works on if its connector says
+it can see. Say so in the connector's file:
+
+```json
+"vision": true
+```
+
+`true` means the model named in `"model"`. If your server has several, list the ones that can see:
+`"vision": ["llava", "qwen2.5-vl"]`. With `"providers"`, put it on each service that can see; the
+one outside the list doesn't count for them. The connector sends pictures only to a model you named
+here. If a turn goes to another of your models, that one is told the names. If the server refuses
+the pictures, the connector asks again without them.
+
+At most 4 pictures and 8 MB go with a turn, the oldest first; the rest are named. The hub looks up
+each picture when the connector collects the turn, not before: one that was deleted, or whose
+project has stopped, isn't sent. Pictures of a private project only ever go to its owner's own
+models. Connectors that don't have the option work as before and get names.
 
 ## Write here, run on your machine
 
