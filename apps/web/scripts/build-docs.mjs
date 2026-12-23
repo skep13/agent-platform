@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { svgFault } from "./svg-check.mjs";
 
 export const MENU = [
   { title: "Start", pages: ["README.md"] },
@@ -40,19 +41,7 @@ const BLOCKS = new Set(["p", "li", "td", "th", "tr", "pre", "br", "blockquote"])
 const CONTENTS_FROM = 4;
 const PICTURE = /\.(avif|gif|ico|jpe?g|png|svg|webp)$/i;
 const SVG = /\.svg$/i;
-const SVG_FAULTS = [
-  [/<(?:[\w.-]+:)?script(?![\w.-])/i, "it is an SVG with a script"],
-  [/<(?:[\w.-]+:)?foreignObject(?![\w.-])|www\.w3\.org\/1999\/xhtml/i, "it is an SVG with a foreignObject or HTML in it"],
-  [/(?<![\w.-])on[a-z]+\s*=\s*["']|attributeName\s*=\s*["']\s*on/i, "it is an SVG with an event handler"],
-  [/<!ENTITY|<\?xml-stylesheet/i, "it is an SVG with entities or a style sheet of its own"],
-  [
-    /(?<![\w.-])(?:href|src|srcset|data|action|formaction|poster)\s*=\s*(["'])(?!\s*(?:#|data:image\/(?:png|jpeg|gif|webp)[;,]|\1))|attributeName\s*=\s*["']\s*(?:[\w.-]+:)?href/i,
-    "it is an SVG with a link to something outside it",
-  ],
-  [/url\(\s*(?:["']|&quot;|&apos;)?\s*(?!["'\s&#]|data:image\/(?:png|jpeg|gif|webp)[;,])|@import|image-set\(|\\[0-9a-f]/i, "it is an SVG with a style that loads something outside it"],
-];
-const CHARACTER_NUMBER = /&#(?:x([0-9a-f]+)|([0-9]+));/gi;
-const LAST_CHARACTER = 0x10ffff;
+const SITE_ICON = "brand/oriel.svg";
 
 export const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
 
@@ -100,25 +89,6 @@ const isHidden = (path) => path.split(/[\\/]/).some((part) => part.startsWith(".
 export function isInFolder(folder, file, { isAbsolute, relative: between, sep } = nodePath) {
   const place = between(folder, file);
   return !isAbsolute(place) && place.split(sep)[0] !== "..";
-}
-
-function withCharactersForNumbers(text) {
-  return text.replace(CHARACTER_NUMBER, (whole, hex, decimal) => {
-    const code = hex ? parseInt(hex, 16) : Number(decimal);
-    return code <= LAST_CHARACTER ? String.fromCodePoint(code) : whole;
-  });
-}
-
-function svgFault(bytes) {
-  let text;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return "it is an SVG that is not UTF-8 text";
-  }
-  if (text.includes("\0") || /<\?xml[^>]*\sencoding\s*=\s*["'](?!utf-8["'])/i.test(text)) return "it is an SVG that is not UTF-8 text";
-  const readings = [text, withCharactersForNumbers(text)];
-  return SVG_FAULTS.find(([pattern]) => readings.some((reading) => pattern.test(reading)))?.[1];
 }
 
 function pictureFault(root, target) {
@@ -262,6 +232,8 @@ export function buildSite({ root, out, menu = MENU, leftOut = LEFT_OUT }) {
     page.label = page.source === START_PAGE ? START_LABEL : page.title;
   }
   for (const { from, url, to, fragment } of context.links) if (!to.ids.has(fragment)) context.problems.push(`${from}: no heading for ${url}`);
+  const iconFault = pictureFault(root, SITE_ICON);
+  if (iconFault) context.problems.push(`${SITE_ICON}: cannot be the site's icon: ${iconFault}`);
   if (context.problems.length) throw new Error(context.problems.join("\n"));
 
   rmSync(out, { recursive: true, force: true });
@@ -270,7 +242,7 @@ export function buildSite({ root, out, menu = MENU, leftOut = LEFT_OUT }) {
   for (const page of pages.values()) writeFileSync(join(out, page.file), pageHtml({ siteName, menu, pages, page }));
   for (const asset of readdirSync(ASSETS)) copyFileSync(join(ASSETS, asset), join(out, asset));
   copyFileSync(join(root, "brand/tokens.css"), join(out, "tokens.css"));
-  copyFileSync(join(root, "brand/oriel.svg"), join(out, "icon.svg"));
+  copyFileSync(join(root, SITE_ICON), join(out, "icon.svg"));
   for (const target of context.copies) {
     const to = join(out, "files", target);
     mkdirSync(dirname(to), { recursive: true });

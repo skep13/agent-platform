@@ -14,10 +14,23 @@ and to other files in the repository, go to the repository named by the
 
 A picture from the repository is copied into the site. The build stops when it is
 hidden or in a hidden folder, is not a picture file, or is a link to a file outside
-the repository. It also stops on an SVG with a script, an event handler, a
-`foreignObject` or HTML, entities, or a link or style that points outside the
-file; pictures inside the SVG as `data:` are fine. This looks for known patterns
-and refuses when in doubt; it is not a full SVG cleaner.
+the repository.
+
+An SVG can run scripts, so the build reads each one, the site's own icon too, and
+stops on anything that is not on a short list, naming the file and the reason:
+
+- UTF-8 text, with at most an XML declaration in front. No DOCTYPE, comments,
+  CDATA, processing instructions, or entities other than `&amp;`, `&lt;`, `&gt;`,
+  `&quot;` and `&apos;` in text.
+- Plain shapes, text, groups, gradients and clip paths, with their usual
+  attributes. No prefixes such as `xlink:`, and no `image` or `a`.
+- `href` and `url()` only to a part of the same file, such as `#shape`.
+- Simple styles: no quotes, comments or backslashes, no functions other than
+  colours and transforms, and no `@` rule but
+  `@media (prefers-color-scheme: light)` or `dark`.
+
+A drawing program often adds more than this: save as plain SVG, or use a PNG. The
+lists are at the top of `apps/web/scripts/svg-check.mjs`.
 
 Raw HTML in a Markdown file is shown as text. The one exception is the logo above
 the README's title, which is dropped.
