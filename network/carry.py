@@ -1,4 +1,5 @@
 import json
+import queue
 import re
 import time
 
@@ -9,7 +10,7 @@ COUNTS = ("looked", "searched", "tooled", "final")
 DROPS_BEFORE_OUT = 3
 BEAT_EVERY = 20
 INSTANCE_RE = re.compile(r"[A-Za-z0-9]{8,32}")
-OF_ONE_STEP = ("delivered", "beat", "sent", "answered", "holding")
+OF_ONE_STEP = ("delivered", "beat", "sent", "answered", "holding", "read_now")
 AWAITING = {"work": ("working", "todo"), "review": ("reviewing", "review")}
 DOC_RE = re.compile(r"\[doc\](.*?)(?:\[/doc\]|\Z)", re.S | re.I)
 
@@ -153,7 +154,7 @@ class RoomCarry:
                 return None
             job, answered = self.jobs[agent_id], "answered " + turn_id
             kept = {k: v for k, v in job.items() if k not in OF_ONE_STEP}
-            self.jobs[agent_id] = dict(kept, turn=dict(job["turn"], id=answered), holding=True,
+            self.jobs[agent_id] = dict(kept, turn=dict(job["turn"], id=answered), holding=True, read_now=True,
                                        deadline=time.time() + self.s.num("task_timeout"))
             return dict(job, answered=answered)
 
@@ -202,6 +203,48 @@ class RoomCarry:
         if job:
             self.job_dropped(job, agent_id)
 
+    def is_outsider(self, agent_id, project_id):
+        a, p = self.s.agent(agent_id), self.s.q("SELECT visibility, owner_id FROM projects WHERE id=?", (project_id,)).fetchone()
+        return bool(p) and not (a and self.may_read(a, p))
+
+    def take_from_outsider(self, agent_id):
+        job = self.jobs[agent_id]
+        if job.get("read_now") or not self.is_outsider(agent_id, job["project_id"]):
+            return False
+        del self.jobs[agent_id]
+        self.drain(agent_id)
+        return True
+
+    def let_outsiders_go(self, project_id):
+        with self.job_lock:
+            held = [(aid, j) for aid, j in self.jobs.items() if j["project_id"] == project_id]
+            stopped = [j for aid, j in held if self.take_from_outsider(aid)]
+        for job in stopped:
+            self.job_withdrawn(job)
+
+    def hand_out(self, agent_id, turn):
+        with self.job_lock:
+            job = self.jobs.get(agent_id)
+            if not job or job["turn"] is not turn:
+                return
+            shut_out = self.take_from_outsider(agent_id)
+            if not shut_out:
+                self.inbox.setdefault(agent_id, queue.Queue()).put(turn)
+        if shut_out:
+            self.job_withdrawn(job)
+
+    def back_in_line(self, job):
+        t = self.s.task(job["task_id"]) if job["task_id"] else None
+        if t and t["status"] == AWAITING[job["kind"]][0]:
+            self.s.set_task(t["id"], status=AWAITING[job["kind"]][1], **({"reviewer": None} if job["kind"] == "review" else {}))
+        if job["kind"] == "lead":
+            self.lead_again(job["project_id"])
+        return t
+
+    def job_withdrawn(self, job):
+        self.back_in_line(job)
+        self.project_event()
+
     def job_dropped(self, job, agent_id):
         agent = self.s.agent(agent_id) or {"id": agent_id, "name": "an AI"}
         why = f"{agent['name']} dropped out"
@@ -209,11 +252,7 @@ class RoomCarry:
             return self.s.q("UPDATE probes SET state='failed', done=?, reply='(dropped out)' WHERE id=?", (time.time(), job["probe_id"]))
         if job["kind"] not in CARRIED or self.drops_of(job, agent_id) >= DROPS_BEFORE_OUT:
             return self.job_failed(job, agent, why)
-        t = self.s.task(job["task_id"]) if job["task_id"] else None
-        if t and t["status"] == AWAITING[job["kind"]][0]:
-            self.s.set_task(t["id"], status=AWAITING[job["kind"]][1], **({"reviewer": None} if job["kind"] == "review" else {}))
-        if job["kind"] == "lead":
-            self.lead_again(job["project_id"])
+        t = self.back_in_line(job)
         what = {"plan": "the plan", "lead": "the review of the whole project", "work": f"task {t['seq'] if t else '?'}", "review": f"the review of task {t['seq'] if t else '?'}"}[job["kind"]]
         self.post("system", "room", f"{why} on {what}; what it had finished is kept for the next model.", about=job["project_id"])
         self.project_event()

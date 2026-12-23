@@ -97,10 +97,10 @@ class RoomLead:
             "max_tokens": 3000, "pictures": attached,
         }
         counts = self.carry_into(a, kept, None)
+        self.set_lead(p["id"], lead_state=READING, lead_by=a["id"])
         with self.job_lock:
             self.jobs[a["id"]] = dict(counts, turn=turn, kind=KIND, task_id=None, project_id=p["id"],
                                       deadline=time.time() + self.s.num("task_timeout"))
-        self.set_lead(p["id"], lead_state=READING, lead_by=a["id"])
         self.job_sent(a, p, turn, f"{name} is reviewing the whole project")
 
     def finish_lead(self, job, agent, p, text, sent_back):

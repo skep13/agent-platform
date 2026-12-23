@@ -182,6 +182,94 @@ class StandIns(Members):
         self.round()
         self.assertIn("print('half')", self.told(ann))
 
+    def made_private(self, pid):
+        self.assertEqual(self.request("POST", f"/api/projects/{pid}/visibility", {"visibility": "private"}, cookie=self.cookies["ann"])[0], 200)
+
+    def test_a_project_made_private_stops_a_strangers_work_at_once(self):
+        bob, pid = self.started_by_bob()
+        turn = self.job(bob)["turn"]["id"]
+        self.made_private(pid)
+        self.assertIsNone(self.job(bob))
+        self.assertFalse(self.room.answer(self.store.agent(bob), turn, LOOKS, False), "it reads no more files")
+        self.assertEqual((self.store.tasks(pid)[0]["status"], self.store.tasks(pid)[0]["declined"]), ("todo", []))
+        self.round()
+        self.assertIsNone(self.job(bob))
+        ann = self.online("ann")
+        self.round()
+        self.assertIn("print('half')", self.told(ann))
+
+    def test_a_project_made_private_stops_a_strangers_review_and_lead(self):
+        ann, bob = self.acct["ann"]["agent_id"], self.online("bob")
+        for status, reviewing, after in (("review", "review", "review"), ("done", "lead", "done")):
+            with self.subTest(kind=reviewing):
+                pid = self.project("ann", status=status, assignee=ann)
+                self.round()
+                self.assertEqual(self.job(bob)["kind"], reviewing)
+                self.made_private(pid)
+                self.assertIsNone(self.job(bob))
+                p = self.store.project(pid)
+                self.assertEqual((p["tasks"][0]["status"], p["tasks"][0]["reviewer_name"], p["lead_state"]), (after, None, ""))
+                self.store.finish_project(pid, "done", "")
+
+    def test_the_owners_own_model_and_other_projects_go_on(self):
+        ann, bob = self.online("ann"), self.online("bob")
+        mine, other = self.project("ann"), self.project("ann")
+        self.round()
+        self.assertEqual((self.job(ann)["project_id"], self.job(bob)["project_id"]), (mine, other))
+        self.made_private(mine)
+        self.assertEqual((self.job(ann)["project_id"], self.job(bob)["project_id"]), (mine, other))
+        self.request("POST", f"/api/projects/{other}/visibility", {"visibility": "public"}, cookie=self.cookies["ann"])
+        self.assertIsNotNone(self.job(bob))
+
+    def test_an_answer_being_read_when_the_project_goes_private_gets_no_files(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.store.save_file(pid, "notes.txt", "the magic number is 42", "ann", 0)
+        self.round()
+        look = self.room.look_again
+
+        def private_first(*args):
+            self.made_private(pid)
+            return look(*args)
+        with mock.patch.object(self.room, "look_again", private_first):
+            self.assertTrue(self.answers(bob, LOOKS))
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+        self.assertIsNone(self.polls(bob))
+
+    def test_a_tool_still_running_when_the_project_goes_private_tells_the_stranger_nothing(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.round()
+        job, going, finished = self.job(bob), threading.Event(), threading.Event()
+        self.room.jobs.pop(bob)
+        self.room.ask_again(job, self.store.agent(bob), "", lambda: going.set() or finished.wait(5) and "a secret", False, "go on")
+        going.wait(5)
+        self.made_private(pid)
+        finished.set()
+        self.wait_for_threads()
+        self.assertIsNone(self.job(bob))
+        self.assertIsNone(self.polls(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+
+    def test_a_job_handed_out_while_the_project_goes_private_is_taken_back(self):
+        for step in ("carry_into", "note_lent"):
+            for tasks in (1, 0):
+                with self.subTest(step=step, tasks=tasks):
+                    bob, cat = self.online("bob"), self.online("cat")
+                    pid = self.project("ann", tasks=tasks)
+                    do = getattr(self.room, step)
+
+                    def private_first(*args):
+                        self.made_private(pid)
+                        return do(*args)
+                    with mock.patch.object(self.room, step, private_first):
+                        self.round()
+                    self.assertEqual((self.job(bob), self.job(cat)), (None, None))
+                    self.assertIsNone(self.polls(bob))
+                    self.assertEqual([t["status"] for t in self.store.tasks(pid)], ["todo"] * tasks)
+                    self.store.finish_project(pid, "done", "")
+
     def test_the_same_model_carries_on_when_there_is_nobody_else_but_not_for_ever(self):
         bob, pid = self.started_by_bob()
         for drops in range(1, 4):

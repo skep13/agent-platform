@@ -23,7 +23,7 @@ class RoomPictures:
     def may_have_pictures(self, a, p):
         if not p or p["status"] != "active" or not self.sees.get(a["id"]):
             return False
-        return p["visibility"] != "private" or (p["owner_id"] is not None and a["owner_id"] == p["owner_id"])
+        return self.may_read(a, p)
 
     def pictures_for(self, agent_id, turn):
         a, p = self.s.agent(agent_id), self.s.project((turn.get("project") or {}).get("id"))

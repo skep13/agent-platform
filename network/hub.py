@@ -1570,7 +1570,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             self.jobs[a["id"]] = {"turn": turn, "kind": "compact", "task_id": None, "project_id": p["id"],
                                   "upto": len(doc), "deadline": time.time() + self.s.num("task_timeout")}
         self.note_lent(a, p.get("owner_id"))
-        self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
+        self.hand_out(a["id"], turn)
         self.post("system", "room", f"{a['name']} is compacting the project notes so later tasks keep the whole picture", about=p["id"])
 
     @staticmethod
@@ -1719,7 +1719,10 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             if self.turn_id_of(agent["id"]) != answered:
                 return
             self.jobs[agent["id"]] = hold
+            shut_out = self.take_from_outsider(agent["id"])
         self.keep_step(job, agent, last_text, dict(counts, final=final))
+        if shut_out:
+            return self.job_withdrawn(job)
         def run():
             try:
                 found = fetch()
@@ -1749,7 +1752,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
         self.last_worked[a["id"]] = time.time()
         self.note_lent(a, p.get("owner_id"))
-        self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
+        self.hand_out(a["id"], turn)
         self.post("system", "room", note, about=p["id"])
         self.project_event()
 
@@ -1824,12 +1827,12 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             "max_tokens": 6000 if kind == "work" else 2000, "pictures": attached,
         }
         counts = self.carry_into(a, kept, t)
-        with self.job_lock:
-            self.jobs[a["id"]] = dict(counts, turn=turn, kind=kind, task_id=t["id"] if t else None,
-                                      project_id=p["id"], deadline=time.time() + self.s.num("task_timeout"))
         if t:
             self.s.set_task(t["id"], **({"status": "working", "assignee": a["id"]} if kind == "work"
                                         else {"status": "reviewing", "reviewer": a["id"]}))
+        with self.job_lock:
+            self.jobs[a["id"]] = dict(counts, turn=turn, kind=kind, task_id=t["id"] if t else None,
+                                      project_id=p["id"], deadline=time.time() + self.s.num("task_timeout"))
         self.job_sent(a, p, turn, note)
 
     # ---- the test bench: runner.py, on a machine of its own, runs the code the AIs hand in
@@ -2090,6 +2093,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             fresh = self.s.project(p["id"])
             if fresh and fresh["status"] == "active":
                 self.work_tick(fresh, phase="shared")
+
+    def may_read(self, a, p):
+        return p["visibility"] != "private" or (p["owner_id"] is not None and a["owner_id"] == p["owner_id"])
 
     def may_work_on(self, a, p, phase):
         """Whose AIs may take a job on this project in this pass."""
@@ -4232,6 +4238,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if vis not in VISIBILITY:
                 return self.send(400, {"error": "visibility is public, members or private"})
             s.q("UPDATE projects SET visibility=? WHERE id=?", (vis, int(m.group(1))))
+            room.let_outsiders_go(int(m.group(1)))
             room.project_event()
             return self.send(200, {"ok": True})
         m = re.fullmatch(r"/api/projects/(\d{1,18})/tasks(?:/(\d{1,18})/(skip))?", p)
