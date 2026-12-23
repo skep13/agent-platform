@@ -155,6 +155,8 @@ interface Pending {
 
 interface Live {
   id: string;
+  /** When it was last saved: chat lists put the newest first, and `--continue` takes it. */
+  updated?: string;
   sandbox: Sandbox;
   base: string;
   checkpoints: string[];
@@ -365,7 +367,7 @@ export class ChatService {
       model: l.model?.id ?? null,
       mode: l.mode,
       status: l.status,
-      updated: new Date().toISOString(),
+      updated: l.updated ?? l.created,
       created: l.created,
       todos: l.todos,
       contextPct: Math.min(100, Math.round((estimateTokens(l.history) / (profileFor(l.model?.name ?? "").contextTokens || 8192)) * 100)),
@@ -389,6 +391,7 @@ export class ChatService {
     const sandbox = saved.branch === "" ? { path: checkFolder(saved.repo), repo: saved.repo, branch: "" } : ((await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch)) ?? (await this.freshSandbox(saved.repo)));
     const reopened = sandbox.branch === saved.branch;
     const l = this.blank(id, sandbox, saved.title, saved.created);
+    l.updated = saved.updated;
     l.mode = saved.branch === "" ? "plan" : saved.mode;
     l.history = saved.history;
     l.ownerTurns = savedOwnerTurns(saved.ownerTurns);
@@ -584,6 +587,7 @@ export class ChatService {
     }
     l.abort = new AbortController();
     l.turnSeq = l.seq;
+    l.updated = new Date().toISOString();
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
@@ -957,7 +961,7 @@ export class ChatService {
       todos: l.todos,
       title: l.title,
       created: l.created,
-      updated: new Date().toISOString(),
+      updated: (l.updated = new Date().toISOString()),
       data: l.data,
       ...(l.providers ? { providers: l.providers } : {}),
       ...(l.cloudModel === undefined ? {} : { cloudModel: l.cloudModel }),

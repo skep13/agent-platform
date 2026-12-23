@@ -2038,6 +2038,18 @@ in `tauri.conf.json` and `main.rs`). PLAN, ROADMAP and NETWORK now name Oriel an
 - Not done: previews from queued tasks and handed-off jobs. The browser pane used for testing
   blocks sandboxed frames, so try previews in a normal browser or the desktop app.
 
+### 2026-12-19 · Claude · `annex code` in the terminal, on your folder
+
+- `annex code` with no request opens the interactive session on the current folder, through the
+  core on this machine (the same chats the app shows). `--continue`, `--resume` and `--plan`
+  work as for `annex chat`; the task options (`--container`, `--tier`, `--priority`, `--file`)
+  stay with `annex code "<request>"`.
+- Leaving with changes not applied lists them and asks: apply to the folder, keep them on their
+  branch, or discard. Ctrl-D keeps them. Resumed messages name the agent from `brand.name`.
+- Fixes found while trying it: `--continue` could not find a chat started under a linked folder
+  (macOS `/tmp` is `/private/tmp`), and every open chat reported "now" as its last change, so
+  `--continue` and the chat list could pick any of them. Live chats now keep their own time.
+
 ### 2026-12-19 · Claude · The desktop app starts its own core
 
 `apps/desktop` now carries a core: `scripts/bundle-core.mjs` copies the built core, web app,

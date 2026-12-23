@@ -230,11 +230,15 @@ annex install --force       # replace a service file of that name that it did no
 annex uninstall             # stop it and remove what install made
 ```
 
-Once the core is running, `annex chat` starts a chat in the current folder,
-and `annex code "<request>"` runs a coding task on the server (set
-`tasks.workspace` in `config.yaml` first):
+Once the core is running, `annex code` works with the agent on the folder you
+are in: each step shows as it happens, changes go to a working copy first, and
+`/apply` (or saying so when you leave) brings them into your folder. `annex
+chat` is the same session for talking. `annex code "<request>"` hands a coding
+task to the server instead (set `tasks.workspace` in `config.yaml` first):
 
 ```bash
+annex code                                   # work on this folder in the terminal
+annex code --continue                        # pick up the newest session for this folder
 annex chat --continue                        # resume the latest saved chat for this repository
 annex chat --plan                            # read only: no edits or commands
 annex repos                                  # repositories the server lets you work on
