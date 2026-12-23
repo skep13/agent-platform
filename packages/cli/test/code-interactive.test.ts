@@ -1,6 +1,6 @@
 import { serve } from "@hono/node-server";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,7 +23,9 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user
 const coder: TurnFn = async (req) => {
   const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
   const done = req.messages.slice(lastUser).filter((m) => m.role === "tool").length;
-  const path = String(req.messages[lastUser]!.content).includes("farewell") ? "bye.txt" : "greet.txt";
+  const asked = String(req.messages[lastUser]!.content);
+  if (asked.includes("machine") && done === 0) return { content: "", toolCalls: [{ id: "r", name: "run_command", arguments: JSON.stringify({ command: "uname -a" }) }] };
+  const path = asked.includes("farewell") ? "bye.txt" : "greet.txt";
   if (done === 0) return { content: "", toolCalls: [{ id: "w", name: "write_file", arguments: JSON.stringify({ path, content: "hello\n" }) }] } satisfies Turn;
   req.onText?.("Added greet.txt.");
   return { content: "Added greet.txt.", toolCalls: [] };
@@ -139,6 +141,42 @@ describe("annex code with no request", () => {
     await session(linked, ["add a greeting", null]);
     const again = await session(linked, ["/exit", "k"], ["--continue"]);
     expect(again.out).not.toContain("No earlier chat found");
+  });
+
+  it("finds the chat again from a folder reached through a link", async () => {
+    const dir = project();
+    const linked = join(tempDir("annex-cli-code-link-"), "linked");
+    symlinkSync(dir, linked, "junction");
+    const first = await session(linked, ["add a greeting", null]);
+    expect(first.out).toContain(`repo ${dir}`);
+    expect((await session(linked, ["/exit", "k"], ["--continue"])).out).not.toContain("No earlier chat found");
+  });
+
+  it("Ctrl-C at an approval question gives the question up and stops the turn, with no answer sent", async () => {
+    const out: string[] = [];
+    const lines = ["look at the machine", "/exit"];
+    let turn = new AbortController();
+    const code = await run(["code", "--server", url, "--token", token], {
+      env: {},
+      cwd: project(),
+      out: (t) => out.push(t),
+      err: (t) => out.push(t),
+      write: (t) => out.push(t),
+      ask: (question, signal) => {
+        if (!question.includes("Allow?")) return Promise.resolve(lines.shift()!);
+        if (!signal) return Promise.resolve("n");
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+          turn.abort();
+        });
+      },
+      turnSignal: () => (turn = new AbortController()).signal,
+    });
+    expect(code).toBe(0);
+    expect(out.join("\n")).toContain("approval needed: uname -a");
+    expect(turn.signal.aborted).toBe(true);
+    expect(out).toContain("(stopped)");
+    expect(out.join("\n")).not.toContain("Could not send your answer");
   });
 
   it("--continue takes the newest chat in the folder, not just any open one", async () => {

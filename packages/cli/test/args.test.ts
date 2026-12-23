@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SERVER, normalizeServer, parseInvocation } from "../src/args.js";
+import { DEFAULT_SERVER, normalizeServer, parseInvocation, words } from "../src/args.js";
 import { UsageError } from "../src/errors.js";
 
 const parse = (argv: string[], env: Record<string, string | undefined> = {}) => parseInvocation(argv, env);
@@ -90,5 +90,21 @@ describe("usage errors", () => {
   it("refuses unknown options", () => {
     bad(["list", "--verbose"], /verbose/);
     bad(["--server"], /server/);
+  });
+});
+
+describe("the words of a command line", () => {
+  it.each([
+    [["code"], ["code"]],
+    [["--server", "http://mac:4400", "code", "fix it"], ["code", "fix it"]],
+    [["--server=http://mac:4400", "code"], ["code"]],
+    [["code", "--priority", "high", "--tier", "commands", "--file", "a.txt"], ["code"]],
+    [["code", "--project", "p1", "--resume", "ab12"], ["code"]],
+    [["code", "--repo", "api", "fix it"], ["code", "fix it"]],
+    [["--json", "code", "--container", "fix it"], ["code", "fix it"]],
+    [["code", "-c"], ["code"]],
+    [["code", "--", "--plan"], ["code", "--plan"]],
+  ])("of %j are %j, without options or their values", (argv, expected) => {
+    expect(words(argv)).toEqual(expected);
   });
 });
