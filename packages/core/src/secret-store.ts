@@ -3,10 +3,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from
 import { join } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
 import { jailAvailable } from "./jail.js";
-import { keepSecretsFromCommands, secretsFolder, STORE_FILE, type StoreList } from "./known-stores.js";
+import { keepSecretsFromCommands, type StoreList } from "./known-stores.js";
 import { listProgram, ownNames, ProgramRefused, type ListedProgram } from "./listed-program.js";
 import { PROJECT_ID } from "./projects.js";
 import { SecretMask } from "./secret-mask.js";
+import { KEY_FILE, secretsFolder, STORE_FILE } from "./store-places.js";
 import { isLocalName } from "./web-policy.js";
 
 export interface SecretSettings {
@@ -49,7 +50,6 @@ export const DEFAULT_HEADER = "Authorization: Bearer {secret}";
 export const NO_SANDBOX_NO_SECRETS = "This machine has no sandbox (the one macOS has, or bubblewrap on Linux), so a command could read what is stored. No secret was stored.";
 export const VALUE_PLACE = "{secret}";
 export const SOCKET_FOLDER_PREFIX = "socket-";
-const KEY_FILE = "key";
 const CIPHER = "aes-256-gcm";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;

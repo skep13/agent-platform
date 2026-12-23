@@ -161,6 +161,105 @@ describe("what cannot be decided counts as a stored secret", () => {
   });
 });
 
+const canLock = process.getuid?.() !== 0 && process.platform !== "win32";
+const COMMAND = { commandTimeoutMs: 20_000 };
+
+describe("a folder named data, or a config.yaml, that a project has itself", () => {
+  const start = async () => {
+    const program = await freshProgram();
+    program.keepStoredSecretsFromCommands();
+    return program;
+  };
+  const markWith = (name: string, folder = join(project, "data")): string => (put(join(folder, name), "x"), folder);
+  const isKept = async (folder: string): Promise<boolean> => (await start()).isKeptFromCommands(join(folder, "secrets", "key"));
+
+  it.runIf(jailAvailable()).each([["without a config.yaml", ""], ["with one", "name: shop\n"], ["with one that names a data folder", "dataDir: ./data\n"]])("stays as it is while a secret is stored somewhere, %s", async (_what, text) => {
+    await storeOne();
+    put(join(project, "data", "prices.csv"), "4\n");
+    if (text) put(join(project, "config.yaml"), text);
+    git(project, "init", "-q", "-b", "main");
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "start");
+    await start();
+    const { runProgram, DEFAULT_COMMAND_POLICY } = await import("../src/tools.js");
+    for (const jail of [false, true]) {
+      const run = async (...words: string[]) => (await runProgram(words, { ...COMMAND, policy: DEFAULT_COMMAND_POLICY, root: project, jail })).output;
+      expect(await run("sh", "-c", `cat data/prices.csv ${text ? "config.yaml" : ""}; echo x > data/new && rm data/new`)).toBe(`4\n${text}`.trim());
+      expect(await run("git", "status", "--porcelain")).toBe("(no output)");
+    }
+  });
+
+  it.each(["secrets/store.json", "secrets/key", "owner-token", "core.lock"])("is hidden when it is a core's data folder, which %s shows", async (mark) => {
+    expect(await isKept(join(project, "data"))).toBe(false);
+    expect(await isKept(markWith(mark))).toBe(true);
+  });
+
+  it.runIf(canLock)("is hidden when nobody can tell", async () => {
+    const folder = markWith("prices.csv");
+    chmodSync(folder, 0);
+    try {
+      expect(await isKept(folder)).toBe(true);
+    } finally {
+      chmodSync(folder, 0o700);
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("is no store of this account when another one made the mark, but root hides it too", async () => {
+    const account = vi.spyOn(process as { getuid(): number }, "getuid");
+    const folder = markWith("owner-token");
+    account.mockReturnValue(4_000_000);
+    expect(await isKept(folder)).toBe(false);
+    account.mockReturnValue(0);
+    expect(await isKept(folder)).toBe(true);
+    account.mockRestore();
+  });
+
+  it("does not uncover a real store: not without its marks, nor with a config.yaml that was changed later", async () => {
+    await storeOne();
+    rmSync(join(server, "kept"), { recursive: true });
+    expect(await isKept(join(server, "kept"))).toBe(true);
+    rmSync(entries(), { recursive: true });
+    put(join(project, "config.yaml"), "dataDir: ./real\n");
+    const program = await start();
+    put(join(project, "config.yaml"), "dataDir: ./other\n");
+    markWith("secrets/store.json", join(project, "real"));
+    expect(program.isKeptFromCommands(join(project, "real", "secrets", "key"))).toBe(true);
+    expect(program.commandsNeedShield()).toBe(true);
+  });
+
+  it.each([["config.yaml", ""], ["../../config.yaml", ""], [null, "data"]])("a store beside the core's own code is found on no list (%s)", async (name, folder) => {
+    const code = join(home, "code", "packages", "core");
+    mkdirSync(code, { recursive: true });
+    if (name) put(join(code, name), `dataDir: ${join(home, "beside")}\n`);
+    const dataDir = markWith("secrets/store.json", name ? join(home, "beside") : join(code, folder));
+    vi.resetModules();
+    vi.doMock("../src/jail.js", async (original) => ({ ...(await original<object>()), ownCode: () => code }));
+    try {
+      const [known, jail] = [await import("../src/known-stores.js"), await import("../src/jail.js")];
+      known.keepStoredSecretsFromCommands();
+      expect(jail.isKeptFromCommands(join(dataDir, "secrets", "key"))).toBe(true);
+      expect(jail.commandsNeedShield()).toBe(true);
+    } finally {
+      vi.doUnmock("../src/jail.js");
+    }
+  });
+
+  it.each([
+    ["the folder a systemd service works in", ".config/systemd/user/annex.service", (path: string) => `WorkingDirectory=${path.replace(/%/g, "%%")}\n`],
+    ["the folder a macOS service works in", "Library/LaunchAgents/ai.annex.core.plist", (path: string) => `<key>WorkingDirectory</key>\n  <string>${path.replace(/&/g, "&amp;")}</string>\n`],
+  ])("a store in %s is found on no list", async (_where, file, text) => {
+    const folder = join(home, "50% & more");
+    put(join(home, file), text(folder));
+    expect(await isKept(markWith("secrets/store.json", join(folder, "data")))).toBe(true);
+  });
+
+  it("the store that a macOS service's configuration names is found on no list", async () => {
+    put(join(home, "a&b", "config.yaml"), "dataDir: ./kept\n");
+    put(join(home, "Library/LaunchAgents/ai.annex.core.plist"), `<key>AGENT_PLATFORM_CONFIG</key>\n    <string>${join(home, "a&amp;b", "config.yaml")}</string>\n`);
+    expect(await isKept(join(home, "a&b", "kept"))).toBe(true);
+  });
+});
+
 describe.runIf(jailAvailable())("an agent of a terminal program started in a project of its own", () => {
   const call = (command: string): Turn => ({ content: "", toolCalls: [{ id: "one", name: "run_command", arguments: JSON.stringify({ command }) }] });
   const heard: string[] = [];

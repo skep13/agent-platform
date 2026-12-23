@@ -1,36 +1,15 @@
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
-import { DEFAULT_CONFIG, dataDirIn } from "./config.js";
-import { keepFromCommands, knowStores, ownCode, protectFromJail, type StoresElsewhere } from "./jail.js";
+import { keepFromCommands, knowStores, protectFromJail, type StoresElsewhere } from "./jail.js";
+import { dataDirOrNull, isDataFolder, isMissing, mayHoldSecrets, ownersConfigs, ownSettings, placesACoreMayUse, secretsFolder, type KnownStore } from "./store-places.js";
 
-export interface KnownStore {
-  dataDir: string;
-  config: string | null;
-}
-
-export const SECRETS_FOLDER = "secrets";
-export const STORE_FILE = "store.json";
 const LIST_FOLDER = "secret-stores";
 const PRIVATE_DIR_MODE = 0o700;
 const ENTRY = /^[0-9a-f]{64}\.json$/;
-const NOT_THERE = new Set(["ENOENT", "ENOTDIR"]);
 
-export const secretsFolder = (dataDir: string): string => join(dataDir, SECRETS_FOLDER);
-const ownSettings = (): string => join(homedir(), ".annex");
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const isMissing = (e: unknown): boolean => NOT_THERE.has((e as NodeJS.ErrnoException).code ?? "");
-
-export function mayHoldSecrets(dataDir: string): boolean {
-  try {
-    lstatSync(join(secretsFolder(dataDir), STORE_FILE));
-    return true;
-  } catch (e) {
-    return !isMissing(e);
-  }
-}
 
 function readEntry(path: string): KnownStore {
   const { dataDir, config } = JSON.parse(readTextIfPresent(path) ?? "null") as Partial<KnownStore>;
@@ -85,54 +64,38 @@ export class StoreList {
       isCertain = false;
       this.warn(errorText(e));
     }
-    return {
-      folders: stores.map(({ dataDir }) => secretsFolder(dataDir)),
-      hidden: stores.flatMap(({ dataDir, config }) => (config === null ? [dataDir] : [dataDir, config])),
-      isInUse: !isCertain || stores.some(({ dataDir }) => mayHoldSecrets(dataDir)),
-    };
+    const listed = storesToHide(stores);
+    return { ...listed, isInUse: !isCertain || listed.isInUse };
   }
+}
+
+function storesToHide(stores: readonly KnownStore[]): StoresElsewhere {
+  return {
+    folders: stores.map(({ dataDir }) => secretsFolder(dataDir)),
+    hidden: stores.flatMap(({ dataDir, config }) => (config === null ? [dataDir] : [dataDir, config])),
+    isInUse: stores.some(({ dataDir }) => mayHoldSecrets(dataDir)),
+  };
 }
 
 export function keepSecretsFromCommands(dataDir: string): void {
   keepFromCommands(secretsFolder(dataDir), () => mayHoldSecrets(dataDir));
 }
 
-function keepDataFolder(dataDir: string, config: string | null): void {
+function keepOwnersStore(config: string): void {
+  const dataDir = dataDirOrNull(config);
+  if (dataDir === null) return keepFromCommands(config, () => dataDirOrNull(config) === null);
   keepSecretsFromCommands(dataDir);
-  protectFromJail(dataDir, ...(config === null ? [] : [config]));
-}
-
-function dataDirOr(config: string, onProblem: () => void): string | null {
-  try {
-    return dataDirIn(config);
-  } catch {
-    onProblem();
-    return null;
-  }
-}
-
-function keepUntilReadable(config: string): void {
-  const isUnreadable = (): boolean => dataDirOr(config, () => undefined) === null;
-  keepFromCommands(config, isUnreadable);
+  protectFromJail(dataDir, config);
 }
 
 export function keepStoredSecretsFromCommands(list: StoreList = new StoreList()): void {
   const settings = ownSettings();
-  const named = process.env.AGENT_PLATFORM_CONFIG;
-  const usersOwn = [...(named ? [resolve(named)] : []), join(settings, "config.yaml")];
-  const here = [resolve("config.yaml"), resolve("../../config.yaml")];
-  const besideTheCode = [resolve(ownCode(), "config.yaml"), resolve(ownCode(), "../../config.yaml")];
-  const inUse = [...(named ? [resolve(named)] : []), ...here].find(existsSync);
-
   protectFromJail(settings);
   keepSecretsFromCommands(join(settings, "data"));
-  for (const config of new Set([...usersOwn, ...here, ...besideTheCode].filter(existsSync))) {
-    const dataDir = dataDirOr(config, () => usersOwn.includes(config) && keepUntilReadable(config));
-    if (dataDir !== null && (config === inUse || mayHoldSecrets(dataDir))) keepDataFolder(dataDir, config);
-  }
-  const withoutConfig = resolve(DEFAULT_CONFIG.dataDir);
-  if (inUse === undefined || mayHoldSecrets(withoutConfig)) keepDataFolder(withoutConfig, null);
-  const ofTheCode = resolve(ownCode(), DEFAULT_CONFIG.dataDir);
-  if (mayHoldSecrets(ofTheCode)) keepDataFolder(ofTheCode, null);
-  knowStores(() => list.read());
+  ownersConfigs().forEach(keepOwnersStore);
+  const places = placesACoreMayUse();
+  knowStores(() => {
+    const [listed, near] = [list.read(), storesToHide(places.filter(({ dataDir }) => isDataFolder(dataDir)))];
+    return { folders: [...listed.folders, ...near.folders], hidden: [...listed.hidden, ...near.hidden], isInUse: listed.isInUse || near.isInUse };
+  });
 }
