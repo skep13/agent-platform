@@ -10,7 +10,8 @@
     "declaration": true,
     "sourceMap": true,
     "paths": {
-      "@agent-platform/registry": ["./packages/registry/src/index.ts"]
+      "@agent-platform/registry": ["./packages/registry/src/index.ts"],
+      "@agent-platform/router": ["./packages/router/src/index.ts"]
     }
   }
 }
