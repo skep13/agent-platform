@@ -1,4 +1,10 @@
-import type { AlertEntry, RunSummary, StoredValue } from "./api";
+import type { AlertEntry, AlertSwitches, RunSummary, StoredValue } from "./api";
+
+export const ALERT_SWITCH_LABELS: { kind: keyof AlertSwitches; label: string }[] = [
+  { kind: "runs", label: "Runs" },
+  { kind: "watchers", label: "Watchers" },
+  { kind: "bottlenecks", label: "Bottleneck warnings" },
+];
 
 const LATEST_SHOWN = 4;
 const SIGNIFICANT_DIGITS = 4;

@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
-import { AGING_LIMITS, DEFAULT_QUEUE, SLOT_LIMITS, type QueueSettings } from "./queue.js";
+import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
@@ -196,8 +196,22 @@ function normalizeGitHub(raw: unknown): GitHubSettings {
   return github as GitHubSettings;
 }
 
+function normalizeOverflow(raw: unknown): OverflowSettings | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { afterMinutes, models } = readSection(raw, "tasks.queue.overflow", ["afterMinutes", "models"]);
+  const { min, max } = OVERFLOW_LIMITS;
+  if (typeof afterMinutes !== "number" || !Number.isInteger(afterMinutes) || afterMinutes < min || afterMinutes > max) {
+    throw new Error(`tasks.queue.overflow.afterMinutes must be a whole number from ${min} to ${max}`);
+  }
+  const isModelId = (id: unknown): id is string => typeof id === "string" && id.includes("/");
+  if (!Array.isArray(models) || !models.length || !models.every(isModelId)) {
+    throw new Error("tasks.queue.overflow.models must list the models a waiting task may move to, as provider/name");
+  }
+  return { afterMinutes, models };
+}
+
 function normalizeQueue(raw: unknown): QueueSettings {
-  const queue = { ...DEFAULT_QUEUE, ...readSection(raw, "tasks.queue", Object.keys(DEFAULT_QUEUE)) };
+  const queue = { ...DEFAULT_QUEUE, ...readSection(raw, "tasks.queue", [...Object.keys(DEFAULT_QUEUE), "overflow"]) };
   const { min, max } = SLOT_LIMITS;
   const isSlotCount = (n: unknown) => typeof n === "number" && Number.isInteger(n) && n >= min && n <= max;
   if (!isSlotCount(queue.perModel)) throw new Error(`tasks.queue.perModel must be a whole number from ${min} to ${max}`);
@@ -210,7 +224,8 @@ function normalizeQueue(raw: unknown): QueueSettings {
   if (typeof aging !== "number" || !Number.isInteger(aging) || aging < AGING_LIMITS.min || aging > AGING_LIMITS.max) {
     throw new Error(`tasks.queue.agingMinutes must be a whole number from ${AGING_LIMITS.min} (off) to ${AGING_LIMITS.max}`);
   }
-  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) }, agingMinutes: aging };
+  const overflow = normalizeOverflow(queue.overflow);
+  return { perModel: queue.perModel as number, models: { ...(models as Record<string, number>) }, agingMinutes: aging, ...(overflow ? { overflow } : {}) };
 }
 
 function normalizeTasks(section: Record<string, unknown>, baseDir: string): Config["tasks"] {
@@ -233,9 +248,26 @@ function normalizeTasks(section: Record<string, unknown>, baseDir: string): Conf
   };
 }
 
+/** A host as a socket wants it: an IPv6 address without the brackets it has in a URL. */
+export const bareHost = (host: string): string => host.trim().replace(/^\[|\]$/g, "");
+
 export function isLoopbackHost(host: string): boolean {
-  const bare = host.trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const bare = bareHost(host).toLowerCase();
   return bare === "localhost" || bare === "::1" || bare === "::ffff:127.0.0.1" || /^127(\.\d{1,3}){3}$/.test(bare);
+}
+
+const REACHED_ON_127 = ["0.0.0.0", "[::]", "[::ffff:0:0]", "[::ffff:7f00:1]"];
+
+/**
+ * The address to open for a core on this machine: one that listens everywhere is reached on
+ * 127.0.0.1. Null for an address no page can be opened at, such as fe80::1%eth0.
+ */
+export function pageUrl(host: string, port: number): string | null {
+  const bare = bareHost(host);
+  const address = `http://${bare.includes(":") ? `[${bare}]` : bare}`;
+  if (!URL.canParse(address)) return null;
+  const { hostname } = new URL(address);
+  return `http://${REACHED_ON_127.includes(hostname) ? "127.0.0.1" : hostname}:${port}`;
 }
 
 function normalizeAuth(raw: unknown, host: string, allowedHosts: string[]): AuthMode {

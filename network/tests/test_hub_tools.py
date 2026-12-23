@@ -66,12 +66,16 @@ class PageReader(unittest.TestCase):
                 tools.fetch(url, self.resolve)
 
 
-def docx(text):
+def docx_of(xml):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
-        z.writestr("word/document.xml", f'<w:document><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p>'
-                                        '<w:p><w:r><w:t>Second &amp; last</w:t></w:r></w:p></w:body></w:document>')
+        z.writestr("word/document.xml", xml)
     return buf.getvalue()
+
+
+def docx(text):
+    return docx_of(f'<w:document><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p>'
+                   '<w:p><w:r><w:t>Second &amp; last</w:t></w:r></w:p></w:body></w:document>')
 
 
 class Documents(unittest.TestCase):
@@ -82,9 +86,19 @@ class Documents(unittest.TestCase):
     def test_text_html_and_refusals(self):
         self.assertEqual(tools.read_document("a.md", b"# Hi\n")["text"], "# Hi\n")
         self.assertIn("Body", tools.read_document("a.html", b"<html><body><p>Body</p></body></html>")["text"])
+        self.assertEqual(tools.html_text("<title>Two\n &amp; three</title><p>Body")[0], "Two & three")
         for name, data in (("a.pdf", b"%PDF-1.4"), ("a.bin", b"\x00\x01\x02"), ("a.zip", b"PK\x03\x04junk")):
             with self.subTest(name=name), self.assertRaises(tools.ToolError):
                 tools.read_document(name, data)
+
+    def test_its_time_grows_with_the_length_and_no_more(self):
+        n = 300_000
+        for part in ("<", "<w:p ", "<w:p", "<a ", "\n ", "&lt;", "&", " "):
+            with self.subTest(part=part):
+                began = time.thread_time()
+                tools.read_document("a.docx", docx_of((part * n)[:n]))
+                tools.html_text("<title>" + (part * n)[:n])
+                self.assertLess(time.thread_time() - began, 2)
 
 
 class ToolsOverHttp(LiveHub):

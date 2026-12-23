@@ -189,6 +189,14 @@ describe("runs Annex starts", () => {
     expect(runs.get(run.id).notes.map((n) => n.text).join("\n")).toContain("approved by owner");
   });
 
+  it("shows a run's name in the question so that it cannot hide or fake text", async () => {
+    const approver = approverSaying(true);
+    const { runs } = store({ approver });
+    const run = runs.start({ name: 'a"? No.\u202e\u200b', command: script(["loss=nan"], 20_000), actions: ["stop"] });
+    await until(() => runs.get(run.id).status === "stopped");
+    expect(approver.asked[0]).toContain('Stop the run "a\\"? No.\\u{202e}\\u{200b}"? loss became NaN');
+  });
+
   it("keeps a bad run going when the owner says no, or nobody can be asked", async () => {
     for (const answer of [false, null]) {
       const { runs } = store({ approver: approverSaying(answer) });

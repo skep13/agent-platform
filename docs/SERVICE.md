@@ -57,6 +57,13 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+## One core per data directory
+
+A core locks its data directory (`core.lock`, which the system frees when the process ends,
+also after a crash) and takes its port before it reads anything there. If another core has
+the directory, or the port is in use, it says so and stops, and no stored job changes. To
+run two cores, give each its own `dataDir` and `server.port`.
+
 ## Task storage: files or SQLite
 
 By default the task list is kept in `tasks.json` in the data directory. Set
@@ -167,7 +174,7 @@ What the script does:
 | Step | Result |
 |---|---|
 | Account | System user and group `annex`, home `/var/lib/annex` (mode 0700), shell `/usr/sbin/nologin`, no password |
-| Program | The built core (`package.json`, `node_modules`, `packages/core`, and `apps/web/dist` if built) copied to `/opt/annex`, owned by root. Node is used in place, or copied to `/opt/annex/bin/node` if it lives under `/home`, `/root` or `/run/user`, which the service cannot see |
+| Program | The built core (`package.json`, `node_modules`, `packages/core`, and the provider adapters and `apps/web/dist` if built) copied to `/opt/annex`, owned by root. Node is used in place, or copied to `/opt/annex/bin/node` if it lives under `/home`, `/root` or `/run/user`, which the service cannot see |
 | Config | Your config (`--config`, else `AGENT_PLATFORM_CONFIG`, else `config.yaml` in the repository), opened once as you, checked to be a regular file outside `/srv/annex-work` (the file actually opened, after any links), and copied to `/var/lib/annex/config.yaml`, root-owned, mode 0640, read-only to the service. A config that is a link, not a regular file, or inside `/srv/annex-work` is refused |
 | Keys | `/etc/annex/env`, root-only (0600), read by systemd before it drops to `annex`. Made from your `~/.config/annex/env` the first time, else with the header line; never overwritten |
 | Shared folder | `/srv/annex-work` (yours, group `annex`, mode 2770, plus default ACLs when `setfacl` is installed). You join the `annex` group, and git in the service trusts repositories there (see below) |
@@ -444,7 +451,7 @@ What it makes:
 | What | Where |
 |---|---|
 | Account | local user `annex`, made with `New-LocalUser`, random password handed only to Task Scheduler (never printed, logged or written to a file); never expires, cannot be changed by the user, hidden from the sign-in screen, and given the `Log on as a batch job` right (`SeBatchLogonRight`, through `LsaAddAccountRights`), which a task that runs whether anyone is logged on or not needs; by default only Administrators, Backup Operators and Performance Log Users have it. The small C# helper that calls it is compiled by `Add-Type` in a new folder under `%SystemRoot%\Temp` that only Administrators and SYSTEM can use, with `TMP` and `TEMP` pointed there for the compile only, and the folder is removed afterwards. Each install sets a new password just before it registers the task with it. An existing `annex` account that is in Administrators is refused. |
-| Program | `%ProgramFiles%\Annex` (the built core, `node_modules`, a copy of `node.exe`, and `run.ps1`); only Administrators can write it |
+| Program | `%ProgramFiles%\Annex` (the built core, `node_modules` with the built provider adapters in it, a copy of `node.exe`, and `run.ps1`); only Administrators can write it |
 | Data | `%ProgramData%\Annex`: `config.yaml`, `env`, the marker (the service can only read these), `data\` (the core's data, owner token included) and `logs\` (the service can write these two) |
 | Shared work folder | `%ProgramData%\annex-work`, for you and `annex` |
 | Service | scheduled task `\Annex`: starts at boot as `annex` with its stored password (runs whether anyone is logged on or not), no time limit. `run.ps1` restarts the core when it exits with an error (5 seconds, doubling to 60) and stops when it exits cleanly |
@@ -657,9 +664,9 @@ curl -fsSL https://raw.githubusercontent.com/skep13/agent-platform/main/scripts/
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
 image is built in stages from `node:22-bookworm-slim`, pinned by digest in the
 first `FROM` line of the `Dockerfile` (Dependabot's `docker` entry updates that
-line): the first builds the core
-and the web app, the second installs only the core's runtime dependencies, and
-the last holds just the built core, its dependencies and the web app, owned by
+line): the first builds the core, the provider adapters
+and the web app, the second installs only their runtime dependencies, and
+the last holds just what was built and those dependencies, owned by
 root and run as the user `annex` (uid 10001, no shell).
 
 ```sh
@@ -755,7 +762,7 @@ its own project name, image tag and volume (`annex-check-<id>`, `annex-core:chec
 free port Docker picks on `127.0.0.1`, so it can run twice at once and never
 touches your own containers. It checks: health answers 200, an API call
 without a token gets 401 and with the owner token 200, the process is not root,
-and the token survives a restart. On exit it removes the container, the volume
+both provider adapters load, and the token survives a restart. On exit it removes the container, the volume
 and the image it made, and prints the container logs on a failure. Every
 request has a 3 second limit and the token is sent through stdin, not the
 command line. CI runs it in the `docker` job, limited to 15 minutes.

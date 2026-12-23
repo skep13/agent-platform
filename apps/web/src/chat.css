@@ -156,6 +156,8 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
   .app-chat .drawer { position: fixed; inset: 0 0 0 auto; width: min(420px, 100%); z-index: 15; }
 }
 @media (max-width: 720px) {
+  .annex .alert-switches label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
+  .annex .alert-switches input { flex: none; width: 24px; height: 24px; margin: 0; }
   .app-chat, .app-chat.with-panel { grid-template-columns: minmax(0, 1fr); }
   .rail { display: none; }
   .tc-main { margin: 0; border-radius: 0; }
