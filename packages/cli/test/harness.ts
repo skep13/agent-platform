@@ -14,6 +14,8 @@ import { ProjectStore } from "../../core/src/projects.js";
 import { PreviewStore } from "../../core/src/previews.js";
 import { shareRoutes } from "../../core/src/share-routes.js";
 import { ShareStore } from "../../core/src/shares.js";
+import { secretRoutes } from "../../core/src/secret-routes.js";
+import { SecretStore } from "../../core/src/secret-store.js";
 import { run, type Io } from "../src/cli.js";
 
 export const PLAN = {
@@ -99,7 +101,7 @@ export async function startCore(options: { auth?: boolean; projects?: boolean } 
   const projects = options.projects ? new ProjectStore(dataDir, mkdtempSync(join(tmpdir(), "annex-cli-home-")), auth ? { knownToken: (name) => auth.listTokens().some((t) => t.name === name) } : {}) : undefined;
   if (projects) store.useProjects(projects);
   const previews = dataDir ? new PreviewStore(join(dataDir, "previews")) : null;
-  const mounts = dataDir && previews ? [shareRoutes({ shares: new ShareStore(join(dataDir, "shares")), tasks: store, previews, server: config.server, privateNames: [dataDir] })] : [];
+  const mounts = dataDir && previews ? [shareRoutes({ shares: new ShareStore(join(dataDir, "shares")), tasks: store, previews, server: config.server, privateNames: [dataDir] }), secretRoutes(new SecretStore(dataDir, () => true), true)] : [];
   const app = createApp(config, registry, store, auth, undefined, undefined, undefined, undefined, null, undefined, undefined, projects, { mounts });
   const server = serve({ fetch: app.fetch, hostname: "127.0.0.1", port: 0 }) as Server;
   await new Promise<void>((resolve) => server.once("listening", resolve));

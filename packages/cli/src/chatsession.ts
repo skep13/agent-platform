@@ -161,6 +161,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           await client.chatAnswer(chat.id, e.id, decision).catch((err) => print(`Could not send your answer: ${err instanceof Error ? err.message : String(err)}`));
         } else if (e.type === "handoff") line(`handed off to job ${short(e.task)} (follow it with: annex watch ${short(e.task)})`);
         else if (e.type === "compact") line(`(older messages summarised: ~${e.before} to ~${e.after} tokens)`);
+        else if (e.type === "secret") line(`used the secret ${printable(e.name)}: ${printable(e.use)}`);
         else if (e.type === "notice") line(`(${printable(e.text)})`);
         else if (e.type === "changes") {
           if (e.files.length) line(`changed: ${e.files.join(", ")}`);

@@ -45,6 +45,7 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: { id: string; kind: string; title: string } }
+  | { type: "secret"; at: string; name: string; use: string }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }
@@ -204,6 +205,7 @@ export interface ChatMessage {
 }
 
 export type ChatEvent =
+  | { type: "secret"; name: string; use: string }
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
@@ -233,4 +235,16 @@ export interface Share {
 export interface ShareReach {
   elsewhere: boolean;
   note: string;
+}
+
+export interface StoredSecret {
+  name: string;
+  createdAt: string;
+  hosts: string[];
+  header: string;
+  programs: string[];
+  env: string | null;
+  projects: string[];
+  jobs: string[];
+  tokens: boolean;
 }

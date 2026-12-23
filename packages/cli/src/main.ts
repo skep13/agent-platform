@@ -6,6 +6,7 @@ import { words } from "./args.js";
 import { askOn, typedOn } from "./ask.js";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
+import { readSecretFrom } from "./secret-input.js";
 
 const ACP_HALT_CAP_MS = 3000;
 
@@ -48,6 +49,7 @@ process.exitCode = command === "acp" && !process.argv.includes("--help") && !pro
   : await run(process.argv.slice(2), {
   ask: rl ? askOn(rl) : undefined,
   typed: rl && session ? typedOn(rl) : undefined,
+  readSecret: (question) => readSecretFrom(process.stdin, (text) => process.stderr.write(text), question),
   signal: abort.signal,
   turnSignal: () => (turn = new AbortController()).signal,
   write: (text) => process.stdout.write(text),

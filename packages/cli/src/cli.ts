@@ -11,6 +11,7 @@ import { defaultServiceHost, installService, uninstallService, type ServiceHost 
 import { installSystemService, uninstallSystemService } from "./system-service.js";
 import { printable } from "./printable.js";
 import { runCommand } from "./runs-view.js";
+import { secretCommand } from "./secret-command.js";
 import { shareCommand, sharesCommand, unshareCommand } from "./share-command.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderProject, renderProjects, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { spawn } from "node:child_process";
@@ -34,6 +35,7 @@ export interface Io {
   ask?: (question: string, signal?: AbortSignal) => Promise<string>;
   /** Lines typed while no question was waiting, in a chat. */
   typed?: TypedLines;
+  readSecret?: (question: string) => Promise<string>;
   /** Aborted when the person presses Ctrl-C. */
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
@@ -198,7 +200,7 @@ async function reviewSession(client: Client, id: string, json: boolean, print: P
   print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "typed" | "signal" | "turnSignal" | "write" | "folder" | "cwd"> = {}): Promise<void> {
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "typed" | "signal" | "readSecret" | "turnSignal" | "write" | "folder" | "cwd"> = {}): Promise<void> {
   const cwd = io.cwd ?? process.cwd();
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
@@ -256,6 +258,10 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       return shareCommand(client, command, print, json, io);
     case "shares":
       return sharesCommand(client, print, json);
+    case "secrets":
+    case "secretSet":
+    case "secretRemove":
+      return secretCommand(client, command, print, json, io.readSecret);
     case "unshare":
       return unshareCommand(client, command.id, print, json);
     case "show": {
@@ -441,7 +447,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
       return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, typed: io.typed, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, typed: io.typed, signal: io.signal, readSecret: io.readSecret, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

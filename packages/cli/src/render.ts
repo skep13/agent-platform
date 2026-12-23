@@ -92,6 +92,8 @@ function describe(e: TaskEvent): string {
       return e.files.length ? `Changes so far, ${e.files.length} ${e.files.length === 1 ? "file" : "files"}:\n${indent(e.files.join("\n"), 2)}` : "No files changed so far";
     case "preview":
       return `Showed a ${e.preview.kind}: ${oneLine(e.preview.title)} (on the task's page in the app)`;
+    case "secret":
+      return `Used the secret ${e.name}: ${oneLine(e.use)}`;
     case "approval":
       return `Needs your approval${e.tier === "publish" ? " (network or publish, asked every time)" : ""}: ${e.command}\n${indent(e.reason, 2)}`;
     case "approval_answer": {

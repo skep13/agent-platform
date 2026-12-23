@@ -1,0 +1,76 @@
+import { UsageError } from "./errors.js";
+
+export interface SecretSettings {
+  hosts?: string[];
+  header?: string;
+  programs?: string[];
+  env?: string;
+  projects?: string[];
+  jobs?: string[];
+  tokens?: boolean;
+}
+
+export interface SecretFlags {
+  hosts?: string;
+  header?: string;
+  programs?: string;
+  env?: string;
+  projects?: string;
+  jobs?: string;
+  tokens?: boolean;
+}
+
+export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings } | { name: "secretRemove"; secret: string };
+
+export const SECRET_USAGE = `  secrets                       List stored secrets and who may use them, never a value
+  secret set <name> [secret options]
+                                Store a secret an agent can use but never see (owner
+                                token only). Asks for the value without showing it, or
+                                reads it from a pipe. To change who may use one, give
+                                all its options and the value again
+  secret remove <name>          Remove a stored secret
+Secret options (lists are separated by commas):
+  --hosts <hosts>       Where it may be sent, over https only: api.example.com
+  --header <line>       The header that carries it
+                        (default "Authorization: Bearer {secret}")
+  --programs <names>    Programs that may be handed it, in the variable --env
+  --env <NAME>          The environment variable those programs read
+  --projects <ids>      Projects whose chats and tasks may use it
+  --jobs <ids>          Single chats, tasks or scheduled jobs that may use it
+  --tokens              Also where a named token took part (default: never)`;
+
+const FLAG_NAMES: (keyof SecretFlags)[] = ["hosts", "header", "programs", "env", "projects", "jobs", "tokens"];
+
+export function secretFlagsGiven(flags: SecretFlags): string[] {
+  return FLAG_NAMES.filter((name) => flags[name] !== undefined).map((name) => `--${name}`);
+}
+
+function listOf(value: string | undefined, flag: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  const items = value.split(",").map((item) => item.trim()).filter(Boolean);
+  if (!items.length) throw new UsageError(`${flag} needs at least one name`);
+  return items;
+}
+
+function settingsFrom(flags: SecretFlags): SecretSettings {
+  const { header, env, tokens } = flags;
+  const lists = (["hosts", "programs", "projects", "jobs"] as const).flatMap((name) => {
+    const items = listOf(flags[name], `--${name}`);
+    return items ? [[name, items] as const] : [];
+  });
+  return { ...Object.fromEntries(lists), ...(header === undefined ? {} : { header }), ...(env === undefined ? {} : { env }), ...(tokens ? { tokens } : {}) };
+}
+
+export function buildSecretCommand(positionals: string[], flags: SecretFlags): SecretCommand {
+  const [sub, secret, ...extra] = positionals;
+  if (sub !== "set" && sub !== "remove") throw new UsageError("Use annex secrets, annex secret set <name> or annex secret remove <name>");
+  if (extra.length) throw new UsageError(`annex secret ${sub} takes only a name. A value is never given on the command line: it would stay in the shell's history. You are asked for it, or it is read from a pipe`);
+  if (!secret?.trim()) throw new UsageError(`annex secret ${sub} needs the secret's name`);
+  const given = secretFlagsGiven(flags);
+  if (sub === "remove") {
+    if (given.length) throw new UsageError(`${given[0]} does not apply to annex secret remove`);
+    return { name: "secretRemove", secret };
+  }
+  if (flags.hosts === undefined && flags.programs === undefined) throw new UsageError("Say where it may be used: --hosts, or --programs with --env");
+  return { name: "secretSet", secret, settings: settingsFrom(flags) };
+}

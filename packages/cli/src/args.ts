@@ -3,6 +3,7 @@ import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 import { buildRunCommand, RUN_USAGE, runFlagsGiven, type RunCommand } from "./run-args.js";
+import { buildSecretCommand, SECRET_USAGE, secretFlagsGiven, type SecretCommand, type SecretFlags } from "./secret-args.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
@@ -116,6 +117,7 @@ Commands:
   open                          Open the app in your browser, already signed in (on the
                                 machine the core runs on; elsewhere it opens the sign-in)
   doctor                        Check the server, models, sandbox, jobs and messaging
+${SECRET_USAGE}
 ${RUN_USAGE}
 
 Options:
@@ -191,6 +193,7 @@ export type Command =
   | { name: "unshare"; id: string }
   | { name: "doctor" }
   | { name: "open" }
+  | SecretCommand
   | RunCommand;
 
 export interface Invocation {
@@ -243,6 +246,13 @@ const OPTIONS = {
   above: { type: "string" },
   below: { type: "string" },
   goal: { type: "string" },
+  hosts: { type: "string" },
+  header: { type: "string" },
+  programs: { type: "string" },
+  env: { type: "string" },
+  projects: { type: "string" },
+  jobs: { type: "string" },
+  tokens: { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -362,6 +372,7 @@ interface Flags {
   above?: string;
   below?: string;
   goal?: string;
+  secret: SecretFlags;
 }
 
 export type ApprovalAction = "apply" | "pullRequest" | "commands";
@@ -524,6 +535,8 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project" || name === "run", name);
   const runOptions = runFlagsGiven(flags);
   onlyFor(runOptions[0] ?? "", !runOptions.length || name === "run", name);
+  const secretOptions = secretFlagsGiven(flags.secret);
+  onlyFor(secretOptions[0] ?? "", !secretOptions.length || name === "secret", name);
   onlyFor("--project", flags.project === undefined || name === "start" || name === "code" || name === "chat" || name === "list", name);
   onlyFor("--name", flags.projectName === undefined || name === "project", name);
   onlyFor("--data", flags.data === undefined || name === "project", name);
@@ -562,6 +575,11 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "shares":
       exactly(positionals, [], name);
       return { name };
+    case "secrets":
+      exactly(positionals, [], name);
+      return { name };
+    case "secret":
+      return buildSecretCommand(positionals, flags.secret);
     case "unshare": {
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: nonBlank(id!, "share link id") };
@@ -700,7 +718,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim() });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens } });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);
