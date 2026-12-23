@@ -1,9 +1,10 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
+import { descendantsOf } from "../src/process-tree.js";
 import { Registry } from "../src/registry.js";
 import { DEFAULT_SUBSCRIPTIONS } from "../src/subscription-config.js";
 import { SubscriptionWorkers } from "../src/subscriptions.js";
@@ -11,20 +12,34 @@ import { TaskStore, type Task } from "../src/tasks.js";
 
 vi.mock("../src/jail.js", async (original) => ({ ...await original<object>(), jailAvailable: () => false }));
 
+const BEAT_MS = 50;
+const GIVES_UP_MS = 20_000;
+const TIME_LIMIT_MS = 3000;
 const temp = () => mkdtempSync(join(tmpdir(), "annex-cli-habits-"));
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const DETACHED_COMMAND = `setInterval(() => require("node:fs").appendFileSync("beats", "."), ${BEAT_MS}); setTimeout(() => process.exit(), ${GIVES_UP_MS});`;
 
 const OPENCODE = `
-const [, , mode, own, end, task] = process.argv;
-if (mode !== "run" || own !== "--standalone" || end !== "--") process.exit(64);
-require("node:fs").writeFileSync("file.txt", "after\\n");
-process.stderr.write("> build\\n");
-process.stdout.write("Done: " + task);`;
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+if (process.argv[2] === "serve") {
+  spawn(process.execPath, ["-e", ${JSON.stringify(DETACHED_COMMAND)}], { detached: true, stdio: "ignore" });
+  process.stdin.on("end", () => process.exit()).resume();
+} else {
+  const [, , mode, own, end, task] = process.argv;
+  if (mode !== "run" || own !== "--standalone" || end !== "--") process.exit(64);
+  if (task === "hang") spawn(process.execPath, [__filename, "serve"], { detached: true, stdio: ["pipe", "ignore", "ignore"] });
+  else { fs.writeFileSync("file.txt", "after\\n"); process.stderr.write("> build\\n"); process.stdout.write("Done: " + task); }
+}`;
 
 const ARTYCODE = `
+const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 const task = args.find((arg) => arg.startsWith("-p")).slice(2).replace(/^=/, "");
-if (task.startsWith("/") || task === "?") process.exit(1);
+if (task === "hang") { spawn(process.execPath, ["-e", ${JSON.stringify(DETACHED_COMMAND)}], { detached: true, stdio: "ignore" }); setInterval(() => {}, 1000); }
+else if (task.startsWith("/") || task === "?") process.exit(1);
 else if (task.startsWith("!")) fs.writeFileSync("command-ran", task.slice(1));
 else if (task.startsWith("#")) fs.writeFileSync("ARTY.md", task.slice(1));
 else {
@@ -46,6 +61,15 @@ function configFor(id: StandIn, extra: Record<string, unknown> = {}) {
 function workersFor(id: StandIn, extra: Record<string, unknown> = {}): SubscriptionWorkers {
   const cfg = configFor(id, extra);
   return new SubscriptionWorkers(cfg.subscriptions, cfg.dataDir);
+}
+
+const beats = (root: string) => (existsSync(join(root, "beats")) ? statSync(join(root, "beats")).size : 0);
+
+async function expectNoMoreWork(root: string): Promise<void> {
+  const atStop = beats(root);
+  expect(atStop).toBeGreaterThan(0);
+  await wait(BEAT_MS * 8);
+  expect(beats(root)).toBe(atStop);
 }
 
 const runOptions = (root: string, signal = new AbortController().signal) => ({ root, signal, jailAvailable: () => false });
@@ -71,6 +95,34 @@ async function storeFor(id: StandIn): Promise<TaskStore> {
   await registry.refresh();
   return new TaskStore(registry, async () => "unused", cfg.dataDir, 0, undefined, { workspace: repo(), turn: async () => { throw new Error("No model turn allowed"); } });
 }
+
+describe("work a CLI starts in a process group of its own", () => {
+  it.each(["opencode", "artycode"] as const)("ends with the run when the owner stops %s", async (id) => {
+    const root = temp();
+    const controller = new AbortController();
+    const outcome = workersFor(id).run(id, "hang", runOptions(root, controller.signal)).then(() => "finished", (error: Error) => error.message);
+    await vi.waitFor(() => expect(beats(root)).toBeGreaterThan(0), { timeout: 10_000 });
+    controller.abort();
+    expect(await outcome).toMatch(/stopped/);
+    await expectNoMoreWork(root);
+  }, 20_000);
+
+  it("ends with the run at the time limit", async () => {
+    const root = temp();
+    await expect(workersFor("opencode", { maxRunTimeMs: TIME_LIMIT_MS }).run("opencode", "hang", runOptions(root))).rejects.toThrow(/time limit/);
+    await expectNoMoreWork(root);
+  }, 20_000);
+
+  it.skipIf(process.platform === "win32")("is found by the process list of each system", async () => {
+    const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" });
+    try {
+      expect(descendantsOf(process.pid)).toContain(child.pid);
+      expect(descendantsOf(process.pid, "darwin")).toContain(child.pid);
+    } finally {
+      child.kill("SIGKILL");
+    }
+  });
+});
 
 describe("opencode", () => {
   it("is refused when its work could go to the background service, out of reach of a stop", () => {

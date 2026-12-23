@@ -9,6 +9,7 @@ import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch }
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
+import { killGroup, killGroupAndDescendants } from "./process-tree.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
 const HOUR_MS = 3_600_000;
@@ -73,13 +74,12 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
       } else resolve();
     }));
   }
+  const hasExited = child.exitCode !== null || child.signalCode !== null;
   try {
-    process.kill(-pid, "SIGKILL");
+    if (hasExited) killGroup(pid);
+    else killGroupAndDescendants(pid);
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // macOS answers EPERM, not ESRCH, for a group whose processes have all just ended.
-    const hasEnded = () => child.exitCode !== null || child.signalCode !== null;
-    if (code !== "ESRCH" && !(code === "EPERM" && (hasEnded() || child.kill("SIGKILL")))) return Promise.reject(error);
+    return Promise.reject(error);
   }
   return Promise.resolve();
 }
