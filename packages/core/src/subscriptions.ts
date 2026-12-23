@@ -20,6 +20,8 @@ const PROJECT_CONFIG_FOLDERS: Record<SubscriptionId, string[]> = { "claude-code"
 const ROUTES_ADDED_LATER: readonly SubscriptionId[] = ["opencode", "artycode"];
 /** opencode reads its settings from every folder above the one it starts in, up to the top of the disk. */
 const READS_FOLDERS_ABOVE = new Set<SubscriptionId>(["opencode"]);
+const READS_LEADING_MARKS_AS_COMMANDS = new Set<SubscriptionId>(["artycode"]);
+const LEADING_MARK = /^[/!#?=]/;
 const LONGEST_WINDOWS_COMMAND_LINE = 28_000;
 const LONGEST_ARGUMENT_BYTES = 128 * 1024 - 1;
 const NO_SANDBOX_HERE = "This route cannot run here: this machine has no sandbox and the route's allowUnsandboxed setting is off";
@@ -107,6 +109,10 @@ function refuseUnpassableArguments(args: string[], platform: NodeJS.Platform = p
   if (args.some((arg) => arg.includes("\0"))) throw new SubscriptionRefusedError("The task holds a NUL character, which cannot be passed to a CLI");
   const tooLong = platform === "win32" ? args.reduce((sum, arg) => sum + JSON.stringify(arg).length + 1, 0) > LONGEST_WINDOWS_COMMAND_LINE : args.some((arg) => Buffer.byteLength(arg) > LONGEST_ARGUMENT_BYTES);
   if (tooLong) throw new SubscriptionRefusedError("The task is too long to pass to this CLI as an argument");
+}
+
+function asPlainRequest(id: SubscriptionId, instruction: string): string {
+  return READS_LEADING_MARKS_AS_COMMANDS.has(id) && LEADING_MARK.test(instruction) ? ` ${instruction}` : instruction;
 }
 
 function launchOrRefuse(command: string, args: string[], env: Record<string, string>): Launch {
@@ -197,7 +203,8 @@ export class SubscriptionWorkers {
     if (above) throw new SubscriptionRefusedError(`${above} is in a folder above the worktree and could change the CLI's sandbox, approvals, plugins or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
     let env = delegateEnv(process.env);
-    const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(instruction));
+    const request = asPlainRequest(id, instruction);
+    const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(request));
     refuseUnpassableArguments(args);
     let command = settings.command;
     let launchArgs = args;
@@ -270,7 +277,7 @@ export class SubscriptionWorkers {
         diagnosticStream.on("data", (data: Buffer) => collect(data, false));
         if (child.stdin) {
           child.stdin.on("error", () => { failure ??= new Error("The subscription worker did not take the task on stdin"); });
-          child.stdin.end(instruction);
+          child.stdin.end(request);
         }
         child.on("error", () => { failure ??= new Error("Could not start subscription worker; check its command and installation"); });
         child.on("exit", () => {
