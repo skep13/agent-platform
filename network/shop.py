@@ -260,6 +260,8 @@ class RoomShop:
         self.log_tool(owner, name, target, t0, err)
         if err:
             return f"That didn't work: {err}."
+        if name != "read-page":
+            return start_and_end(out, OUTPUT_MAX)
         return out if len(out) <= OUTPUT_MAX else out[:OUTPUT_MAX] + f"\n(cut short: {len(out):,} characters in all)"
 
     # ---- the desktop's pictures
@@ -322,6 +324,13 @@ def tool_files(code, text):
     return [{"path": "tool.py", "content": code}, {"path": "input.txt", "content": text}, {"path": "bench.sh", "content": sh}]
 
 
+def start_and_end(text, most):
+    if len(text) <= most:
+        return text
+    half = most // 2
+    return f"{text[:half]}\n({len(text) - 2 * half:,} characters left out here)\n{text[-half:]}"
+
+
 def run_text(run):
     """What a tool or a desktop session printed, without the bench's own lines around it."""
     if not run:
@@ -330,6 +339,8 @@ def run_text(run):
         return "\n".join(x for x in run["output"].splitlines() if not re.match(r"\$ |\[(passed|failed): exit", x)).strip()
     parts = re.split(r"^annex-[0-9a-f]{12}$", run["output"], flags=re.M)
     said = parts[1] if len(parts) >= 3 else parts[-1]
+    if len(parts) == 2 and re.fullmatch(r"\s*\[(passed|failed): exit [^\n]*\]\s*", parts[1]):
+        said = "(the start was cut off)\n" + parts[0]
     if run["status"] == "failed":
         said = said.strip() + "\n(the tool stopped with an error)"
     return said.strip()
@@ -407,21 +418,23 @@ class HandlerShop:
                 return self.deny("only the network's host can approve tools")
             if not r["pending"]:
                 return self.send(400, {"error": "nothing is waiting on that tool"})
+            changed = lambda: self.send(409, {"error": "it changed since you opened it: read the new version first"})
             if b.get("seen") != fingerprint(r["pending"]):   # approve what was read, not a newer version
-                return self.send(409, {"error": "it changed since you opened it: read the new version first"})
+                return changed()
             if b.get("ok"):
-                s.q("UPDATE shop_tools SET live=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=? WHERE id=?",
-                    (now, r["id"]))
+                done = s.q("""UPDATE shop_tools SET live=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=?
+                              WHERE id=? AND pending=?""", (now, r["id"], r["pending"]))
             else:
-                back = "approved" if r["live"] and r["status"] == "approved" else "rejected"
-                s.q("UPDATE shop_tools SET pending='', status=?, note=?, updated=? WHERE id=?",
-                    (back, str(b.get("note") or "not approved")[:300], now, r["id"]))
-            return self.send(200, {"ok": True})
+                done = s.q("""UPDATE shop_tools SET pending='', status=CASE WHEN live<>'' AND status='approved' THEN 'approved' ELSE 'rejected' END,
+                              note=?, updated=? WHERE id=? AND pending=?""",
+                           (str(b.get("note") or "not approved")[:300], now, r["id"], r["pending"]))
+            return self.send(200, {"ok": True}) if done.rowcount else changed()
         if p == "/api/shop/report":                   # enough reports take it off the shelf until the host looks again
             reps = set(json.loads(r["reporters"])) | {x["id"]}
             hide = len(reps) >= REPORTS_TO_HIDE and r["status"] == "approved"
-            s.q("UPDATE shop_tools SET reporters=?, status=?, pending=CASE WHEN ? AND pending='' THEN live ELSE pending END WHERE id=?",
-                (json.dumps(sorted(reps)), "hidden" if hide else r["status"], int(hide), r["id"]))
+            s.q("""UPDATE shop_tools SET reporters=?, status=CASE WHEN ? THEN 'hidden' ELSE status END,
+                   pending=CASE WHEN ? AND pending='' THEN live ELSE pending END WHERE id=?""",
+                (json.dumps(sorted(reps)), int(hide), int(hide), r["id"]))
             return self.send(200, {"ok": True})
         if p == "/api/shop/delete":
             if not host and r["account_id"] != x["id"]:

@@ -3,7 +3,7 @@ export interface AlertContext {
   digest: boolean;
 }
 
-export type AlertChannel = { name: string; send: (text: string, context?: AlertContext) => Promise<void> };
+export type AlertChannel = { name: string; send: (text: string, context?: AlertContext) => Promise<void | "skipped"> };
 
 export interface AlertEntry {
   at: string;
@@ -107,8 +107,9 @@ export class Alerts {
     let anySent = false;
     for (const channel of this.channels()) {
       try {
-        await channel.send(text, { entries, digest });
+        const outcome = await channel.send(text, { entries, digest });
         anySent = true;
+        if (outcome === "skipped") continue;
         for (const entry of entries) entry.sent.push(channel.name);
       } catch (e) {
         for (const entry of entries) {

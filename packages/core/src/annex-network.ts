@@ -85,7 +85,7 @@ const RUN_WAIT_MS = 5 * 60_000;
 export function runText(output: string): string {
   const parts = output.split(/^annex-[0-9a-f]{12}$/m);
   if (parts.length >= 3) return parts[1]!.trim();
-  return output.split("\n").filter((l) => !/^(\$ |\[(passed|failed): exit)/.test(l)).join("\n").trim();
+  return output.split("\n").filter((l) => !/^(\$ |\[(passed|failed): exit|annex-[0-9a-f]{12}$)/.test(l)).join("\n").trim();
 }
 
 const PROMPT_LIMIT = 19_000;

@@ -117,7 +117,9 @@ One loop (`packages/core/src/agent.ts`) runs chats, coding jobs, `annex-chat` an
 - **Circles.** The same call with the same result gets a warning the third time and ends the work the fifth. A changed
   file starts the count again. Out of steps or stuck, the model gets one last message to say where things stand.
 - **Checks.** The harness records which test, lint or build command ran after the last change to code. That is what
-  the owner and the reviewer see. A model that finishes with none, or a failing one, is sent back once.
+  the owner and the reviewer see. Asking a tool for its help or version is no check, a check that failed counts until
+  it passes, and when something else ran after a check that may have changed the code, the line says it is not known.
+  A model that finishes with none, or a failing one, is sent back once.
 - **Room.** Near the context limit, old tool output goes first, then older turns are summarised. The request and the
   to-do list are carried over word for word. One result can take at most a quarter of the context.
 - **Explore.** `explore` answers one question with a read-only conversation of its own on the same model, under the same

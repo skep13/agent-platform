@@ -64,6 +64,9 @@ user_id=$(compose exec -T annex id -u)
 [ "$user_id" != 0 ] || fail "the container runs as root"
 pass "container runs as uid $user_id"
 
+compose exec -T annex node --input-type=module -e 'const { loadAdapter } = await import("/opt/annex/packages/core/dist/adapters.js"); await loadAdapter("anthropic"); await loadAdapter("google");' || fail "a provider adapter does not load"
+pass "both provider adapters load"
+
 compose restart annex >/dev/null
 wait_for_health "after a restart"
 [ "$(read_token)" = "$token" ] || fail "the owner token changed after a restart"

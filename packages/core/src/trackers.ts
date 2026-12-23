@@ -80,6 +80,11 @@ function paramText(value: unknown): string {
   return (typeof value === "string" ? value : JSON.stringify(value) ?? "").slice(0, ERROR_CHARS);
 }
 
+function mlflowValue(stored: unknown): number {
+  const value = Number(stored);
+  return Math.abs(value) === Number.MAX_VALUE ? Math.sign(value) * Number.POSITIVE_INFINITY : value;
+}
+
 export class MlflowTracker implements Tracker {
   readonly kind = "mlflow";
 
@@ -107,7 +112,7 @@ export class MlflowTracker implements Tracker {
     const metrics = emptyMap<MetricPoint[]>();
     for (const key of keys) {
       const history = await this.get<{ metrics?: { value: unknown; step?: unknown }[] }>(`/api/2.0/mlflow/metrics/get-history?run_id=${encodeURIComponent(runId)}&metric_key=${encodeURIComponent(key)}`);
-      metrics[key] = tail((history.metrics ?? []).map((m) => ({ step: Number(m.step ?? 0), value: Number(m.value) })));
+      metrics[key] = tail((history.metrics ?? []).map((m) => ({ step: Number(m.step ?? 0), value: mlflowValue(m.value) })));
     }
     const params = emptyMap<string>();
     for (const p of found.run.data?.params ?? []) params[p.key] = paramText(p.value);

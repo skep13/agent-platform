@@ -481,3 +481,34 @@ describe("final rules shared with the Anthropic adapter", () => {
     await expect(adapter.chat({ provider, model: MODEL, messages }, credentials)).rejects.toThrow("google/gemini-test: Gemini stopped the reply (SAFETY)");
   });
 });
+
+describe("usage figures", () => {
+  const usageMetadata = { promptTokenCount: 100, cachedContentTokenCount: 60, candidatesTokenCount: 7, thoughtsTokenCount: 13, totalTokenCount: 120 };
+  const totals = { inputTokens: 100, outputTokens: 20, cacheReadTokens: 60 };
+
+  it("reports a chat's tokens, with thinking counted as output", async () => {
+    replies.push(json(200, { ...response(), usageMetadata }));
+    const reported: unknown[] = [];
+    await adapter.chat({ provider, model: MODEL, messages, onUsage: (usage) => reported.push(usage) }, credentials);
+    expect(reported).toEqual([totals]);
+  });
+
+  it("puts a turn's tokens on the turn, taking the last figures of a stream", async () => {
+    replies.push(json(200, { ...response(), usageMetadata }));
+    expect((await adapter.turn({ provider, model: MODEL, messages }, credentials)).usage).toEqual(totals);
+    replies.push(stream([{ candidates: [{ content: { role: "model", parts: [{ text: "he" }] } }], usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 1 } }, { ...response([{ text: "llo" }]), usageMetadata }]));
+    expect((await adapter.turn({ provider, model: MODEL, messages, onText: () => undefined }, credentials)).usage).toEqual(totals);
+  });
+
+  it("reports the tokens of a blocked prompt, since they are billed", async () => {
+    replies.push(json(200, { promptFeedback: { blockReason: "SAFETY" }, usageMetadata: { promptTokenCount: 9, totalTokenCount: 9 } }));
+    const reported: unknown[] = [];
+    await expect(adapter.turn({ provider, model: MODEL, messages, onUsage: (usage) => reported.push(usage) }, credentials)).rejects.toThrow(/blocked/);
+    expect(reported).toEqual([{ inputTokens: 9, outputTokens: 0 }]);
+  });
+
+  it("leaves usage out when the reply has none", async () => {
+    replies.push(json(200, response()));
+    expect((await adapter.turn({ provider, model: MODEL, messages }, credentials)).usage).toBeUndefined();
+  });
+});

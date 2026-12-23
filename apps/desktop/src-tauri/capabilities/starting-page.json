@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "starting-page",
+  "description": "The app's own starting page, shown until a core answers. It may only ask the app to try again.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

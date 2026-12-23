@@ -4,7 +4,7 @@ import { DEFAULT_DATA_LEVEL, type DataLevel } from "./data-policy.js";
 import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
 import { SUBSCRIPTION_IDS } from "./subscription-config.js";
-import { SubscriptionWorkers, type SubscriptionUsage } from "./subscriptions.js";
+import { subscriptionId, SubscriptionWorkers, type SubscriptionUsage } from "./subscriptions.js";
 
 export interface Model {
   /** "provider/name" */
@@ -78,6 +78,10 @@ export class Registry {
 
   provider(id: string): ProviderConfig | undefined {
     return this.config.providers.find((p) => p.id === id);
+  }
+
+  namesProvider(name: string): boolean {
+    return this.provider(name) !== undefined || name === "subscription" || subscriptionId(name) !== undefined;
   }
 
   /** Asks every provider for its models. Providers that fail are marked offline. */
