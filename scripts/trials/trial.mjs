@@ -10,6 +10,7 @@ const START_LIMIT_MS = 60_000;
 const STOP_LIMIT_MS = 10_000;
 const POLL_MS = 250;
 const LAST_LINES = 12;
+const STOPPED = "the trial was stopped";
 const STOP_SIGNALS = ["SIGINT", "SIGTERM"];
 const KEPT_FROM_THE_ENVIRONMENT = /^(PATH|PATHEXT|SystemRoot|windir|ComSpec|TEMP|TMP|TMPDIR|LANG|DOCKER_\w+|npm_config_\w+|https?_proxy|no_proxy)$/i;
 
@@ -63,44 +64,61 @@ export function freePort() {
   });
 }
 
+const indented = (text) => text.replaceAll("\n", "\n      ");
 const lastLines = (text) => text.trim().split("\n").slice(-LAST_LINES).join("\n");
 
 class Trial {
   endings = [];
+  running = new Map();
+  isEnding = false;
 
-  onEnd(ending) {
-    this.endings.push(ending);
+  onEnd(ending, whatItRemoves) {
+    this.endings.push({ ending, whatItRemoves });
+  }
+
+  refuseOnceEnding() {
+    check(!this.isEnding, STOPPED);
   }
 
   temporaryFolder() {
     const folder = mkdtempSync(join(tmpdir(), "annex-trial-"));
-    this.onEnd(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+    this.onEnd(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }), `the folder ${folder}`);
     return folder;
   }
 
   async step(name, work) {
     try {
+      this.refuseOnceEnding();
       const result = await work();
       console.log(`PASS  ${name}`);
       return result;
     } catch (error) {
-      console.log(`FAIL  ${name}\n      ${error.message.replaceAll("\n", "\n      ")}`);
+      console.log(`FAIL  ${name}\n      ${indented(error.message)}`);
       throw error;
     }
   }
 
-  run(command, args, { exitCodes = [0], ...options } = {}) {
+  async run(command, args, { exitCodes = [0], isCleanUp = false, ...options } = {}) {
+    if (!isCleanUp) this.refuseOnceEnding();
     return new Promise((done, failed) => {
       const child = spawn(command, args, { cwd: ROOT, windowsHide: true, ...options, stdio: ["ignore", "pipe", "pipe"] });
       let output = "";
       for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (part) => (output += part));
-      this.onEnd(() => child.exitCode === null && child.kill());
+      if (!isCleanUp) this.running.set(child, new Promise((ended) => child.on("exit", ended).on("error", ended)).finally(() => this.running.delete(child)));
       child.on("error", (error) => failed(new Error(`${command} could not be started: ${error.message}`)));
       child.on("close", (code) => (exitCodes.includes(code) ? done(output) : failed(new Error(`${[command, ...args].join(" ")} ended with ${code}\n${lastLines(output)}`))));
     });
   }
 
+  async stopRunning() {
+    const timer = setTimeout(() => [...this.running.keys()].forEach((child) => child.kill("SIGKILL")), STOP_LIMIT_MS);
+    for (const child of this.running.keys()) child.kill();
+    await Promise.all(this.running.values());
+    clearTimeout(timer);
+  }
+
   async startCore(command, args, { home, config }) {
+    this.refuseOnceEnding();
     const child = spawn(command, args, { cwd: home, windowsHide: true, env: environmentFor(home, { AGENT_PLATFORM_CONFIG: config, ANNEX_EXIT_WITH_PARENT: "1" }) });
     let output = "";
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (part) => (output += part));
@@ -123,12 +141,14 @@ class Trial {
   }
 
   async end() {
+    this.isEnding = true;
+    await this.stopRunning();
     const problems = [];
-    for (const ending of this.endings.splice(0).reverse()) {
+    for (const { ending, whatItRemoves } of this.endings.splice(0).reverse()) {
       try {
         await ending();
       } catch (error) {
-        problems.push(error.message);
+        problems.push(whatItRemoves ? `${whatItRemoves} may be left: ${error.message}` : error.message);
       }
     }
     return problems;
@@ -137,18 +157,26 @@ class Trial {
 
 export async function runTrial(title, work) {
   const trial = new Trial();
-  const stopOnSignal = async () => {
-    console.log("FAIL  stopped before the end");
-    await trial.end();
-    process.exit(1);
+  let finishing;
+  let wasStopped = false;
+  let hasFailed = false;
+  const cleanUpAndExit = async () => {
+    const leftBehind = await trial.end();
+    console.log(leftBehind.length ? `FAIL  clean up\n      ${leftBehind.map(indented).join("\n      ")}` : "PASS  clean up");
+    const failure = wasStopped ? "stopped before the end" : hasFailed ? "stopped at the first step that failed" : leftBehind.length ? "something was left behind" : undefined;
+    console.log(failure ? `FAIL: ${failure}` : "PASS: every step");
+    process.exit(failure ? 1 : 0);
   };
-  for (const signal of STOP_SIGNALS) process.once(signal, stopOnSignal);
+  const finish = () => (finishing ??= cleanUpAndExit());
+  const stopOnSignal = () => {
+    wasStopped = true;
+    console.log("Stopping. Wait for the clean up.");
+    void finish();
+  };
+  for (const signal of STOP_SIGNALS) process.on(signal, stopOnSignal);
   console.log(title);
-  const hasFailed = await work(trial).then(() => false, () => true);
-  const leftBehind = await trial.end();
-  console.log(leftBehind.length ? `FAIL  clean up\n      ${leftBehind.join("\n      ")}` : "PASS  clean up");
-  console.log(hasFailed ? "FAIL: stopped at the first step that failed" : leftBehind.length ? "FAIL: something was left behind" : "PASS: every step");
-  process.exit(hasFailed || leftBehind.length ? 1 : 0);
+  await work(trial).catch(() => (hasFailed = true));
+  await finish();
 }
 
 export function writeConfig(home, port, modelUrl, { server = {}, ...settings } = {}) {

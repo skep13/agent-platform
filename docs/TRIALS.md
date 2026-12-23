@@ -2,7 +2,8 @@
 
 What to run, and what you must see, before a release or on a new kind of machine. Needs git and Node 22 or
 newer. The scripts use a temporary folder and free ports, print `PASS` or `FAIL` per step, stop at the first
-`FAIL`, end with 1 then, and remove what they made. No model or account is needed: a stand-in model
+`FAIL`, end with 1 then, and remove what they made. After Ctrl+C, wait for the clean up: it ends with
+`PASS  clean up`, or names what may be left. No model or account is needed: a stand-in model
 (`scripts/trials/stand-in-model.mjs`) gives every request the same answer, "Hello from the stand-in model."
 
 Do the steps by hand on a machine or user account that has no Annex yet: they use the real `~/.annex` and
@@ -51,6 +52,9 @@ Set this first (in PowerShell, type the whole `docker compose` line each time):
 
 In Windows PowerShell 5.1, opened with *Run as administrator*, in a clone inside your profile folder. More in
 [SERVICE.md](SERVICE.md#windows).
+
+If PowerShell says that running scripts is disabled when you type `npm` or `annex`, leave its policy as it is: open
+`cmd` with *Run as administrator* in the same folder and type `npm.cmd` and `annex.cmd` in place of `npm` and `annex`.
 
 | Do | See |
 |---|---|

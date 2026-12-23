@@ -1,9 +1,9 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { chat, chatTurn } from "../../core/src/llm.js";
 
 const TRIALS = fileURLToPath(new URL("../../../scripts/trials", import.meta.url));
@@ -17,6 +17,9 @@ function runScript(file: string, env: Record<string, string> = {}) {
   const ended = spawnSync(process.execPath, [file], { encoding: "utf8", env: { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary, ...env } });
   return { code: ended.status, lines: ended.stdout.trim().split("\n"), left: readdirSync(temporary) };
 }
+
+const FAKE_CORE = `const fs = require("node:fs"); fs.mkdirSync("data"); fs.writeFileSync("data/owner-token", "t"); console.log("annex-ready http://127.0.0.1:1"); process.stdin.on("end", () => process.exit(Number(process.argv[1]))).resume();`;
+const stopACoreThatEndsWith = (code: number) => `const core = await trial.startCore(process.execPath, ["-e", ${JSON.stringify(FAKE_CORE)}, "${code}"], { home: folder, config: folder + "/config.yaml" }); await trial.step("the core stops", core.stop);`;
 
 function runSteps(steps: string) {
   const file = join(mkdtempSync(join(top, "steps-")), "steps.mjs");
@@ -40,6 +43,27 @@ describe("a trial script", () => {
     const { code, lines } = runSteps(`trial.onEnd(() => { throw new Error("still there"); }); await trial.step("one", () => 1);`);
     expect(code).toBe(1);
     expect(lines).toContain("FAIL  clean up");
+  });
+
+  it("fails when the core does not end with 0 on a stop", () => {
+    expect(runSteps(stopACoreThatEndsWith(0)).lines).toContain("PASS  the core stops");
+    const { code, lines } = runSteps(stopACoreThatEndsWith(3));
+    expect(lines).toContain("      the core ended with 3 instead of 0");
+    expect(code).toBe(1);
+  }, TRIAL_LIMIT_MS);
+
+  it("names a folder that it could not remove", () => {
+    const { code, lines } = runSteps(`trial.onEnd(() => { throw new Error("it is busy"); }, "the folder /x"); await trial.step("one", () => 1);`);
+    expect(code).toBe(1);
+    expect(lines).toContain("      the folder /x may be left: it is busy");
+  });
+
+  it.skipIf(process.platform === "win32")("starts nothing more once it was stopped", () => {
+    const late = (what: string) => `await ${what}.catch((error) => console.log("not started:", error.message));`;
+    const { code, lines } = runSteps(`trial.onEnd(() => new Promise((done) => setTimeout(done, 500))); process.kill(process.pid, "SIGTERM"); await new Promise((done) => setTimeout(done, 100)); ${late('trial.step("late", () => 1)')} ${late('trial.run(process.execPath, ["-e", ""])')} ${late('trial.startCore(process.execPath, ["-e", ""], { home: folder, config: folder })')}`);
+    expect(lines.filter((line) => line === "not started: the trial was stopped")).toHaveLength(3);
+    expect(lines.at(-1)).toBe("FAIL: stopped before the end");
+    expect(code).toBe(1);
   });
 
   it("does not hand the caller's keys to what it starts", () => {
@@ -74,19 +98,69 @@ describe("the docs site's trial", () => {
 });
 
 describe.skipIf(process.platform === "win32")("the Docker trial", () => {
+  const COMPOSE_FILES = "-f compose.yaml -f scripts/trials/compose.yaml";
+  const DOWN_MS = 1000;
+
+  function fakeDocker({ build, down = "" }: { build: string; down?: string }) {
+    const bin = mkdtempSync(join(top, "bin-"));
+    const log = join(bin, "docker") + ".log";
+    const say = (text: string) => `echo ${text} >> '${log}'`;
+    writeFileSync(log, "");
+    writeFileSync(join(bin, "docker"), `#!/bin/sh\n${say('"$*"')}\ncase "$*" in\n*" build "*) ${build} ;;\n*" down "*) sleep ${DOWN_MS / 1000}; ${down || say("removed")} ;;\n"image ls "*) echo 0123abcd ;;\nesac\n`, { mode: 0o755 });
+    return { env: { PATH: `${bin}${delimiter}${process.env.PATH}` }, calls: () => readFileSync(log, "utf8").trim().split("\n") };
+  }
+
+  async function stopDuringTheBuild(docker: ReturnType<typeof fakeDocker>, { signal = "SIGINT", onlyTheScript = false, alsoDuringCleanUp = false }: { signal?: NodeJS.Signals; onlyTheScript?: boolean; alsoDuringCleanUp?: boolean } = {}) {
+    const child = spawn(process.execPath, [join(TRIALS, "docker.mjs")], { detached: true, stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, ...docker.env } });
+    let output = "";
+    child.stdout.on("data", (part: Buffer) => (output += part.toString("utf8")));
+    const ended = new Promise<number | null>((done) => child.on("close", done));
+    const reaches = (call: string) => vi.waitFor(() => expect(docker.calls().some((made) => made.includes(call))).toBe(true), { timeout: TRIAL_LIMIT_MS / 2, interval: 20 });
+    await reaches(" build ");
+    process.kill(onlyTheScript ? child.pid! : -child.pid!, signal);
+    if (alsoDuringCleanUp) {
+      await reaches(" down ");
+      child.kill("SIGINT");
+    }
+    const code = await ended;
+    return { code, lines: output.trim().split("\n"), name: /annex-trial-[0-9a-f]{8}/.exec(output)![0] };
+  }
+
   it("removes only what it made when the image does not build", () => {
-    const bin = join(top, "bin");
-    const log = join(top, "docker.log");
-    mkdirSync(bin);
-    writeFileSync(join(bin, "docker"), `#!/bin/sh\necho "$*" >> '${log}'\ncase "$*" in *" build "*) echo "no such base image" >&2; exit 17 ;; esac\n`, { mode: 0o755 });
-    const { code, lines } = runScript(join(TRIALS, "docker.mjs"), { PATH: `${bin}${delimiter}${process.env.PATH}` });
+    const docker = fakeDocker({ build: 'echo "no such base image" >&2; exit 17' });
+    const { code, lines } = runScript(join(TRIALS, "docker.mjs"), docker.env);
     expect(code).toBe(1);
     const name = /annex-trial-[0-9a-f]{8}/.exec(lines[0]!)![0];
     expect(lines).toContain("FAIL  the image builds");
     expect(lines).toContain("      no such base image");
-    const calls = readFileSync(log, "utf8").trim().split("\n");
-    expect(calls.slice(-2)).toEqual([`compose -p ${name} -f compose.yaml -f scripts/trials/compose.yaml down --volumes --remove-orphans`, `image rm annex-core:${name}`]);
+    const calls = docker.calls();
+    expect(calls.slice(-4)).toEqual([`compose -p ${name} ${COMPOSE_FILES} down --volumes --remove-orphans`, "removed", `image ls --quiet annex-core:${name}`, `image rm annex-core:${name}`]);
     expect(calls.filter((call) => call.startsWith("compose -p")).every((call) => call.startsWith(`compose -p ${name} `))).toBe(true);
     for (const file of ["compose.yaml", "docker-config.yaml", "stand-in-model.mjs"]) expect(existsSync(join(TRIALS, file))).toBe(true);
+  }, TRIAL_LIMIT_MS);
+
+  it.each([["once", false], ["again during the clean up", true]])("on Ctrl+C, pressed %s, waits until all is removed before it says so", async (_how, alsoDuringCleanUp) => {
+    const docker = fakeDocker({ build: "exec sleep 30" });
+    const { code, lines, name } = await stopDuringTheBuild(docker, { alsoDuringCleanUp });
+    expect(docker.calls().slice(-3)).toEqual(["removed", `image ls --quiet annex-core:${name}`, `image rm annex-core:${name}`]);
+    expect(lines.slice(-2)).toEqual(["PASS  clean up", "FAIL: stopped before the end"]);
+    expect(code).toBe(1);
+  }, TRIAL_LIMIT_MS);
+
+  it("ends a build that goes on after the stop before it removes anything", async () => {
+    const docker = fakeDocker({ build: `trap 'sleep 0.3; echo build ended >> "$0.log"; exit 143' TERM; while :; do sleep 0.05; done` });
+    await stopDuringTheBuild(docker, { signal: "SIGTERM", onlyTheScript: true });
+    const calls = docker.calls();
+    expect(calls).toContain("build ended");
+    expect(calls.indexOf("build ended")).toBeLessThan(calls.findIndex((call) => call.includes(" down ")));
+  }, TRIAL_LIMIT_MS);
+
+  it("on Ctrl+C, says what is left when it cannot be removed", async () => {
+    const docker = fakeDocker({ build: "exec sleep 30", down: 'echo "no answer from the daemon" >&2; exit 1' });
+    const { code, lines, name } = await stopDuringTheBuild(docker);
+    const from = lines.indexOf("FAIL  clean up");
+    expect(lines.slice(from + 1)).toEqual([expect.stringContaining(`containers, networks or volumes of ${name} may be left: docker compose -p ${name}`), "      no answer from the daemon", "FAIL: stopped before the end"]);
+    expect(docker.calls().at(-1)).toBe(`image rm annex-core:${name}`);
+    expect(code).toBe(1);
   }, TRIAL_LIMIT_MS);
 });

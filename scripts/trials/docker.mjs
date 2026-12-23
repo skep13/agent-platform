@@ -11,6 +11,7 @@ const TOKEN_FILE = "/var/lib/annex/data/owner-token";
 await runTrial(`The Docker image with a stand-in model, as ${name}`, async (trial) => {
   const env = environmentFor(homedir(), { ANNEX_IMAGE: image, ANNEX_PORT: "" });
   const docker = (...args) => trial.run("docker", args, { env });
+  const cleanUp = (...args) => trial.run("docker", args, { env, isCleanUp: true });
   const compose = (...args) => docker(...COMPOSE, ...args);
   const address = async () => `http://${(await compose("port", "annex", "4400")).trim()}`;
   const answering = async () => {
@@ -22,9 +23,9 @@ await runTrial(`The Docker image with a stand-in model, as ${name}`, async (tria
 
   await trial.step("Docker and its compose command are there", () => docker("compose", "version"));
   trial.onEnd(async () => {
-    await compose("down", "--volumes", "--remove-orphans");
-    await trial.run("docker", ["image", "rm", image], { env, exitCodes: [0, 1] });
-  });
+    if (await cleanUp("image", "ls", "--quiet", image)) await cleanUp("image", "rm", image);
+  }, `the image ${image}`);
+  trial.onEnd(() => cleanUp(...COMPOSE, "down", "--volumes", "--remove-orphans"), `containers, networks or volumes of ${name}`);
   await trial.step("the image builds", () => compose("build", "--quiet", "annex"));
   let url = await trial.step("the containers start, and the core answers", async () => {
     await compose("up", "-d", "--no-build");
