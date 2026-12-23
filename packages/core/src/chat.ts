@@ -20,6 +20,7 @@ import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
+import { keepStoredSecretsFromCommands } from "./secret-store.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 
@@ -102,7 +103,7 @@ export function loadMcpConfig(home: string): McpServerConfig[] {
 }
 
 /** @path in a message attaches the file. Only files inside the worktree count. */
-export function expandMentions(text: string, root: string): { text: string; attached: string[] } {
+export function expandMentions(text: string, root: string, hide: (text: string) => string = (given) => given): { text: string; attached: string[] } {
   const attached: string[] = [];
   const blocks: string[] = [];
   for (const m of text.matchAll(/(?:^|\s)@([\w./\-]+)/g)) {
@@ -112,7 +113,7 @@ export function expandMentions(text: string, root: string): { text: string; atta
       const file = resolveInside(root, rel);
       if (!statSync(file).isFile() || statSync(file).size > 400_000) continue;
       attached.push(rel);
-      blocks.push(`[attached file: ${rel}]\n${clip(readFileSync(file, "utf8"), 20_000)}`);
+      blocks.push(`[attached file: ${rel}]\n${clip(hide(readFileSync(file, "utf8")), 20_000)}`);
     } catch {
       /* not a file in the worktree: leave the text alone */
     }
@@ -187,6 +188,7 @@ function configuredName(): string {
 export async function runChat(argv: string[], io: ChatIo): Promise<number> {
   const home = io.home ?? join(homedir(), ".annex");
   const brandName = io.providers ? DEFAULT_CONFIG.brand.name : configuredName();
+  keepStoredSecretsFromCommands();
   const book = new ProviderBook(home);
   const modelsFor = io.modelsFor ?? ((p: ProviderConfig) => listModels(p, 2500).catch(() => []));
   const turn = io.turn ?? chatTurn;

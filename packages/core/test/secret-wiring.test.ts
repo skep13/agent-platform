@@ -1,0 +1,396 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import type { ServerResponse } from "node:http";
+import { createServer, type Server } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Alerts } from "../src/alerts.js";
+import { createAssistant } from "../src/assistant.js";
+import { Auth } from "../src/auth.js";
+import { ChatService } from "../src/chat-service.js";
+import { normalizeConfig } from "../src/config.js";
+import { runDelegate } from "../src/delegates.js";
+import { Guard } from "../src/guard.js";
+import { hideSignInsFromCommands, jailAvailable, shield } from "../src/jail.js";
+import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
+import { PreviewStore } from "../src/previews.js";
+import { ProjectStore } from "../src/projects.js";
+import { Registry } from "../src/registry.js";
+import { RunStore } from "../src/runs.js";
+import { creatorCheck } from "../src/schedules.js";
+import { secretRoutes } from "../src/secret-routes.js";
+import { SecretStore } from "../src/secret-store.js";
+import { SecretDesk } from "../src/secret-tools.js";
+import { createApp } from "../src/server.js";
+import { DEFAULT_MAX_REVISIONS, TaskStore, type Task } from "../src/tasks.js";
+import { certificateFor } from "./test-certificate.js";
+
+const VALUE = "tok_4Zt9QmX27vLpRb81";
+const HIDDEN = "[secret hidden: shop-api]";
+const HOST = "api.example.com";
+const PROJECT = "shop";
+const certificate = certificateFor(HOST);
+const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-secwire-")));
+const tmp = (name: string) => mkdtempSync(join(base, `${name}-`));
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: `${name}-${Math.random()}`, name, arguments: JSON.stringify(args) }] });
+
+let server: Server;
+let host = "";
+let hits = 0;
+let answer: (res: ServerResponse) => void = (res) => void res.end(`welcome ${VALUE}`);
+
+beforeAll(async () => {
+  server = createServer(certificate, (_req, res) => {
+    hits++;
+    answer(res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  host = `${HOST}:${(server.address() as AddressInfo).port}`;
+});
+beforeEach(() => void (hits = 0));
+afterAll(() => {
+  server.close();
+  rmSync(base, { recursive: true, force: true });
+});
+
+function filesUnder(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) return filesUnder(path);
+    return entry.isFile() ? [path] : [];
+  });
+}
+
+async function setup(isOwnerKnown = true) {
+  const folder = tmp("repo");
+  git(folder, "init", "-q", "-b", "main");
+  writeFileSync(join(folder, "a.txt"), "a\n");
+  git(folder, "add", "-A");
+  git(folder, "commit", "-q", "-m", "start");
+  const [dataDir, home, shared] = [tmp("data"), tmp("home"), tmp("shared")];
+  const config = normalizeConfig({ server: { auth: "token" }, providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }], models: { "home/small": { roles: ["worker"], skills: ["code"], score: 0.5 } } });
+  const registry = new Registry(config, async () => ["small"]);
+  await registry.refresh();
+  const auth = new Auth(dataDir);
+  const sent: TurnRequest[] = [];
+  let plan: Turn[] = [];
+  const turn: TurnFn = async (req) => {
+    sent.push(structuredClone({ ...req, signal: undefined, onText: undefined, onUsage: undefined }));
+    const lastUser = req.messages.map((m) => m.role).lastIndexOf("user");
+    const done = req.messages.slice(lastUser + 1).filter((m) => m.role === "tool").length;
+    return plan[done] ?? { content: "Finished.", toolCalls: [] };
+  };
+  const guard = new Guard(() => registry.list(), config);
+  const secrets = new SecretDesk(new SecretStore(dataDir, () => true), { lookup: async () => ["127.0.0.1"], isPublic: () => true, ca: certificate.cert }, isOwnerKnown);
+  guard.useSecretMask(secrets.mask.hide);
+  const previews = new PreviewStore(join(home, "previews"));
+  const tasks = new TaskStore(registry, async () => '{"verdict":"approve","notes":""}', dataDir, DEFAULT_MAX_REVISIONS, { enabled: false, maxSubtasks: 1, maxConcurrency: 1 }, { turn, workspace: folder, sandboxDir: join(home, "task-sandboxes") }, undefined, guard);
+  const projects = new ProjectStore(dataDir, home, { knownRepo: (given: string) => tasks.resolveRepo(given) !== null, knownToken: (name: string) => auth.listTokens().some((t) => t.name === name) });
+  tasks.useProjects(projects);
+  tasks.useSecrets(secrets);
+  const chats = new ChatService({ registry, turn, home, guard, sandboxDir: join(home, "sandboxes"), repos: () => [{ name: "app", path: folder }], resolveRepo: (given) => (given === undefined || given === folder ? folder : null), projects, previews, secrets });
+  const assistant = createAssistant(chats, home, () => shared);
+  assistant.scheduler.useCreatorCheck(creatorCheck({ stampOf: (name) => auth.itemStampOfName(name), granted: () => true }));
+  const app = createApp(config, registry, tasks, auth, chats, { ...assistant, home }, undefined, home, null, undefined, undefined, projects, { mounts: [secretRoutes(secrets.store, isOwnerKnown)] });
+  const ownerToken = readFileSync(auth.ownerTokenPath, "utf8").trim();
+  const api = async (token: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const res = await app.request(path, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    return { status: res.status, headers: res.headers, json: (await res.json()) as Record<string, any> };
+  };
+  const owner = (method: string, path: string, body?: unknown, headers?: Record<string, string>) => api(ownerToken, method, path, body, headers);
+  await owner("POST", "/api/projects", { id: PROJECT });
+  await owner("PATCH", `/api/projects/${PROJECT}`, { repo: folder });
+  const named = async (name: string) => {
+    const token = (await owner("POST", "/api/tokens", { name })).json.token as string;
+    await owner("POST", `/api/projects/${PROJECT}/tokens`, { name });
+    return token;
+  };
+  const events: Record<string, any>[] = [];
+  const chat = async (options: Record<string, unknown> = { project: PROJECT }) => {
+    const { id } = (await owner("POST", "/api/chats", options)).json as { id: string };
+    await chats.subscribe(id, 0, (_seq, event) => void events.push(event));
+    return id;
+  };
+  const until = async <T>(find: () => T | undefined | false): Promise<T> => {
+    for (let i = 0; i < 1000; i++) {
+      const found = find();
+      if (found) return found;
+      await pause(10);
+    }
+    throw new Error("it never came");
+  };
+  const say = async (id: string, text: string, token = ownerToken) => {
+    const from = events.length;
+    const answered = await api(token, "POST", `/api/chats/${id}/messages`, { text });
+    expect(answered.status).toBe(202);
+    return from;
+  };
+  const finished = (from: number) => until(() => events.slice(from).find((e) => e.type === "done" || e.type === "error") && events.at(-1)!.status === "idle");
+  const question = (from: number) => until(() => events.slice(from).find((e) => e.type === "approval"));
+  const store = (changed: Record<string, unknown> = {}) => owner("PUT", "/api/secrets/shop-api", { value: VALUE, hosts: [host], projects: [PROJECT], ...changed });
+  const taskDone = (id: string): Promise<Task> => until(() => (["queued", "running"].includes(tasks.get(id)!.status) ? undefined : tasks.get(id)!));
+  const offered = () => sent.at(-1)!.tools?.map((tool) => tool.name) ?? [];
+  return { folder, dataDir, home, api, owner, named, chat, say, finished, question, store, tasks, chats, assistant, secrets, sent, events, taskDone, offered, until, play: (steps: Turn[]) => void (plan = steps), auth };
+}
+
+const ask = () => call("secret_request", { secret: "shop-api", url: `https://${host}/me` });
+
+describe("the owner's routes for secrets", () => {
+  it("store, list and remove, and never give a value back", async () => {
+    const s = await setup();
+    const made = await s.store();
+    expect(made.status).toBe(200);
+    expect(made.headers.get("cache-control")).toBe("no-store");
+    const listed = await s.owner("GET", "/api/secrets");
+    expect(listed.json).toMatchObject({ canStore: true, problem: null, secrets: [{ name: "shop-api", hosts: [host], projects: [PROJECT], tokens: false }] });
+    expect(JSON.stringify([made.json, listed.json])).not.toContain(VALUE);
+    expect((await s.owner("DELETE", "/api/secrets/shop-api")).status).toBe(200);
+    expect((await s.owner("DELETE", "/api/secrets/shop-api")).status).toBe(404);
+  });
+
+  it("answer the owner only", async () => {
+    const s = await setup();
+    await s.store();
+    const token = await s.named("ant");
+    for (const [method, path, body] of [["GET", "/api/secrets", undefined], ["PUT", "/api/secrets/x-key", { value: VALUE, hosts: [host] }], ["DELETE", "/api/secrets/shop-api", undefined]] as const) expect((await s.api(token, method, path, body)).status, method).toBe(403);
+    expect((await s.api("wrong", "GET", "/api/secrets")).status).toBe(401);
+    expect(s.secrets.store.list()).toHaveLength(1);
+  });
+
+  it("take no value over a connection that is not encrypted, and say what was wrong without the value", async () => {
+    const s = await setup();
+    const body = { value: VALUE, hosts: [host] };
+    expect((await s.owner("PUT", "/api/secrets/a", body, { "x-forwarded-proto": "http" })).status).toBe(403);
+    expect((await s.owner("PUT", "/api/secrets/a", body, { "x-forwarded-for": "10.0.0.8" })).status).toBe(403);
+    expect((await s.owner("PUT", "/api/secrets/a", body, { "x-forwarded-proto": "https" })).status).toBe(200);
+    const wrong = await s.owner("PUT", "/api/secrets/b", { ...body, hosts: ["localhost"] });
+    expect(wrong.status).toBe(400);
+    expect(JSON.stringify(wrong.json)).not.toContain(VALUE);
+  });
+
+  it("store and offer nothing where anyone on the computer counts as the owner", async () => {
+    const s = await setup(false);
+    expect((await s.store()).status).toBe(409);
+    expect((await s.owner("GET", "/api/secrets")).json).toMatchObject({ canStore: false, problem: expect.stringContaining("server.auth") });
+    s.secrets.store.set("shop-api", { value: VALUE, hosts: [host], projects: [PROJECT] });
+    const from = await s.say(await s.chat(), "hello");
+    await s.finished(from);
+    expect(s.offered()).not.toContain("secret_request");
+  });
+});
+
+describe("a chat that uses a secret", () => {
+  it("changes nothing until one is stored for it", async () => {
+    const s = await setup();
+    const id = await s.chat();
+    await s.finished(await s.say(id, "hello"));
+    const before = s.offered();
+    expect(before).not.toContain("secret_request");
+    await s.store({ projects: ["other"] });
+    await s.finished(await s.say(id, "hello"));
+    expect(s.offered()).toEqual(before);
+    await s.store();
+    await s.finished(await s.say(id, "hello"));
+    expect(s.offered()).toEqual([...before, "secret_request", "run_with_secret"]);
+    await s.owner("POST", `/api/chats/${id}/mode`, { mode: "plan" });
+    await s.finished(await s.say(id, "hello"));
+    expect(s.offered()).not.toContain("secret_request");
+  });
+
+  it("asks the owner each time, names the use on the timeline, and holds the value nowhere", async () => {
+    const s = await setup();
+    await s.store();
+    const ant = await s.named("ant");
+    const id = await s.chat();
+    s.play([ask(), ask()]);
+    const from = await s.say(id, `use it, not ${VALUE} itself`);
+    const first = await s.question(from);
+    expect(first).toMatchObject({ command: `use secret shop-api: GET https://${host}/me`, tier: "publish", everyTime: true });
+    expect(hits).toBe(0);
+    expect((await s.api(ant, "POST", `/api/chats/${id}/approvals/${first.id}`, { decision: "once" })).status).toBe(403);
+    expect((await s.owner("POST", `/api/chats/${id}/approvals/${first.id}`, { decision: "always" })).status).toBe(200);
+    const second = await s.until(() => s.events.slice(from).filter((e) => e.type === "approval")[1]);
+    expect(hits).toBe(1);
+    await s.owner("POST", `/api/chats/${id}/approvals/${second.id}`, { decision: "deny" });
+    await s.finished(from);
+    expect(hits).toBe(1);
+    expect(s.events.slice(from).filter((e) => e.type === "secret")).toEqual([{ type: "secret", name: "shop-api", use: `GET https://${host}/me` }]);
+    const seen = JSON.stringify([s.events, s.sent, (await s.owner("GET", `/api/chats/${id}`)).json]);
+    expect(seen).toContain(`welcome ${HIDDEN}`);
+    expect(seen).toContain(`not ${HIDDEN} itself`);
+    expect(seen).not.toContain(VALUE);
+    for (const file of [...filesUnder(s.dataDir), ...filesUnder(s.home)]) expect(readFileSync(file, "latin1").includes(VALUE), file).toBe(false);
+  });
+
+  it("does not offer it once a named token wrote in the chat, unless the owner allowed tokens", async () => {
+    const s = await setup();
+    await s.store();
+    const ant = await s.named("ant");
+    const id = await s.chat();
+    await s.finished(await s.say(id, "hello", ant));
+    expect(s.offered()).not.toContain("secret_request");
+    await s.finished(await s.say(id, "hello"));
+    expect(s.offered()).not.toContain("secret_request");
+    await s.store({ tokens: true });
+    await s.finished(await s.say(id, "hello"));
+    expect(s.offered()).toContain("secret_request");
+    await s.owner("DELETE", `/api/projects/${PROJECT}/tokens/ant`);
+    s.play([]);
+    const mine = await s.chat({ project: PROJECT });
+    await s.finished(await s.say(mine, "hello"));
+    expect(s.offered()).toContain("secret_request");
+  });
+
+  it("masks what a file it is given holds, for the model and for the owner's view of the changes", async () => {
+    const s = await setup();
+    await s.store();
+    const id = await s.chat();
+    s.play([call("run_command", { command: "node made.js" })]);
+    const { sandbox } = (s.chats as unknown as { live: Map<string, { sandbox: { path: string } }> }).live.get(id)!;
+    writeFileSync(join(sandbox.path, ".env"), `TOKEN=${VALUE}\n`);
+    writeFileSync(join(sandbox.path, "made.js"), 'console.log(require("fs").readFileSync(".env", "utf8"))');
+    await s.finished(await s.say(id, "look at @.env"));
+    const seen = JSON.stringify([s.sent, s.events, await s.chats.diff(id)]);
+    expect(seen).toContain(`TOKEN=${HIDDEN}`);
+    expect(seen).not.toContain(VALUE);
+  });
+});
+
+describe("a scheduled job that uses a secret", () => {
+  const job = { name: "sync", prompt: "go", every: "daily", time: "09:00" } as const;
+
+  it("may when the owner named the job, and not when it only reads", async () => {
+    const s = await setup();
+    const full = s.assistant.scheduler.add({ ...job, access: "full" });
+    const reading = s.assistant.scheduler.add({ ...job, name: "look", access: "read" });
+    const other = s.assistant.scheduler.add({ ...job, name: "other", access: "full" });
+    await s.store({ projects: [], jobs: [full.id, reading.id] });
+    s.play([ask()]);
+    await s.assistant.scheduler.fire(full.id);
+    expect(s.offered()).toContain("secret_request");
+    expect(hits).toBe(1);
+    for (const id of [reading.id, other.id]) {
+      await s.assistant.scheduler.fire(id);
+      expect(s.offered(), id).not.toContain("secret_request");
+    }
+    expect(hits).toBe(1);
+  });
+
+  it("asks the owner when its access is ask, and gets no when nobody answers", async () => {
+    const s = await setup();
+    const asking = s.assistant.scheduler.add({ ...job, access: "ask" });
+    await s.store({ projects: [], jobs: [asking.id] });
+    s.play([ask()]);
+    await s.assistant.scheduler.fire(asking.id);
+    expect(s.offered()).toContain("secret_request");
+    expect(hits).toBe(0);
+  });
+});
+
+describe("a task that uses a secret", () => {
+  const options = { skill: "code", interactive: true, review: false, project: PROJECT } as const;
+  const approve = async (s: Awaited<ReturnType<typeof setup>>, id: string, decision: string) => {
+    const asked = await s.until(() => s.tasks.get(id)!.events.find((e) => e.type === "approval"));
+    expect(asked).toMatchObject({ tier: "publish" });
+    return s.owner("POST", `/api/tasks/${id}/approvals/${(asked as { id: string }).id}`, { decision });
+  };
+
+  it("names the use on the timeline and in the action log, and holds the value nowhere", async () => {
+    const s = await setup();
+    await s.store();
+    s.play([ask(), call("write_file", { path: "note.txt", content: "done" })]);
+    const { id } = s.tasks.create(`use the key, not ${VALUE}`, options);
+    expect((await approve(s, id, "once")).status).toBe(200);
+    const task = await s.taskDone(id);
+    expect(task.status).toBe("awaiting_approval");
+    expect(hits).toBe(1);
+    expect(task.events.filter((e) => e.type === "secret")).toEqual([{ type: "secret", at: expect.any(String), name: "shop-api", use: `GET https://${host}/me` }]);
+    expect(s.tasks.actionsOf(id)).toContainEqual(expect.objectContaining({ action: "use secret", detail: "shop-api", tier: "publish" }));
+    s.play([]);
+    s.tasks.message(id, `again with ${VALUE}`);
+    await s.taskDone(id);
+    const seen = JSON.stringify([s.tasks.get(id), s.sent, s.tasks.actionsOf(id)]);
+    expect(seen).toContain(`again with ${HIDDEN}`);
+    expect(seen).not.toContain(VALUE);
+    for (const file of filesUnder(s.dataDir)) expect(readFileSync(file, "latin1").includes(VALUE), file).toBe(false);
+  });
+
+  it.each(["read-only", "workspace-write"] as const)("is not offered it when it is limited to %s", async (tier) => {
+    const s = await setup();
+    await s.store();
+    await s.taskDone(s.tasks.create("go", { ...options, interactive: false, tier }).id);
+    expect(s.offered()).toContain("read_file");
+    expect(s.offered()).not.toContain("secret_request");
+    expect(s.offered()).not.toContain("run_with_secret");
+  });
+
+  it("is not offered it when a named token started it or wrote to it, or in another project", async () => {
+    const s = await setup();
+    await s.store();
+    await s.named("ant");
+    await s.taskDone(s.tasks.create("go", options, { kind: "named", name: "ant" }).id);
+    expect(s.offered()).not.toContain("secret_request");
+    const { id } = s.tasks.create("go", options);
+    await s.taskDone(id);
+    expect(s.offered()).toContain("secret_request");
+    s.tasks.message(id, "more", "ant", false, "ant");
+    await s.taskDone(id);
+    expect(s.offered()).not.toContain("secret_request");
+    const { project: _project, ...without } = options;
+    await s.taskDone(s.tasks.create("go", without).id);
+    expect(s.offered()).not.toContain("secret_request");
+  });
+
+  it("loses it when its token loses the project", async () => {
+    const s = await setup();
+    await s.store({ tokens: true });
+    await s.named("ant");
+    const { id } = s.tasks.create("go", options, { kind: "named", name: "ant" });
+    await s.taskDone(id);
+    expect(s.offered()).toContain("secret_request");
+    await s.owner("DELETE", `/api/projects/${PROJECT}/tokens/ant`);
+    s.tasks.message(id, "more");
+    await s.taskDone(id);
+    expect(s.offered()).not.toContain("secret_request");
+  });
+});
+
+describe.runIf(jailAvailable())("programs that run outside the sandbox while a secret is stored", () => {
+  const look = (dir: string) => `const fs = require("fs"); for (const p of ${JSON.stringify([join(dir, "secrets", "key"), join(dir, "secrets", "store.json")])}) { try { console.log("read " + fs.readFileSync(p, "utf8")); } catch (e) { console.log("hidden " + e.code); } }`;
+
+  it("cannot read the store as a training run or a delegated program", async () => {
+    const s = await setup();
+    await s.store();
+    const runs = new RunStore({ dataDir: tmp("runs"), resolveRepo: () => s.folder, trackers: () => ({}), alerts: new Alerts(() => []) });
+    const run = runs.start({ name: "look", command: [process.execPath, "-e", look(s.dataDir)] });
+    await s.until(() => runs.get(run.id).status !== "running");
+    expect(runs.get(run.id).status).toBe("finished");
+    expect(runs.logTail(run.id)).toMatch(/hidden ENOENT\s+hidden ENOENT/);
+    const delegated = await runDelegate({ name: "fake", command: process.execPath, args: ["-e", look(s.dataDir)], description: "" }, "x", s.folder);
+    expect(delegated.output).toMatch(/hidden ENOENT\s+hidden ENOENT/);
+  });
+
+  it.runIf(process.platform === "linux")("cannot move the folder away, read a sign-in, or write one", async () => {
+    const s = await setup();
+    await s.store();
+    hideSignInsFromCommands(s.auth.ownerTokenPath);
+    const outer = tmp("outer");
+    const inner = join(outer, "app");
+    mkdirSync(inner);
+    const nested = new SecretStore(inner, () => true);
+    nested.set("shop-api", { value: VALUE, hosts: [host] });
+    const sh = (command: string) => {
+      const { file, args } = shield("/bin/sh", ["-c", command], s.folder);
+      return execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    };
+    expect(sh(`cat ${s.auth.ownerTokenPath}; echo x > ${s.auth.ownerTokenPath}; rm -f ${s.auth.ownerTokenPath}; echo end`)).toBe("end\n");
+    expect(statSync(s.auth.ownerTokenPath).size).toBeGreaterThan(10);
+    sh(`mv ${nested.folder} ${outer}/a; mv ${inner} ${outer}/b; mv ${outer} ${base}/c; echo end`);
+    expect(existsSync(join(nested.folder, "key"))).toBe(true);
+    expect(sh(`touch ${outer}/still-writable && echo yes`)).toBe("yes\n");
+  });
+});

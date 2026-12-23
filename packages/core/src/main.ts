@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
-import { protectFromJail } from "./jail.js";
+import { hideSignInsFromCommands, protectFromJail } from "./jail.js";
 import { cloudDoctorChecks, keyFilesOf } from "./cloud-providers.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { Auth } from "./auth.js";
+import { Auth, OWNER_TOKEN_FILE, TOKENS_FILE } from "./auth.js";
 import { banner } from "./banner.js";
 import { bareHost, loadConfig, pageUrl } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
@@ -56,6 +56,9 @@ import { ProjectStore } from "./projects.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
 import { shareRoutes } from "./share-routes.js";
 import { ShareStore } from "./shares.js";
+import { secretRoutes } from "./secret-routes.js";
+import { SecretStore } from "./secret-store.js";
+import { SecretDesk } from "./secret-tools.js";
 
 let endWorkers = async (): Promise<void> => undefined;
 let closeParts = (): void => undefined;
@@ -172,6 +175,10 @@ console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding a
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
 const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usage.jsonl"));
+const secrets = new SecretDesk(new SecretStore(config.dataDir), {}, auth !== undefined);
+if (secrets.store.problem) console.error(secrets.store.problem);
+guard.useSecretMask(secrets.mask.hide);
+hideSignInsFromCommands(join(config.dataDir, OWNER_TOKEN_FILE), join(config.dataDir, TOKENS_FILE), join(process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config"), "annex"));
 if (guard.ledger.problem) console.error(guard.ledger.problem);
 function openTasks(): TaskStore {
   try {
@@ -199,6 +206,7 @@ function openProjects(): ProjectStore {
 }
 const projects = openProjects();
 tasks.useProjects(projects);
+tasks.useSecrets(secrets);
 guard.useProjectBudgets((id) => projects.budgetOf(id));
 guard.useProjectProviders((id) => projects.providersOf(id));
 const evalStore = new EvalStore(config.dataDir);
@@ -231,6 +239,7 @@ const chats = agent
       projects,
       startJob: (prompt, options) => tasks.create(prompt, options),
       previews,
+      secrets,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;
@@ -322,7 +331,7 @@ closeParts = () => {
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
   ...(webhook ? { webhook } : {}),
-  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],
 });
 openApp!(app);

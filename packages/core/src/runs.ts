@@ -6,6 +6,7 @@ import type { Alerts } from "./alerts.js";
 import { quoted } from "./chat.js";
 import { decodeMetrics, encodeMetrics, isStoredRun, quotedForQuestion, readJson, removeFiles, writeAtomic } from "./run-files.js";
 import { delegateEnv, findOnPath, resolveLaunch } from "./delegates.js";
+import { commandsNeedShield, shield } from "./jail.js";
 import type { JobStarter } from "./handoff.js";
 import type { RemoteApprover } from "./tasks.js";
 import { StringDecoder } from "node:string_decoder";
@@ -480,7 +481,9 @@ export class RunStore {
     const [program, ...args] = run.command!;
     let child: ChildProcess;
     try {
-      const launch = resolveLaunch(this.programOf(program!, run.repo!, env), args);
+      const direct = resolveLaunch(this.programOf(program!, run.repo!, env), args);
+      const shielded = commandsNeedShield() ? shield(direct.command, direct.args, run.repo!, { diesWithAnnex: false }) : null;
+      const launch = shielded ? { ...direct, command: shielded.file, args: shielded.args } : direct;
       child = spawn(launch.command, launch.args, { cwd: run.repo, env, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments });
     } catch (e) {
       this.end(run.id, "failed", null, `Could not start: ${e instanceof Error ? e.message : String(e)}`);

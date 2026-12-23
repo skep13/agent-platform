@@ -34,6 +34,7 @@ import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import type { ScheduleCreator } from "./schedules.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { startRunTool, type RunRequest } from "./run-tool.js";
+import type { SecretDesk, SecretUser } from "./secret-tools.js";
 import { HARNESS_MARK } from "./agent.js";
 import { exploreTool } from "./explore.js";
 import type { CheckReport } from "./harness.js";
@@ -72,6 +73,7 @@ export type ChatEvent =
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string }
   | { type: "preview"; preview: Preview }
+  | { type: "secret"; name: string; use: string }
   | ({ type: "budget" } & BudgetNotice);
 
 export type ChatStatus = "idle" | "running" | "waiting";
@@ -145,6 +147,7 @@ export interface ChatServiceDeps {
   startRun?: RunStarter;
   /** Where previews the agent shows are kept. Unset: no show_preview tool. */
   previews?: PreviewStore;
+  secrets?: SecretDesk;
 }
 
 interface Pending {
@@ -197,6 +200,7 @@ interface Live {
   byToken?: string;
   project?: string;
   onSharedFolder?: boolean;
+  schedule?: string;
   ownerTurns: OwnerTurn[];
   /** Pages this chat read with web_fetch (URL to title), for a report's sources. */
   fetched: Map<string, string>;
@@ -287,6 +291,27 @@ export class ChatService {
     this.guard = deps.guard ?? new Guard(() => deps.registry.list());
   }
 
+  private readonly hide = (text: string): string => this.deps.secrets?.mask.hide(text) ?? text;
+
+  private hideIn<T>(value: T): T {
+    return this.deps.secrets?.mask.hideIn(value) ?? value;
+  }
+
+  private secretUser(l: Live, actor: string): SecretUser {
+    const access = [l.by, actor].map((name) => this.projectAccess(l, name));
+    return {
+      ids: access.includes("locked") ? [] : [l.id, ...(l.schedule === undefined ? [] : [l.schedule])],
+      ...(l.project === undefined ? {} : { project: l.project }),
+      hasProject: access.every((each) => each === "full"),
+      byToken: this.causedByToken(l, actor),
+    };
+  }
+
+  private secretTools(l: Live, actor: string): Tool[] {
+    if (l.mode === "plan" || !this.deps.secrets) return [];
+    return this.deps.secrets.tools(() => this.secretUser(l, actor), (name, use) => this.emit(l, { type: "secret", name, use }));
+  }
+
   private jobOf(l: Live, by = l.by): Job {
     return { data: this.levelOf(l), by, ref: l.id, onBudget: (notice) => this.emit(l, { type: "budget", ...notice }), ...(l.providers ? { providers: l.providers } : {}), ...(l.cloudModel === undefined || this.projectGone(l) ? {} : { cloudModel: l.cloudModel }), ...(l.project === undefined ? {} : { project: l.project }) };
   }
@@ -346,7 +371,7 @@ export class ChatService {
   /** `since` is where to start following: the messages cover everything before it. */
   async get(id: string): Promise<{ chat: ChatSummary; messages: ChatMessageView[]; since: number; previews: Preview[] }> {
     const l = await this.open(id);
-    return { chat: this.summary(l), messages: viewOf(l.history), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
+    return { chat: this.summary(l), messages: this.hideIn(viewOf(l.history)), since: l.status === "idle" ? l.seq : l.turnSeq, previews: this.deps.previews?.forChat(id) ?? [] };
   }
 
   private recordingFetches(l: Live, tool: Tool): Tool {
@@ -468,7 +493,7 @@ export class ChatService {
 
   // ---- create and delete
 
-  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string }): Promise<ChatSummary> {
+  async create(opts: { repo?: string; model?: string; mode?: Mode; anyFolder?: boolean; title?: string; unattended?: boolean; writes?: boolean; approver?: Approver; data?: DataLevel; providers?: ProviderRule; by?: string; byToken?: string; project?: string; schedule?: string }): Promise<ChatSummary> {
     if (opts.project !== undefined && !this.deps.projects?.get(opts.project)) throw new ChatStateError(`No project called "${opts.project}".`, "invalid");
     let repo = this.deps.resolveRepo(opts.repo);
     let plain = false;
@@ -500,6 +525,7 @@ export class ChatService {
     l.byToken = opts.byToken;
     l.onSharedFolder = opensOnSharedFolder(sandbox.repo);
     l.project = opts.project;
+    l.schedule = opts.schedule;
     // A plain folder has no working copy, so it is edited only by a job the owner gave that right.
     l.mode = opts.writes ? "build" : plain ? "plan" : (opts.mode ?? "build");
     l.approver = opts.approver;
@@ -525,7 +551,8 @@ export class ChatService {
 
   // ---- events
 
-  private emit(l: Live, event: ChatEvent): void {
+  private emit(l: Live, given: ChatEvent): void {
+    const event = this.hideIn(given);
     const seq = ++l.seq;
     l.log.push({ seq, event });
     if (l.log.length > LOG_KEPT) l.log.splice(0, l.log.length - LOG_KEPT);
@@ -550,11 +577,11 @@ export class ChatService {
   /** A message for an agent that is already working. It reads it before its next step. Only from whoever started this turn, since the turn runs with their rights. */
   private addNote(l: Live, rawText: string, by: string, byToken?: string): void {
     if (l.turnBy !== by || l.turnToken !== byToken) throw new ChatStateError("The agent is working on someone else's message. Wait for it to finish.", "conflict");
-    const text = rawText.trim();
+    const text = this.hide(rawText.trim());
     if (!text) throw new ChatStateError("Say something first.", "invalid");
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
     if (l.notes.length >= MAX_NOTES) throw new ChatStateError("The agent has not read your last messages yet. Wait a moment, or stop it.", "conflict");
-    const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
+    const { text: expanded, attached } = expandMentions(text, this.rootOf(l), this.hide);
     l.notes.push({ expanded, text });
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
@@ -577,7 +604,7 @@ export class ChatService {
     const l = await this.open(id);
     if (during && l.takingNotes && l.abort?.signal.aborted === false) return this.addNote(l, rawText, by, byToken);
     if (l.status !== "idle") throw new ChatStateError("The agent is still working on the last message.", "conflict");
-    const text = rawText.trim();
+    const text = this.hide(rawText.trim());
     if (!text) throw new ChatStateError("Say something first.", "invalid");
     if (text.length > MAX_TEXT) throw new ChatStateError("That message is too long.", "invalid");
     const job = this.jobOf(l, by);
@@ -592,7 +619,7 @@ export class ChatService {
     l.turnToken = byToken;
     l.notes = [];
     l.takingNotes = true;
-    const { text: expanded, attached } = expandMentions(text, this.rootOf(l));
+    const { text: expanded, attached } = expandMentions(text, this.rootOf(l), this.hide);
     if (l.title === "New chat") {
       const line = text.replace(/\s+/g, " ");
       l.title = line.length > 60 ? `${line.slice(0, 57)}…` : line;
@@ -660,7 +687,7 @@ export class ChatService {
     const browsing = browserOffered ? browserTools(this.deps.browser!, l.id, (e) => this.emit(l, e), { readOnly: l.mode === "plan", askBeforeActing: byToken }).map((t) => (byToken ? onlyOwnerAnswers(t) : t)) : [];
     const handing = this.mayHandOff(l, job.by) && !locked ? [handoffTool((ask) => this.startHandoff(l, ask, { content: expanded, text: label }), this.handoffRepo(l) !== undefined)] : [];
     const running = this.mayStartRun(l, job.by) && !locked ? [startRunTool({ start: this.deps.startRun!, resolveRepo: (repo) => this.deps.resolveRepo(repo), defaultRepo: this.handoffRepo(l) })] : [];
-    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running];
+    const tools = [...(l.mode === "plan" ? all.filter((t) => READ_ONLY.has(t.spec.name)) : all), ...previewing, ...bound, ...browsing, ...handing, ...running, ...(locked ? [] : this.secretTools(l, job.by))];
     const known = knowledgePrompt(this.deps.home, view, project, !locked);
     const read: string[] = [];
     try {
@@ -681,6 +708,7 @@ export class ChatService {
         contextTokens: profile.contextTokens,
         temperature: profile.temperature,
         approve: (req) => this.askOwner(l, req),
+        ...(this.deps.secrets ? { hide: this.hide } : {}),
         jail: jailed,
         container,
         onText: (delta) => this.emit(l, { type: "text", delta }),
@@ -843,7 +871,7 @@ export class ChatService {
   async diff(id: string): Promise<DiffResult> {
     const l = await this.open(id);
     if (readOnlyFolder(l.sandbox)) return { files: [], patch: "" };
-    return diffSandbox(l.sandbox, undefined, l.base).catch((e: unknown) => {
+    return diffSandbox(l.sandbox, undefined, l.base).then((diff) => this.hideIn(diff), (e: unknown) => {
       if (e instanceof UntrustedGitError) throw new ChatStateError(e.message, "conflict");
       throw e;
     });

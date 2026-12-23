@@ -25,6 +25,7 @@ import { createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } 
 import { findFiles, searchText } from "./tools-extra.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn, type Tool } from "./tools.js";
 import type { AgentStep } from "./agent.js";
+import type { SecretDesk, SecretUser } from "./secret-tools.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
 import { asksForCloud, cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
@@ -91,6 +92,7 @@ export type TaskEvent =
   /** What the job changed so far, against where it started. */
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: Preview }
+  | { type: "secret"; at: string; name: string; use: string }
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string; note?: string }
@@ -570,6 +572,7 @@ export class TaskStore extends EventEmitter {
   private remote?: RemoteApprover;
   private isQuiet: () => boolean = () => false;
   private projects?: ProjectStore;
+  private secrets?: SecretDesk;
   readonly guard: Guard;
   private uploads: UploadStore;
   private tokenBytes = new Map<string, number>();
@@ -850,6 +853,31 @@ export class TaskStore extends EventEmitter {
     this.projects = projects;
   }
 
+  useSecrets(secrets: SecretDesk): void {
+    this.secrets = secrets;
+  }
+
+  private readonly hide = (text: string): string => this.secrets?.mask.hide(text) ?? text;
+
+  private hideIn<T>(value: T): T {
+    return this.secrets?.mask.hideIn(value) ?? value;
+  }
+
+  private secretUser(task: Task): SecretUser {
+    const project = task.options?.project;
+    const spender = this.jobOf(task).by;
+    const people = [spender, ...(task.createdBy?.kind === "named" ? [task.createdBy.name] : [])];
+    const hasProject = project !== undefined && people.every((by) => this.projects?.actorGranted(by, project) === true);
+    return { ids: project === undefined || hasProject ? [task.id] : [], ...(project === undefined ? {} : { project }), hasProject, byToken: task.createdBy?.kind === "named" || task.touchedByToken === true || spender !== OWNER };
+  }
+
+  private secretTools(task: Task, asker: string): Tool[] {
+    return this.secrets?.tools(() => this.secretUser(task), (name, use) => {
+      this.push(task, { type: "secret", at: now(), name, use });
+      this.record(task, asker, "publish", "use secret", name, use);
+    }) ?? [];
+  }
+
   actionsOf(id: string): ActionEntry[] {
     return this.actions.read(this.find(id).id);
   }
@@ -867,7 +895,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private record(task: Task, who: string, tier: Tier | null, action: string, detail: string, result: string): void {
-    this.actions.append(task.id, { at: now(), who, tier, action, detail, result });
+    this.actions.append(task.id, { at: now(), who, tier, action, detail: this.hide(detail), result: this.hide(result) });
   }
 
   list(): Task[] {
@@ -878,7 +906,8 @@ export class TaskStore extends EventEmitter {
     return this.tasks.get(id);
   }
 
-  private push(task: Task, event: TaskEvent): void {
+  private push(task: Task, given: TaskEvent): void {
+    const event = this.hideIn(given);
     task.events.push(event);
     if (this.jobOf(task).data === "local-only") task.workedLocalOnly = true;
     task.updatedAt = event.at;
@@ -913,7 +942,8 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = [], createdByToken?: string): Task {
+  create(asked: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = [], createdByToken?: string): Task {
+    const prompt = this.hide(asked);
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -1122,13 +1152,13 @@ export class TaskStore extends EventEmitter {
     const sandbox = this.sandboxOf(task);
     if (sandbox && !ACTIVE.includes(task.status)) {
       const live = await peekDiff(sandbox, sandbox.base ?? "HEAD");
-      return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...live };
+      return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...this.hideIn(live) };
     }
     const made = task.events.findLast((e) => e.type === "sandbox");
     const recorded = task.events.findLast((e) => e.type === "diff");
     if (made?.type !== "sandbox") throw new TaskStateError("This task has no worktree, so it changed no files.", "conflict");
     const kept = recorded?.type === "diff" ? { files: recorded.files, patch: recorded.patch } : { files: [], patch: "" };
-    return { branch: made.branch, base: made.base ?? null, live: false, ...kept };
+    return { branch: made.branch, base: made.base ?? null, live: false, ...this.hideIn(kept) };
   }
 
   /** The owner's answer to an "approval" event. */
@@ -1258,7 +1288,8 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER, fromOwner = true, spender = OWNER, files: CheckedUpload[] = []): Task {
+  message(id: string, given: string, by = OWNER, fromOwner = true, spender = OWNER, files: CheckedUpload[] = []): Task {
+    const note = this.hide(given);
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
     this.revisedBy.set(task.id, { name: spender });
@@ -1554,12 +1585,13 @@ export class TaskStore extends EventEmitter {
       signal,
       jail: jailed,
       container,
-      tools: [...TOOLS, searchText, findFiles, explore, ...previewing].filter((t) => toolsAllowed(level)(t.spec.name)),
+      ...(this.secrets ? { hide: this.hide } : {}),
+      tools: [...TOOLS, searchText, findFiles, explore, ...previewing, ...this.secretTools(task, `worker ${worker.id}`)].filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker, jailed),
       onStep,
     });
     if (signal.aborted) throw new StoppedError();
-    const diff = await diffSandbox(sandbox, signal);
+    const diff = this.hideIn(await diffSandbox(sandbox, signal));
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
     const limit =
       result.stopReason === "max_turns" ? `Stopped after ${result.turns} steps without finishing.\n\n`
@@ -1570,7 +1602,7 @@ export class TaskStore extends EventEmitter {
     const changes = diff.files.length
       ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : NO_FILES_CHANGED;
-    return `${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`;
+    return this.hide(`${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`);
   }
 
   private previewTools(task: Task, sandbox: Sandbox): Tool[] {
@@ -1611,13 +1643,13 @@ export class TaskStore extends EventEmitter {
       throw error;
     }
     if (signal.aborted) throw new StoppedError();
-    const diff = await diffSandbox(sandbox, signal, sandbox.base ?? "HEAD");
+    const diff = this.hideIn(await diffSandbox(sandbox, signal, sandbox.base ?? "HEAD"));
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
     event("finished");
     const changes = diff.files.length
       ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((file) => `- ${file}`).join("\n")}\n\n${clip(diff.patch, DIFF_ANSWER_CHARS)}`
       : NO_FILES_CHANGED;
-    return `${summary}\n\n${changes}`;
+    return this.hide(`${summary}\n\n${changes}`);
   }
 
   private async containerFor(task: Task): Promise<JobContainer | undefined> {

@@ -85,6 +85,7 @@ const CLOUD_SIGN_IN_SETTINGS = [
 ];
 const extraSecrets = new Set<string>();
 const keptFromCommands = new Map<string, () => boolean>();
+const signIns = new Set<string>();
 
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
@@ -102,6 +103,10 @@ export function protectFromJail(...paths: string[]): void {
 
 export function keepFromCommands(folder: string, isInUse: () => boolean): void {
   keptFromCommands.set(resolve(folder), isInUse);
+}
+
+export function hideSignInsFromCommands(...paths: string[]): void {
+  for (const path of paths) signIns.add(resolve(path));
 }
 
 const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
@@ -130,22 +135,27 @@ function keptRules(folders: string[]): string[] {
 
 export function shield(file: string, args: string[], cwd: string, opts: { diesWithAnnex?: boolean } = {}): { file: string; args: string[] } {
   if (!jailAvailable()) throw new Error(NO_SHIELD);
-  const kept = keptFolders();
+  const kept = [...keptFolders(), ...[...signIns].filter(existsSync).map(real)];
   if (process.platform !== "linux") {
     const profile = ["(version 1)", "(allow default)", ...keptRules(kept), "(deny lsopen)", "(deny appleevent-send)", STARTS_OTHER_PROGRAMS, '(allow process-exec (literal "/bin/ps") (with no-sandbox))'].join("\n");
     return { file: SANDBOX, args: ["-p", profile, file, ...args] };
   }
   const session = `/run/user/${process.getuid!()}`;
   const hidden = [...kept, ...(existsSync(session) ? [session] : [])];
+  const folders = hidden.filter((p) => statSync(p).isDirectory());
+  const files = hidden.filter((p) => !statSync(p).isDirectory());
+  const cannotBeMoved = [...new Set(kept.flatMap(foldersAbove))].filter((p) => dirname(p) !== p).sort((a, b) => a.length - b.length);
   return {
     file: linuxSandbox()!,
     args: [
       ...(opts.diesWithAnnex === false ? [] : ["--die-with-parent"]),
       "--unshare-pid",
       "--dev-bind", "/", "/",
+      ...cannotBeMoved.flatMap((p) => ["--dev-bind", p, p]),
       "--proc", "/proc",
-      ...hidden.flatMap((p) => ["--tmpfs", p]),
-      ...hidden.flatMap((p) => ["--remount-ro", p]),
+      ...folders.flatMap((p) => ["--tmpfs", p]),
+      ...files.flatMap((p) => ["--ro-bind", "/dev/null", p]),
+      ...folders.flatMap((p) => ["--remount-ro", p]),
       "--chdir", cwd,
       "--",
       file,

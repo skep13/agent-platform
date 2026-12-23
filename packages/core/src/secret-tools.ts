@@ -63,6 +63,7 @@ export class SecretDesk {
   constructor(
     readonly store: SecretStore,
     private readonly reach: Reach = {},
+    readonly isOwnerKnown = true,
   ) {}
 
   get mask(): SecretStore["mask"] {
@@ -70,11 +71,11 @@ export class SecretDesk {
   }
 
   usable(user: SecretUser): SecretView[] {
-    return this.store.problem ? [] : this.store.list().filter((secret) => mayUse(secret, user));
+    return this.store.problem || !this.isOwnerKnown ? [] : this.store.list().filter((secret) => mayUse(secret, user));
   }
 
   private open(name: string, user: SecretUser): OpenSecret | null {
-    const secret = this.store.open(name);
+    const secret = this.isOwnerKnown ? this.store.open(name) : null;
     return secret && mayUse(secret, user) ? secret : null;
   }
 

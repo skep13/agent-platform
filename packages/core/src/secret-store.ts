@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
+import { DEFAULT_CONFIG, loadConfig } from "./config.js";
 import { jailAvailable, keepFromCommands } from "./jail.js";
 import { PROJECT_ID } from "./projects.js";
 import { SecretMask } from "./secret-mask.js";
@@ -161,6 +162,14 @@ export const secretsFolder = (dataDir: string): string => join(dataDir, FOLDER);
 export function keepSecretsFromCommands(dataDir: string): void {
   const folder = secretsFolder(dataDir);
   keepFromCommands(folder, () => existsSync(join(folder, STORE_FILE)));
+}
+
+export function keepStoredSecretsFromCommands(): void {
+  try {
+    keepSecretsFromCommands(loadConfig().config.dataDir);
+  } catch {
+    keepSecretsFromCommands(DEFAULT_CONFIG.dataDir);
+  }
 }
 
 export class SecretStore {

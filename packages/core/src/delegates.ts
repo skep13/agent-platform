@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
+import { commandsNeedShield, shield } from "./jail.js";
 
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
@@ -175,7 +176,9 @@ export interface DelegateResult {
 export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts: { signal?: AbortSignal; onText?: (t: string) => void; timeoutMs?: number } = {}): Promise<DelegateResult> {
   return new Promise((resolve, reject) => {
     const env = delegateEnv(process.env);
-    const launch = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
+    const direct = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
+    const shielded = commandsNeedShield() ? shield(direct.command, direct.args, cwd) : null;
+    const launch = shielded ? { ...direct, command: shielded.file, args: shielded.args } : direct;
     const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20 * 60_000);

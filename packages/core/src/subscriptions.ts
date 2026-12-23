@@ -8,7 +8,7 @@ import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
-import { jail, jailAvailable, jailName, NO_JAIL } from "./jail.js";
+import { commandsNeedShield, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD } from "./jail.js";
 import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
@@ -204,8 +204,8 @@ export class SubscriptionWorkers {
       ...(daily ? [Math.max(...day.slice(0, day.length - settings.runsPerDay + 1)) + DAY_MS] : []),
     ];
     const resetsAt = waits.length ? new Date(Math.max(...waits)).toISOString() : null;
-    const canLaunch = this.hasJail() || settings.allowUnsandboxed;
-    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : this.problemOf(id) ?? (!canLaunch ? NO_SANDBOX_HERE : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null));
+    const canLaunch = this.hasJail() || (settings.allowUnsandboxed && !commandsNeedShield());
+    const reason = this.ledgerProblem ?? (!settings.enabled ? "Subscription worker is disabled" : this.problemOf(id) ?? (!canLaunch ? (commandsNeedShield() ? NO_SHIELD : NO_SANDBOX_HERE) : hourly || daily ? `Subscription ${hourly ? "hourly" : "daily"} run limit reached; next capacity at ${resetsAt}` : null));
     return { enabled: settings.enabled, available: reason === null, hour: hour.length, day: day.length, runsPerHour: settings.runsPerHour, runsPerDay: settings.runsPerDay, maxRunTimeMs: settings.maxRunTimeMs, resetsAt, reason };
   }
 
@@ -285,7 +285,8 @@ export class SubscriptionWorkers {
         launchArgs = jailed.args;
         Object.assign(env, jailed.env);
         done = jailed.done;
-      } else if (settings.allowUnsandboxed) {
+      } else if (commandsNeedShield()) throw new SubscriptionRefusedError(NO_SHIELD);
+      else if (settings.allowUnsandboxed) {
         isolation = "unsandboxed";
         done = watchGitFilesDuring(options.root).finish;
       } else throw new SubscriptionRefusedError(NO_JAIL);

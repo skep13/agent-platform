@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { newSecret } from "./auth.js";
+import { isKeptFromCommands } from "./jail.js";
 import { fail, ok, str, type Tool } from "./tools.js";
 
 /**
@@ -149,7 +150,7 @@ function copyLimited(from: string, to: string, folder: boolean): void {
   let bytes = 0;
   const count = (path: string) => {
     const s = lstatSync(path);
-    if (s.isSymbolicLink()) return;
+    if (s.isSymbolicLink() || isKeptFromCommands(path)) return;
     if (s.isDirectory()) {
       for (const name of readdirSync(path)) if (!SKIPPED.has(name) && !name.startsWith(".")) count(join(path, name));
       return;
@@ -170,7 +171,7 @@ function copyLimited(from: string, to: string, folder: boolean): void {
     recursive: true,
     filter: (src) => {
       const name = basename(src);
-      return src === from || (!SKIPPED.has(name) && !name.startsWith(".") && !lstatSync(src).isSymbolicLink());
+      return src === from || (!SKIPPED.has(name) && !name.startsWith(".") && !lstatSync(src).isSymbolicLink() && !isKeptFromCommands(src));
     },
   });
 }
@@ -187,6 +188,7 @@ export class PreviewStore {
     if (!isInside(wanted, top) || !existsSync(wanted)) throw new PreviewError(`There is no file ${given.path} in the working copy. Write it first.`);
     const file = realPath(wanted);
     if (!isInside(file, top) || !statSync(file).isFile()) throw new PreviewError(`${given.path} is not a file in the working copy.`);
+    if (isKeptFromCommands(file)) throw new PreviewError("That folder is off limits.");
     if (isHidden(relative(top, wanted)) || isHidden(relative(top, file))) throw new PreviewError("Hidden files and folders are never shown in a preview.");
     const ext = extname(file).toLowerCase();
     if (!KIND_FILES[given.kind].includes(ext)) throw new PreviewError(`A ${given.kind} preview shows ${KIND_FILES[given.kind].join(", ")} files, not ${ext || "files without an extension"}.`);
