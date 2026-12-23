@@ -78,10 +78,12 @@ export class Approvals {
 
   ask(id: string, person: string, lifetime: AbortSignal): Promise<Answer> {
     return new Promise((resolve) => {
-      const finish = (answer: Answer) => {
-        if (!this.open.delete(id)) return;
+      const remove = () => {
         lifetime.removeEventListener("abort", expire);
-        resolve(answer);
+        return this.open.delete(id);
+      };
+      const finish = (answer: Answer) => {
+        if (remove()) resolve(answer);
       };
       const expire = () => finish(NO_ANSWER);
       this.open.set(id, { person, finish });
@@ -90,12 +92,14 @@ export class Approvals {
     });
   }
 
-  answer(id: string, person: string, yes: boolean): "counted" | "not waiting" | "not asked" {
+  standing(id: string, person: string): "waiting" | "not waiting" | "not asked" {
     const question = this.open.get(id);
     if (!question) return "not waiting";
-    if (question.person !== person) return "not asked";
-    question.finish({ yes, who: person });
-    return "counted";
+    return question.person === person ? "waiting" : "not asked";
+  }
+
+  answer(id: string, person: string, yes: boolean): void {
+    if (this.standing(id, person) === "waiting") this.open.get(id)!.finish({ yes, who: person });
   }
 
   close(id: string): void {
@@ -117,8 +121,12 @@ export class Inbox {
     private readonly onFailure: () => void,
   ) {}
 
+  get isFull(): boolean {
+    return this.queued >= MAX_QUEUE;
+  }
+
   accept(message: ConnectorMessage, signal: AbortSignal): boolean {
-    if (this.queued >= MAX_QUEUE) return false;
+    if (this.isFull) return false;
     const key = JSON.stringify([message.channel, message.user]);
     this.queued++;
     const next = (this.queues.get(key) ?? Promise.resolve()).then(async () => {

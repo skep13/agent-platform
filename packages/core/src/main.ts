@@ -199,7 +199,7 @@ const scheduler: Scheduler | undefined = assistant?.scheduler;
 scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));
 const connectorController = new AbortController();
 const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
-const webhook = config.connectors.webhook?.enabled ? new WebhookConnector(config.connectors.webhook, connectorService.receive) : undefined;
+const webhook = config.connectors.webhook?.enabled ? new WebhookConnector(config.connectors.webhook, connectorService.receive, config.dataDir) : undefined;
 const connectors: ConnectorRegistry = new ConnectorRegistry([
   ...(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []),
   ...(config.connectors.matrix?.enabled ? [new MatrixConnector(config.connectors.matrix, connectorService.receive)] : []),

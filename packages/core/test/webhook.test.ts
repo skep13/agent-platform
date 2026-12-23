@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { ConnectorRegistry } from "../src/connectors.js";
 import { Registry } from "../src/registry.js";
 import { createApp, type AppExtras } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
+import { MAX_SEEN_IDS } from "../src/seen-ids.js";
 import { WebhookConnector } from "../src/webhook.js";
 
 const KEY = randomBytes(32);
@@ -23,6 +24,7 @@ class FakeReceiver {
   got: { id: string; at: number; body: any; raw: string; headers: Record<string, string> }[] = [];
   forged = 0;
   down = false;
+  redirectTo = "";
   rateLimit = "";
   url = "";
   private server = createServer(async (req, res) => {
@@ -32,6 +34,7 @@ class FakeReceiver {
     const headers = { id: String(req.headers["webhook-id"]), timestamp: String(req.headers["webhook-timestamp"]), signature: String(req.headers["webhook-signature"]) };
     if (headers.signature !== signatureOf(KEY, headers.id, headers.timestamp, raw)) this.forged++;
     if (this.down) return void res.writeHead(500).end(`saw ${SECRET}`);
+    if (this.redirectTo) return void res.writeHead(307, { location: this.redirectTo }).end();
     this.got.push({ id: headers.id, at: Date.now(), body: JSON.parse(raw), raw, headers });
     if (this.rateLimit) {
       res.writeHead(429, { "retry-after": this.rateLimit }).end();
@@ -60,9 +63,16 @@ let receiver: FakeReceiver;
 let webhook: WebhookConnector;
 let controller: AbortController;
 let clock: number;
+let dataDir: string;
 const receive = vi.fn(async (_message: unknown) => "answer");
 const settings = () => ({ enabled: true, url: receiver.url, ownerIds: ["ann", "ben"], secretEnv: "TEST_WEBHOOK" });
-const make = (env: NodeJS.ProcessEnv = { TEST_WEBHOOK: SECRET }) => new WebhookConnector(settings(), receive, { env, reconnectMs: 20, checkEveryMs: 50, now: () => clock });
+const make = (env: NodeJS.ProcessEnv = { TEST_WEBHOOK: SECRET }) => new WebhookConnector(settings(), receive, dataDir, { env, reconnectMs: 20, checkEveryMs: 50, now: () => clock });
+const seenFile = () => join(dataDir, "webhook-seen.json");
+function restart() {
+  webhook.stop();
+  webhook = make();
+  webhook.start(controller.signal);
+}
 const settledOf = (answer: Promise<unknown>) => Promise.race([answer, new Promise((resolve) => setTimeout(() => resolve("still open"), 60))]);
 
 function signed(payload: unknown, over: { key?: Buffer; id?: string; at?: number } = {}) {
@@ -86,6 +96,7 @@ async function asked(text: string) {
 beforeEach(async () => {
   receive.mockReset().mockImplementation(async () => "answer");
   clock = Date.now();
+  dataDir = mkdtempSync(join(tmpdir(), "webhook-data-"));
   receiver = new FakeReceiver();
   await receiver.start();
   controller = new AbortController();
@@ -137,6 +148,84 @@ it("takes a message once, however often it is sent again", async () => {
   clock += 60_000;
   expect(webhook.accept(once).status).toBe(401);
   await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+});
+
+it("starts one job per id, over a restart and when it is signed again later", async () => {
+  const early = signed(message({ text: "job: once" }), { at: clock + 60_000 });
+  expect(webhook.accept(early).status).toBe(202);
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+  clock += 1000;
+  restart();
+  expect(webhook.accept(early)).toEqual({ status: 200, body: { ok: true, repeated: true } });
+  clock += 24 * 3600_000;
+  restart();
+  expect(send(message({ text: "job: once" }), { id: early.id })).toEqual({ status: 200, body: { ok: true, repeated: true } });
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(receive).toHaveBeenCalledTimes(1);
+});
+
+it("refuses all that could have come before the start when its list of ids is damaged", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const early = signed(message(), { at: clock + 299_000 });
+  expect(webhook.accept(early).status).toBe(202);
+  for (const damaged of ["[[\"msg", "{}", "[[1,2]]"]) {
+    writeFileSync(seenFile(), damaged);
+    restart();
+    expect(webhook.accept(early).status).toBe(401);
+  }
+  expect(warn).toHaveBeenCalledTimes(3);
+  clock += 301_000;
+  expect(send(message()).status).toBe(202);
+  warn.mockRestore();
+});
+
+it("takes nothing it cannot note down, and takes it once that works again", async () => {
+  mkdirSync(`${seenFile()}.tmp`);
+  const given = signed(message());
+  expect(webhook.accept(given).status).toBe(503);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  expect(receive).not.toHaveBeenCalled();
+  rmSync(`${seenFile()}.tmp`, { recursive: true });
+  expect(webhook.accept(given).status).toBe(202);
+});
+
+it("does not count a refused message as taken", () => {
+  const id = "msg_refused";
+  expect(send(message({ text: " " }), { id }).status).toBe(400);
+  expect(send({ type: "answer", user: "ann", question: randomUUID(), answer: "allow" }, { id }).status).toBe(409);
+  expect(send(message(), { id }).status).toBe(202);
+  expect(JSON.parse(readFileSync(seenFile(), "utf8"))).toHaveLength(1);
+});
+
+it("refuses new messages when its list of ids is full, and still knows the old ones", () => {
+  const until = Math.floor(clock / 1000) + 1000;
+  writeFileSync(seenFile(), JSON.stringify(Array.from({ length: MAX_SEEN_IDS }, (_, n) => [`msg_${n}`, until])));
+  restart();
+  expect(send(message()).status).toBe(429);
+  expect(send(message(), { id: "msg_7" }).status).toBe(200);
+  clock += 1_001_000;
+  expect(send(message()).status).toBe(202);
+});
+
+it("takes only ids of 1 to 128 letters, digits, - and _", () => {
+  for (const id of ["", "a.b", "a b", "msg\n", "é", "x".repeat(129)]) expect(send(message(), { id }).status, id).toBe(401);
+  expect(send(message(), { id: "x".repeat(128) }).status).toBe(202);
+  expect(send(message(), { id: "__proto__" }).status).toBe(202);
+  restart();
+  expect(send(message(), { id: "__proto__" }).status).toBe(200);
+});
+
+it("does not follow a redirect", async () => {
+  const other = new FakeReceiver();
+  await other.start();
+  try {
+    receiver.redirectTo = other.url;
+    await expect(webhook.send("desk", "private")).rejects.toThrow("Webhook delivery failed");
+    expect(other.got).toEqual([]);
+    expect(webhook.status().state).toBe("error");
+  } finally {
+    await other.close();
+  }
 });
 
 it("accepts any of several signatures, for a change of secret at the sender", () => {
@@ -209,7 +298,7 @@ it("is not reachable while its address fails, and comes back by itself", async (
 
 it("waits as long as a rate limit says and sends the same id again", async () => {
   webhook.stop();
-  webhook = new WebhookConnector(settings(), receive, { env: { TEST_WEBHOOK: SECRET }, reconnectMs: 20 });
+  webhook = new WebhookConnector(settings(), receive, dataDir, { env: { TEST_WEBHOOK: SECRET }, reconnectMs: 20 });
   webhook.start(controller.signal);
   await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
   receiver.rateLimit = "1";

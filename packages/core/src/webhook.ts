@@ -1,8 +1,10 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { WebhookSettings } from "./connector-config.js";
 import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
+import { SeenIds } from "./seen-ids.js";
 
 const SECRET_PREFIX = "whsec_";
 const SECRET_TEXT = /^whsec_[A-Za-z0-9+/]+={0,2}$/;
@@ -13,13 +15,13 @@ const MESSAGE_ID = /^[\w-]{1,128}$/;
 const UNIX_SECONDS = /^\d{1,12}$/;
 const CHANNEL = /^[\w.:@/+-]{1,128}$/;
 const TOLERANCE_SECONDS = 5 * 60;
-const MAX_REMEMBERED = 10_000;
 const REQUEST_TIMEOUT = 20_000;
 const CHECK_EVERY_MS = 60_000;
 const FIRST_BACKOFF_MS = 1000;
 const MAX_BACKOFF = 60_000;
 const APPROVAL_TIMEOUT = 10 * 60_000;
 const DELIVERY_FAILURE = "Webhook delivery failed";
+const SEEN_FILE = "webhook-seen.json";
 
 interface Options {
   env?: NodeJS.ProcessEnv;
@@ -74,13 +76,14 @@ export class WebhookConnector implements Connector, WebhookReceiver {
   private controller: AbortController | undefined;
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
-  private startedAt = 0;
+  private oldestAccepted = 0;
   private readonly approvals = new Approvals();
-  private readonly remembered = new Map<string, number>();
+  private readonly seen: SeenIds;
   private readonly inbox: Inbox;
 
-  constructor(private readonly settings: WebhookSettings, receive: (message: ConnectorMessage) => Promise<string>, private readonly options: Options = {}) {
-    this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { this.error = "Webhook message handling failed"; });
+  constructor(private readonly settings: WebhookSettings, receive: (message: ConnectorMessage) => Promise<string>, dataDir: string, private readonly options: Options = {}) {
+    this.seen = new SeenIds(join(dataDir, SEEN_FILE));
+    this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { if (this.state === "connected") this.error = "Webhook message handling failed"; });
   }
 
   status(): ConnectorStatus {
@@ -94,7 +97,11 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     const stop = () => this.stop();
     signal.addEventListener("abort", stop, { once: true });
     controller.signal.addEventListener("abort", () => signal.removeEventListener("abort", stop), { once: true });
-    this.startedAt = this.nowSeconds();
+    this.oldestAccepted = this.nowSeconds();
+    if (!this.seen.load()) {
+      this.oldestAccepted += TOLERANCE_SECONDS + 1;
+      console.warn(`${SEEN_FILE} cannot be read, so the webhook refuses messages for the next ${TOLERANCE_SECONDS / 60} minutes to take none twice.`);
+    }
     this.state = "connecting";
     void this.keepChecking(controller.signal);
   }
@@ -105,6 +112,11 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     this.approvals.closeAll();
     this.state = "stopped";
     this.error = undefined;
+  }
+
+  private showProblem(problem: string): void {
+    this.state = "error";
+    this.error = problem;
   }
 
   private nowSeconds(): number {
@@ -163,10 +175,7 @@ export class WebhookConnector implements Connector, WebhookReceiver {
       if (!response.ok) throw new Error(DELIVERY_FAILURE);
     } catch (error) {
       const problem = error instanceof SecretError ? error.message : DELIVERY_FAILURE;
-      if (!signal.aborted) {
-        this.state = "error";
-        this.error = problem;
-      }
+      if (!signal.aborted) this.showProblem(problem);
       throw new Error(problem);
     }
     if (signal.aborted) return;
@@ -179,17 +188,24 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     const { id, timestamp, signature, body } = request;
     const isWellFormed = id !== undefined && timestamp !== undefined && signature !== undefined && MESSAGE_ID.test(id) && UNIX_SECONDS.test(timestamp);
     if (!isWellFormed || !this.isAuthentic({ id, timestamp, signature, body })) return refuse(401, "the signature, the time or the id of this webhook is not accepted");
-    this.forgetExpired();
-    if (this.remembered.has(id)) return { status: 200, body: { ok: true, repeated: true } };
-    if (this.remembered.size >= MAX_REMEMBERED) return refuse(429, "too many messages, try again later");
-    const reply = this.take(parsedBody(body));
-    if ("ok" in reply.body) this.remembered.set(id, Number(timestamp) + TOLERANCE_SECONDS);
-    return reply;
+    const now = this.nowSeconds();
+    this.seen.forgetExpired(now);
+    if (this.seen.has(id)) return { status: 200, body: { ok: true, repeated: true } };
+    if (this.seen.isFull) return refuse(429, "too many messages, try again later");
+    const read = this.read(parsedBody(body));
+    if (typeof read !== "function") return read;
+    try {
+      this.seen.add(id, now);
+    } catch {
+      return refuse(503, "the id of this webhook could not be kept, so it is not taken; try again later");
+    }
+    read();
+    return { status: 202, body: { ok: true } };
   }
 
   private isAuthentic(request: { id: string; timestamp: string; signature: string; body: string }): boolean {
     const at = Number(request.timestamp);
-    if (Math.abs(this.nowSeconds() - at) > TOLERANCE_SECONDS || at < this.startedAt) return false;
+    if (Math.abs(this.nowSeconds() - at) > TOLERANCE_SECONDS || at < this.oldestAccepted) return false;
     try {
       return isSigned(this.key(), request);
     } catch {
@@ -197,32 +213,28 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     }
   }
 
-  private forgetExpired(): void {
-    const now = this.nowSeconds();
-    for (const [id, until] of this.remembered) if (until < now) this.remembered.delete(id);
-  }
-
-  private take(given: RecordValue): WebhookReply {
+  private read(given: RecordValue): WebhookReply | (() => void) {
     if (typeof given.user !== "string" || !this.settings.ownerIds.includes(given.user)) return refuse(403, "this user is not one of connectors.webhook.ownerIds");
-    if (given.type === "answer") return this.takeAnswer(given, given.user);
-    if (given.type === "message") return this.takeMessage(given, given.user);
+    if (given.type === "answer") return this.readAnswer(given, given.user);
+    if (given.type === "message") return this.readMessage(given, given.user);
     return refuse(400, "type must be message or answer");
   }
 
-  private takeAnswer(given: RecordValue, user: string): WebhookReply {
-    if (typeof given.question !== "string" || (given.answer !== "allow" && given.answer !== "deny")) return refuse(400, 'an answer needs question, the id it was asked with, and answer, "allow" or "deny"');
-    const result = this.approvals.answer(given.question, user, given.answer === "allow");
-    if (result === "not asked") return refuse(403, "this question was put to someone else");
-    if (result === "not waiting") return refuse(409, "this question is not waiting for an answer");
-    return { status: 202, body: { ok: true } };
+  private readAnswer(given: RecordValue, user: string): WebhookReply | (() => void) {
+    const { question } = given;
+    if (typeof question !== "string" || (given.answer !== "allow" && given.answer !== "deny")) return refuse(400, 'an answer needs question, the id it was asked with, and answer, "allow" or "deny"');
+    const standing = this.approvals.standing(question, user);
+    if (standing === "not asked") return refuse(403, "this question was put to someone else");
+    if (standing === "not waiting") return refuse(409, "this question is not waiting for an answer");
+    return () => this.approvals.answer(question, user, given.answer === "allow");
   }
 
-  private takeMessage(given: RecordValue, user: string): WebhookReply {
+  private readMessage(given: RecordValue, user: string): WebhookReply | (() => void) {
     const { channel, text } = given;
     if (typeof channel !== "string" || !CHANNEL.test(channel)) return refuse(400, "channel must be 1 to 128 letters, digits or . : @ / + - _");
     if (typeof text !== "string" || !text.trim() || text.length > MAX_TEXT) return refuse(400, `text must be 1 to ${MAX_TEXT} characters`);
-    if (!this.inbox.accept({ connector: this.id, channel, user, text }, this.signal())) return refuse(429, "too many messages are waiting, try again later");
-    return { status: 202, body: { ok: true } };
+    if (this.inbox.isFull) return refuse(429, "too many messages are waiting, try again later");
+    return () => void this.inbox.accept({ connector: this.id, channel, user, text }, this.signal());
   }
 
   async send(channel: string, text: string): Promise<void> {
