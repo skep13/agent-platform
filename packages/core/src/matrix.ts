@@ -18,7 +18,7 @@ const APPROVAL_TIMEOUT = 10 * 60_000;
 const YES = "✅";
 const NO = "❌";
 const EMOJI_STYLE = /\uFE0F/g;
-const QUOTED_LINES = /^(?:>[^\n]*(?:\n|$))+\n?/;
+const REPLY_FALLBACK = /^> (?:\* )?<@[^\s>]+>[^\n]*\n(?:>[^\n]*\n)*\n/;
 const API_FAILURE = "Matrix request failed";
 const CONNECTION_FAILURE = "Matrix connection failed";
 const ENCRYPTED_ROOM = "The Matrix room is encrypted, which this connector cannot read; use a room without encryption";
@@ -51,8 +51,9 @@ function syncFilter(roomId: string): string {
 
 function ownWords(content: RecordValue): string {
   const body = String(content.body);
-  const isReply = object(object(content["m.relates_to"])["m.in_reply_to"]).event_id !== undefined;
-  return isReply ? body.replace(QUOTED_LINES, "") : body;
+  const relation = object(content["m.relates_to"]);
+  const isReply = typeof object(relation["m.in_reply_to"]).event_id === "string" && relation.is_falling_back !== true;
+  return isReply ? body.replace(REPLY_FALLBACK, "") : body;
 }
 
 export class MatrixConnector implements Connector {

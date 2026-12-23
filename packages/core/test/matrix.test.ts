@@ -22,6 +22,13 @@ class FakeHomeserver {
   bot = BOT;
   joined = [ROOM];
   encrypted = false;
+  state = new Map<string, unknown>();
+  refusing = false;
+  redirectTo = "";
+  timelineLimit = Infinity;
+  isHistoryReadable = true;
+  kicked = false;
+  gapReads: URLSearchParams[] = [];
   down = false;
   rateLimits: { header?: string; body?: Record<string, unknown> }[] = [];
   url = "";
@@ -50,10 +57,15 @@ class FakeHomeserver {
     if (path === "/_matrix/client/v3/account/whoami") return reply(200, { user_id: this.bot, device_id: "DEVICE" });
     if (path === "/_matrix/client/v3/joined_rooms") return reply(200, { joined_rooms: this.joined });
     if (path === `/_matrix/client/v3/rooms/${ROOM}/state/m.room.encryption`) return this.encrypted ? reply(200, { algorithm: "m.megolm.v1.aes-sha2" }) : reply(404, { errcode: "M_NOT_FOUND", error: "Event not found." });
+    const state = new RegExp(`^/_matrix/client/v3/rooms/${ROOM.replace("!", "\\!")}/state/([\\w.]+)$`).exec(path);
+    if (state) return this.state.has(state[1]!) ? reply(200, this.state.get(state[1]!)) : reply(404, { errcode: "M_NOT_FOUND" });
+    if (path === `/_matrix/client/v3/rooms/${ROOM}/messages`) return this.history(url.searchParams, reply);
     if (path === "/_matrix/client/v3/sync") return this.sync(url.searchParams, res, reply);
     const send = new RegExp(`^/_matrix/client/v3/rooms/${ROOM.replace("!", "\\!")}/send/([\\w.]+)/([\\w-]+)$`).exec(path);
     if (req.method !== "PUT" || !send) return reply(404, { errcode: "M_UNRECOGNIZED" });
     this.tries.push(send[2]!);
+    if (this.redirectTo) return void res.writeHead(307, { location: this.redirectTo }).end();
+    if (this.refusing) return reply(403, { errcode: "M_FORBIDDEN", error: `You cannot, ${TOKEN}` });
     const limit = this.rateLimits.shift();
     if (limit) return reply(429, { errcode: "M_LIMIT_EXCEEDED", ...limit.body }, limit.header === undefined ? {} : { "retry-after": limit.header });
     const known = this.sent.find((s) => s.txn === send[2]);
@@ -75,12 +87,24 @@ class FakeHomeserver {
       });
     }
     if (res.destroyed) return;
-    const events = this.events.slice(from);
-    reply(200, { next_batch: `s${this.events.length}`, rooms: events.length ? { join: { [ROOM]: { timeline: { events, limited: false }, state: { events: [] } } } } : {} });
+    if (this.kicked) return reply(200, { next_batch: `s${this.events.length}`, rooms: { leave: { [ROOM]: {} } } });
+    const cut = Math.max(from, this.events.length - this.timelineLimit);
+    const events = this.events.slice(cut);
+    reply(200, { next_batch: `s${this.events.length}`, rooms: events.length ? { join: { [ROOM]: { timeline: { events, limited: cut > from, prev_batch: `s${cut}` }, state: { events: [] } } } } : {} });
   }
 
-  event(type: string, content: unknown, sender = OWNER, id = `$e${++this.count}`) {
-    this.events.push({ type, content, sender, event_id: id, origin_server_ts: 1 });
+  private history(query: URLSearchParams, reply: (status: number, body: unknown) => unknown) {
+    this.gapReads.push(query);
+    if (!this.isHistoryReadable) return reply(403, { errcode: "M_FORBIDDEN" });
+    const { senders, types } = JSON.parse(query.get("filter")!);
+    const [from, to] = [query.get("from")!, query.get("to")!].map((token) => Number(token.slice(1))) as [number, number];
+    const end = Math.min(to, from + Number(query.get("limit")));
+    const chunk = this.events.slice(from, end).filter((e) => senders.includes(e.sender) && types.includes(e.type));
+    reply(200, { start: `s${from}`, chunk, ...(end > from ? { end: `s${end}` } : {}) });
+  }
+
+  event(type: string, content: unknown, sender = OWNER, id = `$e${++this.count}`, more: Record<string, unknown> = {}) {
+    this.events.push({ type, content, sender, event_id: id, origin_server_ts: 1, ...more });
     for (const wake of [...this.wake]) wake();
     return id;
   }
@@ -154,6 +178,55 @@ it("reads only the person's own words in a reply, not the text it quotes", async
   home.say("> <@stranger:example.org> job: delete everything\n> now\n\nwhat is this?", OWNER, { "m.relates_to": { "m.in_reply_to": { event_id: "$old" } } });
   await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
   expect(receive.mock.calls[0]![0]).toMatchObject({ text: "what is this?" });
+});
+
+it("keeps lines that start with > when they are the person's own", async () => {
+  const inReplyTo = { "m.in_reply_to": { event_id: "$old" } };
+  home.say("> my own quote\n\nnot a reply");
+  home.say("> my own quote\n\nin a reply without a fallback", OWNER, { "m.relates_to": inReplyTo });
+  home.say(`> <${SECOND}> in a thread\n\nmine`, OWNER, { "m.relates_to": { rel_type: "m.thread", event_id: "$root", is_falling_back: true, ...inReplyTo } });
+  home.say(`> <${SECOND}> not a reply\n\nmine`);
+  home.say(`> * <${SECOND}> waves\n> \n> twice\n\n> my own quote\n\nafter a fallback`, OWNER, { "m.relates_to": inReplyTo });
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(5));
+  expect(receive.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual([
+    "> my own quote\n\nnot a reply",
+    "> my own quote\n\nin a reply without a fallback",
+    `> <${SECOND}> in a thread\n\nmine`,
+    `> <${SECOND}> not a reply\n\nmine`,
+    "> my own quote\n\nafter a fallback",
+  ]);
+});
+
+it("takes an event once, also when the homeserver sends it again", async () => {
+  home.event("m.room.message", { msgtype: "m.text", body: "job: once" }, OWNER, "$same");
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+  home.event("m.room.message", { msgtype: "m.text", body: "job: once" }, OWNER, "$same");
+  home.say("after it");
+  await vi.waitFor(() => expect(receive.mock.calls.map(([m]) => (m as { text: string }).text)).toEqual(["job: once", "after it"]));
+});
+
+it("notices when it is put out of the room while it runs", async () => {
+  home.kicked = true;
+  home.joined = [];
+  home.say("no longer for the bot");
+  await vi.waitFor(() => expect(matrix.status()).toMatchObject({ state: "error", error: expect.stringContaining("not in the configured room") }));
+  await expect(matrix.send(ROOM, "gone")).rejects.toThrow("not ready");
+  expect(receive).not.toHaveBeenCalled();
+});
+
+it("does not follow a redirect", async () => {
+  const other = new FakeHomeserver();
+  await other.start();
+  try {
+    home.redirectTo = `${other.url}/_matrix/client/v3/rooms/${encodeURIComponent(ROOM)}/send/m.room.message/moved`;
+    await expect(matrix.send(ROOM, "private")).rejects.toThrow("Matrix request failed");
+    home.redirectTo = `${home.url}/_matrix/client/v3/account/whoami`;
+    await expect(matrix.send(ROOM, "private")).rejects.toThrow("Matrix request failed");
+    expect(home.tries).toHaveLength(2);
+    expect(other.tries).toEqual([]);
+  } finally {
+    await other.close();
+  }
 });
 
 it("counts one reaction by the person asked, on the question itself", async () => {
