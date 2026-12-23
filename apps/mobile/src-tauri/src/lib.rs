@@ -105,6 +105,7 @@ fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
     builder
         .invoke_handler(tauri::generate_handler![
             commands::open_phone,
+            commands::dismiss_warning,
             commands::read_invitation,
             commands::pair_phone,
             commands::sign_out,

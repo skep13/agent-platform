@@ -1,5 +1,5 @@
 use crate::{allow_phone_page, assemble, device::Rehearsal, held, refuse_every_device, AppHandle, Runtime, Shell, WebviewWindow, WINDOW};
-use phone_link::address::CoreAddress;
+use phone_link::{address::CoreAddress, vault::Vault};
 use serde_json::{json, Value};
 use std::sync::atomic::Ordering::SeqCst;
 use tauri::{
@@ -145,7 +145,7 @@ fn the_first_page_needs_the_key_too() {
 #[test]
 fn the_phone_page_may_not_pair_read_codes_or_use_a_plugin() {
     let app = PhoneApp::at_the_phone_page();
-    for command in ["open_phone", "read_invitation", "pair_phone", "plugin:opener|open_url", "plugin:notification|notify"] {
+    for command in ["open_phone", "dismiss_warning", "read_invitation", "pair_phone", "plugin:opener|open_url", "plugin:notification|notify"] {
         let answer = app.call(command, json!({ "scanned": "x", "address": "x", "code": "x", "acceptsUnencrypted": true, "url": "https://a.example", "options": {} }));
         assert!(answer.unwrap_err().contains("not allowed"), "{command}");
     }
@@ -162,15 +162,35 @@ fn signing_out_wipes_the_web_data_and_goes_back_to_the_first_page() {
 }
 
 #[test]
-fn signing_out_says_what_could_not_be_wiped_once_on_the_first_page() {
+fn the_first_page_says_what_could_not_be_wiped_until_it_is_wiped_or_dismissed() {
     let app = PhoneApp::at_the_phone_page();
     app.rehearsal().fails.store(true, SeqCst);
     app.call("sign_out", json!({})).unwrap();
     assert!(app.is_at_its_start_page());
     let opened = app.call("open_phone", json!({})).unwrap();
     assert_eq!(opened, json!({ "state": "leftBehind", "text": "This phone could not wipe the web data." }));
+    assert_eq!(app.call("open_phone", json!({})).unwrap(), opened);
     assert_eq!(app.call("sign_out", json!({})).unwrap(), opened["text"]);
     assert_eq!(app.rehearsal().wipes.load(SeqCst), 2);
+    assert_eq!(app.call("open_phone", json!({})).unwrap(), opened);
+    app.call("dismiss_warning", json!({})).unwrap();
+    assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "notPaired" }));
+    app.call("sign_out", json!({})).unwrap();
+    app.rehearsal().fails.store(false, SeqCst);
+    assert_eq!(app.call("sign_out", json!({})).unwrap(), Value::Null);
+    assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "notPaired" }));
+}
+
+#[test]
+fn the_first_page_warns_of_a_token_that_may_still_work_until_it_is_dismissed() {
+    let app = PhoneApp::at_its_start_page();
+    app.rehearsal().vault.write("not a record").unwrap();
+    let warning = app.call("sign_out", json!({})).unwrap();
+    assert!(warning.as_str().unwrap().contains("may still be valid"));
+    assert_eq!(app.call("sign_out", json!({})).unwrap(), warning);
+    *held(&app.shell().sign_out_warning) = None;
+    assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "leftBehind", "text": warning }));
+    app.call("dismiss_warning", json!({})).unwrap();
     assert_eq!(app.call("open_phone", json!({})).unwrap(), json!({ "state": "notPaired" }));
 }
 

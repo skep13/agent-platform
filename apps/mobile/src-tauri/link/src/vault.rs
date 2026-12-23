@@ -21,6 +21,20 @@ pub trait Vault: Send + Sync {
     fn clear(&self) -> Result<(), String>;
 }
 
+impl<V: Vault> Vault for std::sync::Arc<V> {
+    fn read(&self) -> Result<Option<String>, String> {
+        self.as_ref().read()
+    }
+
+    fn write(&self, secret: &str) -> Result<(), String> {
+        self.as_ref().write(secret)
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        self.as_ref().clear()
+    }
+}
+
 #[derive(Default)]
 pub struct MemoryVault(std::sync::Mutex<Option<String>>);
 

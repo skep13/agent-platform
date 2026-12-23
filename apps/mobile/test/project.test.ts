@@ -29,7 +29,7 @@ describe("what a page inside the phone app may call", () => {
 
   it("keeps the camera and pairing for the app's own page", () => {
     const own = capabilities.flatMap((capability) => capability.permissions as string[]);
-    expect(own.filter((permission) => !permission.startsWith("barcode-scanner:")).sort()).toEqual(["allow-open-phone", "allow-open-share-link", "allow-pair-phone", "allow-read-invitation", "allow-sign-out"]);
+    expect(own.filter((permission) => !permission.startsWith("barcode-scanner:")).sort()).toEqual(["allow-dismiss-warning", "allow-open-phone", "allow-open-share-link", "allow-pair-phone", "allow-read-invitation", "allow-sign-out"]);
     expect(own.filter((permission) => /default$|\*/.test(permission))).toEqual([]);
   });
 

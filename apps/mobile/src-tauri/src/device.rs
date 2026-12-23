@@ -21,14 +21,15 @@ mod trial {
         Manager,
     };
 
-    pub type DeviceVault = phone_link::vault::MemoryVault;
+    pub type DeviceVault = std::sync::Arc<phone_link::vault::MemoryVault>;
 
     pub fn init() -> TauriPlugin<Runtime> {
         Builder::new("device")
             .setup(|app, _| {
-                app.manage(Shell::new(DeviceVault::default())?);
+                let vault = DeviceVault::default();
                 #[cfg(test)]
-                app.manage(Rehearsal::default());
+                app.manage(Rehearsal { vault: vault.clone(), ..Default::default() });
+                app.manage(Shell::new(vault)?);
                 Ok(())
             })
             .build()
@@ -42,6 +43,7 @@ mod trial {
     #[cfg(test)]
     #[derive(Default)]
     pub struct Rehearsal {
+        pub vault: DeviceVault,
         pub fails: std::sync::atomic::AtomicBool,
         pub wipes: std::sync::atomic::AtomicUsize,
     }

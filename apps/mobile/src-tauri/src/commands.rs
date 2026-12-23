@@ -1,7 +1,7 @@
 use crate::{allow_phone_page, device, held, open_in_browser, AppHandle, Shell, WebviewWindow};
 use phone_link::{
     address::{read_share_link, Invitation},
-    phone::{Notice, Opening},
+    phone::{Notice, Opening, TOKEN_MAY_STILL_WORK},
 };
 use serde::Serialize;
 use tauri::State;
@@ -45,6 +45,7 @@ fn on_start_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<bo
 fn go_to_phone_page(app: &AppHandle, window: &WebviewWindow, shell: &Shell) -> Result<Opened, String> {
     match shell.phone.open() {
         Opening::NotPaired => Ok(Opened::NotPaired),
+        Opening::TokenMayStillWork => Ok(Opened::LeftBehind { text: TOKEN_MAY_STILL_WORK.into() }),
         Opening::Problem { address, text } => Ok(Opened::Problem { address, text }),
         Opening::Page { address, url } => {
             allow_phone_page(app, shell, &address)?;
@@ -64,10 +65,17 @@ fn go_to_start_page(window: &WebviewWindow, shell: &Shell) -> Result<(), String>
 pub fn open_phone(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<Opened, String> {
     let here = window.url().map_err(|error| error.to_string())?;
     held(&shell.start_page).get_or_insert(here);
-    if let Some(text) = held(&shell.sign_out_warning).take() {
+    if let Some(text) = held(&shell.sign_out_warning).clone() {
         return Ok(Opened::LeftBehind { text });
     }
     go_to_phone_page(&app, &window, &shell)
+}
+
+#[tauri::command(async)]
+pub fn dismiss_warning(shell: State<'_, Shell>) -> Result<(), String> {
+    shell.phone.dismiss_warning()?;
+    *held(&shell.sign_out_warning) = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -89,8 +97,8 @@ pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, 
     }
     *held(&shell.core) = None;
     let warning = shell.phone.sign_out(device::web_data(&app, &window)).warning();
+    held(&shell.sign_out_warning).clone_from(&warning);
     if !is_on_start_page {
-        held(&shell.sign_out_warning).clone_from(&warning);
         go_to_start_page(&window, &shell)?;
     }
     Ok(warning)

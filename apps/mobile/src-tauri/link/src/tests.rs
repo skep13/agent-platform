@@ -2,7 +2,7 @@ use crate::{
     address::{read_share_link, travel, CoreAddress, Invitation, Travel},
     core::CoreClient,
     page::PageKey,
-    phone::{Notice, Opening, Phone},
+    phone::{Notice, Opening, Phone, Token},
     vault::{MemoryVault, Pairing, Vault},
     wipe::WipeStep,
 };
@@ -11,7 +11,10 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering::SeqCst},
+        Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -305,7 +308,7 @@ fn a_token_is_not_sent_to_something_that_only_took_the_address() {
         let core = FakeCore::start(kind);
         let phone = core.paired_phone(HOME);
         assert!(problem(phone.open()).contains("could not prove"));
-        assert_eq!(phone.sign_out(Vec::new()).token_ended, false);
+        assert_eq!(phone.sign_out(Vec::new()).token, Token::MayStillWork);
         assert_eq!(core.requests().len(), 2);
         assert!(!core.heard_token());
     }
@@ -327,7 +330,7 @@ fn signing_out_wipes_the_phone_and_ends_its_token() {
     phone.set_notifications(true).unwrap();
     assert!(phone.wants_notifications());
     let done = phone.sign_out(Vec::new());
-    assert!(done.was_paired && done.token_ended);
+    assert_eq!(done.token, Token::Ended);
     assert_eq!(done.warning(), None);
     assert_eq!(phone.open(), Opening::NotPaired);
     assert!(!phone.wants_notifications());
@@ -341,16 +344,98 @@ fn signing_out_wipes_the_phone_when_the_core_is_away_or_the_record_is_damaged() 
     let away = FakeCore { address: closed, seen: Arc::default() }.paired_phone(HOME);
     problem(away.open());
     let done = away.sign_out(Vec::new());
-    assert!(done.was_paired && !done.token_ended);
+    assert_eq!(done.token, Token::MayStillWork);
     assert!(done.warning().unwrap().contains("annex token revoke"));
-    assert_eq!(away.open(), Opening::NotPaired);
+    assert_eq!(away.pairing(), Ok(None));
 
     let vault = MemoryVault::default();
     vault.write("not a record").unwrap();
     let damaged = Phone::new(vault);
     assert!(problem(damaged.open()).contains("cannot be read"));
-    assert_eq!(damaged.sign_out(Vec::new()).warning(), None);
-    assert_eq!(damaged.open(), Opening::NotPaired);
+    assert!(damaged.sign_out(Vec::new()).warning().unwrap().contains("may still be valid"));
+    assert_eq!(damaged.pairing(), Ok(None));
+}
+
+#[derive(Default)]
+struct FaultyVault {
+    entry: MemoryVault,
+    cannot_read: AtomicBool,
+    cannot_write: bool,
+}
+
+impl Vault for FaultyVault {
+    fn read(&self) -> Result<Option<String>, String> {
+        if self.cannot_read.load(SeqCst) { Err("the key store is locked".into()) } else { self.entry.read() }
+    }
+
+    fn write(&self, secret: &str) -> Result<(), String> {
+        if self.cannot_write { Err("no room".into()) } else { self.entry.write(secret) }
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        self.cannot_read.store(false, SeqCst);
+        self.entry.clear()
+    }
+}
+
+#[test]
+fn an_entry_that_cannot_be_read_never_counts_as_signed_out_at_the_core() {
+    for cannot_write in [false, true] {
+        let vault = FaultyVault { cannot_read: true.into(), cannot_write, ..Default::default() };
+        let phone = Phone::new(vault);
+        let first = phone.sign_out(Vec::new());
+        assert_eq!(first.token, Token::MayStillWork);
+        assert_eq!(phone.sign_out(Vec::new()), first);
+        assert_eq!(phone.open(), Opening::TokenMayStillWork);
+        assert_eq!(phone.pair(HOME, CODE, true).unwrap_err(), first.warning().unwrap());
+        phone.dismiss_warning().unwrap();
+        assert_eq!(phone.open(), Opening::NotPaired);
+        assert_eq!(phone.sign_out(Vec::new()).warning(), None);
+    }
+}
+
+#[test]
+fn the_warning_about_the_token_outlives_the_app_and_holds_no_secret() {
+    let vault = Arc::new(MemoryVault::default());
+    vault.write("not a record").unwrap();
+    Phone::new(vault.clone()).sign_out(Vec::new());
+    assert_eq!(Phone::new(vault.clone()).open(), Opening::TokenMayStillWork);
+    assert_eq!(vault.read().unwrap().unwrap(), "the token may still work");
+    Phone::new(vault.clone()).dismiss_warning().unwrap();
+    assert_eq!(vault.read().unwrap(), None);
+}
+
+#[test]
+fn the_warning_is_kept_before_the_core_is_asked_and_goes_when_the_token_ends() {
+    let core = FakeCore::start(Kind::Core);
+    let vault = Arc::new(core.kept_entry(HOME));
+    let notes = Arc::new(Mutex::new(Vec::new()));
+    let watched = WatchedVault { entry: vault.clone(), notes: notes.clone(), heard: core.seen.clone() };
+    let phone = Phone::with_client(watched, CoreClient::that_finds(Always(core.address)));
+    assert_eq!(phone.sign_out(Vec::new()).token, Token::Ended);
+    assert_eq!(*notes.lock().unwrap(), [0]);
+    assert_eq!((phone.open(), vault.read().unwrap()), (Opening::NotPaired, None));
+}
+
+struct WatchedVault {
+    entry: Arc<MemoryVault>,
+    notes: Arc<Mutex<Vec<usize>>>,
+    heard: Arc<Mutex<Vec<String>>>,
+}
+
+impl Vault for WatchedVault {
+    fn read(&self) -> Result<Option<String>, String> {
+        self.entry.read()
+    }
+
+    fn write(&self, secret: &str) -> Result<(), String> {
+        self.notes.lock().unwrap().push(self.heard.lock().unwrap().len());
+        self.entry.write(secret)
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        self.entry.clear()
+    }
 }
 
 #[test]
@@ -395,7 +480,7 @@ fn every_step_of_the_wipe_runs_whatever_the_others_do() {
     assert_eq!(*ran.lock().unwrap(), ["the cookies", "the cache", "the notifications"]);
     assert_eq!(done.left_behind, ["the address and token of your core", "the cookies", "the notifications"]);
     assert_eq!(done.warning().unwrap(), "This phone could not wipe the address and token of your core, the cookies, the notifications.");
-    assert!(done.token_ended);
+    assert_eq!(done.token, Token::Ended);
 }
 
 #[test]

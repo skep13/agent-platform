@@ -108,8 +108,17 @@ async function signOut() {
   }
 }
 
+async function goOn() {
+  try {
+    await call("dismiss_warning");
+    await open();
+  } catch (error) {
+    showLeftBehind(wordsOf(error));
+  }
+}
+
 part("retry").addEventListener("click", open);
-part("go-on").addEventListener("click", open);
+part("go-on").addEventListener("click", goOn);
 part("forget").addEventListener("click", signOut);
 part("wipe-again").addEventListener("click", signOut);
 part("scan").addEventListener("click", scan);
