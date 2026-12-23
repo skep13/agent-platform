@@ -41,8 +41,8 @@ changes that touch the same files should be done one at a time, not in parallel.
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
 - `npm run docs` builds `docs-site/` (`apps/web/scripts/build-docs.mjs`; styles and scripts beside
-  it in `docs-site/`). A new file in `docs/` must go in `MENU` or `LEFT_OUT` there, or the web tests
-  fail; so does a broken link or heading in any page of the menu.
+  it in `docs-site/`). A new file in `docs/` or a package's README must go in `MENU` or `LEFT_OUT`
+  there, or the web tests fail; so does a broken link or heading in any page of the menu.
 - `annex share`, `shares`, `unshare`. The warning text is copied from `share-box.tsx`; a CLI test
   checks the two match.
 - Not tried: the site on a web host, a real phone, Safari, Firefox or a screen reader, and a link

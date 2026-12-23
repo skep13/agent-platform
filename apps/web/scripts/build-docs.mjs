@@ -11,6 +11,7 @@ export const MENU = [
   { title: "Using it", pages: ["docs/DESKTOP.md", "docs/PHONE.md", "docs/REMOTE-CODE.md", "docs/ACP.md", "docs/CONNECTORS.md", "docs/SUBSCRIPTIONS.md", "docs/EVALS.md"] },
   { title: "Running it", pages: ["docs/SERVICE.md", "docs/REMOTE.md", "docs/RELEASE-MACOS.md", "docs/DOCS-SITE.md"] },
   { title: "Reference", pages: ["docs/API.md", "docs/PROVIDERS.md"] },
+  { title: "Libraries", pages: ["packages/registry/README.md", "packages/router/README.md", "packages/agents/README.md"] },
   { title: "Project", pages: ["docs/ROADMAP.md", "docs/PLAN.md", "docs/NETWORK.md", "docs/ARTY.md"] },
 ];
 
@@ -43,7 +44,13 @@ export const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{
 const escapeHtml = (text) => text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const textOf = (node) => (node.type === "text" || node.type === "raw" ? node.value : (node.children ?? []).map(textOf).join(""));
 const oneLine = (text) => text.replace(/\s+/g, " ").trim();
-const pageFile = (source) => (source === START_PAGE ? "index.html" : `${posix.basename(source, ".md").toLowerCase()}.html`);
+
+function pageFile(source) {
+  if (source === START_PAGE) return "index.html";
+  const isLibrary = source.startsWith("packages/");
+  const name = isLibrary ? posix.dirname(source).replaceAll("/", "-") : posix.basename(source, ".md");
+  return `${name.toLowerCase()}.html`;
+}
 
 function indexHeadings(page) {
   return () => (tree) => {
@@ -174,9 +181,15 @@ function searchIndex(pages) {
   return `globalThis.SEARCH_INDEX = ${JSON.stringify(entries)};\n`;
 }
 
+function libraryReadmes(root) {
+  const packages = join(root, "packages");
+  if (!existsSync(packages)) return [];
+  return readdirSync(packages).map((name) => `packages/${name}/README.md`).filter((source) => existsSync(join(root, source)));
+}
+
 function checkPageList(root, listed, leftOut) {
   const docs = readdirSync(join(root, "docs")).filter((name) => name.endsWith(".md")).map((name) => `docs/${name}`);
-  const unplaced = [START_PAGE, ...docs].filter((source) => !listed.includes(source) && !leftOut.includes(source));
+  const unplaced = [START_PAGE, ...docs, ...libraryReadmes(root)].filter((source) => !listed.includes(source) && !leftOut.includes(source));
   const missing = listed.filter((source) => !existsSync(join(root, source)));
   const problems = [
     ...unplaced.map((source) => `${source} is in neither the menu nor the left-out list`),
