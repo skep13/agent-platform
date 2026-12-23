@@ -147,17 +147,22 @@ permissions, and with `-p` Claude Code shows no workspace trust prompt.
   has a `.codex` entry at its top; the task falls back to another worker
   unless it named the model. Where Codex looks for project `.rules` files
   was not verified.
-- opencode: its config docs say `opencode.json` or `opencode.jsonc` in the
-  project, or a `.opencode/` folder, can set MCP servers, plugins, commands
-  and permissions, and that the search runs up from the working folder. No
-  documented flag skips project config, so a run is refused before it is
-  counted when the worktree has any of the three at its top, or a folder above
-  it has one. Your home folder is passed over: what is there is your own.
+- opencode: `opencode.json` or `opencode.jsonc` in the project, or a
+  `.opencode/` folder, can set MCP servers, plugins, commands and permissions,
+  and the search runs up from the working folder. Run directly, opencode 2.2.6
+  started a command that an `opencode.json` in the worktree named, and one in
+  the folder above it; one only in the main checkout was not read. No flag in
+  its help skips project config, so a run is refused before it is counted when
+  the worktree has any of the three at its top, or a folder above it has one.
+  Your home folder is passed over: what is there is your own. `AGENTS.md` is
+  read as instructions.
 - ArtyCode: its docs say `.arty/settings.json` holds hooks (commands it runs)
-  and permission rules, and `.arty/mcp.json` MCP servers. No documented flag
+  and permission rules, and `.arty/mcp.json` MCP servers. No flag in its help
   turns project files off, so a run is refused when the worktree has a
-  `.arty` entry at its top. `ARTY.md` and `AGENTS.md` are only read as
-  instructions, as for the other CLIs.
+  `.arty` entry at its top. ArtyCode 1.6.1 also leaves out the hooks, MCP
+  servers, `ARTY.md` and `AGENTS.md` of a folder you have not trusted in a
+  terminal. Every job has a new folder, so **ArtyCode does not follow a
+  repository's `AGENTS.md` in a job**: put what matters in the task.
 
 ## opencode and ArtyCode
 
@@ -171,32 +176,50 @@ subscriptions:
   opencode:
     enabled: false
     command: opencode
-    args: ["run", "--", "{task}"]
+    args: ["run", "--standalone", "--", "{task}"]
     routeLabel: opencode with your own sign-ins
   artycode:
     enabled: false
     command: arty
-    args: ["--permission-mode", "auto-edit", "-p{task}"]
+    args: ["--permission-mode", "auto-edit", "--rules", "off", "-p{task}"]
     routeLabel: ArtyCode on your Arty brain
 ```
 
-Neither was installed here, so these defaults come from their docs
-(opencode.ai/docs, read 2026-12-19; ArtyCode's README and docs/permissions.md,
-same day) and were not run:
+These defaults were run on 2026-12-23 with opencode 2.2.6 and ArtyCode 1.6.1
+on Linux; see [What was run](#what-was-run).
 
-- opencode's documented one-shot form is `opencode run "<prompt>"`. Reading
-  the prompt from stdin is not documented, so the task goes as one argument
-  after `--`. Its permission rules allow edits and commands by default; add
-  `deny` rules in your own opencode config to narrow that. It signs in with
+- opencode: the task goes as one argument after `--`, so a task that starts
+  with `-` is still the prompt. `--standalone` gives the run a server of its
+  own. Without it, `opencode run` hands the work to opencode's background
+  service when you have one running, and that service carries on after Annex
+  stops the job or its time runs out, and has its own environment. **A config
+  whose `args` have `run` without `--standalone` is refused.** A config copied
+  from an earlier version of this page needs the flag added.
+- opencode's permission rules allow edits and commands by default, **also
+  outside the worktree**: in a test it wrote a file elsewhere without asking.
+  Add `deny` rules in your own opencode config to narrow that. A question it
+  wants to ask is cancelled, and it carries on.
+- opencode **with no model chosen and no sign-in turns to the models hosted at
+  opencode.ai**, which would send them your code. Set `model` in your own
+  opencode config before you turn the route on. It signs in with
   `opencode auth login` and keeps keys in its own database under
   `~/.local/share/opencode/`.
-- ArtyCode's `arty -p "<prompt>"` asks once and exits. `-p{task}` joins the
-  task to the flag, so a task that starts with `-` is still the prompt.
-  `--permission-mode auto-edit` lets it edit files without asking; a `-p` run
-  cannot answer a question, so commands it would ask about are not run. Use
-  `auto` to let it run commands too (its own sandbox exists only on Linux with
-  bubblewrap). Its key is in `~/.config/arty-cli/config.json` or
-  `ARTY_API_KEY`.
+- ArtyCode: `-p{task}` asks once and exits, and joins the task to the flag, so
+  a task that starts with `-` is still the prompt. ArtyCode reads a prompt that
+  starts with `/`, `!`, `#` or `?` as one of its chat commands: `!` runs a
+  command without asking, and `#` saves a note in place of doing the work. It
+  also drops a leading `=`. Annex puts a space before such a task, so it
+  arrives as a request.
+- `--rules off` turns off ArtyCode's own working rules for the run. With them
+  on, it writes `.arty/history.md` into the worktree. That file would be in the
+  diff, and since a `.arty` entry is refused, every later pass on the job, and
+  every new job once it was applied, would be refused too. If you set your own
+  `args`, keep it.
+- `--permission-mode auto-edit` lets ArtyCode edit files in the project without
+  asking. A `-p` run cannot answer a question, so commands, and edits outside
+  the project, are turned down and it carries on. Use `auto` to let it run
+  commands too (its own sandbox exists only on Linux with bubblewrap). Its key
+  is in `~/.config/arty-cli/config.json`; `ARTY_API_KEY` is not passed on.
 
 A task that is too long for one argument (about 28,000 characters in all on
 Windows, 128 KB elsewhere), or that a `.cmd` file cannot take, is refused
@@ -204,8 +227,35 @@ before it is counted, and another worker takes the job. opencode may use keys
 that are billed by use: a run counts as free in Annex's budgets, so set its
 limits with `runsPerHour`, `runsPerDay` and the provider's own spend limit.
 
-Check the flags with `opencode run --help` and `arty --help` before turning
-either on, as for the other two.
+Check the flags with `opencode run --help` and `arty --help` after upgrading
+either.
+
+### What was run
+
+On 2026-12-23, on Debian 13, with opencode 2.2.6 and ArtyCode 1.6.1. Each had
+a temporary home folder, a made-up key and a stand-in model server on
+127.0.0.1, and the jobs went through the core's own HTTP API. No real model,
+sign-in or Arty brain was used.
+
+| Case | opencode | ArtyCode |
+|---|---|---|
+| A file changed in the worktree, reviewed, applied | works | works |
+| A note from the owner, for a second pass | works | works (was refused before `--rules off`) |
+| Tasks starting with `-`; quotes, line breaks, `$`, `%`, a literal `{task}` | arrive exactly | arrive exactly |
+| Tasks starting with `/`, `!`, `#`, `?`, `=` | arrive exactly | arrive with a space in front |
+| The model server refuses the key | fails, exit code 1 | fails, exit code 1 |
+| Model never answers: time limit, and stop by the owner | stopped, nothing left running | stopped, nothing left running |
+| Stop while a command it started is running | command ends too | command ends too (with `auto`) |
+| 3 MB of output against a 1 MB cap | stopped | stopped |
+| Runs per hour and per day | refused at the cap, other worker takes over | same |
+| Its own settings in the repository | refused, not counted, planted command not run | same |
+| Without a sandbox (`allowUnsandboxed: true`) | works | works |
+| In the bubblewrap sandbox | **keeps retrying until the time limit** | fails at once: not set up |
+
+In the sandbox neither can work, as [below](#what-annex-controls-and-what-it-does-not).
+opencode does not give up there, so a run holds its place in the queue for the
+whole `maxRunTimeMs` (20 minutes by default). Not tried: a task container with
+either program, macOS, Windows, and real sign-ins.
 
 ## What Annex controls, and what it does not
 
@@ -276,9 +326,10 @@ user's files and its own saved credentials, and possibly choose API billing
 from its own configuration. Environment scrubbing alone cannot prevent this.
 Do not enable the escape hatch on an account with files or capabilities the
 worker must not access. On Windows it is especially relevant because the
-existing host jail is unavailable. Linux process groups and Windows taskkill
-handle cancellation; detached processes and external services are outside a
-host process tree's guarantee. Prefer an independently provisioned boundary.
+existing host jail is unavailable. Stopping a run ends the CLI and every process
+under it, also those in a process group of their own, as opencode's server and
+both programs' commands are (Windows uses taskkill). A process whose own parent
+had already ended, and external services, are outside that guarantee. Prefer an independently provisioned boundary.
 
 Whole CLIs can run commands without going through the core's command allowlist,
 approval queue or per-tool timeline. Only `commands` tier tasks are accepted;

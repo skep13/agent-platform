@@ -93,6 +93,25 @@ changes that touch the same files should be done one at a time, not in parallel.
   Windows or macOS. The Matrix and Standard Webhooks documents were not opened while building this; the stand-ins follow
   them from memory, so compare them on the first real try.
 
+### 2026-12-23 · drew-codes-things · opencode and ArtyCode run for real, and what that fixed
+
+- Both coding workers were built from documentation. They have now run whole tasks through the core's HTTP API with
+  opencode 2.2.6 and ArtyCode 1.6.1 on Debian 13, each with a temporary home, a made-up key and a stand-in model
+  server on 127.0.0.1. The table of cases is in [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md#what-was-run).
+- Stopping a run now ends every process under the CLI (`packages/core/src/process-tree.ts`). opencode's server and
+  both programs' commands each have a process group of their own, so the old stop missed them: a command went on and
+  wrote its file after the job was stopped. This goes for all four subscription CLIs.
+- opencode gets `--standalone`. Without it the work goes to its background service when one is running, where a stop
+  and the time limit do not reach. A config with `run` and without the flag is refused, so a copied one needs it added.
+- ArtyCode gets `--rules off`, or it writes `.arty/history.md` into the worktree and every later pass is refused.
+- ArtyCode took a task starting with `/`, `!`, `#` or `?` as a chat command: `!` ran a command unasked, and a task
+  that began with a heading became a note. Such a task now has a space in front.
+- `test/subscription-cli-habits.test.ts` has small stand-in programs that copy these habits.
+- For the owner to decide: in the host sandbox opencode keeps retrying until the time limit, 20 minutes by default,
+  and counts a run each time. With no model chosen it turns to the models hosted at opencode.ai.
+- Not tried: a real model, sign-in or Arty brain, either program in a task container (no Docker or Podman here),
+  macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
 - `npm run docs` builds `docs-site/` (`apps/web/scripts/build-docs.mjs`; styles and scripts beside

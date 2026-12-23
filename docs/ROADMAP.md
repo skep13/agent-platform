@@ -240,8 +240,10 @@ Some later pieces were built first, to make it usable every day.
   leaving asks whether to apply, keep or discard the changes).
 - opencode and ArtyCode as workers too (built 2026-12-19 as the
   `subscription/opencode` and `subscription/artycode` routes, off by default,
-  refused when the repository carries its own opencode or `.arty` settings;
-  flags from their docs, not yet run against either CLI).
+  refused when the repository carries its own opencode or `.arty` settings; run
+  on 2026-12-23 with opencode 2.2.6 and ArtyCode 1.6.1 on Linux against a
+  stand-in model server, not yet with a real model, in a container, or on macOS
+  or Windows; neither can work inside the host sandbox).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
   tried in the desktop app). Queued coding tasks and handed-off jobs show them

@@ -12,6 +12,9 @@ change between versions. Newest first.
 - **Slack: one owner answers.** Only the first of `ownerIds`, or the one in `approverId`, can answer approval questions;
   before, any of them could. Likely secrets are no longer posted. Scheduled jobs that ask now ask on the first connected
   app, not only on Discord or Telegram.
+- **opencode and ArtyCode as coding workers** were run for real, with a stand-in model. Stopping a job now also ends the
+  commands they started, and an ArtyCode job can take a second pass. If your config sets `args` for opencode, add
+  `--standalone` after `run`: without it the config is refused.
 
 ## 0.1.0 · 2026-12-25
 

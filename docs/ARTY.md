@@ -37,9 +37,10 @@ models and subscriptions.
    memory to the jobs it takes.
 3. **ArtyCode as a worker** (M4), next to opencode, Claude Code and Codex:
    Annex hands it a job in a sandbox and reviews the result. Built
-   2026-12-19 as the `subscription/artycode` route, off by default; see
-   [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md#opencode-and-artycode). Not yet run
-   against a real ArtyCode.
+   2026-12-19 as the `subscription/artycode` route, off by default, and run
+   with ArtyCode 1.6.1 on 2026-12-23 against a stand-in brain; see
+   [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md#what-was-run). Not yet run with a real
+   Arty brain.
 4. **An Arty connector** (M2, with the other connectors; not built yet): ask Arty from your
    phone to start a job here, and get Annex's approvals and results
    back in Arty's apps and briefings.
