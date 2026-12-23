@@ -5,7 +5,8 @@ store that key under a name and say who may use it and where. The agent sees the
 name, never the value. The value is added outside its sandbox.
 
 Nothing changes until you store one: no agent gets the tools below, and no command
-runs differently.
+runs differently. As soon as you do, every command of every agent runs
+[behind a shield](#the-shield).
 
 ## Store one
 
@@ -13,7 +14,7 @@ In the web app: **More → Secrets**, or type `/secrets` in a chat. In the termi
 
 ```sh
 annex secret set shop-api --hosts api.example.com --projects shop
-annex secret set github --programs gh --env GH_TOKEN --projects shop
+annex secret set github --programs gh --env GH_TOKEN --projects shop --trust-programs
 annex secrets
 annex secret remove shop-api
 ```
@@ -29,6 +30,7 @@ machine, a private network such as Tailscale included. Use the https address
 | `--hosts` | Where it may be sent. Full public names, over https only. Another port is written out: `api.example.com:8443` |
 | `--header` | The header that carries it. Default `Authorization: Bearer {secret}` |
 | `--programs`, `--env` | Programs that may be handed it, and the variable they read it from |
+| `--trust-programs` | Needed with `--programs`: you know [what they do](#programs-you-list) with a value |
 | `--projects` | Projects whose chats and tasks may use it |
 | `--jobs` | Single chats, tasks or scheduled jobs that may use it, by id |
 | `--tokens` | Also where a [named token](API.md#tokens) took part. Default: never |
@@ -47,7 +49,7 @@ you fixed.
 
 - A program you listed gets the value in its environment. It runs in the sandbox,
   can read the job's folder and change nothing. It has the network only in a chat
-  that has it anyway. A program that lies in the job's own folder does not get it.
+  that has it anyway.
 - Any other program gets no value and no network. It gets a socket, named in
   `ANNEX_SECRET_PROXY`: it speaks plain http to that socket, for example
   `curl --unix-socket "$ANNEX_SECRET_PROXY" http://api.example.com/v1/me` inside a
@@ -57,15 +59,90 @@ you fixed.
 
 **You are asked every time**, for each request and each hand-over, and the question
 shows the address, headers and body, or the program and its path. Only the owner can
-answer, and the answer is never remembered. A scheduled job at *read* gets no secret,
-at *ask* it asks, and at *full* it does not ask: that is what *full* means, so think
-twice before you list such a job.
+answer, and the answer is never remembered.
+
+**Scheduled jobs.** A job at *read* gets no secret. At *ask* and at *full* it asks you by
+phone at each use, and without a phone set up the answer is no. A job at *full* uses a
+secret without asking only when you named that secret for that job: in the question when
+an agent sets the job up, with `secrets` in [`POST /api/schedules`](API.md#stored-secrets),
+or with `--jobs` and the job's id on the secret. The question for a new job lists the
+secrets it can use, and says which of them it uses without asking.
 
 Never usable: in a plan-mode chat, in a task that is `read-only` or
 `workspace-write`, in a locked project, in work you allowed to use a cloud model
 once, and with `server.auth: off`, where the core can't tell you from an agent.
 
 Each use is on the timeline and in the action log, by name.
+
+## Programs you list
+
+A program you list holds the value itself, and the agent chooses what it is asked to do.
+A program that can print its environment, change text or start another program can show
+the value in a form nothing recognises. So hosts are the safer choice, and a program needs
+your word (`--trust-programs`, or the box in the app). Shells, interpreters and the like
+are refused, under another name too.
+
+When you store the secret, the core looks the program up once and remembers its real path,
+its size and its SHA-256. It must lie where no agent can write: not in a repository an
+agent works in, not in the shared folder, and neither the file nor a folder above it may
+belong to another account or be open to every account.
+
+It is checked again before you are asked and right before it starts, and what starts is a
+private copy of the bytes that were checked, so a swap in between changes nothing. If it is
+no longer the same, an update included, it gets nothing. `annex secrets` and the panel say
+what changed. Look at it, and store the secret again to list it as it is now.
+
+A script is checked itself, not the interpreter or the files it loads. Those lie in places
+no agent can write while a secret is stored.
+
+## The shield
+
+While a secret is stored, everything an agent starts runs behind it, in every chat, task and
+scheduled job, `annex-chat` and `annex-code` included: commands, training runs, other coding
+agents, MCP servers and the browser. Work nobody watches runs in the full sandbox, as before,
+with the same things hidden.
+
+**Read-only:** the whole machine, your home folder included. A command can write in the job's
+folder and in a private temporary folder, and nowhere else. `.git` in the job's folder is
+read-only too. A folder that holds the core's own code is only to read, and no command runs in
+a folder that holds your whole home folder.
+
+**Not there at all:** the `secrets` folder, the rest of the data folder and `~/.annex` with the
+owner token, the config file, the core's own process, the system's `/tmp` and `/run`, and in the
+home folder every name that starts with a dot, unless it is on the list below. That covers the
+sign-ins of git, ssh, the clouds, npm, Docker and the browsers, and those of a tool nobody has
+thought of yet. The core's port can be reached, but without a token it answers 401.
+
+**The exceptions**, all in the home folder:
+
+| What | Why | How |
+|---|---|---|
+| `.cache`, `.npm`, `.cargo`, `.gradle`, `go/pkg/mod`, `.m2/repository`, `.local/share/pnpm/store` | Caches a build writes | Linux: a private copy, thrown away afterwards. macOS, or a system without overlays: an empty private folder for the tools that take one |
+| Folders of build tools and language versions, such as `.nvm`, `.pyenv`, `.rustup`, `.sdkman`, `.local/bin` | Builds start from there | To read only |
+| Folders without a dot | Your files; a job could read them before | To read only |
+
+Sign-ins inside those, such as `.cargo/credentials.toml` or `.m2/settings.xml`, are hidden. The
+full list is in `home-view.ts`.
+
+**What the core runs itself** (git, `gh` for its token, Docker) starts from outside the home
+folder and the project, with an environment made for it, and behind the same shield. Git reads
+neither your own settings nor the system's, no hook, filter, pager or credential helper. `gh`
+sees its own sign-in and nothing else, Docker its socket.
+
+**What stops working** until the secrets are removed:
+
+- Handing a task to Claude Code (`/delegate claude`): it needs its own sign-in.
+- Pushing over ssh. Give the remote its https address.
+- A proxy, certificate or `safe.directory` that only your own git settings hold, for the core's git.
+- `sudo`, and an MCP server that writes outside a temporary folder or reads a sign-in from the
+  home folder. Give it the key in its `env`.
+- A job in a container whose folder holds a hidden one.
+
+An MCP server or browser that was already running when you stored the first secret is started
+again behind the shield before its next use. A training run that was already going is not.
+
+A machine with no sandbox (Windows, or Linux without bubblewrap) can't store a secret, and if the
+sandbox goes away later no command runs until it is back or the secrets are removed.
 
 ## What the core refuses
 
@@ -99,11 +176,6 @@ by the service's account only. No route gives a value back.
 A copy of the whole data folder holds both, so leave `secrets/key` out of backups, or
 leave out `secrets/` and store the values again.
 
-While a secret is stored, commands an agent runs outside the full sandbox, git, training
-runs and other coding agents run behind a shield: they can't see the `secrets` folder,
-the core's own process or your sign-in to Annex. `sudo` does not work there. A machine
-with no sandbox (Windows, or Linux without bubblewrap) can't store a secret, and if the
-sandbox goes away later no command runs until it is back or the secrets are removed.
 
 ## What it does not stop
 
@@ -111,8 +183,19 @@ sandbox goes away later no command runs until it is back or the secrets are remo
   the value in a way the core does not know before it prints it, that is not hidden.
   Pieces under 12 characters are not recognised.
 - A host you listed gets the value. If it passes it on, that is out of the core's hands.
-- MCP servers you set up, and programs started before the first secret
-  was stored, run as the service's account without the shield. Restart those programs.
+- Whatever an agent wrote before you stored the first secret is still there: a changed
+  `~/.bashrc`, a program in `~/.local/bin`. The core runs neither, but you might. If agents
+  worked on the machine before, look first.
+- A project you run yourself runs what an agent wrote in it, with your rights. Read a change
+  before you build it outside Annex.
+- A training run started before the first secret was stored goes on without the shield. Stop it
+  first.
+- A file in the project that is a hard link to one outside, as a pnpm store makes, is the same
+  file: a command that changes it in the project changes both.
+- Podman can't start inside the shield. It gets the cleaned environment and none of your
+  settings, but it can see the home folder. Its containers see the job's folder only.
+- On Linux before 6.12, or without `/usr/bin/perl`, a command in a chat can reach a desktop's
+  sockets that have a name and no file, such as X11's. A server without a desktop has none.
 - Anyone with the service's account, root, or access to Docker on the machine can read
   the value, in the store or in a container's environment.
 - On macOS another program of the same account may be able to see the environment of a

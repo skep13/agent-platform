@@ -2108,7 +2108,7 @@ are sent with `no-store` and never hold a value.
 
 | Endpoint | Reply |
 |---|---|
-| `GET /api/secrets` | `{ secrets, canStore, problem }`. A secret has `name`, `createdAt` and its settings. `problem` says in words why none can be stored or used, or is `null` |
+| `GET /api/secrets` | `{ secrets, canStore, problem }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or is `null` |
 | `PUT /api/secrets/:name` | Stores or replaces one: `{ secret }`, without the value |
 | `DELETE /api/secrets/:name` | `{ ok: true }`, or 404 |
 
@@ -2118,7 +2118,9 @@ are sent with `no-store` and never hold a value.
 
 - `value` (required): 8 to 4096 characters, needed again for every change.
 - `hosts`, `programs`: at least one of the two lists must name something. `programs`
-  needs `env`, the variable they read.
+  needs `env`, the variable they read, and `trustPrograms: true`: you know that they print
+  no environment and start no other program ([SECRETS.md](SECRETS.md#programs-you-list)).
+  It is not kept, so it is needed again with every change.
 - `header`: default `Authorization: Bearer {secret}`, with `{secret}` once.
 - `projects`, `jobs`: ids that may use it. With both empty nobody can.
 - `tokens`: also where a named token took part. Default `false`.
@@ -2128,6 +2130,10 @@ are sent with `no-store` and never hold a value.
 400 when a setting is wrong or unknown. 403 over a connection that is neither https nor
 from the server itself. 409 when the machine has no sandbox, `server.auth` is `off`, or
 the store cannot be opened. 413 over 32 KB.
+
+`POST /api/schedules` takes `secrets`, a list of up to 20 names a job with `full` access
+may use without asking. 400 with any other access. The secret must still list the job's
+project or the job. Without it, a job asks at each use.
 
 A chat's event stream and a task's timeline get a `secret` event with `name` and `use`,
 and a task's action log a `use secret` line.

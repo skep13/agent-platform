@@ -58,6 +58,29 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Secrets: the shield closed after a review
+
+- A review read a value back: an agent's command wrote a filter into `~/.gitconfig` and the core's git
+  ran it. Closed as a class: while a secret is stored a command can write nothing a later program reads
+  ([the shield](SECRETS.md#the-shield)). `secret-breaks.test.ts` runs one hostile script through every
+  way an agent starts a program and compares the whole home folder; `secret-core.test.ts` does it
+  against the real core. Add a new way to start a program to the list there.
+- `home-view.ts` holds what stays visible in the home folder. Everything else with a dot is hidden, so a
+  build tool that needs its folder is added there. `helpers.ts`: a program the core runs itself comes
+  from `helperProgram`, never from the plain name.
+- `shield` now gives `env` and `done` too: use both. `done` removes the private folders.
+- Listed programs are fixed by path, size and SHA-256 (`listed-program.ts`) and need `trustPrograms`. The
+  store's format is now 2: a store from an earlier build of this branch does not open.
+- A scheduled job at `full` asks before it uses a secret, unless the owner named the secret for the job.
+- The mask finds a value in time that grows with the text, also with many backslashes.
+- `auth.test.ts` in the terminal client ("works with --token") no longer fails when the token starts
+  with a dash: the test gives it as `--token=`.
+- The owner is still to decide: whether Claude Code may get a private copy of its sign-in while a secret
+  is stored (now it is refused), and the same for ssh keys and pushing.
+- Not tried: macOS (its new rules are only checked as text, and Chrome may not start inside them), real
+  Docker and Podman, Linux before 6.12, a desktop session's own programs, real builds with the
+  caches of each tool in the list, and the panel in a real browser.
+
 ### 2026-12-23 · drew-codes-things · Secrets the agent never sees
 
 - [SECRETS.md](SECRETS.md) is the page. Core: `secret-store.ts` (encrypted store), `secret-mask.ts`
@@ -70,8 +93,6 @@ changes that touch the same files should be done one at a time, not in parallel.
 - While a secret is stored, unsandboxed commands, git, training runs and other agents run behind
   `shield` in `jail.ts`. A new way to start a program for an agent needs it too.
 - The owner is still to decide: the key beside the store or in the system's keychain.
-- `auth.test.ts` in the terminal client ("works with --token") fails about 1 run in 64, when the random
-  token starts with a dash. It did before this. Not fixed.
 - Not tried: macOS (its sandbox rules are only checked as text), a real Docker or Podman container, a
   real outside service, the panel in a real browser, an installed service, and Windows, where no
   secret can be stored.
