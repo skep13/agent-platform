@@ -531,7 +531,7 @@ class Rows:
 
 class Store:
     def __init__(self, path):
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -3522,6 +3522,16 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return vis == "members" or pr.get("owner_id") == x.get("owner_id")
         return False
 
+    def project_with_link(self, pid):
+        with self.room.s.lock:
+            role, x = self.who()
+            pr = self.room.s.project(pid)
+            if not self.may_see(pr, role, x):
+                return None
+            if pr["mode"] == "tasks":
+                pr["site"] = self.room.site_link(pr)
+            return pr
+
     def email_ok(self, acct_id):
         """Has this account confirmed its email (or doesn't need to)? New accounts confirm before they
         connect a model or use shared resources; accounts made before checks began are let through."""
@@ -3697,13 +3707,15 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         m = re.fullmatch(r"/site/(\d{1,18})/([0-9a-f]{24})/(.*)", p)
         if m:                                         # a web project, live: AI-written, so sandboxed
             pid = int(m.group(1))
-            if not hmac.compare_digest(m.group(2), self.room.site_token(pid) or ""):
-                return self.send(404, {"error": "not found"})
             from urllib.parse import unquote
             path = unquote(m.group(3)) or "index.html"
             if path.endswith("/"):
                 path += "index.html"
-            content = self.room.s.file(pid, path)
+            with self.room.s.lock:
+                opens = hmac.compare_digest(m.group(2), self.room.site_token(pid) or "")
+                content = self.room.s.file(pid, path) if opens else None
+            if not opens:
+                return self.send(404, {"error": "not found"})
             ext = posixpath.splitext(path)[1].lower()
             if content is None or ext not in MIME:
                 body, ctype = b"<!doctype html><p style='font:16px sans-serif'>Not made yet: " + \
@@ -3947,8 +3959,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.project_files(int(m.group(1)), m.group(3))
         m = re.fullmatch(r"/api/projects/(\d{1,18})(/doc)?", p)
         if m:
-            pr = self.room.s.project(int(m.group(1)))
-            if not pr or not self.may_see(pr, role, x):
+            pr = self.project_with_link(int(m.group(1)))
+            if not pr:
                 return self.send(404, {"error": "no such project"})
             if m.group(2):                          # the document as a Markdown file
                 name = re.sub(r"[^a-z0-9]+", "-", pr["title"].lower()).strip("-")[:60] or "project"
@@ -3960,8 +3972,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 return self.wfile.write(body)
-            if pr.get("mode") == "tasks":
-                pr["site"] = self.room.site_link(pr)
             pr.pop("summary", None)
             return self.send(200, pr)
         self.send(404, {"error": "not found"})

@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 from members import Members
 
@@ -61,6 +62,36 @@ class SiteLinks(Members):
         self.store.delete_project(self.pid)
         self.assertEqual(self.fetch(old)[0], 404)
         self.assertIsNone(self.room.site_token(self.pid))
+
+    def test_no_new_link_is_told_to_someone_who_loses_sight_of_the_project_meanwhile(self):
+        with self.meanwhile(self.room, "site_link", lambda: self.seen_by("private")):
+            told = self.link("bob")
+        self.changing.join()
+        self.assertEqual(self.store.project(self.pid)["visibility"], "private")
+        self.assertEqual(self.opens(told), 404)
+
+    def test_no_link_is_told_to_someone_who_is_signed_out_meanwhile(self):
+        self.seen_by("members")
+        find = self.store.session_account
+
+        def signed_out_after(token):
+            found = find(token)
+            self.store.q("DELETE FROM sessions WHERE account_id=?", (self.acct["bob"]["id"],))
+            return found
+        with mock.patch.object(self.store, "session_account", signed_out_after):
+            self.assertIsNone(self.link("bob"))
+
+    def test_an_old_link_shows_nothing_written_after_the_project_goes_private(self):
+        old = self.link("bob")
+
+        def goes_on_in_private():
+            self.seen_by("private")
+            self.store.save_file(self.pid, "index.html", "<p>a secret</p>", "ann", 1)
+        with self.meanwhile(self.store, "file", goes_on_in_private):
+            shown = self.fetch(old)[2]
+        self.changing.join()
+        self.assertNotIn(b"a secret", shown)
+        self.assertEqual(self.opens(old), 404)
 
     def test_the_value_behind_a_link_is_told_to_nobody(self):
         key = self.store.q("SELECT site_key FROM projects WHERE id=?", (self.pid,)).fetchone()["site_key"]

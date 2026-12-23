@@ -1,7 +1,21 @@
+import threading
 import time
 from unittest import mock
 
 from livehub import LiveHub, hub
+
+
+class ToldWhenHeld:
+    def __init__(self, lock):
+        self.lock, self.held = lock, threading.Event()
+
+    def __enter__(self):
+        if not self.lock.acquire(blocking=False):
+            self.held.set()
+            self.lock.acquire()
+
+    def __exit__(self, *_):
+        self.lock.release()
 
 
 class Members(LiveHub):
@@ -60,3 +74,24 @@ class Members(LiveHub):
                 return job
             time.sleep(0.01)
         self.fail("the job never came back")
+
+    def meanwhile(self, target, step, change):
+        do, once = getattr(target, step), threading.Lock()
+        lock = self.store.lock = ToldWhenHeld(self.store.lock)
+
+        def changed():
+            try:
+                change()
+            finally:
+                lock.held.set()
+
+        def change_first(*args, **kw):
+            if once.acquire(blocking=False):
+                lock.held.clear()
+                changing = threading.Thread(target=changed)
+                self.addCleanup(changing.join)
+                self.changing = changing
+                changing.start()
+                self.assertTrue(lock.held.wait(30))
+            return do(*args, **kw)
+        return mock.patch.object(target, step, change_first)
