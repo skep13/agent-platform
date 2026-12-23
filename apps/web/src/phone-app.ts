@@ -10,6 +10,15 @@ const phoneAppPage = (): { key: () => Promise<string> } | undefined => (window a
 
 export const inPhoneApp = (): boolean => phoneAppPage() !== undefined && invoke() !== undefined;
 
+const NO_PLAIN_HTTP = "default-src 'self' https: data: blob: ipc: http://ipc.localhost 'unsafe-inline'";
+
+export function refusePlainHttpElsewhere(page: Pick<Document, "createElement"> & { head: Pick<HTMLHeadElement, "append"> }): void {
+  const policy = page.createElement("meta");
+  policy.httpEquiv = "Content-Security-Policy";
+  policy.content = NO_PLAIN_HTTP;
+  page.head.append(policy);
+}
+
 async function ask<T>(command: string, given?: Record<string, unknown>): Promise<T> {
   const call = invoke();
   const page = phoneAppPage();

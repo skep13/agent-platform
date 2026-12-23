@@ -5,6 +5,7 @@ import { api } from "./api";
 import { Chat } from "./Chat";
 import { Phone } from "./Phone";
 import { Help } from "./Help";
+import { inPhoneApp, refusePlainHttpElsewhere } from "./phone-app";
 import { isPhoneRoute, reloadOnSignInLink, takeSignInLink } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
@@ -30,6 +31,7 @@ async function signInFromApp(): Promise<void> {
   await api.login(token).catch(() => undefined);
 }
 
+if (inPhoneApp()) refusePlainHttpElsewhere(document);
 reloadOnSignInLink(window);
 void signInFromApp().then(() =>
   createRoot(document.getElementById("root")!).render(
