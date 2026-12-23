@@ -2108,7 +2108,7 @@ are sent with `no-store` and never hold a value.
 
 | Endpoint | Reply |
 |---|---|
-| `GET /api/secrets` | `{ secrets, canStore, problem }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or is `null` |
+| `GET /api/secrets` | `{ secrets, canStore, problem, running }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or is `null`. `running` lists what was started without the shield and could read a store, each with `id`, `what` and `since` |
 | `PUT /api/secrets/:name` | Stores or replaces one: `{ secret }`, without the value |
 | `DELETE /api/secrets/:name` | `{ ok: true }`, or 404 |
 
@@ -2124,12 +2124,16 @@ are sent with `no-store` and never hold a value.
 - `header`: default `Authorization: Bearer {secret}`, with `{secret}` once.
 - `projects`, `jobs`: ids that may use it. With both empty nobody can.
 - `tokens`: also where a named token took part. Default `false`.
+- `stopRunning: true` stops every program in `running` first. `keepRunning`, a list of their
+  ids, lets those go on. Without an answer for each of them nothing is stored
+  ([SECRETS.md](SECRETS.md#store-one)).
 - At most 50 secrets and 20 names in a list. A name is 1 to 40 small letters, digits
   and dashes.
 
 400 when a setting is wrong or unknown. 403 over a connection that is neither https nor
 from the server itself. 409 when the machine has no sandbox, `server.auth` is `off`, or
-the store cannot be opened. 413 over 32 KB.
+the store cannot be opened; also when a program still runs that was neither stopped nor named in
+`keepRunning`, then with `{ error, running }`, or when one could not be stopped. 413 over 32 KB.
 
 `POST /api/schedules` takes `secrets`, a list of up to 20 names a job with `full` access
 may use without asking. 400 with any other access. The secret must still list the job's

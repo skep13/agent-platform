@@ -25,6 +25,17 @@ store, list or remove secrets, and a value is not taken over plain http from ano
 machine, a private network such as Tailscale included. Use the https address
 ([REMOTE.md](REMOTE.md)) or the server itself.
 
+**Programs that already run.** What an agent started before the first secret was stored has no
+shield, so it could read the store. Before saving, the app and the terminal list what the core
+knows of: commands, training runs, other coding agents, MCP servers, the browser, and on Linux
+[programs left in the background](#what-it-does-not-stop). You stop them, or say that they may go
+on knowing this. Until then nothing is stored. In a script, give the answer along:
+
+```sh
+annex secret set shop-api --hosts api.example.com --stop-running < value.txt
+annex secret set shop-api --hosts api.example.com --keep-running < value.txt
+```
+
 | Setting | Meaning |
 |---|---|
 | `--hosts` | Where it may be sent. Full public names, over https only. Another port is written out: `api.example.com:8443` |
@@ -102,6 +113,15 @@ scheduled job, `annex-chat` and `annex-code` included: commands, training runs, 
 agents, MCP servers and the browser. Work nobody watches runs in the full sandbox, as before,
 with the same things hidden.
 
+**Wherever a program starts.** `annex-chat` in some project folder, or a second core with another
+data folder, does not have the configuration of the core that holds your secrets. So each core puts
+its data folder on a list beside your own settings, in `~/.annex/secret-stores`, before it stores the
+first secret, or when it starts and finds one. Every program reads the list again for each command.
+All stores on it are hidden, together with the default data folder and the one the configuration in
+use names, and one stored secret in any of them turns the shield on. If the list, or a configuration
+of your own, can't be read, that counts as "a secret is stored". If the list can't be written, nothing
+is stored.
+
 **Read-only:** the whole machine, your home folder included. A command can write in the job's
 folder and in a private temporary folder, and nowhere else. `.git` in the job's folder is
 read-only too. A folder that holds the core's own code is only to read, and no command runs in
@@ -109,20 +129,23 @@ a folder that holds your whole home folder.
 
 **Not there at all:** the `secrets` folder, the rest of the data folder and `~/.annex` with the
 owner token, the config file, the core's own process, the system's `/tmp` and `/run`, and in the
-home folder every name that starts with a dot, unless it is on the list below. That covers the
-sign-ins of git, ssh, the clouds, npm, Docker and the browsers, and those of a tool nobody has
-thought of yet. The core's port can be reached, but without a token it answers 401.
+home folder everything but your own files (names without a dot) and the parts of build tools listed
+below. That covers the sign-ins of git, ssh, the clouds, npm, Docker and the browsers, and those of a
+tool nobody has thought of yet. A sign-in folder you moved with a setting such as `XDG_CONFIG_HOME`,
+`CARGO_HOME` or `GH_CONFIG_DIR` is hidden where it is now. The core's port can be reached, but without a token it answers 401.
 
 **The exceptions**, all in the home folder:
 
 | What | Why | How |
 |---|---|---|
-| `.cache`, `.npm`, `.cargo`, `.gradle`, `go/pkg/mod`, `.m2/repository`, `.local/share/pnpm/store` | Caches a build writes | Linux: a private copy, thrown away afterwards. macOS, or a system without overlays: an empty private folder for the tools that take one |
+| The packages and caches of build tools: their own folders in `.cache` (pip, uv, go-build and others), and the package parts of `.npm`, `.cargo`, `.gradle`, `.m2`, `.stack`, `.cabal`, `go/pkg` and pnpm's store | Builds read them and write new ones | Linux: a private copy, thrown away afterwards. macOS, or a system without overlays: an empty private folder for the tools that take one |
 | Folders of build tools and language versions, such as `.nvm`, `.pyenv`, `.rustup`, `.sdkman`, `.local/bin` | Builds start from there | To read only |
-| Folders without a dot | Your files; a job could read them before | To read only |
+| Files and folders without a dot, but not `snap`, `AppData` or `Library` | Your files; a job could read them before | To read only |
+| A folder on your `PATH` that lies inside a hidden one, such as `.some-tool/bin` | Its programs run | To read only |
 
-Sign-ins inside those, such as `.cargo/credentials.toml` or `.m2/settings.xml`, are hidden. The
-full list is in `home-view.ts`.
+Only the named parts of a tool's folder are there. `.cargo/credentials.toml`, `.stack/config.yaml`,
+`.cabal/config` or `.m2/settings.xml` are not, nor is anything a tool puts beside them later. The
+full list is in `home-view.ts`; a build tool that misses a folder is added there.
 
 **What the core runs itself** (git, `gh` for its token, Docker) starts from outside the home
 folder and the project, with an environment made for it, and behind the same shield. Git reads
@@ -137,9 +160,16 @@ sees its own sign-in and nothing else, Docker its socket.
 - `sudo`, and an MCP server that writes outside a temporary folder or reads a sign-in from the
   home folder. Give it the key in its `env`.
 - A job in a container whose folder holds a hidden one.
+- A setting of a build tool that lies beside its sign-in, such as `.cargo/config.toml`, `.npmrc`,
+  `.cabal/config` or `.config/pip`. Put it in the project.
+- A program you start through a link into a hidden folder, or one that lies directly in a hidden
+  folder that is itself on the `PATH`.
 
-An MCP server or browser that was already running when you stored the first secret is started
-again behind the shield before its next use. A training run that was already going is not.
+Each command also starts a little later: about 0.06 seconds with 20 files directly in the home
+folder, 0.4 with 400.
+
+An MCP server or browser that you let go on when you stored the first secret is started again behind
+the shield before its next use. A command, a training run or another agent is not.
 
 A machine with no sandbox (Windows, or Linux without bubblewrap) can't store a secret, and if the
 sandbox goes away later no command runs until it is back or the secrets are removed.
@@ -173,9 +203,9 @@ with its settings, so an edited host list does not open, and `key`. Both can be 
 by the service's account only. No route gives a value back.
 
 **The key lies beside the store.** Encryption helps when `store.json` alone gets out.
-A copy of the whole data folder holds both, so leave `secrets/key` out of backups, or
-leave out `secrets/` and store the values again.
-
+A copy of the whole data folder holds both, so a backup should leave out `secrets/key`. Keep the
+key somewhere else if you want to open the copy again, or leave out all of `secrets/` and store
+the values again.
 
 ## What it does not stop
 
@@ -188,8 +218,19 @@ leave out `secrets/` and store the values again.
   worked on the machine before, look first.
 - A project you run yourself runs what an agent wrote in it, with your rights. Read a change
   before you build it outside Annex.
-- A training run started before the first secret was stored goes on without the shield. Stop it
-  first.
+- A program you let go on when you stored the first secret can read the store for as long as it runs.
+- A program left in the background is only found on Linux, and only in the core's own service or
+  container, in the session of a training run, or in the core's own session with the mark
+  the core gives its commands. One that moved to a session of its own outside a service or container
+  is not found, and on macOS the core knows only what it started and still holds. Restart the machine
+  before you store the first secret if you are not sure.
+- The core lists its own programs only. A command that `annex-chat`, `annex-code` or a second core
+  started before the first secret was stored goes on without the shield. Close them first.
+- The list of stores is kept for each home folder. A program started with another `HOME` does not
+  know of a store that only the list names.
+- Transcripts, logs and task files from before you stored a value stay on disk as they are. The
+  value is masked in a chat you open and in what goes to a model, but an older task's timeline still
+  shows it.
 - A file in the project that is a hard link to one outside, as a pnpm store makes, is the same
   file: a command that changes it in the project changes both.
 - Podman can't start inside the shield. It gets the cleaned environment and none of your

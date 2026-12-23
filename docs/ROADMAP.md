@@ -64,11 +64,12 @@ Some later pieces were built first, to make it usable every day.
 - **Secrets the agent never sees (built 2026-12-23):** you store a named secret in the
   web app or the terminal and say which projects, jobs, hosts and programs may use it.
   The agent sees the name only, you are asked at each use, and what comes back is
-  masked. While one is stored, agents' commands can write only in their project, see no
-  sign-in, and a listed program is checked against what you listed
-  ([SECRETS.md](SECRETS.md#the-shield)). Tried on Linux against local test servers. Not
-  tried: macOS, a real container, a real outside service, the panel in a real browser,
-  or an installed service.
+  masked. While one is stored, by any core of yours, agents' commands can write only in
+  their project, see no sign-in, and a listed program is checked against what you listed
+  ([SECRETS.md](SECRETS.md#the-shield)). Before the first one is stored you stop the
+  programs that already run, or let them go on. Tried on Linux against local test
+  servers. Not tried: macOS, a real container, a real outside service, real builds with
+  each tool, the panel in a real browser, or an installed service.
 - **Still to build:** a browser the agent drives.
 
 ### M0 – Skeleton (done)

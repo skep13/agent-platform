@@ -58,6 +58,28 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Secrets: known wherever a program starts, and what already runs
+
+- A second review: `annex-chat` started in a project did not know the store of the core. `known-stores.ts`
+  keeps a list in `~/.annex/secret-stores`, one file for each store, read again for each command. What
+  can't be read there counts as "a secret is stored".
+- `running.ts` knows what was started without the shield. A new way to start a program for an agent
+  calls `noteUnshielded` there, and the owner is asked about it before the first secret is saved
+  (`stopRunning`, `keepRunning`; `--stop-running`, `--keep-running`).
+- `home-view.ts` is turned round: the home folder is empty but for the owner's own files and the listed
+  parts of build tools. A tool that misses a folder is added to `TOOL_FOLDERS`.
+- `secret-guards.test.ts` holds the guards no test noticed the loss of. Writing them showed two faults,
+  both closed: a hidden folder that is itself on the PATH was shown whole, and an unattended command
+  refused for its folder left git locked there.
+- Git's `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` are no longer set behind the shield: its private HOME
+  and `GIT_CONFIG_NOSYSTEM` already cover both. Its program is looked up once.
+- The owner is still to decide: a private copy of Claude Code's sign-in and of ssh keys while a secret is
+  stored, and the key beside the store or in the system's keychain.
+- Not tried: macOS (its rules are only read as text), real Docker and Podman, real builds with cargo, uv,
+  Stack, Cabal and the others (stand-ins that read and write the same folders were used), a left-over
+  program in an installed service or a container (only the rule that picks them), and the panel in a real
+  browser. The question in the terminal was tried in a real one, against a real core.
+
 ### 2026-12-23 · drew-codes-things · Secrets: the shield closed after a review
 
 - A review read a value back: an agent's command wrote a filter into `~/.gitconfig` and the core's git
