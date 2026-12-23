@@ -4,7 +4,7 @@ set -eu
 to=${1:?usage: files.sh FOLDER}
 mkdir -p "$to/static/fonts" "$to/static/icons" "$to/static/snow" "$to/starter-tools"
 install -m 644 hub.py auth.py tools.py shop.py connector.py "$to/"   # connector.py is served at /connector.py
-install -m 644 lending.py carry.py pdftext.py pictures.py "$to/"
+install -m 644 lending.py carry.py lead.py pdftext.py pictures.py "$to/"
 install -m 644 starter-tools/* "$to/starter-tools/"
 install -m 644 static/*.html static/annex.css static/manifest.webmanifest static/sw.js static/snow.js "$to/static/"
 install -m 644 static/fonts/* "$to/static/fonts/"

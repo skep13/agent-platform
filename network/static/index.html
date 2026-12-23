@@ -1373,6 +1373,7 @@ async function refreshDoc(scroll){
       }
       tb.append(row);
     }
+    if (p.lead_note) tb.append(el("div", "rv", `${p.lead_name || "Lead"} on the whole project: ${p.lead_note}`));
     $("f-task").hidden = !(live && ownsDoc(p)); $("f-task").dataset.pid = p.id;
     const ub = $("doc-uploads"); ub.replaceChildren();
     if (!(p.uploads || []).length) ub.append(el("p", "hint", "Nothing uploaded."));

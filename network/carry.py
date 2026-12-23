@@ -4,7 +4,7 @@ import time
 
 import tools
 
-CARRIED = ("plan", "work", "review")
+CARRIED = ("plan", "work", "review", "lead")
 COUNTS = ("looked", "searched", "tooled", "final")
 DROPS_BEFORE_OUT = 3
 BEAT_EVERY = 20
@@ -192,7 +192,9 @@ class RoomCarry:
         t = self.s.task(job["task_id"]) if job["task_id"] else None
         if t and t["status"] == AWAITING[job["kind"]][0]:
             self.s.set_task(t["id"], status=AWAITING[job["kind"]][1], **({"reviewer": None} if job["kind"] == "review" else {}))
-        what = {"plan": "the plan", "work": f"task {t['seq'] if t else '?'}", "review": f"the review of task {t['seq'] if t else '?'}"}[job["kind"]]
+        if job["kind"] == "lead":
+            self.lead_again(job["project_id"])
+        what = {"plan": "the plan", "lead": "the review of the whole project", "work": f"task {t['seq'] if t else '?'}", "review": f"the review of task {t['seq'] if t else '?'}"}[job["kind"]]
         self.post("system", "room", f"{why} on {what}; what it had finished is kept for the next model.", about=job["project_id"])
         self.project_event()
 

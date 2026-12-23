@@ -320,8 +320,17 @@ def _searches(text):
         yield m.start(), at, text[m.end():end.start()].strip(" \t")
 
 
+def _notes(text):
+    head, stop, at = _ahead(r"\[note\s+task\s*=\s*[\"'#]{0,2}(\d{1,6})[\"']?\s*\]", text), _ahead(r"\[/note\]|\[note\s|\Z", text), 0
+    while m := head(at):
+        end = stop(m.end())
+        at = end.end() if end.group().startswith("[/") else end.start()
+        yield m.start(), at, int(m[1]), text[m.end():end.start()].strip()
+
+
 FILES, EDITS, SWAPS, TASKS = Block(_files), Block(_edits), Block(_swaps), Block(_tasks)
 NAMES, LOOKS, SEARCHES = Block(_names), Block(_looks), Block(_searches)
+NOTES, VERDICT_WORDS = Block(_notes), re.compile(r"\[(?:approve|changes)\]", re.I)
 
 
 # ---- working on files: small edits, and looking things up in a project ----

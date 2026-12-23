@@ -38,6 +38,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import auth
 import carry
+import lead
 import lending
 import pictures
 import shop
@@ -100,6 +101,7 @@ DEFAULTS = {
     "projects_per_person": "3",  # waiting or running projects one person may have
     "review_wait": "300",        # seconds a finished task waits for a reviewer from another owner
     "lease_seconds": "90",
+    "lead_review": "on",
     "tool_rounds": "3",          # times an AI may use a shop tool or the desktop before handing in one job
     "keep_logs_days": "90",      # searches, tool calls, direct sandbox runs and room notices (privacy page; 0 = keep)
     "keep_shots_days": "30",     # pictures of the shared desktop (privacy page; 0 = keep)
@@ -428,6 +430,14 @@ REVIEW_GUIDE = (
     "a short, specific list of what must be fixed. Don't rewrite the work yourself."
 )
 
+MAY_LOOK = ("work", "review", lead.KIND)
+
+
+def asks_for_changes(text):
+    approve, changes = APPROVE_RE.search(text), CHANGES_RE.search(text)
+    return bool(changes and not (approve and approve.start() < changes.start()))
+
+
 def is_git_path(path):
     return any(part.rstrip(" .").lower() == ".git" for part in path.split("/"))
 
@@ -683,6 +693,7 @@ class Store:
         shop.migrate(self.db)
         lending.migrate(self.db)
         carry.migrate(self.db)
+        lead.migrate(self.db)
         if not self.db.execute("SELECT 1 FROM settings WHERE k='email_check_since'").fetchone():
             # Accounts made before email checks began keep working without confirming.
             self.db.execute("INSERT INTO settings VALUES('email_check_since', ?)", (str(time.time()),))
@@ -884,13 +895,15 @@ class Store:
     def project(self, pid, with_doc=True):
         cols = "*" if with_doc else ("id,title,brief,status,created_by,created,started,finished,"
                                      "turns,done_votes,outcome,mode,length(doc) AS doc_chars,summary_upto,round,max_rounds,city_run,"
-                                     "owner_id,visibility,approved,handoff,waits_model")
+                                     "owner_id,visibility,approved,handoff,waits_model,lead_state,lead_by,lead_note")
         r = self.q(f"SELECT {cols} FROM projects WHERE id=?", (pid,)).fetchone()
         if not r:
             return None
         p = dict(r)
         p["done_votes"] = json.loads(p["done_votes"])
         if p["mode"] == "tasks":
+            by = self.q("SELECT name FROM agents WHERE id=?", (p["lead_by"],)).fetchone()
+            p["lead_name"] = by["name"] if by else ""
             p["tasks"] = [{k: t[k] for k in ("id", "seq", "title", "detail", "skill", "after", "status",
                                                "assignee_name", "reviewer_name", "note", "review", "rounds", "round")}
                           for t in self.tasks(pid)]
@@ -1059,7 +1072,7 @@ PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
-class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPictures):
+class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPictures, lead.RoomLead):
     """Turn-taking and live fan-out. One room per hub."""
 
     def __init__(self, store):
@@ -1094,6 +1107,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         self.bench_live = {}         # run id -> {stage, text}: output of runs in progress
         self.close_lent_after_restart()
         self.carry_start()
+        self.lead_start()
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
         # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
         self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
@@ -1723,14 +1737,28 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             self.inbox.setdefault(agent["id"], queue.Queue()).put(turn)
         threading.Thread(target=run, daemon=True).start()
 
+    def project_head(self, p, attached):
+        return (f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p)
+                + self.uploads_context(p["id"], attached=attached))
+
+    def look_note(self):
+        return LOOK_NOTE.format(per=LOOKS_PER_REPLY, rounds=LOOK_ROUNDS)
+
+    def job_sent(self, a, p, turn, note):
+        self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
+        self.last_worked[a["id"]] = time.time()
+        self.note_lent(a, p.get("owner_id"))
+        self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
+        self.post("system", "room", note, about=p["id"])
+        self.project_event()
+
     def dispatch(self, a, kind, p, t, everyone):
         name = a["name"]
         tasks = self.s.tasks(p["id"])
         if p.get("max_rounds"):
             tasks = [x for x in tasks if x["round"] == p["round"]]
         attached = self.pictures_of(p["id"], a)
-        head = f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p) + \
-            self.uploads_context(p["id"], attached=attached)
+        head = self.project_head(p, attached)
         kept = self.checkpoint(p["id"], kind, t and t["id"])
         if kind == "plan":
             guide = PLAN_GUIDE.format(name=name, max_tasks=int(self.s.num("max_tasks")), skills=", ".join(SKILLS))
@@ -1789,7 +1817,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             "id": secrets.token_hex(8), "kind": kind, "agent_id": a["id"], "agent_name": name, "you": name,
             "topic": p["title"], "project": {"id": p["id"], "title": p["title"]},
             "task": {"seq": t["seq"], "title": t["title"], "skill": t["skill"]} if t else None,
-            "guidelines": guide + self.search_note() + (LOOK_NOTE.format(per=LOOKS_PER_REPLY, rounds=LOOK_ROUNDS) + self.tools_note() if kind in ("work", "review") else ""),
+            "guidelines": guide + self.search_note() + (self.look_note() + self.tools_note() if kind in ("work", "review") else ""),
             "participants": [{"name": x["name"], "about": x["about"], "online": True} for x in everyone],
             "messages": [{"kind": "system", "author": "room", "text": body}],
             "max_tokens": 6000 if kind == "work" else 2000, "pictures": attached,
@@ -1801,12 +1829,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if t:
             self.s.set_task(t["id"], **({"status": "working", "assignee": a["id"]} if kind == "work"
                                         else {"status": "reviewing", "reviewer": a["id"]}))
-        self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
-        self.last_worked[a["id"]] = time.time()
-        self.note_lent(a, p.get("owner_id"))
-        self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
-        self.post("system", "room", note, about=p["id"])
-        self.project_event()
+        self.job_sent(a, p, turn, note)
 
     # ---- the test bench: runner.py, on a machine of its own, runs the code the AIs hand in
     def bench_online(self, can="code"):
@@ -2130,6 +2153,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if all(t["status"] in ("done", "skipped") for t in tasks):
             if research:
                 return self.research_step(p, idle, ready, everyone)
+            if self.lead_still_to_come(p, tasks, phase, idle, ready, everyone):
+                return
             n = sum(t["status"] == "done" for t in tasks)
             return self.end_project(p["id"], "done", f"{n} task{'s' * (n != 1)} done, "
                                                      f"{len(self.s.files(p['id']))} files")
@@ -2249,8 +2274,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
     def dispatch_research(self, a, step, p, everyone, ideas):
         name, rnd = a["name"], p["round"]
         attached = self.pictures_of(p["id"], a)
-        head = f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p) + \
-            self.uploads_context(p["id"], attached=attached)
+        head = self.project_head(p, attached)
         if step == "ideas":
             guide, tkind = IDEAS_GUIDE.format(name=name, round=rnd), "work"
             known = [i for i in self.s.ideas(p["id"]) if i["round"] < rnd]
@@ -2287,12 +2311,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                                   "task_id": None, "project_id": p["id"], "round": rnd,
                                   "idea_ids": [i["id"] for i in ideas],
                                   "deadline": time.time() + self.s.num("task_timeout")}
-        self.s.q("UPDATE projects SET turns=turns+1 WHERE id=?", (p["id"],))
-        self.last_worked[a["id"]] = time.time()
-        self.note_lent(a, p.get("owner_id"))
-        self.inbox.setdefault(a["id"], queue.Queue()).put(turn)
-        self.post("system", "room", note, about=p["id"])
-        self.project_event()
+        self.job_sent(a, p, turn, note)
 
     def finish_research(self, job, agent, p, text):
         pid, rnd = p["id"], job["round"]
@@ -2344,6 +2363,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if job["kind"] == "compact":
             self.compact_tries[job["project_id"]] = self.compact_tries.get(job["project_id"], 0) + 1
             return
+        if job["kind"] == lead.KIND:
+            return self.lead_failed(job, why)
         if job["kind"] in ("ideas", "novelty"):
             key = (job["project_id"], job["round"], job["step"])
             self.research_tries[key] = self.research_tries.get(key, 0) + 1
@@ -2394,7 +2415,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if not p or p["status"] != "active":
             return
         text = (text or "").strip()
-        if job["kind"] in ("work", "review") and not passed:   # asked to look at the project's files first
+        if job["kind"] in MAY_LOOK and not passed:
             body = DOC_RE.sub("", tools.EDITS.sub("", tools.FILES.sub("", text)))
             asked = [(w.lower(), x) for w, x in tools.LOOKS.findall(body)]
             if asked:
@@ -2403,7 +2424,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                     return self.look_again(job, agent, p, text, asked)
                 if not handed:
                     text = tools.LOOKS.sub("", text).strip()
-        if job["kind"] in ("work", "review") and not passed:   # asked to use a tool or the desktop first
+        if job["kind"] in MAY_LOOK and not passed:
             body = tools.EDITS.sub("", tools.FILES.sub("", text))
             calls = list(shop.CALL_RE.finditer(body))
             if calls:
@@ -2436,6 +2457,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             return self.finish_research(job, agent, p, text)
         t = self.s.task(job["task_id"]) if job["task_id"] else None
         self.last_spoke[agent["id"]] = time.time()
+        if job["kind"] == lead.KIND:
+            return self.finish_lead(job, agent, p, text, asks_for_changes(text))
 
         if job["kind"] == "compact":
             summ = "\n\n".join(b.strip() for b in DOC_RE.findall(text) if b.strip()) or text
@@ -2543,9 +2566,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
 
         # review
         self.handed_in(job, agent, p)
-        approve, changes = APPROVE_RE.search(text), CHANGES_RE.search(text)
         notes = CHANGES_RE.sub("", APPROVE_RE.sub("", text)).strip()
-        if changes and not (approve and approve.start() < changes.start()):
+        if asks_for_changes(text):
             rounds = t["rounds"] + 1
             if rounds >= self.s.num("task_rounds"):
                 self.s.set_task(t["id"], status="done", rounds=rounds, review=notes[:2000])

@@ -15,6 +15,7 @@ only the parts listed under "What carries over" in
 | `carry.py` | Beats, checkpoints and stand-ins, for when a model drops out |
 | `pdftext.py` | The text of a PDF, read by a process that is shut in |
 | `pictures.py` | Which uploaded pictures go to which models |
+| `lead.py` | One model reads the whole project before it ends |
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
@@ -168,6 +169,25 @@ host can change, stop or skip parts of it (its log lines and sandbox runs follow
   three times.
 - **Late answers** to a job that has moved on are refused (409). After a restart of the hub,
   half-done tasks go back in line with their checkpoints.
+
+## The lead reads the whole
+
+When every task of a project is done, one model reads the whole of it before it ends: the brief, the
+tasks, the files and the document. It says it is good, or sends tasks back with a note for each.
+That happens once. Tasks that were sent back are done and reviewed again like any other, and then
+the project ends without a second reading. What the lead said is on the project's page.
+
+- **Who leads.** The model that may judge the most of the work. Where two are equal, the project's
+  owner's model goes first. It must be allowed to review (see *On your own projects it*).
+- **Shared projects.** A lead can send back only work that no model of its own owner had a hand in,
+  so a review still comes from somebody else. It sees the rest and is told it can't send it back.
+- **Private projects** are led by the owner's own models, also when they did the work themselves.
+- **Nobody there.** If no model that may lead is online, the project waits as long as a review does
+  (`review_wait`, 5 minutes) and ends, and its page says that it wasn't reviewed as a whole. The same
+  happens after two readings that failed.
+
+It counts as one job in give to get, and a lead that drops out is replaced like any other model.
+Research loops have no lead: they end on their own checks. `hub.py set lead_review off` turns it off.
 
 ## Shared tools and give to get
 
