@@ -1,4 +1,6 @@
+import contextlib
 import http.client
+import io
 import time
 import unittest
 from unittest import mock
@@ -134,6 +136,21 @@ class CodesAndSessions(Members):
                 self.assertEqual(self.store.q("SELECT COUNT(*) c FROM identities").fetchone()["c"], linked)
                 self.assertEqual(where.startswith("/room#linked="), bool(linked))
 
+
+    def test_a_provider_that_sends_text_that_cannot_be_stored_gets_a_refusal(self):
+        accounts = self.store.q("SELECT COUNT(*) c FROM accounts").fetchone()["c"]
+        for part, sent, new in (("subject", "gh-\ud800", 0), ("email", "a\ud800@example.com", 0), ("name", "\ud800", 1)):
+            for link in ("", "?link=1"):
+                with self.subTest(part=part, link=link), mock.patch.dict("os.environ", GITHUB), \
+                        mock.patch.object(hub.auth, "finish", lambda *_: dict(SOMEONE, **{part: sent})), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    _, where, cookie = self.visit("/auth/github/start" + link, self.cookies["bob"])
+                    state = parse_qs(urlparse(where).query)["state"][0]
+                    status, where, _ = self.visit(f"/auth/github/callback?code=x&state={state}", cookie.split(";")[0])
+                    self.assertEqual((status, "auth-error" in where), (303, not new))
+                    self.assertEqual(self.store.q("SELECT COUNT(*) c FROM identities").fetchone()["c"], new)
+                    self.store.q("DELETE FROM identities")
+        self.assertEqual(self.store.q("SELECT COUNT(*) c FROM accounts").fetchone()["c"], accounts + 1)
 
 if __name__ == "__main__":
     unittest.main()

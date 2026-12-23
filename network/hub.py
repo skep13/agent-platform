@@ -3666,7 +3666,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             w.writerow([r["id"], time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(r["ts"])), r["agent"], r["project_id"] or "",
                         titles.get(r["project_id"], ""), r["task_seq"] or "", r["job"], r["query"], r["n"], r["ms"],
                         r["error"], urls])
-        return self.send_download(out.getvalue().encode(), "text/csv; charset=utf-8",
+        return self.send_download(out.getvalue().encode(errors="replace"), "text/csv; charset=utf-8",
                                   time.strftime("room-searches-%Y%m%d.csv"))
 
     def deny(self, msg="sign in or enter the room key"):
@@ -4683,6 +4683,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return fail("sign-in was cancelled")
         try:
             who_ = auth.finish(hit[0], (q.get("code") or [""])[0], redirect_uri)
+            if not tools.storable([who_["subject"], who_["email"]]):
+                raise ValueError(UNSTORABLE)
         except Exception as e:
             print(f"{prov} sign-in failed:", repr(e), file=sys.stderr, flush=True)
             self.limiter.fail(self.ip())
