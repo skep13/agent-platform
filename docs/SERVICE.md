@@ -124,6 +124,8 @@ for now.
   `annex.db`. Windows services are stopped hard, so `annex.db-wal` stays behind
   there: copy `annex.db` and `annex.db-wal` together after the stop, or run
   `export-tasks` (below) for a copy as `tasks.json`.
+- A copy of the whole data directory also holds [stored secrets](SECRETS.md#where-it-is-kept)
+  and the key that opens them. Leave `secrets/key` out of a backup.
 - With `annex install --system` the data directory belongs to the service
   account, so run the export as that user, for example
   `sudo -u annex node /opt/annex/packages/core/dist/export-tasks.js <dataDir>`

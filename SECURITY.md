@@ -86,6 +86,14 @@ from GitHub reach the worker only from the repository's owner or its
 collaborators, only after the owner has seen them and said yes (a comment
 edited after that is not sent), and marked as other people's words.
 
+## Stored secrets
+
+A secret you store is encrypted in the data folder and given to no agent. The core adds
+it to https requests to the hosts you listed, or hands it to a program you listed, and
+asks you each time, except in a scheduled job you set to *full*. The key lies beside the
+store, so anyone with the service's account or a copy of the whole data folder can read
+it. See [docs/SECRETS.md](docs/SECRETS.md) for what this does not stop.
+
 ## Share links
 
 Anyone who has a share link can read its page until it ends or is revoked, so treat
@@ -97,6 +105,7 @@ private addresses, but that check can miss some. See
 
 ## In scope
 
+- An agent or a named token getting the value of a stored secret, or using one it was not given.
 - Reading more than its page with a share link, or opening one that ended or was revoked.
 - Escaping a sandbox, or running actions without the approval they need.
 - Reading or leaking keys, tokens or uploads.

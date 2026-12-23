@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Secrets the agent never sees
+
+- [SECRETS.md](SECRETS.md) is the page. Core: `secret-store.ts` (encrypted store), `secret-mask.ts`
+  (every form of a value), `secret-proxy.ts` (the one place a value is sent), `secret-tools.ts` (who may
+  use it, the question, the two tools), `secret-routes.ts`. `annex secret`, and a Secrets panel in the app.
+- `secrets-threats.test.ts` lists each threat with the names of the tests that hold it. It fails when
+  one is renamed or gone. Add the threat there first when you add a way to use a secret.
+- New text that can hold what a tool or command printed must go through the mask before it is cut
+  short: a value cut in half is not recognised.
+- While a secret is stored, unsandboxed commands, git, training runs and other agents run behind
+  `shield` in `jail.ts`. A new way to start a program for an agent needs it too.
+- The owner is still to decide: the key beside the store or in the system's keychain.
+- `auth.test.ts` in the terminal client ("works with --token") fails about 1 run in 64, when the random
+  token starts with a dash. It did before this. Not fixed.
+- Not tried: macOS (its sandbox rules are only checked as text), a real Docker or Podman container, a
+  real outside service, the panel in a real browser, an installed service, and Windows, where no
+  secret can be stored.
+
 ### 2026-12-23 · drew-codes-things · Small points of the review of the joined branch, and an uninstaller
 
 - A worker's `args` are now judged by the words its CLI gets. npm keeps the first `--` and every option before it for

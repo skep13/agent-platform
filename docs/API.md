@@ -329,6 +329,7 @@ event; nothing happens off the timeline.
 | `preview` | `preview` | A coding task showed a site, document, report or design. See [Previews](#previews) |
 | `subscription` | `model`, `routeLabel`, `phase` (`started`, `finished`, `refused` or `failed`), `usage`, `isolation?` (`container`, `jail` or `unsandboxed`), `reason?` | A subscription worker ran, or was refused (switched off, over its limit, not installed, no sandbox). `usage` is as in `GET /api/models`. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
+| `secret` | `name`, `use` | A [stored secret](#stored-secrets) was used. `use` is the request (method and address) or the command, never the value |
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
@@ -1440,7 +1441,9 @@ instructions, files, command output, uploads and what was typed.
   code between them too. When the `END` line is missing, the lines that look like
   a key are hidden, also behind a file name, a line number, a comment mark or a
   quote.
-- The timeline and the chat on your own machine still show the real text.
+- The timeline and the chat on your own machine still show the real text, except for
+  the values you [stored as secrets](#stored-secrets): those are hidden everywhere and
+  from every model, `local-only` ones too.
 - A tool call that contains the placeholder is refused, so a model cannot write
   it over the secret in a file.
 - A server of your own counts as a cloud model until its provider is marked
@@ -2096,6 +2099,38 @@ sources as plain addresses. Windows opened from other previews in the pane get n
 `Cross-Origin-Opener-Policy: same-origin`, which browsers honour over https and on
 this machine. Deleting a
 chat deletes its previews, and so does dropping one that is 60 days old.
+
+## Stored secrets
+
+Named secrets an agent can use but never see. [SECRETS.md](SECRETS.md) says what that
+means and where it ends. These need the owner token; a named token gets 403. Replies
+are sent with `no-store` and never hold a value.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/secrets` | `{ secrets, canStore, problem }`. A secret has `name`, `createdAt` and its settings. `problem` says in words why none can be stored or used, or is `null` |
+| `PUT /api/secrets/:name` | Stores or replaces one: `{ secret }`, without the value |
+| `DELETE /api/secrets/:name` | `{ ok: true }`, or 404 |
+
+```json
+{ "value": "...", "hosts": ["api.example.com"], "projects": ["shop"] }
+```
+
+- `value` (required): 8 to 4096 characters, needed again for every change.
+- `hosts`, `programs`: at least one of the two lists must name something. `programs`
+  needs `env`, the variable they read.
+- `header`: default `Authorization: Bearer {secret}`, with `{secret}` once.
+- `projects`, `jobs`: ids that may use it. With both empty nobody can.
+- `tokens`: also where a named token took part. Default `false`.
+- At most 50 secrets and 20 names in a list. A name is 1 to 40 small letters, digits
+  and dashes.
+
+400 when a setting is wrong or unknown. 403 over a connection that is neither https nor
+from the server itself. 409 when the machine has no sandbox, `server.auth` is `off`, or
+the store cannot be opened. 413 over 32 KB.
+
+A chat's event stream and a task's timeline get a `secret` event with `name` and `use`,
+and a task's action log a `use secret` line.
 
 ## Share links
 

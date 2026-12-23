@@ -495,6 +495,7 @@ is tested with the real clients against a local stand-in server.
 | `docs/DEV-SITE.md` | The password-protected test site |
 | `docs/SERVICE.md` | Running the core as a service: `annex install`, API key env file |
 | `docs/ROADMAP.md` | Milestones, build order and every open question |
+| `docs/SECRETS.md` | Secrets an agent can use but never see: storing one, who may use it, limits |
 | `docs/PARTNERS.md` | Companies and communities that could give models or compute |
 | `docs/PROVIDERS.md` | How cloud providers connect: sign-in, data policies, routing, cost control |
 | `docs/SUBSCRIPTIONS.md` | Your own Claude Code, Codex CLI, opencode and ArtyCode as coding workers: config, limits, off switch, what Oriel can and cannot control |

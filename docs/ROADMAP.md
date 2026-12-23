@@ -61,7 +61,13 @@ Some later pieces were built first, to make it usable every day.
   named key, Bedrock lists only profiles that stay in the region's area, and a
   Bedrock provider refuses to work when FIPS addresses are asked for. What
   is left out is listed under the provider work below.
-- **Still to build:** a browser the agent drives, secrets the agent never sees.
+- **Secrets the agent never sees (built 2026-12-23):** you store a named secret in the
+  web app or the terminal and say which projects, jobs, hosts and programs may use it.
+  The agent sees the name only, you are asked at each use, and what comes back is
+  masked ([SECRETS.md](SECRETS.md)). Tried on Linux against local test servers. Not
+  tried: macOS, a real container, a real outside service, the panel in a real browser,
+  or an installed service.
+- **Still to build:** a browser the agent drives.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
@@ -382,7 +388,9 @@ real account of each.
   all by default, or only when the owner allows it per project.
 - Proof: a benchmark showing pairs of shared models beat one model alone.
 - Where keys are stored: the service's own encrypted store, or the operating
-  system's keychain on the host.
+  system's keychain on the host. Stored secrets use the service's own store for now,
+  with its key beside it ([SECRETS.md](SECRETS.md#where-it-is-kept)); provider keys
+  are still read from the environment.
 - Whether a cloud overseer reviewing local work is the default, or opt-in.
 - Default monthly budget for a new install.
 - How to read each subscription's remaining usage, where the provider shows
