@@ -1,3 +1,5 @@
+import type { Preview } from "./preview-pane";
+
 export type Skill = "answer" | "code" | "research" | "ops";
 export type Role = "router" | "worker" | "overseer";
 export type TaskStatus =
@@ -75,6 +77,7 @@ export type TaskEvent =
   | { type: "sandbox"; at: string; repo: string; path: string; branch: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
+  | { type: "preview"; at: string; preview: Preview }
   | { type: "requeued"; at: string }
   | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }

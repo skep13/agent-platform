@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
 import { GlobalSpace } from "./annex-global";
+import { PreviewPane, taskPreviews } from "./preview-pane";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -201,6 +202,8 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
           )}
         </Step>
       );
+    case "preview":
+      return <Step icon="▣" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
     case "done":
       return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":
@@ -314,6 +317,20 @@ function queueText(place: NonNullable<Task["queue"]>): string {
   return `#${place.position} in line for ${place.model}, ${estimate}`;
 }
 
+function TaskPreviews({ task }: { task: Task }) {
+  const previews = taskPreviews(task);
+  const newest = previews.at(-1)?.id;
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => setPicked(null), [newest]);
+  if (!newest) return null;
+  return (
+    <section className="result task-preview">
+      <h2>Preview</h2>
+      <PreviewPane previews={previews} current={picked} pick={setPicked} />
+    </section>
+  );
+}
+
 export function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
   const ask = waitingApproval(task);
   return (
@@ -344,6 +361,8 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
           )}
         </section>
       )}
+
+      <TaskPreviews task={task} />
 
       <section>
         <h2>Timeline</h2>

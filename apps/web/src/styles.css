@@ -269,3 +269,8 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
   .global .hello { margin: 1.5rem auto; padding: 0 16px; }
   .global .annex-list li { grid-template-columns: minmax(0, 1fr); }
 }
+
+.task-preview { --dim: var(--muted); }
+.task-preview .preview { display: flex; flex-direction: column; gap: 8px; }
+.task-preview .dim { color: var(--dim); }
+.task-preview .chip { font-size: 0.7188rem; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }

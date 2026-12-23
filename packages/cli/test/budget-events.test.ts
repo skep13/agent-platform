@@ -23,4 +23,9 @@ describe("budget events in the terminal client", () => {
     expect(renderEvent({ type: "skipped", at, role: "overseer", model: "cloud/big", reason })).toContain(`Overseer cloud/big skipped: ${reason}`);
     expect(renderEvent({ type: "subtask", at, subtaskId: "s1", event: { type: "skipped", at, role: "worker", model: "cloud/big", reason } })).toContain(`[s1] Worker cloud/big skipped: ${reason}`);
   });
+
+  it("names what a job showed, and where to see it", () => {
+    const preview = { id: "x".repeat(22), kind: "site", title: "Shop\nfront" };
+    expect(renderEvent({ type: "preview", at, preview })).toContain("Showed a site: Shop front (on the task's page in the app)");
+  });
 });

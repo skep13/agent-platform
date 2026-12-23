@@ -44,6 +44,7 @@ export type TaskEvent =
   | { type: "sandbox"; at: string; repo: string; path: string; branch: string; base?: string }
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
+  | { type: "preview"; at: string; preview: { id: string; kind: string; title: string } }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }

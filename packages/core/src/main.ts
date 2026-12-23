@@ -126,7 +126,9 @@ const auth = config.server.auth === "token" ? openAuthOrExit(config.dataDir) : u
 console.log(auth ? `auth: token (owner token in ${auth.ownerTokenPath})` : "auth: off, loopback only");
 
 const instance = loadInstanceId(config.dataDir);
-const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance } : undefined;
+const annexHome = join(homedir(), ".annex");
+const previews = new PreviewStore(previewsFolder(annexHome));
+const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance, previews } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
 const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
 if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
@@ -142,7 +144,6 @@ function openTasksOrExit(): TaskStore {
   }
 }
 const tasks = openTasksOrExit();
-const annexHome = join(homedir(), ".annex");
 function openProjectsOrExit(): ProjectStore {
   try {
     return new ProjectStore(config.dataDir, annexHome, { knownRepo: (given) => tasks.resolveRepo(given) !== null, listedRepo: (given) => tasks.resolveRepo(given), knownProvider: (name) => registry.namesProvider(name), ...(auth ? { knownToken: (name: string) => auth.listTokens().some((t) => t.name.toLowerCase() === name.toLowerCase()) } : {}) });
@@ -184,7 +185,7 @@ const chats = agent
       guard,
       projects,
       startJob: (prompt, options) => tasks.create(prompt, options),
-      previews: new PreviewStore(previewsFolder(annexHome)),
+      previews,
     })
   : undefined;
 const assistant = chats ? createAssistant(chats, annexHome) : undefined;

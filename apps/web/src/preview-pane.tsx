@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { Task } from "./api";
 
 export type PreviewKind = "site" | "document" | "report" | "design";
 export interface PreviewSource {
@@ -10,6 +11,7 @@ export interface PreviewSource {
 }
 export interface Preview {
   id: string;
+  task?: string;
   kind: PreviewKind;
   title: string;
   entry: string;
@@ -22,6 +24,13 @@ export interface Preview {
 const KIND_NAMES: Record<PreviewKind, string> = { site: "Site", document: "Document", report: "Report", design: "Design" };
 const IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
 const TEXT = /\.(md|markdown|txt)$/i;
+
+const KEPT_PER_TASK = 50;
+
+export function taskPreviews(task: Task): Preview[] {
+  if (task.status === "rejected") return [];
+  return task.events.flatMap((e) => (e.type === "preview" ? [e.preview] : [])).slice(-KEPT_PER_TASK);
+}
 
 /** Where a preview is served. Its pages run sandboxed, away from the app and its sign-in. */
 export const previewUrl = (p: Preview) => `/api/previews/${p.id}/`;
@@ -68,12 +77,12 @@ function TextPreview({ preview }: { preview: Preview }) {
   );
 }
 
-export function Sources({ sources, offline }: { sources: PreviewSource[]; offline?: boolean }) {
+export function Sources({ sources, offline, inJob }: { sources: PreviewSource[]; offline?: boolean; inJob?: boolean }) {
   const unread = sources.filter((s) => !s.read).length;
   return (
     <section className="preview-sources" aria-label="Sources">
       <h3>Sources</h3>
-      {unread > 0 && <p className="dim">{unread === 1 ? "One source was" : `${unread} sources were`} named but not read in this chat.</p>}
+      {unread > 0 && <p className="dim">{unread === 1 ? "One source was" : `${unread} sources were`} named but not read in this {inJob ? "job" : "chat"}.</p>}
       <ol>
         {sources.map((s) => (
           <li key={s.url}>
@@ -112,7 +121,7 @@ export function PreviewPane({ previews, current, pick }: { previews: Preview[]; 
         )}
         {view === "image" && <img src={previewUrl(preview)} alt={preview.title} />}
         {view === "text" && <TextPreview preview={preview} />}
-        {preview.sources && preview.sources.length > 0 && <Sources sources={preview.sources} offline={preview.offline} />}
+        {preview.sources && preview.sources.length > 0 && <Sources sources={preview.sources} offline={preview.offline} inJob={preview.task !== undefined} />}
       </div>
       <p className="preview-from dim">From {preview.from}</p>
     </div>

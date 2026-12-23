@@ -21,8 +21,9 @@ import { ActionLog, type ActionEntry } from "./actions.js";
 import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
 import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
 import { profileFor } from "./profiles.js";
+import { createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { findFiles, searchText } from "./tools-extra.js";
-import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn } from "./tools.js";
+import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn, type Tool } from "./tools.js";
 import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
@@ -89,6 +90,7 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   /** What the job changed so far, against where it started. */
   | { type: "diff"; at: string; files: string[]; patch: string }
+  | { type: "preview"; at: string; preview: Preview }
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string; note?: string }
@@ -282,6 +284,7 @@ export interface AgentSettings {
   github?: GitHubSettings;
   githubToken?: TokenSource;
   instance?: string;
+  previews?: PreviewStore;
 }
 
 export interface PullRequestOptions {
@@ -1219,6 +1222,7 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "reject");
     this.uploads.removeTask(task.id);
+    this.agent?.previews?.removeTask(task.id);
     this.countTokenUploads(task, -1);
     this.record(task, by, null, "reject", "", "rejected; the worktree is removed");
     task.status = "rejected";
@@ -1509,20 +1513,21 @@ export class TaskStore extends EventEmitter {
     };
     const profile = profileFor(worker.name);
     const explore = exploreTool({ provider, model: worker.name, turn, contextTokens: profile.contextTokens, onStep });
+    const previewing = this.previewTools(task, sandbox);
     const result = await runAgent({
       provider,
       model: worker.name,
       turn,
       contextTokens: profile.contextTokens,
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
-      system: AGENT_SYSTEM,
+      system: previewing.length ? AGENT_SYSTEM + JOB_PREVIEW_NOTE : AGENT_SYSTEM,
       ...this.projectNotes(task),
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
       jail: jailed,
       container,
-      tools: [...TOOLS, searchText, findFiles, explore].filter((t) => toolsAllowed(level)(t.spec.name)),
+      tools: [...TOOLS, searchText, findFiles, explore, ...previewing].filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker, jailed),
       onStep,
     });
@@ -1539,6 +1544,14 @@ export class TaskStore extends EventEmitter {
       ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : "No files were changed.";
     return `${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`;
+  }
+
+  private previewTools(task: Task, sandbox: Sandbox): Tool[] {
+    const store = this.agent?.previews;
+    if (!store) return [];
+    const noPagesRead = () => new Map<string, string>();
+    const show = (preview: Preview) => this.push(task, { type: "preview", at: now(), preview });
+    return [createPreviewTool(store, { task: task.id }, () => sandbox.path, noPagesRead, show, () => this.jobOf(task).data === "local-only")];
   }
 
   private recordSubscriptionRefusals(task: Task): void {

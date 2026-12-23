@@ -24,7 +24,8 @@ export interface PreviewSource {
 
 export interface Preview {
   id: string;
-  chat: string;
+  chat?: string;
+  task?: string;
   kind: PreviewKind;
   title: string;
   /** The shown file, relative to the preview's own folder. */
@@ -70,6 +71,10 @@ export const PREVIEW_LIMITS = { files: 400, bytes: 25 * 1024 * 1024, sources: 50
 const SKIPPED = new Set([".git", "node_modules"]);
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const MAX_TITLE = 120;
+
+export type PreviewOwner = { chat: string } | { task: string };
+const ownerOf = (owner: string | PreviewOwner): PreviewOwner => (typeof owner === "string" ? { chat: owner } : owner);
+const belongsTo = (preview: Preview, owner: PreviewOwner): boolean => ("task" in owner ? preview.task === owner.task : preview.chat === owner.chat);
 
 /**
  * Pages served from a preview run as their own opaque origin: scripts may run, but they can't
@@ -173,7 +178,7 @@ export class PreviewStore {
   constructor(readonly dir: string) {}
 
   /** Copies the file (or a site's folder) at `path` in `root` and records the preview. */
-  add(chat: string, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[]; offline?: boolean }): Preview {
+  add(owner: string | PreviewOwner, root: string, given: { kind: PreviewKind; title: string; path: string; sources?: PreviewSource[]; offline?: boolean }): Preview {
     if (!PREVIEW_KINDS.includes(given.kind)) throw new PreviewError(`kind must be one of ${PREVIEW_KINDS.join(", ")}.`);
     if (!given.path || isAbsolute(given.path)) throw new PreviewError("Give the file's path inside the working copy, such as site/index.html.");
     const top = realPath(root);
@@ -196,7 +201,7 @@ export class PreviewStore {
     }
     const preview: Preview = {
       id,
-      chat,
+      ...ownerOf(owner),
       kind: given.kind,
       title: clean(given.title, MAX_TITLE) || basename(file),
       entry: site ? relative(dirname(file), file).split(sep).join("/") : basename(file),
@@ -206,7 +211,7 @@ export class PreviewStore {
       ...(given.offline ? { offline: true } : {}),
     };
     writeFileSync(join(home, "preview.json"), `${JSON.stringify(preview, null, 2)}\n`, { mode: 0o600 });
-    for (const old of this.forChat(chat).filter((p) => p.id !== id).slice(0, 1 - PREVIEW_LIMITS.perChat)) this.remove(old.id);
+    for (const old of this.ownedBy(ownerOf(owner)).filter((p) => p.id !== id).slice(0, 1 - PREVIEW_LIMITS.perChat)) this.remove(old.id);
     return preview;
   }
 
@@ -237,10 +242,18 @@ export class PreviewStore {
   }
 
   forChat(chat: string): Preview[] {
+    return this.ownedBy({ chat });
+  }
+
+  forTask(task: string): Preview[] {
+    return this.ownedBy({ task });
+  }
+
+  private ownedBy(owner: PreviewOwner): Preview[] {
     if (!existsSync(this.dir)) return [];
     return readdirSync(this.dir)
       .map((id) => this.get(id))
-      .filter((p): p is Preview => p !== null && p.chat === chat)
+      .filter((p): p is Preview => p !== null && belongsTo(p, owner))
       .sort((a, b) => a.created.localeCompare(b.created));
   }
 
@@ -251,18 +264,35 @@ export class PreviewStore {
   removeChat(chat: string): void {
     for (const p of this.forChat(chat)) this.remove(p.id);
   }
+
+  removeTask(task: string): void {
+    for (const p of this.forTask(task)) this.remove(p.id);
+  }
 }
+
+const CHAT_WORDS = {
+  place: "chat",
+  reading: "read them with web_fetch first, because sources you did not read are marked so.",
+  remedy: "Read the pages it rests on with web_fetch and list them",
+};
+const JOB_WORDS = {
+  place: "job",
+  reading: "a job cannot open web pages, so they are marked as not read.",
+  remedy: "List the pages it rests on",
+};
 
 /**
  * The show_preview tool. `fetched` is every page the chat has read so far (URL to title), used
  * to mark which of a report's sources were actually read.
  */
-export function createPreviewTool(store: PreviewStore, chat: string, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void, offline: () => boolean = () => false): Tool {
+export function createPreviewTool(store: PreviewStore, given: string | PreviewOwner, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void, offline: () => boolean = () => false): Tool {
+  const owner = ownerOf(given);
+  const words = "task" in owner ? JOB_WORDS : CHAT_WORDS;
   return {
     spec: {
       name: "show_preview",
       description:
-        "Show the owner something you made, in the app's preview pane: a site (an .html file; its folder is shown with it), a document (.md or .html), a report (.md or .html, with its sources) or a design (.svg, an image or .html). Write the file in the working copy first. For a report, list every source you cite as {title, url}; read them with web_fetch first, because sources you did not read are marked so.",
+        `Show the owner something you made, in the app's preview pane: a site (an .html file; its folder is shown with it), a document (.md or .html), a report (.md or .html, with its sources) or a design (.svg, an image or .html). Write the file in the working copy first. For a report, list every source you cite as {title, url}; ${words.reading}`,
       parameters: {
         type: "object",
         properties: {
@@ -280,13 +310,13 @@ export function createPreviewTool(store: PreviewStore, chat: string, root: () =>
       let sources: PreviewSource[] | undefined;
       if (kind === "report") {
         sources = reportSources(args.sources, read);
-        if (!sources.length) return fail("A report needs sources. Read the pages it rests on with web_fetch and list them, or show it as a document instead.");
+        if (!sources.length) return fail(`A report needs sources. ${words.remedy}, or show it as a document instead.`);
       }
       try {
-        const preview = store.add(chat, root(), { kind, title: str(args, "title", false), path: str(args, "path"), ...(sources ? { sources } : {}), offline: offline() });
+        const preview = store.add(owner, root(), { kind, title: str(args, "title", false), path: str(args, "path"), ...(sources ? { sources } : {}), offline: offline() });
         onShow(preview);
         const unread = sources?.filter((s) => !s.read).length ?? 0;
-        return ok(`Shown to the owner as a ${kind}: ${preview.title}.${unread ? ` ${unread} of its sources were not read in this chat and are marked so.` : ""}`);
+        return ok(`Shown to the owner as a ${kind}: ${preview.title}.${unread ? ` ${unread} of its sources were not read in this ${words.place} and are marked so.` : ""}`);
       } catch (e) {
         if (e instanceof PreviewError) return fail(e.message);
         throw e;
@@ -298,3 +328,6 @@ export function createPreviewTool(store: PreviewStore, chat: string, root: () =>
 /** Added to the chat's instructions when previews are on. */
 export const PREVIEW_NOTE =
   "\n\nPreviews: when you make a site, a document, a report or a design for the owner, write it as a file in the working copy (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so it opens in the owner's preview pane. For research, search, read the pages with web_fetch, then write a markdown report that cites them by number, like [1], and show it as a report with those sources. Never cite a page you did not read.";
+
+export const JOB_PREVIEW_NOTE =
+  "\n\nPreviews: when the job is to make a site, a document, a report or a design, write it as a file in the checkout (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so the owner sees it on the job's page. You cannot open web pages here, so never write as if you had read one.";
