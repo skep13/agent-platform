@@ -356,7 +356,7 @@ describe("failures", () => {
 describe("the model list", () => {
   it("offers text models that can be called directly or through an inference profile", async () => {
     const model = (modelId: string, inferenceTypesSupported: string[], status = "ACTIVE") => ({ modelId, modelArn: `arn:aws:bedrock:eu-west-1::foundation-model/${modelId}`, inferenceTypesSupported, modelLifecycle: { status } });
-    const profile = (inferenceProfileId: string, to: string) => ({ inferenceProfileId, inferenceProfileName: "n", inferenceProfileArn: "a", status: "ACTIVE", type: "SYSTEM_DEFINED", models: [{ modelArn: `arn:aws:bedrock:us-east-1::foundation-model/${to}` }] });
+    const profile = (inferenceProfileId: string, to: string) => ({ inferenceProfileId, inferenceProfileName: "n", inferenceProfileArn: "a", status: "ACTIVE", type: "SYSTEM_DEFINED", models: [{ modelArn: `arn:aws:bedrock:eu-central-1::foundation-model/${to}` }] });
     replies.push(
       json(200, { modelSummaries: [model(NOVA, ["ON_DEMAND"]), model("anthropic.claude-new", ["INFERENCE_PROFILE"]), model("old.model", ["ON_DEMAND"], "LEGACY")] }),
       json(200, { inferenceProfileSummaries: [profile("eu.anthropic.claude-new", "anthropic.claude-new")], nextToken: "more" }),
@@ -364,6 +364,28 @@ describe("the model list", () => {
     );
     expect(await adapter.listModels({ ...provider, baseUrl: controlAddress }, {}, 3000)).toEqual([NOVA, "eu.anthropic.claude-new"]);
     expect(seen[0]!.url).toBe("/foundation-models?byOutputModality=TEXT");
+  });
+
+  it("leaves out profiles that may run outside the area of the region, unless include names them", async () => {
+    const id = "anthropic.claude-new";
+    const profile = (inferenceProfileId: string, ...regions: string[]) => ({ inferenceProfileId, status: "ACTIVE", type: "SYSTEM_DEFINED", models: regions.map((region) => ({ modelArn: `arn:aws:bedrock:${region}::foundation-model/${id}` })) });
+    const inferenceProfileSummaries = [
+      profile(`eu.${id}`, "eu-west-1", "eu-north-1"),
+      profile(`us.${id}`, "us-east-1", "us-west-2"),
+      profile(`us-gov.${id}`, "us-gov-west-1"),
+      profile(`apac.${id}`, "ap-south-1"),
+      profile(`global.${id}`, "eu-west-1", ""),
+      profile(`global.named-only.${id}`, "eu-west-1"),
+      profile(`mixed.${id}`, "eu-west-1", "us-east-1"),
+    ];
+    const listed = async (region: string) => {
+      replies.push(json(200, { modelSummaries: [{ modelId: id, inferenceTypesSupported: ["INFERENCE_PROFILE"] }] }), json(200, { inferenceProfileSummaries }));
+      return adapter.listModels({ ...provider, region, baseUrl: controlAddress }, {}, 3000);
+    };
+    expect(await listed("eu-west-1")).toEqual([`eu.${id}`]);
+    expect(await listed("us-east-1")).toEqual([`us.${id}`]);
+    expect(await listed("us-gov-west-1")).toEqual([`us-gov.${id}`]);
+    expect(await adapter.listModels({ ...provider, include: [`global.${id}`] }, {}, 2000)).toEqual([`global.${id}`]);
   });
 
   it("takes the names in include as they are once there is a sign-in", async () => {

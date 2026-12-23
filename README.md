@@ -433,7 +433,11 @@ providers:
   goes to Anthropic's client and any other to Google's or OpenAI's. Keep `claude`
   in the name of a Claude deployment on Foundry.
 - **The model list.** Bedrock lists the text models and inference profiles of the
-  region, whether or not your account may use each. Vertex
+  region, whether or not your account may use each. Profiles that may run outside
+  the region's area are left out: with `eu-west-1` only those that stay in `eu-`
+  regions are listed, so no `global.` or `us.` one is picked for you. To use one,
+  name it in `include`, which then has to name every model you want. The area is
+  the first part of the region's name, so `ap-` covers all of Asia Pacific. Vertex
   AI lists Google's Gemini chat models; name Claude models in `include`. Foundry lists nothing to a
   model client, so `include` is required. With `include` only the sign-in is
   checked: a name with a mistake shows up when it is first used. A key you name,

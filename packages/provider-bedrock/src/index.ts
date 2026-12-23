@@ -540,13 +540,25 @@ async function converseOnce(req: ChatRequest | TurnRequest, credentials: Credent
 
 const FOUNDATION_MODEL_IN_ARN = /foundation-model\/(.+)$/;
 
+const REGION_IN_ARN = /^arn:[^:]*:bedrock:([^:]*):/;
+const REGION_AREA = /^[a-z]{2}(?:-gov)?(?=-)/;
+const GLOBAL_PROFILE = /^global\./;
+
+const areaOf = (region: string | undefined): string | undefined => REGION_AREA.exec(region ?? "")?.[0];
+
+function staysInArea(profile: InferenceProfileSummary, region: string | undefined): boolean {
+  const area = areaOf(region);
+  if (!area || GLOBAL_PROFILE.test(profile.inferenceProfileId ?? "")) return false;
+  return (profile.models ?? []).every((model) => areaOf(REGION_IN_ARN.exec(model.modelArn ?? "")?.[1]) === area);
+}
+
 const isUsable = (model: FoundationModelSummary): boolean => model.modelLifecycle?.status !== "LEGACY";
 
-function idsToOffer(models: FoundationModelSummary[], profiles: InferenceProfileSummary[]): string[] {
+function idsToOffer(models: FoundationModelSummary[], profiles: InferenceProfileSummary[], region: string | undefined): string[] {
   const usable = new Map(models.filter(isUsable).map((model) => [model.modelId, model]));
   const onDemand = [...usable.values()].filter((model) => model.inferenceTypesSupported?.includes("ON_DEMAND")).map((model) => model.modelId);
   const reachesUsable = (profile: InferenceProfileSummary) => profile.models?.some((model) => usable.has(FOUNDATION_MODEL_IN_ARN.exec(model.modelArn ?? "")?.[1]));
-  const viaProfile = profiles.filter((profile) => profile.status === "ACTIVE" && reachesUsable(profile)).map((profile) => profile.inferenceProfileId);
+  const viaProfile = profiles.filter((profile) => profile.status === "ACTIVE" && staysInArea(profile, region) && reachesUsable(profile)).map((profile) => profile.inferenceProfileId);
   return [...onDemand, ...viaProfile].filter((id) => id !== undefined);
 }
 
@@ -556,7 +568,7 @@ async function askForModels(call: Call, provider: ProviderInfo, credentials: Cre
   const { modelSummaries = [] } = await client.send(new ListFoundationModelsCommand({ byOutputModality: "TEXT" }), { abortSignal: call.signal });
   const profiles: InferenceProfileSummary[] = [];
   for await (const page of paginateListInferenceProfiles({ client }, {}, { abortSignal: call.signal })) profiles.push(...(page.inferenceProfileSummaries ?? []));
-  return idsToOffer(modelSummaries, profiles);
+  return idsToOffer(modelSummaries, profiles, provider.region);
 }
 
 async function checkSignIn(call: Call, provider: ProviderInfo, credentials: Credentials): Promise<void> {

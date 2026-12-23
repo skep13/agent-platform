@@ -106,6 +106,8 @@ region or resource set by the owner, checked, and shown next to the provider
 Data levels and masking apply to them as to any cloud model. A region is not a
 promise about processing: Bedrock's `us.`, `eu.` and `global.` inference profiles,
 Vertex AI's `global` and Foundry's global deployments may run in other regions.
+Bedrock profiles that may run outside the chosen region's area are not listed
+unless `include` names them.
 
 ## Choosing between local and cloud
 
