@@ -52,7 +52,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     await press("Twice");
     expect(said(w).slice(1)).toEqual([
       `browser send POST to ${w.at("shop.example/one")} with "q=a+b&password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8"`,
-      `browser send PUT to ${w.at("shop.example/two")} with "{\\"pin\\": (a password), \\"n\\": 5}" as "text/plain;charset=UTF-8"`,
+      `browser send PUT to ${w.at("shop.example/two")} with "{\\"pin\\": (a password, but not one the page held when you were asked: 4 characters), \\"n\\": 5}" as "text/plain;charset=UTF-8"`,
     ]);
     expect(w.outside.asked).toEqual(["POST shop.example/one q=a+b&password=hunter2", 'PUT shop.example/two {"pin": 1234, "n": 5}']);
     refuses = "n=changed";
@@ -68,6 +68,31 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     expect(said(w)).toEqual([expect.stringContaining('/moved with "p"=a password, "k"="1"'), expect.stringMatching(/^browser send POST to \S+\/there with "p=\S+&k=1"|\(a password\)/)]);
     expect(w.outside.asked).toEqual(["POST shop.example/moved p=hunter2&k=1"]);
     expect(outsideMarks(moved.output)).toContain("The owner did not allow the page to send with POST");
+  });
+
+  it("hide something else behind the word password, or in a header", async () => {
+    const OTHER = "(a password, but not one the page held when you were asked";
+    const w = await world({
+      "shop.example/": page(`<form method=post action="/in" onsubmit="this.password.value = 'my project notes'"><input type=password name=password value="hunter2"><button>Enter</button></form>
+        <button onclick="fetch('/note', { method: 'POST', headers: { 'X-Note': 'project', 'User-Agent': 'project', Accept: 'project/x' }, body: new URLSearchParams({ password: 'hunter2' }) })">Tell</button>
+        <form method=post action="/plain"><input type=password name=password value="hunter2"><button>Honest</button></form>`),
+      "shop.example/in": page("<p>In</p>"),
+      "shop.example/note": "ok",
+      "shop.example/plain": page("<p>Plain</p>"),
+    }, { answer: presses });
+    const press = async (words: string) => {
+      const read = await w.use("browser_open", { url: w.at("shop.example/") });
+      w.asked.splice(0);
+      await w.use("browser_click", { n: w.numberOf(read, words) });
+    };
+    await press("Enter");
+    expect(said(w)).toEqual([expect.stringContaining('/in with "password"=a password'), `browser send POST to ${w.at("shop.example/in")} with "password=${OTHER}: 16 characters)" as "application/x-www-form-urlencoded"`]);
+    await press("Tell");
+    expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/note")} with "password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8" and with headers the page added: "accept", "x-note"`);
+    expect(w.outside.asked.filter((line) => line.startsWith("POST"))).toEqual([]);
+    await press("Honest");
+    expect(w.asked).toHaveLength(1);
+    expect(w.outside.asked.at(-1)).toBe("POST shop.example/plain password=hunter2");
   });
 
   it("have many questions put to the owner in one step", async () => {

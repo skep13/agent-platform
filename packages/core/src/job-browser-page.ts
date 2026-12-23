@@ -16,12 +16,23 @@ export interface Control {
 export interface FormField {
   name: string;
   value: string | null;
+  digest?: string;
 }
 
 export interface FormSend {
   method: "GET" | "POST";
   address: string;
   fields: FormField[];
+}
+
+export interface RawControl extends Omit<Control, "sends"> {
+  sends?: Omit<FormSend, "fields"> & { fields: { name: string; value: string; isSecret: boolean }[] };
+}
+
+export interface RawLook {
+  address: string;
+  control: RawControl;
+  passwords: string[];
 }
 
 export interface ReadPage {
@@ -38,9 +49,11 @@ const MAX_CONTROLS = 150;
 const MAX_TEXT_CHARS = 12_000;
 const MAX_WORDS_CHARS = 4_000;
 const MAX_FIELDS = 1_000;
+const MAX_SECRET_CHARS = 64 * 1024;
 const MAX_CHOICES = 20;
 const SCREENS_READ = 3;
 const FOUND = "__controls";
+const ASKED = "__asked";
 
 const TIDY = `((text) => String(text || "").replace(/[\\p{C}\\p{Z}\\s]+/gu, " ").trim())`;
 
@@ -55,7 +68,8 @@ const FORM_SEND = `((el, form, isButton) => {
   const secrets = new Set(Array.from(elements).filter((one) => (${SECRET_FIELD})(one)).map((one) => attribute(one, "name")));
   const fields = Array.from(new FormData(form, isButton ? el : null), ([name, value]) => ({
     name: name.slice(0, ${MAX_WORDS_CHARS}),
-    value: secrets.has(name) ? null : (typeof value === "string" ? value : value.name).slice(0, ${MAX_WORDS_CHARS}),
+    value: (typeof value === "string" ? value : value.name).slice(0, secrets.has(name) ? ${MAX_SECRET_CHARS} : ${MAX_WORDS_CHARS}),
+    isSecret: secrets.has(name),
   }));
   return { method: kind === "post" ? "POST" : "GET", address, fields: fields.slice(0, ${MAX_FIELDS}) };
 })`;
@@ -111,20 +125,30 @@ export const READ_PAGE = `(() => {
 
 const located = (n: number) => `const el = (globalThis.${FOUND} || [])[${n - 1}]; if (!el || !el.isConnected)`;
 
-export const factsOf = (n: number, isSending: boolean): string => `(() => { ${located(n)} return null; return { address: location.href, control: (${FACTS})(el, ${isSending}) }; })()`;
+const seenNow = (isSending: string): string => `JSON.stringify([location.href, (${FACTS})(el, ${isSending})])`;
 
-const sameAs = (n: number, address: string, control: Control, isSending: boolean): string => `${located(n)} return { ok: false, why: "gone" };
-  if (location.href !== ${JSON.stringify(address)} || JSON.stringify((${FACTS})(el, ${isSending})) !== ${JSON.stringify(JSON.stringify(control))}) return { ok: false, why: "changed" };`;
+export const factsOf = (n: number, isSending: boolean): string => `(() => {
+  ${located(n)} return null;
+  const seen = ${seenNow(String(isSending))};
+  globalThis.${ASKED} = { isSending: ${isSending}, seen };
+  const [address, control] = JSON.parse(seen);
+  const secrets = Array.from(document.querySelectorAll("input, textarea")).filter((one) => (${SECRET_FIELD})(one));
+  return { address, control, passwords: secrets.slice(0, ${MAX_FIELDS}).map((one) => one.value.slice(0, ${MAX_SECRET_CHARS})) };
+})()`;
 
-export const clickOn = (n: number, address: string, control: Control): string => `(() => {
-  ${sameAs(n, address, control, true)}
+const stillAsAsked = (n: number): string => `${located(n)} return { ok: false, why: "gone" };
+  const asked = globalThis.${ASKED};
+  if (!asked || asked.seen !== ${seenNow("asked.isSending")}) return { ok: false, why: "changed" };`;
+
+export const clickOn = (n: number): string => `(() => {
+  ${stillAsAsked(n)}
   el.scrollIntoView({ block: "center", inline: "center" });
   el.click();
   return { ok: true };
 })()`;
 
-export const typeInto = (n: number, address: string, control: Control, text: string, submit: boolean): string => `(() => {
-  ${sameAs(n, address, control, submit)}
+export const typeInto = (n: number, text: string, submit: boolean): string => `(() => {
+  ${stillAsAsked(n)}
   const text = ${JSON.stringify(text)};
   el.scrollIntoView({ block: "center", inline: "center" });
   el.focus();

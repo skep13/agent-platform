@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { connect as connectSecurely, createServer as createSecureServer, TLSSocket, type Server as SecureServer } from "node:tls";
 import { newCertificate } from "./job-browser-certificate.js";
 import { AddressRules, bareName, isListedLocal, portOf, type JobBrowserAccess } from "./job-browser-policy.js";
+import { digestOf } from "./job-browser-sends.js";
 import type { Lookup } from "./web-policy.js";
 
 const LOOPBACK = "127.0.0.1";
@@ -26,6 +27,14 @@ const READING_METHODS = new Set(["GET", "HEAD"]);
 const OTHER_METHOD_HEADERS = ["x-http-method-override", "x-http-method", "x-method-override"];
 const NOT_FORWARDED = new Set(["connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "proxy-connection", "te", "trailer", "transfer-encoding", "upgrade"]);
 const TICKET_HEADER = "x-job-browser-ticket";
+const ANY = /^/;
+const LEARNED_HEADERS = ["accept", "accept-language", "user-agent"];
+const BROWSERS_OWN = new Map<string, RegExp>([
+  ["cache-control", /^(no-cache|max-age=0)$/],
+  ["pragma", /^no-cache$/],
+  ["upgrade-insecure-requests", /^1$/],
+  ...["accept-encoding", "connection", "content-length", "content-type", "cookie", "host", "origin", "proxy-connection", "referer", "transfer-encoding", TICKET_HEADER].map((name): [string, RegExp] => [name, ANY]),
+]);
 const REFUSED_TUNNEL = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 const OPEN_TUNNEL = "HTTP/1.1 200 Connection Established\r\n\r\n";
 const TUNNEL_TARGET = /^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+):\d{1,5}$/i;
@@ -38,7 +47,9 @@ export interface SendingRequest {
   method: string;
   address: string;
   type: string;
+  headers: string[];
   body: string;
+  digest: string;
 }
 
 export interface GateTimes {
@@ -50,7 +61,7 @@ export interface GateTimes {
 export interface GateOptions {
   access: JobBrowserAccess;
   maxBytes: number;
-  maySend: (request: SendingRequest) => Promise<boolean>;
+  digestAllowed: (request: SendingRequest) => Promise<string | null>;
   onOverLimit: () => void;
   corePort?: number;
   rules?: AddressRules;
@@ -77,6 +88,8 @@ export class JobBrowserGate {
   private tunnels = new Map<number, string>();
   private tickets = new Map<string, string>();
   private isOpen = false;
+  private hasAnswered = false;
+  private learned = new Set(["accept: */*"]);
   private isClosed = false;
   private refused: string[] = [];
   readonly certificatePin: string;
@@ -282,6 +295,7 @@ export class JobBrowserGate {
     const port = portOf(url);
     if (!this.isOpen) this.refuse(host, "the browser has opened no page yet");
     this.checkKind(req, host);
+    this.learnHeaders(req);
     const isListed = isListedLocal(this.options.access, host, port);
     const addresses = await this.addressesOf(host, port, isListed);
     if (isListed && !this.hasTicket(req, url)) this.refuse(host, "a host on your network, asked for by something other than its own page");
@@ -300,6 +314,16 @@ export class JobBrowserGate {
     if (READING_METHODS.has(req.method!) && hasBody) this.refuse(host, "a request to read that also sends");
   }
 
+  private learnHeaders({ headers }: IncomingMessage): void {
+    if (this.hasAnswered) return;
+    for (const name of LEARNED_HEADERS) this.learned.add(`${name}: ${headers[name]}`);
+  }
+
+  private headersAdded({ headers }: IncomingMessage): string[] {
+    const isOwn = (name: string, value: string): boolean => name.startsWith("sec-") || this.learned.has(`${name}: ${value}`) || (BROWSERS_OWN.get(name)?.test(value) ?? false);
+    return Object.keys(headers).filter((name) => !isOwn(name, String(headers[name])));
+  }
+
   private hasTicket(req: IncomingMessage, url: URL): boolean {
     const value = String(req.headers[TICKET_HEADER]);
     const isGood = this.tickets.get(value) === `${req.method} ${url.href}`;
@@ -311,8 +335,8 @@ export class JobBrowserGate {
     const body = await wholeBody(req);
     const text = body && textOf(body);
     if (body === undefined || text === undefined) this.refuse(host, "it was sent something that cannot be shown to the owner");
-    const isAllowed = await this.options.maySend({ method: req.method!, address: url.href, type: req.headers["content-type"] ?? "", body: text });
-    if (!isAllowed) throw new GateRefusal("the owner did not allow it");
+    const allowed = await this.options.digestAllowed({ method: req.method!, address: url.href, type: req.headers["content-type"] ?? "", headers: this.headersAdded(req), body: text, digest: digestOf(body) });
+    if (allowed !== digestOf(body)) throw new GateRefusal("the owner did not allow it");
     return body;
   }
 
@@ -326,6 +350,7 @@ export class JobBrowserGate {
       const answer = await answerTo(onward, body);
       clearTimeout(untilAnswer);
       (site as Socket).setTimeout(silenceMs, stop);
+      this.hasAnswered = true;
       res.writeHead(answer.statusCode ?? 0, forwardable(answer.rawHeaders).flat());
       answer.on("data", () => this.measure());
       await pipeline(answer, res);

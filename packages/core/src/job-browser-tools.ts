@@ -2,10 +2,10 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, extname } from "node:path";
 import { BrowserError } from "./browser.js";
-import { addressKey, type AskToSend, type JobBrowser, type Note } from "./job-browser.js";
+import { addressKey, type AskToSend, type JobBrowser, type Look, type Note } from "./job-browser.js";
 import type { Control, FormSend, ReadPage } from "./job-browser-page.js";
 import { addressActs, saysItActs } from "./job-browser-policy.js";
-import { typedInto } from "./job-browser-sends.js";
+import { passwordDigest, typedInto } from "./job-browser-sends.js";
 import { fromPage, quotedFromPage, withoutPasswords } from "./job-browser-words.js";
 import { clip, fail, int, ok, resolveInside, str, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
@@ -37,6 +37,10 @@ function wordsOn({ words, named }: Control, maxChars?: number): string {
 function sendsWords({ method, address, fields }: FormSend): string {
   const values = fields.map(({ name, value }) => `${fromPage(name, Infinity, "exact")}=${value === null ? PASSWORD : fromPage(value, Infinity, "exact")}`);
   return ` and send ${method} to ${fromPage(address, Infinity)} with ${values.join(", ") || "no values"}`;
+}
+
+function headersWords(names: string[]): string {
+  return names.length ? ` and with headers the page added: ${names.map((name) => quotedFromPage(name)).join(", ")}` : "";
 }
 
 function asksBecause({ does }: Control): string {
@@ -132,9 +136,10 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
   const askToAct = (ctx: ToolContext, what: string, address: string): Promise<boolean> =>
     ask(ctx, `browser on ${fromPage(address, Infinity)} ${what}`, `A page can use this to send, buy, post, sign in, upload or delete. What it sends beyond this is put to you on its own. ${PAGE_WORDS_NOTE}`);
 
-  const askToSend = (ctx: ToolContext): AskToSend => ({ method, address, type, body }) => {
-    const what = body ? ` with ${fromPage(withoutPasswords(body), Infinity, "exact")}${type ? ` as ${quotedFromPage(type)}` : ""}` : "";
-    return ask(ctx, `browser send ${fromPage(method, Infinity)} to ${fromPage(address, Infinity)}${what}`, `Something in the browser wants to send exactly this after the step you allowed. ${PAGE_WORDS_NOTE}`);
+  const askToSend = (ctx: ToolContext, passwords: Set<string>): AskToSend => ({ method, address, type, headers, body }) => {
+    const isKnown = (password: string): boolean => passwords.has(passwordDigest(password));
+    const what = body ? ` with ${fromPage(withoutPasswords(body, isKnown), Infinity, "exact")}${type ? ` as ${quotedFromPage(type)}` : ""}` : "";
+    return ask(ctx, `browser send ${fromPage(method, Infinity)} to ${fromPage(address, Infinity)}${what}${headersWords(headers)}`, `Something in the browser wants to send exactly this after the step you allowed. ${PAGE_WORDS_NOTE}`);
   };
 
   const guarded = (tool: Tool): Tool => ({
@@ -156,7 +161,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
     return n;
   };
 
-  const lookAt = async (n: number, isSending: boolean): Promise<{ address: string; control: Control }> => {
+  const lookAt = async (n: number, isSending: boolean): Promise<Look> => {
     const found = await browser.look(n, isSending);
     if (found.address.length > MAX_ADDRESS_CHARS) throw new BrowserError("This page's address is too long to show the owner, so nothing on it can be used.");
     return found;
@@ -186,14 +191,14 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
       },
       async run(args, ctx) {
         const n = numberOf(args);
-        const { address, control } = await lookAt(n, true);
+        const { address, control, passwords } = await lookAt(n, true);
         if (control.does === "opens") {
           const url = readAddress(control.address!);
           return typeof url === "string" ? fail(url) : open(url, ctx, control);
         }
         if (control.does === "uploads") return fail("Files cannot be uploaded from this browser.");
         if (!(await askToAct(ctx, `click ${wordsOn(control)}${control.sends ? sendsWords(control.sends) : ""}`, address))) return fail(NOT_ALLOWED);
-        return show(await browser.click(n, address, control, askToSend(ctx)));
+        return show(await browser.click(n, askToSend(ctx, passwords), control.sends));
       },
     },
     {
@@ -206,13 +211,13 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
         const n = numberOf(args);
         const text = str(args, "text");
         const submit = args.submit === true;
-        const { address, control } = await lookAt(n, submit);
+        const { address, control, passwords } = await lookAt(n, submit);
         if (control.does !== "types" && control.does !== "chooses") return fail(`Control ${n} is not a field or a choice.`);
         if (control.secret) return fail("That field is for a password, a code or a card number, which this browser never fills in. Say in your answer what the owner would have to do.");
         const sends = control.sends && typedInto(control.sends, control.field, text);
         const what = `${control.does === "chooses" ? "choose" : "type"} ${fromPage(text, Infinity, "exact")} in ${wordsOn(control)}${submit ? (sends ? sendsWords(sends) : " and press Enter") : ""}`;
         if (!(await askToAct(ctx, what, address))) return fail(NOT_ALLOWED);
-        return show(await browser.type(n, address, control, text, submit, askToSend(ctx), sends));
+        return show(await browser.type(n, text, submit, askToSend(ctx, passwords), sends));
       },
     },
     {

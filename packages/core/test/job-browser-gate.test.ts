@@ -75,7 +75,7 @@ async function gate(options: Partial<GateOptions> = {}, isOpen = true) {
   const made = new JobBrowserGate({
     access: { sites: [], local: [] },
     maxBytes: 1_000_000,
-    maySend: async (one) => (sending.push(one), false),
+    digestAllowed: async (one) => (sending.push(one), null),
     onOverLimit: () => over.push(1),
     rules: new AddressRules([]),
     lookup: async () => ["127.0.0.1"],
@@ -235,7 +235,7 @@ describe("what sends", () => {
     const shop = await site();
     const asked: SendingRequest[] = [];
     let answer = false;
-    const { get, getSecurely } = await gate({ ...outside, maySend: async (one) => (asked.push(one), answer) });
+    const { get, getSecurely } = await gate({ ...outside, digestAllowed: async (one) => (asked.push(one), answer ? one.digest : null) });
     const url = `http://shop.example:${shop.port}/buy?n=1`;
     const type = "application/x-www-form-urlencoded";
     expect((await get(url, { method: "POST", headers: { "content-type": type }, body: "a=1" })).status).toBe(403);
@@ -245,12 +245,38 @@ describe("what sends", () => {
     answer = true;
     expect((await get(url, { method: "PUT", body: "b" })).status).toBe(200);
     expect(shop.asked).toEqual([`PUT shop.example:${shop.port}/buy?n=1`]);
-    expect(asked).toEqual([
-      { method: "POST", address: url, type, body: "a=1" },
-      { method: "DELETE", address: url.replace("http:", "https:"), type: "", body: "" },
-      { method: "OPTIONS", address: url, type: "", body: "" },
-      { method: "PUT", address: url, type: "", body: "b" },
+    const none = { type: "", headers: [], body: "" };
+    expect(asked.map(({ digest: _digest, ...shown }) => shown)).toEqual([
+      { ...none, method: "POST", address: url, type, body: "a=1" },
+      { ...none, method: "DELETE", address: url.replace("http:", "https:") },
+      { ...none, method: "OPTIONS", address: url },
+      { ...none, method: "PUT", address: url, body: "b" },
     ]);
+  });
+
+  it("does not go on with a yes that was for another body", async () => {
+    const shop = await site();
+    let earlier: string | null = null;
+    const { get } = await gate({ ...outside, digestAllowed: async ({ digest }) => (earlier ??= digest) });
+    const url = `http://shop.example:${shop.port}/`;
+    expect((await get(url, { method: "POST", body: "password=one" })).status).toBe(200);
+    expect((await get(url, { method: "POST", body: "password=two" })).status).toBe(403);
+    expect((await get(url, { method: "POST", body: "password=one" })).status).toBe(200);
+    expect(shop.asked).toHaveLength(2);
+  });
+
+  it("is put to the owner with the names of the headers a browser does not add by itself", async () => {
+    const shop = await site();
+    const { get, sending } = await gate(outside);
+    const reading = (by: string) => ({ accept: `text/html;by=${by}`, "accept-language": by, "user-agent": by });
+    for (const by of ["chrome", "page"]) await get(`http://shop.example:${shop.port}/`, { headers: reading(by) });
+    const usual = { ...reading("chrome"), "cache-control": "max-age=0", pragma: "no-cache", "upgrade-insecure-requests": "1", origin: "http://a.example", referer: "http://a.example/", cookie: "a=1", "sec-fetch-mode": "cors" };
+    const ask = (headers: Record<string, string>) => get("http://shop.example/", { method: "POST", headers });
+    await ask(usual);
+    await ask({ ...usual, "X-Note": "from the project", Authorization: "Bearer x", constructor: "x" });
+    await ask({ accept: "*/*" });
+    await ask({ ...reading("page"), "cache-control": "x=project", pragma: "project", "upgrade-insecure-requests": "project" });
+    expect(sending.map(({ headers }) => headers.sort())).toEqual([[], ["authorization", "constructor", "x-note"], [], ["accept", "accept-language", "cache-control", "pragma", "upgrade-insecure-requests", "user-agent"]]);
   });
 
   it("is refused without a question when it cannot be shown, or hides what it is", async () => {
@@ -275,10 +301,10 @@ describe("what sends", () => {
 
   it("does not go on when who asked is gone before the owner answers", async () => {
     const shop = await site();
-    let decide = (_yes: boolean) => undefined as void;
-    const { raw, made } = await gate({ ...outside, maySend: () => new Promise((done) => (decide = done)) });
+    let decide = () => undefined as void;
+    const { raw, made } = await gate({ ...outside, digestAllowed: (one) => new Promise((done) => (decide = () => done(one.digest))) });
     await raw(`POST http://shop.example:${shop.port}/ HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx`, 200);
-    decide(true);
+    decide();
     await new Promise((done) => setTimeout(done, 200));
     expect(shop.asked).toEqual([]);
     expect(made.bytes).toBe(0);
@@ -442,7 +468,7 @@ describe("the gate under malformed traffic", () => {
     try {
       const bad = await rawSite((socket) => (random() < 0.1 ? void (socket.write(answer()), socket.resetAndDestroy()) : void socket.end(answer())));
       const good = await site("fine");
-      const { get, getSecurely, raw } = await gate({ rules: new LoopbackIsPublic([]), times: { answerMs: 200, silenceMs: 100, wholeMs: 400 }, maySend: async () => random() < 0.5 });
+      const { get, getSecurely, raw } = await gate({ rules: new LoopbackIsPublic([]), times: { answerMs: 200, silenceMs: 100, wholeMs: 400 }, digestAllowed: async (one) => (random() < 0.5 ? one.digest : null) });
       await inTurns(ANSWERS, (i) => (i % 8 ? get(`http://bad.example:${bad}/`) : getSecurely(`https://bad.example:${bad}/`)).catch(() => undefined));
       const TARGETS = [`http://bad.example:${bad}/`, `http://bad.example:${good.port}/`, "http://", "/", "*", "https://a.example/", "ftp://a/", `bad.example:${bad}`, "[::1]:x", ":0", "http://a:99999/", "http://%zz/", ""];
       const METHODS = ["GET", "HEAD", "POST", "CONNECT", "CONNECT", "OPTIONS", "TRACE", "PRI", "G\u0000T", ""];

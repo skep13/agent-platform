@@ -6,9 +6,9 @@ import type { Readable, Writable } from "node:stream";
 import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
 import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
 import { memoryOfTree } from "./job-browser-memory.js";
-import { clickOn, factsOf, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type ReadPage } from "./job-browser-page.js";
+import { clickOn, factsOf, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
 import { placeOf, type AddressRules, type JobBrowserAccess, type JobBrowserSettings, type Place } from "./job-browser-policy.js";
-import { opensAsShown, sendsAsShown } from "./job-browser-sends.js";
+import { opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "./job-browser-sends.js";
 import { fromPage } from "./job-browser-words.js";
 import type { Lookup } from "./web-policy.js";
 
@@ -111,6 +111,12 @@ export type AskToSend = (request: SendingRequest) => Promise<boolean>;
 export interface Note {
   say: string;
   pageWords?: string;
+}
+
+export interface Look {
+  address: string;
+  control: Control;
+  passwords: Set<string>;
 }
 
 interface Zone {
@@ -236,7 +242,7 @@ export class JobBrowser {
     this.gate = new JobBrowserGate({
       access: options.access,
       maxBytes: options.limits.megabytes * BYTES_PER_MB,
-      maySend: (request) => this.maySend(request),
+      digestAllowed: (request) => this.digestAllowed(request),
       onOverLimit: () => this.end(`it moved more than ${options.limits.megabytes} MB, the limit for one job`),
       ...(options.corePort === undefined ? {} : { corePort: options.corePort }),
       ...(options.lookup ? { lookup: options.lookup } : {}),
@@ -304,19 +310,19 @@ export class JobBrowser {
     return page;
   }
 
-  async look(n: number, isSending: boolean): Promise<{ address: string; control: Control }> {
+  async look(n: number, isSending: boolean): Promise<Look> {
     this.mustRun();
-    const found = await this.evaluate<{ address: string; control: Control } | null>(this.tab, factsOf(n, isSending));
+    const found = await this.evaluate<RawLook | null>(this.tab, factsOf(n, isSending));
     if (!found) throw new BrowserError(`There is no control ${n} on the page now. Read the page again.`);
-    return found;
+    return { address: found.address, control: withoutSecrets(found.control), passwords: new Set(found.passwords.map(passwordDigest)) };
   }
 
-  async click(n: number, address: string, control: Control, ask: AskToSend): Promise<ReadPage> {
-    return this.act(clickOn(n, address, control), ask, control.sends);
+  async click(n: number, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
+    return this.act(clickOn(n), ask, shown);
   }
 
-  async type(n: number, address: string, control: Control, text: string, submit: boolean, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
-    return this.act(typeInto(n, address, control, text, submit), ask, shown);
+  async type(n: number, text: string, submit: boolean, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
+    return this.act(typeInto(n, text, submit), ask, shown);
   }
 
   private async act(script: string, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
@@ -338,15 +344,15 @@ export class JobBrowser {
     return this.readNow();
   }
 
-  private async maySend(request: SendingRequest): Promise<boolean> {
+  private async digestAllowed(request: SendingRequest): Promise<string | null> {
     const { step } = this;
     if (step?.shown && sendsAsShown(step.shown, request)) {
       delete step.shown;
-      return true;
+      return request.digest;
     }
     if (!step || ++step.questions > MAX_QUESTIONS_PER_STEP) {
       this.note(`Something in the browser tried to send with ${request.method} ${step ? "too many times in one step" : "without a step the owner allowed"}, which was refused.`, request.address);
-      return false;
+      return null;
     }
     this.asking++;
     const answer = step.lastAnswer.then(() => step.ask(request));
@@ -354,10 +360,10 @@ export class JobBrowser {
     try {
       const isAllowed = await answer;
       if (!isAllowed) this.note(`The owner did not allow the page to send with ${request.method}, so it was not sent.`, request.address);
-      return isAllowed;
+      return isAllowed ? request.digest : null;
     } catch (e) {
       this.note(`The page tried to send with ${request.method}, which was refused: ${e instanceof BrowserError ? e.message : "the owner could not be asked."}`, request.address);
-      return false;
+      return null;
     } finally {
       this.asking--;
     }
