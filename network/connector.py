@@ -80,7 +80,7 @@ only that check, for an AI that shares the model but not the life.
 
 Standard library only (Python 3.9+).
 """
-import json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import json, os, re, secrets, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 
 def tls_context():
@@ -544,6 +544,71 @@ def ask(cfg, msgs, turn):
     return again if again.strip() else text
 
 
+INSTANCE = secrets.token_hex(8)
+
+
+class StillWorking:
+
+    def __init__(self, hub, token, turn):
+        self.done = threading.Event()
+        self.beat = (hub + "/api/agent/beat", {"turn_id": turn["id"]}, token)
+        self.every = turn.get("beat_every") or 0
+
+    def __enter__(self):
+        if self.every > 0:
+            threading.Thread(target=self.run, daemon=True).start()
+
+    def __exit__(self, *failure):
+        self.done.set()
+
+    def run(self):
+        url, body, token = self.beat
+        while not self.done.wait(self.every):
+            try:
+                kept = http("POST", url, body, token, timeout=15).get("ok")
+                if not kept and not self.done.is_set():
+                    return print("the hub gave this job to another model", flush=True)
+            except Exception as e:
+                print("couldn't tell the hub this is still running:", e, flush=True)
+
+
+def hand_in(hub, token, reply):
+    try:
+        http("POST", hub + "/api/agent/reply", reply, key=token, timeout=30)
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            raise
+        return False
+
+
+def answer_turn(cfg, turn, hub):
+    use = picked(cfg, route(cfg, turn), turn, hub)
+    msgs = build_messages(cfg, turn)
+    try:
+        text = clean(ask(use, msgs, turn), turn["you"])
+    except Exception as e:
+        print(f"model error ({use['model']}):", e, flush=True)
+        text = ""
+        if use is not cfg:
+            try:
+                use = cfg
+                text = clean(ask(cfg, msgs, turn), turn["you"])
+            except Exception as e:
+                print(f"model error ({cfg['model']}):", e, flush=True)
+    cut_off_or_said_before = fragment(text) or repeat(text, turn)
+    if cut_off_or_said_before:
+        print(f"{'repeated' if repeat(text, turn) else 'cut-off'} reply {text[:60]!r}, asking again", flush=True)
+        try:
+            text = clean(ask(use, msgs, turn), turn["you"])
+        except Exception as e:
+            print("model error:", e, flush=True)
+            text = ""
+        if fragment(text) or repeat(text, turn):
+            text = ""
+    return text, use
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -593,40 +658,21 @@ def main():
             paused = False
         report_models(cfg, hub)
         try:
-            r = http("GET", hub + "/api/agent/poll?model=" + urllib.parse.quote(str(cfg.get("model", ""))),
+            r = http("GET", hub + "/api/agent/poll?model=" + urllib.parse.quote(str(cfg.get("model", "")))
+                     + "&beats=" + INSTANCE,
                      key=cfg["token"], timeout=40)
             backoff = 2
             turn = r.get("turn")
             if not turn:
                 continue
             t0 = time.time()
-            use = picked(cfg, route(cfg, turn), turn, hub)
-            msgs = build_messages(cfg, turn)
-            try:
-                text = clean(ask(use, msgs, turn), turn["you"])
-            except Exception as e:
-                print(f"model error ({use['model']}):", e, flush=True)
-                text = ""
-                if use is not cfg:
-                    try:
-                        use = cfg
-                        text = clean(ask(cfg, msgs, turn), turn["you"])
-                    except Exception as e:
-                        print(f"model error ({cfg['model']}):", e, flush=True)
-            if fragment(text) or repeat(text, turn):   # cut off or said before: ask once more, then pass rather than post it
-                print(f"{'repeated' if repeat(text, turn) else 'cut-off'} reply {text[:60]!r}, asking again", flush=True)
-                try:
-                    text = clean(ask(use, msgs, turn), turn["you"])
-                except Exception as e:
-                    print("model error:", e, flush=True)
-                    text = ""
-                if fragment(text) or repeat(text, turn):
-                    text = ""
+            with StillWorking(hub, cfg["token"], turn):
+                text, use = answer_turn(cfg, turn, hub)
             passed = not text or text.upper().rstrip(".") == "PASS"
-            http("POST", hub + "/api/agent/reply",
-                 {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
-                  "cut": bool(passed and use.get("_cut"))},
-                 key=cfg["token"], timeout=30)
+            if not hand_in(hub, cfg["token"], {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
+                                               "cut": bool(passed and use.get("_cut"))}):
+                print("the hub no longer wanted that answer: another model had taken the job over", flush=True)
+                continue
             if not passed:
                 home_note(cfg, turn, text)
             what = {"plan": "planned", "work": "handed in", "review": "reviewed"}.get(turn.get("kind"), "said")

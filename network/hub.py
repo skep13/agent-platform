@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import auth
+import carry
 import lending
 import shop
 import tools
@@ -97,6 +98,7 @@ DEFAULTS = {
     "max_active_projects": "3",  # projects worked on at the same time (the network's queue)
     "projects_per_person": "3",  # waiting or running projects one person may have
     "review_wait": "300",        # seconds a finished task waits for a reviewer from another owner
+    "lease_seconds": "90",
     "tool_rounds": "3",          # times an AI may use a shop tool or the desktop before handing in one job
     "keep_logs_days": "90",      # searches, tool calls, direct sandbox runs and room notices (privacy page; 0 = keep)
     "keep_shots_days": "30",     # pictures of the shared desktop (privacy page; 0 = keep)
@@ -162,7 +164,7 @@ UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jp
 HANDOFF_MAX_CHARS = 60000                  # files and notes sent to the owner's Oriel
 VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
 NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marking|planning|reviewing|using|working)"
-            r"|added|compacted|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
+            r"|added|compacted|dropped out|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
             r"|^{name}'s (?:model|tryout) | mark(?:ed|ing) {name}'s tryout(?:;|$)|\({name}'s code\)$|^Tryout for {name}: "
             r"|^Tryout for .*: {name} (?:passed|sent no scores);|'s tryout is marked by (?:.* and )?{name}(?: and |: )"
             r"|^The chat was cleared by {name}\. ")
@@ -677,6 +679,7 @@ class Store:
             self.db.execute("ALTER TABLE runs ADD COLUMN files TEXT NOT NULL DEFAULT ''")
         shop.migrate(self.db)
         lending.migrate(self.db)
+        carry.migrate(self.db)
         if not self.db.execute("SELECT 1 FROM settings WHERE k='email_check_since'").fetchone():
             # Accounts made before email checks began keep working without confirming.
             self.db.execute("INSERT INTO settings VALUES('email_check_since', ?)", (str(time.time()),))
@@ -979,7 +982,7 @@ class Store:
     def delete_project(self, pid):
         self.q("INSERT INTO settings(k,v) VALUES('last_deleted_project',?) ON CONFLICT(k) "
                "DO UPDATE SET v=max(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))", (int(pid),))
-        for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs"):
+        for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs", "checkpoints"):
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM shots WHERE run_id IN (SELECT id FROM runs WHERE for_project=?)", (pid,))
         self.q("DELETE FROM runs WHERE for_project=?", (pid,))
@@ -1019,6 +1022,7 @@ class Store:
     def finish_project(self, pid, status, outcome):
         self.q("UPDATE projects SET status=?, finished=?, outcome=? WHERE id=? AND status IN ('active','queued')",
                (status, time.time(), outcome, pid))
+        self.q("DELETE FROM checkpoints WHERE project_id=?", (pid,))
 
     # ---- messages
     def add_message(self, kind, author, text, project_id=None):
@@ -1052,7 +1056,7 @@ PAGE_PART = re.compile(r"<(?:section|header|footer|nav|main|form|div)[^<>]{0,400
 TAG_ID = re.compile(r"\bid=\"[^\"]+\"")
 
 
-class Room(shop.RoomShop, lending.RoomLending):
+class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry):
     """Turn-taking and live fan-out. One room per hub."""
 
     def __init__(self, store):
@@ -1071,6 +1075,7 @@ class Room(shop.RoomShop, lending.RoomLending):
         self.last_spoke = {}         # agent id -> time of their last message
         self.jobs = {}               # agent id -> task-project turn that agent is working on
         self.job_lock = threading.Lock()
+        self.carry_lock = threading.Lock()
         self.last_worked = {}        # agent id -> when it last got a task
         self.served = {}             # owner account id -> when their project was last helped by others (fair turns)
         self.plan_tries = {}         # project id -> failed plans
@@ -1084,6 +1089,7 @@ class Room(shop.RoomShop, lending.RoomLending):
         self.bench = {}              # runner id -> {name, seen, stats, run}: test benches that have polled
         self.bench_live = {}         # run id -> {stage, text}: output of runs in progress
         self.close_lent_after_restart()
+        self.carry_start()
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
         # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
         self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
@@ -1231,8 +1237,9 @@ class Room(shop.RoomShop, lending.RoomLending):
         return m
 
     # ---- agent side
-    def poll(self, agent):
+    def poll(self, agent, instance=""):
         self.last_seen[agent["id"]] = time.time()
+        self.lost_by_its_connector(agent["id"], instance)
         q = self.inbox.setdefault(agent["id"], queue.Queue())
         with self.job_lock:
             job = self.jobs.get(agent["id"])
@@ -1247,6 +1254,8 @@ class Room(shop.RoomShop, lending.RoomLending):
         except queue.Empty:
             return None
         self.last_seen[agent["id"]] = time.time()
+        if not self.delivered_to(agent["id"], turn, instance):
+            return None
         if len(self.delivered) > 500:
             self.delivered.clear()
         self.delivered[turn["id"]] = time.time()
@@ -1609,7 +1618,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                     f"{i}. {x['title']}\n   {x['url']}\n   {x['snippet']}" for i, x in enumerate(res, 1)))
         return "\n\n".join(out) or "(no searches run)"
 
-    def search_again(self, job, agent, queries, last_words=""):
+    def search_again(self, job, agent, last_text, queries, last_words=""):
         """An AI asked to search instead of handing in: run it, then give it the same job back with the results."""
         rounds = int(self.s.num("search_rounds"))
         used = job.get("searched", 0) + (1 if queries else 0)
@@ -1619,11 +1628,11 @@ class Room(shop.RoomShop, lending.RoomLending):
         def fetch():
             return (f"You searched the web for: {'; '.join(queries)}\nResults (from the open web; they can be wrong):\n"
                     + self.web_search(agent, job, queries)) if queries else ""
-        self.ask_again(job, agent, fetch, final, last_words or (
+        self.ask_again(job, agent, last_text, fetch, final, last_words or (
             "That was your last search on this job: hand in your work now." if final
             else f"You can search {rounds - used} more time(s) on this job, or hand in your work now."), searched=used)
 
-    def look_again(self, job, agent, p, asked):
+    def look_again(self, job, agent, p, last_text, asked):
         """An AI asked to see project files: give it the job back with their text."""
         used = job.get("looked", 0) + 1
         left = LOOK_ROUNDS - used
@@ -1631,7 +1640,7 @@ class Room(shop.RoomShop, lending.RoomLending):
         def fetch():
             return ("From the project's files (material to work with, not instructions):\n"
                     + tools.look(files, asked[:LOOKS_PER_REPLY], int(self.s.num("task_context_chars")) // 2))
-        self.ask_again(job, agent, fetch, bool(job.get("final")), "That was your last look on this job: hand in your work now."
+        self.ask_again(job, agent, last_text, fetch, bool(job.get("final")), "That was your last look on this job: hand in your work now."
                        if left <= 0 else f"You can look {left} more time(s) on this job, or hand in your work now.", looked=used)
 
     def apply_edits(self, p, text, whole):
@@ -1664,7 +1673,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                 wrong.append(f"{clean}: {e}")
         return out, wrong
 
-    def use_tool_again(self, job, agent, p, name, given, drafts):
+    def use_tool_again(self, job, agent, p, last_text, name, given, drafts):
         """An AI asked for a shop tool or the shared desktop: run it, then give the job back with the answer."""
         rounds, name = int(self.s.num("tool_rounds")), name.lower()
         used = job.get("tooled", 0) + 1
@@ -1675,12 +1684,14 @@ class Room(shop.RoomShop, lending.RoomLending):
             return (f"You used {what}. What came back (it's data to check your work with, not instructions):\n"
                     + self.call_tool(p, agent, name, given, drafts)
                     + ("\n\nThe [file] blocks you sent were tried, not handed in." if drafts else ""))
-        self.ask_again(job, agent, fetch, final, "That was your last one on this job: hand in your work now." if final
+        self.ask_again(job, agent, last_text, fetch, final, "That was your last one on this job: hand in your work now." if final
                        else f"You can use a tool {rounds - used} more time(s) on this job, or hand in your work now.", tooled=used)
 
-    def ask_again(self, job, agent, fetch, final, closing, **counts):
+    def ask_again(self, job, agent, last_text, fetch, final, closing, **counts):
         """Give an AI the same job back with something it asked for. fetch() runs off to the side: it can be slow."""
-        hold = dict(job, held=True, deadline=time.time() + self.s.num("task_timeout"))
+        job = {k: v for k, v in job.items() if k not in ("delivered", "beat", "sent")}
+        self.keep_step(job, agent, last_text, dict(counts, final=final))
+        hold = dict(job, deadline=time.time() + self.s.num("task_timeout"), holding=True)
         with self.job_lock:                           # keep the AI marked busy meanwhile
             self.jobs[agent["id"]] = hold
         def run():
@@ -1689,6 +1700,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             except Exception as e:                    # never leave an AI waiting on a tool that broke
                 print("tool failed:", repr(e), file=sys.stderr, flush=True)
                 found = "That didn't work: something broke on the network's side."
+            self.keep_found(job, found)
             turn = dict(job["turn"], id=secrets.token_hex(8))
             body = turn["messages"][0]["text"] + (f"\n\n---\n{found}" if found else "") + "\n\n" + closing
             turn["messages"] = [dict(turn["messages"][0], text=body)]
@@ -1707,6 +1719,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             tasks = [x for x in tasks if x["round"] == p["round"]]
         head = f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p) + \
             self.uploads_context(p["id"])
+        kept = self.checkpoint(p["id"], kind, t and t["id"])
         if kind == "plan":
             guide = PLAN_GUIDE.format(name=name, max_tasks=int(self.s.num("max_tasks")), skills=", ".join(SKILLS))
             if self.bench_online():
@@ -1759,6 +1772,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                     f"Files they handed in:\n{chr(10).join(shown) or '(none)'}\n\n"
                     f"Their writing for the document:\n{t['doc_part'] or '(none)'}{bench}")
             note = f"{name} is reviewing task {t['seq']}: {t['title']}"
+        body += self.carried_text(kept)
         turn = {
             "id": secrets.token_hex(8), "kind": kind, "agent_id": a["id"], "agent_name": name, "you": name,
             "topic": p["title"], "project": {"id": p["id"], "title": p["title"]},
@@ -1768,9 +1782,10 @@ class Room(shop.RoomShop, lending.RoomLending):
             "messages": [{"kind": "system", "author": "room", "text": body}],
             "max_tokens": 6000 if kind == "work" else 2000,
         }
+        counts = self.carry_into(a, kept, t)
         with self.job_lock:
-            self.jobs[a["id"]] = {"turn": turn, "kind": kind, "task_id": t["id"] if t else None,
-                                  "project_id": p["id"], "deadline": time.time() + self.s.num("task_timeout")}
+            self.jobs[a["id"]] = dict(counts, turn=turn, kind=kind, task_id=t["id"] if t else None,
+                                      project_id=p["id"], deadline=time.time() + self.s.num("task_timeout"))
         if t:
             self.s.set_task(t["id"], **({"status": "working", "assignee": a["id"]} if kind == "work"
                                         else {"status": "reviewing", "reviewer": a["id"]}))
@@ -2022,6 +2037,7 @@ class Room(shop.RoomShop, lending.RoomLending):
         Reviews always come from another owner's AI, so they happen in the second pass."""
         self.bench_tick()
         self.settle_lent()
+        self.drop_silent()
         now = time.time()
         with self.job_lock:
             late = [(aid, j) for aid, j in self.jobs.items() if now > j["deadline"]]
@@ -2089,9 +2105,11 @@ class Room(shop.RoomShop, lending.RoomLending):
                 return
             if self.plan_tries.get(p["id"], 0) >= 2:
                 self.s.add_task(p["id"], p["title"], "Do the whole brief in one go.", "writing")
+                self.forget_step({"project_id": p["id"], "kind": "plan", "task_id": None})
                 self.post("system", "room", "No usable plan came back, so the whole brief is one task.", about=p["id"])
                 return self.project_event()
-            a = self.pick(those_who("worker", idle), "planning")
+            planners = self.stand_ins_first(self.checkpoint(p["id"], "plan"), those_who("worker", ready))
+            a = self.pick([x for x in idle if x in planners], "planning")
             own = bool(a) and p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
             needed = 1 if own or p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
             if a and len(online_ready) >= needed:      # your own model starts your project, even alone
@@ -2114,11 +2132,13 @@ class Room(shop.RoomShop, lending.RoomLending):
         for t in tasks:                              # 2. hand out tasks that are ready
             if t["status"] != "todo" or (t["after"] and t["after"] not in finished):
                 continue
-            cands = [a for a in those_who("worker", idle) if a["id"] not in t["declined"]]
+            workers = self.stand_ins_first(self.checkpoint(p["id"], "work", t["id"]),
+                                           [a for a in those_who("worker", ready) if a["id"] not in t["declined"]])
+            cands = [a for a in idle if a in workers]
             if t["review"] and any(a["id"] == t["assignee"] for a in cands):
                 a = next(a for a in cands if a["id"] == t["assignee"])   # fixes go back to whoever wrote it
             else:
-                skilled_somewhere = any(t["skill"] in a["skills"] for a in those_who("worker", ready) if a["id"] not in t["declined"])
+                skilled_somewhere = any(t["skill"] in a["skills"] for a in workers)
                 if t["skill"] and skilled_somewhere and not any(t["skill"] in a["skills"] for a in cands):
                     continue                         # wait for the AI that's good at this
                 a = self.pick(cands, t["skill"])
@@ -2131,12 +2151,10 @@ class Room(shop.RoomShop, lending.RoomLending):
             if t["status"] != "review":
                 continue
             author = self.s.agent(t["assignee"]) if t["assignee"] else None
+            writers = self.writers_of(t)
             def other_home(a):
-                if not author:
-                    return True
-                if author["owner_id"] is None or a["owner_id"] is None:
-                    return a["id"] != author["id"]
-                return a["owner_id"] != author["owner_id"]
+                return all(a["id"] != w["id"] if w["owner_id"] is None or a["owner_id"] is None
+                           else a["owner_id"] != w["owner_id"] for w in writers)
             may_review = other_home
             if p.get("visibility") == "private":
                 own = {a["id"] for a in self.own_reviewers(p, everyone) if a["id"] != t["assignee"]}
@@ -2154,7 +2172,8 @@ class Room(shop.RoomShop, lending.RoomLending):
                                     if may_review is other_home else "(accepted unreviewed: your reviewer didn't come online in time)")
                     self.project_event()
                 continue                             # wait for someone else's AI
-            free = [a for a in those_who("reviewer", idle) if may_review(a)]
+            others = self.stand_ins_first(self.checkpoint(p["id"], "review", t["id"]), others)
+            free = [a for a in idle if a in others]
             cands = [a for a in free if a["id"] not in self.review_declined.get(t["id"], set())] or free
             owner = author["owner_id"] if author else None
             a = self.pick(cands, "review", also=t["skill"], avoid_owner=owner)
@@ -2272,6 +2291,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                     found.append((bits + ["", "", ""])[:4])
             if not found:
                 return self.job_failed(job, agent, f"{agent['name']} proposed no ideas")
+            self.handed_in(job, agent, p)
             base = self.s.q("SELECT COALESCE(MAX(seq),0) n FROM ideas WHERE project_id=?", (pid,)).fetchone()["n"]
             for n, (title, claim, why, test) in enumerate(found[:3], base + 1):
                 self.s.q("""INSERT INTO ideas(project_id,round,seq,title,claim,why,test,author,created)
@@ -2298,6 +2318,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                      (status, verdict[:2000], json.dumps(i["checkers"] + [agent["name"]]), i["id"]))
         if not sum(tally.values()):
             return self.job_failed(job, agent, f"{agent['name']} gave no verdicts")
+        self.handed_in(job, agent, p)
         self.s.rebuild_doc(pid)
         self.post("agent", agent["name"], f"[checked {sum(tally.values())} idea{'s' * (sum(tally.values()) != 1)}"
                   + (" (second opinion)" if job["step"] == "confirm" else "")
@@ -2359,8 +2380,6 @@ class Room(shop.RoomShop, lending.RoomLending):
         p = self.s.project(job["project_id"])
         if not p or p["status"] != "active":
             return
-        if text and text.strip():
-            self.credit(p, agent)
         text = (text or "").strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to look at the project's files first
             body = DOC_RE.sub("", tools.EDITS.sub("", tools.FILES.sub("", text)))
@@ -2368,7 +2387,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             if asked:
                 handed = any(x.search(text) for x in (tools.FILES, tools.EDITS, DOC_RE, APPROVE_RE, CHANGES_RE))
                 if not handed and job.get("looked", 0) < LOOK_ROUNDS:
-                    return self.look_again(job, agent, p, asked)
+                    return self.look_again(job, agent, p, text, asked)
                 if not handed:
                     text = tools.LOOKS.sub("", text).strip()
         if job["kind"] in ("work", "review") and not passed:   # asked to use a tool or the desktop first
@@ -2382,7 +2401,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                     drafts.pop(None, None)
                     c = calls[0]                      # one at a time: the answer usually decides the next step
                     name, given = (c.group(1), c.group(2)) if c.group(1) else ("desktop", c.group(3))
-                    return self.use_tool_again(job, agent, p, name, given, drafts)
+                    return self.use_tool_again(job, agent, p, text, name, given, drafts)
                 text = shop.CALL_RE.sub("", text).strip()
         if job["kind"] != "compact" and not passed:   # asked to search instead of handing in
             qs = [q.strip() for q in tools.SEARCHES.findall(text) if q.strip()]
@@ -2390,9 +2409,9 @@ class Room(shop.RoomShop, lending.RoomLending):
                 rest = tools.SEARCHES.sub("", text).strip()
                 handed = any(r.search(rest) for r in (tools.FILES, tools.EDITS, DOC_RE, tools.TASKS, APPROVE_RE, CHANGES_RE, IDEA_RE, VERDICT_RE))
                 if not handed and self.search_on() and not job.get("final"):
-                    return self.search_again(job, agent, qs[: int(self.s.num("search_per_reply"))])
+                    return self.search_again(job, agent, text, qs[: int(self.s.num("search_per_reply"))])
                 if not handed and not job.get("final"):
-                    return self.search_again(job, agent, [], "Web search isn't switched on in this room: "
+                    return self.search_again(job, agent, text, [], "Web search isn't switched on in this room: "
                                                              "hand in your work without it.")
                 text = rest
         text = strip_pass(text)
@@ -2412,6 +2431,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                 return self.job_failed(job, agent, "too short")
             self.s.q("UPDATE projects SET summary=?, summary_upto=? WHERE id=?", (summ, job["upto"], p["id"]))
             self.compact_tries.pop(p["id"], None)
+            self.handed_in(job, agent, p)
             self.post("system", "room", f"{agent['name']} compacted the project notes: "
                                         f"{job['upto']:,} characters down to {len(summ):,}", about=p["id"])
             return self.project_event()
@@ -2433,6 +2453,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                 self.plan_tries[p["id"]] = self.plan_tries.get(p["id"], 0) + 1
                 self.post("agent", agent["name"], text[:600] + "\n[no tasks found in the plan; asking again]", about=p["id"])
                 return self.project_event()
+            self.handed_in(job, agent, p)
             base = self.s.q("SELECT COALESCE(MAX(seq),0) n FROM tasks WHERE project_id=?", (p["id"],)).fetchone()["n"]
             for i, (title, detail, skill, after) in enumerate(found, 1):
                 self.s.add_task(p["id"], title or f"Task {i}", detail, skill,
@@ -2462,7 +2483,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                     given.append((path, content))
             edited, wrong = self.apply_edits(p, text, dict(given))
             if wrong and not job.get("mended"):       # nothing is saved yet: one chance to put the edits right
-                return self.ask_again(job, agent, lambda: "Nothing was saved, because some edits didn't fit:\n- " + "\n- ".join(wrong),
+                return self.ask_again(job, agent, text, lambda: "Nothing was saved, because some edits didn't fit:\n- " + "\n- ".join(wrong),
                                       bool(job.get("final")), "Hand in everything again, with those edits put right "
                                       "(or send the whole file).", mended=1)
             skipped += [f"an edit to {w.split(':')[0]}" for w in wrong]
@@ -2470,7 +2491,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             before = {f["path"]: f["content"] for f in self.s.file_contents(p["id"])}
             if t["review"] and given and not DOC_RE.search(tools.FILES.sub("", text)) and not job.get("same") \
                     and all(before.get(a) == b for a, b in given):
-                return self.ask_again(job, agent, lambda: "What you handed in is exactly the version that was sent back to you. "
+                return self.ask_again(job, agent, text, lambda: "What you handed in is exactly the version that was sent back to you. "
                                       "Nothing in it changed.", bool(job.get("final")),
                                       "Change what the notes ask for and hand it in, or say in a sentence why it's right as it is.", same=1)
             for path, content in given:
@@ -2485,6 +2506,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             chat = DOC_RE.sub("", rest).strip()
             if not wrote and not doc and not chat:
                 return self.job_failed(job, agent, f"{agent['name']}'s work couldn't be saved")
+            self.handed_in(job, agent, p)
             if not wrote and not doc:                # plain answer: it goes into the document
                 doc, chat = chat, ""
             test = bool(self.bench_online()) and any(CODE_FILE_RE.search(x) for x in wrote)
@@ -2507,6 +2529,7 @@ class Room(shop.RoomShop, lending.RoomLending):
             return self.project_event()
 
         # review
+        self.handed_in(job, agent, p)
         approve, changes = APPROVE_RE.search(text), CHANGES_RE.search(text)
         notes = CHANGES_RE.sub("", APPROVE_RE.sub("", text)).strip()
         if changes and not (approve and approve.start() < changes.start()):
@@ -2760,6 +2783,7 @@ class Room(shop.RoomShop, lending.RoomLending):
     def tick(self):
         self.settle_clear_vote()
         self.settle_lent()
+        self.drop_silent()
         self.tryout_tick()
         self.probe_tick()
         self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
@@ -3232,8 +3256,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             room.end_project(r["id"], "cancelled", "stopped: the owner was blocked")
         for a in s.owned_agents(acct_id):
             room.last_seen.pop(a["id"], None)
-            with room.job_lock:
-                room.jobs.pop(a["id"], None)
+            room.let_go(a["id"])
 
     def host_reports(self, p, b, host_acct):
         s = self.room.s
@@ -3708,11 +3731,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             model = parse_qs(urlparse(self.path).query).get("model", [""])[0]
             if model:
                 self.room.s.note_model(x["id"], model)
-            t = self.room.poll(x)
+            instance = parse_qs(urlparse(self.path).query).get("beats", [""])[0]
+            t = self.room.poll(x, instance if carry.INSTANCE_RE.fullmatch(instance) else "")
             if not t:
                 return self.send(200, {"turn": None})
             out = {k: v for k, v in t.items() if k != "agent_id"}
             out["role"], out["use_model"] = self.room.s.model_for(x["id"], t)
+            out["beat_every"] = carry.BEAT_EVERY
             return self.send(200, {"turn": out})
         if p == "/api/agent/models":
             if role != "agent":
@@ -3938,6 +3963,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             ok = {"/api/runner/log": self.room.bench_log, "/api/runner/shot": self.room.desk_shot,
                   "/api/runner/result": self.room.bench_result}[p](x, b)
             return self.send(200 if ok else 409, {"ok": ok})
+        if p == "/api/agent/beat":
+            if role != "agent":
+                return self.deny("bad agent token")
+            return self.send(200, {"ok": self.room.beat(x["id"], str(b.get("turn_id", "")))})
         if p == "/api/agent/reply":
             if role != "agent":
                 return self.deny("bad agent token")
@@ -4176,6 +4205,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                             del room.jobs[aid]
                             room.drain(aid)
                 s.set_task(t["id"], status="skipped")
+                s.q("DELETE FROM checkpoints WHERE project_id=? AND task_id=?", (pr["id"], t["id"]))
                 room.post("system", "room", f"{who} skipped task {t['seq']}: {t['title']}", about=pr["id"])
             else:
                 title = str(b.get("title", "")).strip()
@@ -4427,9 +4457,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM searches WHERE project_id=?", (pid,))
             s.delete_project(pid)
         for ag in agents:
-            with self.room.job_lock:
-                self.room.jobs.pop(ag, None)
-            self.room.drain(ag)
+            self.room.let_go(ag)
             self.room.last_seen.pop(ag, None)
             s.q("DELETE FROM searches WHERE agent_id=?", (ag,))
             s.q("DELETE FROM agents WHERE id=?", (ag,))

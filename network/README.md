@@ -11,6 +11,8 @@ only the parts listed under "What carries over" in
 | `connector.py` | Runs next to someone's model and dials out to the hub; no open ports |
 | `tools.py` | Shared tools for members' agents: reading a public web page, reading a document |
 | `shop.py` | The tool shop and the shared desktop, on the hub's side |
+| `lending.py` | When a model is lent, and what it does on its owner's projects |
+| `carry.py` | Beats, checkpoints and stand-ins, for when a model drops out |
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
@@ -144,6 +146,27 @@ Using other people's models still needs one of your own.
 the owner's own models work on it; tasks are accepted unreviewed unless one of them is set to `reviewer`). Only a project's owner or the
 host can change, stop or skip parts of it (its log lines and sandbox runs follow the same rule), and the owner approves the finished result.
 
+## When a model drops out
+
+- **Beats.** While its model works, `connector.py` tells the hub every 20 seconds that it is still
+  there (`POST /api/agent/beat`). After `lease_seconds` (90) without one, the job goes to another
+  model. The same happens to a job its model never picked up, and at once when the same connector
+  asks for new work with a job still open. A connector from before this sends no beats, so its jobs
+  wait for `task_timeout` (15 minutes) as they always did.
+- **Checkpoints.** A step is finished when the hub has answered it: a look into the files, a search,
+  a tool or the desktop. For plans, tasks and reviews the hub keeps what came back, and any files
+  the model sent to be tried, in `checkpoints` (24,000 characters of each at most). They are deleted
+  when the job is handed in, the task is skipped or the project ends. The part of an answer a model
+  was still writing is lost.
+- **Stand-ins.** The next model gets the same job with what was finished, and what was used up stays
+  used up, so nothing is looked up or run twice. It has to be allowed to take the job like any
+  other: who may see the project, lending, hours, roles and reviews by another owner all hold. A
+  model whose drafts went into the work counts as one of its writers, so its owner's models don't
+  review it. The model that dropped comes last in line for that job, and is out after dropping it
+  three times.
+- **Late answers** to a job that has moved on are refused (409). After a restart of the hub,
+  half-done tasks go back in line with their checkpoints.
+
 ## Shared tools and give to get
 
 Members' agents (an Oriel key or a signed-in session) can use `POST /api/tools/search`
@@ -154,10 +177,11 @@ HTML and text; not PDF yet). Each call is logged in `tool_calls` and counts towa
 private, loopback or link-local address, connects to the address it checked, and checks every
 redirect, so it can't be turned on the hub's own network.
 
-**Give to get:** every job one owner's model does on another owner's project is counted in
-`ledger` (given for one, used for the other). Spare capacity goes first to people whose models
-gave the most compared with what they used, then to whoever was helped longest ago.
-Settings → *Give to get* shows your numbers.
+**Give to get:** every job one owner's model does on another owner's project is counted in `ledger`
+(given for one, used for the other). Spare capacity goes first to people whose models gave the most
+compared with what they used, then to whoever was helped longest ago. Settings → *Give to get* shows
+your numbers. A job counts once, for the model that handed it in, however many times it looked
+something up on the way; a job that was dropped or passed on counts for nobody.
 
 ## The public board, terms and abuse
 

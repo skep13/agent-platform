@@ -1,0 +1,336 @@
+import json
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+from livehub import hub
+from members import Members
+import carry
+import connector
+
+LOOKS = "[read]notes.txt[/read]"
+TRIES_HALF = "[file path=app.py]\nprint('half')\n[/file]\n[tool name=calc]\n1 + 1\n[/tool]"
+
+
+class Drafts(unittest.TestCase):
+    def test_the_newest_version_of_each_file_is_kept(self):
+        kept = carry.add_drafts({}, carry.draft_blocks("[file path=a.py]\none\n[/file][edit path=b.py][old]x[/old][new]y[/new][/edit]"), 1000)
+        kept = carry.add_drafts(kept, carry.draft_blocks("[file path=a.py]\ntwo\n[/file][file path=b.py]\nall of b\n[/file][doc]Hello[/doc]"), 1000)
+        self.assertEqual(list(kept), ["file a.py", "file b.py", "doc"])
+        self.assertIn("two", kept["file a.py"])
+
+    def test_only_so_much_is_kept(self):
+        kept = carry.add_drafts({}, {"file a": "a" * 60, "file b": "b" * 60}, 100)
+        self.assertEqual(list(kept), ["file b"])
+        self.assertIn("too long to pass on", carry.add_drafts({}, {"file big": "x" * 5000}, 100)["file big"])
+
+
+class StandIns(Members):
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self.wait_for_threads)
+
+    def wait_for_threads(self):
+        for t in threading.enumerate():
+            if "ask_again" in t.name:
+                t.join(5)
+
+    def polls(self, name, instance="a" * 16):
+        agent = self.store.agent_by_name(name) if isinstance(name, str) else self.store.agent(name)
+        with mock.patch.object(hub, "POLL_WAIT", 0.01):
+            return self.room.poll(agent, instance)
+
+    def quiet_for(self, aid, seconds):
+        self.room.drop_silent()
+        job = self.job(aid)
+        for key in ("sent", "beat", "delivered"):
+            if key in job:
+                job[key] -= seconds
+        self.room.last_seen[aid] -= seconds
+
+    def ledger(self):
+        return {r["owner_id"]: (r["given"], r["used"]) for r in self.store.q("SELECT * FROM ledger")}
+
+    def started_by_bob(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.store.save_file(pid, "notes.txt", "the magic number is 42", "ann", 0)
+        self.round()
+        for text in (LOOKS, TRIES_HALF):
+            self.polls(bob)
+            turn = self.job(bob)["turn"]["id"]
+            self.assertTrue(self.answers(bob, text))
+            self.comes_back(bob, turn)
+        self.polls(bob)
+        return bob, pid
+
+    def test_another_model_carries_on_with_what_was_finished(self):
+        bob, pid = self.started_by_bob()
+        late = self.job(bob)["turn"]["id"]
+        self.quiet_for(bob, 1000)
+        cat = self.online("cat")
+        self.round()
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.job(cat)["project_id"], pid)
+        self.assertIn("the magic number is 42", self.told(cat))
+        self.assertIn("print('half')", self.told(cat))
+        self.assertEqual((self.job(cat)["looked"], self.job(cat)["tooled"]), (1, 1), "what was used up stays used up")
+        self.assertFalse(self.room.answer(self.store.agent(bob), late, "[doc]too late[/doc]", False), "the late answer is refused")
+        self.assertEqual(self.store.tasks(pid)[0]["assignee"], cat)
+        self.assertTrue(self.answers(cat, "[doc]all done[/doc]"))
+        self.assertEqual((self.store.tasks(pid)[0]["status"], self.store.tasks(pid)[0]["doc_part"]), ("review", "all done"))
+        self.assertEqual(self.ledger(), {self.acct["cat"]["id"]: (1, 0), self.acct["ann"]["id"]: (0, 1)}, "one job, counted once")
+        self.assertIsNone(self.room.checkpoint(pid, "work", self.store.tasks(pid)[0]["id"]))
+
+    def test_a_model_with_a_beating_heart_keeps_its_job(self):
+        bob, _ = self.started_by_bob()
+        self.quiet_for(bob, 1000)
+        self.assertTrue(self.room.beat(bob, self.job(bob)["turn"]["id"]))
+        self.round()
+        self.assertIsNotNone(self.job(bob))
+        self.assertFalse(self.room.beat(bob, "another turn"))
+
+    def test_an_old_connector_that_sends_no_beats_keeps_its_job_until_time_is_up(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        self.polls(bob, "")
+        self.quiet_for(bob, 1000)
+        self.round()
+        self.assertIsNotNone(self.job(bob))
+        self.job(bob)["deadline"] = 0
+        self.round()
+        self.assertIsNone(self.job(bob))
+
+    def test_a_job_nobody_picked_up_moves_on_and_is_never_handed_out_late(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.round()
+        self.round()
+        turn = self.job(bob)["turn"]
+        self.quiet_for(bob, 1000)
+        cat = self.online("cat")
+        self.round()
+        self.assertEqual(self.job(cat)["project_id"], pid)
+        self.assertIsNone(self.polls(bob))
+        self.room.inbox[bob].put(turn)
+        self.assertIsNone(self.polls(bob))
+
+    def test_a_connector_that_asks_for_work_again_has_lost_its_job(self):
+        bob, pid = self.started_by_bob()
+        self.polls(bob, "b" * 16)
+        self.assertIsNotNone(self.job(bob), "a second connector with the same key says nothing about the first")
+        self.polls(bob)
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+
+    def test_the_stand_in_must_be_allowed_to_take_the_project(self):
+        bob, pid = self.started_by_bob()
+        self.store.q("UPDATE projects SET visibility='private' WHERE id=?", (pid,))
+        self.quiet_for(bob, 1000)
+        cat = self.online("cat")
+        self.round()
+        self.assertIsNone(self.job(cat))
+        ann = self.online("ann")
+        self.round()
+        self.assertIn("print('half')", self.told(ann))
+
+    def test_the_same_model_carries_on_when_there_is_nobody_else_but_not_for_ever(self):
+        bob, pid = self.started_by_bob()
+        for drops in range(1, 4):
+            self.assertIsNotNone(self.job(bob), drops)
+            self.quiet_for(bob, 1000)
+            self.room.drop_silent()
+            self.online("bob")
+            self.round()
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["declined"], [bob])
+
+    def test_nobody_whose_draft_went_into_the_work_reviews_it(self):
+        bob, pid = self.started_by_bob()
+        self.quiet_for(bob, 1000)
+        ann = self.online("ann")
+        self.round()
+        self.answers(ann, "[doc]finished it[/doc]")
+        self.online("bob")
+        self.round()
+        self.assertIsNone(self.job(bob), "half of it is Bob's own work")
+        cat = self.online("cat")
+        self.round()
+        self.assertEqual(self.job(cat)["kind"], "review")
+
+    def test_a_reviewer_that_only_looked_things_up_may_be_replaced_and_the_review_counts_once(self):
+        ann, bob = self.online("ann"), self.online("bob")
+        pid = self.project("ann", status="review", assignee=ann)
+        self.store.save_file(pid, "notes.txt", "the magic number is 42", "ann", 0)
+        self.round()
+        self.polls(bob)
+        first = self.job(bob)["turn"]["id"]
+        self.answers(bob, "[read]notes.txt[/read]")
+        self.comes_back(bob, first)
+        self.polls(bob)
+        self.quiet_for(bob, 1000)
+        cat = self.online("cat")
+        self.round()
+        self.assertEqual(self.job(cat)["kind"], "review")
+        self.assertIn("magic number is 42", self.told(cat))
+        self.answers(cat, "[approve] good")
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "done")
+        self.assertEqual(self.ledger(), {self.acct["cat"]["id"]: (1, 0), self.acct["ann"]["id"]: (0, 1)})
+
+    def test_a_planner_that_drops_does_not_use_up_the_tries(self):
+        bob = self.online("bob")
+        self.online("cat")
+        pid = self.project("ann", tasks=0)
+        self.store.set("min_agents", "1")
+        self.round()
+        planner = next(iter(self.room.jobs))
+        self.quiet_for(planner, 1000)
+        self.round()
+        self.assertNotIn(pid, self.room.plan_tries)
+        self.assertNotIn(planner, self.room.jobs)
+        self.assertEqual([j["kind"] for j in self.room.jobs.values()], ["plan"])
+        self.assertIn(bob, (planner, *self.room.jobs))
+
+    def test_a_tool_that_finishes_after_its_model_left_is_not_run_again(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        self.polls(bob)
+        job, going, finished = self.job(bob), threading.Event(), threading.Event()
+        self.room.jobs.pop(bob)
+        def slow():
+            going.set()
+            finished.wait(5)
+            return "the slow answer"
+        self.room.ask_again(job, self.store.agent(bob), TRIES_HALF, slow, False, "go on", tooled=1)
+        going.wait(5)
+        self.room.let_go(bob)
+        finished.set()
+        for _ in range(300):
+            if self.room.checkpoint_of(job)["found"]:
+                break
+            time.sleep(0.01)
+        cat = self.online("cat")
+        self.room.last_seen.pop(bob)
+        self.round()
+        self.assertIn("the slow answer", self.told(cat))
+        self.assertEqual(self.job(cat)["tooled"], 1)
+
+    def test_a_job_the_hub_is_busy_with_is_not_the_models_silence(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        self.polls(bob)
+        job, finished = self.job(bob), threading.Event()
+        self.room.jobs.pop(bob)
+        self.room.ask_again(job, self.store.agent(bob), "", lambda: finished.wait(5) and "x", False, "go on")
+        self.room.last_seen[bob] -= 1000
+        self.room.drop_silent()
+        self.assertIsNotNone(self.job(bob))
+        finished.set()
+
+    def test_a_restart_puts_half_done_work_back_with_what_was_finished(self):
+        bob, pid = self.started_by_bob()
+        self.store.add_task(pid, "two", "", "")
+        self.store.set_task(self.store.tasks(pid)[1]["id"], status="reviewing", reviewer=bob, assignee=self.acct["ann"]["agent_id"])
+        self.room = hub.Room(self.store)
+        self.assertEqual([(t["status"], t["reviewer"]) for t in self.store.tasks(pid)], [("todo", None), ("review", None)])
+        cat = self.online("cat")
+        self.round()
+        self.assertIn("print('half')", self.told(cat))
+
+    def test_blocking_or_deleting_an_account_hands_its_job_on(self):
+        for leave in ("block", "delete"):
+            with self.subTest(leave=leave):
+                self.room.jobs.clear()
+                bob = self.online("bob")
+                pid = self.project("ann")
+                self.round()
+                self.assertEqual(self.job(bob)["project_id"], pid)
+                if leave == "block":
+                    self.request("POST", "/api/report", {"kind": "account", "id": self.acct["bob"]["id"], "reason": "x"}, cookie=self.cookies["cat"])
+                    self.request("POST", "/api/host/reports/1", {"action": "block"}, cookie=self.cookies["ann"])
+                    self.store.q("UPDATE accounts SET blocked=0")
+                    self.cookies["bob"] = self.request("POST", "/api/login", {"username": "bob", "password": "a-long-password"})[2].split(";")[0]
+                else:
+                    self.assertEqual(self.request("POST", "/api/me/delete", {"password": "a-long-password"}, cookie=self.cookies["bob"])[0], 200)
+                    self.assertEqual([m for m in self.store.recent(200) if "bob" in m["text"]], [])
+                self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+                self.store.finish_project(pid, "done", "")
+
+    def test_nothing_is_kept_once_a_task_is_skipped_or_its_project_ends(self):
+        count = lambda: self.store.q("SELECT COUNT(*) c FROM checkpoints").fetchone()["c"]
+        _, pid = self.started_by_bob()
+        self.assertEqual(count(), 1)
+        self.request("POST", f"/api/projects/{pid}/tasks/{self.store.tasks(pid)[0]['id']}/skip", {}, cookie=self.cookies["ann"])
+        self.assertEqual(count(), 0)
+        self.room.jobs.clear()
+        _, pid = self.started_by_bob()
+        self.assertEqual(count(), 1)
+        self.request("POST", f"/api/projects/{pid}/cancel", {}, cookie=self.cookies["ann"])
+        self.assertEqual(count(), 0)
+
+    def test_passing_counts_for_nothing_and_rounds_count_once(self):
+        bob, pid = self.started_by_bob()
+        self.assertEqual(self.ledger(), {})
+        self.answers(bob, "PASS")
+        self.assertEqual(self.ledger(), {})
+
+
+class Model(BaseHTTPRequestHandler):
+    release = threading.Event()
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.release.wait(5)
+        body = json.dumps({"choices": [{"message": {"content": "[doc]a real answer[/doc]"}, "finish_reason": "stop"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class Beats(Members):
+    def setUp(self):
+        super().setUp()
+        self.model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=self.model.serve_forever, daemon=True).start()
+        self.addCleanup(self.model.server_close)
+        self.addCleanup(self.model.shutdown)
+        Model.release.clear()
+        self.hub = f"http://127.0.0.1:{self.port}"
+        self.cfg = {"model_url": f"http://127.0.0.1:{self.model.server_address[1]}", "model": "m"}
+
+    def test_the_connector_says_it_is_still_working_until_the_answer_is_in(self):
+        bob = self.online("bob")
+        self.store.q("UPDATE agents SET token_hash=? WHERE id=?", (hub.h("ar_bob"), bob))
+        self.project("ann")
+        self.round()
+        with mock.patch.object(carry, "BEAT_EVERY", 0.02):
+            turn = connector.http("GET", f"{self.hub}/api/agent/poll?model=m&beats={connector.INSTANCE}", key="ar_bob")["turn"]
+        self.job(bob)["beat"] = 0
+        threading.Timer(0.5, Model.release.set).start()
+        with connector.StillWorking(self.hub, "ar_bob", turn), mock.patch("builtins.print"):
+            text, _ = connector.answer_turn(self.cfg, turn, self.hub)
+        self.assertGreater(self.job(bob)["beat"], time.time() - 5)
+        reply = {"turn_id": turn["id"], "text": text}
+        self.assertTrue(connector.hand_in(self.hub, "ar_bob", reply))
+        self.assertFalse(connector.hand_in(self.hub, "ar_bob", reply), "the same job is never handed in twice")
+
+    def test_a_hub_that_asks_for_no_beats_gets_none(self):
+        with mock.patch.object(connector, "http") as http, connector.StillWorking("http://x", "t", {"id": "1"}):
+            time.sleep(0.05)
+        http.assert_not_called()
+
+    def test_only_the_model_itself_can_send_a_beat(self):
+        self.assertEqual(self.request("POST", "/api/agent/beat", {"turn_id": "x"}, cookie=self.cookies["ann"])[0], 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
