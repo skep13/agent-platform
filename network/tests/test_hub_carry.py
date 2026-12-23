@@ -365,6 +365,25 @@ class StandIns(Members):
                     self.assertEqual([t["status"] for t in self.store.tasks(pid)], ["todo"] * tasks)
                     self.store.finish_project(pid, "done", "")
 
+    def test_a_job_handed_out_while_its_project_is_stopped_and_deleted_is_taken_back(self):
+        for step in ("carry_into", "note_lent"):
+            with self.subTest(step=step):
+                bob, pid = self.online("bob"), self.project("ann", visibility="members")
+                do = getattr(self.room, step)
+
+                def deleted_first(*given):
+                    self.room.end_project(pid, "cancelled", "stopped")
+                    self.room.drop_jobs(pid)
+                    self.store.delete_project(pid)
+                    return do(*given)
+                before = self.store.recent(200)
+                with mock.patch.object(self.room, step, deleted_first), mock.patch.object(self.room, "ensure_project"):
+                    self.round()
+                self.assertIsNone(self.job(bob))
+                self.assertIsNone(self.polls(bob))
+                said = [m["text"] for m in self.store.recent(200) if m not in before]
+                self.assertFalse([text for text in said if "is working on" in text])
+
     def test_the_same_model_carries_on_when_there_is_nobody_else_but_not_for_ever(self):
         bob, pid = self.started_by_bob()
         for drops in range(1, 4):

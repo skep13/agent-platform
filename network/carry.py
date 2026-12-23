@@ -205,7 +205,7 @@ class RoomCarry:
 
     def is_outsider(self, agent_id, project_id):
         a, p = self.s.agent(agent_id), self.s.q("SELECT visibility, owner_id FROM projects WHERE id=?", (project_id,)).fetchone()
-        return not (a and self.may_read(a, p))
+        return not (a and p and self.may_read(a, p))
 
     def take_from_outsider(self, agent_id):
         job = self.jobs[agent_id]

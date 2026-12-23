@@ -1262,7 +1262,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         project never gets a line there."""
         if about:
             pr = self.s.q("SELECT visibility FROM projects WHERE id=?", (about,)).fetchone()
-            if pr and pr["visibility"] == "private":
+            if not pr or pr["visibility"] == "private":
                 return None
         text = text.strip()[: int(self.s.num("max_chars"))]
         if not text:
