@@ -20,9 +20,9 @@ const YAML = dirname(createRequire(new URL("../../core/package.json", import.met
 const FAKES: Record<string, string> = {
   uname: "echo Linux",
   id: "echo 1000",
-  node: `case "$1" in -p) echo 22 ;; --input-type=*) exec '${posix(process.execPath)}' "$@" ;; *) echo v22.0.0 ;; esac`,
+  node: `case "$1" in -p) echo 22 ;; --input-type=*) exec '${posix(process.execPath)}' "$@" ;; */main.js) echo "annex $2, config $AGENT_PLATFORM_CONFIG" >> "$FAKE_LOG" ;; *) echo v22.0.0 ;; esac`,
   npm: `echo "npm $*" >> "$FAKE_LOG"
-[ "$1" != ci ] || { mkdir -p packages/core node_modules && ln -s '${posix(YAML)}' node_modules/yaml; }`,
+[ "$1" != ci ] || { rm -rf node_modules && mkdir -p packages/core node_modules && ln -s '${posix(YAML)}' node_modules/yaml; }`,
   git: `echo "git $*" >> "$FAKE_LOG"
 case "$*" in
   *"clone "*) for last; do :; done; mkdir -p "$last/.git/info" "$last/packages/cli/dist" ;;
@@ -149,6 +149,10 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     const r = m.run(["--service"]);
     expect(r.out).toContain("Starting the core on login");
     expect(r.code).toBe(0);
+    expect(m.calls()).toContain(`annex install, config ${posix(m.home)}/.annex/config.yaml`);
+    const without = machine();
+    expect(without.run().code).toBe(0);
+    expect(without.calls()).not.toContain("annex install");
   });
 
   it("is not offered as a download from a branch that changes: the manuals check out a tag and install that tag", () => {
@@ -197,6 +201,24 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
       expect(existsSync(m.annex)).toBe(false);
     }
   });
+
+  it.each([
+    ["as root", { id: "echo 0" }, "not as root"],
+    ["with a Node that is too old", { node: 'case "$1" in -p) echo 20 ;; *) echo v20.19.2 ;; esac' }, "Node v20.19.2 is too old"],
+  ])("refuses to run %s, before it changes anything", (_how, changed, reason) => {
+    const m = machine(changed);
+    const r = m.run();
+    expect(r.code).toBe(1);
+    expect(r.out).toContain(reason);
+    expect(m.calls()).toBe("");
+    expect(readdirSync(m.home)).toEqual([]);
+  });
+
+  it.skipIf(onWindows)("keeps other accounts out of the folder with the config and the owner's token", () => {
+    const m = machine();
+    expect(m.run().code).toBe(0);
+    expect(statSync(dirname(m.config)).mode & 0o777).toBe(0o700);
+  });
 });
 
 describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
@@ -216,7 +238,7 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
       git(origin, "tag", tag);
     };
     release("one");
-    const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin });
+    const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home });
     const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
     return { ...m, release, install, versions };
   }
@@ -242,5 +264,38 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(readFileSync(join(m.code, "data/keep.txt"), "utf8")).toBe("mine");
     expect(readdirSync(dirname(m.code))).toEqual(["agent-platform"]);
     expect(git(m.code, "worktree", "list").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("refuses to update over changes made in its folder, and keeps them", () => {
+    const m = published();
+    expect(m.install("one").code).toBe(0);
+    writeFileSync(join(m.code, "version.txt"), "changed by hand");
+    m.release("two");
+    const r = m.install("two");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("has changes of its own");
+    expect(m.versions()).toEqual(["changed by hand", "one", "one"]);
+  });
+
+  it("leaves nothing to commit in its folder, its own marker included", () => {
+    const m = published();
+    expect(m.install("one").code).toBe(0);
+    expect(existsSync(join(m.code, ".installed-by-install-sh"))).toBe(true);
+    expect(git(m.code, "status", "--porcelain")).toBe("");
+  });
+
+  it("runs none of your own git hooks when it makes the folder chats work in", () => {
+    const m = published();
+    const hooks = join(m.top, "hooks");
+    const ran = join(m.top, "hook-ran");
+    mkdirSync(hooks);
+    for (const hook of ["pre-commit", "commit-msg", "post-commit"]) {
+      writeFileSync(join(hooks, hook), `#!/bin/sh\n: > '${ran}'\nexit 1\n`);
+      chmodSync(join(hooks, hook), 0o755);
+    }
+    writeFileSync(join(m.home, ".gitconfig"), `[core]\n\thooksPath = ${hooks}\n`);
+    expect(m.install("one").code).toBe(0);
+    expect(git(join(m.home, "annex-files"), "log", "--format=%s").trim()).toBe("Start");
+    expect(existsSync(ran)).toBe(false);
   });
 });
