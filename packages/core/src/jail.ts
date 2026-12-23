@@ -37,6 +37,8 @@ const SECRET_PATHS = [
   ".ssh",
   ".aws",
   ".azure",
+  ".azd",
+  ".IdentityService",
   ".gnupg",
   ".password-store",
   ".netrc",
@@ -69,13 +71,25 @@ const SECRET_PATHS = [
 ];
 const SHELL_HISTORY = /^\..*_history$/;
 const CLI_LOGIN_FOLDER_SETTINGS = ["CODEX_HOME", "CLAUDE_CONFIG_DIR"];
+const CLOUD_SIGN_IN_SETTINGS = [
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_CONFIG_FILE",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+  "AWS_LOGIN_CACHE_DIRECTORY",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "CLOUDSDK_CONFIG",
+  "AZURE_CONFIG_DIR",
+  "AZURE_CLIENT_CERTIFICATE_PATH",
+  "AZURE_FEDERATED_TOKEN_FILE",
+];
 const extraSecrets = new Set<string>();
 
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
   const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
   const dataHome = process.env.XDG_DATA_HOME?.trim() || join(home, ".local", "share");
-  const movedLogins = CLI_LOGIN_FOLDER_SETTINGS.map((name) => process.env[name]?.trim()).filter((path): path is string => Boolean(path)).map((path) => resolve(path));
+  const movedLogins = [...CLI_LOGIN_FOLDER_SETTINGS, ...CLOUD_SIGN_IN_SETTINGS].map((name) => process.env[name]?.trim()).filter((path): path is string => Boolean(path)).map((path) => resolve(path));
   return [...SECRET_PATHS, ...histories].map((p) => join(home, p)).concat(join(configHome, "annex"), join(configHome, "claude"), join(configHome, "arty-cli"), join(dataHome, "opencode"), ...movedLogins);
 }
 
