@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Older faults in the global network
+
+- Text: every JSON request is checked once, in `do_POST` (`tools.storable`). A model's reply with half of a
+  character is refused with the reason, its job ends as failed and the task goes back in line. What a tool or a
+  search brings back is checked in `ask_again`. Don't take JSON from a connection any other way.
+- Site links: `projects.site_key` goes into `site_token`. Change who sees a project only with
+  `Store.set_visibility`, which gives a new key when it goes private. Never send `site_key` out. The upgrade stops
+  every link from before it, also those of public projects: their pages show the new ones.
+- `deploy/autoupdate.py` and its timer are gone. No installer used them, and they put the old repository's hub over
+  this one. A machine where the timer was turned on by hand needs `systemctl disable --now agent-room-update.timer`.
+- Three checks that others already made are gone: the first look at the daily limit in `read_pdf` (`count_reading`
+  decides), the turn compared in `hand_out` (`delivered_to` refuses an old one), and the project looked for in
+  `is_outsider` (its callers only hold jobs of projects that are there). The other guards have a test each.
+- Not tried: the hub on its host, an upgrade of the live database, a real model that sends such text, the tests that
+  need the real `pypdf`.
+
 ### 2026-12-23 · drew-codes-things · What the review of the global network found
 
 - PDFs: `reading.py` decides whose is read next. Every reading counts toward `tools_per_day` when it starts,
