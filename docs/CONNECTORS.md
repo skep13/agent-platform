@@ -181,8 +181,10 @@ stopped or cannot note down the ID.
   clock that is set back later does not shut requests out. For another try after a while, sign again with a new
   time and the same ID.
 - Each ID counts once for 30 days, also over a restart: the core keeps them in
-  `webhook-seen.json` in its data folder, up to 50000, and answers `429` when
-  that is full. A refused request does not use up its ID. If the file is damaged,
+  `webhook-seen.json` in its data folder, up to 50000, which is about 1666 a day.
+  When that is full it answers `429` and says in its log until when. The IDs are
+  not dropped earlier, because a retry signed again has a new time and only its
+  ID shows that it is the same. A refused request does not use up its ID. If the file is damaged,
   the core refuses everything for the first five minutes and says so in its log.
 - A message that got `202` is kept in the same file, as plain text, until the core
   begins on it, so one that was waiting when the core stopped or crashed is done

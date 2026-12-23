@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { WebhookSettings } from "./connector-config.js";
 import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, UndeliverableError, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
-import { SeenIds, type WaitingMessage } from "./seen-ids.js";
+import { KEEP_DAYS, MAX_SEEN_IDS, SeenIds, type WaitingMessage } from "./seen-ids.js";
 
 const SECRET_PREFIX = "whsec_";
 const SECRET_TEXT = /^whsec_[A-Za-z0-9+/]+={0,2}$/;
@@ -112,6 +112,7 @@ export class WebhookConnector implements Connector, WebhookReceiver {
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
   private isGone = false;
+  private hasToldFull = false;
   private startedAtUptime = 0;
   private refusedAfterStartMs = 0;
   private readonly approvals = new Approvals();
@@ -271,7 +272,11 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     const now = this.nowSeconds();
     this.seen.forgetExpired(now);
     if (this.seen.has(id)) return { status: 200, body: { ok: true, repeated: true } };
-    if (this.seen.isFull) return refuse(429, "too many messages, try again later");
+    if (this.seen.isFull) {
+      this.tellFull();
+      return refuse(429, "too many messages, try again later");
+    }
+    this.hasToldFull = false;
     const read = this.read(id, parsedBody(body));
     if ("status" in read) return read;
     try {
@@ -281,6 +286,13 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     }
     read.act();
     return { status: 202, body: { ok: true } };
+  }
+
+  private tellFull(): void {
+    if (this.hasToldFull) return;
+    this.hasToldFull = true;
+    const roomFrom = new Date(this.seen.roomFrom * 1000).toISOString();
+    console.warn(`${SEEN_FILE} holds ${MAX_SEEN_IDS} ids, the most it keeps, so new webhook messages are refused until ${roomFrom}, when the first is old enough to forget. Each id is kept ${KEEP_DAYS} days, so that a message signed again later is not taken twice; that is room for about ${Math.floor(MAX_SEEN_IDS / KEEP_DAYS)} a day.`);
   }
 
   private isAuthentic(request: { id: string; timestamp: string; signature: string; body: string }): boolean {

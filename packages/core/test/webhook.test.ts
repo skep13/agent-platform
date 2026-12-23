@@ -290,8 +290,12 @@ it("refuses new messages when its list of ids is full, and still knows the old o
   const until = Math.floor(clock / 1000) + 1000;
   writeFileSync(seenFile(), JSON.stringify(Array.from({ length: MAX_SEEN_IDS }, (_, n) => [`msg_${n}`, until])));
   restart();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  expect(send(message()).status).toBe(429);
   expect(send(message()).status).toBe(429);
   expect(send(message(), { id: "msg_7" }).status).toBe(200);
+  expect(warn.mock.calls).toEqual([[`webhook-seen.json holds 50000 ids, the most it keeps, so new webhook messages are refused until ${new Date(until * 1000).toISOString()}, when the first is old enough to forget. Each id is kept 30 days, so that a message signed again later is not taken twice; that is room for about 1666 a day.`]]);
+  warn.mockRestore();
   clock += 1_001_000;
   expect(send(message()).status).toBe(202);
 });

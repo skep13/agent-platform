@@ -1,7 +1,8 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { object } from "./connector-kit.js";
 
-const KEEP_SECONDS = 30 * 24 * 3600;
+export const KEEP_DAYS = 30;
+const KEEP_SECONDS = KEEP_DAYS * 24 * 3600;
 export const MAX_SEEN_IDS = 50_000;
 
 export interface WaitingMessage {
@@ -46,6 +47,12 @@ export class SeenIds {
 
   get isFull(): boolean {
     return this.until.size >= MAX_SEEN_IDS;
+  }
+
+  get roomFrom(): number {
+    let first = Infinity;
+    for (const until of this.until.values()) first = Math.min(first, until);
+    return first;
   }
 
   forgetExpired(now: number): void {
