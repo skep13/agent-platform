@@ -42,6 +42,33 @@ describe("annex share arguments", () => {
   });
 });
 
+describe("a preview id that starts with -", () => {
+  const ids = [`-${"aB3_".repeat(5)}x`, `--${"aB3_".repeat(5)}`];
+
+  it("is taken as the id wherever it stands, by share only", () => {
+    for (const id of ids) {
+      expect(parse(["share", id])).toEqual({ name: "share", id, yes: false });
+      expect(parse(["share", id, "--days", "3", "--yes"])).toEqual({ name: "share", id, days: 3, yes: true });
+      expect(parse(["--json", "share", "--yes", id])).toEqual({ name: "share", id, yes: true });
+      expect(parse(["share", "--", id])).toEqual({ name: "share", id, yes: false });
+      expect(() => parse(["share", id, "abc"])).toThrow(/got 2 arguments/);
+      expect(() => parse(["show", id])).toThrow(UsageError);
+    }
+    expect(() => parse(["share", "--no-such-option"])).toThrow(UsageError);
+  });
+
+  it("reaches the core as a preview", async () => {
+    const sent: unknown[] = [];
+    const reply = { shares: [], reach: { note: "" }, share: { id: "0123456789abcdef", expires: "2026-12-30T00:00:00.000Z" }, url: "http://127.0.0.1:4400/s" };
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") sent.push(JSON.parse(String(init.body)));
+      return Response.json(reply);
+    };
+    expect((await cli(["share", ids[0]!, "--yes"], "http://127.0.0.1:4400", { fetch })).code).toBe(0);
+    expect(sent).toEqual([{ preview: ids[0], days: 7 }]);
+  });
+});
+
 describe("annex share against a core", () => {
   it("warns in the web app's words before asking, and makes nothing without a yes", async () => {
     expect(readFileSync(new URL("../../../apps/web/src/share-box.tsx", import.meta.url), "utf8")).toContain(WARNING);

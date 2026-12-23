@@ -260,6 +260,25 @@ export function words(argv: string[]): string[] {
   return out;
 }
 
+const DASHED_PREVIEW_ID = /^-[A-Za-z0-9_-]{21}$/;
+
+function markDashedValues(argv: string[]): string[] {
+  const end = argv.includes("--") ? argv.indexOf("--") : argv.length;
+  const sharing = words(argv)[0] === "share";
+  const options: string[] = [];
+  const ids: string[] = [];
+  for (let i = 0; i < end; i++) {
+    const given = argv[i]!;
+    const next = i + 1 < end ? argv[i + 1]! : "";
+    if (given === "--token" && DASHED_TOKEN.test(next)) {
+      options.push(`--token=${next}`);
+      i++;
+    } else if (sharing && DASHED_PREVIEW_ID.test(given)) ids.push(given);
+    else options.push(given);
+  }
+  return ids.length ? [...options, "--", ...ids, ...argv.slice(end + 1)] : [...options, ...argv.slice(end)];
+}
+
 export function normalizeServer(value: string): string {
   let url: URL;
   try {
@@ -668,18 +687,10 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
 /** A long word that starts with a dash and can only be a token made before tokens stopped starting with one. */
 const DASHED_TOKEN = /^-[A-Za-z0-9_-]{20,}$/;
 
-function joinDashedToken(argv: string[]): string[] {
-  const at = argv.indexOf("--token");
-  const end = argv.indexOf("--");
-  const value = argv[at + 1];
-  if (at < 0 || (end >= 0 && end < at) || value === undefined || !DASHED_TOKEN.test(value)) return argv;
-  return [...argv.slice(0, at), `--token=${value}`, ...argv.slice(at + 2)];
-}
-
 export function parseInvocation(argv: string[], env: Record<string, string | undefined>): Invocation {
   let parsed;
   try {
-    parsed = parseArgs({ args: joinDashedToken(argv), options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: markDashedValues(argv), options: OPTIONS, allowPositionals: true, strict: true });
   } catch (e) {
     throw new UsageError(e instanceof Error ? e.message : String(e));
   }

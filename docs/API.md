@@ -2147,7 +2147,7 @@ check applies, and with `server.auth: off` it answers only this machine.
 Making and revoking a link goes on the task's action log, without the link itself.
 
 **In the terminal.** `annex share <task or preview>` takes a task id (or its
-beginning) or a preview id, with `--days` from 1 to 30. It prints the warning the
+beginning) or a preview id, also one that starts with `-`, with `--days` from 1 to 30. It prints the warning the
 web app shows and `reach.note`, then asks, naming the task or preview and the
 server; `--yes` skips the question, and with nothing to ask and no `--yes` it makes
 no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
