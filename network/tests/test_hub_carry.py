@@ -53,6 +53,22 @@ class StandIns(Members):
     def ledger(self):
         return {r["owner_id"]: (r["given"], r["used"]) for r in self.store.q("SELECT * FROM ledger")}
 
+    def test_a_model_that_went_silent_before_its_turn_does_not_get_it_later(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        self.quiet_for(bob, 10000)
+        self.room.drop_silent()
+        self.assertIsNone(self.job(bob))
+        self.assertIsNone(self.polls(bob))
+
+    def test_what_was_kept_goes_with_the_project(self):
+        pid, other = self.project("ann"), self.project("ann")
+        for of in (pid, other):
+            self.store.q("INSERT INTO checkpoints(project_id, kind, task_id, found) VALUES(?, 'work', 1, 'something private')", (of,))
+        self.store.delete_project(pid)
+        self.assertEqual([r["project_id"] for r in self.store.q("SELECT project_id FROM checkpoints")], [other])
+
     def started_by_bob(self):
         bob = self.online("bob")
         pid = self.project("ann")

@@ -77,6 +77,25 @@ def pdf(*pages):
     return "\n".join(("%PDF-1.4", *pages)).encode()
 
 
+NO_FILTER = textwrap.dedent('''
+    import ctypes, os, sys, types
+
+    folder, packages, refused, reached = sys.argv[1:]
+    sys.path.insert(0, folder)
+    import pdftext
+
+    def stopped(*a):
+        raise OSError
+
+    os.fork = os.kill = stopped
+    if reached:
+        setattr(os, reached, lambda *a: 0)
+    ctypes.CDLL = lambda *a, **kw: types.SimpleNamespace(prctl=lambda *a: int(refused))
+    sys.argv = ["pdftext.py", packages]
+    pdftext.main()
+''')
+
+
 class WithReader:
     def setUp(self):
         super().setUp()
@@ -153,6 +172,13 @@ class Reading(WithReader, unittest.TestCase):
         with mock.patch.object(pdftext.platform, "machine", return_value="mips"), mock.patch.object(pdftext.subprocess, "Popen") as run:
             self.assertEqual(self.refused("Hello"), "unsafe")
         run.assert_not_called()
+
+    def test_a_filter_that_does_not_hold_or_is_refused_reads_nothing(self):
+        for refused, reached in ((0, "fork"), (0, "kill"), (-1, "")):
+            with self.subTest(refused=refused, reached=reached):
+                told = subprocess.run([sys.executable, "-I", "-B", "-c", NO_FILTER, os.path.dirname(pdftext.__file__), pdftext.EXTRA_PACKAGES, str(refused), reached],
+                                      input=pdf("Hello"), capture_output=True, timeout=60)
+                self.assertEqual((told.stdout, told.stderr), (b'{"why": "unsafe"}', b""))
 
 
 class NoReader(unittest.TestCase):

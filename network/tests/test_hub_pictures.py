@@ -98,6 +98,16 @@ class ToThoseThatSee(Members):
         self.assertEqual(self.told(bob).count("comes with this message"), pictures.MOST_PICTURES)
         self.assertEqual(self.told(bob).count("this model can't open it here"), 2)
 
+    def test_other_files_are_not_sent_as_pictures(self):
+        bob = self.sighted("bob")
+        pid = self.project("ann")
+        for name, mime in (("paper.pdf", "application/pdf"), ("notes.txt", "text/plain"), ("drawing.svg", "image/svg+xml")):
+            self.add_upload(pid, name, b"words", mime)
+        shot = self.add_upload(pid)
+        self.assertEqual(self.room.pictures_of(pid, self.store.agent(bob)), [shot])
+        self.round()
+        self.assertEqual([i["name"] for i in self.polled("bob")["images"]], ["shot.png"])
+
     def test_the_connector_program_shows_the_picture_to_the_model(self):
         self.sighted("bob")
         self.room.note_sight(self.acct["bob"]["agent_id"], False)
