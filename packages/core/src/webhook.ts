@@ -1,8 +1,9 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { WebhookSettings } from "./connector-config.js";
-import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
+import { Approvals, clipText, describeOutcome, fetchWithinLimits, Inbox, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, UndeliverableError, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
 import { SeenIds } from "./seen-ids.js";
 
@@ -21,7 +22,10 @@ const FIRST_BACKOFF_MS = 1000;
 const MAX_BACKOFF = 60_000;
 const APPROVAL_TIMEOUT = 10 * 60_000;
 const DELIVERY_FAILURE = "Webhook delivery failed";
+const GONE = 410;
+const ADDRESS_GONE = "The webhook address answered 410 Gone, so nothing is sent to it any more; see docs/CONNECTORS.md to turn it on again";
 const SEEN_FILE = "webhook-seen.json";
+const GONE_FILE = "webhook-gone.json";
 
 interface Options {
   env?: NodeJS.ProcessEnv;
@@ -50,6 +54,20 @@ class SecretError extends Error {}
 
 const refuse = (status: WebhookReply["status"], error: string): WebhookReply => ({ status, body: { error } });
 
+function goneAddress(dataDir: string): unknown {
+  try {
+    return object(JSON.parse(readFileSync(join(dataDir, GONE_FILE), "utf8"))).url;
+  } catch {
+    return undefined;
+  }
+}
+
+export function webhookFrom(settings: WebhookSettings | null, receive: (message: ConnectorMessage) => Promise<string>, dataDir: string): WebhookConnector | undefined {
+  if (settings?.enabled) return new WebhookConnector(settings, receive, dataDir);
+  rmSync(join(dataDir, GONE_FILE), { force: true });
+  return undefined;
+}
+
 export function signWebhook(key: Buffer, id: string, timestamp: string, body: string): string {
   return `${SIGNATURE_VERSION},${createHmac("sha256", key).update(`${id}.${timestamp}.${body}`).digest("base64")}`;
 }
@@ -76,12 +94,13 @@ export class WebhookConnector implements Connector, WebhookReceiver {
   private controller: AbortController | undefined;
   private state: ConnectorStatus["state"] = "stopped";
   private error: string | undefined;
+  private isGone = false;
   private oldestAccepted = 0;
   private readonly approvals = new Approvals();
   private readonly seen: SeenIds;
   private readonly inbox: Inbox;
 
-  constructor(private readonly settings: WebhookSettings, receive: (message: ConnectorMessage) => Promise<string>, dataDir: string, private readonly options: Options = {}) {
+  constructor(private readonly settings: WebhookSettings, receive: (message: ConnectorMessage) => Promise<string>, private readonly dataDir: string, private readonly options: Options = {}) {
     this.seen = new SeenIds(join(dataDir, SEEN_FILE));
     this.inbox = new Inbox(receive, (channel, text) => this.send(channel, text), () => { if (this.state === "connected") this.error = "Webhook message handling failed"; });
   }
@@ -103,7 +122,9 @@ export class WebhookConnector implements Connector, WebhookReceiver {
       console.warn(`${SEEN_FILE} cannot be read, so the webhook refuses messages for the next ${TOLERANCE_SECONDS / 60} minutes to take none twice.`);
     }
     this.state = "connecting";
-    void this.keepChecking(controller.signal);
+    this.isGone = goneAddress(this.dataDir) === this.settings.url;
+    if (this.isGone) this.showProblem(ADDRESS_GONE);
+    else void this.keepChecking(controller.signal);
   }
 
   stop(): void {
@@ -117,6 +138,16 @@ export class WebhookConnector implements Connector, WebhookReceiver {
   private showProblem(problem: string): void {
     this.state = "error";
     this.error = problem;
+  }
+
+  private stopDeliveries(): void {
+    this.isGone = true;
+    this.showProblem(ADDRESS_GONE);
+    try {
+      writeFileSync(join(this.dataDir, GONE_FILE), JSON.stringify({ url: this.settings.url }), { mode: 0o600 });
+    } catch {
+      console.error(`${GONE_FILE} could not be written, so a restart sends to the webhook address again.`);
+    }
   }
 
   private nowSeconds(): number {
@@ -151,17 +182,20 @@ export class WebhookConnector implements Connector, WebhookReceiver {
     let backoff = firstBackoff;
     while (!signal.aborted) {
       const isWorking = await this.deliver({ type: "hello" }, signal).then(() => true, () => false);
+      if (this.isGone) return;
       await delay(isWorking ? this.options.checkEveryMs ?? CHECK_EVERY_MS : backoff, undefined, { signal }).catch(() => undefined);
       backoff = isWorking ? firstBackoff : Math.min(backoff * 2, MAX_BACKOFF);
     }
   }
 
   private async deliver(payload: RecordValue, signal = this.signal()): Promise<void> {
+    if (this.isGone) throw new UndeliverableError(ADDRESS_GONE);
     const id = `msg_${randomUUID()}`;
     const body = JSON.stringify(payload);
     try {
       const key = this.key();
       const response = await fetchWithinLimits(() => {
+        if (this.isGone) throw new UndeliverableError(ADDRESS_GONE);
         const timestamp = String(this.nowSeconds());
         return fetch(this.settings.url, {
           method: "POST",
@@ -172,13 +206,15 @@ export class WebhookConnector implements Connector, WebhookReceiver {
         });
       }, signal);
       await response.body?.cancel();
+      if (response.status === GONE && !signal.aborted) this.stopDeliveries();
       if (!response.ok) throw new Error(DELIVERY_FAILURE);
     } catch (error) {
+      if (this.isGone) throw new UndeliverableError(ADDRESS_GONE);
       const problem = error instanceof SecretError ? error.message : DELIVERY_FAILURE;
       if (!signal.aborted) this.showProblem(problem);
       throw new Error(problem);
     }
-    if (signal.aborted) return;
+    if (signal.aborted || this.isGone) return;
     this.state = "connected";
     this.error = undefined;
   }
@@ -257,7 +293,7 @@ export class WebhookConnector implements Connector, WebhookReceiver {
       const settled = await answer;
       const outcome = settled.yes ? "allowed" : settled.who ? "denied" : "closed";
       if (this.controller) await this.deliver({ type: "closed", question: id, user: person, outcome, text: describeOutcome(settled, "webhook") });
-    }).catch(() => this.approvals.close(id));
+    }).catch((error: Error) => error instanceof UndeliverableError ? this.approvals.leaveToApp(id, error) : this.approvals.close(id));
     return answer;
   }
 }

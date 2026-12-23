@@ -12,7 +12,7 @@ import { Registry } from "../src/registry.js";
 import { createApp, type AppExtras } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
 import { MAX_SEEN_IDS } from "../src/seen-ids.js";
-import { WebhookConnector } from "../src/webhook.js";
+import { WebhookConnector, webhookFrom } from "../src/webhook.js";
 
 const KEY = randomBytes(32);
 const SECRET = `whsec_${KEY.toString("base64")}`;
@@ -24,6 +24,7 @@ class FakeReceiver {
   got: { id: string; at: number; body: any; raw: string; headers: Record<string, string> }[] = [];
   forged = 0;
   down = false;
+  gone = false;
   redirectTo = "";
   rateLimit = "";
   url = "";
@@ -36,6 +37,7 @@ class FakeReceiver {
     if (this.down) return void res.writeHead(500).end(`saw ${SECRET}`);
     if (this.redirectTo) return void res.writeHead(307, { location: this.redirectTo }).end();
     this.got.push({ id: headers.id, at: Date.now(), body: JSON.parse(raw), raw, headers });
+    if (this.gone) return void res.writeHead(410).end();
     if (this.rateLimit) {
       res.writeHead(429, { "retry-after": this.rateLimit }).end();
       this.rateLimit = "";
@@ -226,6 +228,34 @@ it("does not follow a redirect", async () => {
   } finally {
     await other.close();
   }
+});
+
+it("sends nothing after a 410, also after a restart, until the owner turns it off and on or changes the address", async () => {
+  receiver.gone = true;
+  await expect(webhook.confirm("Still there?", controller.signal)).rejects.toThrow("410 Gone");
+  expect(webhook.status()).toMatchObject({ state: "error", pendingApprovals: 0, error: expect.stringContaining("410 Gone") });
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  receiver.gone = false;
+  const isSilent = async () => {
+    const before = receiver.got.length;
+    await expect(webhook.send("desk", "hello?")).rejects.toThrow("410 Gone");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(receiver.got).toHaveLength(before);
+    expect(webhook.status().error).toContain("410 Gone");
+  };
+  await isSilent();
+  restart();
+  await isSilent();
+  const moved = new WebhookConnector({ ...settings(), url: `${receiver.url}/new` }, receive, dataDir, { env: { TEST_WEBHOOK: SECRET } });
+  moved.start(controller.signal);
+  await vi.waitFor(() => expect(moved.status().state).toBe("connected"));
+  moved.stop();
+  expect(webhookFrom(settings(), receive, dataDir)).toBeInstanceOf(WebhookConnector);
+  restart();
+  await isSilent();
+  expect(webhookFrom({ ...settings(), enabled: false }, receive, dataDir)).toBeUndefined();
+  restart();
+  await vi.waitFor(() => expect(webhook.status().state).toBe("connected"));
 });
 
 it("accepts any of several signatures, for a change of secret at the sender", () => {

@@ -60,13 +60,15 @@ export class SecretInQuestionError extends Error {
   }
 }
 
+export class UndeliverableError extends Error {}
+
 export function withoutSecrets(text: string, ownSecrets: string[]): string {
   const withoutOwn = ownSecrets.filter(Boolean).reduce((rest, secret) => rest.split(secret).join(HIDDEN_SECRET), text);
   return maskSecrets(withoutOwn).split(HIDDEN_SECRET).join(HIDDEN_IN_CHAT);
 }
 
 export class Approvals {
-  private readonly open = new Map<string, { person: string; finish: (answer: Answer) => void }>();
+  private readonly open = new Map<string, { person: string; finish: (answer: Answer) => void; fail: (error: Error) => void }>();
 
   get size(): number {
     return this.open.size;
@@ -77,7 +79,7 @@ export class Approvals {
   }
 
   ask(id: string, person: string, lifetime: AbortSignal): Promise<Answer> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const remove = () => {
         lifetime.removeEventListener("abort", expire);
         return this.open.delete(id);
@@ -85,8 +87,11 @@ export class Approvals {
       const finish = (answer: Answer) => {
         if (remove()) resolve(answer);
       };
+      const fail = (error: Error) => {
+        if (remove()) reject(error);
+      };
       const expire = () => finish(NO_ANSWER);
-      this.open.set(id, { person, finish });
+      this.open.set(id, { person, finish, fail });
       lifetime.addEventListener("abort", expire, { once: true });
       if (lifetime.aborted) expire();
     });
@@ -100,6 +105,10 @@ export class Approvals {
 
   answer(id: string, person: string, yes: boolean): void {
     if (this.standing(id, person) === "waiting") this.open.get(id)!.finish({ yes, who: person });
+  }
+
+  leaveToApp(id: string, reason: Error): void {
+    this.open.get(id)?.fail(reason);
   }
 
   close(id: string): void {

@@ -43,7 +43,7 @@ import { ConnectorRegistry } from "./connectors.js";
 import { ConnectorService } from "./connector-service.js";
 import { MatrixConnector } from "./matrix.js";
 import { SlackConnector } from "./slack.js";
-import { WebhookConnector } from "./webhook.js";
+import { webhookFrom } from "./webhook.js";
 import { dropDir } from "./dropbox.js";
 import { adoptLegacy } from "./legacy.js";
 import { holdDataFolder, StorageError } from "./storage.js";
@@ -199,7 +199,7 @@ const scheduler: Scheduler | undefined = assistant?.scheduler;
 scheduler?.useCreatorCheck(creatorCheck({ stampOf: (name) => auth?.itemStampOfName(name), granted: (name, project) => projects.granted({ kind: "named", name }, project) }));
 const connectorController = new AbortController();
 const connectorService: ConnectorService = new ConnectorService(tasks, chats, dropDir(), (id, channel, text) => connectors.send(id, channel, text));
-const webhook = config.connectors.webhook?.enabled ? new WebhookConnector(config.connectors.webhook, connectorService.receive, config.dataDir) : undefined;
+const webhook = webhookFrom(config.connectors.webhook, connectorService.receive, config.dataDir);
 const connectors: ConnectorRegistry = new ConnectorRegistry([
   ...(config.connectors.slack?.enabled ? [new SlackConnector(config.connectors.slack, connectorService.receive)] : []),
   ...(config.connectors.matrix?.enabled ? [new MatrixConnector(config.connectors.matrix, connectorService.receive)] : []),
