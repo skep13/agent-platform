@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
@@ -39,7 +39,12 @@ const WORLD = "job-browser";
 const BLANK = "about:blank";
 const NO_CHROME = "No Chrome or Chromium was found on the machine the core runs on. Install one, or set ANNEX_BROWSER to its path.";
 
-const QUIET_FEATURES = "PreconnectToSearch,NetworkTimeServiceQuerying,OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication";
+const QUIET_FEATURES = "PreconnectToSearch,NetworkTimeServiceQuerying,OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication,AimEnabled";
+const OWN_SETTINGS = {
+  policy: { url_blocklist: ["*"], url_allowlist: ["http://*", "https://*", "about:*", "data:*", "blob:*"] },
+  safebrowsing: { enabled: false, enhanced: false },
+  alternate_error_pages: { enabled: false },
+};
 const NOWHERE = "http://127.0.0.1:9";
 
 const chromeArgs = (profile: string, gatePort: number, gatePin: string): string[] => [
@@ -165,6 +170,8 @@ function newProfile(profiles: string): string {
   mkdirSync(profiles, { recursive: true, mode: 0o700 });
   const profile = mkdtempSync(join(profiles, "profile-"));
   if (process.platform !== "win32") symlinkSync(mkdtempSync(join(tmpdir(), SHORT_FOLDER)), join(profile, SHORT_LINK));
+  mkdirSync(join(profile, "Default"), { mode: 0o700 });
+  writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify(OWN_SETTINGS), { mode: 0o600 });
   if (process.platform === "linux") shareFontList(profile, join(profiles, "fonts"));
   return profile;
 }
