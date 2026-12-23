@@ -1,12 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { Hono } from "hono";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { Alerts } from "../src/alerts.js";
 import { Browser } from "../src/browser.js";
+import { normalizeConfig } from "../src/config.js";
 import { runDelegate } from "../src/delegates.js";
+import { runHardenedGit } from "../src/git-hardening.js";
 import { jailAvailable } from "../src/jail.js";
 import { McpClient } from "../src/mcp.js";
 import { leftOver, noteBriefHelper, noteSession, noteUnshielded, runningUnshielded, stopUnshielded, type Clues, type Process, type RunningCommand } from "../src/running.js";
@@ -14,6 +16,7 @@ import { RunStore } from "../src/runs.js";
 import { secretRoutes } from "../src/secret-routes.js";
 import { SecretStore } from "../src/secret-store.js";
 import type { Env } from "../src/server.js";
+import { SubscriptionWorkers } from "../src/subscriptions.js";
 import { DEFAULT_COMMAND_POLICY, runProgram } from "../src/tools.js";
 
 const VALUE = "tok_4Zt9QmX27vLpRb81";
@@ -43,7 +46,11 @@ function page(store = new SecretStore(mkdtempSync(join(base, "data-")), () => tr
   return { store, send, whats, save: (extra: object = {}) => send("PUT", "/api/secrets/shop-api", { ...BODY, ...extra }) };
 }
 
-afterEach(() => stopUnshielded());
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await stopUnshielded();
+});
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("saving the first secret while commands run", () => {
@@ -124,6 +131,91 @@ describe.skipIf(process.platform === "win32")("saving the first secret while com
     store.remove("shop-api");
   });
 
+  it("waits for a git command the core itself runs", async () => {
+    const { store, save } = page();
+    const tools = mkdtempSync(join(base, "tools-"));
+    writeFileSync(join(tools, "git"), `#!/bin/sh\necho x > ${tools}/started\nsleep 0.5\necho x > ${tools}/ended\n`, { mode: 0o755 });
+    vi.stubEnv("PATH", [tools, process.env.PATH].join(delimiter));
+    const asked = runHardenedGit(job, ["status"]).catch(() => undefined);
+    await vi.waitUntil(() => existsSync(join(tools, "started")));
+    expect(await save()).toMatchObject({ status: 200 });
+    expect(existsSync(join(tools, "ended"))).toBe(true);
+    store.remove("shop-api");
+    await asked;
+  });
+
+  it("asks about a command that started while it waited", async () => {
+    const { store, save } = page();
+    noteBriefHelper("git", spawn(process.execPath, ["-e", "setTimeout(() => {}, 500)"]));
+    const saving = save();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const command = runProgram(FOREVER, context);
+    expect(await saving).toMatchObject({ status: 409, body: { running: [{ what: expect.stringContaining("setInterval") }] } });
+    expect(store.list()).toEqual([]);
+    await stopUnshielded();
+    await command;
+  });
+
+  it.each([
+    ["a program", () => { const child = spawn(FOREVER[0]!, FOREVER.slice(1)); noteUnshielded("the stubborn one", child, () => undefined); return child; }, { stopRunning: true }, "Not everything could be stopped: the stubborn one"],
+    ["the core's own git", () => { const child = spawn(FOREVER[0]!, FOREVER.slice(1)); child.kill = () => true; noteBriefHelper("git", child); return child; }, {}, "own git commands does not end"],
+  ] as const)("gives up, and stores nothing, when %s does not end", async (_what, start, choice, said) => {
+    const { store, save } = page();
+    const child = start();
+    const now = Date.now;
+    let asked = 0;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + 4_000 * asked++);
+    try {
+      expect(await save(choice)).toMatchObject({ status: 409, body: { error: expect.stringContaining(said) } });
+      expect(store.list()).toEqual([]);
+    } finally {
+      process.kill(child.pid!, "SIGKILL");
+      await new Promise((ended) => child.once("exit", ended));
+    }
+  });
+
+  it.runIf(process.platform === "linux")("stops what a program started in a session of its own along with it", async () => {
+    const told = join(base, "below");
+    const parent = spawn(process.execPath, ["-e", `const below = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore" }); require("fs").writeFileSync(${JSON.stringify(told)}, String(below.pid)); setInterval(() => {}, 1000);`]);
+    noteUnshielded("a connector", parent);
+    await vi.waitUntil(() => existsSync(told) && readFileSync(told, "utf8") !== "");
+    const below = Number(readFileSync(told, "utf8"));
+    try {
+      expect(isAlive(below)).toBe(true);
+      await stopUnshielded();
+      await vi.waitUntil(() => !isAlive(below));
+    } finally {
+      if (isAlive(below)) process.kill(below, "SIGKILL");
+    }
+  });
+
+  describe("that a subscription started", () => {
+    const start = (root: string, hasJail: boolean) => {
+      const settings = normalizeConfig({ dataDir: mkdtempSync(join(base, "subs-")), subscriptions: { opencode: { enabled: true, command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)", "--", "{task}"], routeLabel: "Owner CLI", allowUnsandboxed: true } } });
+      const ended = new AbortController();
+      const running = new SubscriptionWorkers(settings.subscriptions, settings.dataDir).run("opencode", "x", { root, signal: ended.signal, jailAvailable: () => hasJail }).catch(() => undefined);
+      return { stop: () => (ended.abort(), running) };
+    };
+
+    it("lists it when it runs without a sandbox", async () => {
+      const { whats } = page();
+      const { stop } = start(job, false);
+      expect(await whats()).toEqual(["Owner CLI"]);
+      await stop();
+    });
+
+    it.runIf(jailAvailable())("lists a sandboxed one only when its folder holds the store", async () => {
+      const root = mkdtempSync(join(base, "holds-"));
+      const { whats } = page(new SecretStore(join(root, "data"), () => true));
+      const elsewhere = start(job, true);
+      expect(await whats()).toEqual([]);
+      await elsewhere.stop();
+      const { stop } = start(root, true);
+      expect(await whats()).toEqual(["Owner CLI"]);
+      await stop();
+    });
+  });
+
   it.runIf(jailAvailable())("lists no command that started behind the shield or in the sandbox", async () => {
     const { store, whats } = page();
     const ended = new AbortController();
@@ -181,6 +273,25 @@ describe.runIf(process.platform === "linux")("a program that a finished command 
       for (const pid of [ours, strangers]) process.kill(pid, "SIGKILL");
     }
   });
+});
+
+it.runIf(process.platform === "linux")("a run that a core lost track of when it was killed is found by the next core", () => {
+  const dataDir = mkdtempSync(join(base, "lost-"));
+  const open = () => new RunStore({ dataDir, resolveRepo: () => job, trackers: () => ({}), alerts: new Alerts(() => []) });
+  const pid = Number(execFileSync("sh", ["-c", "setsid sleep 303 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }));
+  try {
+    const first = open();
+    first.start({ name: "long", command: FOREVER });
+    first.flush();
+    const file = join(dataDir, "runs", "runs.json");
+    const kept = JSON.parse(readFileSync(file, "utf8")) as { pid: number; startedAt: string }[];
+    first.stopAll();
+    writeFileSync(file, JSON.stringify(kept.map((run) => ({ ...run, pid, startedAt: new Date().toISOString() }))));
+    open();
+    expect(runningUnshielded().map(({ what }) => what)).toContain(`left in the background: sleep 303 (process ${pid})`);
+  } finally {
+    process.kill(pid, "SIGKILL");
+  }
 });
 
 describe("who counts as left over", () => {
