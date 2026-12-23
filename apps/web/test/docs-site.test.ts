@@ -56,11 +56,19 @@ describe("the docs site of this repository", () => {
   const out = join(tmp(), "site");
   const built = buildSite({ root, out });
 
-  it("has a page for the README and for every file in docs that is not left out", () => {
+  it("has a page for the README, every library's README and every file in docs that is not left out", () => {
     const docs = readdirSync(join(root, "docs")).filter((name) => name.endsWith(".md")).map((name) => `docs/${name}`);
-    expect(built.pages.map(({ source }) => source).sort()).toEqual(["README.md", ...docs.filter((source) => !LEFT_OUT.includes(source))].sort());
+    const libraries = readdirSync(join(root, "packages")).map((name) => `packages/${name}/README.md`).filter((source) => existsSync(join(root, source)));
+    expect(libraries).toEqual(expect.arrayContaining(["packages/agents/README.md", "packages/registry/README.md", "packages/router/README.md"]));
+    expect(built.pages.map(({ source }) => source).sort()).toEqual(["README.md", ...libraries, ...docs.filter((source) => !LEFT_OUT.includes(source))].sort());
+    expect(new Set(built.pages.map(({ file }) => file)).size).toBe(built.pages.length);
     for (const { file } of built.pages) expect(existsSync(join(out, file)), file).toBe(true);
     expect(built.pages[0]).toEqual({ source: "README.md", file: "index.html" });
+  });
+
+  it("opens a library's README on the site from the overview", () => {
+    expect(read(out, "index.html")).toContain('<a href="packages-registry.html">README</a>');
+    expect(read(out, "packages-registry.html")).toContain("<title>@agent-platform/registry · ");
   });
 
   it("has no broken link and loads nothing from outside", () => {
@@ -69,7 +77,7 @@ describe("the docs site of this repository", () => {
 
   it("orders the menu from start to project and marks the open page", () => {
     const html = read(out, "api.html");
-    expect([...html.matchAll(/<p>([^<]*)<\/p><ul>/g)].map(([, title]) => title)).toEqual(["Start", "Using it", "Running it", "Reference", "Project"]);
+    expect([...html.matchAll(/<p>([^<]*)<\/p><ul>/g)].map(([, title]) => title)).toEqual(["Start", "Using it", "Running it", "Reference", "Libraries", "Project"]);
     expect(html).toContain('<a href="api.html" aria-current="page">');
   });
 
@@ -93,6 +101,7 @@ describe("building the docs site", () => {
 
   it("stops on a page that is missing or in no list", () => {
     expect(() => fixture({ "docs/NEW.md": "# New\n" }).build()).toThrow("docs/NEW.md is in neither the menu nor the left-out list");
+    expect(() => fixture({ "packages/new/README.md": "# New\n" }).build()).toThrow("packages/new/README.md is in neither the menu nor the left-out list");
     expect(() => buildSite({ root, out: join(tmp(), "site"), menu: [{ title: "Start", pages: ["README.md", "docs/GONE.md"] }], leftOut: [] })).toThrow("docs/GONE.md is in the menu but is missing");
   });
 

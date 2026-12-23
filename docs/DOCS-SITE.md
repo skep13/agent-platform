@@ -1,14 +1,16 @@
 # The docs site
 
-`npm run docs` makes a website from the README and the Markdown files in `docs/`,
-in the folder `docs-site/`. Open `docs-site/index.html` to read it. It is plain
-files: search works without a server, and the pages load nothing from elsewhere.
+`npm run docs` makes a website from the README, the Markdown files in `docs/` and
+the READMEs of the library packages, in the folder `docs-site/`. Open
+`docs-site/index.html` to read it. It is plain files: search works without a
+server, and the pages load nothing from elsewhere.
 
 The build stops when a link or a heading it points at does not exist, or when a
-file in `docs/` is in neither the menu nor the left-out list. Both lists are at
-the top of `apps/web/scripts/build-docs.mjs`. Design and planning papers for the
-people working on the project are left out; links to them, and to other files in
-the repository, go to the repository named by the `git clone` line in the README.
+file in `docs/` or a package's README is in neither the menu nor the left-out
+list. Both lists are at the top of `apps/web/scripts/build-docs.mjs`. Design and
+planning papers for the people working on the project are left out; links to them,
+and to other files in the repository, go to the repository named by the
+`git clone` line in the README.
 
 Raw HTML in a Markdown file is shown as text. The one exception is the logo above
 the README's title, which is dropped.
