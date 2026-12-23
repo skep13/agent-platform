@@ -6,9 +6,9 @@ import type { AddedHeader } from "./job-browser-gate.js";
 import { addressKey, type AskToSend, type JobBrowser, type Look, type Note } from "./job-browser.js";
 import type { Control, FormSend, ReadPage } from "./job-browser-page.js";
 import { addressActs, saysItActs } from "./job-browser-policy.js";
-import { A_PASSWORD, type Hide } from "./job-browser-passwords.js";
+import { characters, type Hide } from "./job-browser-passwords.js";
 import { passwordDigest, typedInto } from "./job-browser-sends.js";
-import { addressWords, bodyWords, characters, fromPage, isPlaceHidden, otherPasswordWords, pageView, quotedFromPage, typeWords, type SentView } from "./job-browser-words.js";
+import { addressWords, bodyWords, fromPage, isPlaceHidden, otherPasswordWords, pageView, quotedFromPage, typeWords, type SentView } from "./job-browser-words.js";
 import { clip, fail, int, ok, resolveInside, str, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
 const MAX_ADDRESS_CHARS = 1_000;
@@ -162,11 +162,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
   const askToSend = (ctx: ToolContext, held: Set<string>, sends?: FormSend): AskToSend => async ({ method, address, type, headers, hasCookies, body }, isRead) => {
     const isFormsPlace = sends !== undefined && originOf(address) === originOf(sends.address);
     const isHeld = (value: string): boolean => held.has(passwordDigest(value)) || (sends?.fields.some(({ digest }) => digest === passwordDigest(value)) ?? false);
-    const wordsFor = (passwords: string[]): string => {
-      const other = passwords.find((password) => !isHeld(password));
-      return other === undefined ? A_PASSWORD : otherPasswordWords(other);
-    };
-    const hideInSending: Hide = (text) => browser.passwords.hide(text, wordsFor);
+    const hideInSending: Hide = (text) => browser.passwords.hide(text, (password) => (isHeld(password) ? undefined : otherPasswordWords(password)));
     const view: SentView = {
       hide: hideInSending,
       isHeld,

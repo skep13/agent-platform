@@ -134,6 +134,25 @@ describe("a password a page was seen to hold", () => {
     expect(long.isTooMany).toBe(true);
   });
 
+  it("is described by kind and length, like everything, when there are more than can be told apart", () => {
+    const seen = new SeenPasswords();
+    seen.add(Array.from({ length: 1_000 }, (_, i) => `password${i}`));
+    expect(["Total 500 now", "500", ""].map((text) => seen.hide(text))).toEqual(["(text, 13 characters)", "(a number, 3 characters)", ""]);
+  });
+
+  it("is hidden once, at its whole length, among others that begin or end like it", () => {
+    expect(hiding("abcd", "abcdefgh", "cdef", "fghi")("xabcdefghiy abcdef bcde")).toBe("x(a password)y (a password) bcde");
+    expect(hiding("Hunter2", "hunter2")("HUNTER2")).toBe("(a password)");
+  });
+
+  it.each([["1,000 fields, one a longer than the other", 1_000], ["as many of them as can be told apart", 175]])("does not hold up the core with %s", (_what, count) => {
+    const fields = Array.from({ length: count }, (_, i) => "a".repeat(i + 4));
+    const started = performance.now();
+    const shown = hiding(...fields)("a".repeat(12_000));
+    expect(performance.now() - started).toBeLessThan(500);
+    expect(shown).toBe(count === 1_000 ? "(text, 12000 characters)" : "(a password)");
+  });
+
   it("is looked for quickly in what a page makes slow on purpose", () => {
     const [spaces, percents] = [" ".repeat(60_000), "%25".repeat(20_000)];
     const started = performance.now();

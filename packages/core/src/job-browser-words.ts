@@ -1,5 +1,5 @@
 import { looksSecret } from "./browser.js";
-import { A_PASSWORD, type Hide, type SeenPasswords } from "./job-browser-passwords.js";
+import { A_PASSWORD, characters, kindWords, type Hide, type SeenPasswords } from "./job-browser-passwords.js";
 
 export type Shape = "one line" | "lines" | "exact";
 
@@ -42,7 +42,6 @@ export interface SentView {
   isJudged: (name: string, value: string) => boolean;
 }
 
-const NUMBER = /^-?\d+(?:\.\d+)?$/;
 const MEDIA_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
 const USUAL_CHARSET = /^charset=utf-8$/i;
 const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
@@ -51,10 +50,6 @@ const PLAIN_PART = /^\r\nContent-Disposition: form-data; name="([^"\r\n]*)"\r\n\
 const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d[\d.eE+-]*|true|false|null/g;
 const ADDRESS_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?(#[^]*)?$/i;
 const NAME_AND_PASSWORD = /^[^]*@/;
-
-export const characters = (count: number): string => `${count} ${count === 1 ? "character" : "characters"}`;
-
-const kindWords = (value: string): string => (value === "" ? "(empty)" : `(${NUMBER.test(value) ? "a number" : "text"}, ${characters(value.length)})`);
 
 export const otherPasswordWords = (password: string): string => `${OTHER_PASSWORD}: ${characters(password.length)})`;
 
