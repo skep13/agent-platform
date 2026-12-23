@@ -3,7 +3,11 @@ import { ApiError, GoogleGenAI, type Content, type GenerateContentConfig, type G
 
 export interface ProviderInfo {
   id: string;
+  kind?: string;
   baseUrl: string;
+  region?: string;
+  project?: string;
+  include?: string[];
 }
 
 export interface Credentials {
@@ -86,6 +90,12 @@ const CALL_ID_HASH_LENGTH = 16;
 const REQUEST_TIMEOUT_MS = 300_000;
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const API_VERSION = "v1beta";
+const VERTEX_API_VERSION = "v1beta1";
+const VERTEX_MODEL_PREFIX = /^publishers\/google\/models\//;
+const VERTEX_CHAT_MODEL = /^gemini-(?!.*(?:embedding|image|tts|live|audio))/;
+const VERTEX_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
+const VERTEX_SIGN_IN = "sign in with gcloud auth application-default login, or name a credentials file in GOOGLE_APPLICATION_CREDENTIALS";
+const REFUSED_SIGN_IN_STATUSES = [401, 403];
 const JSON_INSTRUCTION = "Reply with one JSON object and nothing else.";
 const SYSTEM_SEPARATOR = "\n\n";
 const STATUS_WORD = /^[A-Z][A-Z_]{0,63}$/;
@@ -114,6 +124,8 @@ function imagePart(where: string, image: ImageInput): Part {
 interface Call {
   where: string;
   client: GoogleGenAI;
+  isVertex: boolean;
+  hasReachedApi: () => boolean;
   signal: AbortSignal;
   timeoutMs: number;
   stoppedBy: () => StopReason | undefined;
@@ -149,23 +161,38 @@ function withConsoleSilenced<T>(build: () => T): T {
   }
 }
 
-function clientFor(provider: ProviderInfo, apiKey: string, signal: AbortSignal): GoogleGenAI {
+type Access = { apiKey: string } | { project: string; location: string };
+
+function accessFor(where: string, provider: ProviderInfo, credentials: Credentials): Access {
+  if (provider.kind !== "vertex") return { apiKey: requireKey(where, credentials) };
+  if (!provider.project || !provider.region) throw new Error(`${where}: a Vertex AI provider needs a project and a region`);
+  return { project: provider.project, location: provider.region };
+}
+
+function clientFor(provider: ProviderInfo, access: Access, send: typeof fetch): GoogleGenAI {
+  const isVertex = "project" in access;
   return withConsoleSilenced(
     () =>
       new GoogleGenAI({
-        apiKey,
-        enterprise: false,
-        vertexai: false,
-        apiVersion: API_VERSION,
-        httpOptions: { baseUrl: provider.baseUrl, retryOptions: { attempts: RETRY_ATTEMPTS }, fetch: fetchBoundTo(signal) },
+        ...access,
+        enterprise: isVertex,
+        vertexai: isVertex,
+        apiVersion: isVertex ? VERTEX_API_VERSION : API_VERSION,
+        httpOptions: { baseUrl: provider.baseUrl, retryOptions: { attempts: RETRY_ATTEMPTS }, fetch: send },
       }),
   );
 }
 
-function startCall(where: string, provider: ProviderInfo, apiKey: string, requestedTimeoutMs: number, callerSignal: AbortSignal | undefined): Call {
+function startCall(where: string, provider: ProviderInfo, access: Access, requestedTimeoutMs: number, callerSignal: AbortSignal | undefined): Call {
   const timeoutMs = clampTimeout(requestedTimeoutMs);
   const controller = new AbortController();
-  const client = clientFor(provider, apiKey, controller.signal);
+  const boundFetch = fetchBoundTo(controller.signal);
+  const isVertex = "project" in access;
+  let hasReachedApi = false;
+  const client = clientFor(provider, access, (input, init) => {
+    hasReachedApi = true;
+    return boundFetch(input, isVertex ? { ...init, redirect: "manual" } : init);
+  });
   let reason: StopReason | undefined;
   const stopWith = (why: StopReason) => {
     if (reason) return;
@@ -179,6 +206,8 @@ function startCall(where: string, provider: ProviderInfo, apiKey: string, reques
   return {
     where,
     client,
+    isVertex,
+    hasReachedApi: () => hasReachedApi,
     signal: controller.signal,
     timeoutMs,
     stoppedBy: () => reason,
@@ -230,9 +259,15 @@ function plainName(error: unknown): string {
   return ERROR_NAME.test(name) ? name : "unknown error";
 }
 
+function signInAdvice(call: Call, status: number): string {
+  if (!call.isVertex || !REFUSED_SIGN_IN_STATUSES.includes(status)) return "";
+  return `: the sign-in was refused or may not use this model; ${VERTEX_SIGN_IN}, and check the project, its Vertex AI API and the roles it gives you`;
+}
+
 function failureText(call: Call, error: unknown): string {
   if (error instanceof KnownFailure) return error.message;
-  if (error instanceof ApiError && Number.isInteger(error.status)) return `${call.where}: HTTP ${error.status}${apiStatusWord(error)}`;
+  if (error instanceof ApiError && Number.isInteger(error.status)) return `${call.where}: HTTP ${error.status}${apiStatusWord(error)}${signInAdvice(call, error.status)}`;
+  if (call.isVertex && !call.hasReachedApi()) return `${call.where}: no usable Google Cloud sign-in was found; ${VERTEX_SIGN_IN}`;
   const codes = errorCodes(error);
   if (codes.some((code) => TIMEOUT_CODE.test(code))) return `${call.where}: the connection timed out`;
   if (codes.some((code) => CONNECTION_CODE.test(code))) return `${call.where}: the connection to the API failed`;
@@ -268,16 +303,16 @@ async function explainFailures<T>(call: Call, run: () => Promise<T>): Promise<T>
   }
 }
 
-function startCallOrExplain(where: string, provider: ProviderInfo, apiKey: string, timeoutMs: number, callerSignal: AbortSignal | undefined): Call {
+function startCallOrExplain(where: string, provider: ProviderInfo, access: Access, timeoutMs: number, callerSignal: AbortSignal | undefined): Call {
   try {
-    return startCall(where, provider, apiKey, timeoutMs, callerSignal);
+    return startCall(where, provider, access, timeoutMs, callerSignal);
   } catch (e) {
     throw new Error(`${where}: failed (${plainName(e)})`);
   }
 }
 
 async function runCall<T>(where: string, provider: ProviderInfo, credentials: Credentials, timeoutMs: number, callerSignal: AbortSignal | undefined, run: (call: Call) => Promise<T>): Promise<T> {
-  const call = startCallOrExplain(where, provider, requireKey(where, credentials), timeoutMs, callerSignal);
+  const call = startCallOrExplain(where, provider, accessFor(where, provider, credentials), timeoutMs, callerSignal);
   return explainFailures(call, async () => {
     call.signal.throwIfAborted();
     return run(call);
@@ -475,6 +510,20 @@ function canGenerateContent(model: Model): boolean {
   return !model.supportedActions || model.supportedActions.includes(GENERATE_ACTION);
 }
 
+async function checkVertexSignIn(): Promise<void> {
+  const { GoogleAuth } = await import("google-auth-library");
+  await new GoogleAuth({ scopes: VERTEX_SCOPE }).getAccessToken();
+}
+
+async function listVertexModelIds(call: Call, include: string[] | undefined): Promise<string[]> {
+  if (include?.length) {
+    await checkVertexSignIn();
+    return include;
+  }
+  const ids = (await listModelIds(call)).map((id) => id.replace(VERTEX_MODEL_PREFIX, ""));
+  return ids.filter((id) => VERTEX_CHAT_MODEL.test(id));
+}
+
 async function listModelIds(call: Call): Promise<string[]> {
   const ids: string[] = [];
   const pager = await call.client.models.list({ config: { abortSignal: call.signal } });
@@ -498,6 +547,6 @@ export const adapter = {
   },
 
   async listModels(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Promise<string[]> {
-    return runCall(describe(provider), provider, credentials, timeoutMs, undefined, listModelIds);
+    return runCall(describe(provider), provider, credentials, timeoutMs, undefined, (call) => (call.isVertex ? listVertexModelIds(call, provider.include) : listModelIds(call)));
   },
 };
