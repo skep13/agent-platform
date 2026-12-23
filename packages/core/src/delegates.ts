@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
 import { commandsNeedShield, shield } from "./jail.js";
+import { noteUnshielded } from "./running.js";
 
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
@@ -185,6 +186,7 @@ export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts:
     const shielded = commandsNeedShield() ? shield(direct.command, direct.args, cwd) : null;
     const launch = shielded ? { ...direct, command: shielded.file, args: shielded.args } : direct;
     const child = spawn(launch.command, launch.args, { cwd, env: { ...env, ...shielded?.env }, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    if (shielded === null) noteUnshielded(`${spec.name}: ${task}`, child);
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20 * 60_000);
     const onAbort = () => child.kill("SIGKILL");

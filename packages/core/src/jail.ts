@@ -5,7 +5,7 @@ import { dropDir } from "./dropbox.js";
 import { gitFoldersBeforeARun, watchGitFilesDuring } from "./git-hardening.js";
 import { cachesIn, homeBeyondBuilds } from "./home-view.js";
 import type { CheckedProgram } from "./listed-program.js";
-import { delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
@@ -126,6 +126,10 @@ const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === 
 const inOneCase = (path: string): string => (NAMES_IGNORE_CASE ? path.toLowerCase() : path);
 
 export const isKeptFromCommands = (path: string): boolean => storeFolders().some((folder) => [path, real(path)].some((given) => [folder, real(folder)].some((kept) => isInside(inOneCase(kept), inOneCase(given)))));
+
+export function holdsAStore(folder: string): boolean {
+  return storeFolders().some((store) => isInside(real(folder), join(real(dirname(store)), basename(store))));
+}
 
 const keptFolders = (): string[] => storeFolders().filter(existsSync).map(real);
 

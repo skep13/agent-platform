@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { whatChanged } from "./listed-program.js";
+import { briefHelpersDone, runningUnshielded, StillRunning, stopUnshielded } from "./running.js";
 import { SecretError, type SecretStore, type SecretView } from "./secret-store.js";
 import type { Env, RouteMount } from "./server.js";
 
@@ -27,6 +28,31 @@ function isSecure(c: Context): boolean {
   return !isPassedOn && (visitor === undefined || LOOPBACK.includes(visitor));
 }
 
+const STILL_RUNS = "These programs were started before a secret was stored, so nothing keeps them from reading it. Stop them (stopRunning), or say that they may go on (keepRunning, with their ids). No secret was stored.";
+
+interface Choice {
+  settings: unknown;
+  stopsAll: boolean;
+  kept: string[];
+}
+
+function choiceIn(body: unknown): Choice {
+  if (body === null || typeof body !== "object" || Array.isArray(body)) return { settings: body, stopsAll: false, kept: [] };
+  const { stopRunning = false, keepRunning = [], ...settings } = body as Record<string, unknown>;
+  if (typeof stopRunning !== "boolean") throw new SecretError("stopRunning must be true or false.", "invalid");
+  if (!Array.isArray(keepRunning) || keepRunning.some((id) => typeof id !== "string")) throw new SecretError("keepRunning must be a list of ids.", "invalid");
+  return { settings, stopsAll: stopRunning, kept: keepRunning as string[] };
+}
+
+async function orRefuse(waiting: Promise<void>): Promise<void> {
+  try {
+    await waiting;
+  } catch (e) {
+    if (e instanceof StillRunning) throw new SecretError(e.message, "unavailable");
+    throw e;
+  }
+}
+
 export function secretRoutes(store: SecretStore, isOwnerKnown: boolean): RouteMount {
   const owned = (handler: (c: Context<Env>) => Response | Promise<Response>) => async (c: Context<Env>) => {
     c.header("cache-control", "no-store");
@@ -41,11 +67,16 @@ export function secretRoutes(store: SecretStore, isOwnerKnown: boolean): RouteMo
   const nameOf = (c: Context): string => c.req.param("name") ?? "";
 
   return (app) => {
-    app.get("/api/secrets", owned((c) => c.json({ secrets: store.list().map((secret) => ({ ...secret, changed: changedPrograms(secret) })), canStore: isOwnerKnown && store.canStore, problem: isOwnerKnown ? store.problem : NO_OWNER_TOKEN })));
+    app.get("/api/secrets", owned((c) => c.json({ secrets: store.list().map((secret) => ({ ...secret, changed: changedPrograms(secret) })), canStore: isOwnerKnown && store.canStore, problem: isOwnerKnown ? store.problem : NO_OWNER_TOKEN, running: runningUnshielded() })));
     app.put("/api/secrets/:name", bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "request body is too large" }, 413) }), owned(async (c) => {
       if (!isOwnerKnown) return c.json({ error: NO_OWNER_TOKEN }, 409);
       if (!isSecure(c)) return c.json({ error: NOT_SECURE }, 403);
-      return c.json({ secret: store.set(nameOf(c), await c.req.json().catch(() => null)) });
+      const { settings, stopsAll, kept } = choiceIn(await c.req.json().catch(() => null));
+      store.checked(nameOf(c), settings);
+      await orRefuse(stopsAll ? stopUnshielded() : briefHelpersDone());
+      const running = runningUnshielded().filter(({ id }) => !kept.includes(id));
+      if (running.length) return c.json({ error: STILL_RUNS, running }, 409);
+      return c.json({ secret: store.set(nameOf(c), settings) });
     }));
     app.delete("/api/secrets/:name", owned((c) => {
       store.remove(nameOf(c));

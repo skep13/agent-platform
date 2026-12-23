@@ -7,6 +7,7 @@ import { quoted } from "./chat.js";
 import { decodeMetrics, encodeMetrics, isStoredRun, quotedForQuestion, readJson, removeFiles, writeAtomic } from "./run-files.js";
 import { delegateEnv, findOnPath, resolveLaunch } from "./delegates.js";
 import { commandsNeedShield, shield } from "./jail.js";
+import { commandText, noteSession, noteUnshielded } from "./running.js";
 import type { JobStarter } from "./handoff.js";
 import type { RemoteApprover } from "./tasks.js";
 import { StringDecoder } from "node:string_decoder";
@@ -410,6 +411,7 @@ export class RunStore {
     const lost = this.runs.filter((r) => r.status === "running" && r.command !== undefined);
     if (!lost.length) return;
     for (const run of lost) {
+      if (run.pid !== undefined && run.startedAt !== undefined) noteSession(run.pid, Date.parse(run.startedAt), false);
       run.status = "lost";
       run.endedAt = this.now();
       run.notes.push({ at: this.now(), text: `The service stopped without shutting down while this run was going${run.pid ? ` (process ${run.pid})` : ""}, so Annex lost track of it. If that process is still going, Annex does not stop it.` });
@@ -480,7 +482,7 @@ export class RunStore {
     const env = this.launchEnv();
     const [program, ...args] = run.command!;
     let child: ChildProcess;
-    let release: () => void = () => undefined;
+    let release: (() => void) | undefined;
     try {
       const direct = resolveLaunch(this.programOf(program!, run.repo!, env), args);
       const shielded = commandsNeedShield() ? shield(direct.command, direct.args, run.repo!, { diesWithAnnex: false }) : null;
@@ -492,6 +494,7 @@ export class RunStore {
       return;
     }
     this.children.set(run.id, child);
+    if (release === undefined) this.noteUnshieldedRun(run, child);
     this.guarded(run.id, "recording the start", () => this.update(run.id, (r) => Object.assign(r, { startedAt: this.now() }, child.pid ? { pid: child.pid } : {})));
     const log = this.openLog(run.id);
     const decoder = new StringDecoder("utf8");
@@ -547,7 +550,7 @@ export class RunStore {
     child.stderr?.on("data", onData);
     child.on("error", (e) => this.guarded(run.id, "ending the run", () => this.end(run.id, "failed", null, `Could not start: ${e.message}`)));
     child.on("close", (code) => {
-      this.guarded(run.id, "clearing its temporary folder", release);
+      this.guarded(run.id, "clearing its temporary folder", () => release?.());
       if (log !== null) this.guarded(run.id, "closing the log", () => closeSync(log));
       collect(decoder.end());
       if (partial && !skipping) waiting.push(partial);
@@ -556,6 +559,13 @@ export class RunStore {
       const stopped = this.stopping.delete(run.id);
       this.guarded(run.id, "ending the run", () => this.end(run.id, stopped ? "stopped" : code === 0 ? "finished" : "failed", code));
     });
+  }
+
+  private noteUnshieldedRun(run: Run, child: ChildProcess): void {
+    noteUnshielded(`training run ${quoted(run.name)}: ${commandText(run.command!)}`, child, () => {
+      if (!this.stopping.has(run.id)) this.stop(run.id, "the owner stores a secret");
+    });
+    if (child.pid !== undefined) noteSession(child.pid, Date.now(), true);
   }
 
   private openLog(id: string): number | null {

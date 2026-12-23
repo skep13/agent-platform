@@ -4,6 +4,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { helperProgram, HELPER_LANGUAGE } from "./helpers.js";
 import { commandsNeedShield, shield } from "./jail.js";
+import { noteBriefHelper } from "./running.js";
 
 export const HARDENED_GIT_CONFIG: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
@@ -114,6 +115,7 @@ interface GitStart {
   file: string;
   args: string[];
   env: NodeJS.ProcessEnv;
+  isShielded: boolean;
   done(): void;
 }
 
@@ -148,13 +150,13 @@ function shieldedGit(cwd: string, args: readonly string[], overrides: readonly [
   const folders = foldersGitChanges(cwd, opts.pinned);
   const started = shield(helperProgram("git", [cwd, ...folders]), hardenedGit(args), cwd, { isHelper: true, hasNetwork: args.some((arg) => NETWORK_COMMANDS.has(arg)), writes: [...folders, ...(opts.writes ?? [])] });
   const base = { PATH: dirname(helperProgram("git", [cwd, ...folders])), LANG: HELPER_LANGUAGE, ...started.env, GIT_CONFIG_GLOBAL: NO_FILE, GIT_CONFIG_SYSTEM: NO_FILE, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
-  return { ...started, env: hardenedGitEnv(base, [...overrides, ...(opts.signIn ?? [])], opts.pinned) };
+  return { ...started, isShielded: true, env: hardenedGitEnv(base, [...overrides, ...(opts.signIn ?? [])], opts.pinned) };
 }
 
 function startOfGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): GitStart {
   if (commandsNeedShield()) return shieldedGit(cwd, args, overrides, opts);
   const base = { ...(opts.env ?? process.env), ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
-  return { file: "git", args: hardenedGit(args), env: hardenedGitEnv(base, overrides, opts.pinned), done: () => undefined };
+  return { file: "git", args: hardenedGit(args), env: hardenedGitEnv(base, overrides, opts.pinned), isShielded: false, done: () => undefined };
 }
 
 async function captureGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): Promise<GitRun> {
@@ -179,6 +181,7 @@ function outcomeOf(launch: GitStart, cwd: string, opts: HardenedGitOptions): Pro
       if (error) killAfterGrace();
       settleOnceExited();
     });
+    if (!launch.isShielded) noteBriefHelper("git", child);
     let forceKill: NodeJS.Timeout | undefined;
     const killAfterGrace = (): void => {
       forceKill ??= setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_STOP_MS);

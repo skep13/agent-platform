@@ -4,8 +4,9 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "no
 import { classifyCommand, clip, fail, headTail, int, ok, str, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
 import { CONTAINER_PROGRAM, CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
-import { commandsNeedShield, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, shield, ShieldRefused } from "./jail.js";
+import { commandsNeedShield, holdsAStore, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, shield, ShieldRefused } from "./jail.js";
 import type { CheckedProgram } from "./listed-program.js";
+import { commandText, noteUnshielded } from "./running.js";
 import { programName } from "./safety.js";
 import { refuseRepositoriesInside } from "./sandbox.js";
 
@@ -67,6 +68,7 @@ interface Launch {
   container?: { job: JobContainer; name: string };
   done?: () => void;
   hardenedGit?: boolean;
+  canReachAStore?: boolean;
 }
 
 function hostEnv(): Record<string, string> {
@@ -109,7 +111,7 @@ function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer, g
     watch.finish();
     start.done();
   };
-  return { file: start.file, args: start.args, env: start.env, container: { job, name }, done };
+  return { file: start.file, args: start.args, env: start.env, container: { job, name }, done, canReachAStore: !commandsNeedShield() && holdsAStore(ctx.root) };
 }
 
 function pathWithout(root: string): string {
@@ -131,12 +133,12 @@ function runnerFor(words: string[], ctx: ToolContext, given?: RunWithSecret): Ru
   if (given) return jailAvailable() ? { launch: jailedWithSecret(words, ctx, given) } : { refused: NO_JAIL };
   if (ctx.jail && jailAvailable()) {
     const jailed = jail(words[0]!, words.slice(1), ctx.root);
-    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
+    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done, canReachAStore: !commandsNeedShield() && holdsAStore(ctx.root) } };
   }
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
   if (commandsNeedShield() && !jailAvailable()) return { refused: NO_SHIELD };
   if (programName(words[0]!) === "git") return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: true } };
-  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv() } };
+  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), canReachAStore: true } };
   const shielded = shield(words[0]!, words.slice(1), ctx.root);
   return { launch: { ...shielded, env: { ...hostEnv(), ...shielded.env } } };
 }
@@ -191,7 +193,8 @@ export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSec
       );
       return;
     }
-    execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
+    const child = execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
+    if (launch.canReachAStore) noteUnshielded(commandText(words), child);
   }).finally(() => launch.done?.());
 }
 

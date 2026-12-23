@@ -8,8 +8,9 @@ import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
 import { containerName, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
-import { commandsNeedShield, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD } from "./jail.js";
+import { commandsNeedShield, holdsAStore, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD } from "./jail.js";
 import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
+import { noteUnshielded } from "./running.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
 const HOUR_MS = 3_600_000;
@@ -298,6 +299,7 @@ export class SubscriptionWorkers {
     }
     const mark = container ? undefined : randomUUID();
     if (mark) env[WORKER_MARK] = mark;
+    const canReachAStore = !commandsNeedShield() && (isolation === "unsandboxed" || holdsAStore(options.root));
     const controller = new AbortController();
     const active = this.active.get(id) ?? new Set<AbortController>();
     this.active.set(id, active);
@@ -315,6 +317,7 @@ export class SubscriptionWorkers {
         let failure: Error | undefined;
         let stopping: Promise<void> | undefined;
         const child = spawn(command, launchArgs, { cwd: options.root, env, detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments, stdio: [taskOnStdin ? "pipe" : "ignore", "pipe", "pipe"] });
+        if (canReachAStore) noteUnshielded(settings.routeLabel, child);
         const answerStream = child.stdout!;
         const diagnosticStream = child.stderr!;
         const stop = (error: Error) => {

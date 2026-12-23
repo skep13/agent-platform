@@ -1,6 +1,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { commandsNeedShield, shield } from "./jail.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
+import { noteUnshielded, stopTree } from "./running.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
 /** One MCP server the owner configured. It is started as the owner's own user, so only add servers you trust. */
@@ -30,6 +31,7 @@ export class McpClient {
   private pending = new Map<number, Pending>();
   private buffer = "";
   private isShielded = false;
+  private wasStoppedForASecret = false;
   private restarting?: Promise<void>;
   stderr = "";
 
@@ -44,6 +46,8 @@ export class McpClient {
       if (this.child === child) this.failAll(e);
     };
     this.child = child;
+    this.wasStoppedForASecret = false;
+    if (shielded === null) noteUnshielded(`MCP server "${this.config.name}"`, child, () => this.stopForASecret(child));
     this.isShielded = shielded !== null;
     this.buffer = "";
     child.stdout.on("data", (d: Buffer) => this.child === child && this.onData(d.toString("utf8")));
@@ -56,8 +60,13 @@ export class McpClient {
     this.notify("notifications/initialized");
   }
 
+  private stopForASecret(child: ChildProcessWithoutNullStreams): void {
+    this.wasStoppedForASecret = true;
+    stopTree(child);
+  }
+
   private async shieldOnceNeeded(): Promise<void> {
-    if (this.isShielded || !commandsNeedShield()) return;
+    if (!this.wasStoppedForASecret && (this.isShielded || !commandsNeedShield())) return;
     this.restarting ??= (async () => {
       this.stop();
       await this.start();

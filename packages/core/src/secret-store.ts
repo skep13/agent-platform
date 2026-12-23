@@ -294,12 +294,17 @@ export class SecretStore {
     return this.problem ? null : (this.secrets.get(name) ?? null);
   }
 
-  set(name: string, given: unknown): SecretView {
+  checked(name: string, given: unknown): OpenSecret {
     if (this.damage) throw new SecretError(this.damage, "unavailable");
     if (!this.hasSandbox()) throw new SecretError(NO_SANDBOX_NO_SECRETS, "unavailable");
     if (!NAME.test(name)) throw invalid("A secret's name is 1 to 40 small letters, digits and dashes, starting with a letter or digit.");
     const secret: OpenSecret = { ...readSecretSettings(given), name, createdAt: new Date().toISOString() };
     if (!this.secrets.has(name) && this.secrets.size >= MAX_SECRETS) throw invalid(`At most ${MAX_SECRETS} secrets.`);
+    return secret;
+  }
+
+  set(name: string, given: unknown): SecretView {
+    const secret = this.checked(name, given);
     const others = [...this.secrets.values()].filter((other) => other.name !== name);
     try {
       this.tellOtherPrograms();

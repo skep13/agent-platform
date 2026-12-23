@@ -4,6 +4,7 @@ import type { Readable, Writable } from "node:stream";
 import { delimiter } from "node:path";
 import { helperFolders, HELPER_LANGUAGE } from "./helpers.js";
 import { commandsNeedShield, shield } from "./jail.js";
+import { noteUnshielded } from "./running.js";
 
 /**
  * A browser the agent drives and the owner can watch and take over, for pages that need a
@@ -168,6 +169,7 @@ export class Browser {
       const proc = spawn(shielded?.file ?? this.chrome, shielded?.args ?? args, { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
       this.proc = proc;
       this.isShielded = shielded !== null;
+      if (shielded === null) noteUnshielded("the agent's browser", proc, () => void proc.kill());
       const resetIfCurrent = (): void => {
         if (this.proc === proc) this.reset();
       };
