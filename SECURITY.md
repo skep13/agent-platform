@@ -86,8 +86,18 @@ from GitHub reach the worker only from the repository's owner or its
 collaborators, only after the owner has seen them and said yes (a comment
 edited after that is not sent), and marked as other people's words.
 
+## Share links
+
+Anyone who has a share link can read its page until it ends or is revoked, so treat
+the link like a password. The page is a fixed copy with no scripts and no session,
+and its token opens nothing else. Only the owner token can make one, and
+`local-only` work can't be shared. The text is checked for known secrets, paths and
+private addresses, but that check can miss some. See
+[docs/API.md](docs/API.md#share-links).
+
 ## In scope
 
+- Reading more than its page with a share link, or opening one that ended or was revoked.
 - Escaping a sandbox, or running actions without the approval they need.
 - Reading or leaking keys, tokens or uploads.
 - Getting into another person's account or projects on the global network.

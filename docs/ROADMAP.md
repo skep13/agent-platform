@@ -240,8 +240,11 @@ Some later pieces were built first, to make it usable every day.
   flags from their docs, not yet run against either CLI).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
-  tried in the desktop app). Still to do: previews from queued tasks and
-  handed-off jobs, which have no preview pane yet.
+  tried in the desktop app). Queued coding tasks and handed-off jobs show them
+  too, in the same pane on the task's page (built 2026-12-23; tested with fake
+  models, not yet with a real one or in the desktop app). A task that is not a
+  coding job, or one done by a subscription CLI, has no `show_preview` tool, so it
+  shows none.
 - Research + docs jobs: reports with sources, as previews (built 2026-12-19: a
   report must list its sources, and the pane marks the ones the chat never read;
   scheduled jobs get the tool since they run as chats).
@@ -266,7 +269,12 @@ Some later pieces were built first, to make it usable every day.
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs.
 - Native mobile app (Tauri) through TestFlight and the stores.
-- Read-only share links for tasks and previews.
+- Read-only share links for tasks and previews (built 2026-12-23: a fixed copy
+  behind a random link that ends after 7 days, 30 at most, and can be revoked;
+  [API.md](API.md#share-links)). A shared site page was opened in Chrome from
+  this machine only. Not tried: a link through a real tunnel, from a phone, in
+  Safari or Firefox, or from the desktop app. Making links is in the web app and
+  the API, not in the terminal client.
 - Docs site, demo video, the real name.
 
 ### After launch

@@ -79,6 +79,13 @@ them:
 `--print` shows the config and the steps and changes nothing: neither the
 ingress config nor `server.allowedHosts`.
 
+## Share links
+
+A [share link](API.md#share-links) opens wherever a name in `server.allowedHosts`
+reaches the core. While that list is empty, a link opens only on the core's own
+machine, and the app says so where you make one. A sign-in page you put in front of
+the tunnel stands in front of share links too. Not yet tried through a real tunnel.
+
 ## Keeping it running
 
 `--service` (with `--credentials`, so it can start) installs the tunnel the

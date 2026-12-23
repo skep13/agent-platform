@@ -34,6 +34,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Budgets and spend](#budgets-and-spend)
 - [Model evaluations](#model-evaluations)
 - [Previews](#previews)
+- [Share links](#share-links)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -325,6 +326,7 @@ event; nothing happens off the timeline.
 | `failed` | `error` | The task failed. After a failed or interrupted revision it is recorded while the status is `awaiting_approval` |
 | `sandbox` | `repo`, `path`, `branch`, `base?` | A coding task got its own git worktree on `branch`. `base` is the commit it started from (missing on tasks saved by an older version) |
 | `diff` | `files`, `patch` | What the coding task changed so far, against `base` |
+| `preview` | `preview` | A coding task showed a site, document, report or design. See [Previews](#previews) |
 | `subscription` | `model`, `routeLabel`, `phase` (`started`, `finished`, `refused` or `failed`), `usage`, `isolation?` (`container`, `jail` or `unsandboxed`), `reason?` | A subscription worker ran, or was refused (switched off, over its limit, not installed, no sandbox). `usage` is as in `GET /api/models`. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
@@ -2052,6 +2054,14 @@ later edits in the workspace don't change what was shown. A chat keeps its
 newest 50 previews. The chat gets a `preview` event, and
 `GET /api/chats/:id` lists the chat's `previews`.
 
+A coding task, queued or handed off from a chat, has the same tool. Its previews
+are on the task's timeline as `preview` events (`{ "preview": { "id", "task",
+"kind", "title", ... } }`) and the task's page shows them in the same pane, with
+the same rules: a `local-only` task's previews are `offline`. A task keeps its
+newest 50, and rejecting the task deletes them. A job can't read web pages, so
+all its report sources are marked as not read. Tasks that are not coding jobs,
+and jobs done by a subscription CLI, don't have the tool.
+
 A report must name its sources (`{ "title", "url" }`, up to 50). Each source
 is marked `read: true` when the chat fetched that page with `web_fetch`, so the
 pane can say which ones were named but never read. A report with no sources is
@@ -2078,6 +2088,56 @@ sources as plain addresses. Windows opened from other previews in the pane get n
 `Cross-Origin-Opener-Policy: same-origin`, which browsers honour over https and on
 this machine. Deleting a
 chat deletes its previews, and so does dropping one that is 60 days old.
+
+## Share links
+
+The owner can make a read-only link to one finished task or one preview. Nothing
+is shared until a link is made. All but the last of these need the owner token; a
+named token gets 403.
+
+| Endpoint | Reply |
+|---|---|
+| `POST /api/shares` | Body `{ "task": "<id>" }` or `{ "preview": "<id>" }`, with optional `days` (1 to 30, default 7) and `title`. 201 with `{ share, path, url, reach }`. The link is in this reply only |
+| `GET /api/shares` | `{ shares: [{ id, of, title, created, expires }], reach }` |
+| `DELETE /api/shares/:id` | Revokes the link and deletes its copy |
+| `GET /api/shared/:token` | The shared page. Needs no token; the link is the proof |
+
+`reach.elsewhere` is `false` when `server.allowedHosts` is empty: the core then
+answers only on its own machine, and so does the link. `reach.note` says it in
+words, and the app shows it where the link is made. Making a link never opens
+anything up; [REMOTE.md](REMOTE.md) says how to give the core a name.
+
+**What the page holds.** A copy made when the link is made. Later changes don't
+reach it.
+
+- A task: a title (yours, or the first line of the request), the day it finished
+  and its answer. Not the changed files, diff, checks, steps, tool calls, models,
+  uploads, or the chat it was handed off from.
+- A preview: its title, kind, day, sources (web addresses without their query) and
+  the shown file. An `.html` page comes with only the styles, pictures and fonts it
+  uses from its own folder, built into the page. Scripts, comments, forms' targets
+  and links to other pages are taken out, so a site that needs scripts looks
+  different or empty. Markdown is shown as plain text.
+
+Known secrets, paths of this machine, IP addresses and local host names in the text
+are replaced by a note. That is a pattern check and can miss some, and a picture is
+copied with any details stored inside it. Read the page before you send the link.
+
+**What is refused.** A task that isn't finished, or was rejected (409). Anything
+`local-only`: a task that ever worked as `local-only`, or has a `local-only` upload,
+and previews of such tasks or chats (403). More than 1 MB of text or a page over
+5 MB (413). A 101st link (409).
+
+**What opens.** The link has 32 random bytes; only their SHA-256 is stored, in
+`shares/` in the data folder. A wrong, ended or revoked link gives the same 404
+page. A link also closes for good when it is opened after its task was rejected,
+its chat or preview deleted, or its project made `local-only`. Tries are limited to
+30 a minute per visitor and 300 a minute in all, right or wrong (429). The page runs
+no scripts, sets no cookie, loads nothing from elsewhere, and is sent with
+`no-store`, `no-referrer` and a strict `Content-Security-Policy`. The usual host
+check applies, and with `server.auth: off` it answers only this machine.
+
+Making and revoking a link goes on the task's action log, without the link itself.
 
 ## Other endpoints
 

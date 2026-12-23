@@ -38,6 +38,20 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · drew-codes-things · Previews from jobs, and share links
+
+- Previews belong to a chat or a task (`Preview.chat` or `Preview.task`). Coding jobs get
+  `show_preview`, a `preview` event goes on the timeline, and `TaskView` shows the pane.
+- Share links: `shares.ts` (store), `share-copy.ts` (what goes in the copy), `share-page.ts` (the page
+  and its policy), `share-routes.ts` (routes and the try limit), `share-box.tsx` in the web app. The
+  copy is an allow-list: add a field on purpose, never by passing the task through.
+- `answerWithoutChanges` in `tasks.ts` cuts what the core adds to a coding answer (checks, files, diff).
+  A new line added there needs its first words in `CODING_NOTES`, or it would be shared.
+- `Task.workedLocalOnly` stays on a task that ever worked as local-only. Tasks from before this change
+  have no such mark, so only their current level and uploads count.
+- Not tried: a real model showing a preview from a job, the desktop app, and a link through a real
+  tunnel, from a phone, or in Safari or Firefox.
+
 ### 2026-12-23 · drew-codes-things · Windows from previews, and ports in the install script
 
 - A local-only preview can no longer open a window: no `allow-popups` in the pane's frame or in the
