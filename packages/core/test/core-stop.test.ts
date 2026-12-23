@@ -104,6 +104,10 @@ async function coreStillStarting() {
 }
 
 const UNREADABLE = "not json";
+const DATABASE = "annex.db";
+const WRITE_AHEAD_LOG = `${DATABASE}-wal`;
+const WITH_DATABASE = { ANNEX_STORAGE: "sqlite" };
+const databaseFiles = (home: string) => readdirSync(join(home, "data")).filter((name) => name.startsWith(DATABASE));
 
 function homeWithSavedJob(): string {
   const home = homeWithWorker();
@@ -173,6 +177,41 @@ describe("a start that fails by itself after a saved job has begun", () => {
     expect(core.output()).toMatch(reason);
     expect(core.output()).not.toContain("annex-ready");
     expect(core.stored().map((task) => task.status)).toEqual(["running"]);
+  }, START_MS);
+});
+
+describe("the task database", () => {
+  it("is closed by an ordinary stop", async () => {
+    const home = homeWithWorker();
+    const core = startCore(home, WITH_DATABASE);
+    await core.ready();
+    expect(databaseFiles(home)).toContain(WRITE_AHEAD_LOG);
+    core.child.stdin.end();
+    expect(await core.exit).toBe(0);
+    expect(databaseFiles(home)).toEqual([DATABASE]);
+  }, START_MS);
+
+  it("is closed by a start that fails by itself", async () => {
+    const home = homeWithWorker();
+    mkdirSync(join(home, "data", "runs"), { recursive: true });
+    writeFileSync(join(home, "data", "runs", "runs.json"), UNREADABLE);
+    const core = startCore(home, WITH_DATABASE);
+    expect(await core.exit).toBe(1);
+    expect(core.output()).toMatch(/^runs error: /m);
+    expect(databaseFiles(home)).toEqual([DATABASE]);
+  }, START_MS);
+});
+
+describe("a fault after the start", () => {
+  it("is left to Node, which ends the core with its own report", async () => {
+    const home = homeWithWorker();
+    const now = join(home, "fault-now");
+    const fault = `data:text/javascript,${encodeURIComponent(`import { existsSync } from "node:fs"; setInterval(() => { if (existsSync(${JSON.stringify(now)})) throw new Error("late fault"); }, ${BEAT_MS}).unref();`)}`;
+    const core = startCore(home, { ...WITH_DATABASE, NODE_OPTIONS: `--import=${fault}` });
+    await core.ready();
+    writeFileSync(now, "");
+    expect(await core.exit).toBe(1);
+    expect(core.output()).toMatch(/late fault[\s\S]*^Node\.js v/m);
   }, START_MS);
 });
 

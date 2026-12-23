@@ -256,6 +256,32 @@ it("does not do a message it cannot note as begun, until the next start", async 
   await handled("first", "second");
 });
 
+it("keeps a message it could not note as begun in its list when a later message is noted", async () => {
+  let release = (_answer: string) => undefined as void;
+  receive.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+  for (const text of ["first", "second"]) send(message({ text }));
+  await handled("first");
+  mkdirSync(`${seenFile()}.tmp`);
+  release("answer");
+  await quiet();
+  rmSync(`${seenFile()}.tmp`, { recursive: true });
+  send(message({ text: "third" }));
+  await handled("first", "third");
+  restart();
+  await handled("first", "third", "second");
+});
+
+it("does not do a message that waited longer than its id is kept", async () => {
+  webhook.stop();
+  const now = Math.floor(clock / 1000);
+  const waiting = (text: string) => ({ channel: "desk", user: "ann", text });
+  writeFileSync(seenFile(), JSON.stringify([["msg_old", now - 1, waiting("too old")], ["msg_new", now + 1000, waiting("in time")]]));
+  restart();
+  await handled("in time");
+  await quiet();
+  expect(texts()).toEqual(["in time"]);
+});
+
 it("drops a waiting message when its writer is no longer an owner, or the connector was off for a start", async () => {
   receive.mockImplementation(() => new Promise(() => undefined));
   for (const [user, text] of [["ann", "begun"], ["ann", "from ann"], ["ben", "begun too"], ["ben", "from ben"]]) send(message({ user, text }));
@@ -298,6 +324,25 @@ it("refuses new messages when its list of ids is full, and still knows the old o
   warn.mockRestore();
   clock += 1_001_000;
   expect(send(message()).status).toBe(202);
+});
+
+it("says each time its list of ids gets full, with the time the first id goes", () => {
+  const now = Math.floor(clock / 1000);
+  const [first, second, later] = [now + 1000, now + 2000, now + 3000];
+  writeFileSync(seenFile(), JSON.stringify(Array.from({ length: MAX_SEEN_IDS }, (_, n) => [`msg_${n}`, n === 5 ? first : n === 6 ? second : later])));
+  restart();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  try {
+    expect(send(message()).status).toBe(429);
+    clock = (first + 1) * 1000;
+    expect(send(message()).status).toBe(202);
+    expect(send(message()).status).toBe(429);
+    expect(send(message()).status).toBe(429);
+    const named = warn.mock.calls.map(([line]) => /refused until (\S+),/.exec(String(line))?.[1]);
+    expect(named).toEqual([first, second].map((at) => new Date(at * 1000).toISOString()));
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("takes only ids of 1 to 128 letters, digits, - and _", () => {
