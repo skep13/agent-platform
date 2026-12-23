@@ -1283,6 +1283,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       return c.body(readFileSync(target), 200, {
         "content-type": TYPES[extname(target)] ?? "application/octet-stream",
         ...(target === join(dist, "sw.js") ? { "cache-control": "no-cache" } : {}),
+        ...(target === index ? { "cross-origin-opener-policy": "same-origin" } : {}),
       });
     });
   }

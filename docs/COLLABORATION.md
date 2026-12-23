@@ -38,6 +38,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · drew-codes-things · Windows from previews, and ports in the install script
+
+- A local-only preview can no longer open a window: no `allow-popups` in the pane's frame or in the
+  policy it is served with, and links and sources the pane draws itself are plain addresses. Keep
+  `frameSandbox` in `preview-pane.tsx` and `previewPolicy` in `previews.ts` the same. The desktop
+  app shows the same page, so it needed nothing of its own.
+- The app's page has `Cross-Origin-Opener-Policy: same-origin`, so windows opened from other
+  previews in the pane get no opener. Browsers ignore it over plain http from another machine.
+
 ### 2026-12-23 · drew-codes-things · Fixes after a review of previews, coding workers and the install script
 
 - Previews: a local-only preview no longer has "Open ↗". In a tab of its own its page could set

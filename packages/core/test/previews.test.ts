@@ -291,9 +291,11 @@ describe("previews in a chat", () => {
     const app = createApp(cfg, reg, tasks, undefined, chats);
     const policyOf = async (id: string) => (await app.request(`/api/previews/${id}/`)).headers.get("content-security-policy")!;
     expect(await policyOf(shown[0]!.id)).not.toMatch(/https:(;|$| )/);
+    expect(await policyOf(shown[0]!.id)).toMatch(/^sandbox allow-scripts allow-forms;/);
     const open = store.add("c", workCopy(), { kind: "site", title: "x", path: "site/index.html" });
     expect(open.offline).toBeUndefined();
     expect(await policyOf(open.id)).toMatch(/img-src [^;]* https:(;|$)/);
+    expect(await policyOf(open.id)).toMatch(/^sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms;/);
   });
 
   it("needs no sign-in for a preview but still checks the host", async () => {

@@ -35,11 +35,28 @@ describe("the preview pane", () => {
     expect(frame).toMatch(/referrerPolicy="no-referrer"/i);
   });
 
-  it("shows a local-only document's pictures as links, so opening it loads nothing", () => {
+  it("lets a page open windows, but not one from a local-only chat, which could carry its text out in the address", () => {
+    const allowed = (shown: Preview) => /sandbox="([^"]*)"/.exec(pane(shown))![1]!.split(" ");
+    expect(allowed(preview())).toEqual(["allow-scripts", "allow-popups", "allow-popups-to-escape-sandbox", "allow-forms"]);
+    for (const entry of ["index.html", "drawing.svg"]) expect(allowed(preview({ entry, offline: true })), entry).toEqual(["allow-scripts", "allow-forms"]);
+  });
+
+  it("shows the links and sources of a local-only preview as text, and opens the others without handing over the opener", () => {
+    loaded.text = "[the shop](https://shop.example/?q=secret), <https://bare.example/>, [below](#part)";
+    const report = { kind: "report", entry: "report.md", sources: [{ title: "Heat", url: "https://source.example/?q=secret", read: true }] } as const;
+    const local = pane(preview({ ...report, sources: [...report.sources], offline: true }));
+    expect(local).not.toContain("<a ");
+    for (const words of ["the shop (https://shop.example/?q=secret)", "<span>https://bare.example/</span>", "<span>below</span>", "Heat (https://source.example/?q=secret)"]) expect(local).toContain(words);
+    const links = pane(preview({ ...report, sources: [...report.sources] })).match(/<a [^>]*>/g)!;
+    expect(links).toHaveLength(5);
+    for (const link of links) expect(link).toContain('rel="noopener noreferrer"');
+  });
+
+  it("shows a local-only document's pictures as text, so opening it loads nothing", () => {
     loaded.text = "![a chart](https://pictures.example/chart.png)";
     const local = pane(preview({ kind: "document", entry: "notes.md", offline: true }));
-    expect(local).not.toContain("<img");
-    expect(local).toMatch(/<a href="https:\/\/pictures\.example\/chart\.png"[^>]*>a chart<\/a>/);
+    expect(local).not.toMatch(/<(img|a) /);
+    expect(local).toContain("a chart (https://pictures.example/chart.png)");
     expect(pane(preview({ kind: "document", entry: "notes.md" }))).toContain('<img src="https://pictures.example/chart.png"');
   });
 });

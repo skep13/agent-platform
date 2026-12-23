@@ -2071,7 +2071,12 @@ and fonts may come from any `https` address, except in a preview from a
 `local-only` chat (`offline: true`), which loads nothing from other machines.
 The app's own page only frames this server, so a preview in the pane can't
 replace itself with a page from elsewhere. A tab of its own has no such guard,
-so the pane offers "Open" only for previews that are not `offline`. Deleting a
+so the pane offers "Open" only for previews that are not `offline`. An `offline`
+preview can't open windows either, and the pane shows links in its text and its
+sources as plain addresses. Windows opened from other previews in the pane get no
+`window.opener`: the app's page is served with
+`Cross-Origin-Opener-Policy: same-origin`, which browsers honour over https and on
+this machine. Deleting a
 chat deletes its previews, and so does dropping one that is 60 days old.
 
 ## Other endpoints

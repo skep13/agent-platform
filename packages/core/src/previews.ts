@@ -82,8 +82,9 @@ export function previewPolicy(host: string, offline = false): string {
   // scheme, so it also holds behind a proxy that ends TLS.
   const own = /^[A-Za-z0-9.-]+(:\d+)?$|^\[[0-9A-Fa-f:.]+\](:\d+)?$/.test(host) ? `http://${host} https://${host}` : "'none'";
   const web = offline ? "" : " https:";
+  const windows = offline ? "" : " allow-popups allow-popups-to-escape-sandbox";
   return [
-    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms",
+    `sandbox allow-scripts${windows} allow-forms`,
     `default-src ${own} data: blob:`,
     `script-src ${own} 'unsafe-inline'`,
     `style-src ${own} 'unsafe-inline'${web}`,
