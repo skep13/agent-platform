@@ -1,0 +1,70 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { normalizeConfig } from "../src/config.js";
+import { Registry } from "../src/registry.js";
+import { DEFAULT_SUBSCRIPTIONS } from "../src/subscription-config.js";
+import { TaskStore, type Task } from "../src/tasks.js";
+
+vi.mock("../src/jail.js", async (original) => ({ ...await original<object>(), jailAvailable: () => false }));
+
+const temp = () => mkdtempSync(join(tmpdir(), "annex-cli-habits-"));
+
+const OPENCODE = `
+const [, , mode, own, end, task] = process.argv;
+if (mode !== "run" || own !== "--standalone" || end !== "--") process.exit(64);
+require("node:fs").writeFileSync("file.txt", "after\\n");
+process.stderr.write("> build\\n");
+process.stdout.write("Done: " + task);`;
+
+const STAND_INS = { opencode: OPENCODE };
+type StandIn = keyof typeof STAND_INS;
+
+function configFor(id: StandIn, extra: Record<string, unknown> = {}) {
+  const script = join(temp(), `${id}.cjs`);
+  writeFileSync(script, STAND_INS[id]);
+  const cfg = normalizeConfig({ dataDir: temp(), subscriptions: { [id]: { enabled: true, command: process.execPath, args: [script, ...DEFAULT_SUBSCRIPTIONS[id].args], allowUnsandboxed: true, ...extra } } });
+  return cfg;
+}
+
+function repo(): string {
+  const path = temp();
+  const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], { cwd: path });
+  git("init", "-q", "-b", "main");
+  writeFileSync(join(path, "file.txt"), "before\n");
+  git("add", ".");
+  git("commit", "-qm", "initial");
+  return path;
+}
+
+async function settled(store: TaskStore, id: string): Promise<Task> {
+  await vi.waitFor(() => expect(["queued", "running"]).not.toContain(store.get(id)!.status), { timeout: 60_000 });
+  return store.get(id)!;
+}
+
+async function storeFor(id: StandIn): Promise<TaskStore> {
+  const cfg = configFor(id);
+  const registry = new Registry(cfg);
+  await registry.refresh();
+  return new TaskStore(registry, async () => "unused", cfg.dataDir, 0, undefined, { workspace: repo(), turn: async () => { throw new Error("No model turn allowed"); } });
+}
+
+describe("opencode", () => {
+  it("is refused when its work could go to the background service, out of reach of a stop", () => {
+    const withArgs = (args: string[]) => () => normalizeConfig({ subscriptions: { opencode: { args } } });
+    expect(withArgs(["run", "--", "{task}"])).toThrow(/--standalone/);
+    expect(withArgs(["run", "--", "--standalone", "{task}"])).toThrow(/--standalone/);
+    expect(withArgs(["run", "--standalone", "--", "{task}"])).not.toThrow();
+  });
+
+  it("changes the job's own worktree with the default arguments, and says only its answer", async () => {
+    const store = await storeFor("opencode");
+    const task = await settled(store, store.create("-c \"two\"\nlines", { skill: "code", review: false }).id);
+    expect(task.status).toBe("awaiting_approval");
+    expect(task.result).toMatch(/^Done: -c "two"\nlines\n/);
+    expect(task.result).not.toContain("> build");
+    expect(task.events).toContainEqual(expect.objectContaining({ type: "diff", files: ["M file.txt"] }));
+  }, 20_000);
+});

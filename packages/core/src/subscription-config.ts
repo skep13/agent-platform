@@ -6,6 +6,8 @@ const END_OF_OPTIONS = "--";
 const SETTING_SOURCES = "--setting-sources";
 const USER_SETTINGS_ONLY = "user";
 const STRICT_MCP_CONFIG = "--strict-mcp-config";
+const OPENCODE_RUN = "run";
+const OWN_SERVER = "--standalone";
 export type SubscriptionId = typeof SUBSCRIPTION_IDS[number];
 
 export interface SubscriptionSettings {
@@ -28,7 +30,7 @@ export const DEFAULT_SUBSCRIPTIONS: SubscriptionConfig = {
   "claude-code": { ...COMMON, command: "claude", args: ["-p", "--input-format", "text", "--permission-mode", "acceptEdits", "--permission-prompts", "none", SETTING_SOURCES, USER_SETTINGS_ONLY, STRICT_MCP_CONFIG, "--output-format", "text"], routeLabel: "Claude subscription via Claude Code" },
   "codex-cli": { ...COMMON, command: "codex", args: ["-a", "never", "exec", "--color", "never", "--sandbox", "workspace-write", "-"], routeLabel: "ChatGPT subscription via Codex CLI" },
   // opencode's documented one-shot form is `opencode run "<prompt>"`; reading the prompt from stdin is not documented.
-  opencode: { ...COMMON, command: "opencode", args: ["run", "--", TASK_PLACEHOLDER], routeLabel: "opencode with your own sign-ins" },
+  opencode: { ...COMMON, command: "opencode", args: [OPENCODE_RUN, OWN_SERVER, END_OF_OPTIONS, TASK_PLACEHOLDER], routeLabel: "opencode with your own sign-ins" },
   // ArtyCode's `-p` takes the prompt as its value; joined to the flag, a task that starts with "-" stays the prompt.
   // auto-edit lets it edit without asking but not run commands, since a -p run cannot answer a question.
   artycode: { ...COMMON, command: "arty", args: ["--permission-mode", "auto-edit", `-p${TASK_PLACEHOLDER}`], routeLabel: "ArtyCode on your Arty brain" },
@@ -47,6 +49,12 @@ function keepsRepositorySettingsOut(id: SubscriptionId, args: string[]): boolean
   if (id !== "claude-code") return true;
   const sources = settingSourcesOf(args);
   return sources.length > 0 && sources.every((source) => source === USER_SETTINGS_ONLY) && args.includes(STRICT_MCP_CONFIG);
+}
+
+function startsItsOwnServer(id: SubscriptionId, args: string[]): boolean {
+  if (id !== "opencode" || args[0] !== OPENCODE_RUN) return true;
+  const endOfOptions = args.indexOf(END_OF_OPTIONS);
+  return args.slice(0, endOfOptions < 0 ? undefined : endOfOptions).includes(OWN_SERVER);
 }
 
 function bareNameOrAbsolutePath(command: string): boolean {
@@ -71,6 +79,7 @@ export function normalizeSubscriptions(raw: unknown): SubscriptionConfig {
     if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
     if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
     if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
+    if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
     if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);
     for (const [key, max] of [["runsPerHour", 10000], ["runsPerDay", 100000], ["maxRunTimeMs", 86_400_000], ["maxOutputBytes", 16_777_216]] as const) {
       if (!Number.isSafeInteger(settings[key]) || settings[key] < 1 || settings[key] > max) throw new Error(`subscriptions.${id}.${key} must be a whole number from 1 to ${max}`);
