@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Connector, ConnectorMessage, ConnectorStatus } from "./connectors.js";
-import { clipText, describeOutcome, MAX_TEXT, object, splitText, type Answer, type RecordValue } from "./connector-kit.js";
+import { clipText, describeOutcome, MAX_TEXT, NO_ANSWER, object, SECRET_NOTICE, SecretInQuestionError, splitText, withoutSecrets, type Answer, type RecordValue } from "./connector-kit.js";
 import type { SlackSettings } from "./connector-config.js";
 
 const API_URL = "https://slack.com/api";
@@ -41,6 +41,7 @@ function plainSection(text: string): RecordValue {
 export class SlackConnector implements Connector {
   readonly id = "slack";
   readonly alertChannel: string | null;
+  private readonly approver: string;
   private controller: AbortController | undefined;
   private socket: WebSocket | undefined;
   private state: ConnectorStatus["state"] = "stopped";
@@ -54,6 +55,7 @@ export class SlackConnector implements Connector {
 
   constructor(private readonly settings: SlackSettings, private readonly receive: Receive, private readonly options: Options = {}) {
     this.alertChannel = settings.channelId;
+    this.approver = settings.approverId ?? settings.ownerIds[0]!;
     this.apiUrl = options.apiUrl ?? API_URL;
     if (this.apiUrl !== API_URL && !/^http:\/\/127\.0\.0\.1:\d+$/.test(this.apiUrl)) throw new Error("Slack test API must use loopback");
   }
@@ -74,6 +76,7 @@ export class SlackConnector implements Connector {
     if (this.controller || signal.aborted || !this.settings.enabled) return;
     const controller = new AbortController();
     this.controller = controller;
+    if (this.settings.ownerIds.length > 1 && !this.settings.approverId) console.warn(`Slack: only ${this.approver}, the first of connectors.slack.ownerIds, can answer questions. Set connectors.slack.approverId to choose another owner.`);
     const stop = () => this.stop();
     signal.addEventListener("abort", stop, { once: true });
     controller.signal.addEventListener("abort", () => signal.removeEventListener("abort", stop), { once: true });
@@ -237,13 +240,13 @@ export class SlackConnector implements Connector {
   }
 
   private answerApproval(payload: RecordValue): void {
-    if (payload.type !== "block_actions" || object(payload.team).id !== this.settings.teamId || !this.settings.ownerIds.includes(String(object(payload.user).id))) return;
+    if (payload.type !== "block_actions" || object(payload.team).id !== this.settings.teamId || object(payload.user).id !== this.approver) return;
     if (!Array.isArray(payload.actions) || payload.actions.length !== 1) return;
     const action = object(payload.actions[0]);
     if (action.type !== "button" || !["connector_allow", "connector_deny"].includes(String(action.action_id)) || typeof action.value !== "string") return;
     const pending = this.pending.get(action.value);
     if (!pending || object(payload.channel).id !== pending.channel) return;
-    pending.finish({ yes: action.action_id === "connector_allow", who: String(object(payload.user).id) });
+    pending.finish({ yes: action.action_id === "connector_allow", who: this.approver });
   }
 
   private post(channel: string, text: string, blocks?: unknown[], signal?: AbortSignal): Promise<RecordValue> {
@@ -261,17 +264,26 @@ export class SlackConnector implements Connector {
     }
   }
 
+  private ownSecrets(): string[] {
+    const env = this.options.env ?? process.env;
+    return [this.settings.appTokenEnv, this.settings.botTokenEnv].map((name) => env[name] ?? "");
+  }
+
   async send(channel: string, text: string): Promise<void> {
     if (!/^[DCG][A-Z0-9]+$/.test(channel)) throw new Error("Invalid Slack channel");
-    for (const chunk of splitText(clipText(text), MESSAGE_CHUNK)) await this.post(channel, chunk);
+    for (const chunk of splitText(clipText(withoutSecrets(text, this.ownSecrets())), MESSAGE_CHUNK)) await this.post(channel, chunk);
   }
 
   async confirm(question: string, signal: AbortSignal, waitMs = APPROVAL_TIMEOUT): Promise<Answer> {
-    if (!question.trim() || question.length > MAX_TEXT || signal.aborted || this.status().state !== "connected" || this.pending.size >= MAX_PENDING) return { yes: false, who: "" };
+    if (!question.trim() || question.length > MAX_TEXT || signal.aborted || this.status().state !== "connected" || this.pending.size >= MAX_PENDING) return NO_ANSWER;
     const lifetime = AbortSignal.any([signal, this.signal(), AbortSignal.timeout(waitMs)]);
     try {
-      const channel = this.settings.channelId ?? object((await this.api("conversations.open", { users: this.settings.ownerIds[0] }, lifetime)).channel).id;
-      if (typeof channel !== "string" || lifetime.aborted || this.pending.size >= MAX_PENDING) return { yes: false, who: "" };
+      const channel = this.settings.channelId ?? object((await this.api("conversations.open", { users: this.approver }, lifetime)).channel).id;
+      if (typeof channel !== "string" || lifetime.aborted || this.pending.size >= MAX_PENDING) return NO_ANSWER;
+      if (withoutSecrets(question, this.ownSecrets()) !== question) {
+        await this.send(channel, SECRET_NOTICE).catch(() => undefined);
+        throw new SecretInQuestionError();
+      }
       const id = randomUUID();
       const answer = new Promise<Answer>((resolve) => {
         const finish = (value: Answer) => {
@@ -288,13 +300,15 @@ export class SlackConnector implements Connector {
       const blocks = [
         ...sections,
         { type: "actions", elements: [["connector_allow", "Allow once"], ["connector_deny", "Deny"]].map(([action_id, label]) => ({ type: "button", action_id, text: { type: "plain_text", text: label }, value: id })) },
+        ...(this.settings.ownerIds.length > 1 ? [{ type: "context", elements: [{ type: "mrkdwn", text: `Only <@${this.approver}> can answer this.` }] }] : []),
       ];
       const posted = this.post(channel, question, blocks, lifetime);
       posted.catch(() => this.pending.get(id)?.finish({ yes: false, who: "" }));
       void answer.then((value) => this.showOutcome(channel, posted, sections, value));
       return answer;
-    } catch {
-      return { yes: false, who: "" };
+    } catch (error) {
+      if (error instanceof SecretInQuestionError) throw error;
+      return NO_ANSWER;
     }
   }
 }

@@ -2,6 +2,7 @@ export interface SlackSettings {
   enabled: boolean;
   teamId: string;
   ownerIds: string[];
+  approverId?: string;
   channelId: string | null;
   appTokenEnv: string;
   botTokenEnv: string;
@@ -43,17 +44,21 @@ export function normalizeConnectors(raw: unknown): ConnectorSettings {
 
 function normalizeSlack(raw: unknown): SlackSettings | null {
   if (raw === undefined || raw === null) return null;
-  const given = map(raw, ["enabled", "teamId", "ownerIds", "channelId", "appTokenEnv", "botTokenEnv"], "connectors.slack");
+  const given = map(raw, ["enabled", "teamId", "ownerIds", "approverId", "channelId", "appTokenEnv", "botTokenEnv"], "connectors.slack");
   const settings: Record<string, unknown> = { enabled: false, channelId: null, appTokenEnv: "ANNEX_SLACK_APP_TOKEN", botTokenEnv: "ANNEX_SLACK_BOT_TOKEN", ...given };
   if (typeof settings.teamId !== "string" || !/^T[A-Z0-9]+$/.test(settings.teamId)) throw new Error("connectors.slack.teamId must be a workspace id");
   if (settings.channelId !== null && (typeof settings.channelId !== "string" || !/^[CG][A-Z0-9]+$/.test(settings.channelId))) throw new Error("connectors.slack.channelId must be a channel id or null");
   const appTokenEnv = variableName(settings.appTokenEnv, "connectors.slack.appTokenEnv");
   const botTokenEnv = variableName(settings.botTokenEnv, "connectors.slack.botTokenEnv");
   if (appTokenEnv === botTokenEnv) throw new Error("Slack app and bot token environment variables must differ");
+  const ownerIds = owners(settings.ownerIds, SLACK_USER, "connectors.slack.ownerIds");
+  const { approverId } = settings;
+  if (approverId !== undefined && (typeof approverId !== "string" || !ownerIds.includes(approverId))) throw new Error("connectors.slack.approverId must be one of connectors.slack.ownerIds");
   return {
     enabled: onOrOff(settings.enabled, "connectors.slack.enabled"),
     teamId: settings.teamId,
-    ownerIds: owners(settings.ownerIds, SLACK_USER, "connectors.slack.ownerIds"),
+    ownerIds,
+    ...(approverId === undefined ? {} : { approverId }),
     channelId: settings.channelId,
     appTokenEnv,
     botTokenEnv,
