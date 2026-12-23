@@ -297,7 +297,9 @@ Some later pieces were built first, to make it usable every day.
   tried against a local core with fake models). A preview's id is only in
   `annex show <id> --json`, so a chat's preview is easier to share in the app.
 - Docs site (built 2026-12-23: `npm run docs` makes static pages from the README,
-  `docs/` and the library packages' READMEs, with search; [DOCS-SITE.md](DOCS-SITE.md)).
+  `docs/` and the library packages' READMEs, with search; an SVG with
+  anything beyond plain shapes, text and simple styles stops the build;
+  [DOCS-SITE.md](DOCS-SITE.md)).
   Opened from disk in headless Chrome, also at a phone's width. Not published, and
   not tried: a web host, a real phone, Safari, Firefox or a screen reader.
 - Demo video, the real name.

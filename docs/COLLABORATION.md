@@ -58,6 +58,19 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Docs pictures read strictly, and hidden characters in `annex share --json`
+
+- The docs build no longer looks for bad patterns in an SVG, as the entry below says. `apps/web/scripts/svg-check.mjs`
+  reads the file and refuses every element, attribute, function or kind of markup that is not on its lists. The site's
+  own icon goes through it too. A picture inside an SVG (`data:`) and `xlink:href` are now refused.
+- One `@` rule is allowed in a style, `@media (prefers-color-scheme: light)` or `dark`, written exactly so: the icons
+  use it.
+- `annex share --json` writes C1, direction and other invisible characters as `\u` escapes in the lines before the
+  question. The JSON reads back to the same text.
+- New tests for spaces around `AWS_USE_FIPS_ENDPOINT`, a stop during the FIPS check, `--yes` not printing the request,
+  and a link whose name or real file ends in `.svg`.
+- Not tried: SVGs saved by drawing programs, opening refused files in a browser, macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Cloud providers, share question and docs pictures: fixes after a recheck
 
 - A Bedrock provider refuses to list and to send when FIPS is asked for, by `AWS_USE_FIPS_ENDPOINT` or by
