@@ -2,7 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { DEFAULT_CONTAINER, type JobContainer } from "../src/containers.js";
@@ -43,17 +43,17 @@ function savedJob() {
   return { id: randomUUID(), prompt: "Fix code", status: "queued", skill: null, createdAt: at, updatedAt: at, result: null, events: [{ type: "created", at, prompt: "Fix code" }], options: { skill: "code", review: false }, createdBy: { kind: "owner" } };
 }
 
-function homeWithWorker(): string {
+function homeWithWorker(entry: Record<string, unknown> = {}, tasks: Record<string, unknown> = {}): string {
   const home = temp();
-  const worker = { enabled: true, command: process.execPath, args: ["-e", HANGING_CLI], allowUnsandboxed: true };
-  writeFileSync(join(home, "config.yaml"), JSON.stringify({ server: { port: 0, auth: "token" }, dataDir: "./data", tasks: { workspace: workspace(home) }, subscriptions: { "codex-cli": worker } }));
+  const worker = { enabled: true, command: process.execPath, args: ["-e", HANGING_CLI], allowUnsandboxed: true, ...entry };
+  writeFileSync(join(home, "config.yaml"), JSON.stringify({ server: { port: 0, auth: "token" }, dataDir: "./data", tasks: { workspace: workspace(home), ...tasks }, subscriptions: { "codex-cli": worker } }));
   return home;
 }
 
-function startCore(home: string) {
+function startCore(home: string, env: NodeJS.ProcessEnv = {}) {
   const child = spawn(process.execPath, ["--import", "tsx", join(coreDir, "src/main.ts")], {
     cwd: coreDir,
-    env: { ...process.env, HOME: home, USERPROFILE: home, AGENT_PLATFORM_CONFIG: join(home, "config.yaml"), ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files" },
+    env: { ...process.env, HOME: home, USERPROFILE: home, AGENT_PLATFORM_CONFIG: join(home, "config.yaml"), ANNEX_EXIT_WITH_PARENT: "1", ANNEX_STORAGE: "files", ...env },
   });
   const exit = new Promise<number | null>((done) => child.on("close", done));
   cleanups.push(async () => {
@@ -76,12 +76,15 @@ function startCore(home: string) {
   return { child, exit, output: () => output, ready, beats, working, stored };
 }
 
+async function giveJob(home: string, url: string): Promise<void> {
+  const headers = { "content-type": "application/json", authorization: `Bearer ${readFileSync(join(home, "data", "owner-token"), "utf8").trim()}` };
+  await fetch(`${url}/api/tasks`, { method: "POST", headers, body: JSON.stringify({ prompt: "Fix code", skill: "code", review: false }) });
+}
+
 async function coreWithWorker() {
   const home = homeWithWorker();
   const core = startCore(home);
-  const url = await core.ready();
-  const headers = { "content-type": "application/json", authorization: `Bearer ${readFileSync(join(home, "data", "owner-token"), "utf8").trim()}` };
-  await fetch(`${url}/api/tasks`, { method: "POST", headers, body: JSON.stringify({ prompt: "Fix code", skill: "code", review: false }) });
+  await giveJob(home, await core.ready());
   await core.working();
   return core;
 }
@@ -96,6 +99,15 @@ async function coreStillStarting() {
   await core.working();
   expect(core.output()).not.toContain("annex-ready");
   return core;
+}
+
+function slowDocker(): { path: string; did: (step: string) => boolean } {
+  const path = temp();
+  const steps = temp();
+  const step = (name: string) => `: > '${join(steps, name)}'`;
+  const script = `#!/bin/sh\ncase "$1" in\nrun) ${step("running")}; sleep ${GIVES_UP_MS / 1000};;\nrm) ${step("removing")}; sleep ${SLOW_REMOVAL_MS / 1000}; ${step("removed")};;\nesac\n`;
+  writeFileSync(join(path, "docker"), script, { mode: 0o755 });
+  return { path, did: (name) => existsSync(join(steps, name)) };
 }
 
 const STOPS = process.platform === "win32" ? ["closed stdin"] : ["closed stdin", "SIGTERM"];
@@ -113,6 +125,29 @@ describe("an ordinary stop of the core", () => {
     await wait(BEAT_MS * 8);
     expect(beats()).toBe(atExit);
     expect(stored().map((task) => task.status)).toEqual(["running"]);
+  }, START_MS);
+
+  it.skipIf(process.platform === "win32")("is not cut short by a second signal, so a container is still removed", async () => {
+    const docker = slowDocker();
+    const home = homeWithWorker({}, { container: { enabled: true, runtime: "docker" } });
+    const core = startCore(home, { PATH: `${docker.path}${delimiter}${process.env.PATH}` });
+    await giveJob(home, await core.ready());
+    const reaches = (step: string) => vi.waitFor(() => expect(docker.did(step)).toBe(true), { timeout: LONG_ENOUGH_MS, interval: BEAT_MS });
+    await reaches("running");
+    core.child.kill("SIGTERM");
+    await reaches("removing");
+    core.child.kill("SIGTERM");
+    core.child.kill("SIGINT");
+    expect(await core.exit).toBe(0);
+    expect(docker.did("removed")).toBe(true);
+  }, START_MS);
+});
+
+describe("a start with a wrong worker entry", () => {
+  it("goes on, and says in the log which entry is wrong and that its worker is off", async () => {
+    const core = startCore(homeWithWorker({ runsPerHour: 0 }));
+    await core.ready();
+    expect(core.output()).toMatch(/^worker config error: subscriptions\.codex-cli\.runsPerHour must be a whole number from 1 to 10000\. This worker is off/m);
   }, START_MS);
 });
 

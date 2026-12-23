@@ -58,10 +58,7 @@ import { ShareStore } from "./shares.js";
 
 let endWorkers = async (): Promise<void> => undefined;
 let closeParts = (): void => undefined;
-let shuttingDown = false;
 async function shutdown(): Promise<void> {
-  if (shuttingDown) return;
-  shuttingDown = true;
   await endWorkers();
   closeParts();
   process.exit(0);
