@@ -1,5 +1,5 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import nodePath, { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -39,6 +39,20 @@ const HEADING = /^h[1-6]$/;
 const BLOCKS = new Set(["p", "li", "td", "th", "tr", "pre", "br", "blockquote"]);
 const CONTENTS_FROM = 4;
 const PICTURE = /\.(avif|gif|ico|jpe?g|png|svg|webp)$/i;
+const SVG = /\.svg$/i;
+const SVG_FAULTS = [
+  [/<(?:[\w.-]+:)?script(?![\w.-])/i, "it is an SVG with a script"],
+  [/<(?:[\w.-]+:)?foreignObject(?![\w.-])|www\.w3\.org\/1999\/xhtml/i, "it is an SVG with a foreignObject or HTML in it"],
+  [/(?<![\w.-])on[a-z]+\s*=\s*["']|attributeName\s*=\s*["']\s*on/i, "it is an SVG with an event handler"],
+  [/<!ENTITY|<\?xml-stylesheet/i, "it is an SVG with entities or a style sheet of its own"],
+  [
+    /(?<![\w.-])(?:href|src|srcset|data|action|formaction|poster)\s*=\s*(["'])(?!\s*(?:#|data:image\/(?:png|jpeg|gif|webp)[;,]|\1))|attributeName\s*=\s*["']\s*(?:[\w.-]+:)?href/i,
+    "it is an SVG with a link to something outside it",
+  ],
+  [/url\(\s*(?:["']|&quot;|&apos;)?\s*(?!["'\s&#]|data:image\/(?:png|jpeg|gif|webp)[;,])|@import|image-set\(|\\[0-9a-f]/i, "it is an SVG with a style that loads something outside it"],
+];
+const CHARACTER_NUMBER = /&#(?:x([0-9a-f]+)|([0-9]+));/gi;
+const LAST_CHARACTER = 0x10ffff;
 
 export const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
 
@@ -83,13 +97,37 @@ function indexHeadings(page) {
 
 const isHidden = (path) => path.split(/[\\/]/).some((part) => part.startsWith("."));
 
+export function isInFolder(folder, file, { isAbsolute, relative: between, sep } = nodePath) {
+  const place = between(folder, file);
+  return !isAbsolute(place) && place.split(sep)[0] !== "..";
+}
+
+function withCharactersForNumbers(text) {
+  return text.replace(CHARACTER_NUMBER, (whole, hex, decimal) => {
+    const code = hex ? parseInt(hex, 16) : Number(decimal);
+    return code <= LAST_CHARACTER ? String.fromCodePoint(code) : whole;
+  });
+}
+
+function svgFault(bytes) {
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return "it is an SVG that is not UTF-8 text";
+  }
+  if (text.includes("\0") || /<\?xml[^>]*\sencoding\s*=\s*["'](?!utf-8["'])/i.test(text)) return "it is an SVG that is not UTF-8 text";
+  const readings = [text, withCharactersForNumbers(text)];
+  return SVG_FAULTS.find(([pattern]) => readings.some((reading) => pattern.test(reading)))?.[1];
+}
+
 function pictureFault(root, target) {
   const real = realpathSync(join(root, target));
   const place = relative(realpathSync(root), real);
-  if (isAbsolute(place) || place.split(sep)[0] === "..") return "it leads outside the repository";
+  if (!isInFolder(realpathSync(root), real)) return "it leads outside the repository";
   if (isHidden(target) || isHidden(place)) return "it is hidden or in a hidden folder";
   if (!PICTURE.test(target) || !PICTURE.test(place) || !statSync(real).isFile()) return "it is not a picture file";
-  return undefined;
+  return SVG.test(target) || SVG.test(place) ? svgFault(readFileSync(real)) : undefined;
 }
 
 function linker({ root, page, pages, repoAddress, problems, links, copies }) {

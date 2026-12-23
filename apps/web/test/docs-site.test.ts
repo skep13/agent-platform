@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { afterAll, describe, expect, it } from "vitest";
-import { buildSite, LEFT_OUT, slugOf } from "../scripts/build-docs.mjs";
+import { buildSite, isInFolder, LEFT_OUT, slugOf } from "../scripts/build-docs.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const made: string[] = [];
@@ -145,6 +145,7 @@ describe("building the docs site", () => {
       ["../.private/a.png", ".private/a.png", HIDDEN],
       ["../notes.txt", "notes.txt", NO_PICTURE],
       ["GUIDE.md", "docs/GUIDE.md", NO_PICTURE],
+      ["../a.png.txt", "a.png.txt", NO_PICTURE],
     ] as const;
     for (const [target, name, reason] of cases) {
       const { out, build } = fixture({ [name]: "SECRET=1", ...picturePage(target) });
@@ -163,6 +164,8 @@ describe("building the docs site", () => {
       [join(elsewhere, "real.png"), "../a.png", OUTSIDE_REPOSITORY],
       ["../.env", "../brand/a.png", HIDDEN],
       ["notes.txt", "../a.png", NO_PICTURE],
+      ["brand/oriel.svg", "../.shown.svg", HIDDEN],
+      ["brand/oriel.svg", "../notes.md", NO_PICTURE],
       [elsewhere, "../shots/real.png", OUTSIDE_REPOSITORY],
     ] as const;
     for (const [real, target, reason] of cases) {
@@ -171,6 +174,71 @@ describe("building the docs site", () => {
       expect(build, real).toThrow(`docs/GUIDE.md: cannot copy picture ${target}: ${reason}`);
       expect(existsSync(out), real).toBe(false);
     }
+  });
+
+  it.skipIf(process.platform === "win32")("takes a backslash for the end of a folder's name, so that a hidden one is seen", () => {
+    const { build } = fixture({ "shots\\.private\\a.png": "SECRET=1", ...picturePage("../shots%5C.private%5Ca.png") });
+    expect(build).toThrow(`: ${HIDDEN}`);
+  });
+
+  it("knows a file on another drive is outside", () => {
+    expect(isInFolder("C:\\repository", "D:\\a.png", win32)).toBe(false);
+    expect(isInFolder("C:\\repository", "C:\\a.png", win32)).toBe(false);
+    expect(isInFolder("C:\\repository", "C:\\repository\\..a.png", win32)).toBe(true);
+    expect(isInFolder("/repository", "/repository-2/a.png", posix)).toBe(false);
+  });
+
+  const svg = (inside: string, attributes = "") => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"${attributes}>${inside}</svg>`;
+  const SCRIPT = "a script";
+  const HANDLER = "an event handler";
+  const HTML = "a foreignObject or HTML in it";
+  const LINK = "a link to something outside it";
+  const STYLE = "a style that loads something outside it";
+  const OWN_RULES = "entities or a style sheet of its own";
+
+  it.each([
+    [svg("<script>x()</script>"), SCRIPT],
+    [svg('<s:script xmlns:s="http://www.w3.org/2000/svg"/>'), SCRIPT],
+    [svg("", ' onload="x()"'), HANDLER],
+    [svg("<rect\nonclick = 'x()'/>"), HANDLER],
+    [svg('<set attributeName="onclick" to="x()"/>'), HANDLER],
+    [svg("<foreignObject/>"), HTML],
+    [svg('<h:p xmlns:h="http://www.w3.org/1999/xhtml"/>'), HTML],
+    [svg('<h:p xmlns:h="http://www.w3.org/1999/&#120;html"/>'), HTML],
+    [svg('<a href="https://bad.example"/>'), LINK],
+    [svg('<a xlink:href="javascript:x()"/>'), LINK],
+    [svg('<a href="&#x6a;avascript:x()"/>'), LINK],
+    [svg('<image href="//bad.example/a.png"/>'), LINK],
+    [svg('<image href="other.png"/>'), LINK],
+    [svg('<image href="data:image/svg+xml,x"/>'), LINK],
+    [svg('<set attributeName="xlink:href" to="https://bad.example"/>'), LINK],
+    [svg('<rect fill="url(https://bad.example/a#b)"/>'), STYLE],
+    [svg('<rect style="fill:&#117;rl(\'https://bad.example/a\')"/>'), STYLE],
+    [svg("<style>@import 'https://bad.example/a.css';</style>"), STYLE],
+    [svg("<style>a{fill:\\75rl(https://bad.example)}</style>"), STYLE],
+    [svg('<style>a{fill:image-set("https://bad.example/a.png" 1x)}</style>'), STYLE],
+    [`<!DOCTYPE svg [<!ENTITY x "y">]>${svg("&x;")}`, OWN_RULES],
+    [`<?xml-stylesheet href="#a"?>${svg("")}`, OWN_RULES],
+  ])("stops on an SVG that could run or load something: %s", (picture, reason) => {
+    const { out, build } = fixture({ "a.SVG": picture, ...picturePage("../a.SVG") });
+    expect(build).toThrow(`docs/GUIDE.md: cannot copy picture ../a.SVG: it is an SVG with ${reason}`);
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it("stops on an SVG it cannot read as UTF-8 text", () => {
+    const { from, build } = fixture({ "a.svg": "", ...picturePage("../a.svg") });
+    const texts = [Buffer.from(svg("<script/>"), "utf16le"), Buffer.from([0xff, 0xfe]), Buffer.from(`<?xml version="1.0" encoding="ISO-2022-JP"?>${svg("")}`)];
+    for (const text of texts) {
+      writeFileSync(join(from, "a.svg"), text);
+      expect(build).toThrow("cannot copy picture ../a.svg: it is an SVG that is not UTF-8 text");
+    }
+  });
+
+  it("copies an SVG that only points inside itself or holds a picture", () => {
+    const picture = `<?xml version="1.0" encoding="UTF-8"?>${svg('<style>a{fill:url("#g")}</style><use xlink:href="#a"/><rect fill="url(#g)" font-size="1"/><image href="data:image/png;base64,AA=="/><text>go on = script</text>')}`;
+    const { out, build } = fixture({ "a.svg": picture, ...picturePage("../a.svg") });
+    build();
+    expect(read(out, "files/a.svg")).toBe(picture);
   });
 
   it.skipIf(process.platform === "win32")("copies a picture linked to another picture of the repository, from a repository that is itself linked", () => {

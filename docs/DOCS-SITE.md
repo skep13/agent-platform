@@ -14,7 +14,10 @@ and to other files in the repository, go to the repository named by the
 
 A picture from the repository is copied into the site. The build stops when it is
 hidden or in a hidden folder, is not a picture file, or is a link to a file outside
-the repository.
+the repository. It also stops on an SVG with a script, an event handler, a
+`foreignObject` or HTML, entities, or a link or style that points outside the
+file; pictures inside the SVG as `data:` are fine. This looks for known patterns
+and refuses when in doubt; it is not a full SVG cleaner.
 
 Raw HTML in a Markdown file is shown as text. The one exception is the logo above
 the README's title, which is dropped.
