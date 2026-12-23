@@ -5,7 +5,7 @@ import { api } from "./api";
 import { Chat } from "./Chat";
 import { Phone } from "./Phone";
 import { Help } from "./Help";
-import { isPhoneRoute } from "./phone-lib";
+import { isPhoneRoute, reloadOnSignInLink, signInLink } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
 import "../../../brand/snow/snow.js";
@@ -25,12 +25,13 @@ function Root() {
 
 /** The desktop app opens the page with #login=<token>: trade it for a session and drop it from the address. */
 async function signInFromApp(): Promise<void> {
-  const m = /^#login=(.+)$/.exec(location.hash);
-  if (!m) return;
-  history.replaceState(null, "", location.pathname + location.search);
-  await api.login(decodeURIComponent(m[1]!)).catch(() => undefined);
+  const given = signInLink(location.hash);
+  if (!given) return;
+  history.replaceState(null, "", location.pathname + location.search + given.next);
+  await api.login(given.token).catch(() => undefined);
 }
 
+reloadOnSignInLink(window);
 void signInFromApp().then(() =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
