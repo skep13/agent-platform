@@ -66,26 +66,24 @@ function beforeEndOfOptions(args: string[]): string[] {
   return end < 0 ? args : args.slice(0, end);
 }
 
+function isRunCommand(word: string): boolean {
+  return word.toLowerCase() === OPENCODE_RUN;
+}
+
 function startsItsOwnServer(id: SubscriptionId, args: string[]): boolean {
-  if (id !== "opencode" || !args.includes(OPENCODE_RUN)) return true;
-  return ownServerChoices(beforeEndOfOptions(args.slice(args.indexOf(OPENCODE_RUN) + 1))).at(-1) === true;
+  if (id !== "opencode" || !args.some(isRunCommand)) return true;
+  return ownServerChoices(beforeEndOfOptions(args.slice(args.findIndex(isRunCommand) + 1))).at(-1) === true;
 }
 
-function namesOpencode(word: string): boolean {
-  return word.split(/[\\/]/).at(-1)!.startsWith("opencode");
+function wordsBeforeTheTask(args: string[]): string[] {
+  const afterRun = args.findLastIndex(isRunCommand) + 1;
+  if (afterRun === 0) return args;
+  return [...args.slice(0, afterRun), ...beforeEndOfOptions(args.slice(afterRun))];
 }
 
-function wordsForOpencode(command: string, args: string[]): string[] {
-  const words = beforeEndOfOptions(args);
-  const run = words.indexOf(OPENCODE_RUN);
-  const program = [command, ...(run < 0 ? words : words.slice(0, run))].findIndex(namesOpencode);
-  if (program >= 0) return words.slice(program);
-  return run < 0 ? [] : words.slice(run + 1);
-}
-
-function refusedOpencodeOption(id: SubscriptionId, command: string, args: string[]): string | undefined {
+function refusedOpencodeOption(id: SubscriptionId, args: string[]): string | undefined {
   if (id !== "opencode") return undefined;
-  const options = wordsForOpencode(command, args).filter((word) => word.startsWith("-")).map((word) => word.split("=")[0]!);
+  const options = wordsBeforeTheTask(args).filter((word) => word.startsWith("-") && word !== END_OF_OPTIONS).map((word) => word.split("=")[0]!);
   return options.find((option) => !OPENCODE_OPTIONS.includes(option));
 }
 
@@ -108,7 +106,7 @@ function readWorker(id: SubscriptionId, raw: unknown): SubscriptionSettings {
   if (!bareNameOrAbsolutePath(settings.command)) throw new Error(`subscriptions.${id}.command must be a program name found on PATH or an absolute path`);
   if (!Array.isArray(settings.args) || settings.args.some((a) => typeof a !== "string" || a.includes("\0"))) throw new Error(`subscriptions.${id}.args must be a list of arguments`);
   if (!keepsRepositorySettingsOut(id, settings.args)) throw new Error(`subscriptions.${id}.args must keep "${SETTING_SOURCES} ${USER_SETTINGS_ONLY}" and "${STRICT_MCP_CONFIG}", so files in a repository cannot change Claude Code's permissions, hooks or MCP servers`);
-  const refusedOption = refusedOpencodeOption(id, settings.command, settings.args);
+  const refusedOption = refusedOpencodeOption(id, settings.args);
   if (refusedOption) throw new Error(`subscriptions.${id}.args has "${refusedOption}", which is not one of the options a job may use (${OPENCODE_OPTIONS.join(", ")}). Others can send the work to another server, folder or session, or skip opencode's questions`);
   if (!startsItsOwnServer(id, settings.args)) throw new Error(`subscriptions.${id}.args must have "${OWN_SERVER}" after "${OPENCODE_RUN}", so the work never runs in opencode's background service, where the stop button and the time limit cannot reach it`);
   if (!taskArgumentFollowsEndOfOptions(settings.args)) throw new Error(`subscriptions.${id}.args must put "--" before a ${TASK_PLACEHOLDER} argument, or leave ${TASK_PLACEHOLDER} out to send the task on stdin`);

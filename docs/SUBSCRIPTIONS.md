@@ -209,6 +209,9 @@ on Linux; see [What was run](#what-was-run).
 - opencode: `args` may use only these options: `--standalone`, `--model` (`-m`),
   `--agent`, `--format`, `--file` (`-f`), `--title`, `--thinking`, `--log-level`
   and `--print-logs`. Any other turns the worker off, and the message names it.
+  This goes for the whole command line up to the `--` before the task, also for
+  an option of a program that starts opencode: write `npx opencode-ai run ...`
+  without `--yes`, with the package installed already.
   Others can send the work to another server or folder (`--server`,
   `--worktree`), pick up an old session (`--continue`, `--session`, `--fork`) or
   skip its questions (`--auto`), and one a later version adds is refused until

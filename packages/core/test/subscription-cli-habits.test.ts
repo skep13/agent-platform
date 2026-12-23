@@ -194,6 +194,8 @@ describe("opencode", () => {
     [["run", "--standalone", "--standalone=false", "--"]],
     [["run", "--standalone", "false", "--"]],
     [["--", "run"]],
+    [["RUN", "--"]],
+    [["Run", "--standalone=false", "--"]],
   ])("is refused with %j, when its work could go to the background service, out of reach of a stop", (args) => {
     expect(problemWith([...args, "{task}"])).toMatch(/must have "--standalone" after "run"/);
   });
@@ -212,13 +214,21 @@ describe("opencode", () => {
   ])("is refused with %s wherever it stands, and the message names it", (option) => {
     const named = new RegExp(`has "${option.split("=")[0]}", which is not one of the options`);
     for (const args of [["run", "--standalone", option], ["run", option, "x", "--standalone"], ["run", "--standalone", "--title", option], [option, "run", "--standalone"]]) expect(problemWith([...args, "--", "{task}"]), args.join(" ")).toMatch(named);
-    expect(problemWith(["--yes", "opencode-ai", option, "run", "--standalone", "--", "{task}"], "npx")).toMatch(named);
+    for (const run of ["run", "RUN"]) expect(problemWith([option, run, "--standalone", "--", "{task}"], "/usr/local/bin/oc"), run).toMatch(named);
+    expect(problemWith(["RUN", "--standalone", option, "--", "{task}"], "oc")).toMatch(named);
+    expect(problemWith(["opencode-ai", option, "run", "--standalone", "--", "{task}"], "npx")).toMatch(named);
+    for (const task of [["--", "{task}"], []]) expect(problemWith(["exec", "--", "opencode", option, "run", "--standalone", ...task], "npm")).toMatch(named);
     expect(problemWith([option, "--", "{task}"], "/usr/bin/opencode")).toMatch(named);
+    expect(problemWith([option, "--title", "opencode", "run", "--standalone", "--", "{task}"], "oc")).toMatch(named);
   });
 
-  it("does not repeat the value of a refused option, and leaves alone what is not opencode's", () => {
+  it("does not repeat the value of a refused option, and leaves alone what is part of the task", () => {
     expect(problemWith(["run", "--standalone", "--server=http://me:hidden@10.0.0.5", "--", "{task}"])).not.toContain("hidden");
-    expect(problemWith(["--yes", "opencode-ai", "run", "--standalone", "--", "--auto", "{task}"], "npx")).toBe("");
+    expect(problemWith(["opencode-ai", "run", "--standalone", "--", "--auto", "{task}"], "npx")).toBe("");
+  });
+
+  it("is refused with an option of the program that starts it, since nobody can tell whose it is", () => {
+    expect(problemWith(["--yes", "opencode-ai", "run", "--standalone", "--", "{task}"], "npx")).toMatch(/has "--yes", which is not one of the options/);
   });
 
   it("changes the job's own worktree with the default arguments, and says only its answer", async () => {
