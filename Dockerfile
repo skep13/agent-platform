@@ -5,14 +5,21 @@ WORKDIR /src
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/cli/package.json packages/cli/
+COPY packages/registry/package.json packages/registry/
+COPY packages/router/package.json packages/router/
+COPY packages/agents/package.json packages/agents/
 COPY packages/provider-anthropic/package.json packages/provider-anthropic/
 COPY packages/provider-google/package.json packages/provider-google/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
 RUN npm ci --ignore-scripts
 COPY packages/core packages/core
+COPY packages/registry packages/registry
+COPY packages/router packages/router
+COPY packages/agents packages/agents
 COPY packages/provider-anthropic packages/provider-anthropic
 COPY packages/provider-google packages/provider-google
+RUN npm -w @agent-platform/registry run build && npm -w @agent-platform/router run build && npm -w @agent-platform/agents run build
 RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build
 COPY apps/web apps/web
 COPY brand/tokens.css brand/tokens.css
@@ -23,6 +30,9 @@ WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/core/package.json packages/core/
 COPY packages/cli/package.json packages/cli/
+COPY packages/registry/package.json packages/registry/
+COPY packages/router/package.json packages/router/
+COPY packages/agents/package.json packages/agents/
 COPY packages/provider-anthropic/package.json packages/provider-anthropic/
 COPY packages/provider-google/package.json packages/provider-google/
 COPY apps/web/package.json apps/web/
@@ -37,6 +47,12 @@ COPY --from=dependencies /src/node_modules /opt/annex/node_modules
 COPY --from=dependencies /src/package.json /opt/annex/package.json
 COPY packages/core/package.json /opt/annex/packages/core/package.json
 COPY --from=build /src/packages/core/dist /opt/annex/packages/core/dist
+COPY packages/registry/package.json /opt/annex/packages/registry/package.json
+COPY --from=build /src/packages/registry/dist /opt/annex/packages/registry/dist
+COPY packages/router/package.json /opt/annex/packages/router/package.json
+COPY --from=build /src/packages/router/dist /opt/annex/packages/router/dist
+COPY packages/agents/package.json /opt/annex/packages/agents/package.json
+COPY --from=build /src/packages/agents/dist /opt/annex/packages/agents/dist
 COPY packages/provider-anthropic/package.json /opt/annex/packages/provider-anthropic/package.json
 COPY --from=build /src/packages/provider-anthropic/dist /opt/annex/packages/provider-anthropic/dist
 COPY packages/provider-google/package.json /opt/annex/packages/provider-google/package.json

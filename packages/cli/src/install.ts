@@ -93,10 +93,16 @@ export function quoteSystemd(text: string): string {
   return `"${text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$")}"`;
 }
 
-export const ADAPTER_FOLDERS = ["provider-anthropic", "provider-google"];
+export const LIBRARY_FOLDERS = ["registry", "router", "agents"];
 
-export function copyBuiltAdapters(stagingDir: string): string[] {
-  return ADAPTER_FOLDERS.map((name) => {
+export const PACKAGE_FOLDERS = [...LIBRARY_FOLDERS, "provider-anthropic", "provider-google"];
+
+export function refuseMissingLibraries(): string[] {
+  return LIBRARY_FOLDERS.map((name) => `[ -f "$SOURCE/packages/${name}/dist/index.js" ] || { echo "The core is not built: packages/${name} is missing. Run npm run build in $SOURCE first." >&2; exit 1; }`);
+}
+
+export function copyBuiltPackages(stagingDir: string): string[] {
+  return PACKAGE_FOLDERS.map((name) => {
     const from = `"$SOURCE/packages/${name}`;
     const to = join(stagingDir, "packages", name);
     return `if [ -f ${from}/dist/index.js" ]; then mkdir -p ${to} && cp -a ${from}/package.json" ${from}/dist" ${to}/; fi`;

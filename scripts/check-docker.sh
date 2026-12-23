@@ -67,6 +67,9 @@ pass "container runs as uid $user_id"
 compose exec -T annex node --input-type=module -e 'const { loadAdapter } = await import("/opt/annex/packages/core/dist/adapters.js"); await loadAdapter("anthropic"); await loadAdapter("google");' || fail "a provider adapter does not load"
 pass "both provider adapters load"
 
+compose exec -T annex node --input-type=module -e 'const { createRequire } = await import("node:module"); const require = createRequire("/opt/annex/packages/core/dist/main.js"); for (const name of ["registry", "router", "agents"]) await import(require.resolve(`@agent-platform/${name}`));' || fail "a library package does not load"
+pass "the library packages load"
+
 compose restart annex >/dev/null
 wait_for_health "after a restart"
 [ "$(read_token)" = "$token" ] || fail "the owner token changed after a restart"

@@ -74,19 +74,22 @@ function copy(from, to) {
   cpSync(from, to, { recursive: true, dereference: true, filter: (src) => !src.endsWith(".map") });
 }
 
-for (const built of ["packages/core/dist/main.js", "apps/web/dist/index.html", "packages/provider-anthropic/dist/index.js", "packages/provider-google/dist/index.js"]) {
+const SCOPE = "@agent-platform/";
+const core = pkgJson("packages/core");
+const libraries = Object.keys(core.dependencies ?? {}).filter((name) => name.startsWith(SCOPE)).map((name) => name.slice(SCOPE.length));
+
+for (const built of ["packages/core/dist/main.js", ...libraries.map((name) => `packages/${name}/dist/index.js`), "apps/web/dist/index.html", "packages/provider-anthropic/dist/index.js", "packages/provider-google/dist/index.js"]) {
   if (!existsSync(join(root, built))) fail(`${built} is missing; run npm run build at the repository root first`);
 }
 
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 
-const core = pkgJson("packages/core");
 const providers = ["provider-anthropic", "provider-google"];
 const runtimeDeps = [...Object.keys(core.dependencies ?? {}), ...providers.flatMap((p) => Object.keys(pkgJson(`packages/${p}`).dependencies ?? {}))];
 const packages = closure([...new Set(runtimeDeps)]);
 for (const at of packages) copy(join(root, at), join(stage, at));
-for (const p of providers) {
+for (const p of [...libraries, ...providers]) {
   const target = join(stage, "node_modules/@agent-platform", p);
   copy(join(root, "packages", p, "package.json"), join(target, "package.json"));
   copy(join(root, "packages", p, "dist"), join(target, "dist"));
