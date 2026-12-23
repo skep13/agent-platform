@@ -91,6 +91,9 @@ class RoomLending:
         mine = p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
         return not mine or a.get("own_role", "both") in ("both", part)
 
+    def own_reviewers(self, p, agents):
+        return [a for a in agents if a["ready"] and a["owner_id"] == p.get("owner_id") and a.get("own_role") == "reviewer"]
+
     def note_lent(self, a, for_owner):
         if a["owner_id"] is not None and a["owner_id"] == for_owner:
             return

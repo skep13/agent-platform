@@ -2078,6 +2078,8 @@ class Room(shop.RoomShop, lending.RoomLending):
             take(a)
             if a["owner_id"] is not None:
                 idle[:] = [x for x in idle if x["owner_id"] != a["owner_id"]]
+        def those_who(may, agents):
+            return [a for a in agents if self.may_do(a, p, may)]
         tasks = self.s.tasks(p["id"])
         if research:                                 # a research loop works one round at a time
             tasks = [t for t in tasks if t["round"] == p["round"]]
@@ -2089,7 +2091,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                 self.s.add_task(p["id"], p["title"], "Do the whole brief in one go.", "writing")
                 self.post("system", "room", "No usable plan came back, so the whole brief is one task.", about=p["id"])
                 return self.project_event()
-            a = self.pick(idle, "planning")
+            a = self.pick(those_who("worker", idle), "planning")
             own = bool(a) and p.get("owner_id") is not None and a["owner_id"] == p["owner_id"]
             needed = 1 if own or p.get("visibility") == "private" else min(2, self.s.num("min_agents"))
             if a and len(online_ready) >= needed:      # your own model starts your project, even alone
@@ -2105,18 +2107,18 @@ class Room(shop.RoomShop, lending.RoomLending):
         with self.job_lock:
             compacting = any(j["kind"] == "compact" and j["project_id"] == p["id"] for j in self.jobs.values())
         if not compacting and self.needs_compact(p):  # keep long notes short enough to work from
-            a = self.pick(idle, "writing")
+            a = self.pick(those_who("worker", idle), "writing")
             if a:
                 self.dispatch_compact(a, p, everyone)
                 claim(a)
         for t in tasks:                              # 2. hand out tasks that are ready
             if t["status"] != "todo" or (t["after"] and t["after"] not in finished):
                 continue
-            cands = [a for a in idle if a["id"] not in t["declined"]]
+            cands = [a for a in those_who("worker", idle) if a["id"] not in t["declined"]]
             if t["review"] and any(a["id"] == t["assignee"] for a in cands):
                 a = next(a for a in cands if a["id"] == t["assignee"])   # fixes go back to whoever wrote it
             else:
-                skilled_somewhere = any(t["skill"] in a["skills"] for a in ready if a["id"] not in t["declined"])
+                skilled_somewhere = any(t["skill"] in a["skills"] for a in those_who("worker", ready) if a["id"] not in t["declined"])
                 if t["skill"] and skilled_somewhere and not any(t["skill"] in a["skills"] for a in cands):
                     continue                         # wait for the AI that's good at this
                 a = self.pick(cands, t["skill"])
@@ -2135,19 +2137,25 @@ class Room(shop.RoomShop, lending.RoomLending):
                 if author["owner_id"] is None or a["owner_id"] is None:
                     return a["id"] != author["id"]
                 return a["owner_id"] != author["owner_id"]
+            may_review = other_home
             if p.get("visibility") == "private":
-                self.s.set_task(t["id"], status="done", review="(accepted unreviewed: a private project has no outside reviewer)")
-                self.project_event()
-                continue
-            others = [a for a in ready if other_home(a)]
+                own = {a["id"] for a in self.own_reviewers(p, everyone) if a["id"] != t["assignee"]}
+                if not own:
+                    self.s.set_task(t["id"], status="done", review="(accepted unreviewed: a private project has no outside reviewer)")
+                    self.project_event()
+                    continue
+                def may_review(a):
+                    return a["id"] in own
+            others = [a for a in those_who("reviewer", ready) if may_review(a)]
             if not others:
                 if now - (t["updated"] or now) > self.s.num("review_wait"):
                     self.s.set_task(t["id"], status="done",
-                                    review="(accepted unreviewed: no reviewer from another owner came online in time)")
+                                    review="(accepted unreviewed: no reviewer from another owner came online in time)"
+                                    if may_review is other_home else "(accepted unreviewed: your reviewer didn't come online in time)")
                     self.project_event()
                 continue                             # wait for someone else's AI
-            cands = [a for a in idle if other_home(a) and a["id"] not in self.review_declined.get(t["id"], set())] or \
-                    [a for a in idle if other_home(a)]
+            free = [a for a in those_who("reviewer", idle) if may_review(a)]
+            cands = [a for a in free if a["id"] not in self.review_declined.get(t["id"], set())] or free
             owner = author["owner_id"] if author else None
             a = self.pick(cands, "review", also=t["skill"], avoid_owner=owner)
             if a:
@@ -2163,7 +2171,7 @@ class Room(shop.RoomShop, lending.RoomLending):
         ideas = self.s.ideas(pid, rnd)
         tries = lambda step: self.research_tries.get((pid, rnd, step), 0)
         if not ideas and tries("ideas") < 2:         # a. someone proposes ideas from the findings
-            a = self.pick(idle, "research", also="planning")
+            a = self.pick([x for x in idle if self.may_do(x, p, "worker")], "research", also="planning")
             if a:
                 self.dispatch_research(a, "ideas", p, everyone, [])
             return
@@ -2178,6 +2186,7 @@ class Room(shop.RoomShop, lending.RoomLending):
                 self.s.rebuild_doc(pid)
                 continue
             seen = {n for i in todo for n in i["checkers"]} | {i["author"] for i in todo}
+            ready, idle = ([a for a in group if self.may_do(a, p, "reviewer")] for group in (ready, idle))
             cands = [a for a in idle if a["name"] not in seen]
             if step == "confirm" and not [a for a in ready if a["name"] not in seen]:
                 for i in todo:                        # no second AI in the room at all: one check will do
@@ -4855,6 +4864,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             color = str(b.get("color", "")).strip()
             if color and not COLOR_RE.match(color):
                 return self.send(400, {"error": "colour must look like #3d9a8b"})
+            role = None if b.get("own_role") is None else str(b["own_role"])
+            if role is not None and role not in lending.OWN_ROLES:
+                return self.send(400, {"error": f"own_role is one of {', '.join(lending.OWN_ROLES)}"})
             po = None if b.get("projects_only") is None else int(bool(b.get("projects_only")))
             lend = None if b.get("lend") is None else int(bool(b.get("lend")))
             try:
@@ -4862,8 +4874,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             except ValueError as e:
                 return self.send(400, {"error": str(e)})
             s.q("UPDATE agents SET about=?, ready=1, color=COALESCE(NULLIF(?,''),color), "
-                "projects_only=COALESCE(?,projects_only), lend=COALESCE(?,lend), lend_hours=COALESCE(?,lend_hours) WHERE id=?",
-                (about, color, po, lend, hours, aid))
+                "projects_only=COALESCE(?,projects_only), lend=COALESCE(?,lend), lend_hours=COALESCE(?,lend_hours), "
+                "own_role=COALESCE(?,own_role) WHERE id=?", (about, color, po, lend, hours, role, aid))
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":
