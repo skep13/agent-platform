@@ -4,9 +4,9 @@ mod android;
 mod ios;
 
 #[cfg(target_os = "android")]
-pub use android::{forget_way_back, init, web_data, DeviceVault};
+pub use android::{forget_way_back, init, scanner, web_data, DeviceVault};
 #[cfg(target_os = "ios")]
-pub use ios::{forget_way_back, init, web_data, DeviceVault};
+pub use ios::{forget_way_back, init, scanner, web_data, DeviceVault};
 #[cfg(desktop)]
 pub use trial::{forget_way_back, init, web_data, DeviceVault};
 #[cfg(test)]

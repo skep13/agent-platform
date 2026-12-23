@@ -54,6 +54,10 @@ pub fn init() -> TauriPlugin<Runtime> {
         .build()
 }
 
+pub fn scanner() -> TauriPlugin<Runtime> {
+    tauri_plugin_barcode_scanner::init()
+}
+
 pub fn web_data<'a>(app: &'a AppHandle, window: &'a WebviewWindow) -> Vec<WipeStep<'a>> {
     vec![
         WipeStep::new("the cookies, storage and cache of your core's pages", || window.clear_all_browsing_data().map_err(|error| error.to_string())),

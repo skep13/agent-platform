@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { qrRows } from "../../../packages/core/src/qr.js";
 import { toolsIn } from "../scripts/android.mjs";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -90,9 +91,23 @@ describe("the Android project", () => {
     expect(asked.filter((found) => found[2]).map((found) => found[1])).toEqual(["RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "VIBRATE"]);
   });
 
-  it("installs on a device without a camera, whatever the scanner says", () => {
-    expect(manifest).toContain('<uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />');
+  it("installs on a device without a camera, whatever a library says", () => {
+    expect(manifest).toContain('<uses-feature android:name="android.hardware.camera.any" android:required="false" />');
     expect(manifest).toContain('<uses-feature android:name="android.hardware.camera" android:required="false" />');
+  });
+
+  it("scans without a Google service, and keeps the older scanner for the iPhone only", () => {
+    const gradle = read("src-tauri/gen/android/app/build.gradle.kts");
+    expect(gradle).toContain('implementation("com.google.zxing:core:');
+    expect(gradle).not.toMatch(/com\.google\.(android\.gms|mlkit|firebase|android\.datatransport)/);
+    const parts = read("src-tauri/Cargo.toml").split(/^\[/m).filter((part) => part.includes("tauri-plugin-barcode-scanner"));
+    expect(parts.map((part) => part.split("\n")[0])).toEqual([`target.'cfg(target_os = "ios")'.dependencies]`]);
+  });
+
+  it("tests its scanner with the very codes that the pairing page draws", () => {
+    const codes = read("src-tauri/gen/android/app/src/test/resources/pairing-codes.txt").trim().split("\n\n").map((block) => block.split("\n"));
+    expect(codes).toHaveLength(3);
+    for (const [link, ...rows] of codes) expect(rows).toEqual(qrRows(link!));
   });
 
   it("keeps everything out of backups and lets no other app start a pairing", () => {

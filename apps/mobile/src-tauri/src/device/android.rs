@@ -9,6 +9,7 @@ use tauri_plugin_notification::NotificationExt;
 
 const PACKAGE: &str = "com.skep13.annex.phone";
 const CLASS: &str = "DevicePlugin";
+const SCANNER_CLASS: &str = "ScannerPlugin";
 
 pub struct DeviceVault(PluginHandle<Runtime>);
 
@@ -46,6 +47,15 @@ pub fn init() -> TauriPlugin<Runtime> {
             let device = api.register_android_plugin(PACKAGE, CLASS)?;
             app.manage(Device(device.clone()));
             app.manage(Shell::new(DeviceVault(device)));
+            Ok(())
+        })
+        .build()
+}
+
+pub fn scanner() -> TauriPlugin<Runtime> {
+    Builder::new("barcode-scanner")
+        .setup(|_, api| {
+            api.register_android_plugin(PACKAGE, SCANNER_CLASS)?;
             Ok(())
         })
         .build()

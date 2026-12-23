@@ -140,7 +140,7 @@ fn refuse_every_device(_: tauri::Webview<Runtime>, _: PermissionKind) -> Permiss
 fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
     let builder = builder.plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_opener::init()).plugin(device::init());
     #[cfg(mobile)]
-    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    let builder = builder.plugin(device::scanner());
     builder
         .invoke_handler(tauri::generate_handler![
             commands::open_phone,
