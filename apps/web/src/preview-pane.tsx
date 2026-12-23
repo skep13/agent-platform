@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Task } from "./api";
+import { ShareBox } from "./share-box";
 
 export type PreviewKind = "site" | "document" | "report" | "design";
 export interface PreviewSource {
@@ -124,6 +125,7 @@ export function PreviewPane({ previews, current, pick }: { previews: Preview[]; 
         {preview.sources && preview.sources.length > 0 && <Sources sources={preview.sources} offline={preview.offline} inJob={preview.task !== undefined} />}
       </div>
       <p className="preview-from dim">From {preview.from}</p>
+      {!preview.offline && <ShareBox key={`share-${preview.id}`} item={{ preview: preview.id }} label="Share this preview" />}
     </div>
   );
 }

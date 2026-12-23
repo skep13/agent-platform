@@ -15,6 +15,8 @@ export const MAX_SITES = 30;
 const SITE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const LOCAL_NAMES = /(^|\.)(localhost|local|lan|home|internal|intranet|corp|ts\.net|home\.arpa)$/;
 
+export const isLocalName = (host: string): boolean => LOCAL_NAMES.test(host);
+
 export class WebPolicyError extends Error {}
 
 /** Checks what the owner gave. undefined means no web access. */

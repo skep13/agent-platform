@@ -50,6 +50,8 @@ import type { DataView } from "./data-policy.js";
 import type { ProjectMemory } from "./knowledge.js";
 import { ProjectStore } from "./projects.js";
 import { previewsFolder, PreviewStore } from "./previews.js";
+import { shareRoutes } from "./share-routes.js";
+import { ShareStore } from "./shares.js";
 
 adoptLegacy();
 
@@ -62,6 +64,7 @@ function loadConfigOrExit(): ReturnType<typeof loadConfig> {
   }
 }
 
+const ENDED_SHARES_CHECK_MS = 60 * 60_000;
 const { config, path } = loadConfigOrExit();
 console.log(path ? `config: ${path}` : "config: none found, using defaults (no providers)");
 
@@ -234,6 +237,8 @@ function openRunsOrExit(): RunStore {
     process.exit(1);
   }
 }
+const shares = new ShareStore(join(config.dataDir, "shares"));
+setInterval(() => shares.removeEnded(), ENDED_SHARES_CHECK_MS).unref();
 const runs = openRunsOrExit();
 runs.startPolling();
 function currentBottlenecks(): Bottleneck[] {
@@ -293,7 +298,7 @@ if (startedByApp) {
 }
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
-  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
+  mounts: [guideRoutes(), runRoutes(runs, alerts), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: () => opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }),
 });
 openApp!(app);

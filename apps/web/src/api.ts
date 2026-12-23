@@ -138,6 +138,22 @@ export interface TaskSummary {
 
 export interface Task extends TaskSummary {
   events: TaskEvent[];
+  workedLocalOnly?: true;
+}
+
+export type SharedItem = { task: string } | { preview: string };
+
+export interface Share {
+  id: string;
+  of: SharedItem;
+  title: string;
+  created: string;
+  expires: string;
+}
+
+export interface ShareReach {
+  elsewhere: boolean;
+  note: string;
 }
 
 export interface Model {
@@ -323,6 +339,9 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     }).then(json<{ ok: true }>),
+  shares: () => fetch("/api/shares").then(json<{ shares: Share[]; reach: ShareReach }>),
+  makeShare: (item: SharedItem, days: number) => postJson<{ share: Share; url: string; reach: ShareReach }>("/api/shares", { ...item, days }),
+  revokeShare: (id: string) => fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),
   logout: () => post<{ ok: true }>("/api/logout"),
   info: () => fetch("/api/info").then(json<Info>),
   models: () => fetch("/api/models").then(json<{ models: Model[]; slots: Slots }>),

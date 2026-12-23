@@ -228,6 +228,7 @@ export interface Task {
   createdByToken?: string;
   touchedByToken?: boolean;
   cloudModel?: CloudConsent;
+  workedLocalOnly?: true;
 }
 
 const WORKER_SYSTEM: Record<Skill, string> = {
@@ -432,10 +433,22 @@ function combinePrompt(request: string, outcomes: Outcome[]): string {
   return `Original request:\n${request}\n\nSub-task results. ${FENCE_NOTE}\n\n${parts.join("\n\n")}`;
 }
 
+const NOT_COMPLETED = "\n\n---\nNot completed:\n";
+const NO_FILES_CHANGED = "No files were changed.";
+const FILES_CHANGED = "Files changed (on branch ";
+const CODING_NOTES = ["Checked: ", "Not passing: ", "Not known: ", "No check was run after the last change.", FILES_CHANGED, NO_FILES_CHANGED].map((note) => `\n\n${note}`);
+
+export function answerWithoutChanges(task: Task): string {
+  const answer = task.result ?? "";
+  const isCoding = task.events.some((e) => e.type === "sandbox");
+  const ends = [NOT_COMPLETED, ...(isCoding ? CODING_NOTES : [])].map((note) => answer.indexOf(note)).filter((at) => at !== -1);
+  return answer.slice(0, Math.min(answer.length, ...ends));
+}
+
 function incompleteNote(outcomes: Outcome[]): string {
   const failed = outcomes.filter((o): o is Extract<Outcome, { ok: false }> => !o.ok);
   if (!failed.length) return "";
-  return `\n\n---\nNot completed:\n${failed.map((f) => `- ${f.title}: ${f.error}`).join("\n")}`;
+  return `${NOT_COMPLETED}${failed.map((f) => `- ${f.title}: ${f.error}`).join("\n")}`;
 }
 
 type RefineStage = "review" | "rework";
@@ -841,6 +854,15 @@ export class TaskStore extends EventEmitter {
     return this.actions.read(this.find(id).id);
   }
 
+  isLocalOnly(id: string): boolean {
+    const task = this.find(id);
+    return task.workedLocalOnly === true || this.jobOf(task).data === "local-only" || uploadsOf(task).some((u) => u.data === "local-only");
+  }
+
+  noteShare(id: string, action: string, detail: string, result: string): void {
+    this.record(this.find(id), OWNER, null, action, detail, result);
+  }
+
   private record(task: Task, who: string, tier: Tier | null, action: string, detail: string, result: string): void {
     this.actions.append(task.id, { at: now(), who, tier, action, detail, result });
   }
@@ -855,6 +877,7 @@ export class TaskStore extends EventEmitter {
 
   private push(task: Task, event: TaskEvent): void {
     task.events.push(event);
+    if (this.jobOf(task).data === "local-only") task.workedLocalOnly = true;
     task.updatedAt = event.at;
     this.save(task);
     this.emit("event", task.id, event);
@@ -1541,8 +1564,8 @@ export class TaskStore extends EventEmitter {
       : "";
     const checked = describeChecks(result.checks);
     const changes = diff.files.length
-      ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
-      : "No files were changed.";
+      ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
+      : NO_FILES_CHANGED;
     return `${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`;
   }
 
@@ -1588,8 +1611,8 @@ export class TaskStore extends EventEmitter {
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
     event("finished");
     const changes = diff.files.length
-      ? `Files changed (on branch ${sandbox.branch}):\n${diff.files.map((file) => `- ${file}`).join("\n")}\n\n${clip(diff.patch, DIFF_ANSWER_CHARS)}`
-      : "No files were changed.";
+      ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((file) => `- ${file}`).join("\n")}\n\n${clip(diff.patch, DIFF_ANSWER_CHARS)}`
+      : NO_FILES_CHANGED;
     return `${summary}\n\n${changes}`;
   }
 

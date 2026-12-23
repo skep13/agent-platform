@@ -4,8 +4,11 @@ import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
 import { GlobalSpace } from "./annex-global";
 import { PreviewPane, taskPreviews } from "./preview-pane";
+import { ShareBox } from "./share-box";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
+
+const SHAREABLE: TaskStatus[] = ["awaiting_approval", "done", "approved"];
 
 const STATUS_LABEL: Record<TaskStatus, string> = {
   queued: "Queued",
@@ -331,6 +334,8 @@ function TaskPreviews({ task }: { task: Task }) {
   );
 }
 
+const isShareable = (task: Task): boolean => SHAREABLE.includes(task.status) && Boolean(task.result) && !task.workedLocalOnly;
+
 export function TaskView({ task, actions }: { task: Task; actions: TaskActions }) {
   const ask = waitingApproval(task);
   return (
@@ -359,6 +364,7 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
               <button className="ghost danger" onClick={() => actions.reject(task.id)}>Reject</button>
             </div>
           )}
+          {isShareable(task) && <ShareBox item={{ task: task.id }} label="Share this answer" />}
         </section>
       )}
 
