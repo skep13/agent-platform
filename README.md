@@ -86,7 +86,9 @@ and its service and shared resources are not part of a personal install.
 - **Model registry** over any OpenAI-compatible server (llama-swap, Ollama,
   vLLM, LM Studio, cloud APIs). Models are discovered from `/v1/models`.
   Anthropic's Claude and Google's Gemini models use their own adapters on
-  official SDKs (`kind: anthropic` or `kind: google`, see below).
+  official SDKs (`kind: anthropic` or `kind: google`, see below), and models on
+  AWS Bedrock, Google Vertex AI and Microsoft Foundry use those clouds' own
+  clients and sign-ins (`kind: bedrock`, `vertex` or `foundry`).
 - **Slots by score:** router, worker and overseer slots go to the best-scoring
   online model allowed in that role. Pin a model to a slot in config.
 - **Routing:** a router model classifies each request (answer, code,
@@ -279,8 +281,8 @@ npm -w @agent-platform/desktop run dev       # run it (opens a running core)
 npm -w @agent-platform/desktop run build     # build Oriel.app with its own core
 ```
 
-To run the checks CI runs (type checks and tests for core, the Anthropic
-and Google adapters, cli and web, then a build): `npm run check && npm run build`.
+To run the checks CI runs (type checks and tests for core, the provider
+adapters, cli and web, then a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to
@@ -323,7 +325,7 @@ providers:
   not left running.
 - `annex chat` finds an `ANTHROPIC_API_KEY` in the environment and offers it
   through this adapter.
-- `annex install --system` and the Docker image have both adapters.
+- `annex install --system` and the Docker image have the adapter.
 - Thinking blocks go back unchanged between tool turns. They are left out when
   the model, the tools, the instructions or an earlier message changed since,
   because the service refuses them then.
@@ -368,9 +370,79 @@ providers:
 - `annex chat` finds a `GEMINI_API_KEY` in the environment and offers it
   through this adapter. A config that names the OpenAI-compatible endpoint
   with the default kind keeps working as before.
-- API keys only: no subscription sign-in and no Vertex AI.
+- API keys only: no subscription sign-in. For Vertex AI use `kind: vertex`, below.
 - Like the Anthropic adapter, it needs a `price` before a spend limit can
   count it.
+
+### Models through AWS Bedrock, Google Vertex AI and Microsoft Foundry
+
+Three more kinds reach models in a cloud account you already have, through that
+cloud's official client and with that cloud's own sign-in. Nothing is used until
+you add one:
+
+```yaml
+providers:
+  - id: aws
+    kind: bedrock
+    region: us-east-1
+    # profile: work               # a profile in your AWS configuration
+    # apiKeyEnv: MY_BEDROCK_KEY   # or a Bedrock API key; not both
+  - id: vertex
+    kind: vertex
+    project: my-project
+    region: global                # or eu, us, europe-west4...
+  - id: foundry
+    kind: foundry
+    resource: my-resource         # https://my-resource.services.ai.azure.com
+    include: [my-gpt, claude-prod] # the names of your deployments
+    # apiKeyEnv: MY_FOUNDRY_KEY   # otherwise your Microsoft Entra sign-in
+```
+
+| Kind | Client | Sign-in, when no key is named |
+|---|---|---|
+| `bedrock` | AWS SDK for JavaScript (the Converse API), for every model | What the AWS SDK finds: the `AWS_*` variables, `aws login`, `aws sso login`, `~/.aws`, or the role of the machine |
+| `vertex` | Google's SDK for Gemini, Anthropic's Vertex client for Claude | Application Default Credentials: `gcloud auth application-default login`, the file named in `GOOGLE_APPLICATION_CREDENTIALS`, or the machine's service account. It takes no key |
+| `foundry` | OpenAI's SDK on the resource's `/openai/v1` address, Anthropic's Foundry client for Claude | What Azure Identity finds: `az login`, the `AZURE_*` variables, or a managed identity |
+
+- **Sign-ins stay where they are.** The configuration names a profile, a variable
+  or a file. A key written into it is refused, and the message does not repeat
+  it. Commands the agent runs do not get the core's `AWS_*`, `GOOGLE_*` and
+  `AZURE_*` variables. In the sandbox, the clouds' folders in the home folder,
+  the files those variables point at and every `apiKeyFile` are hidden as well.
+- **The address comes from the region or the resource**, and both are checked, at
+  the start and before each request. `baseUrl` cannot be set for `bedrock` and
+  `vertex`; for `foundry` it may be your resource's `services.ai.azure.com` or
+  `openai.azure.com` address and nothing else. Variables such as
+  `AWS_ENDPOINT_URL` and `OPENAI_BASE_URL` change nothing, and a redirect is not
+  followed. The AWS regions in China, sovereign Azure clouds, private endpoints
+  and gateways are not supported.
+- **Where your text is processed.** A Bedrock model whose name starts with `us.`,
+  `eu.` or `global.` is an inference profile, and AWS may run it in other regions
+  than the one you set. `global` on Vertex AI is any region too. A Foundry
+  deployment of a global type does the same. Choose the name, the region or the
+  deployment type to match what you need.
+- **Which client.** On `vertex` and `foundry` a model with `claude` in its name
+  goes to Anthropic's client and any other to Google's or OpenAI's. Keep `claude`
+  in the name of a Claude deployment on Foundry.
+- **The model list.** Bedrock lists the text models and inference profiles of the
+  region, whether or not your account may use each. Vertex AI lists Google's
+  Gemini chat models; name Claude models in `include`. Foundry lists nothing to a
+  model client, so `include` is required. With `include` only the sign-in is
+  checked: a name with a mistake shows up when it is first used.
+- **The same rules as other cloud models:** data levels, masking of secrets,
+  budgets, `vision: true` for images, and stop. They send tokens but no cost, so
+  set a `price` before a spend limit can count them. Prompt caching is asked for
+  on Claude; the others cache by their own rules.
+- `temperature` is not sent to Claude on any of them, nor to any Foundry model,
+  since many refuse it. Foundry models are given `max_completion_tokens`.
+- The Models panel and `annex doctor` show the cloud, the region or resource, the
+  sign-in used and, when it does not work, what to do. Errors never repeat the
+  service's own words.
+- `annex install --system` and the Docker image have these adapters, but not your
+  own sign-in: see [docs/SERVICE.md](docs/SERVICE.md#cloud-sign-ins).
+
+None of this has been used with a real AWS, Google Cloud or Azure account yet. It
+is tested with the real clients against a local stand-in server.
 
 ## Layout
 
@@ -381,8 +453,10 @@ providers:
 | `packages/router` | Library: what kind of work a request is ([README](packages/router/README.md)) |
 | `packages/agents` | Library: the agent loop with its rules, for your own model and tools ([README](packages/agents/README.md)) |
 | `packages/cli` | The terminal client, `annex` (also `annex install` and `annex uninstall`) |
-| `packages/provider-anthropic` | The adapter for Claude models (`kind: anthropic`), on Anthropic's official SDK |
-| `packages/provider-google` | The adapter for Gemini models (`kind: google`), on Google's official SDK |
+| `packages/provider-anthropic` | The adapter for Claude models (`kind: anthropic`, and Claude on Vertex AI and Foundry), on Anthropic's official SDK |
+| `packages/provider-google` | The adapter for Gemini models (`kind: google`, and Gemini on Vertex AI), on Google's official SDK |
+| `packages/provider-bedrock` | The adapter for models on AWS Bedrock (`kind: bedrock`), on the AWS SDK |
+| `packages/provider-foundry` | The adapter for models on Microsoft Foundry (`kind: foundry`), on OpenAI's official SDK and Azure Identity |
 | `apps/web` | The web UI: the chat page and task board (React + Vite) |
 | `apps/desktop` | The desktop app (Tauri) |
 | `apps/chat-design` | The design lab, and the Room of AIs, Oriel and Annex websites built from it (`npm run build:sites`) |

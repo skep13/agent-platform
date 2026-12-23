@@ -57,6 +57,26 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+### Cloud sign-ins
+
+Providers of kind `bedrock`, `vertex` and `foundry` use the cloud's own sign-in
+([README](../README.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)),
+and a service does not read your shell's variables. Put the names the cloud
+documents in the env file above:
+
+```bash
+MY_BEDROCK_KEY=...                                        # with apiKeyEnv: MY_BEDROCK_KEY
+MY_FOUNDRY_KEY=...                                        # with apiKeyEnv: MY_FOUNDRY_KEY
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/credentials.json  # for Vertex AI
+```
+
+- `annex install` runs as you, so a sign-in in your home folder is found.
+  Microsoft Entra through `az login` also needs `az` on the service's `PATH`.
+- `annex install --system` and Docker run as another account that cannot see your
+  home folder. Name a key as above, or give it credentials made for a service. A
+  file named there must be readable by that account. In Docker, mount it read
+  only. The image has none of the clouds' command line tools.
+
 ## One core per data directory
 
 A core locks its data directory (`core.lock`, which the system frees when the process ends,

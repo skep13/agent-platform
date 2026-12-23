@@ -55,6 +55,10 @@ Some later pieces were built first, to make it usable every day.
   through it too, and on Slack one named owner answers. A webhook message that
   was waiting when the core ended is done at the next start. Tested with local
   stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
+- **M5 built (2026-12-23), not tried against the real services:** models through
+  AWS Bedrock, Google Vertex AI and Microsoft Foundry with each cloud's official
+  client and own sign-in. What is left out is listed under the provider work
+  below.
 - **Still to build:** a browser the agent drives, secrets the agent never sees.
 
 ### M0 – Skeleton (done)
@@ -348,7 +352,12 @@ safeguarding if under-18s ever join (the terms say 18+ for now).
 | M1 | Cloud services that speak the OpenAI API, through config only |
 | M2 | Your subscriptions: Claude Code and Codex as workers, "Sign in with ChatGPT"; Anthropic and Google adapters; data policies; budgets, usage limits and spend tracking; cost in the eval scores; overflow when allowed; Settings → Providers screen |
 | M4 | opencode and ArtyCode as workers |
-| M5 | Bedrock, Vertex and Foundry |
+| M5 | Bedrock, Vertex and Foundry. **Built:** `kind: bedrock`, `kind: vertex` and `kind: foundry` |
+
+Left out of M5: the AWS regions in China, sovereign Azure clouds, private
+endpoints and gateways; listing a Foundry resource's deployments; Claude in the
+Vertex AI model list; prices, which none of the three sends; and a run against a
+real account of each.
 
 ## Open questions
 

@@ -1496,7 +1496,8 @@ one exception):
 
 The OpenAI-compatible client reads `usage` from plain replies and from the
 chunks of a streamed reply when the server sends it; a later chunk only
-replaces the fields it gives. The Anthropic and Google adapters report tokens
+replaces the fields it gives. The Anthropic, Google and cloud platform
+(`bedrock`, `vertex`, `foundry`) adapters report tokens
 (cached input is part of the input, thinking is part of the output) but those
 services send no cost, so it needs a `price`; without one the calls count as
 unknown, and the core logs a warning at start-up for every spend limit that
@@ -2163,10 +2164,10 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /api/core-proof?nonce=&claim=` | `{ "proof" }`; needs no token. How the desktop app checks that the program on the port is a core that knows its token before it hands the token over. `nonce` is 64 random hex digits. `claim` and `proof` are hex HMAC-SHA256 over `claim` or `core`, the nonce, and the address and port the connection arrived at (such as `127.0.0.1` and `4400`), joined by line breaks, with the SHA-256 of the token as the key. A claim this core's tokens do not match gets `404` |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
-| `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
+| `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot. A `bedrock`, `vertex` or `foundry` provider also has a `route`: the cloud, the region or resource, and the name of the sign-in it uses, never the sign-in itself |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code`, `subscription/codex-cli`, `subscription/opencode` and `subscription/artycode` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, subscription workers (only when their usage file or an entry is wrong), memory, skills, jobs, Telegram, Discord, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: each cloud platform provider and its sign-in, models, worker, sandbox, subscription workers (only when their usage file or an entry is wrong), memory, skills, jobs, Telegram, Discord, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |
 

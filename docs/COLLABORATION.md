@@ -58,6 +58,25 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Models through Bedrock, Vertex AI and Foundry (M5)
+
+- `kind: bedrock` (`packages/provider-bedrock`, AWS SDK, Converse), `kind: vertex` (Gemini in
+  `provider-google`, Claude in `provider-anthropic`) and `kind: foundry` (`packages/provider-foundry`, OpenAI SDK;
+  Claude in `provider-anthropic`). `adapterKindFor` in `adapters.ts` picks by kind and by `claude` in the model name.
+- `cloud-providers.ts` in the core holds the rules: which settings each kind takes, the checked region, project or
+  resource, the address made from it, the line the Models panel shows and the doctor checks. `adapterFor` checks the
+  address again before each request. A new setting for these kinds must be added there or it is refused.
+- The adapters pass the address and the sign-in to each SDK explicitly, since the SDKs also read them from the
+  environment. Redirects are not followed.
+- The sandbox also hides `~/.azd`, `~/.IdentityService`, the files the clouds' variables point at and every
+  `apiKeyFile`. The mask knows Bedrock keys and Google access tokens. Azure keys
+  are masked only next to a name such as `API_KEY=`.
+- A new adapter package goes in the root `package.json`, `PACKAGE_FOLDERS`, `bundle-core.mjs` and the `Dockerfile`;
+  `library-packages.test.ts` fails if one is missing.
+- Run `npm ci` after pulling.
+- Not tried: any real AWS, Google Cloud or Azure account, so no real model, price, model list or managed identity;
+  Foundry models from other makers than OpenAI and Anthropic; the Docker image; macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · The chat apps and the coding workers together, and what their reviews left
 
 - Both branches are in one line. Telegram and Discord are started by the connector registry only, and a stop ends the

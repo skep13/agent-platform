@@ -338,7 +338,8 @@ logins and settings (`~/.claude`, `~/.claude.json`, `~/.codex`,
 `$CODEX_HOME` and `$CLAUDE_CONFIG_DIR` when set), so
 no jailed command in any coding task can read them. The opencode and ArtyCode
 folders are also hidden under `$XDG_DATA_HOME` and `$XDG_CONFIG_HOME` when
-those are set. Consequently the host login and normal cloud
+those are set, and so are the cloud platforms' sign-ins, in the home folder or
+where their own variables put them. Consequently the host login and normal cloud
 CLI operation are not available there. This implementation does not weaken
 those rules or manufacture an authenticated sandbox. A usable authenticated
 sandbox remains an owner provisioning concern and needs separate verification.

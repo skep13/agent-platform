@@ -12,6 +12,9 @@ change between versions. Newest first.
 - **Slack: one owner answers.** Only the first of `ownerIds`, or the one in `approverId`, can answer approval questions;
   before, any of them could. Likely secrets are no longer posted. Scheduled jobs that ask now ask on the first connected
   app, not only on Discord or Telegram.
+- **Models in your own cloud account.** Oriel can use models on AWS Bedrock, Google Vertex AI and Microsoft Foundry,
+  signed in the way that cloud's own tools are. You name the region or resource; keys never go in the settings file.
+  Not yet used with a real account of any of the three.
 - **opencode and ArtyCode as coding workers** were run for real, with a stand-in model. Stopping a job now also ends the
   commands they started, and an ArtyCode job can take a second pass. On Linux that includes commands left running in
   the background, unless they cleared their environment or changed user; on macOS and Windows such commands can

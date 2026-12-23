@@ -91,6 +91,20 @@ providers:
     baseUrl: http://my-model-server:8080/v1  # llama-swap, vLLM, LM Studio...
     apiKeyEnv: LAB_API_KEY
     # include: [qwen-large, coder]           # optional: only these models
+  # Models in your own cloud account, signed in with that cloud's own tools. The
+  # address comes from the region or resource. See "Models through AWS Bedrock,
+  # Google Vertex AI and Microsoft Foundry" in README.md.
+  # - id: aws
+  #   kind: bedrock
+  #   region: us-east-1
+  # - id: vertex
+  #   kind: vertex
+  #   project: my-project
+  #   region: global
+  # - id: foundry
+  #   kind: foundry
+  #   resource: my-resource
+  #   include: [my-gpt]            # the names of your deployments
 
 # Optional per-model settings, keyed "provider/model".
 # roles: router | worker | overseer (default: worker, overseer)
