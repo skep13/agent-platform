@@ -425,6 +425,11 @@ function writeConfigOrExplain(path: string, host: string, text: string): void {
  * Loads config from $AGENT_PLATFORM_CONFIG, else ./config.yaml, else
  * ../../config.yaml (the repo root when run from packages/core).
  */
+export function dataDirIn(path: string): string {
+  const raw = (parse(readFileSync(path, "utf8")) ?? {}) as { dataDir?: unknown };
+  return resolve(path, "..", typeof raw.dataDir === "string" ? raw.dataDir : DEFAULT_CONFIG.dataDir);
+}
+
 export function loadConfig(): { config: Config; path: string | null } {
   const candidates = [
     process.env.AGENT_PLATFORM_CONFIG,

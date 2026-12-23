@@ -1,10 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
-import { DEFAULT_CONFIG, loadConfig } from "./config.js";
-import { jailAvailable, keepFromCommands, protectFromJail } from "./jail.js";
+import { jailAvailable } from "./jail.js";
+import { keepSecretsFromCommands, secretsFolder, STORE_FILE, type StoreList } from "./known-stores.js";
 import { listProgram, ownNames, ProgramRefused, type ListedProgram } from "./listed-program.js";
 import { PROJECT_ID } from "./projects.js";
 import { SecretMask } from "./secret-mask.js";
@@ -50,8 +49,6 @@ export const DEFAULT_HEADER = "Authorization: Bearer {secret}";
 export const NO_SANDBOX_NO_SECRETS = "This machine has no sandbox (the one macOS has, or bubblewrap on Linux), so a command could read what is stored. No secret was stored.";
 export const VALUE_PLACE = "{secret}";
 export const SOCKET_FOLDER_PREFIX = "socket-";
-const FOLDER = "secrets";
-const STORE_FILE = "store.json";
 const KEY_FILE = "key";
 const CIPHER = "aes-256-gcm";
 const KEY_BYTES = 32;
@@ -182,25 +179,9 @@ function open(key: Buffer, stored: StoredSecret): OpenSecret {
   return { ...viewOf(stored), value };
 }
 
-export const secretsFolder = (dataDir: string): string => join(dataDir, FOLDER);
-
-export function keepSecretsFromCommands(dataDir: string): void {
-  const folder = secretsFolder(dataDir);
-  keepFromCommands(folder, () => existsSync(join(folder, STORE_FILE)));
-}
-
-export function keepOwnFilesFromCommands(dataDir: string, configFile: string | null): void {
-  keepSecretsFromCommands(dataDir);
-  protectFromJail(dataDir, join(homedir(), ".annex"), ...(configFile ? [configFile] : []));
-}
-
-export function keepStoredSecretsFromCommands(): void {
-  try {
-    const { config, path } = loadConfig();
-    keepOwnFilesFromCommands(config.dataDir, path);
-  } catch {
-    keepOwnFilesFromCommands(DEFAULT_CONFIG.dataDir, null);
-  }
+export interface Listing {
+  list: StoreList;
+  config: string | null;
 }
 
 export class SecretStore {
@@ -212,8 +193,9 @@ export class SecretStore {
   private damage: string | null = null;
 
   constructor(
-    dataDir: string,
+    private readonly dataDir: string,
     private readonly hasSandbox: () => boolean = jailAvailable,
+    private readonly listing?: Listing,
   ) {
     this.folder = secretsFolder(dataDir);
     this.storePath = join(this.folder, STORE_FILE);
@@ -225,6 +207,7 @@ export class SecretStore {
       this.secrets.clear();
       this.damage = `The stored secrets cannot be opened (${errorText(e)}). None can be used, and nothing was changed. Put back ${this.folder} as it was, or move it away and store them again.`;
     }
+    if (this.secrets.size) this.listAgain();
   }
 
   get problem(): string | null {
@@ -279,6 +262,18 @@ export class SecretStore {
     return key;
   }
 
+  private listAgain(): void {
+    try {
+      this.tellOtherPrograms();
+    } catch (e) {
+      console.warn(`The secret store in ${this.folder} is not on the list the terminal programs look in (${errorText(e)}), so annex-chat and annex-code may not keep it from an agent.`);
+    }
+  }
+
+  private tellOtherPrograms(): void {
+    this.listing?.list.add({ dataDir: this.dataDir, config: this.listing.config });
+  }
+
   private remember(secret: OpenSecret): void {
     this.secrets.set(secret.name, secret);
     this.mask.add(secret);
@@ -306,6 +301,11 @@ export class SecretStore {
     const secret: OpenSecret = { ...readSecretSettings(given), name, createdAt: new Date().toISOString() };
     if (!this.secrets.has(name) && this.secrets.size >= MAX_SECRETS) throw invalid(`At most ${MAX_SECRETS} secrets.`);
     const others = [...this.secrets.values()].filter((other) => other.name !== name);
+    try {
+      this.tellOtherPrograms();
+    } catch (e) {
+      throw new SecretError(`The store could not be added to the list the terminal programs look in (${errorText(e)}), so they could not keep it from an agent. No secret was stored.`, "unavailable");
+    }
     this.save([...others, secret]);
     this.remember(secret);
     return viewOf(secret);

@@ -89,6 +89,21 @@ const CLOUD_SIGN_IN_SETTINGS = [
 const extraSecrets = new Set<string>();
 const keptFromCommands = new Map<string, () => boolean>();
 
+export interface StoresElsewhere {
+  folders: string[];
+  hidden: string[];
+  isInUse: boolean;
+}
+
+let storesElsewhere = (): StoresElsewhere => ({ folders: [], hidden: [], isInUse: false });
+
+export function knowStores(read: () => StoresElsewhere): void {
+  storesElsewhere = read;
+}
+
+const privatePaths = (): string[] => [...extraSecrets, ...storesElsewhere().hidden];
+const storeFolders = (): string[] => [...new Set([...keptFromCommands.keys(), ...storesElsewhere().folders])];
+
 function secretsInHome(home: string): string[] {
   const histories = existsSync(home) ? readdirSync(home).filter((name) => SHELL_HISTORY.test(name)) : [];
   const configHome = process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
@@ -110,11 +125,11 @@ export function keepFromCommands(folder: string, isInUse: () => boolean): void {
 const NAMES_IGNORE_CASE = process.platform === "darwin" || process.platform === "win32";
 const inOneCase = (path: string): string => (NAMES_IGNORE_CASE ? path.toLowerCase() : path);
 
-export const isKeptFromCommands = (path: string): boolean => [...keptFromCommands.keys()].some((folder) => [path, real(path)].some((given) => [folder, real(folder)].some((kept) => isInside(inOneCase(kept), inOneCase(given)))));
+export const isKeptFromCommands = (path: string): boolean => storeFolders().some((folder) => [path, real(path)].some((given) => [folder, real(folder)].some((kept) => isInside(inOneCase(kept), inOneCase(given)))));
 
-const keptFolders = (): string[] => [...keptFromCommands.keys()].filter(existsSync).map(real);
+const keptFolders = (): string[] => storeFolders().filter(existsSync).map(real);
 
-export const commandsNeedShield = (): boolean => [...keptFromCommands.values()].some((isInUse) => isInUse());
+export const commandsNeedShield = (): boolean => [...keptFromCommands.values()].some((isInUse) => isInUse()) || storesElsewhere().isInUse;
 
 export const NO_SHIELD = "This server keeps secrets, and it has no sandbox to keep them from a command, so nothing was run.";
 
@@ -131,7 +146,7 @@ function keptRules(folders: string[]): string[] {
   return [`(deny file-read* file-write* ${folders.map((p) => `(subpath ${quote(p)})`).join(" ")})`, `(deny file-write-unlink ${moved.map((p) => `(literal ${quote(p)})`).join(" ")})`];
 }
 
-const ownCode = (): string => dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
+export const ownCode = (): string => dirname(dirname(realpathSync(fileURLToPath(import.meta.url))));
 const PRIVATE_TMP = "/tmp";
 const RESOLVER_SETTINGS = "/etc/resolv.conf";
 const COMPUTING_CARDS = /^(nvidia.*|dri|kfd|accel.*|infiniband)$/;
@@ -206,7 +221,7 @@ function privateCaches(own: string, tmp: string): { mounts: string[]; env: Recor
 
 const existing = (paths: string[]): string[] => [...new Set(paths.filter(existsSync).map(real))];
 
-const hiddenFromShield = (): string[] => existing([...secretsInHome(homedir()), ...homeBeyondBuilds(homedir()), ...extraSecrets]);
+const hiddenFromShield = (): string[] => existing([...secretsInHome(homedir()), ...homeBeyondBuilds(homedir()), ...privatePaths()]);
 
 const outermost = (paths: string[]): string[] => paths.filter((path) => !paths.some((top) => top !== path && isInside(top, path)));
 
@@ -229,7 +244,7 @@ function hiddenInside(root: string, hidden: string[], isReadOnly = false): strin
 
 function programFolders(file: string, hidden: string[]): string[] {
   const named = [...(process.env.PATH ?? "").split(delimiter), ...(isAbsolute(file) ? [file] : [])].filter((p) => isAbsolute(p) && existsSync(p));
-  const own = [...keptFolders(), ...[...extraSecrets].filter(existsSync).map(real)];
+  const own = [...keptFolders(), ...privatePaths().filter(existsSync).map(real)];
   return named.filter((p) => hidden.some((top) => isInside(top, real(p))) && !hidden.some((top) => top !== real(p) && isInside(real(p), top)) && !own.some((top) => isInside(top, real(p)) || isInside(real(p), top)));
 }
 
@@ -413,7 +428,7 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
   const isStrict = commandsNeedShield();
   if (isStrict && isInside(root, real(homedir()))) throw new ShieldRefused(HOME_AS_PROJECT);
   const isReadOnly = opts.isReadOnly === true || (isStrict && holdsOwnCode(root));
-  const secrets = [...secretsInHome(homedir()), ...(isStrict ? homeBeyondBuilds(homedir()) : []), ...extraSecrets, ...kept, dropDir()].map(real).filter((p) => p !== root);
+  const secrets = [...secretsInHome(homedir()), ...(isStrict ? homeBeyondBuilds(homedir()) : []), ...privatePaths(), ...kept, dropDir()].map(real).filter((p) => p !== root);
   const done = () => {
     rmSync(scratch, { recursive: true, force: true });
     watch.finish();
@@ -429,7 +444,7 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
     // The empty folders put over /tmp, /run and secrets would take writes that vanish afterwards,
     // so a command could seem to succeed; make them read-only once everything is mounted.
     const keptInside = isStrict ? [] : kept.filter((p) => isInside(root, p));
-    const seal = ["/tmp", "/run", ...keptInside, ...covered.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
+    const seal = ["/tmp", "/run", ...keptInside.filter(isFolder), ...covered.filter((p) => statSync(p).isDirectory())].flatMap((p) => ["--remount-ro", p]);
     const git = join(root, ".git");
     const releaseGit = keepGitFolderFromBeingMade(git);
     return {
@@ -450,7 +465,7 @@ export function jail(file: string, args: string[], writable: string, opts: JailO
         isReadOnly ? "--ro-bind" : "--bind", root, root,
         ...(existsSync(git) ? ["--ro-bind", git, git] : []), // Git runs hooks from here, outside any sandbox
         ...gitFolders.filter((p) => p !== git).flatMap((p) => ["--ro-bind", p, p]),
-        ...keptInside.flatMap((p) => ["--tmpfs", p]),
+        ...keptInside.flatMap(covering),
         ...(isStrict ? hiddenInside(root, hidden, isReadOnly) : []),
         "--bind", scratch, scratch,
         ...(opts.socketFolder ? ["--ro-bind", opts.socketFolder, opts.socketFolder] : []),

@@ -20,7 +20,7 @@ import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
-import { keepStoredSecretsFromCommands } from "./secret-store.js";
+import { keepStoredSecretsFromCommands } from "./known-stores.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
 

@@ -6,7 +6,8 @@ import { normalizeConfig } from "../src/config.js";
 import { runDelegate } from "../src/delegates.js";
 import { isKeptFromCommands, jail, NO_SHIELD, shield } from "../src/jail.js";
 import { PreviewStore } from "../src/previews.js";
-import { keepStoredSecretsFromCommands, SecretStore } from "../src/secret-store.js";
+import { keepStoredSecretsFromCommands } from "../src/known-stores.js";
+import { SecretStore } from "../src/secret-store.js";
 import { SubscriptionWorkers } from "../src/subscriptions.js";
 import { DEFAULT_COMMAND_POLICY, runProgram } from "../src/tools.js";
 

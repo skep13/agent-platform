@@ -5,7 +5,7 @@ import { describeChecks } from "./harness.js";
 import { loadConfig, DEFAULT_CONFIG, type ProviderConfig } from "./config.js";
 import { chatTurn, type TurnFn } from "./llm.js";
 import { Registry } from "./registry.js";
-import { keepStoredSecretsFromCommands } from "./secret-store.js";
+import { keepStoredSecretsFromCommands } from "./known-stores.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
 
 /**
