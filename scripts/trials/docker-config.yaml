@@ -1,0 +1,14 @@
+brand:
+  name: Annex
+
+server:
+  host: 0.0.0.0
+  port: 4400
+  allowedHosts: []
+  auth: token
+
+dataDir: /var/lib/annex/data
+
+providers:
+  - id: trial
+    baseUrl: http://model:4499/v1

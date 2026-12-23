@@ -252,7 +252,7 @@ Some later pieces were built first, to make it usable every day.
   stand-in model server, not yet with a real model, in a container, or on macOS
   or Windows; neither can work inside the host sandbox; opencode is refused
   before it starts there and in a task container without network, and takes only
-  a short list of options; a wrong entry turns off only its own worker).
+  a short list of options, checked on the whole command line; a wrong entry turns off only its own worker).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
   tried in the desktop app). Queued coding tasks and handed-off jobs show them
@@ -302,6 +302,9 @@ Some later pieces were built first, to make it usable every day.
   [DOCS-SITE.md](DOCS-SITE.md)).
   Opened from disk in headless Chrome, also at a phone's width. Not published, and
   not tried: a web host, a real phone, Safari, Firefox or a screen reader.
+- A fresh install to try by hand (written 2026-12-23): [TRIALS.md](TRIALS.md) has the steps for each system, and
+  `scripts/trials/` runs most of them with a stand-in model. Run on Linux only. Not tried: the Docker, macOS and
+  Windows steps, a real tunnel, a static web host and a real phone.
 - Demo video, the real name.
 
 ### After launch

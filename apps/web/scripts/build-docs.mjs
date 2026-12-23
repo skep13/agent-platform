@@ -28,6 +28,7 @@ export const LEFT_OUT = [
   "docs/RATIONALE.md",
   "docs/RELEVANT-IDEAS.md",
   "docs/TERMINAL-HARNESS.md",
+  "docs/TRIALS.md",
 ];
 
 const START_PAGE = "README.md";

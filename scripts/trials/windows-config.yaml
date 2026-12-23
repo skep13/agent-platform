@@ -1,0 +1,9 @@
+server:
+  auth: token
+
+tasks:
+  workspace: C:/ProgramData/annex-work/trial
+
+providers:
+  - id: local
+    baseUrl: http://127.0.0.1:4499/v1
