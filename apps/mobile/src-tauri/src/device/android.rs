@@ -1,18 +1,18 @@
-use crate::Shell;
-use phone_link::vault::Vault;
+use crate::{AppHandle, Runtime, Shell, WebviewWindow};
+use phone_link::{vault::Vault, wipe::WipeStep};
 use serde::{Deserialize, Serialize};
 use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
-    AppHandle, Manager, WebviewWindow, Wry,
+    Manager,
 };
 use tauri_plugin_notification::NotificationExt;
 
 const PACKAGE: &str = "com.skep13.annex.phone";
 const CLASS: &str = "DevicePlugin";
 
-pub struct DeviceVault(PluginHandle<Wry>);
+pub struct DeviceVault(PluginHandle<Runtime>);
 
-struct Device(PluginHandle<Wry>);
+struct Device(PluginHandle<Runtime>);
 
 #[derive(Serialize, Deserialize)]
 struct Kept {
@@ -22,7 +22,7 @@ struct Kept {
 #[derive(Deserialize)]
 struct Nothing {}
 
-fn call<T: serde::de::DeserializeOwned>(device: &PluginHandle<Wry>, command: &str, payload: impl Serialize) -> Result<T, String> {
+fn call<T: serde::de::DeserializeOwned>(device: &PluginHandle<Runtime>, command: &str, payload: impl Serialize) -> Result<T, String> {
     device.run_mobile_plugin(command, payload).map_err(|error| format!("The phone's key store did not answer: {error}"))
 }
 
@@ -40,7 +40,7 @@ impl Vault for DeviceVault {
     }
 }
 
-pub fn init() -> TauriPlugin<Wry> {
+pub fn init() -> TauriPlugin<Runtime> {
     Builder::new("device")
         .setup(|app, api| {
             let device = api.register_android_plugin(PACKAGE, CLASS)?;
@@ -51,10 +51,12 @@ pub fn init() -> TauriPlugin<Wry> {
         .build()
 }
 
-pub fn wipe_web_data(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
-    app.notification().remove_all_active().map_err(|error| error.to_string())?;
-    window.clear_all_browsing_data().map_err(|error| error.to_string())?;
-    call::<Nothing>(&app.state::<Device>().0, "wipeWebData", ()).map(|_| ())
+pub fn web_data<'a>(app: &'a AppHandle, window: &'a WebviewWindow) -> Vec<WipeStep<'a>> {
+    vec![
+        WipeStep::new("the cookies and storage of your core's pages", || call::<Nothing>(&app.state::<Device>().0, "wipeWebData", ()).map(|_| ())),
+        WipeStep::new("the cache of the web view", || window.clear_all_browsing_data().map_err(|error| error.to_string())),
+        WipeStep::new("the notifications on show", || app.notification().remove_active(Vec::new()).map_err(|error| error.to_string())),
+    ]
 }
 
 pub fn forget_way_back(app: &AppHandle) {

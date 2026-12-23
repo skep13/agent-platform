@@ -2,8 +2,9 @@ use crate::{
     address::CoreAddress,
     core::{CoreClient, Standing},
     vault::{Pairing, Vault},
+    wipe::{left_behind, WipeStep},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use url::Url;
 
 const CONFIRM_FIRST: &str = "This address is not encrypted. Say yes to that first.";
@@ -12,6 +13,8 @@ const NOT_PAIRED: &str = "This phone is not paired.";
 const REFUSED: &str = "The core no longer knows this phone. Sign out here, then pair it again.";
 const UNPROVEN: &str = "What answers at this address could not prove that it is your core, so nothing was sent to it. If this is your home network, the core may have removed this phone: sign out here, then pair it again.";
 const DAMAGED: &str = "What this phone kept about its core cannot be read. Sign out here, then pair it again.";
+const TOKEN_STILL_WORKS: &str = "The core did not confirm that this phone's token has ended. If the computer still lists it, end it there, with annex token revoke or under Phone app.";
+const KEPT_ENTRY: &str = "the address and token of your core";
 
 pub struct Phone<V: Vault> {
     vault: V,
@@ -25,11 +28,20 @@ pub enum Opening {
     Problem { address: Option<String>, text: String },
 }
 
-#[derive(Debug, PartialEq, Clone, Copy, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, PartialEq)]
 pub struct SignedOut {
     pub was_paired: bool,
     pub token_ended: bool,
+    pub left_behind: Vec<&'static str>,
+}
+
+impl SignedOut {
+    pub fn warning(&self) -> Option<String> {
+        let on_the_phone = (!self.left_behind.is_empty()).then(|| format!("This phone could not wipe {}.", self.left_behind.join(", ")));
+        let at_the_core = (self.was_paired && !self.token_ended).then(|| TOKEN_STILL_WORKS.to_string());
+        let said: Vec<String> = on_the_phone.into_iter().chain(at_the_core).collect();
+        (!said.is_empty()).then(|| said.join(" "))
+    }
 }
 
 #[derive(Debug, PartialEq, Clone, Copy, Deserialize)]
@@ -100,11 +112,12 @@ impl<V: Vault> Phone<V> {
         }
     }
 
-    pub fn sign_out(&self) -> Result<SignedOut, String> {
+    pub fn sign_out<'a>(&'a self, web_data: Vec<WipeStep<'a>>) -> SignedOut {
         let pairing = self.pairing().ok().flatten();
-        self.vault.clear()?;
+        let kept_entry = WipeStep::new(KEPT_ENTRY, || self.vault.clear());
+        let left_behind = left_behind(std::iter::once(kept_entry).chain(web_data));
         let token_ended = pairing.as_ref().is_some_and(|pairing| CoreAddress::read(&pairing.address).is_ok_and(|address| self.client.unpair(&address, &pairing.token)));
-        Ok(SignedOut { was_paired: pairing.is_some(), token_ended })
+        SignedOut { was_paired: pairing.is_some(), token_ended, left_behind }
     }
 
     pub fn set_notifications(&self, wanted: bool) -> Result<(), String> {

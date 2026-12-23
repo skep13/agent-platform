@@ -42,6 +42,17 @@ describe("what a page inside the phone app may call", () => {
   });
 });
 
+describe("signing out", () => {
+  const android = read("src-tauri/src/device/android.rs");
+
+  it("wipes the web data first and never asks the plugin to remove notifications without a list", () => {
+    const steps = [...android.matchAll(/WipeStep::new\("([^"]+)"/g)].map((found) => found[1]);
+    expect(steps).toEqual(["the cookies and storage of your core's pages", "the cache of the web view", "the notifications on show"]);
+    expect(android).toContain("remove_active(Vec::new())");
+    expect(android).not.toContain("remove_all_active");
+  });
+});
+
 describe("the crates", () => {
   it("raises the parts whose older releases break the wipe and the notifications", () => {
     const lock = read("src-tauri/Cargo.lock");

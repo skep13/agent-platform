@@ -3,6 +3,7 @@ use crate::{
     core::CoreClient,
     phone::{Notice, Opening, Phone},
     vault::{MemoryVault, Pairing, Vault},
+    wipe::WipeStep,
 };
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
@@ -127,10 +128,14 @@ impl FakeCore {
         Phone::with_client(MemoryVault::default(), CoreClient::that_finds(Always(self.address)))
     }
 
-    fn paired_phone(&self, address: &str) -> Phone<MemoryVault> {
+    fn kept_entry(&self, address: &str) -> MemoryVault {
         let vault = MemoryVault::default();
         vault.write(&serde_json::to_string(&Pairing { address: address.into(), name: "phone".into(), token: TOKEN.into(), notifications: false }).unwrap()).unwrap();
-        Phone::with_client(vault, CoreClient::that_finds(Always(self.address)))
+        vault
+    }
+
+    fn paired_phone(&self, address: &str) -> Phone<MemoryVault> {
+        Phone::with_client(self.kept_entry(address), CoreClient::that_finds(Always(self.address)))
     }
 
     fn requests(&self) -> Vec<String> {
@@ -299,7 +304,7 @@ fn a_token_is_not_sent_to_something_that_only_took_the_address() {
         let core = FakeCore::start(kind);
         let phone = core.paired_phone(HOME);
         assert!(problem(phone.open()).contains("could not prove"));
-        assert_eq!(phone.sign_out().map(|done| done.token_ended), Ok(false));
+        assert_eq!(phone.sign_out(Vec::new()).token_ended, false);
         assert_eq!(core.requests().len(), 2);
         assert!(!core.heard_token());
     }
@@ -320,8 +325,9 @@ fn signing_out_wipes_the_phone_and_ends_its_token() {
     let phone = core.paired_phone(HOME);
     phone.set_notifications(true).unwrap();
     assert!(phone.wants_notifications());
-    let done = phone.sign_out().unwrap();
+    let done = phone.sign_out(Vec::new());
     assert!(done.was_paired && done.token_ended);
+    assert_eq!(done.warning(), None);
     assert_eq!(phone.open(), Opening::NotPaired);
     assert!(!phone.wants_notifications());
     assert!(phone.set_notifications(true).is_err());
@@ -333,15 +339,16 @@ fn signing_out_wipes_the_phone_when_the_core_is_away_or_the_record_is_damaged() 
     let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let away = FakeCore { address: closed, seen: Arc::default() }.paired_phone(HOME);
     problem(away.open());
-    let done = away.sign_out().unwrap();
+    let done = away.sign_out(Vec::new());
     assert!(done.was_paired && !done.token_ended);
+    assert!(done.warning().unwrap().contains("annex token revoke"));
     assert_eq!(away.open(), Opening::NotPaired);
 
     let vault = MemoryVault::default();
     vault.write("not a record").unwrap();
     let damaged = Phone::new(vault);
     assert!(problem(damaged.open()).contains("cannot be read"));
-    damaged.sign_out().unwrap();
+    assert_eq!(damaged.sign_out(Vec::new()).warning(), None);
     assert_eq!(damaged.open(), Opening::NotPaired);
 }
 
@@ -352,4 +359,48 @@ fn a_notification_never_says_what_the_task_is() {
     assert_eq!(read("finished").unwrap(), "Task finished");
     assert_eq!(read("failed").unwrap(), "Task failed");
     assert!(read("rm -rf build").is_err());
+}
+
+struct StuckVault(MemoryVault);
+
+impl Vault for StuckVault {
+    fn read(&self) -> Result<Option<String>, String> {
+        self.0.read()
+    }
+
+    fn write(&self, secret: &str) -> Result<(), String> {
+        self.0.write(secret)
+    }
+
+    fn clear(&self) -> Result<(), String> {
+        Err("the key store is locked".into())
+    }
+}
+
+#[test]
+fn every_step_of_the_wipe_runs_whatever_the_others_do() {
+    let core = FakeCore::start(Kind::Core);
+    let vault = StuckVault(core.kept_entry(HOME));
+    let phone = Phone::with_client(vault, CoreClient::that_finds(Always(core.address)));
+    let ran = Mutex::new(Vec::new());
+    let step = |what: &'static str, result: Result<(), String>| {
+        let ran = &ran;
+        WipeStep::new(what, move || {
+            ran.lock().unwrap().push(what);
+            result
+        })
+    };
+    let done = phone.sign_out(vec![step("the cookies", Err("no".into())), step("the cache", Ok(())), step("the notifications", Err("no".into()))]);
+    assert_eq!(*ran.lock().unwrap(), ["the cookies", "the cache", "the notifications"]);
+    assert_eq!(done.left_behind, ["the address and token of your core", "the cookies", "the notifications"]);
+    assert_eq!(done.warning().unwrap(), "This phone could not wipe the address and token of your core, the cookies, the notifications.");
+    assert!(done.token_ended);
+}
+
+#[test]
+fn the_phone_is_wiped_before_the_core_is_asked() {
+    let core = FakeCore::start(Kind::Core);
+    let phone = core.paired_phone(HOME);
+    let done = phone.sign_out(vec![WipeStep::new("the cookies", || if core.requests().is_empty() && phone.open() == Opening::NotPaired { Ok(()) } else { Err("too late".into()) })]);
+    assert_eq!(done.left_behind, Vec::<&str>::new());
 }

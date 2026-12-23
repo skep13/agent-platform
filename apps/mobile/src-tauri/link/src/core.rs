@@ -1,4 +1,4 @@
-use crate::address::CoreAddress;
+use crate::{address::CoreAddress, hex};
 use hmac::{Hmac, KeyInit, Mac};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -142,8 +142,4 @@ fn seal(token: &str, label: &str, nonce: &str, address: IpAddr, port: u16) -> St
     let mut mac = Hmac::<Sha256>::new_from_slice(&Sha256::digest(token.as_bytes())).expect("HMAC takes a key of any length");
     mac.update(format!("{label}\n{nonce}\n{address}\n{port}").as_bytes());
     hex(&mac.finalize().into_bytes())
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

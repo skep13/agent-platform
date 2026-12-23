@@ -1,5 +1,7 @@
 mod commands;
 mod device;
+#[cfg(test)]
+mod tests;
 
 use device::DeviceVault;
 use phone_link::{
@@ -7,8 +9,20 @@ use phone_link::{
     phone::Phone,
 };
 use std::sync::{Mutex, MutexGuard};
-use tauri::{ipc::CapabilityBuilder, webview::PageLoadEvent, window::Color, AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    ipc::CapabilityBuilder,
+    webview::PageLoadEvent,
+    window::Color,
+    Manager, Url, WebviewUrl, WebviewWindowBuilder,
+};
 use tauri_plugin_opener::OpenerExt;
+
+#[cfg(not(test))]
+type Runtime = tauri::Wry;
+#[cfg(test)]
+type Runtime = tauri::test::MockRuntime;
+type AppHandle = tauri::AppHandle<Runtime>;
+type WebviewWindow = tauri::WebviewWindow<Runtime>;
 
 const WINDOW: &str = "main";
 const BACKGROUND: Color = Color(9, 9, 10, 255);
@@ -20,6 +34,7 @@ struct Shell {
     start_page: Mutex<Option<Url>>,
     core: Mutex<Option<CoreAddress>>,
     allowed: Mutex<Vec<String>>,
+    sign_out_warning: Mutex<Option<String>>,
 }
 
 fn held<T>(place: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -28,7 +43,13 @@ fn held<T>(place: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Shell {
     fn new(vault: DeviceVault) -> Self {
-        Shell { phone: Phone::new(vault), start_page: Mutex::default(), core: Mutex::default(), allowed: Mutex::default() }
+        Shell {
+            phone: Phone::new(vault),
+            start_page: Mutex::default(),
+            core: Mutex::default(),
+            allowed: Mutex::default(),
+            sign_out_warning: Mutex::default(),
+        }
     }
 
     fn core(&self) -> Option<CoreAddress> {
@@ -70,9 +91,8 @@ fn may_go_to(app: &AppHandle, url: &Url) -> bool {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_opener::init()).plugin(device::init());
+fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
+    let builder = builder.plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_opener::init()).plugin(device::init());
     #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
     builder
@@ -103,6 +123,10 @@ pub fn run() {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the app could not start");
+}
+
+#[cfg(not(test))]
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    assemble(tauri::Builder::default()).run(tauri::generate_context!()).expect("the app could not start");
 }

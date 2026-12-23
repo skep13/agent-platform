@@ -1,10 +1,10 @@
-use crate::{allow_phone_page, device, held, open_in_browser, Shell};
+use crate::{allow_phone_page, device, held, open_in_browser, AppHandle, Shell, WebviewWindow};
 use phone_link::{
     address::{read_share_link, Invitation},
-    phone::{Notice, Opening, SignedOut},
+    phone::{Notice, Opening},
 };
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::State;
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 
 const ONLY_THE_PHONE_PAGE: &str = "only the phone page of the paired core may do this";
@@ -15,6 +15,7 @@ const NOT_ALLOWED_BY_PHONE: &str = "Notifications are not allowed for this app. 
 pub enum Opened {
     NotPaired,
     Opening,
+    LeftBehind { text: String },
     Problem { address: Option<String>, text: String },
 }
 
@@ -57,6 +58,9 @@ fn go_to_start_page(window: &WebviewWindow, shell: &Shell) -> Result<(), String>
 pub fn open_phone(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<Opened, String> {
     let here = window.url().map_err(|error| error.to_string())?;
     held(&shell.start_page).get_or_insert(here);
+    if let Some(text) = held(&shell.sign_out_warning).take() {
+        return Ok(Opened::LeftBehind { text });
+    }
     go_to_phone_page(&app, &window, &shell)
 }
 
@@ -72,18 +76,18 @@ pub fn pair_phone(shell: State<'_, Shell>, address: String, code: String, accept
 }
 
 #[tauri::command(async)]
-pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<SignedOut, String> {
+pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<Option<String>, String> {
     let is_on_start_page = on_start_page(&window, &shell)?;
     if !is_on_start_page {
         on_phone_page(&window, &shell)?;
     }
-    let done = shell.phone.sign_out()?;
     *held(&shell.core) = None;
-    device::wipe_web_data(&app, &window)?;
+    let warning = shell.phone.sign_out(device::web_data(&app, &window)).warning();
     if !is_on_start_page {
+        held(&shell.sign_out_warning).clone_from(&warning);
         go_to_start_page(&window, &shell)?;
     }
-    Ok(done)
+    Ok(warning)
 }
 
 #[tauri::command(async)]
@@ -91,7 +95,7 @@ pub fn sign_in_again(app: AppHandle, window: WebviewWindow, shell: State<'_, She
     on_phone_page(&window, &shell)?;
     match go_to_phone_page(&app, &window, &shell)? {
         Opened::Opening => Ok(()),
-        Opened::NotPaired | Opened::Problem { .. } => go_to_start_page(&window, &shell),
+        Opened::NotPaired | Opened::LeftBehind { .. } | Opened::Problem { .. } => go_to_start_page(&window, &shell),
     }
 }
 

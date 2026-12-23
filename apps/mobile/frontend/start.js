@@ -1,4 +1,4 @@
-const PARTS = ["working", "problem", "pair", "confirm"];
+const PARTS = ["working", "problem", "left", "pair", "confirm"];
 const CAMERA_REFUSED = "The camera is not allowed for this app. Allow it in the phone's settings, or type the address and the code.";
 const NO_CAMERA = "The camera could not be used here. Type the address and the code.";
 
@@ -25,11 +25,17 @@ function showProblem(text, address) {
   show("problem");
 }
 
+function showLeftBehind(text) {
+  part("left-text").textContent = text;
+  show("left");
+}
+
 async function open() {
   show("working");
   try {
     const opened = await call("open_phone");
     if (opened.state === "notPaired") showPairing();
+    if (opened.state === "leftBehind") showLeftBehind(opened.text);
     if (opened.state === "problem") showProblem(opened.text, opened.address);
   } catch (error) {
     showProblem(wordsOf(error));
@@ -91,15 +97,20 @@ async function pair() {
   }
 }
 
-part("retry").addEventListener("click", open);
-part("forget").addEventListener("click", async () => {
+async function signOut() {
   try {
-    await call("sign_out");
-    showPairing();
+    const warning = await call("sign_out");
+    if (warning) showLeftBehind(warning);
+    else showPairing();
   } catch (error) {
     showProblem(wordsOf(error));
   }
-});
+}
+
+part("retry").addEventListener("click", open);
+part("go-on").addEventListener("click", open);
+part("forget").addEventListener("click", signOut);
+part("wipe-again").addEventListener("click", signOut);
 part("scan").addEventListener("click", scan);
 part("stop-scan").addEventListener("click", async () => {
   stopLooking();

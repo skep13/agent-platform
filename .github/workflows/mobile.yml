@@ -10,13 +10,14 @@ permissions:
 jobs:
   link:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with: { toolchain: stable }
-      - run: cargo test --locked -p phone-link
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev
+      - run: cargo test --locked --workspace
         working-directory: apps/mobile/src-tauri
   android:
     runs-on: ubuntu-latest

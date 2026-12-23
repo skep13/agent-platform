@@ -54,9 +54,10 @@ The address, the token, its name and the notification choice are one entry:
 - **iPhone:** a Keychain item for this device only, readable while the phone is unlocked. iOS keeps
   Keychain items when an app is deleted, so sign out before you delete the app.
 
-**Sign out** removes that entry, wipes the web view's cookies, storage and cache, and ends the
-token on the core. If the core cannot be reached, the phone is wiped all the same and the app says
-that the token is still there; revoke it on the computer.
+**Sign out** removes that entry first, then wipes the web view's cookies, storage and cache and the
+notifications on show, and then ends the token on the core. Each step runs even when another one
+fails. When something could not be wiped, or the core did not confirm that the token has ended, the app's
+first page says so and offers to wipe again. If the computer still lists the token, end it there.
 
 At each start the app checks the token with the core, opens the core's page and signs in with it.
 The page trades the token for its usual session cookie and drops it from the address.
@@ -74,8 +75,9 @@ A page of the paired core can call six functions, and nothing else of the phone:
 | `notify_task` | Shows one of three fixed texts |
 
 They are open only to the paired address, and each call checks again that the window shows that
-address at `/`, so a shared page or a preview from the same core cannot use them. Pairing and the
-camera belong to the app's own first page, not to any page of a core. Links to other sites open in the
+address at `/`, so a shared page or a preview from the same core cannot use them.
+
+Pairing and the camera belong to the app's own first page, not to any page of a core. Links to other sites open in the
 phone's browser. No other app can start a pairing: the app registers no link of its own.
 
 ## Notifications

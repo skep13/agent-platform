@@ -1,5 +1,5 @@
-use crate::Shell;
-use phone_link::vault::Vault;
+use crate::{AppHandle, Runtime, Shell, WebviewWindow};
+use phone_link::{vault::Vault, wipe::WipeStep};
 use security_framework::{
     access_control::{ProtectionMode, SecAccessControl},
     base::Error,
@@ -7,7 +7,7 @@ use security_framework::{
 };
 use tauri::{
     plugin::{Builder, TauriPlugin},
-    AppHandle, Manager, WebviewWindow, Wry,
+    Manager,
 };
 use tauri_plugin_notification::NotificationExt;
 
@@ -36,7 +36,7 @@ impl Vault for DeviceVault {
         self.clear()?;
         let failed = |error: Error| format!("The Keychain could not keep the phone's token: {error}");
         let mut options = PasswordOptions::new_generic_password(SERVICE, ACCOUNT);
-        options.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly), NO_EXTRA_CONDITIONS as _).map_err(failed)?);
+        options.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly), NO_EXTRA_CONDITIONS as _).map_err(failed));
         set_generic_password_options(secret.as_bytes(), options).map_err(failed)
     }
 
@@ -45,7 +45,7 @@ impl Vault for DeviceVault {
     }
 }
 
-pub fn init() -> TauriPlugin<Wry> {
+pub fn init() -> TauriPlugin<Runtime> {
     Builder::new("device")
         .setup(|app, _| {
             app.manage(Shell::new(DeviceVault));
@@ -54,9 +54,11 @@ pub fn init() -> TauriPlugin<Wry> {
         .build()
 }
 
-pub fn wipe_web_data(app: &AppHandle, window: &WebviewWindow) -> Result<(), String> {
-    app.notification().remove_all_active().map_err(|error| error.to_string())?;
-    window.clear_all_browsing_data().map_err(|error| error.to_string())
+pub fn web_data<'a>(app: &'a AppHandle, window: &'a WebviewWindow) -> Vec<WipeStep<'a>> {
+    vec![
+        WipeStep::new("the cookies, storage and cache of your core's pages", || window.clear_all_browsing_data().map_err(|error| error.to_string())),
+        WipeStep::new("the notifications on show", || app.notification().remove_all_active().map_err(|error| error.to_string())),
+    ]
 }
 
 pub fn forget_way_back(_: &AppHandle) {}
