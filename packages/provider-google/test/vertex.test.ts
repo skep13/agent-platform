@@ -21,6 +21,7 @@ const replies: ((res: ServerResponse) => void)[] = [];
 let server: Server;
 let provider: ProviderInfo;
 let home: string;
+let isSignInSlow = false;
 
 const json = (status: number, body: unknown) => (res: ServerResponse) => {
   res.writeHead(status, { "content-type": "application/json", "Metadata-Flavor": "Google" });
@@ -31,6 +32,7 @@ const reply = (parts: unknown[]) => ({ candidates: [{ content: { role: "model", 
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    if (req.url?.startsWith("/computeMetadata/") && isSignInSlow) return;
     if (req.url?.startsWith("/computeMetadata/")) return json(200, { access_token: TOKEN, expires_in: 3600, token_type: "Bearer" })(res);
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -50,6 +52,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  isSignInSlow = false;
   seen.length = 0;
   replies.length = 0;
   home = mkdtempSync(join(tmpdir(), "annex-vertex-"));
@@ -93,6 +96,16 @@ describe("Gemini on Vertex AI", () => {
     await adapter.listModels(provider, {}, 3000);
     expect(seen).toHaveLength(2);
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
+  });
+
+  it("does not wait for a sign-in that takes its time when it is stopped", async () => {
+    isSignInSlow = true;
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    const started = performance.now();
+    await expect(adapter.turn({ provider, model: MODEL, messages: [hello], signal: stop.signal }, {})).rejects.toThrow(/: stopped$/);
+    expect(performance.now() - started).toBeLessThan(2000);
+    server.closeAllConnections();
   });
 
   it("does not take a model name that is refused for a missing sign-in", async () => {

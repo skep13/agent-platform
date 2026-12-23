@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { BedrockClient } from "@aws-sdk/client-bedrock";
+import { BedrockRuntimeClient } from "@aws-sdk/client-bedrock-runtime";
 import type { ProviderAdapter } from "../../core/src/adapters.js";
 import { adapter, type AgentMessage, type ProviderInfo, type TurnRequest } from "../src/index.js";
 
@@ -117,6 +119,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   seen.length = 0;
   replies.length = 0;
   home = mkdtempSync(join(tmpdir(), "annex-bedrock-"));
@@ -130,6 +133,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  expect(vi.mocked(console.warn).mock.calls, "nothing the AWS client warns about is printed").toEqual([]);
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(home, { recursive: true, force: true });
 });
@@ -321,6 +326,46 @@ describe("streaming", () => {
   });
 });
 
+describe("stopping", () => {
+  it.skipIf(process.platform === "win32")("does not wait for a sign-in that takes its time", async () => {
+    writeFileSync(join(home, ".aws/config"), "[profile slow]\ncredential_process = sleep 3\n");
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    const started = performance.now();
+    expect(await failureOf(adapter.turn(ask({ provider: { ...provider, profile: "slow" }, signal: stop.signal }), {}))).toMatch(/: stopped$/);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(seen).toEqual([]);
+  });
+
+  it("reports nothing from a reply that comes after the stop", async () => {
+    const stop = new AbortController();
+    const reported: unknown[] = [];
+    let answerLate = () => {};
+    vi.spyOn(BedrockRuntimeClient.prototype, "send").mockImplementation((() => new Promise((resolve) => {
+      answerLate = () => resolve({ output: { message: { content: [{ text: "late" }] } }, stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } });
+    })) as never);
+    const work = failureOf(adapter.turn(ask({ signal: stop.signal, onUsage: (usage) => reported.push(usage) }), {}));
+    await vi.waitFor(() => expect(BedrockRuntimeClient.prototype.send).toHaveBeenCalled());
+    stop.abort();
+    answerLate();
+    expect(await work).toMatch(/: stopped$/);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(reported).toEqual([]);
+  });
+
+  it("closes each client once its call ends, whether it worked or not", async () => {
+    const runtimeClosed = vi.spyOn(BedrockRuntimeClient.prototype, "destroy");
+    const controlClosed = vi.spyOn(BedrockClient.prototype, "destroy");
+    replies.push(converse([{ text: "ok" }]), json(400, {}, "ValidationException"), json(200, { modelSummaries: [] }), json(200, { inferenceProfileSummaries: [] }));
+    await adapter.turn(ask(), {});
+    expect(runtimeClosed).toHaveBeenCalledTimes(1);
+    await failureOf(adapter.turn(ask(), {}));
+    expect(runtimeClosed).toHaveBeenCalledTimes(2);
+    await adapter.listModels({ ...provider, baseUrl: controlAddress }, {}, 3000);
+    expect(controlClosed).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("failures", () => {
   it("gives the status and name, says what to do about access, and never repeats the service's words", async () => {
     replies.push(json(403, { message: SECRET }, "AccessDeniedException"), json(400, { message: SECRET }, "ValidationException"));
@@ -386,6 +431,16 @@ describe("the model list", () => {
     expect(await listed("us-east-1")).toEqual([`us.${id}`]);
     expect(await listed("us-gov-west-1")).toEqual([`us-gov.${id}`]);
     expect(await adapter.listModels({ ...provider, include: [`global.${id}`] }, {}, 2000)).toEqual([`global.${id}`]);
+  });
+
+  it("asks the region's own Bedrock address, not the one models run on", async () => {
+    const asked: string[] = [];
+    vi.spyOn(BedrockClient.prototype, "send").mockImplementation(async function (this: BedrockClient) {
+      asked.push((await this.config.endpoint!()).hostname);
+      return {};
+    } as never);
+    await adapter.listModels({ ...provider, baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com" }, {}, 3000);
+    expect(new Set(asked)).toEqual(new Set(["bedrock.eu-west-1.amazonaws.com"]));
   });
 
   it("takes the names in include as they are once there is a sign-in", async () => {

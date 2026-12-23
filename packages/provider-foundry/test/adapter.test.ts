@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -68,6 +68,21 @@ function variablesReadBy(entry: string): string[] {
   return [...source.matchAll(/readEnv\)?\(["']([A-Z_]+)["']\)/g)].map((match) => match[1]!);
 }
 
+async function withClientsNoted(note: (options: object) => void): Promise<void> {
+  vi.doMock("openai", async (importOriginal) => {
+    const original = await importOriginal<typeof import("openai")>();
+    class Noted extends original.default {
+      constructor(options: object) {
+        note(options);
+        super(options);
+      }
+    }
+    return { ...original, default: Noted };
+  });
+  vi.resetModules();
+  adapter = (await import("../src/index.js")).adapter;
+}
+
 function standInAzureCli(script: string): void {
   writeFileSync(join(folder, "az"), `#!/bin/sh\n${script}\n`);
   chmodSync(join(folder, "az"), 0o755);
@@ -106,6 +121,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  vi.doUnmock("openai");
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   rmSync(folder, { recursive: true, force: true });
 });
@@ -135,6 +152,18 @@ describe("signing in", () => {
     expect(seen).toHaveLength(2);
     expect(JSON.stringify(seen)).not.toMatch(/another-|gateway/i);
     expect(process.env.OPENAI_CUSTOM_HEADERS).toContain("another-secret");
+  });
+
+  it("prints nothing of its own, whatever the environment asks for", async () => {
+    vi.stubEnv("OPENAI_LOG", "debug");
+    const settings: { logger?: object; logLevel?: string }[] = [];
+    await withClientsNoted((options) => settings.push(options));
+    const printed = (["debug", "info", "warn", "error", "log"] as const).map((name) => vi.spyOn(console, name).mockImplementation(() => {}));
+    replies.push(completion({ content: "Hello." }));
+    await adapter.chat(question(), { apiKey: KEY });
+    for (const write of Object.values(settings[0]!.logger!)) (write as (text: string) => void)(KEY);
+    expect(printed.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    expect(settings[0]!.logLevel).toBe("off");
   });
 
   it.skipIf(process.platform === "win32")("uses the Entra sign-in of the Azure CLI, asks it for the Foundry scope, and keeps the token until it is due", async () => {
@@ -237,6 +266,66 @@ describe("streaming", () => {
     const stop = new AbortController();
     expect(await failureOf(adapter.turn(ask({ signal: stop.signal, onText: () => stop.abort() }), { apiKey: KEY }))).toMatch(/: stopped$/);
     expect(await failureOf(adapter.turn(ask({ timeoutMs: 200, onText: () => {} }), { apiKey: KEY }))).toMatch(/: no reply within 200 ms$/);
+  });
+});
+
+describe("stopping", () => {
+  it.skipIf(process.platform === "win32")("does not wait for a sign-in that takes its time, and makes no client with a token that comes later", async () => {
+    let made = 0;
+    await withClientsNoted(() => made++);
+    standInAzureCli(`sleep 1\necho '{"accessToken":"${ENTRA_TOKEN}","expires_on":${Math.floor(Date.now() / 1000) + 3600}}'\ntouch '${join(folder, "answered")}'`);
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    const started = performance.now();
+    expect(await failureOf(adapter.chat({ ...question(), signal: stop.signal }, {}))).toMatch(/: stopped$/);
+    expect(performance.now() - started).toBeLessThan(900);
+    await vi.waitFor(() => expect(existsSync(join(folder, "answered"))).toBe(true), { timeout: 5000 });
+    replies.push(completion({ content: "next" }));
+    expect(await adapter.chat(question(), {})).toBe("next");
+    expect(made).toBe(1);
+    expect(seen).toHaveLength(1);
+  });
+
+  it("passes on no text and no usage that its client still sends after the stop", async () => {
+    let stop = new AbortController();
+    const reported: unknown[] = [];
+    const usage = { prompt_tokens: 1, completion_tokens: 1 };
+    const late = { choices: [{ finish_reason: "stop", message: { content: "late" } }], usage };
+    let sent = 0;
+    const answerAfterStop = async () => {
+      stop.abort();
+      sent++;
+      return late;
+    };
+    const stream = () => {
+      const listeners: Record<string, ((value: unknown) => void)[]> = { content: [], chunk: [] };
+      return {
+        on: (name: string, listener: (value: unknown) => void) => listeners[name]!.push(listener),
+        finalChatCompletion: async () => {
+          const completed = await answerAfterStop();
+          for (const listener of listeners.content!) listener("late");
+          for (const listener of listeners.chunk!) listener({ choices: [], usage });
+          return completed;
+        },
+      };
+    };
+    vi.doMock("openai", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("openai")>()),
+      default: class {
+        chat = { completions: { create: answerAfterStop, stream } };
+      },
+    }));
+    vi.resetModules();
+    adapter = (await import("../src/index.js")).adapter;
+    const onUsage = (value: unknown) => reported.push(value);
+    for (const onText of [undefined, (text: string) => reported.push(text)]) {
+      stop = new AbortController();
+      const stopped = ask({ signal: stop.signal, onUsage, ...(onText ? { onText } : {}) });
+      expect(await failureOf(adapter.turn(stopped, { apiKey: KEY }))).toMatch(/: stopped$/);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    expect(sent).toBe(2);
+    expect(reported).toEqual([]);
   });
 });
 

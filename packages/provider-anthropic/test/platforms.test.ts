@@ -26,6 +26,7 @@ let vertex: ProviderInfo;
 let foundry: ProviderInfo;
 let folder: string;
 let adapter: ProviderAdapter;
+let isSignInSlow = false;
 
 const json = (status: number, body: unknown) => (res: ServerResponse) => {
   res.writeHead(status, { "content-type": "application/json", "Metadata-Flavor": "Google" });
@@ -62,6 +63,7 @@ function variablesReadBy(entry: string): string[] {
 
 beforeAll(async () => {
   server = createServer((req, res) => {
+    if (req.url?.startsWith("/computeMetadata/") && isSignInSlow) return;
     if (req.url?.startsWith("/computeMetadata/")) return json(200, { access_token: TOKEN, expires_in: 3600, token_type: "Bearer" })(res);
     const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -83,6 +85,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
+  isSignInSlow = false;
   seen.length = 0;
   replies.length = 0;
   folder = mkdtempSync(join(tmpdir(), "annex-platforms-"));
@@ -148,6 +151,18 @@ describe("the environment", () => {
     expect(seen).toHaveLength(4);
     expect(JSON.stringify(seen)).not.toMatch(/another-|gateway/i);
     expect(process.env.ANTHROPIC_CUSTOM_HEADERS).toContain("another-secret");
+  });
+});
+
+describe("stopping", () => {
+  it("does not wait for a sign-in that takes its time", async () => {
+    isSignInSlow = true;
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 100);
+    const started = performance.now();
+    await expect(adapter.chat({ ...ask(vertex), signal: stop.signal }, {})).rejects.toThrow(/: stopped$/);
+    expect(performance.now() - started).toBeLessThan(2000);
+    server.closeAllConnections();
   });
 });
 
