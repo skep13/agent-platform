@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { findChrome } from "../src/browser.js";
 import { clearProfiles } from "../src/job-browser.js";
 import { closeWorlds, drive, page, processesWith, profilesIn, removeProfiles, TIMEOUT_MS, until, world, type DriveOptions, type Pages } from "./job-browser-world.js";
@@ -109,6 +109,25 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
     const w = await world({ "shop.example/": page("x") }, { profiles: join(bin, "broken", "profiles") });
     await expect(async () => w.use("browser_open", { url: w.at("shop.example/") })).rejects.toThrow();
     expect(isListening(w.browser)).toBe(false);
+  });
+
+  it.runIf(process.platform !== "win32")("closes its gate before it ends Chrome and takes back its questions", async () => {
+    const w = await world({ "shop.example/": page("<button>Go</button>") }, { answer: () => new Promise(() => undefined) });
+    await w.use("browser_open", { url: w.at("shop.example/") });
+    const wasListening: [string, boolean][] = [];
+    void w.browser.whileOwnerDecides(async (until) => until.addEventListener("abort", () => wasListening.push(["question", isListening(w.browser)])));
+    const killForReal = process.kill.bind(process);
+    const kill = vi.spyOn(process, "kill").mockImplementation((pid, signal) => {
+      if (signal === "SIGKILL") wasListening.push(["Chrome", isListening(w.browser)]);
+      return killForReal(pid, signal);
+    });
+    try {
+      expect(isListening(w.browser)).toBe(true);
+      await w.browser.close();
+    } finally {
+      kill.mockRestore();
+    }
+    expect(wasListening).toEqual([["Chrome", false], ["question", false]]);
   });
 
   it("asks nothing more once it is closed", async () => {

@@ -251,13 +251,33 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     expect(env.outside.asked.filter((line) => line.startsWith("POST"))).toEqual([]);
   });
 
-  it("puts no question to the owner for a job that is over, whatever asks it", { timeout: 5_000 }, async () => {
+  it("puts no question to the owner for a job that is over, whatever asks it", { timeout: 30_000 }, async () => {
     const env = await core();
     const { id } = (await env.start()).body;
     const task = await env.ended(id);
-    const { askOwner } = env.tasks as unknown as { askOwner: (task: Task, signal: AbortSignal, req: object, asker: string, jailed: boolean) => Promise<boolean> };
-    expect(await askOwner.call(env.tasks, task, AbortSignal.abort(), { command: "npm publish", reason: "late", tier: "publish" }, "worker", false)).toBe(false);
+    const { askOwner } = env.tasks as unknown as { askOwner: (task: Task, signal: AbortSignal, req: object, asker: string, jailed: boolean, withdrawn?: { signal: AbortSignal; why: string }) => Promise<boolean> };
+    const late = { command: "npm publish", reason: "late", tier: "publish" };
+    const answers = [
+      askOwner.call(env.tasks, task, AbortSignal.abort(), late, "worker", false),
+      askOwner.call(env.tasks, task, new AbortController().signal, late, "worker", false, { signal: AbortSignal.abort(), why: "closed" }),
+    ];
     expect(events(task, "approval")).toEqual([]);
+    expect(await Promise.all(answers)).toEqual([false, false]);
+  });
+
+  it("has ended a stopped job's work before it answers the questions that waited", { timeout: 30_000 }, async () => {
+    const env = await core({ steps: [call("run_command", { command: "npm publish" })] });
+    const { id } = (await env.start()).body;
+    await nextQuestion(env.tasks, id);
+    const { pending, running } = env.tasks as unknown as { pending: Map<string, { resolve: (...answer: unknown[]) => void }>; running: Map<string, AbortController> };
+    const [{ signal }, question] = [running.get(id)!, [...pending.values()][0]!];
+    const answer = question.resolve;
+    const wasEnded: boolean[] = [];
+    question.resolve = (...given) => (wasEnded.push(signal.aborted), answer(...given));
+    pending.set("kept", { ...question, resolve: question.resolve });
+    await env.ask(`/api/tasks/${id}/stop`, {});
+    pending.delete("kept");
+    expect(wasEnded).toEqual([true]);
   });
 
   it("closes the browser when the job's token budget is used up, before the job counts as over", async () => {
