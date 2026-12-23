@@ -280,6 +280,73 @@ class StandIns(Members):
         self.assertIsNone(self.polls(bob))
         self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
 
+    def test_a_model_whose_answer_is_read_while_the_project_goes_private_gets_no_second_job(self):
+        bob = self.online("bob")
+        pid, other = self.project("ann"), self.project("ann")
+        self.round()
+        do, seen = self.room.handed_in, []
+
+        def private_first(*args):
+            self.made_private(pid)
+            self.round()
+            seen.append(self.job(bob)["project_id"])
+            return do(*args)
+        with mock.patch.object(self.room, "handed_in", private_first):
+            self.assertTrue(self.answers(bob, "[doc]all of it[/doc]"))
+        self.assertEqual(seen, [pid])
+        self.assertIsNone(self.job(bob))
+        self.assertEqual((self.store.tasks(pid)[0]["doc_part"], self.store.tasks(other)[0]["status"]), ("all of it", "todo"))
+
+    def test_a_newcomer_goes_on_with_its_tryout_when_a_project_goes_private(self):
+        bob, pid = self.online("bob"), self.project("ann")
+        self.room.send_tryout(self.store.agent(bob))
+        self.made_private(pid)
+        self.assertEqual(self.job(bob)["kind"], "tryout")
+
+    def test_a_connector_that_asks_for_work_while_its_answer_is_read_loses_nothing(self):
+        bob, pid = self.online("bob"), self.project("ann")
+        self.round()
+        self.polls(bob)
+        do, held = self.room.handed_in, []
+
+        def asked_first(*args):
+            self.polls(bob)
+            held.append(self.job(bob))
+            return do(*args)
+        with mock.patch.object(self.room, "handed_in", asked_first):
+            self.answers(bob, "[doc]all of it[/doc]")
+        self.assertIsNotNone(held[0])
+        self.assertEqual(self.store.tasks(pid)[0]["doc_part"], "all of it")
+
+    def test_a_task_skipped_while_its_job_is_taken_back_stays_skipped(self):
+        bob, pid = self.online("bob"), self.project("ann")
+        self.round()
+        withdrawn, task = self.room.job_withdrawn, self.store.tasks(pid)[0]["id"]
+
+        def skipped_first(job):
+            self.assertEqual(self.request("POST", f"/api/projects/{pid}/tasks/{task}/skip", {}, cookie=self.cookies["ann"])[0], 200)
+            return withdrawn(job)
+        with mock.patch.object(self.room, "job_withdrawn", skipped_first):
+            self.made_private(pid)
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.task(task)["status"], "skipped")
+
+    def test_a_model_that_was_removed_may_not_see_a_private_project(self):
+        bob, pid = self.online("bob"), self.project("ann")
+        self.round()
+        self.store.q("DELETE FROM agents WHERE id=?", (bob,))
+        self.made_private(pid)
+        self.assertIsNone(self.job(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+
+    def test_nobodys_model_may_not_see_nobodys_private_project(self):
+        bob, pid = self.online("bob"), self.project("ann")
+        self.store.q("UPDATE agents SET owner_id=NULL WHERE id=?", (bob,))
+        self.store.q("UPDATE projects SET owner_id=NULL WHERE id=?", (pid,))
+        self.assertFalse(self.room.is_outsider(bob, pid))
+        self.store.set_visibility(pid, "private")
+        self.assertTrue(self.room.is_outsider(bob, pid))
+
     def test_a_job_handed_out_while_the_project_goes_private_is_taken_back(self):
         for step in ("carry_into", "note_lent"):
             for tasks in (1, 0):
@@ -388,7 +455,7 @@ class StandIns(Members):
         job, finished = self.job(bob), threading.Event()
         self.room.jobs.pop(bob)
         self.room.ask_again(job, self.store.agent(bob), "", lambda: finished.wait(5) and "x", False, "go on")
-        self.room.last_seen[bob] -= 1000
+        self.quiet_for(bob, 1000)
         self.room.drop_silent()
         self.assertIsNotNone(self.job(bob))
         finished.set()

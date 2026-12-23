@@ -416,6 +416,70 @@ class OnTheHub(WithReader, Members):
         note = self.upload(pid, "a.txt", b"hello", self.cookies["ann"])[1]
         self.assertEqual((note["unread"], self.read_again(pid, note["id"])[0]), ("", 409))
 
+    def test_reading_a_pdf_again_that_has_its_text_costs_nothing(self):
+        pid = self.project("ann")
+        said = self.upload(pid, "a.pdf", pdf("Hello"), self.cookies["ann"])[1]
+        self.assertEqual(self.read_again(pid, said["id"])[0], 409)
+        self.assertEqual(len(self.calls("ann")), 1)
+
+    def test_text_that_was_read_meanwhile_is_kept(self):
+        pid = self.project("ann")
+        with mock.patch.object(pdftext, "read_pdf", side_effect=pdftext.PdfError("busy")):
+            uid = self.upload(pid, "a.pdf", pdf("Hello"), self.cookies["ann"])[1]["id"]
+
+        def another_was_first(data):
+            self.store.q("UPDATE uploads SET text='the first', unread='' WHERE id=?", (uid,))
+            raise pdftext.PdfError("slow")
+        with mock.patch.object(pdftext, "read_pdf", another_was_first):
+            self.assertEqual(self.read_again(pid, uid), (409, {"error": "that file was removed or read meanwhile"}))
+        kept = self.store.q("SELECT text, unread FROM uploads WHERE id=?", (uid,)).fetchone()
+        self.assertEqual((kept["text"], kept["unread"]), ("the first", ""))
+
+    def test_only_what_may_work_later_is_answered_with_try_later(self):
+        body = {"name": "a.pdf", "data": base64.b64encode(pdf("Hello")).decode()}
+        for reason, status in (("busy", 429), ("limit", 429), ("slow", 400), ("broken", 400)):
+            with self.subTest(reason=reason), mock.patch.object(pdftext, "read_pdf", side_effect=pdftext.PdfError(reason)):
+                self.assertEqual(self.request("POST", "/api/tools/read-document", body, cookie=self.cookies["ann"])[:2], (status, {"error": pdftext.WHY[reason]}))
+
+    def test_a_pdf_that_is_too_big_is_not_read(self):
+        body = {"name": "a.pdf", "data": base64.b64encode(pdf("x" * hub.tools.DOC_MAX_BYTES)).decode()}
+        with mock.patch.object(pdftext, "read_pdf") as read:
+            self.assertEqual(self.request("POST", "/api/tools/read-document", body, cookie=self.cookies["ann"])[0], 400)
+        read.assert_not_called()
+
+    def test_what_was_read_more_than_a_day_ago_no_longer_counts(self):
+        self.store.set("tools_per_day", "1")
+        pid, counted = self.project("ann"), []
+        for hours in (25, 23):
+            self.store.q("DELETE FROM tool_calls")
+            self.store.q("INSERT INTO tool_calls(ts, owner_id, tool, target, ok, ms) VALUES(?,?,?,'old.pdf',1,1)",
+                         (time.time() - hours * 3600, self.acct["ann"]["id"], reading.TOOL))
+            counted.append(self.upload(pid, "a.pdf", pdf("Hello"), self.cookies["ann"])[1]["has_text"])
+        self.assertEqual(counted, [True, False])
+
+    def test_two_files_sent_together_do_not_share_the_last_place(self):
+        pid, both, room_left = self.project("ann"), threading.Barrier(2), hub.Handler.no_place_for
+        for n in range(hub.UPLOAD_MAX_PER_PROJECT - 1):
+            self.store.q("INSERT INTO uploads(project_id, name, mime, size, data, created) VALUES(?, 'x', 'text/plain', 1, x'78', 1)", (pid,))
+        asked = threading.local()
+
+        def look(handler, *args):
+            refused = room_left(handler, *args)
+            if not hasattr(asked, "before"):
+                asked.before = True
+                both.wait(5)
+            else:
+                time.sleep(0.3)
+            return refused
+        said = []
+        with mock.patch.object(hub.Handler, "no_place_for", look):
+            sent = [threading.Thread(target=lambda n=n: said.append(self.upload(pid, f"{n}.txt", b"x", self.cookies["ann"])[0])) for n in range(2)]
+            for t in sent:
+                t.start()
+            for t in sent:
+                t.join()
+        self.assertEqual((sorted(said), len(self.uploaded(pid))), ([200, 400], hub.UPLOAD_MAX_PER_PROJECT))
+
     def test_blocked_words_are_found_when_it_is_read_again(self):
         self.store.set("blocked_words", "forbidden")
         pid = self.project("ann")
