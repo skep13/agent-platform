@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Small points of the review of the joined branch, and an uninstaller
+
+- A worker's `args` are now judged by the words its CLI gets. npm keeps the first `--` and every option before it for
+  itself, and npx keeps a `--` before the program, so `npm exec -- opencode run --standalone {task}` is refused. So is
+  an argument that only starts with `{task}` with no `--` before it. **An entry that worked before can be off now**; the
+  message says why.
+- One `--yes` or `-y` right after `npx` is allowed for opencode. This replaces what the entry below says.
+- `scripts/uninstall.sh` undoes `install.sh` ([SERVICE.md](SERVICE.md#removing-it)). Your data stays without `--data`.
+  When `install.sh` puts something new down, add it there too. It knows its own commands by the marker in their second
+  line and the folder they start, so keep both.
+- The trial scripts wait for their clean up after Ctrl+C and name what may be left. To start a program in a clean up,
+  give `trial.run` `isCleanUp: true`; without it, nothing starts once the trial ends.
+- Tests have 30 seconds (90 on Windows), from `test-limits.mjs`. Vitest's 5 were too few on a busy machine.
+- New tests for the task database at a stop, a fault after the start, and the webhook in the real core.
+- Not tried: the real opencode through npx, `uninstall.sh` on macOS or with a real systemd (a stand-in `systemctl`, the
+  real `annex`), `fresh-install.mjs` as a whole since it downloads the packages, real Docker, pnpm and yarn as
+  starters, and the PowerShell note in TRIALS.md on Windows.
+
 ### 2026-12-23 · drew-codes-things · The cloud providers joined, two gaps closed, and a trial guide
 
 - Bedrock, Vertex AI and Foundry are in the same line as the chat apps and the coding workers. Only docs clashed.
