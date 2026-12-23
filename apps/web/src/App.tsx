@@ -206,6 +206,8 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
           )}
         </Step>
       );
+    case "secret":
+      return <Step icon="⚿" title={<>Used the secret <b>{e.name}</b></>} meta={`${e.use} · ${time(e.at)}`} />;
     case "preview":
       return <Step icon="▣" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
     case "done":

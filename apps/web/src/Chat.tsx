@@ -5,13 +5,14 @@ import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
+import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
 import { PreviewPane, type Preview } from "./preview-pane";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | null;
-const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | "secrets" | null;
+const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 interface Command {
   name: string;
   hint: string;
@@ -223,6 +224,7 @@ export function Chat() {
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "preview") (setPreviews((all) => [...all.filter((p) => p.id !== e.preview.id), e.preview]), setPreviewId(e.preview.id), setPanel("preview"));
+      else if (e.type === "secret") add({ kind: "note", text: `Used the secret ${e.name}: ${e.use}` });
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
@@ -308,6 +310,7 @@ export function Chat() {
     { name: "schedule", hint: "Scheduled jobs", run: () => setPanel("schedules") },
     { name: "runs", hint: "Training runs", run: () => setPanel("runs") },
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
+    { name: "secrets", hint: "Keys the agent can use but never see", run: () => setPanel("secrets") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
     { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
@@ -509,6 +512,8 @@ export function Chat() {
             <h2>What it watches</h2>
             <button onClick={() => setPanel("runs")}>Training runs</button>
             <button onClick={() => setPanel("watchers")}>Watchers</button>
+            <h2>What it may use</h2>
+            <button onClick={() => setPanel("secrets")}>Secrets</button>
             <h2>Reach it from</h2>
             <a href="#phone">Phone</a>
             <button onClick={() => setPanel("telegram")}>Telegram</button>
@@ -684,6 +689,7 @@ export function Chat() {
           {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
           {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
           {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}
+          {panel === "secrets" && <Secrets />}
           {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "discord" && <DiscordSetup fail={fail} />}
           {panel === "files" && (
