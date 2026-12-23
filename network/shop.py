@@ -373,7 +373,7 @@ class HandlerShop:
             return self.send(200, out)
         if p == "/api/desktop":
             return self.send(200, room.desk_view(lambda r: self.may_see_run(r, role, x)))
-        m = re.fullmatch(r"/api/desktop/(frame|shot)/(\d+)", p)
+        m = re.fullmatch(r"/api/desktop/(frame|shot)/(\d{1,18})", p)
         if m:
             n, data, run = int(m.group(2)), None, None
             if m.group(1) == "frame":

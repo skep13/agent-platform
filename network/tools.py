@@ -8,6 +8,7 @@ import html.parser
 import http.client
 import io
 import ipaddress
+import json
 import re
 import socket
 import ssl
@@ -21,10 +22,40 @@ FETCH_TIMEOUT = 12
 FETCH_REDIRECTS = 4
 TEXT_MAX_CHARS = 60000
 DOC_MAX_BYTES = 5 * 1024 * 1024
+LARGEST_NUMBER = 2 ** 63 - 1
 
 
 class ToolError(Exception):
     pass
+
+
+def whole(given, otherwise=0):
+    try:
+        number = int(given)
+    except (TypeError, ValueError, OverflowError):
+        return otherwise
+    return number if abs(number) <= LARGEST_NUMBER else otherwise
+
+
+def _number(kind):
+    def read(text):
+        number = kind(text)
+        if not abs(number) <= LARGEST_NUMBER:
+            raise ValueError("that number is too large")
+        return number
+    return read
+
+
+def read_json(data):
+    return json.loads(data, parse_int=_number(int), parse_float=_number(float), parse_constant=_number(float))
+
+
+def address_of(url):
+    try:
+        u = urlparse(url)
+        return u, u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        raise ToolError("give a full http:// or https:// address") from None
 
 
 def public_ip(host, port):
@@ -69,12 +100,11 @@ class _PinnedTLS(http.client.HTTPSConnection):
 def fetch(url, resolve=public_ip):
     """GET a public page: (final url, content type, body bytes). Raises ToolError."""
     for _ in range(FETCH_REDIRECTS + 1):
-        u = urlparse(url)
+        u, port = address_of(url)
         if u.scheme not in ("http", "https") or not u.hostname:
             raise ToolError("give a full http:// or https:// address")
         if u.username or u.password:
             raise ToolError("addresses with a login in them aren't read")
-        port = u.port or (443 if u.scheme == "https" else 80)
         ip = resolve(u.hostname, port)
         conn = (_PinnedTLS if u.scheme == "https" else _Pinned)(u.hostname, ip, port, FETCH_TIMEOUT)
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")

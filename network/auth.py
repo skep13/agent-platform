@@ -41,7 +41,7 @@ def _totp_at(secret, counter):
 def totp_check(secret, code, last_step=0):
     """The 30-second step the code matched (one step either side allowed), or 0.
     A step at or before last_step is refused, so a code can't be used twice."""
-    code = "".join(c for c in str(code) if c.isdigit())
+    code = "".join(c for c in str(code) if c.isascii() and c.isdigit())
     if not secret or len(code) != 6:
         return 0
     now = int(time.time() // 30)

@@ -47,7 +47,7 @@ def clean_hours(given):
     if given.get("hours") is not None:
         try:
             hours = float(given["hours"])
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             hours = 0
         if not LEAST_HOURS <= hours <= MOST_HOURS:
             raise ValueError("hours a day: from half an hour to 24")

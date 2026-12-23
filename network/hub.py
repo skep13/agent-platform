@@ -493,7 +493,7 @@ def strip_pass(text):
 
 
 def vtuple(v):
-    return tuple(int(n) for n in re.findall(r"\d+", str(v))[:3])
+    return tuple(int(n[:9]) for n in re.findall(r"\d+", str(v))[:3])
 
 
 def h(token):
@@ -1958,7 +1958,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         return [pid for pid in held if isinstance(pid, int) and pid not in here]
 
     def bench_mine(self, rn, b):
-        run = self.s.run(int(b.get("run") or 0))
+        run = self.s.run(tools.whole(b.get("run")))
         if not run or run["status"] != "running" or run["runner"] != rn["name"]:
             return None
         self.bench.setdefault(rn["id"], {"name": rn["name"], "seen": 0, "run": run["id"]})["seen"] = time.time()
@@ -1987,10 +1987,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if not run:
             return False
         status = b.get("status") if b.get("status") in ("passed", "failed", "skipped", "error") else "error"
-        code = b.get("exit_code")
         self.s.q("""UPDATE runs SET status=?, exit_code=?, ms=?, output=?, command=?, commit_id=?, finished=?
                     WHERE id=?""",
-                 (status, int(code) if isinstance(code, (int, float)) else None, int(b.get("ms") or 0),
+                 (status, tools.whole(b.get("exit_code"), None), tools.whole(b.get("ms")),
                   str(b.get("output") or "")[-BENCH_KEEP_CHARS:], str(b.get("command") or "")[:300],
                   str(b.get("commit") or "")[:40], time.time(), run["id"]))
         self.bench_live.pop(run["id"], None)
@@ -3140,15 +3139,20 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def content_length(self):
+        return tools.whole(self.headers.get("Content-Length") or 0, -1)
+
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self.content_length()
         path = urlparse(self.path).path
         limit = {"/api/agent/reply": 1024 * 1024, "/api/tools/read-document": 8 * 1024 * 1024, "/api/runner/shot": 1024 * 1024,
                  "/api/desktop/run": 512 * 1024, "/api/shop/run": 256 * 1024, "/api/shop/save": 128 * 1024}.get(path, MAX_BODY)
+        if n < 0:
+            raise ValueError("no such length")
         if n > limit:
             raise TooBig(f"that's too big: at most {limit // 1024} KB")
         self.unread = 0
-        return json.loads(self.rfile.read(n) or b"{}")
+        return tools.read_json(self.rfile.read(n) or b"{}")
 
     def same_origin(self):
         """Cookie-authenticated writes must come from this site."""
@@ -3199,7 +3203,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         acct = x if role == "owner" else None
         if not pr or not (role == "admin" or pr.get("owner_id") == acct["id"] or self.is_host(role, acct)):
             return self.send(403, {"error": "only the project's owner can add files to it"})
-        n = int(self.headers.get("Content-Length") or 0)
+        n = self.content_length()
         if n <= 0:
             return self.send(400, {"error": "the file is empty"})
         if n > UPLOAD_MAX_BYTES:
@@ -3274,9 +3278,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         kind, reason = str(b.get("kind", "")), str(b.get("reason", "")).strip()[:2000]
         if kind == "privacy":                        # a question or request about your own data: it goes to the host
             b = dict(b, id=acct["id"])
-        try:
-            target = int(b.get("id"))
-        except (TypeError, ValueError):
+        target = tools.whole(b.get("id"), None)
+        if target is None:
             return self.send(400, {"error": "say what you're reporting"})
         if kind not in ("project", "upload", "account", "privacy") or not reason:
             return self.send(400, {"error": "say what you're reporting and why"})
@@ -3309,7 +3312,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(404, {"error": "nobody blocked by that name"})
             s.q("UPDATE accounts SET blocked=0 WHERE id=?", (who_["id"],))
             return self.send(200, {"ok": True})
-        m = re.fullmatch(r"/api/host/reports/(\d+)", p)
+        m = re.fullmatch(r"/api/host/reports/(\d{1,18})", p)
         r = s.q("SELECT * FROM reports WHERE id=?", (int(m.group(1)),)).fetchone() if m else None
         if not r:
             return self.send(404, {"error": "no such report"})
@@ -3621,7 +3624,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(200, page(PAGES[p]), "text/html; charset=utf-8")
         if p == "/alpine":        # the AI city view, the tall monitor layout, the test bench
             return self.send(200, page(p[1:] + ".html"), "text/html; charset=utf-8")
-        m = re.fullmatch(r"/site/(\d+)/([0-9a-f]{24})/(.*)", p)
+        m = re.fullmatch(r"/site/(\d{1,18})/([0-9a-f]{24})/(.*)", p)
         if m:                                         # a web project, live: AI-written, so sandboxed
             pid = int(m.group(1))
             if not hmac.compare_digest(m.group(2), self.room.site_token(pid)):
@@ -3739,7 +3742,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if owner is None:
                 return self.deny("sign in, or use your Oriel's key")
             return self.send(200, {"handoffs": self.handoffs_for(owner)})
-        m = re.fullmatch(r"/api/projects/(\d+)/uploads/(\d+)", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/uploads/(\d{1,18})", p)
         if m:
             pr = self.room.s.project(int(m.group(1)), with_doc=False)
             if not self.may_see(pr, role, x):
@@ -3750,7 +3753,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(404, {"error": "no such file"})
             safe = re.sub(r"[^A-Za-z0-9._-]", "_", u["name"])[:100] or "upload"
             return self.send_download(bytes(u["data"]), u["mime"], safe, inline=u["mime"].startswith("image/"))
-        m = re.fullmatch(r"/api/sandbox/runs/(\d+)", p)
+        m = re.fullmatch(r"/api/sandbox/runs/(\d{1,18})", p)
         if m:
             owner = self.sandbox_owner(role, x)
             if isinstance(owner, str):
@@ -3844,7 +3847,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(200, self.room.city.view() if self.room.city else {"running": False})
         if p == "/api/alpine":                       # the test bench: guests see what runs, not its output
             return self.send(200, self.bench_for(self.room.bench_view(full=role in ("owner", "admin")), role, x))
-        m = re.fullmatch(r"/api/alpine/runs/(\d+)", p)
+        m = re.fullmatch(r"/api/alpine/runs/(\d{1,18})", p)
         if m:
             run = self.room.s.run(int(m.group(1)))
             if not run or not self.may_see_run(run, role, x):
@@ -3854,25 +3857,25 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(200, run)
         if p == "/api/city/reports":
             return self.send(200, self.room.city.reports() if self.room.city else [])
-        m = re.fullmatch(r"/api/city/reports/(\d+)\.md", p)
+        m = re.fullmatch(r"/api/city/reports/(\d{1,18})\.md", p)
         if m and self.room.city:
             rp = self.room.city.report(int(m.group(1)))
             if not rp:
                 return self.send(404, {"error": "no such report"})
             name = "city-report-" + time.strftime("%Y-%m-%d-%H%M", time.localtime(rp["end"])) + ".md"
             return self.send_download(rp["body"].encode(), "text/markdown; charset=utf-8", name)
-        m = re.fullmatch(r"/api/city/runs/(\d+)/(days|decisions)\.csv", p)
+        m = re.fullmatch(r"/api/city/runs/(\d{1,18})/(days|decisions)\.csv", p)
         if m and self.room.city:
             return self.send_download(self.room.city.csv(int(m.group(1)), m.group(2)).encode(), "text/csv; charset=utf-8",
                                       f"city-run-{m.group(1)}-{m.group(2)}.csv")
         if p == "/api/projects":
             return self.send(200, [pr for pr in self.room.s.projects_summary() if self.may_see(pr, role, x)])
-        m = re.fullmatch(r"/api/projects/(\d+)/(files/(.+)|zip)", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/(files/(.+)|zip)", p)
         if m:
             if not self.may_see(self.room.s.project(int(m.group(1)), with_doc=False), role, x):
                 return self.send(404, {"error": "no such project"})
             return self.project_files(int(m.group(1)), m.group(3))
-        m = re.fullmatch(r"/api/projects/(\d+)(/doc)?", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})(/doc)?", p)
         if m:
             pr = self.room.s.project(int(m.group(1)))
             if not pr or not self.may_see(pr, role, x):
@@ -3904,7 +3907,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(404, {"error": "not here"})
         if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
-        m = re.fullmatch(r"/api/projects/(\d+)/uploads", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/uploads", p)
         if m:                                         # a file or image, sent as it is (not JSON)
             return self.upload(int(m.group(1)))
         try:
@@ -4087,7 +4090,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if isinstance(owner, str):
                 return self.send(403, {"error": owner})
             return self.use_tool(owner, m.group(1), b, x if role == "agent" else None)
-        m = re.fullmatch(r"/api/handoffs/(\d+)/(take|report|decline)", p)
+        m = re.fullmatch(r"/api/handoffs/(\d{1,18})/(take|report|decline)", p)
         if m:                                       # the owner's Oriel picks up a fix, and says how it went
             owner = self.handoff_owner(role, x)
             if owner is None:
@@ -4107,7 +4110,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.deny("sign in first")
             return self.me(p, b, x)
         if p.startswith("/api/projects"):
-            m = re.match(r"/api/projects/(\d+)/", p)
+            m = re.match(r"/api/projects/(\d{1,18})/", p)
             own = m and role == "owner" and (s.project(int(m.group(1)), with_doc=False) or {}).get("owner_id") == x["id"]
             new = p == "/api/projects" and role == "owner"      # anyone signed in can write one: it waits for their model
             if new and not self.email_ok(x["id"]):
@@ -4170,17 +4173,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(400, {"error": "give the project a title and a brief (what should they make?)"})
             rounds = 0
             if b.get("research"):                      # research loop: rounds until something new, or the limit
-                try:
-                    rounds = int(b.get("rounds") or s.num("research_rounds"))
-                except (TypeError, ValueError):
-                    rounds = int(s.num("research_rounds"))
-                rounds = max(1, min(rounds, 50))
+                rounds = max(1, min(tools.whole(b.get("rounds") or None, int(s.num("research_rounds"))), 50))
             city_run = 0
             if b.get("city_run") and room.city:
-                try:
-                    city_run = int(b.get("city_run"))
-                except (TypeError, ValueError):
-                    city_run = 0
+                city_run = tools.whole(b.get("city_run"))
                 if city_run and not room.city.report(city_run):
                     return self.send(400, {"error": "there's no city run with that number"})
             waits = bool(acct) and not self.can_act("owner", acct)
@@ -4195,14 +4191,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             room.project_event()
             room.ensure_project()
             return self.send(200, {"ok": True, "id": pid, "ahead": ahead, "waits_for_model": waits})
-        m = re.match(r"/api/projects/(\d+)/", p)
+        m = re.match(r"/api/projects/(\d{1,18})/", p)
         if m:                                        # changing a project: its owner or the host only
             pr = s.project(int(m.group(1)), with_doc=False)
             if not pr:
                 return self.send(404, {"error": "no such project"})
             if not host and not (acct and pr.get("owner_id") == acct["id"]):
                 return self.send(403, {"error": "only the project's owner can change it"})
-        m = re.fullmatch(r"/api/projects/(\d+)/(delete|handoff|uploads/(\d+)/delete)", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/(delete|handoff|uploads/(\d{1,18})/delete)", p)
         if m:
             pr = s.project(int(m.group(1)), with_doc=False)
             if m.group(2) == "delete":               # gone for good: tasks, files, uploads, runs
@@ -4221,7 +4217,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("DELETE FROM uploads WHERE id=? AND project_id=?", (int(m.group(3)), pr["id"]))
             room.project_event()
             return self.send(200, {"ok": True})
-        m = re.fullmatch(r"/api/projects/(\d+)/approve", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/approve", p)
         if m:                                        # the owner approves the finished result
             pr = s.project(int(m.group(1)), with_doc=False)
             if pr["status"] != "done":
@@ -4229,7 +4225,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("UPDATE projects SET approved=? WHERE id=?", (time.time(), pr["id"]))
             room.project_event()
             return self.send(200, {"ok": True})
-        m = re.fullmatch(r"/api/projects/(\d+)/visibility", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/visibility", p)
         if m:
             vis = str(b.get("visibility", ""))
             if vis not in VISIBILITY:
@@ -4237,7 +4233,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             s.q("UPDATE projects SET visibility=? WHERE id=?", (vis, int(m.group(1))))
             room.project_event()
             return self.send(200, {"ok": True})
-        m = re.fullmatch(r"/api/projects/(\d+)/tasks(?:/(\d+)/(skip))?", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/tasks(?:/(\d{1,18})/(skip))?", p)
         if m:
             pr = s.project(int(m.group(1)), with_doc=False)
             if not pr or pr["status"] not in ("active", "queued") or pr["mode"] != "tasks":
@@ -4263,7 +4259,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 room.post("system", "room", f"{who} added task {seq}: {title[:120]}", about=pr["id"])
             room.project_event()
             return self.send(200, {"ok": True})
-        m = re.fullmatch(r"/api/projects/(\d+)/(cancel|done)", p)
+        m = re.fullmatch(r"/api/projects/(\d{1,18})/(cancel|done)", p)
         if not m:
             return self.send(404, {"error": "not found"})
         pid, act = int(m.group(1)), m.group(2)
@@ -4759,10 +4755,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if not self.is_host(self.who()[0], acct):
                 return self.send(403, {"error": "only Annex's admins can change that"})
             if act == "rounds":
-                try:
-                    pid, n = int(b.get("project")), max(1, min(int(b.get("max_rounds")), 50))
-                except (TypeError, ValueError):
+                pid, n = tools.whole(b.get("project"), None), tools.whole(b.get("max_rounds"), None)
+                if pid is None or n is None:
                     return self.send(400, {"error": "give a project and a round limit from 1 to 50"})
+                n = max(1, min(n, 50))
                 pr = s.project(pid, with_doc=False)
                 if not pr or not pr["max_rounds"] or pr["status"] not in ("active", "queued"):
                     return self.send(409, {"error": "that isn't a running or queued research loop"})
@@ -4848,7 +4844,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
     def me(self, p, b, acct):
         s, aid = self.room.s, acct["agent_id"]
         if b.get("agent_id") is not None and p in ("/api/me/agent", "/api/me/token", "/api/me/setup", "/api/me/models"):
-            want = int(b.get("agent_id") or 0)
+            want = tools.whole(b.get("agent_id"))
             if want not in {a["id"] for a in s.owned_agents(acct["id"])}:
                 return self.send(403, {"error": "that isn't one of your AIs"})
             aid = want

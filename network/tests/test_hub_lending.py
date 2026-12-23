@@ -28,7 +28,7 @@ class Rules(unittest.TestCase):
                 self.assertEqual(json.loads(saved) if saved else "", kept)
 
     def test_what_is_refused(self):
-        for given in ({"hours": 0}, {"hours": 25}, {"hours": "nan"}, {"hours": "lots"}, {"hours": []}, {"from": "22:00"}, {"from": "9:00", "to": "10:00"},
+        for given in ({"hours": 0}, {"hours": 25}, {"hours": "nan"}, {"hours": "lots"}, {"hours": []}, {"hours": 10 ** 400}, {"from": "22:00"}, {"from": "9:00", "to": "10:00"},
                       {"from": "24:00", "to": "10:00"}, {"from": "09:00", "to": "09:00"}, {"hours": 3, "zone": "Mars/Base"},
                       {"hours": 3, "zone": "../../etc/passwd"}, {"hours": 3, "zone": ["UTC"]}, {"hours": 3, "zone": "Europe"}, "all day", ["22:00"], 7):
             with self.subTest(given=given), self.assertRaises(ValueError):
