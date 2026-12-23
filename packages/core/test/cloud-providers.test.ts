@@ -233,10 +233,23 @@ describe("what the owner sees of a cloud", () => {
     });
     await registry.refresh();
     const checks = cloudDoctorChecks(config.providers, registry.providers());
-    expect(checks.map((check) => [check.name, check.ok])).toEqual([["Provider aws", false], ["Provider aws-work", true], ["Provider google-cloud", true], ["Provider azure", true]]);
+    expect(checks.map((check) => [check.name, check.ok])).toEqual([["Provider aws", false], ["Provider aws-work", true], ["Provider google-cloud", true], ["Provider azure", null]]);
     expect(checks[0]!.detail).toBe("AWS Bedrock, us-east-1, with your AWS sign-in: aws: no AWS sign-in was found");
     expect(checks[1]!.detail).toMatch(/signed in, 2 models$/);
-    expect(checks[3]!.detail).toMatch(/named in include are not checked until they are used$/);
+    expect(checks[3]!.detail).toMatch(/: key found, not tried yet; /);
     expect(readFileSync(new URL("../src/main.ts", import.meta.url), "utf8")).toMatch(/doctorChecks: async \(\) => \[\.\.\.cloudDoctorChecks\(config\.providers, registry\.providers\(\)\)/);
+  });
+
+  it("does not call a key or an AWS sign-in good before it was used", async () => {
+    const include = ["m"];
+    const config = normalizeConfig({ providers: [{ ...BEDROCK, include, apiKeyFile: "/etc/keys/k" }, { ...BEDROCK, id: "aws-own", include }, { ...FOUNDRY, id: "entra" }, { ...BEDROCK, id: "aws-listed", apiKeyEnv: "K" }] });
+    const registry = new Registry(config, async () => ["m"]);
+    await registry.refresh();
+    const checks = cloudDoctorChecks(config.providers, registry.providers());
+    expect(checks.map((check) => check.ok)).toEqual([null, null, true, true]);
+    expect(checks[0]!.detail).toMatch(/with the key in a file: key found, not tried yet; /);
+    expect(checks[1]!.detail).toMatch(/with your AWS sign-in: sign-in found, not tried yet; /);
+    expect(checks[2]!.detail).toMatch(/: signed in; the models named in include are not checked until they are used$/);
+    expect(checks[3]!.detail).toMatch(/: signed in, 1 models$/);
   });
 });

@@ -115,12 +115,18 @@ export function cloudRoute(provider: CloudProvider): string {
   return `${CLOUDS[provider.kind].name}, ${place}, with ${signInOf(provider)}`;
 }
 
+function signInResult(provider: CloudProvider, status: ProviderStatus | undefined): Pick<DoctorCheck, "ok" | "detail"> {
+  if (!status?.online) return { ok: false, detail: status?.error ?? "not asked yet" };
+  if (!provider.include?.length) return { ok: true, detail: `signed in, ${status.models} models` };
+  if (provider.apiKeyEnv || provider.apiKeyFile) return { ok: null, detail: "key found, not tried yet; it and the models named in include are checked when they are first used" };
+  if (provider.kind === "bedrock") return { ok: null, detail: "sign-in found, not tried yet; it and the models named in include are checked when they are first used" };
+  return { ok: true, detail: "signed in; the models named in include are not checked until they are used" };
+}
+
 export function cloudDoctorChecks(providers: ProviderConfig[], statuses: ProviderStatus[]): DoctorCheck[] {
   return providers.filter(isCloudProvider).map((provider) => {
-    const status = statuses.find((known) => known.id === provider.id);
-    const found = provider.include?.length ? "signed in; the models named in include are not checked until they are used" : `signed in, ${status?.models ?? 0} models`;
-    const detail = status?.online ? found : (status?.error ?? "not asked yet");
-    return { name: `Provider ${provider.id}`, ok: status?.online === true, detail: `${cloudRoute(provider)}: ${detail}` };
+    const { ok, detail } = signInResult(provider, statuses.find((known) => known.id === provider.id));
+    return { name: `Provider ${provider.id}`, ok, detail: `${cloudRoute(provider)}: ${detail}` };
   });
 }
 
