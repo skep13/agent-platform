@@ -33,7 +33,7 @@ export const DEFAULT_SUBSCRIPTIONS: SubscriptionConfig = {
   opencode: { ...COMMON, command: "opencode", args: [OPENCODE_RUN, OWN_SERVER, END_OF_OPTIONS, TASK_PLACEHOLDER], routeLabel: "opencode with your own sign-ins" },
   // ArtyCode's `-p` takes the prompt as its value; joined to the flag, a task that starts with "-" stays the prompt.
   // auto-edit lets it edit without asking but not run commands, since a -p run cannot answer a question.
-  artycode: { ...COMMON, command: "arty", args: ["--permission-mode", "auto-edit", `-p${TASK_PLACEHOLDER}`], routeLabel: "ArtyCode on your Arty brain" },
+  artycode: { ...COMMON, command: "arty", args: ["--permission-mode", "auto-edit", "--rules", "off", `-p${TASK_PLACEHOLDER}`], routeLabel: "ArtyCode on your Arty brain" },
 };
 
 function taskArgumentFollowsEndOfOptions(args: string[]): boolean {
