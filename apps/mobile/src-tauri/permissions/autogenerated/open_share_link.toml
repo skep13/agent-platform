@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-share-link"
+description = "Enables the open_share_link command without any pre-configured scope."
+commands.allow = ["open_share_link"]
+
+[[permission]]
+identifier = "deny-open-share-link"
+description = "Denies the open_share_link command without any pre-configured scope."
+commands.deny = ["open_share_link"]

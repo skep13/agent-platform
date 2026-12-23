@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "start-page",
+  "description": "The app's own first page: pair this phone, open the paired core, open a share link, sign out.",
+  "windows": ["main"],
+  "permissions": ["allow-open-phone", "allow-read-invitation", "allow-pair-phone", "allow-open-share-link", "allow-sign-out"]
+}

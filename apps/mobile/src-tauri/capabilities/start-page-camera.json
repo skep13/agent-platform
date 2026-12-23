@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "start-page-camera",
+  "description": "The app's own first page may scan a pairing code. No page of a core may use the camera.",
+  "windows": ["main"],
+  "platforms": ["android", "iOS"],
+  "permissions": ["barcode-scanner:allow-check-permissions", "barcode-scanner:allow-request-permissions", "barcode-scanner:allow-scan", "barcode-scanner:allow-cancel"]
+}

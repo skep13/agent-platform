@@ -1,0 +1,108 @@
+mod commands;
+mod device;
+
+use device::DeviceVault;
+use phone_link::{
+    address::{travel, CoreAddress, Travel},
+    phone::Phone,
+};
+use std::sync::{Mutex, MutexGuard};
+use tauri::{ipc::CapabilityBuilder, webview::PageLoadEvent, window::Color, AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_opener::OpenerExt;
+
+const WINDOW: &str = "main";
+const BACKGROUND: Color = Color(9, 9, 10, 255);
+const PHONE_APP_MARK: &str = "window.__ANNEX_PHONE_APP__ = true;";
+const PHONE_PAGE_PERMISSIONS: [&str; 6] = ["allow-sign-out", "allow-sign-in-again", "allow-open-share-link", "allow-notifications-on", "allow-set-notifications", "allow-notify-task"];
+
+struct Shell {
+    phone: Phone<DeviceVault>,
+    start_page: Mutex<Option<Url>>,
+    core: Mutex<Option<CoreAddress>>,
+    allowed: Mutex<Vec<String>>,
+}
+
+fn held<T>(place: &Mutex<T>) -> MutexGuard<'_, T> {
+    place.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl Shell {
+    fn new(vault: DeviceVault) -> Self {
+        Shell { phone: Phone::new(vault), start_page: Mutex::default(), core: Mutex::default(), allowed: Mutex::default() }
+    }
+
+    fn core(&self) -> Option<CoreAddress> {
+        held(&self.core).clone()
+    }
+}
+
+fn allow_phone_page(app: &AppHandle, shell: &Shell, core: &CoreAddress) -> Result<(), String> {
+    let pattern = core.access_pattern();
+    let mut allowed = held(&shell.allowed);
+    if allowed.contains(&pattern) {
+        return Ok(());
+    }
+    let page = CapabilityBuilder::new(format!("paired-core-{}", allowed.len())).window(WINDOW).local(false).remote(pattern.clone());
+    let capability = PHONE_PAGE_PERMISSIONS.into_iter().fold(page, |capability, permission| capability.permission(permission));
+    app.add_capability(capability).map_err(|error| format!("The app could not let the core's page in: {error}"))?;
+    allowed.push(pattern);
+    Ok(())
+}
+
+fn open_in_browser(app: &AppHandle, url: &Url) {
+    let (app, url) = (app.clone(), url.to_string());
+    std::thread::spawn(move || {
+        if let Err(error) = app.opener().open_url(url, None::<&str>) {
+            eprintln!("The browser could not be opened: {error}");
+        }
+    });
+}
+
+fn may_go_to(app: &AppHandle, url: &Url) -> bool {
+    let core = app.try_state::<Shell>().and_then(|shell| shell.core());
+    match travel(url, core.as_ref()) {
+        Travel::Inside => true,
+        Travel::Browser => {
+            open_in_browser(app, url);
+            false
+        }
+        Travel::Nowhere => false,
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default().plugin(tauri_plugin_notification::init()).plugin(tauri_plugin_opener::init()).plugin(device::init());
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+    builder
+        .invoke_handler(tauri::generate_handler![
+            commands::open_phone,
+            commands::read_invitation,
+            commands::pair_phone,
+            commands::sign_out,
+            commands::sign_in_again,
+            commands::open_share_link,
+            commands::notifications_on,
+            commands::set_notifications,
+            commands::notify_task
+        ])
+        .setup(|app| {
+            let handle = app.handle().clone();
+            WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
+                .background_color(BACKGROUND)
+                .initialization_script(PHONE_APP_MARK)
+                .on_navigation(move |url| may_go_to(&handle, url))
+                .on_page_load(|window, page| {
+                    let shell = window.state::<Shell>();
+                    let is_phone_page = shell.core().is_some_and(|core| core.is_phone_page(page.url()));
+                    if page.event() == PageLoadEvent::Finished && is_phone_page {
+                        device::forget_way_back(window.app_handle());
+                    }
+                })
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("the app could not start");
+}

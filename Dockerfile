@@ -14,6 +14,7 @@ COPY packages/provider-bedrock/package.json packages/provider-bedrock/
 COPY packages/provider-foundry/package.json packages/provider-foundry/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
+COPY apps/mobile/package.json apps/mobile/
 RUN npm ci --ignore-scripts
 COPY packages/core packages/core
 COPY packages/registry packages/registry
@@ -43,6 +44,7 @@ COPY packages/provider-bedrock/package.json packages/provider-bedrock/
 COPY packages/provider-foundry/package.json packages/provider-foundry/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
+COPY apps/mobile/package.json apps/mobile/
 RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core --workspace @agent-platform/provider-anthropic --workspace @agent-platform/provider-google --workspace @agent-platform/provider-bedrock --workspace @agent-platform/provider-foundry
 
 FROM node-base

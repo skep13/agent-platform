@@ -5,13 +5,15 @@
 
 Writes brand/oriel.svg and the web app's mark.svg and icon.svg (the bird alone, light or dark to
 match the system), icon-192.png and icon-512.png (the bird on a full near-black square, for
-phones), the desktop app's icons (the bird on a rounded tile, through `tauri icon`) and its
+phones), the desktop app's icons (the bird on a rounded tile, through `tauri icon`), the phone
+app's icons (the bird on the full square, which Android and iOS cut to shape) and the desktop's
 menu bar icon (`tray.png`: the bird as a black shape with its eye cut out, which macOS tints
 to match the menu bar). `--tray` writes only the menu bar icon.
 Needs rsvg-convert (Homebrew: librsvg) and the repo's npm install.
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -114,7 +116,17 @@ def main() -> int:
         subprocess.run(["npx", "tauri", "icon", source, "-o", "src-tauri/icons"], cwd=desktop, check=True, capture_output=True)
         for extra in ("android", "ios"):  # tauri icon also makes these; the app ships neither
             shutil.rmtree(os.path.join(desktop, "src-tauri/icons", extra), ignore_errors=True)
-    print("wrote brand/oriel.svg, the web app's icons and the desktop icons")
+        phone_source = os.path.join(tmp, "phone-icon.png")
+        png(tile(rows, 1024, full=True), 1024, phone_source)
+        manifest = os.path.join(tmp, "phone-icons.json")
+        with open(manifest, "w", encoding="utf8") as f:
+            json.dump({"default": "phone-icon.png", "bg_color": BG, "android_fg_scale": 85}, f)
+        mobile = os.path.join(ROOT, "apps/mobile")
+        subprocess.run(["npx", "tauri", "icon", manifest], cwd=mobile, check=True, capture_output=True)
+        for name in os.listdir(os.path.join(mobile, "src-tauri/icons")):
+            if name.startswith(("Square", "StoreLogo", "64x64")):
+                os.unlink(os.path.join(mobile, "src-tauri/icons", name))
+    print("wrote brand/oriel.svg, the web app's icons, the desktop icons and the phone app's icons")
     return 0
 
 
