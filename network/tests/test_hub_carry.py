@@ -84,6 +84,18 @@ class StandIns(Members):
         self.assertEqual(self.ledger(), {self.acct["cat"]["id"]: (1, 0), self.acct["ann"]["id"]: (0, 1)}, "one job, counted once")
         self.assertIsNone(self.room.checkpoint(pid, "work", self.store.tasks(pid)[0]["id"]))
 
+    def test_an_answer_to_an_earlier_step_is_refused_while_the_next_one_runs(self):
+        bob = self.online("bob")
+        pid = self.project("ann")
+        self.store.save_file(pid, "a.py", "x = 1\n", "ann", 1)
+        self.round()
+        first = self.job(bob)["turn"]["id"]
+        self.answers(bob, "[read]a.py[/read]")
+        self.comes_back(bob, first)
+        self.assertFalse(self.room.answer(self.store.agent(bob), first, "[doc]sent twice[/doc]", False))
+        self.assertIsNotNone(self.job(bob))
+        self.assertEqual(self.store.tasks(pid)[0]["status"], "working")
+
     def test_a_model_with_a_beating_heart_keeps_its_job(self):
         bob, _ = self.started_by_bob()
         self.quiet_for(bob, 1000)
