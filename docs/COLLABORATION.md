@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The job browser ends with its job, and says more about passwords
+
+- After a second review of the two entries below. A stop, the core closing or a failed start closes the gate, then
+  Chrome, then refuses the browser's questions, in one go. `ApproveFn` has an optional `until` signal: when it fires, the
+  question is withdrawn. `askOwner` puts no question for a job that is over.
+- `job-browser-sends.ts` compares passwords by keyed digest and the whole form exactly; `digestAllowed` of the gate
+  returns the digest of the body the owner allowed, not just a yes.
+- The gate learns `accept`, `accept-language` and `user-agent` of Chrome from its requests before any page has arrived.
+  Every other value of these, and every header that is not in `BROWSERS_OWN`, is shown as one the page added.
+- A closed gate drops connections in `keep` alone. Do not add a check beside it without a test that needs it.
+- The owner's four answers about the browser are in [DECISIONS.md](DECISIONS.md).
+- Known and left: a site that speaks HTTP/2 without saying so in the handshake is only an empty page, without the
+  message. The value of a header the page added is not shown, and cookies are not mentioned in a question. A password
+  field inside a frame is not read, so its password is called another one.
+- Not tried: a real model, real websites, macOS, Windows, Chromium or another browser, Docker, and a phone.
+
 ### 2026-12-23 · drew-codes-things · The job browser's gate judges every request
 
 - After a security review of the entry below. The gate (`job-browser-gate.ts`) now sees single requests, also inside

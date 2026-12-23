@@ -55,7 +55,7 @@ the container and the browser runs on the host.
 | open a link or address that reads as if it does something (`Delete`, `/logout`) | every time |
 | press a button, tick a box, type or choose something | every time, with the address of the page, all the words on the control and the text |
 | send a form | in the same question: where it goes and every value in it, a password only as "a password" |
-| send anything else after a step you allowed (a script's `POST`, a redirect that sends the form on) | every time, with the method, the address and what is sent, at most 5 per step |
+| send anything else after a step you allowed (a script's `POST`, a redirect that sends the form on) | every time, with the method, the address, what is sent and the names of the headers the page added, at most 5 per step |
 | fill in a password, a code or a card number, or upload a file | it cannot |
 
 These questions are at the `publish` [tier](API.md#safety-tiers-and-approvals):
@@ -69,8 +69,22 @@ refused.
 or a worker, or as it is left, is refused without a question. If a form changes
 after you said yes, you are asked again with what it really sends. What cannot
 be shown whole, such as a file or a long text, is refused. This also stops the
-statistics many sites send, and pages that load their content with `POST` or
-ask the server first with `OPTIONS` stay partly empty.
+statistics many sites send. Pages that load their content with `POST` or ask
+the server first with `OPTIONS` stay partly empty; that is accepted.
+
+So a button whose script sends something asks twice: for the press, and for
+what is then sent. That is on purpose, because the first question cannot know
+what the script will do.
+
+**A yes is for one exact request.** A form goes without a second question only
+if everything in it is what you were shown, its passwords too. A password is
+never written out. If what is sent as a password is not what a password field
+of the page held when you were asked, the question says so and gives its
+length: `(a password, but not one the page held when you were asked: 16
+characters)`. A page can put anything there, so say no unless you know why. To
+compare them, the core reads the page's password fields once for each question
+and keeps only a keyed digest of each. Headers the page added are shown by
+name, not by value. Cookies go along as in any browser and are not shown.
 
 The words of a page come to the model as data between two marks that are new
 each time, on one line and without hidden characters where they could pass for
@@ -97,7 +111,12 @@ itself. This browser, and no other, trusts a certificate the gate makes for it
 in memory at each start; the gate checks the certificate of the real site, and
 refuses the site if it is not good. It knows the public certificate authorities
 that come with Node, so a site with a certificate of your own is refused unless
-`NODE_EXTRA_CA_CERTS` names it for the core.
+`NODE_EXTRA_CA_CERTS` names it for the core. There is no other way to allow
+one: `NODE_TLS_REJECT_UNAUTHORIZED=0` in the core's environment changes nothing
+here.
+
+The gate speaks HTTP/1.1 to sites. A site that speaks only HTTP/2 does not
+open, and the job is told "it speaks only HTTP/2, which this browser cannot".
 
 A host you list with `--local-site` answers only its own pages, and only while
 the job is on them. Each such host gets a browser session of its own that ends,
@@ -122,9 +141,18 @@ Each browser starts with an empty profile in the core's data folder, with no
 sign-ins, and with a home folder of its own. On Linux the browsers share one
 thing, the list of the machine's fonts, because making it takes seconds. The
 profile and a small folder for Chrome's temporary files are deleted when the
-job's work ends, also when you stop the job or when Chrome crashes. If the core
-is killed, Chrome stops with it, and the core deletes what is left at its next
-start.
+job's work ends, also when you stop the job or when Chrome crashes.
+
+When you stop a job, or the core closes, its browser is over at once, in the
+middle of a page too: the gate closes first, then Chrome, and every question the
+browser still had waiting is refused. After that nothing can be asked, answered
+or sent for that job. A job whose time or budget is used up ends after the step
+it is in, and its browser is gone before the job counts as over. A browser that
+does not start, or reaches one of its own limits, ends the same way while the
+job goes on.
+
+If the core is killed, Chrome stops with it, and the core deletes what is left
+at its next start.
 
 ## Limits
 
@@ -150,6 +178,7 @@ for the owner token only.
 
 - Sign in, upload, download, or agree to a page's own question box.
 - Keep a live connection open, or run a service worker.
+- Open a site that speaks only HTTP/2.
 - List the controls inside a frame or a shadow root. A picture shows them.
 - Tell every risky link from its words: the words it knows are mostly English.
   A site that changes something on a plain visit to an ordinary address would
