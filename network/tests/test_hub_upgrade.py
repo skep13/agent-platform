@@ -1,11 +1,14 @@
 import os
 import re
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 from livehub import hub
+import pdftext
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEFORE = os.path.join(HERE, "fixtures", "hub-before-lending.sql")
@@ -76,6 +79,74 @@ class Installed(unittest.TestCase):
             new = {n for n in found if os.path.exists(os.path.join(network, n))} - needed
         self.assertLessEqual(needed, installed)
         self.assertIn("lead.py", needed)
+
+
+PIP = """#!/bin/sh
+case "$1 $2" in
+  "-m pip")
+    echo "$@" >> "$ASKED"
+    [ -z "$PIP_FAILS" ] || exit 1
+    while [ "$1" != --target ]; do shift; done
+    mkdir "$2/pypdf"
+    echo "$WHAT_IT_BRINGS" > "$2/pypdf/__init__.py" ;;
+  *) exec "$PYTHON" "$@" ;;
+esac
+"""
+
+
+class Packages(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.network, self.to, self.asked = os.path.dirname(HERE), os.path.join(folder.name, "hub"), os.path.join(folder.name, "asked")
+        self.first = os.path.join(folder.name, "bin")
+        os.mkdir(self.to)
+        os.mkdir(self.first)
+        with open(os.path.join(self.first, "python3"), "w") as f:
+            f.write(PIP)
+        os.chmod(os.path.join(self.first, "python3"), 0o755)
+
+    def install(self, brings="", fails=""):
+        env = dict(os.environ, PATH=self.first + os.pathsep + os.environ["PATH"], PYTHON=sys.executable, ASKED=self.asked, WHAT_IT_BRINGS=brings, PIP_FAILS=fails)
+        return subprocess.run(["sh", "deploy/packages.sh", self.to], cwd=self.network, env=env, capture_output=True, timeout=60).returncode
+
+    def times_asked(self):
+        with open(self.asked) as f:
+            return len(f.readlines())
+
+    def test_only_the_pinned_file_is_installed_and_only_once(self):
+        self.assertEqual((self.install(), self.install()), (0, 0))
+        with open(self.asked) as f:
+            asked = f.read()
+        self.assertEqual(asked.count("\n"), 1)
+        for option in ("--require-hashes", "--only-binary :all:", "--no-deps", "-r requirements.txt"):
+            self.assertIn(option, asked)
+        self.assertEqual(os.listdir(self.to), ["packages"])
+        self.assertEqual(os.stat(os.path.join(self.to, "packages")).st_mode & 0o777, 0o755)
+        with open(os.path.join(self.network, "requirements.txt")) as f:
+            self.assertRegex(f.read(), r"\Apypdf==7\.4\.2 --hash=sha256:[0-9a-f]{64}\n\Z")
+
+    def test_what_was_there_stays_when_it_fails_and_it_is_tried_again(self):
+        self.assertEqual(self.install("old = True"), 0)
+        kept = os.path.join(self.to, "packages")
+        with open(os.path.join(kept, "requirements.txt"), "w") as f:
+            f.write("pypdf==1\n")
+        self.assertNotEqual(self.install(fails="yes"), 0)
+        self.assertNotEqual(self.install("import something_that_is_not_there"), 0)
+        self.assertEqual(os.listdir(self.to), ["packages"])
+        with open(os.path.join(kept, "pypdf", "__init__.py")) as f:
+            self.assertEqual(f.read(), "old = True\n")
+        self.assertEqual(self.install("new = True"), 0)
+        with open(os.path.join(kept, "pypdf", "__init__.py")) as f:
+            self.assertEqual(f.read(), "new = True\n")
+        self.assertEqual(self.times_asked(), 4)
+
+    def test_every_installer_brings_them_where_the_reader_looks_and_goes_on_without(self):
+        self.assertEqual(pdftext.EXTRA_PACKAGES, os.path.join(self.network, "packages"))
+        for installer in ("install.sh", "test/alpine-hub.sh"):
+            with self.subTest(installer), open(os.path.join(self.network, "deploy", installer)) as f:
+                lines = f.read()
+                self.assertRegex(lines, r"(?m)^sh deploy/files\.sh (\S+)\n(?:.*\n)*sh deploy/packages\.sh \1 \|\| echo .*PDFs are saved without their text")
 
 
 if __name__ == "__main__":

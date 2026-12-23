@@ -9,6 +9,8 @@ command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq 
 id agentroom >/dev/null 2>&1 || useradd --system --home /var/lib/agent-room --shell /usr/sbin/nologin agentroom
 install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 sh deploy/files.sh /opt/agent-room
+python3 -m pip --version >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-pip; } || true
+sh deploy/packages.sh /opt/agent-room || echo "pypdf couldn't be installed: PDFs are saved without their text until this is run again" >&2
 install -m 644 deploy/agent-room.service deploy/agent-room-backup.service deploy/agent-room-backup.timer /etc/systemd/system/
 
 hub() { runuser -u agentroom -- env AGENT_ROOM_STATE=/var/lib/agent-room python3 /opt/agent-room/hub.py "$@"; }
