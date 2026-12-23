@@ -57,8 +57,9 @@ Some later pieces were built first, to make it usable every day.
   stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
 - **M5 built (2026-12-23), not tried against the real services:** models through
   AWS Bedrock, Google Vertex AI and Microsoft Foundry with each cloud's official
-  client and own sign-in. What is left out is listed under the provider work
-  below.
+  client and own sign-in; settings in the environment add no header, address or
+  named key, and Bedrock lists only profiles that stay in the region's area. What
+  is left out is listed under the provider work below.
 - **Still to build:** a browser the agent drives, secrets the agent never sees.
 
 ### M0 – Skeleton (done)
@@ -354,9 +355,9 @@ safeguarding if under-18s ever join (the terms say 18+ for now).
 | M4 | opencode and ArtyCode as workers |
 | M5 | Bedrock, Vertex and Foundry. **Built:** `kind: bedrock`, `kind: vertex` and `kind: foundry` |
 
-Left out of M5: the AWS regions in China, sovereign Azure clouds, private
-endpoints and gateways; listing a Foundry resource's deployments; Claude in the
-Vertex AI model list; prices, which none of the three sends; and a run against a
+Left out of M5: the AWS regions in China, AWS's FIPS and dual-stack addresses,
+sovereign Azure clouds, private endpoints and gateways; listing a Foundry
+resource's deployments; Claude in the Vertex AI model list; prices, which none of the three sends; and a run against a
 real account of each.
 
 ## Open questions

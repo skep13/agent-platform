@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Cloud providers: fixes after review
+
+- `annex doctor` no longer calls a named key, or an AWS sign-in with `include`, "signed in" before it was used: it says
+  "found, not tried yet" and `ok` is `null`.
+- No variable adds a header to a cloud client. The SDKs read `ANTHROPIC_CUSTOM_HEADERS` and `OPENAI_CUSTOM_HEADERS` in
+  their constructors, so the variable is taken away for that moment and put back. `GOOGLE_CLOUD_QUOTA_PROJECT`, the AWS
+  app id, execution environment and trace id are left out too. With `GOOGLE_CLOUD_QUOTA_PROJECT` set, a quota project
+  in the Google credentials file is not sent either.
+- FIPS and dual-stack settings are ignored for Bedrock, since they made every call fail; the doctor names the variable.
+- Bedrock lists only inference profiles whose regions all share the first part of the chosen region's name.
+- A model name Google's client refuses is no longer reported as a missing sign-in.
+- Tests for stops during a slow sign-in, late replies, closed clients, the Bedrock control address, silent logging,
+  `cn-` regions and the end of a Vertex AI region.
+- Not tried: any real account, so which regions AWS gives for each profile, and what Google answers without a quota
+  project, are assumed; macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Models through Bedrock, Vertex AI and Foundry (M5)
 
 - `kind: bedrock` (`packages/provider-bedrock`, AWS SDK, Converse), `kind: vertex` (Gemini in
