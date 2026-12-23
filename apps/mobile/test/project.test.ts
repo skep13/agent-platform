@@ -78,6 +78,11 @@ describe("the Android project", () => {
     expect(asked.filter((found) => found[2]).map((found) => found[1])).toEqual(["RECEIVE_BOOT_COMPLETED", "WAKE_LOCK", "VIBRATE"]);
   });
 
+  it("installs on a device without a camera, whatever the scanner says", () => {
+    expect(manifest).toContain('<uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required" />');
+    expect(manifest).toContain('<uses-feature android:name="android.hardware.camera" android:required="false" />');
+  });
+
   it("keeps everything out of backups and lets no other app start a pairing", () => {
     expect(manifest).toContain('android:allowBackup="false"');
     expect(manifest).toContain('android:dataExtractionRules="@xml/nothing_leaves_the_phone"');
