@@ -101,6 +101,7 @@ describe("where the token comes from", () => {
 
   it("reads --token from the command line and rejects an empty one", () => {
     expect(parseInvocation(["list", "--token", "abc"], {}).token).toBe("abc");
+    expect(parseInvocation(["list", "--token=-a-c"], {}).token).toBe("-a-c");
     expect(parseInvocation(["list"], {}).token).toBeUndefined();
     expect(() => parseInvocation(["list", "--token", " "], {})).toThrow(/--token/);
   });
@@ -131,7 +132,7 @@ describe("annex against a core that wants a token", () => {
   });
 
   it("works with --token", async () => {
-    expect((await cli(["list", "--token", owner()], core.url)).code).toBe(0);
+    expect((await cli(["list", `--token=${owner()}`], core.url)).code).toBe(0);
   });
 
   it("works with ANNEX_TOKEN", async () => {
