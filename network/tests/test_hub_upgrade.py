@@ -1,3 +1,4 @@
+import gc
 import os
 import re
 import sqlite3
@@ -6,6 +7,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from livehub import hub
 import pdftext
@@ -76,6 +78,25 @@ class Upgrade(unittest.TestCase):
             store.db.close()
         self.assertEqual(links[0], links[1])
 
+
+    def test_an_upgrade_cut_short_is_finished_at_the_next_start(self):
+        class CutShort(Exception):
+            pass
+
+        def cut(_):
+            raise CutShort
+        with mock.patch.object(hub.reading, "migrate", cut), self.assertRaises(CutShort):
+            hub.Store(self.path)
+        gc.collect()
+        left = sqlite3.connect(self.path)
+        self.assertEqual({r[0] for r in left.execute("SELECT site_key FROM projects")}, {""})
+        left.close()
+        store = hub.Store(self.path)
+        self.addCleanup(store.db.close)
+        keys = [r["site_key"] for r in store.q("SELECT site_key FROM projects")]
+        self.assertEqual(len(set(keys)), len(self.before["projects"]))
+        for key in keys:
+            self.assertRegex(key, r"\A[0-9a-f]{32}\Z")
 
 class Installed(unittest.TestCase):
     def test_every_module_the_hub_needs_is_installed_with_it(self):

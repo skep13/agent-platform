@@ -697,7 +697,7 @@ class Store:
             self.db.execute("ALTER TABLE uploads ADD COLUMN text TEXT NOT NULL DEFAULT ''")
         if "site_key" not in pcols:
             self.db.execute("ALTER TABLE projects ADD COLUMN site_key TEXT NOT NULL DEFAULT ''")
-            self.db.execute(f"UPDATE projects SET site_key={NEW_SITE_KEY}")
+        self.db.execute(f"UPDATE projects SET site_key={NEW_SITE_KEY} WHERE site_key=''")
         reading.migrate(self.db)
         shop.migrate(self.db)
         lending.migrate(self.db)
