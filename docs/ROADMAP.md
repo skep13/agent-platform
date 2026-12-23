@@ -307,10 +307,10 @@ Some later pieces were built first, to make it usable every day.
   run by a test in a plain script without the core). They call no model on their own: you pass that
   function in. Not published to npm. Not tried: the Docker image, and the copies made on macOS and
   Windows, with the new packages in them.
-- Native mobile app (Tauri) through TestFlight and the stores. **Written, not yet built for a phone**
+- Native mobile app (Tauri) through TestFlight and the stores. **The Android app builds; nothing has run on a phone yet**
   (2026-12-23, `apps/mobile`, [MOBILE.md](MOBILE.md)): pairing with a one-time code (`annex phone`), a
   named token in the phone's key store, https except to private addresses you confirm, and a sign-out
-  that wipes the phone. Not tried: any Android or iPhone build, or a real phone. Left for the owner:
+  that wipes the phone. Not tried: any iPhone build, or the app on a real phone. Left for the owner:
   the store accounts, signing and listings, and push through Apple and Google.
 - Read-only share links for tasks and previews (built 2026-12-23: a fixed copy
   behind a random link that ends after 7 days, 30 at most, and can be revoked;

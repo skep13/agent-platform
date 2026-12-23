@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Phone app: fixes after a review, and the first Android build
+
+- Signing out wiped no web data on Android, as its first step always failed and ended it. Now every step runs, the kept
+  entry and the web data first, and the first page says what is left (`link/src/wipe.rs`).
+- No page gets the camera or the microphone. The six functions need a key that only the top page is given
+  (`link/src/page.rs`; `phone-app.ts` sends it), since Android runs the start script in frames too.
+- Tauri 2.13, wry 0.58 and newer plugins; Rust 1.92 is needed. Do not go below wry 0.57.2 or notification plugin 2.8.1:
+  older ones stop a minified app at sign-out, and hang when notifications are turned on again.
+- The shell has tests on Tauri's mock runtime (`src-tauri/src/tests.rs`); on Linux they need the WebKitGTK headers.
+- Both Android builds work, debug and minified release ([MOBILE.md](MOBILE.md#building-for-android) has the commands).
+  Read from the APKs: no permission beyond network, camera and notifications, backups off, one screen open to other
+  apps, and every function Rust calls by name survived minifying.
+- For the owner to decide: the scanner's library can send usage numbers to Google. Keep it and say so in the stores, or
+  use another scanner. From target API 37 on, Android asks the person before an app may reach the home network.
+- Not tried: the app on any phone or emulator, so also not the wipe, the scanner, the Keystore or notifications on
+  Android; any iPhone build; the CI jobs.
+
 ### 2026-12-23 · drew-codes-things · Native phone app, and pairing
 
 - `apps/mobile` is a Tauri 2 shell around `/#phone` ([MOBILE.md](MOBILE.md)). `src-tauri/link` holds the rules (addresses,

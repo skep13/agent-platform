@@ -3,7 +3,7 @@
 `apps/mobile` is the native app: a Tauri 2 shell around the core's own phone web app
 ([PHONE.md](PHONE.md)), so approvals, ask, tasks, runs and watchers are the same pages. The app
 adds pairing, a safe place for the phone's token, notifications, share links and a sign-out that
-wipes everything. It has not been built into an app or run on a phone yet; see
+wipes everything. The Android app builds, but it has not run on a phone yet; see
 [Tested and not tested](#tested-and-not-tested).
 
 ## Pairing a phone
@@ -97,16 +97,42 @@ Firebase project, which are the owner's accounts, and a sender in the core. Neit
 
 ## Building for Android
 
+It needs Java 21, the Android SDK (`platforms;android-36`, `build-tools;36.0.0`), Rust 1.92 or newer, and
+the parts below.
+
 ```bash
 npm ci
 npm -w @agent-platform/mobile run android:debug
 ```
 
-It needs Java 21, the Android SDK (`platforms;android-36`, `build-tools;36.0.0`), and the parts below. When
-something is missing the script names it and stops; it installs nothing itself, but Gradle downloads its
-own parts on the first build. The APK is for 64-bit ARM phones, Android 8 or newer, and lands in
-`apps/mobile/src-tauri/gen/android/app/build/outputs/apk/`. It is signed with a debug key made for
-that build and thrown away, so a new build does not install over an older one: remove the old app first.
+When something is missing the script names it and stops; it installs nothing itself, but Gradle downloads
+its own parts on the first build. The APK is for 64-bit ARM phones, Android 8 or newer. It is signed with a
+debug key made for that build and thrown away, so a new build does not install over an older one: remove
+the old app first.
+
+A release APK, minified and **not signed**, so no phone installs it as it is:
+
+```bash
+export ANDROID_HOME="$HOME/Android/Sdk" NDK_HOME="$HOME/Android/Sdk/ndk/28.2.13676358"
+npm -w @agent-platform/mobile run tauri -- android build --apk --target aarch64 --ci
+```
+
+| Build | File, under `apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/` | Size |
+|---|---|---|
+| Debug | `debug/app-universal-debug.apk` | 170 MB, almost all of it debug information |
+| Release | `release/app-universal-release-unsigned.apk` | 18 MB |
+
+To see what is in an APK, use the SDK's own tools:
+
+```bash
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging <file>.apk
+"$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree <file>.apk --file AndroidManifest.xml
+"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs <file>.apk
+"$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex packages --defined-only <file>.apk
+```
+
+Behind a proxy, give it to cargo as `https_proxy`, and to Gradle in `JAVA_TOOL_OPTIONS` as
+`-Dhttps.proxyHost=<host> -Dhttps.proxyPort=<port>`, and the same two with `http`.
 
 | Part | Download |
 |---|---|
@@ -114,9 +140,10 @@ that build and thrown away, so a new build does not install over an older one: r
 | Rust for `aarch64-linux-android`: `rustup target add aarch64-linux-android` | 26 MB (1.85.1) |
 | A Rust toolchain from rustup, when Rust came from a Linux distribution, whose compiler does not accept that target | 107 MB (1.85.1) |
 | Gradle 9.9.2, fetched by the wrapper | 129 MB |
-| The Android Gradle plugin, Kotlin and AndroidX, fetched by Gradle | not measured |
+| The Android Gradle plugin, Kotlin and AndroidX, fetched by Gradle | 428 MB for both builds, counted on disk |
 
-The first four add up to about 950 MB (sizes from the download servers on 2026-12-23), and take more on disk.
+The first four add up to about 950 MB (sizes from the download servers on 2026-12-23), and take more on disk. The two
+builds together leave about 5 GB of build folders under `src-tauri`.
 
 ## Building for iPhone
 
@@ -148,8 +175,10 @@ in the repository. Fees and store rules change; check them when you get there.
    `com.skep13.annex.phone`) in `src-tauri/tauri.conf.json`. The id cannot change after the first
    upload. Changing it means running `tauri android init` again and carrying over the edits
    in `gen/android`.
-2. **Owner:** write a privacy policy page. The app sends data only to the core its user paired; on
-   Android the scanner is Google's, through Play services.
+2. **Owner:** write a privacy policy page. The app itself sends data only to the core its user paired. On
+   Android the scanner is Google's, through Play services, and its library brings Google's own service for
+   sending usage numbers into the app (`com.google.android.datatransport`). Say so there and in the data
+   safety form, or have the scanner replaced.
 3. **Owner:** set up a core the reviewers can pair with, with nothing private on it, and put the steps in the
    review notes. A pairing code lasts 5 minutes, so they need a way to get a fresh one. Without a core
    the app shows only its pairing page, and a store may refuse an app that is mostly a web page.
@@ -181,9 +210,18 @@ in the repository. Fees and store rules change; check them when you get there.
 
 Tested: the pairing codes, routes and QR code; the address rules, which the core and the app check against the same
 list; pairing, the http proof, sign-out and the kept entry against a stand-in core; the page's side
-of the app; and the lists of permissions. The same app was also built for Linux and driven against a real core
+of the app; and the lists of permissions. The app's own commands are tested without a window: which page may call them, and that
+signing out wipes. The same app was also built for Linux and driven against a real core
 on a private address: pairing, what the core's page may and may not call, share links, a revoked token, a restarted
 core and signing out. That build keeps the token in memory only and has no scanner; it is for trying, not for use.
 
-Not tested: any build for Android or iPhone, the CI jobs, a real phone, the scanner, the
-Keystore and Keychain code, notifications, a page over http inside the iPhone app, and both stores. The Android and iPhone code is written but has never run.
+Built on Linux on 2026-12-23, and read with the SDK's own tools: the debug and the release APK for Android.
+
+- They ask for the network and its state, the camera and notifications. The debug one also asks for the local network, for Tauri's development server.
+- Only the app's own screen is open to other apps. The one other exported part, AndroidX's profile installer, answers only to `adb`.
+- Backups are off, http is allowed (the app itself refuses it except as [above](#which-addresses-work)), and the oldest Android is 8.
+- A camera is not required. The minified build still has every function that the Rust side calls by name, the ones of the wipe among them.
+
+Not tested: the app on a phone or an emulator, so none of its Android code has ever run: the wipe, the scanner, the Keystore,
+notifications, and the refusal of the camera. Nor any build for iPhone, the CI jobs, the Keychain code, a page over http
+inside the iPhone app, and both stores.
