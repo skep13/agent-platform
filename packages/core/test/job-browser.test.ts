@@ -60,11 +60,11 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     expect((await w.use("browser_click", { n: buy })).output).toContain("Bought");
     const here = w.at("shop.example/");
     expect(said(w)).toEqual([
-      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="", "size"="Small"`,
+      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="", "size"="Small", cookies: no`,
       `browser on ${here} type "red" in "Colour"`,
       `browser on ${here} type "red" in "Colour"`,
       `browser on ${here} choose "Large" in "Size"`,
-      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="red", "size"="Large"`,
+      `browser on ${here} click "Buy now" (also named "Cancel my order") and send POST to ${w.at("shop.example/buy")} with "colour"="red", "size"="Large", cookies: no`,
     ]);
     expect(w.asked.every((q) => q.tier === "publish")).toBe(true);
     expect(w.outside.asked.at(-1)).toBe("POST shop.example/buy colour=red&size=Large");
@@ -80,7 +80,7 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
     expect(w.outside.asked.at(-1)).toBe("GET shop.example/find?q=red+trains");
     expect((await w.use("browser_type", { n: w.numberOf(second, "Live"), text: "blue", submit: true })).output).toContain("searched blue");
     expect(said(w)).toEqual([
-      `browser on ${w.at("shop.example/")} type "red trains" in "Find" and send GET to ${w.at("shop.example/find")} with "q"="red trains"`,
+      `browser on ${w.at("shop.example/")} type "red trains" in "Find" and send GET to ${w.at("shop.example/find")} with "q"="red trains", cookies: no`,
       `browser on ${w.at("shop.example/find")}?q=red+trains type "blue" in "Live" and press Enter`,
     ]);
   });

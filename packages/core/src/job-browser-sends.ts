@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import type { SendingRequest } from "./job-browser-gate.js";
 import type { FormField, FormSend, RawControl } from "./job-browser-page.js";
+import { isPasswordName } from "./job-browser-words.js";
 
 const FORM_TYPE = "application/x-www-form-urlencoded";
 const DIGEST_KEY = randomBytes(32);
@@ -12,7 +13,7 @@ const withoutQuery = (address: string): string => {
 
 const withoutHash = (address: string): string => address.replace(/#.*$/s, "");
 
-const oneLineEnd = (text: string): string => text.replace(/\r\n?/g, "\n");
+export const oneLineEnd = (text: string): string => text.replace(/\r\n?/g, "\n");
 
 export const digestOf = (data: string | Buffer): string => createHmac("sha256", DIGEST_KEY).update(data).digest("hex");
 
@@ -20,7 +21,7 @@ export const passwordDigest = (password: string): string => digestOf(oneLineEnd(
 
 export function withoutSecrets({ sends, ...control }: RawControl): Omit<RawControl, "sends"> & { sends?: FormSend } {
   if (!sends) return control;
-  return { ...control, sends: { ...sends, fields: sends.fields.map(({ name, value, isSecret }) => (isSecret ? { name, value: null, digest: passwordDigest(value) } : { name, value })) } };
+  return { ...control, sends: { ...sends, fields: sends.fields.map(({ name, value, isSecret }) => (isSecret || isPasswordName(name) ? { name, value: null, digest: passwordDigest(value) } : { name, value })) } };
 }
 
 const isAsShown = (sent: string, { value, digest }: FormField): boolean => (value === null ? passwordDigest(sent) === digest : oneLineEnd(sent) === oneLineEnd(value));
@@ -37,10 +38,11 @@ export function opensAsShown(shown: FormSend, method: string, address: string): 
   return withoutQuery(address) === withoutQuery(shown.address) && hasExactly(new URL(address).search.slice(1), shown.fields);
 }
 
-export function sendsAsShown(shown: FormSend, { method, address, type, headers, body }: SendingRequest): boolean {
+export function sendsAsShown(shown: FormSend, { method, address, type, headers, hasCookies, body }: SendingRequest): boolean {
+  if (hasCookies && !shown.hasCookies) return false;
   return opensAsShown(shown, method, address) && type.toLowerCase() === FORM_TYPE && !headers.length && hasExactly(body, shown.fields);
 }
 
 export function typedInto(sends: FormSend, field: string | undefined, text: string): FormSend {
-  return { ...sends, fields: sends.fields.map((one) => (one.name === field && one.value !== null ? { ...one, value: text } : one)) };
+  return { ...sends, fields: sends.fields.map((one) => (one.name !== field ? one : one.value === null ? { ...one, digest: passwordDigest(text) } : { ...one, value: text })) };
 }

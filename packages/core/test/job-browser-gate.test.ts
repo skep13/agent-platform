@@ -338,7 +338,7 @@ describe("what sends", () => {
     answer = true;
     expect((await get(url, { method: "PUT", body: "b" })).status).toBe(200);
     expect(shop.asked).toEqual([`PUT shop.example:${shop.port}/buy?n=1`]);
-    const none = { type: "", headers: [], body: "" };
+    const none = { type: "", headers: [], hasCookies: false, body: "" };
     expect(asked.map(({ digest: _digest, ...shown }) => shown)).toEqual([
       { ...none, method: "POST", address: url, type, body: "a=1" },
       { ...none, method: "DELETE", address: url.replace("http:", "https:") },
@@ -358,7 +358,7 @@ describe("what sends", () => {
     expect(shop.asked).toHaveLength(2);
   });
 
-  it("is put to the owner with the names of the headers a browser does not add by itself", async () => {
+  it("is put to the owner with the name and length of the headers a browser does not add by itself, and whether cookies go along", async () => {
     const shop = await site();
     const { get, sending } = await gate(outside);
     const reading = (by: string) => ({ accept: `text/html;by=${by}`, "accept-language": by, "user-agent": by });
@@ -369,7 +369,9 @@ describe("what sends", () => {
     await ask({ ...usual, "X-Note": "from the project", Authorization: "Bearer x", constructor: "x" });
     await ask({ accept: "*/*" });
     await ask({ ...reading("page"), "cache-control": "x=project", pragma: "project", "upgrade-insecure-requests": "project" });
-    expect(sending.map(({ headers }) => headers.sort())).toEqual([[], ["authorization", "constructor", "x-note"], [], ["accept", "accept-language", "cache-control", "pragma", "upgrade-insecure-requests", "user-agent"]]);
+    expect(sending.map(({ hasCookies }) => hasCookies)).toEqual([true, true, false, false]);
+    expect(sending[1]!.headers).toContainEqual({ name: "x-note", length: "from the project".length });
+    expect(sending.map(({ headers }) => headers.map(({ name }) => name).sort())).toEqual([[], ["authorization", "constructor", "x-note"], [], ["accept", "accept-language", "cache-control", "pragma", "upgrade-insecure-requests", "user-agent"]]);
   });
 
   it("is refused without a question when it cannot be shown, or hides what it is", async () => {

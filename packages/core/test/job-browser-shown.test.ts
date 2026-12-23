@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { SendingRequest } from "../src/job-browser-gate.js";
 import type { FormSend } from "../src/job-browser-page.js";
-import { digestOf, opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "../src/job-browser-sends.js";
-import { withoutPasswords } from "../src/job-browser-words.js";
+import { MAX_PASSWORDS, SeenPasswords } from "../src/job-browser-passwords.js";
+import { digestOf, opensAsShown, passwordDigest, sendsAsShown, typedInto, withoutSecrets } from "../src/job-browser-sends.js";
+import { addressWords, bodyWords, isPasswordName, isPlaceHidden, otherPasswordWords, typeWords, type SentView } from "../src/job-browser-words.js";
 
 const FORM_TYPE = "application/x-www-form-urlencoded";
 const ADDRESS = "https://shop.example/buy?from=1";
@@ -11,7 +12,7 @@ const shown: FormSend = withoutSecrets({
   sends: { method: "POST", address: `${ADDRESS}#top`, fields: [{ name: "note", value: "a\nb c", isSecret: false }, { name: "p", value: "hunter2", isSecret: true }] },
 }).sends!;
 const BODY = "note=a%0D%0Ab+c&p=hunter2";
-const sent = (over: Partial<SendingRequest> = {}): SendingRequest => ({ method: "POST", address: ADDRESS, type: FORM_TYPE, headers: [], body: BODY, digest: digestOf(over.body ?? BODY), ...over });
+const sent = (over: Partial<SendingRequest> = {}): SendingRequest => ({ method: "POST", address: ADDRESS, type: FORM_TYPE, headers: [], hasCookies: false, body: BODY, digest: digestOf(over.body ?? BODY), ...over });
 
 describe("the form the owner was shown", () => {
   it("keeps no password, only a digest that says nothing about it", () => {
@@ -30,7 +31,8 @@ describe("the form the owner was shown", () => {
     ["is of another method", { method: "PUT" }],
     ["is of another type", { type: "text/plain" }],
     ["hides something in its type", { type: `${FORM_TYPE};note=project` }],
-    ["has a header the page added", { headers: ["x-note"] }],
+    ["has a header the page added", { headers: [{ name: "x-note", length: 1 }] }],
+    ["takes cookies the question did not tell of", { hasCookies: true }],
     ["has another value", { body: "note=a%0D%0Ab+d&p=hunter2" }],
     ["has another name", { body: "nite=a%0D%0Ab+c&p=hunter2" }],
     ["has another password", { body: "note=a%0D%0Ab+c&p=hunter3" }],
@@ -48,6 +50,23 @@ describe("the form the owner was shown", () => {
     expect(sendsAsShown(empty, sent({ method: "PUT", address: empty.address, body: "" }))).toBe(false);
   });
 
+  it("may take cookies when the question told of them, and may turn out to take none", () => {
+    for (const hasCookies of [true, false]) expect(sendsAsShown({ ...shown, hasCookies: true }, sent({ hasCookies }))).toBe(true);
+  });
+
+  it("knows a password of more lines again when the form writes its line ends another way", () => {
+    const lines: FormSend = { ...shown, fields: [{ name: "p", value: null, digest: passwordDigest("one\ntwo") }] };
+    expect(sendsAsShown(lines, sent({ body: "p=one%0D%0Atwo" }))).toBe(true);
+    expect(sendsAsShown(lines, sent({ body: "p=one+two" }))).toBe(false);
+  });
+
+  it("hides a field that has only the name of a password, and knows what the job types into it", () => {
+    const named = withoutSecrets({ role: "button", words: "", named: "", secret: false, does: "acts", sends: { method: "POST", address: ADDRESS, fields: [{ name: "pwd", value: "hunter2", isSecret: false }, { name: "q", value: "1", isSecret: false }] } }).sends!;
+    expect(named.fields).toEqual([{ name: "pwd", value: null, digest: passwordDigest("hunter2") }, { name: "q", value: "1" }]);
+    expect(sendsAsShown(typedInto(named, "pwd", "other"), sent({ body: "pwd=other&q=1" }))).toBe(true);
+    expect(sendsAsShown(typedInto(named, "q", "2"), sent({ body: "pwd=hunter2&q=2" }))).toBe(true);
+  });
+
   it("that reads goes only to the address shown, with the fields shown", () => {
     const search: FormSend = { method: "GET", address: "https://shop.example/find?old=1", fields: [{ name: "q", value: "red trains" }] };
     expect(opensAsShown(search, "GET", "https://shop.example/find?q=red+trains")).toBe(true);
@@ -56,21 +75,121 @@ describe("the form the owner was shown", () => {
   });
 });
 
-describe("a password in what is sent", () => {
-  const isKnown = (password: string) => password === "hun ter\"2";
-  const OTHER = "(a password, but not one the page held when you were asked";
-  it("is named as one, and as another one when it is not what the page held", () => {
-    const words = (body: string) => withoutPasswords(body, isKnown);
-    expect(words("q=1&password=hun+ter%222")).toBe("q=1&password=(a password)");
-    expect(words("password=my+project+notes&q=1")).toBe(`password=${OTHER}: 16 characters)&q=1`);
-    expect(words('{"password": "hun ter\\"2", "pin": 1234}')).toBe(`{"password": (a password), "pin": ${OTHER}: 4 characters)}`);
-    const part = (value: string) => `--b\r\nContent-Disposition: form-data; name="password"\r\n\r\n${value}\r\n--b--`;
-    expect(words(part('hun ter"2'))).toBe(part("(a password)"));
-    expect(words(part("notes"))).toBe(part(`${OTHER}: 5 characters)`));
+describe("a name that is a password's", () => {
+  it.each(["pwd", "pass", "pw", "pin", "otp", "code", "secret", "token", "key", "userPwd", "user_pass", "loginpw", "pin2", "smsOTP", "authCode", "client-secret", "accesstoken", "apiKey", "api_key", "XMLKey", "password", "cvc"])("%s", (name) => {
+    expect(isPasswordName(name)).toBe(true);
+  });
+  it.each(["q", "note", "k", "colour", "shipping", "amount", "keyword2x", "email"])("and not %s", (name) => {
+    expect(isPasswordName(name)).toBe(name.startsWith("key"));
+  });
+});
+
+describe("a password a page was seen to hold", () => {
+  const hiding = (...passwords: string[]) => {
+    const seen = new SeenPasswords();
+    seen.add(passwords);
+    return (text: string) => seen.hide(text);
+  };
+  const PASSWORD = "Hun ter+2/é&x";
+  it.each<[string, string]>([
+    ["as it is", PASSWORD],
+    ["in capitals", PASSWORD.toUpperCase()],
+    ["as a form writes it", new URLSearchParams({ a: PASSWORD }).toString().slice(2)],
+    ["as an address writes it", encodeURIComponent(PASSWORD)],
+    ["in small percent codes", encodeURIComponent(PASSWORD).toLowerCase()],
+    ["encoded twice", encodeURIComponent(encodeURIComponent(PASSWORD))],
+    ["with every letter encoded", [...Buffer.from(PASSWORD)].map((byte) => `%${byte.toString(16).padStart(2, "0")}`).join("")],
+    ["in base64", Buffer.from(PASSWORD).toString("base64").replace(/=+$/, "")],
+    ["in hex", Buffer.from(PASSWORD).toString("hex")],
+  ])("is hidden %s", (_how, written) => {
+    expect(hiding(PASSWORD)(`/a/${written}/b`)).toMatch(/^\/a\/\(a password\).{0,2}\/b$/);
   });
 
-  it("cannot pass for a known one by holding the words that say it is another", () => {
-    const other = `${OTHER}: 5 characters)`;
-    expect(withoutPasswords('{"password":"&password=notes&"}', (password) => password === `&password=${other}&`)).toContain(OTHER);
+  it("is hidden in base64 with a name before it, wherever it begins", () => {
+    for (const before of ["", "a", "ab", "abc"]) {
+      const written = Buffer.from(`${before}:hunter2:x`).toString("base64");
+      expect(hiding("hunter2")(written), before).toContain("(a password)");
+    }
+  });
+
+  it("is hidden to its last character when it is long, or repeats itself", () => {
+    for (const long of [Array.from({ length: 77 }, (_, i) => `word${i}`).join("-"), "a".repeat(250)]) expect(hiding(long)(`x=${long}&y`)).toBe("x=(a password)&y");
+  });
+
+  it("is hidden inside a word, but one of three characters or fewer only where it stands alone", () => {
+    expect(hiding("hunter2")("/xhunter2y")).toBe("/x(a password)y");
+    expect(hiding("abc")("/abc/abcd?q=%20abc&abc")).toBe("/(a password)/abcd?q=%20(a password)&(a password)");
+    expect(hiding("", " ")("a b")).toBe("a b");
+  });
+
+  it("closes everything when there are more than can be told apart", () => {
+    const seen = new SeenPasswords();
+    seen.add(Array.from({ length: MAX_PASSWORDS }, (_, i) => `password${i}`));
+    expect([seen.isTooMany, seen.hide("ok")]).toEqual([false, "ok"]);
+    seen.add(["one more"]);
+    expect(seen.isTooMany).toBe(true);
+    expect(seen.hide("one more and another")).not.toMatch(/more and|another/);
+    const long = new SeenPasswords();
+    long.add(["x".repeat(64 * 1024)]);
+    expect(long.isTooMany).toBe(true);
+  });
+
+  it("is looked for quickly in what a page makes slow on purpose", () => {
+    const [spaces, percents] = [" ".repeat(60_000), "%25".repeat(20_000)];
+    const started = performance.now();
+    for (const [password, text] of [["a b c d", `a${spaces}`], [`${" +".repeat(30)}x y`, spaces], ["%%%%25x", percents], ["\\\"".repeat(40), "\\\"".repeat(30_000)]] as const) hiding(password)(text);
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
+});
+
+describe("what is sent, as the owner reads it", () => {
+  const seen = new SeenPasswords();
+  seen.add(["hunter2", "later-one"]);
+  const view = (over: Partial<SentView> = {}): SentView => ({ hide: (text) => seen.hide(text), isHeld: (value) => value === "hunter2", isSeen: (value) => seen.has(value), otherWords: otherPasswordWords, isJudged: () => false, ...over });
+  const judged = view({ isJudged: (name) => name === "n" });
+  const FORM = "application/x-www-form-urlencoded";
+  const OTHER = "(a password, but not one the page held when you were asked";
+
+  it("shows the names of a form, and a value only of a field that was shown", () => {
+    expect(bodyWords("n=a+b&k=a+b&m=12&e=&bare", FORM, judged)).toBe("n=a+b&k=(text, 3 characters)&m=(a number, 2 characters)&e=(empty)&(text, 4 characters)");
+  });
+
+  it("names a password by what it is, whatever its field is called", () => {
+    expect(bodyWords("k=hunter2&n=hunter2&n=xhunter2&n=later-one&hunter2=1", FORM, judged)).toBe(`k=(a password)&n=(a password)&n=x(a password)&n=${OTHER}: 9 characters)&(a password)=(a number, 1 character)`);
+  });
+
+  it("hides by the name what it does not know, also from a field that was shown", () => {
+    expect(bodyWords("n=1&pwd=my+notes", FORM, view({ isJudged: () => true }))).toBe(`n=1&pwd=${OTHER}: 8 characters)`);
+  });
+
+  it("shows the names in JSON, also one that comes twice, and no value", () => {
+    expect(bodyWords('{"a": 1, "a": 2}', "", judged)).toBe('{"a": (a number, 1 character), "a": (a number, 1 character)}');
+    expect(bodyWords('{"n": "x\\"y", "a": [1, true, null, {"hunter2": -2.5}], "pin": [1234]}', "text/plain", judged)).toBe(`{"n": (text, 3 characters), "a": [(a number, 1 character), (text, 4 characters), (text, 4 characters), {"(a password)": (a number, 4 characters)}], "pin": [${OTHER}: 4 characters)]}`);
+  });
+
+  it("shows the names in the parts of a form, and only a length when a part is not a plain one", () => {
+    const type = "multipart/form-data; boundary=b";
+    const part = (name: string, value: string, more = "") => `--b\r\nContent-Disposition: form-data; name="${name}"${more}\r\n\r\n${value}\r\n`;
+    expect(bodyWords(`${part("n", "1")}${part("k", "2")}--b--\r\n`, type, judged)).toBe("n=1&k=(a number, 1 character)");
+    for (const odd of [`${part("n", "secret", '; filename="x"')}--b--`, `secret${part("n", "1")}--b--`, `${part("n", "1")}--b--secret`, part("n", "secret")]) expect(bodyWords(odd, type, judged)).toBe(`(text, ${odd.length} characters)`);
+  });
+
+  it("shows only the length and the kind of anything else", () => {
+    expect(bodyWords("pwd=hunter3", "text/plain", judged)).toBe("(text, 11 characters)");
+    expect(bodyWords("123", "", judged)).toBe("(a number, 3 characters)");
+  });
+
+  it("shows the names in an address, hides a password in its path, and never one in the name of the site", () => {
+    expect(addressWords("https://a.example:1/x/hunter2?k=1&bare&u=hunter2", view())).toBe("https://a.example:1/x/(a password)?k=(a number, 1 character)&(text, 4 characters)&u=(a password)");
+    expect(addressWords("https://me:some@a.example/x#hunter2", view())).toBe("https://(a password)@a.example/x#(a password)");
+    const hide = (text: string) => seen.hide(text);
+    expect(["https://HUNTER2.example/", "https://a.example/hunter2"].map((address) => isPlaceHidden(address, hide))).toEqual([true, false]);
+  });
+
+  it("shows the kind of content a page named, and describes what it hung on it", () => {
+    const hide = (text: string) => seen.hide(text);
+    expect(typeWords("text/plain;charset=UTF-8", hide)).toBe("text/plain;charset=UTF-8");
+    expect(typeWords("text/hunter2; note=project; bare", hide)).toBe("text/(a password);note=(text, 7 characters);(text, 4 characters)");
+    expect(typeWords("my project", hide)).toBe("(text, 10 characters)");
   });
 });

@@ -44,7 +44,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a host at home, 
     const read = await w.use("browser_open", { url: w.at("nas.lan/") });
     await until(() => w.inside.asked.includes("GET nas.lan/worker"), "the page's own worker");
     expect((await w.use("browser_click", { n: w.numberOf(read, "Restart") })).ok).toBe(true);
-    expect(said(w)[1]).toBe(`browser send POST to ${w.at("nas.lan/reboot")} with "now" as "text/plain;charset=UTF-8"`);
+    expect(said(w)[1]).toBe(`browser send POST to ${w.at("nas.lan/reboot")} with "(text, 3 characters)" as "text/plain;charset=UTF-8", cookies: no`);
     expect((await w.use("browser_click", { n: w.numberOf(read, "Own") })).output).toContain("Own window");
     await w.use("browser_open", { url: w.at("nas.lan/") });
     const again = await w.use("browser_read");

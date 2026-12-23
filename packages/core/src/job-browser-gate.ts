@@ -42,11 +42,17 @@ const systemLookup: Lookup = async (host) => (await dnsLookup(host, { all: true 
 
 export class GateRefusal extends Error {}
 
+export interface AddedHeader {
+  name: string;
+  length: number;
+}
+
 export interface SendingRequest {
   method: string;
   address: string;
   type: string;
-  headers: string[];
+  headers: AddedHeader[];
+  hasCookies: boolean;
   body: string;
   digest: string;
 }
@@ -318,9 +324,9 @@ export class JobBrowserGate {
     for (const name of LEARNED_HEADERS) this.learned.add(`${name}: ${headers[name]}`);
   }
 
-  private headersAdded({ headers }: IncomingMessage): string[] {
+  private headersAdded({ headers }: IncomingMessage): AddedHeader[] {
     const isOwn = (name: string, value: string): boolean => name.startsWith("sec-") || this.learned.has(`${name}: ${value}`) || (BROWSERS_OWN.get(name)?.test(value) ?? false);
-    return Object.keys(headers).filter((name) => !isOwn(name, String(headers[name])));
+    return Object.entries(headers).flatMap(([name, value]) => (isOwn(name, String(value)) ? [] : [{ name, length: String(value).length }]));
   }
 
   private hasTicket(req: IncomingMessage, url: URL): boolean {
@@ -334,7 +340,7 @@ export class JobBrowserGate {
     const body = await wholeBody(req);
     const text = body && textOf(body);
     if (body === undefined || text === undefined) this.refuse(host, "it was sent something that cannot be shown to the owner");
-    const allowed = await this.options.digestAllowed({ method: req.method!, address: url.href, type: req.headers["content-type"] ?? "", headers: this.headersAdded(req), body: text, digest: digestOf(body) });
+    const allowed = await this.options.digestAllowed({ method: req.method!, address: url.href, type: req.headers["content-type"] ?? "", headers: this.headersAdded(req), hasCookies: req.headers.cookie !== undefined, body: text, digest: digestOf(body) });
     if (allowed !== digestOf(body)) throw new GateRefusal("the owner did not allow it");
     return body;
   }

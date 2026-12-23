@@ -6,10 +6,11 @@ import type { Readable, Writable } from "node:stream";
 import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
 import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
 import { memoryOfTree } from "./job-browser-memory.js";
-import { clickOn, factsOf, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
+import { clickOn, factsOf, HELD_PASSWORDS, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
+import { SeenPasswords } from "./job-browser-passwords.js";
 import { placeOf, type AddressRules, type JobBrowserAccess, type JobBrowserSettings, type Place } from "./job-browser-policy.js";
-import { opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "./job-browser-sends.js";
-import { fromPage } from "./job-browser-words.js";
+import { oneLineEnd, opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "./job-browser-sends.js";
+import { addressWords, fromPage, pageView } from "./job-browser-words.js";
 import type { Lookup } from "./web-policy.js";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -21,6 +22,8 @@ const LOAD_CHECK_MS = 150;
 const SETTLE_MS = 400;
 const SETTLE_AFTER_STEP_MS = 800;
 const MAX_QUESTIONS_PER_STEP = 5;
+const PASSWORDS_WAIT_MS = 1_500;
+const MAX_FRAMES_READ = 50;
 const MAX_NOTES = 10;
 const MAX_NEWS_ADDRESS_CHARS = 1_000;
 const MAX_TITLE_CHARS = 200;
@@ -105,7 +108,7 @@ export interface JobBrowserOptions {
   asksEveryAddress?: () => boolean;
 }
 
-export type AskToSend = (request: SendingRequest) => Promise<boolean>;
+export type AskToSend = (request: SendingRequest, isRead: (value: string) => boolean) => Promise<boolean>;
 
 export interface Note {
   say: string;
@@ -118,6 +121,16 @@ export interface Look {
   passwords: Set<string>;
 }
 
+interface HeldPasswords {
+  digests: Set<string>;
+  isWhole: boolean;
+}
+
+interface FrameTree {
+  frame: { id: string };
+  childFrames?: FrameTree[];
+}
+
 interface Zone {
   context: string;
   home?: string;
@@ -127,6 +140,8 @@ interface Step {
   ask: AskToSend;
   shown?: FormSend;
   questions: number;
+  isLeaving: boolean;
+  valuesRead: Set<string>;
   lastAnswer: Promise<unknown>;
 }
 
@@ -213,6 +228,7 @@ const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export class JobBrowser {
   readonly visited = new Map<string, string>();
+  readonly passwords = new SeenPasswords();
   private gate: JobBrowserGate;
   private times = TIMES;
   private proc: ChildProcess | undefined;
@@ -273,7 +289,12 @@ export class JobBrowser {
 
   takeNotes(): Note[] {
     const refused = [...new Set(this.gate.takeRefusals())];
-    return [...this.notes.splice(0), ...(refused.length ? [{ say: "The gate refused some of what the page asked for.", pageWords: refused.join(", ") }] : [])];
+    const notes: Note[] = [...this.notes.splice(0), ...(refused.length ? [{ say: "The gate refused some of what the page asked for.", pageWords: refused.join(", ") }] : [])];
+    return notes.map(({ say, pageWords }) => ({ say, ...(pageWords === undefined ? {} : { pageWords: this.passwords.hide(pageWords) }) }));
+  }
+
+  wordsOfAddress(address: string): string {
+    return addressWords(address, pageView(this.passwords));
   }
 
   private note(say: string, pageWords?: string): void {
@@ -304,17 +325,51 @@ export class JobBrowser {
   private async readNow(): Promise<ReadPage> {
     const raw = await this.readAgain<ReadPage>(READ_PAGE);
     if (!/^https?:/.test(raw.address)) throw new BrowserError("No page is open. Open one with browser_open.");
-    const page = { ...raw, title: fromPage(raw.title, MAX_TITLE_CHARS), text: fromPage(raw.text, MAX_TEXT_CHARS, "lines") };
+    await this.passwordsNow();
+    const hide = (text: string): string => this.passwords.hide(text);
+    const page = { ...raw, title: fromPage(hide(raw.title), MAX_TITLE_CHARS), text: fromPage(hide(raw.text), MAX_TEXT_CHARS, "lines") };
     this.visited.set(addressKey(page.address), page.title);
-    this.tell({ phase: "page", address: fromPage(page.address, MAX_NEWS_ADDRESS_CHARS), title: page.title });
+    this.tell({ phase: "page", address: fromPage(this.wordsOfAddress(page.address), MAX_NEWS_ADDRESS_CHARS), title: page.title });
     return page;
   }
 
   async look(n: number, isSending: boolean): Promise<Look> {
     this.mustRun();
-    const found = await this.evaluate<RawLook | null>(this.tab, factsOf(n, isSending));
+    const { tab } = this;
+    const found = await this.evaluate<RawLook | null>(tab, factsOf(n, isSending));
     if (!found) throw new BrowserError(`There is no control ${n} on the page now. Read the page again.`);
-    return { address: found.address, control: withoutSecrets(found.control), passwords: new Set(found.passwords.map(passwordDigest)) };
+    const control = withoutSecrets(found.control);
+    if (control.sends) control.sends.hasCookies = await this.hasCookiesFor(control.sends.address, tab);
+    return { address: found.address, control, passwords: (await this.passwordsNow()).digests };
+  }
+
+  private async hasCookiesFor(address: string, tab: Tab): Promise<boolean> {
+    if (!/^https?:/.test(address)) return false;
+    const { cookies } = await this.send<{ cookies: unknown[] }>("Network.getCookies", { urls: [address] }, tab.session);
+    return cookies.length > 0;
+  }
+
+  private async passwordsNow(): Promise<HeldPasswords> {
+    const held: HeldPasswords = { digests: new Set(), isWhole: true };
+    const isRead = await Promise.race([Promise.all(this.tabs.map((tab) => this.notePasswordsOf(tab, held))).then(() => true, () => false), pause(PASSWORDS_WAIT_MS).then(() => false)]);
+    return { ...held, isWhole: isRead && held.isWhole };
+  }
+
+  private async notePasswordsOf(tab: Tab, held: HeldPasswords): Promise<void> {
+    const { frameTree } = await this.send<{ frameTree: FrameTree }>("Page.getFrameTree", {}, tab.session);
+    const frames = framesIn(frameTree);
+    if (frames.length > MAX_FRAMES_READ) held.isWhole = false;
+    for (const frameId of frames.slice(0, MAX_FRAMES_READ)) {
+      const passwords = await this.passwordsIn(tab, frameId).catch(() => undefined);
+      if (!passwords) held.isWhole = false;
+      this.passwords.add(passwords ?? []);
+      for (const password of passwords ?? []) held.digests.add(passwordDigest(password));
+    }
+  }
+
+  private async passwordsIn(tab: Tab, frameId: string): Promise<string[]> {
+    const { executionContextId } = await this.send<{ executionContextId: number }>("Page.createIsolatedWorld", { frameId, worldName: WORLD }, tab.session);
+    return this.evaluateIn<string[]>(tab, executionContextId, HELD_PASSWORDS);
   }
 
   async click(n: number, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
@@ -328,9 +383,14 @@ export class JobBrowser {
   private async act(script: string, ask: AskToSend, shown?: FormSend): Promise<ReadPage> {
     this.mustRun();
     const tab = this.tab;
-    this.step = { ask, questions: 0, lastAnswer: Promise.resolve(), ...(shown ? { shown } : {}) };
+    const step: Step = { ask, questions: 0, isLeaving: false, valuesRead: new Set(), lastAnswer: Promise.resolve(), ...(shown ? { shown } : {}) };
+    this.step = step;
     try {
-      const outcome = await this.evaluate<ActOutcome>(tab, script).catch((e: unknown): ActOutcome => {
+      const outcome = await this.evaluate<ActOutcome>(tab, script).then((done) => {
+        if (done.ok && done.read) this.passwords.add(done.read.passwords);
+        if (done.ok && done.read) step.valuesRead = new Set(done.read.values.map(oneLineEnd));
+        return done;
+      }).catch((e: unknown): ActOutcome => {
         if (leftThePage(e)) return { ok: true };
         throw e;
       });
@@ -350,23 +410,30 @@ export class JobBrowser {
       delete step.shown;
       return request.digest;
     }
+    const [method, address] = [this.passwords.hide(request.method), this.wordsOfAddress(request.address)];
     if (!step || ++step.questions > MAX_QUESTIONS_PER_STEP) {
-      this.note(`Something in the browser tried to send with ${request.method} ${step ? "too many times in one step" : "without a step the owner allowed"}, which was refused.`, request.address);
+      this.note(`Something in the browser tried to send with ${method} ${step ? "too many times in one step" : "without a step the owner allowed"}, which was refused.`, address);
       return null;
     }
     this.asking++;
-    const answer = step.lastAnswer.then(() => step.ask(request));
+    const answer = step.lastAnswer.then(async () => step.ask(request, await this.whatIsRead(step)));
     step.lastAnswer = answer.catch(() => undefined);
     try {
       const isAllowed = await answer;
-      if (!isAllowed) this.note(`The owner did not allow the page to send with ${request.method}, so it was not sent.`, request.address);
+      if (!isAllowed) this.note(`The owner did not allow the page to send with ${method}, so it was not sent.`, address);
       return isAllowed ? request.digest : null;
     } catch (e) {
-      this.note(`The page tried to send with ${request.method}, which was refused: ${e instanceof BrowserError ? e.message : "the owner could not be asked."}`, request.address);
+      this.note(`The page tried to send with ${method}, which was refused: ${e instanceof BrowserError ? e.message : "the owner could not be asked."}`, address);
       return null;
     } finally {
       this.asking--;
     }
+  }
+
+  private async whatIsRead({ isLeaving, valuesRead }: Step): Promise<(value: string) => boolean> {
+    if (isLeaving) return (value) => valuesRead.has(oneLineEnd(value));
+    const { isWhole } = await this.passwordsNow();
+    return () => isWhole;
   }
 
   async scroll(screens: number): Promise<ReadPage> {
@@ -639,7 +706,8 @@ export class JobBrowser {
     const { requestId, request } = paused;
     const tab = this.tabs.find((one) => one.session === session);
     const refusal = this.refusalOf(tab, paused);
-    if (refusal) this.note(refusal, request.url);
+    if (refusal) this.note(refusal, this.wordsOfAddress(request.url));
+    if (!refusal && this.step && paused.resourceType === "Document" && tab!.target === paused.frameId) this.step.isLeaving = true;
     const verdict = refusal ? this.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }, session) : this.send("Fetch.continueRequest", { requestId, ...this.ticketFor(tab!, paused) }, session);
     await verdict.catch(() => undefined);
   }
@@ -683,7 +751,10 @@ export class JobBrowser {
   }
 
   private async evaluate<T>(tab: Tab, expression: string): Promise<T> {
-    const contextId = await this.worldOf(tab);
+    return this.evaluateIn<T>(tab, await this.worldOf(tab), expression);
+  }
+
+  private async evaluateIn<T>(tab: Tab, contextId: number, expression: string): Promise<T> {
     const answer = await this.send<{ result: { value?: T }; exceptionDetails?: { text: string } }>("Runtime.evaluate", { expression, contextId, returnByValue: true, userGesture: true }, tab.session);
     if (answer.exceptionDetails) throw new BrowserError("The page could not be read.");
     return answer.result.value as T;
@@ -723,6 +794,8 @@ export class JobBrowser {
 }
 
 const MAY_NOT_OPEN = "The page tried to go to an address this job may not open by itself. If it is needed, call browser_open with that address.";
+
+const framesIn = ({ frame, childFrames = [] }: FrameTree): string[] => [frame.id, ...childFrames.flatMap(framesIn)];
 
 const originOf = (address: string): string => new URL(address).origin;
 

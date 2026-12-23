@@ -1,4 +1,5 @@
 import { SECRET_FIELD } from "./browser.js";
+import { MAX_PASSWORD_CHARS, MAX_PASSWORDS } from "./job-browser-passwords.js";
 
 export interface Control {
   role: string;
@@ -23,6 +24,7 @@ export interface FormSend {
   method: "GET" | "POST";
   address: string;
   fields: FormField[];
+  hasCookies?: boolean;
 }
 
 export interface RawControl extends Omit<Control, "sends"> {
@@ -32,7 +34,6 @@ export interface RawControl extends Omit<Control, "sends"> {
 export interface RawLook {
   address: string;
   control: RawControl;
-  passwords: string[];
 }
 
 export interface ReadPage {
@@ -43,17 +44,22 @@ export interface ReadPage {
   more: boolean;
 }
 
-export type ActOutcome = { ok: true; needsEnter?: boolean } | { ok: false; why: "changed" | "gone" | "no choice" };
+export interface FormRead {
+  values: string[];
+  passwords: string[];
+}
+
+export type ActOutcome = { ok: true; read?: FormRead; needsEnter?: boolean } | { ok: false; why: "changed" | "gone" | "no choice" };
 
 const MAX_CONTROLS = 150;
 const MAX_TEXT_CHARS = 12_000;
 const MAX_WORDS_CHARS = 4_000;
 const MAX_FIELDS = 1_000;
-const MAX_SECRET_CHARS = 64 * 1024;
 const MAX_CHOICES = 20;
 const SCREENS_READ = 3;
 const FOUND = "__controls";
 const ASKED = "__asked";
+const TYPED = "__typed";
 
 const TIDY = `((text) => String(text || "").replace(/[\\p{C}\\p{Z}\\s]+/gu, " ").trim())`;
 
@@ -68,7 +74,7 @@ const FORM_SEND = `((el, form, isButton) => {
   const secrets = new Set(Array.from(elements).filter((one) => (${SECRET_FIELD})(one)).map((one) => attribute(one, "name")));
   const fields = Array.from(new FormData(form, isButton ? el : null), ([name, value]) => ({
     name: name.slice(0, ${MAX_WORDS_CHARS}),
-    value: (typeof value === "string" ? value : value.name).slice(0, secrets.has(name) ? ${MAX_SECRET_CHARS} : ${MAX_WORDS_CHARS}),
+    value: (typeof value === "string" ? value : value.name).slice(0, secrets.has(name) ? ${MAX_PASSWORD_CHARS} : ${MAX_WORDS_CHARS}),
     isSecret: secrets.has(name),
   }));
   return { method: kind === "post" ? "POST" : "GET", address, fields: fields.slice(0, ${MAX_FIELDS}) };
@@ -110,7 +116,7 @@ const FACTS = `((el, isSending) => {
     facts.sends = (${FORM_SEND})(el, el.form, isSubmitter);
     facts.field = cut(el.getAttribute("name") || "");
   }
-  if (!secret && (isField || tag === "select") && el.value) facts.value = tidy(tag === "select" ? el.selectedOptions[0]?.text : el.value).slice(0, 60);
+  if (!secret && (isField || tag === "select") && el.value) facts.value = tidy(tag === "select" ? el.selectedOptions[0]?.text : el.value).slice(0, ${MAX_WORDS_CHARS});
   return facts;
 })`;
 
@@ -132,8 +138,30 @@ export const factsOf = (n: number, isSending: boolean): string => `(() => {
   const seen = ${seenNow(String(isSending))};
   globalThis.${ASKED} = { isSending: ${isSending}, seen };
   const [address, control] = JSON.parse(seen);
-  const secrets = Array.from(document.querySelectorAll("input, textarea")).filter((one) => (${SECRET_FIELD})(one));
-  return { address, control, passwords: secrets.slice(0, ${MAX_FIELDS}).map((one) => one.value.slice(0, ${MAX_SECRET_CHARS})) };
+  return { address, control };
+})()`;
+
+export const HELD_PASSWORDS = `(() => {
+  const isSecret = ${SECRET_FIELD};
+  const held = new Set();
+  const note = (text) => { if (text && held.size <= ${MAX_PASSWORDS}) held.add(text.slice(0, ${MAX_PASSWORD_CHARS})); };
+  const lookIn = (root) => {
+    for (const el of root.querySelectorAll("*")) {
+      if (el.shadowRoot) lookIn(el.shadowRoot);
+      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && isSecret(el)) { note(el.value); note(el.defaultValue); }
+    }
+  };
+  lookIn(document);
+  for (const [el, text] of globalThis.${TYPED} || []) if (isSecret(el)) note(text);
+  return [...held];
+})()`;
+
+const readingForms = (press: string): string => `(() => {
+  const values = [];
+  const note = ({ formData }) => { for (const [, value] of formData) if (typeof value === "string") values.push(value.slice(0, ${MAX_WORDS_CHARS})); };
+  addEventListener("formdata", note, true);
+  try { ${press} } finally { removeEventListener("formdata", note, true); }
+  return { values, passwords: ${HELD_PASSWORDS} };
 })()`;
 
 const stillAsAsked = (n: number): string => `${located(n)} return { ok: false, why: "gone" };
@@ -143,13 +171,13 @@ const stillAsAsked = (n: number): string => `${located(n)} return { ok: false, w
 export const clickOn = (n: number): string => `(() => {
   ${stillAsAsked(n)}
   el.scrollIntoView({ block: "center", inline: "center" });
-  el.click();
-  return { ok: true };
+  return { ok: true, read: ${readingForms("el.click();")} };
 })()`;
 
 export const typeInto = (n: number, text: string, submit: boolean): string => `(() => {
   ${stillAsAsked(n)}
   const text = ${JSON.stringify(text)};
+  (globalThis.${TYPED} ||= []).push([el, text]);
   el.scrollIntoView({ block: "center", inline: "center" });
   el.focus();
   if (el.tagName === "SELECT") {
@@ -164,7 +192,7 @@ export const typeInto = (n: number, text: string, submit: boolean): string => `(
     document.execCommand(text ? "insertText" : "delete", false, text);
   }
   if (!${submit}) return { ok: true };
-  if (el.form) { HTMLFormElement.prototype.requestSubmit.call(el.form); return { ok: true }; }
+  if (el.form) return { ok: true, read: ${readingForms("HTMLFormElement.prototype.requestSubmit.call(el.form);")} };
   return { ok: true, needsEnter: document.activeElement === el };
 })()`;
 

@@ -51,8 +51,8 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     };
     await press("Twice");
     expect(said(w).slice(1)).toEqual([
-      `browser send POST to ${w.at("shop.example/one")} with "q=a+b&password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8"`,
-      `browser send PUT to ${w.at("shop.example/two")} with "{\\"pin\\": (a password, but not one the page held when you were asked: 4 characters), \\"n\\": 5}" as "text/plain;charset=UTF-8"`,
+      `browser send POST to ${w.at("shop.example/one")} with "q=(text, 3 characters)&password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8", cookies: no`,
+      `browser send PUT to ${w.at("shop.example/two")} with "{\\"pin\\": (a password, but not one the page held when you were asked: 4 characters), \\"n\\": (a number, 1 character)}" as "text/plain;charset=UTF-8", cookies: no`,
     ]);
     expect(w.outside.asked).toEqual(["POST shop.example/one q=a+b&password=hunter2", 'PUT shop.example/two {"pin": 1234, "n": 5}']);
     refuses = "n=changed";
@@ -65,7 +65,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     expect(w.outside.asked).toEqual(["POST shop.example/again n=1"]);
     refuses = "/there";
     const moved = await press("Move");
-    expect(said(w)).toEqual([expect.stringContaining('/moved with "p"=a password, "k"="1"'), expect.stringMatching(/^browser send POST to \S+\/there with "p=\S+&k=1"|\(a password\)/)]);
+    expect(said(w)).toEqual([expect.stringContaining('/moved with "p"=a password, "k"="1"'), expect.stringContaining('/there with "p=(a password)&k=1" as')]);
     expect(w.outside.asked).toEqual(["POST shop.example/moved p=hunter2&k=1"]);
     expect(outsideMarks(moved.output)).toContain("The owner did not allow the page to send with POST");
   });
@@ -86,9 +86,9 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
       await w.use("browser_click", { n: w.numberOf(read, words) });
     };
     await press("Enter");
-    expect(said(w)).toEqual([expect.stringContaining('/in with "password"=a password'), `browser send POST to ${w.at("shop.example/in")} with "password=${OTHER}: 16 characters)" as "application/x-www-form-urlencoded"`]);
+    expect(said(w)).toEqual([expect.stringContaining('/in with "password"=a password'), `browser send POST to ${w.at("shop.example/in")} with "password=${OTHER}: 16 characters)" as "application/x-www-form-urlencoded", cookies: no`]);
     await press("Tell");
-    expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/note")} with "password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8" and with headers the page added: "accept", "x-note"`);
+    expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/note")} with "password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8" and with headers the page added: "accept" (9 characters), "x-note" (7 characters), cookies: no`);
     expect(w.outside.asked.filter((line) => line.startsWith("POST"))).toEqual([]);
     await press("Honest");
     expect(w.asked).toHaveLength(1);

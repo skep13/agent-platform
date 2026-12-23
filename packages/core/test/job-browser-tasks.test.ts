@@ -174,7 +174,7 @@ describe.runIf(Boolean(findChrome()))("a job with a browser, with real Chrome", 
     await env.ask(`/api/tasks/${id}/approvals/${first.id}`, { decision: "always" });
     await until(() => events(env.tasks.get(id)!, "approval").length === 2, "the question about what the page sends", 40_000);
     const sending = events(env.tasks.get(id)!, "approval")[1]!;
-    expect(sending).toMatchObject({ command: `browser send POST to ${env.at("/bought")}`, tier: "publish" });
+    expect(sending).toMatchObject({ command: `browser send POST to ${env.at("/bought")}, cookies: no`, tier: "publish" });
     expect(env.outside.asked).not.toContain("POST shop.example/bought");
     await env.ask(`/api/tasks/${id}/approvals/${sending.id}`, { decision: "always" });
     await until(() => events(env.tasks.get(id)!, "approval").length === 3, "the question about the second press", 40_000);
