@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { chatSession } from "../src/chatsession.js";
+import { RequestError } from "../src/errors.js";
 import type { Client } from "../src/client.js";
 import type { ChatEvent, ChatSummary } from "../src/types.js";
 
@@ -74,5 +75,62 @@ describe("an approval question in a chat", () => {
   it("sends the answer when the turn goes on, and a no when the input ended", async () => {
     expect((await answering(() => "y")).calls).toContain("answer ab12 once");
     expect((await answering(() => null)).calls).toContain("answer ab12 deny");
+  });
+});
+
+describe("typing while the agent works", () => {
+  const user = (text: string): ChatEvent => ({ type: "user", text, attached: [] });
+  const done = (summary: string): ChatEvent => ({ type: "done", summary, stopReason: "finished" });
+
+  /** A core whose events come one by one, and a person who types `lines` once the agent has said "working". */
+  async function working(lines: string[], after: ChatEvent[], refuse?: (text: string) => Error | undefined) {
+    const { client, calls } = fakeClient("/work/app");
+    const printed: string[] = [];
+    const prompts = ["go"];
+    let take: ((line: string) => void) | undefined;
+    let streams = 0;
+    Object.assign(client, {
+      chatSend: async (_id: string, text: string, during?: boolean) => {
+        const error = during ? refuse?.(text) : undefined;
+        if (error) throw error;
+        calls.push(`${during ? "during" : "send"} ${text}`);
+      },
+      chatEvents: async function* () {
+        if (streams++ === 0) return;
+        if (streams > 2) return void (yield { seq: 99, event: done("later") });
+        yield { seq: 1, event: user("go") };
+        for (const l of lines) take?.(l);
+        await new Promise((r) => setImmediate(r));
+        for (const [i, event] of after.entries()) yield { seq: 2 + i, event };
+      },
+    });
+    await chatSession(client, { plan: false }, (t) => printed.push(t), {
+      ask: async () => prompts.shift() ?? null,
+      typed: { next: () => undefined, listen: (fn) => ((take = fn), () => (take = undefined)) },
+      write: () => undefined,
+    });
+    return { calls, printed: printed.join("\n") };
+  }
+
+  it("sends it to the agent at work, and keeps commands for afterwards", async () => {
+    const r = await working(["also the readme", "/diff"], [user("also the readme"), done("both done")]);
+    expect(r.calls.slice(1, 4)).toEqual(["send go", "during also the readme", "diff"]);
+    expect(r.printed).toContain("it reads that before its next step");
+    expect(r.printed).toContain("/diff runs when it has finished");
+  });
+
+  it("goes on showing answers when the message started the agent again", async () => {
+    const r = await working(["one more"], [done("first answer"), user("one more"), done("second answer")]);
+    expect(r.printed).toContain("first answer");
+    expect(r.printed).toContain("second answer");
+  });
+
+  it("sends a message that came too late as the next one, and loses none", async () => {
+    const r = await working(["too late"], [done("finished")], () => new RequestError("still working", 409));
+    expect(r.calls.filter((c) => c.startsWith("send"))).toEqual(["send go", "send too late"]);
+  });
+
+  it("stops on /stop at once", async () => {
+    expect((await working(["/stop"], [done("")])).calls.slice(1, 3)).toEqual(["send go", "stop"]);
   });
 });

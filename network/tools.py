@@ -331,7 +331,7 @@ def nearest(content, old):
     lines = content.splitlines()
     key = max((x.strip() for x in old.splitlines()), key=len, default="")
     words = {w for w in re.split(r"\W+", key) if len(w) > 2}
-    score = [sum(w in words for w in re.split(r"\W+", x)) for x in lines]
+    score = [sum(w in words for w in re.split(r"\W+", x)) for x in lines] if words else [0] * len(lines)
     best = max(range(len(lines)), key=score.__getitem__, default=0)
     start = max(0, best - 5) if lines and score[best] else 0
     return f"from line {start + 1}:\n" + "\n".join(lines[start:start + max(12, len(old.splitlines()) + 10)])[:1500]

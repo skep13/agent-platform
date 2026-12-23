@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -113,8 +114,26 @@ export async function refuseRepositoriesAnnexDidNotMake(sandbox: Sandbox, signal
   if (strangers.length) throw strangersFound(sandbox.path, strangers);
 }
 
+/** The last thing queued for each repository. Git's worktree commands fail when two run in one repository at once. */
+const repoTurns = new Map<string, Promise<unknown>>();
+
+async function takeTurnIn<T>(repo: string, work: () => Promise<T>): Promise<T> {
+  const key = folderKey(repo);
+  const turn = (repoTurns.get(key) ?? Promise.resolve()).then(work, work);
+  const settled = turn.catch(() => undefined);
+  repoTurns.set(key, settled);
+  try {
+    return await turn;
+  } finally {
+    if (repoTurns.get(key) === settled) repoTurns.delete(key);
+  }
+}
+
 /** A short branch-safe id: letters and digits from the task id. */
 const slug = (id: string) => id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 12) || "job";
+
+/** A new id for a chat's working copy: a copy's name keeps 12 characters of it, so all that tells two apart has to fit in them. */
+export const newChatCopyId = (): string => `chat${randomBytes(4).toString("hex")}`;
 
 /** Makes the worktree for a job. The repository must be a git repository with at least one commit. */
 export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
@@ -130,8 +149,11 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   const name = slug(taskId);
   const path = join(sandboxesDir, name);
   const branch = `annex/${name}`;
-  await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, base], signal);
-  const sandbox = { path, branch, repo: top, gitDir: await worktreeGitDir(top, path, signal), base };
+  const gitDir = await takeTurnIn(top, async () => {
+    await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, base], signal);
+    return worktreeGitDir(top, path, signal);
+  });
+  const sandbox = { path, branch, repo: top, gitDir, base };
   await inSandbox(sandbox, ["reset", "--hard", "-q", "HEAD"], signal);
   return sandbox;
 }
@@ -157,7 +179,11 @@ async function diffHeld(sandbox: Sandbox, since: string, signal?: AbortSignal): 
 }
 
 /** Removes the worktree and its branch. The owner's checkout is not touched. */
-export async function removeSandbox(sandbox: Sandbox): Promise<void> {
+export function removeSandbox(sandbox: Sandbox): Promise<void> {
+  return takeTurnIn(sandbox.repo, () => removeHeld(sandbox));
+}
+
+async function removeHeld(sandbox: Sandbox): Promise<void> {
   await git(sandbox.repo, ["worktree", "remove", "--force", sandbox.path]).catch(() => undefined);
   await git(sandbox.repo, ["branch", "-D", sandbox.branch]).catch(() => undefined);
 }
@@ -184,7 +210,11 @@ async function commitHeld(sandbox: Sandbox, message: string, signal?: AbortSigna
  * Brings the job's branch into the owner's current branch with a merge commit, then removes the
  * worktree. Refuses when the checkout has uncommitted changes, so nothing of the owner's is mixed in.
  */
-export async function applySandbox(sandbox: Sandbox, message: string, signal?: AbortSignal, options: ApplyOptions = {}): Promise<ApplyResult> {
+export function applySandbox(sandbox: Sandbox, message: string, signal?: AbortSignal, options: ApplyOptions = {}): Promise<ApplyResult> {
+  return takeTurnIn(sandbox.repo, () => applyHeld(sandbox, message, signal, options));
+}
+
+async function applyHeld(sandbox: Sandbox, message: string, signal: AbortSignal | undefined, options: ApplyOptions): Promise<ApplyResult> {
   const mode = options.mode ?? "merge";
   if (mode === "patch") {
     await commitSandbox(sandbox, message, signal);
@@ -203,13 +233,13 @@ export async function applySandbox(sandbox: Sandbox, message: string, signal?: A
   // Work may already be committed on the branch (a checkpoint), so count commits, not staged files.
   const ahead = Number((await git(sandbox.repo, ["rev-list", "--count", `${target}..${sandbox.branch}`], signal)).trim());
   if (!ahead) {
-    await removeSandbox(sandbox);
+    await removeHeld(sandbox);
     return { merged: false, mode, target };
   }
   if (mode === "ff") await fastForward(sandbox, target, checkout !== null, signal);
   else if (checkout !== null) await mergeIn(sandbox.repo, sandbox.branch, message, signal);
   else await mergeElsewhere(sandbox, target, message, signal);
-  await removeSandbox(sandbox);
+  await removeHeld(sandbox);
   return { merged: true, mode, target };
 }
 

@@ -11,6 +11,13 @@ yet: `main` is the version to run. Newest first.
 
 ### Oriel
 
+- **Type while it works** in both terminal chats: messages reach the model before its next step, and `/stop` acts at once.
+- A restart or crash no longer loses the message being answered, and a deleted chat stays deleted.
+- A model that answers with nothing no longer counts as done: another is tried, or the task fails and says why.
+- A damaged settings file (scheduled jobs, providers, Telegram, Discord) is set aside, not replaced by an empty one.
+- Tokens that start with a dash work with `--token`, and new ones never do.
+- Coding tasks started together no longer trip over each other in git.
+- Signing in asks at once on a first visit and says when a token is wrong. Phone layouts fixed.
 - **Share links.** Make a read-only link to one finished task or one preview. It shows a fixed copy, ends after 7 days
   (30 at most) and can be revoked at once. Local-only work can't be shared. If your core is only on this computer, the
   link opens only there, and the app says so.

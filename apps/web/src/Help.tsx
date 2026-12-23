@@ -70,7 +70,7 @@ export function Help() {
           </div>
         </form>
         <p className="dim">This looks through the guide. You can also ask {name} in any chat: it reads the same guide, using your own model.</p>
-        {error && <p role="alert">Can't load help: {error}. <a href="#">Go to chat</a></p>}
+        {error && <p role="alert">Can't load help: {error.replace(/\.$/, "")}. <a href="#">Go to chat</a></p>}
         {found && (
           <section aria-live="polite" className="help-found">
             {found.map((e, i) => <Entry key={e.id} entry={e} open={i === 0} />)}

@@ -416,8 +416,13 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
 
     // Plain text with no action, or an explicit "done": the model is finished, unless there is a reason to go on.
     messages.push({ role: "assistant", content: reply.content });
+    // What it says next is a new reply, so whoever watches the text arrive sees a gap between the two.
+    const startNewReply = () => {
+      if (reply.content.trim()) opts.onText?.("\n\n");
+    };
     const waiting = opts.takeNotes?.() ?? [];
     if (waiting.length) {
+      startNewReply();
       for (const note of waiting) messages.push({ role: "user", content: note });
       continue;
     }
@@ -425,6 +430,7 @@ export async function runAgent(opts: AgentOptions): Promise<AgentResult> {
     const unfinished = canCheck && checkNudges < 1 && turns < maxTurns - 1 ? finishNudge(checks.report(), projectChecks(opts.root)) : null;
     if (unfinished) {
       checkNudges++;
+      startNewReply();
       nudge(unfinished);
       continue;
     }

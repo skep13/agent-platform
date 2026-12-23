@@ -172,6 +172,16 @@ describe("sandbox", () => {
     expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
   });
 
+  it("makes and removes many copies of one repository at once", async () => {
+    const repo = buggyRepo();
+    const sandboxes = mkdtempSync(join(tmpdir(), "annex-sbx-"));
+    const lanes = Array.from({ length: 6 }, async (_, lane) => {
+      for (const round of [1, 2, 3]) await removeSandbox(await createSandbox(repo, `lane${lane}r${round}`, sandboxes));
+    });
+    await Promise.all(lanes);
+    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+  }, 60_000);
+
   it("never runs the repository's hooks or the programs its settings name", async () => {
     const repo = buggyRepo();
     const marks = mkdtempSync(join(tmpdir(), "annex-marks-"));

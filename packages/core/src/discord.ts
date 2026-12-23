@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { isAccess, type Access } from "./schedules.js";
 
 /**
@@ -65,12 +65,7 @@ export class Discord {
   }
 
   private load(): Saved {
-    if (!existsSync(this.file())) return {};
-    try {
-      return JSON.parse(readFileSync(this.file(), "utf8")) as Saved;
-    } catch {
-      return {};
-    }
+    return readKept<Saved>(this.file(), {}, isRecord);
   }
 
   get configured(): boolean {
@@ -85,7 +80,7 @@ export class Discord {
 
   setAccess(access: unknown): DiscordStatus {
     if (!isAccess(access)) throw new DiscordError('access must be "read", "ask" or "full".');
-    writeFileSync(this.file(), JSON.stringify({ ...this.load(), access }), { mode: 0o600 });
+    writeKept(this.file(), JSON.stringify({ ...this.load(), access }));
     return this.status();
   }
 
@@ -118,16 +113,15 @@ export class Discord {
 
   /** Saves the settings only once a test message has gone through. An empty token disconnects. */
   async connect(token: string, user: string): Promise<void> {
-    mkdirSync(this.home, { recursive: true, mode: 0o700 });
     this.stop();
     this.dm = undefined;
     this.bot = undefined;
-    if (!token) return writeFileSync(this.file(), "{}", { mode: 0o600 });
+    if (!token) return writeKept(this.file(), "{}");
     if (!/^[\w-]{20,}\.[\w-]{4,}\.[\w-]{20,}$/.test(token)) throw new DiscordError("That does not look like a Discord bot token.");
     if (!/^\d{15,22}$/.test(user)) throw new DiscordError("Your user ID is a long number. Turn on Developer Mode, right-click your name and choose Copy User ID.");
     const saved = { token, user, access: this.load().access };
     await this.api("POST", `/channels/${await this.channel(saved)}/messages`, { content: "Annex is connected. Message me here to talk to the agent, and I will ask you here before unusual commands." }, saved);
-    writeFileSync(this.file(), JSON.stringify(saved), { mode: 0o600 });
+    writeKept(this.file(), JSON.stringify(saved));
     this.error = undefined;
     await this.start();
   }

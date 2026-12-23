@@ -138,8 +138,9 @@ export class Client {
     return this.call("GET", `/api/chats/${id}`);
   }
 
-  chatSend(id: string, text: string): Promise<unknown> {
-    return this.call("POST", `/api/chats/${id}/messages`, { text });
+  /** `during`: when the agent is already working, it reads this before its next step instead of the core refusing it. */
+  chatSend(id: string, text: string, during = false): Promise<unknown> {
+    return this.call("POST", `/api/chats/${id}/messages`, { text, ...(during ? { during } : {}) });
   }
 
   chatAnswer(id: string, approvalId: string, decision: "once" | "always" | "deny"): Promise<unknown> {

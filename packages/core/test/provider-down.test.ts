@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
 import type { ChatFn, TurnFn } from "../src/llm.js";
-import { isProviderDown, isUnreachable } from "../src/provider-down.js";
+import { EmptyAnswerError, isProviderDown, isUnreachable } from "../src/provider-down.js";
 import { writeMemory } from "../src/knowledge.js";
 import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
@@ -16,6 +16,10 @@ const refusedConnection = () => new TypeError("fetch failed", { cause: Object.as
 const status = (code: number) => new Error(`x/y: HTTP ${code} busy`);
 
 describe("telling an outage from a refusal", () => {
+  it("counts an answer with nothing in it, so another model is tried", () => {
+    expect(isProviderDown(new EmptyAnswerError("a/b"))).toBe(true);
+  });
+
   it.each([status(429), status(500), status(503), status(529), status(408), Object.assign(new Error("busy"), { status: 502 }), refusedConnection(), new TypeError("fetch failed"), new DOMException("The operation was aborted due to timeout", "TimeoutError"), new Error("a/b: no reply within 300000 ms"), new Error("a/b: could not connect to the API"), new Error("a/b: the connection timed out"), new Error("a/b: the connection to the API failed"), new Error("The model's reply ended before it said anything. The server may have dropped the connection.")])("takes %s as down", (error) => {
     expect(isProviderDown(error)).toBe(true);
   });
@@ -40,9 +44,10 @@ interface Setup {
   plan?: string;
   repo?: string;
   slow?: Record<string, number>;
+  silent?: string[];
 }
 
-async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT, plan = "", repo, slow = {} }: Setup) {
+async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT, plan = "", repo, slow = {}, silent = [] }: Setup) {
   const served: Record<string, string[]> = { home: ["big", "small"], cloud: ["one"], private: ["two"] };
   const config = normalizeConfig({
     providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }, { id: "private", baseUrl: "http://private.test/v1", data: "no-training" }, { id: "cloud", baseUrl: "http://cloud.test/v1" }],
@@ -71,6 +76,7 @@ async function setup({ fails = {}, extra = {}, overseers = {}, split = NO_SPLIT,
     answer(model, req.messages);
     if (slow[model]) await new Promise((r) => setTimeout(r, slow[model]));
     if (system.includes("oversee AI agents")) return APPROVE;
+    if (silent.includes(model)) return "";
     return req.json && plan ? plan : `answer from ${model}`;
   };
   const turn: TurnFn = async (req) => {
@@ -117,6 +123,17 @@ describe("a worker whose provider is down", () => {
     expect(ofType(task, "assigned").map((e) => e.model)).toEqual(["home/big", "home/small"]);
     expect(task.started?.model).toBe("home/small");
     expect(s.tasks.queueSnapshot().slots).toEqual([]);
+  });
+
+  it("is replaced when it answers with nothing, and the task fails if nobody says anything", async () => {
+    const s = await setup({ silent: ["home/big"] });
+    const task = await s.settled(s.start());
+    expect(task.result).toBe("answer from home/small");
+    expect(ofType(task, "skipped")[0]?.reason).toContain("empty answer");
+    const all = await setup({ silent: ["home/big", "home/small", "private/two", "cloud/one"] });
+    const quiet = await all.settled(all.start());
+    expect(quiet.status).toBe("failed");
+    expect(failure(quiet)).toContain("empty answer");
   });
 
   it("is not looked for on the same provider when that cannot be reached at all", async () => {

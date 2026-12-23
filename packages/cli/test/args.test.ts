@@ -58,6 +58,18 @@ describe("server address", () => {
   });
 });
 
+describe("a token that starts with a dash", () => {
+  const token = `-${"aB3_-".repeat(8)}xy`;
+  it("is read as the token, not as another option", () => {
+    expect(parseInvocation(["--token", token, "token", "list"], {}).token).toBe(token);
+    expect(parseInvocation(["token", "list", "--token", `-${token}`], {}).token).toBe(`-${token}`);
+  });
+
+  it("still refuses a forgotten token", () => {
+    expect(() => parseInvocation(["--token", "--json", "token", "list"], {})).toThrow(UsageError);
+  });
+});
+
 describe("usage errors", () => {
   const bad = (argv: string[], pattern: RegExp) => {
     expect(() => parse(argv)).toThrow(UsageError);

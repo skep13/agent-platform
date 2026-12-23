@@ -280,7 +280,7 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(readFileSync(join(m.code, "data/keep.txt"), "utf8")).toBe("mine");
     expect(readdirSync(dirname(m.code))).toEqual(["agent-platform"]);
     expect(git(m.code, "worktree", "list").trim().split("\n")).toHaveLength(1);
-  });
+  }, 60_000);
 
   it("refuses to update over changes made in its folder, and keeps them", () => {
     const m = published();

@@ -38,6 +38,21 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-23 · Claude Code · Bug check of Annex and Oriel
+
+- Oriel's core: git worktree work takes turns per repository (`sandbox.ts`); chats save the message before any work;
+  event numbers start from the clock; an empty answer counts as an outage; small settings files go through
+  `kept-file.ts` (use it for new ones). Tokens never start with a dash.
+- Terminal: `annex chat`, `annex code` and `annex-chat` take messages while the agent works. ACP still can't.
+- Web: sign-in on a first visit, no double sends, recovery after the core restarts, Personal/Annex follow the
+  address, phone layouts.
+- Hub: every request gets an answer. Bad input is 400, too much is 413, and a fault is 500 with its type and line in
+  the log (tokens masked). It used to drop the connection.
+- Tested with a pretend model, a local hub and two real connectors: plan, work, changes asked for, approval. The full
+  suites pass; under heavy load a few core tests go over their 5 s limit and pass alone.
+- Not tested: real providers, Windows, Linux, the Tauri app, a real sandbox runner. Not deployed.
+- Branch `bug-check-2026-12-23`.
+
 ### 2026-12-23 · drew-codes-things · Previews from jobs, and share links
 
 - Previews belong to a chat or a task (`Preview.chat` or `Preview.task`). Coding jobs get

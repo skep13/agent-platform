@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { isAccess, type Access } from "./schedules.js";
 import { ALREADY_ANSWERED, type ConfirmOptions } from "./discord.js";
 
@@ -51,17 +51,11 @@ export class Telegram {
   }
 
   private load(): Saved {
-    if (!existsSync(this.file())) return { allowed: [] };
-    try {
-      return { allowed: [], ...(JSON.parse(readFileSync(this.file(), "utf8")) as Partial<Saved>) };
-    } catch {
-      return { allowed: [] };
-    }
+    return { allowed: [], ...readKept<Partial<Saved>>(this.file(), {}, isRecord) };
   }
 
   private save(s: Saved): void {
-    mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    writeFileSync(this.file(), JSON.stringify(s), { mode: 0o600 });
+    writeKept(this.file(), JSON.stringify(s));
   }
 
   status(): TelegramStatus {

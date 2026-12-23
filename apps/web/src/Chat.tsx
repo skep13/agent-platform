@@ -95,6 +95,11 @@ export function Chat() {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const stuck = useRef(true);
+  /** Counts the chats opened, so a slow answer about one never lands on another opened since. */
+  const opening = useRef(0);
+  const sending = useRef(false);
+  const working = useRef(false);
+  working.current = open !== null && open.status !== "idle";
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) setSignedOut(true);
@@ -141,7 +146,11 @@ export function Chat() {
     [fail],
   );
 
+  const linesOf = (messages: { role: string; text: string; output?: string }[]) =>
+    messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text }));
+
   const show = async (id: string) => {
+    const mine = ++opening.current;
     stream.current?.close();
     setNotice("");
     setAsk(null);
@@ -150,19 +159,38 @@ export function Chat() {
     setMenu(false);
     stuck.current = true;
     const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
+    if (mine !== opening.current) return;
     setOpen(view.chat);
     setPreviews(view.previews ?? []);
     setPreviewId(null);
     setPanel((p) => (p === "preview" ? null : p));
-    setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
+    setLines(linesOf(view.messages));
     if (view.chat.branch) void loadDiff(id);
     setPage(null);
     setBrowserWait(null);
     call<{ url: string; title: string; waiting: boolean }>(`/api/chats/${id}/browser`)
-      .then((b) => (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
+      .then((b) => mine !== opening.current ? undefined : (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
       .catch(() => undefined);
     const es = new EventSource(`/api/chats/${id}/events?since=${view.since}`);
     stream.current = es;
+    let dropped = false;
+    es.onerror = () => {
+      dropped = true;
+      // The browser tries again by itself after a lost connection, but not after a refusal: a restarted core has signed everyone out.
+      if (es.readyState === EventSource.CLOSED) setTimeout(() => mine === opening.current && void show(id).catch(lost), 1000);
+    };
+    // Back after a drop: if the core restarted meanwhile, the work it was doing is over and nobody will say so.
+    es.onopen = () => {
+      if (!dropped) return;
+      dropped = false;
+      if (!working.current) return;
+      call<{ chat: Summary; messages: { role: string; text: string; output?: string }[] }>(`/api/chats/${id}`).then((v) => {
+        if (mine !== opening.current || v.chat.status !== "idle") return;
+        setOpen(v.chat);
+        setAsk(null);
+        setLines(linesOf(v.messages));
+      }, fail);
+    };
     es.addEventListener("chat", (raw) => {
       const e = JSON.parse((raw as MessageEvent<string>).data);
       const add = (line: Line) => setLines((all) => [...all, line]);
@@ -205,6 +233,12 @@ export function Chat() {
     });
   };
 
+  /** An open chat that is no longer there is closed, not left looking busy. */
+  const lost = (e: unknown) => {
+    if (!(e instanceof Unauthorized)) blank();
+    fail(e);
+  };
+
   const start = async (repo: "shared" | "project") => {
     const made = await call<Summary>("/api/chats", { ...(repo === "shared" ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     await refresh();
@@ -214,6 +248,7 @@ export function Chat() {
   };
 
   const blank = () => {
+    opening.current++;
     stream.current?.close();
     setOpen(null);
     setLines([]);
@@ -302,15 +337,21 @@ export function Chat() {
       if (c) return run(c, typed[2]);
       return setNotice(`No command /${typed[1]}. Type / to see them.`);
     }
+    if (sending.current) return; // a second Enter before the first is through would send it twice
+    sending.current = true;
     try {
       setNotice("");
+      setText("");
       stuck.current = true;
       const id = open?.id ?? (await start("shared"));
       await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
-      setText("");
+      sending.current = false;
       await refresh();
     } catch (e) {
+      if (sending.current) setText((now) => (now ? `${message}\n${now}` : message));
       fail(e);
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -386,7 +427,8 @@ export function Chat() {
         className="annex signin"
         onSubmit={(e) => {
           e.preventDefault();
-          api.login(token.trim()).then(refresh).catch(fail);
+          setNotice("");
+          api.login(token.trim()).then(() => setToken("")).then(refresh).then(() => (open ? show(open.id).catch(lost) : undefined)).catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
         }}
       >
         <img src="/mark.svg" alt="" />

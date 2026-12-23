@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { isDataLevel, readProviderRule, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { parseJobWeb, WebPolicyError, type JobWeb } from "./web-policy.js";
 import { PROJECT_ID } from "./projects.js";
@@ -109,17 +109,11 @@ export class Scheduler {
   }
 
   list(): Schedule[] {
-    if (!existsSync(this.file())) return [];
-    try {
-      return JSON.parse(readFileSync(this.file(), "utf8")) as Schedule[];
-    } catch {
-      return [];
-    }
+    return readKept<Schedule[]>(this.file(), [], (saved) => Array.isArray(saved) && saved.every((s) => isRecord(s) && typeof (s as Schedule).id === "string" && typeof (s as Schedule).next === "string"));
   }
 
   private save(all: Schedule[]): void {
-    mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    writeFileSync(this.file(), JSON.stringify(all, null, 2), { mode: 0o600 });
+    writeKept(this.file(), JSON.stringify(all, null, 2));
   }
 
   private patch(id: string, change: Partial<Schedule>): void {
@@ -201,8 +195,8 @@ export class Scheduler {
       this.patch(id, { next: nextRun(s, this.now()).toISOString(), last: this.now().toISOString(), lastError: refusal });
       return;
     }
-    this.busy.add(id);
     this.patch(id, { next: nextRun(s, this.now()).toISOString(), last: this.now().toISOString(), lastError: undefined });
+    this.busy.add(id);
     try {
       const { chat } = await this.run(s, input === undefined ? undefined : input.slice(0, HOOK_INPUT_MAX));
       this.patch(id, { lastChat: chat });

@@ -28,7 +28,7 @@ import type { AgentStep } from "./agent.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
 import { asksForCloud, cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
-import { isProviderDown, isUnreachable } from "./provider-down.js";
+import { EmptyAnswerError, isProviderDown, isUnreachable } from "./provider-down.js";
 import type { TaskBudget } from "./budgets.js";
 import { mayReceive, type DataLevel, type ProviderRule } from "./data-policy.js";
 import { Guard, GuardRefusal, type BudgetNotice, type Job } from "./guard.js";
@@ -1434,6 +1434,7 @@ export class TaskStore extends EventEmitter {
           ? await this.gate.run(model.id, signal, () => this.ask(task, model, messages, signal, json))
           : await this.ask(task, model, messages, signal, json);
         if (signal.aborted) throw new StoppedError();
+        if (!json && !reply.trim()) throw new EmptyAnswerError(model.id);
         return reply;
       },
     };

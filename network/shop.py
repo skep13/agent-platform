@@ -21,6 +21,11 @@ import time
 import tools
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+def whole(v):
+    """An id from a request, or 0 (which nothing has) when it isn't one."""
+    return v if type(v) is int and 0 < v < 2 ** 53 else int(v) if isinstance(v, str) and re.fullmatch(r"[0-9]{1,15}", v) else 0
+
+
 NAME_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")
 CODE_MAX = 40_000            # one tool's code
 INPUT_MAX = 100_000          # what a tool may be given
@@ -409,7 +414,7 @@ class HandlerShop:
             return self.deny("sign in to add or report tools")
         if p == "/api/shop/save":
             return self.shop_save(b, x)
-        r = s.q("SELECT * FROM shop_tools WHERE id=?", (int(b.get("id") or 0),)).fetchone()
+        r = s.q("SELECT * FROM shop_tools WHERE id=?", (whole(b.get("id")),)).fetchone()
         if not r:
             return self.send(404, {"error": "no such tool"})
         host, now = self.is_host(role, x), time.time()

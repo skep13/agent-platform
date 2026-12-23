@@ -79,6 +79,20 @@ describe("annex chat", () => {
     expect(second).toContain("second request");
   });
 
+  it("gives the agent what was typed while it worked, and never takes it as the answer to a question", async () => {
+    const typed = [["also tidy the readme"]];
+    const answers: string[] = [];
+    const s = session(["fix it", "/exit"], [call("run_command", { command: "uname -s" }), say("Done.")], {
+      typed: () => (s.requests.length ? (typed.shift() ?? []) : []),
+      readFresh: async (question) => (answers.push(question), "n"),
+    });
+    await s.run();
+    expect(answers[0]).toContain("Allow?");
+    expect(JSON.stringify(s.requests[1]!.messages)).toContain("also tidy the readme");
+    expect(s.out()).toContain("(it reads: also tidy the readme)");
+    expect(s.prompts.filter((p) => p.includes("Allow?"))).toEqual([]);
+  });
+
   it("undoes the last change", async () => {
     const s = session(["fix it", "/undo", "/diff", "/exit"], FIX);
     await s.run();

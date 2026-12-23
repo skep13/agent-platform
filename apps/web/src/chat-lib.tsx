@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Unauthorized } from "./api";
 import { Icon, toolLook } from "./tool-look.js";
 
 export interface Summary {
@@ -27,7 +28,7 @@ export const checkedLine = (c: Checks): string =>
   : c.state === "unknown" ? `Not known: ${c.command} ${c.was}, but ${c.after} ran after it and may have changed the code.`
   : "No check was run after the last change.";
 
-export class Unauthorized extends Error {}
+export { Unauthorized };
 
 export async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
   const res = await fetch(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });

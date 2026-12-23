@@ -1400,7 +1400,8 @@ the budget, the provider rule and the files allow.
 ### When a provider is down
 
 A connection that fails, a reply that does not come in time, or HTTP 408, 425,
-429 or 5xx counts as down; any other error fails the task as before. The model
+429 or 5xx counts as down, and so does an answer with nothing in it; any other
+error fails the task as before. The model
 is left out for the rest of that run (all models of the provider, when it could
 not be reached), the timeline gets a `skipped` event with the reason, and the
 next model for the slot takes over.
@@ -1795,6 +1796,8 @@ POST /api/chats/:id/messages
   (`202`). In an idle chat it is an ordinary message. Without it, a busy chat answers `409`.
 - Only whoever sent the message being worked on can add to it (`409` for anyone else), because the work
   runs with their rights. At most five can wait at once.
+- Event numbers only ever rise, also across a restart of the service, so `Last-Event-ID` stays valid. They
+  start from the clock: don't expect them to start at 1 or to have no gaps.
 - The event stream has `notice` (`{ "text" }`, such as a retry). `done` carries `stopReason` (`finished`,
   `max_turns`, `out_of_time`, `stopped` or `stuck`), and `checks` when code changed:
   `{ "state": "passed" | "failed" | "not_run" | "unknown", "command"? }`, from the commands that ran.
