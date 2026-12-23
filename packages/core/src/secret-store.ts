@@ -1,9 +1,11 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { readTextIfPresent, writePrivateFile } from "./auth.js";
 import { DEFAULT_CONFIG, loadConfig } from "./config.js";
-import { jailAvailable, keepFromCommands } from "./jail.js";
+import { jailAvailable, keepFromCommands, protectFromJail } from "./jail.js";
+import { listProgram, ownNames, ProgramRefused, type ListedProgram } from "./listed-program.js";
 import { PROJECT_ID } from "./projects.js";
 import { SecretMask } from "./secret-mask.js";
 import { isLocalName } from "./web-policy.js";
@@ -19,6 +21,7 @@ export interface SecretSettings {
 }
 
 export interface SecretView extends SecretSettings {
+  files: ListedProgram[];
   name: string;
   createdAt: string;
 }
@@ -54,7 +57,7 @@ const CIPHER = "aes-256-gcm";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
-const FORMAT_VERSION = 1;
+const FORMAT_VERSION = 2;
 const PRIVATE_DIR_MODE = 0o700;
 const MAX_SECRETS = 50;
 const MIN_VALUE_CHARS = 8;
@@ -69,10 +72,11 @@ const HEADER_VALUE = /^[\x21-\x7e]+$/;
 const PROGRAM = /^[A-Za-z0-9][\w.+-]{0,63}$/;
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
 const JOB_ID = /^[A-Za-z0-9-]{4,64}$/;
-const SETTINGS = new Set(["value", "hosts", "header", "programs", "env", "projects", "jobs", "tokens"]);
+const SETTINGS = new Set(["value", "hosts", "header", "programs", "env", "projects", "jobs", "tokens", "trustPrograms"]);
 const CONNECTION_HEADERS = new Set(["host", "connection", "content-length", "content-type", "content-encoding", "transfer-encoding", "accept", "accept-encoding", "te", "trailer", "upgrade", "expect", "range", "keep-alive", "user-agent"]);
 const STEERS_A_PROGRAM = /^(PATH|HOME|SHELL|IFS|CI|LANG|TMPDIR|PWD|ENV|BASH_ENV|LD_.*|DYLD_.*|NODE_.*|PYTHON.*|PERL.*|RUBY.*|GIT_.*|ANNEX_.*)$/;
-const RUNS_ANY_CODE = /^(sh|bash|dash|zsh|fish|ksh|csh|tcsh|busybox|env|xargs|sudo|doas|su|nohup|nice|timeout|time|watch|find|awk|gawk|mawk|sed|vim?|nvim|emacs|node|nodejs|deno|bun|bunx|python[\d.]*|pypy[\d.]*|perl|ruby|irb|php|lua|tclsh|osascript|pwsh|powershell|npm|npx|pnpm|pnpx|yarn|make|gmake|just|cargo|go|gradle|mvn|ant|pip[\d.]*|uv|uvx|poetry|pytest|vitest|jest|tsc|tsx|docker|podman|ssh|git|curl|wget|nc|ncat|socat|cat|tee|printenv|echo|printf|base64|xxd|od|rev|tr)$/i;
+const RUNS_ANY_CODE = /^(sh|bash|dash|zsh|fish|ksh|csh|tcsh|busybox|env|xargs|sudo|doas|su|nohup|nice|timeout|time|watch|find|awk|gawk|mawk|sed|vim?|nvim|emacs|node|nodejs|deno|bun|bunx|python[\d.]*|pypy[\d.]*|perl|ruby|irb|php|lua|tclsh|osascript|pwsh|powershell|npm|npx|pnpm|pnpx|yarn|make|gmake|just|cargo|go|gradle|mvn|ant|pip[\d.]*|uv|uvx|poetry|pytest|vitest|jest|tsc|tsx|docker|podman|ssh|git|curl|wget|nc|ncat|socat|cat|tee|printenv|echo|printf|base64|xxd|od|rev|tr|rbash|jq|gojq|yq|openssl)$/i;
+const runsAnyCode = (name: string): boolean => RUNS_ANY_CODE.test(name);
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const invalid = (message: string): SecretError => new SecretError(message, "invalid");
@@ -92,9 +96,29 @@ function hostOf(given: string): string {
   return port === HTTPS_PORT ? match[1]! : `${match[1]}:${port}`;
 }
 
+const tooOpen = (name: string): string => `"${name}" runs or prints whatever it is given, so it could show the secret in a form nothing recognises. Name the one program that needs it, or list hosts instead.`;
+
+export const trustWarning = (programs: string[]): string =>
+  `${programs.join(", ")} would hold the value itself, and an agent chooses what it is asked to do. If it can print its environment, change text or start another program, the value can come out in a form nothing recognises. Listing hosts is safer: then no program holds it. If you know it does none of that, say so with trustPrograms (--trust-programs, or the box in the app).`;
+
+function filesOf(programs: string[], isTrusted: unknown): ListedProgram[] {
+  if (isTrusted !== undefined && typeof isTrusted !== "boolean") throw invalid("trustPrograms must be true or false.");
+  if (!programs.length) return [];
+  try {
+    const files = programs.map(listProgram);
+    const open = files.find((file) => ownNames(file).some(runsAnyCode));
+    if (open) throw invalid(tooOpen(open.name));
+    if (isTrusted !== true) throw invalid(trustWarning(programs));
+    return files;
+  } catch (e) {
+    if (e instanceof ProgramRefused) throw invalid(e.message);
+    throw e;
+  }
+}
+
 function programOf(given: string): string {
   if (!PROGRAM.test(given)) throw invalid(`"${given}" is not a program name. Give the name alone, without a path.`);
-  if (RUNS_ANY_CODE.test(given)) throw invalid(`"${given}" runs or prints whatever it is given, so it could show the secret in a form nothing recognises. Name the one program that needs it, or list hosts instead.`);
+  if (runsAnyCode(given)) throw invalid(tooOpen(given));
   return given;
 }
 
@@ -121,7 +145,7 @@ function envOf(given: unknown, programs: string[]): string | null {
   return given;
 }
 
-export function readSecretSettings(given: unknown): SecretSettings & { value: string } {
+export function readSecretSettings(given: unknown): SecretSettings & { value: string; files: ListedProgram[] } {
   if (given === null || typeof given !== "object" || Array.isArray(given)) throw invalid("Send a JSON object with the value and who may use it.");
   const body = given as Record<string, unknown>;
   const unknown = Object.keys(body).find((key) => !SETTINGS.has(key));
@@ -136,10 +160,11 @@ export function readSecretSettings(given: unknown): SecretSettings & { value: st
   if (body.header !== undefined && typeof body.header !== "string") throw invalid("header must be text.");
   const header = body.header?.trim() || DEFAULT_HEADER;
   headerParts(header);
-  return { value, hosts, header, programs, env: envOf(body.env, programs), projects: listOf(body.projects, "projects", oneMatching(PROJECT_ID, "project")), jobs: listOf(body.jobs, "jobs", oneMatching(JOB_ID, "job")), tokens };
+  const env = envOf(body.env, programs);
+  return { value, hosts, header, programs, files: filesOf(programs, body.trustPrograms), env, projects: listOf(body.projects, "projects", oneMatching(PROJECT_ID, "project")), jobs: listOf(body.jobs, "jobs", oneMatching(JOB_ID, "job")), tokens };
 }
 
-const viewOf = ({ name, createdAt, hosts, header, programs, env, projects, jobs, tokens }: SecretView): SecretView => ({ name, createdAt, hosts, header, programs, env, projects, jobs, tokens });
+const viewOf = ({ name, createdAt, hosts, header, programs, files, env, projects, jobs, tokens }: SecretView): SecretView => ({ name, createdAt, hosts, header, programs, files, env, projects, jobs, tokens });
 
 const sealedWith = (secret: SecretView): Buffer => Buffer.from(JSON.stringify([FORMAT_VERSION, viewOf(secret)]));
 
@@ -164,11 +189,17 @@ export function keepSecretsFromCommands(dataDir: string): void {
   keepFromCommands(folder, () => existsSync(join(folder, STORE_FILE)));
 }
 
+export function keepOwnFilesFromCommands(dataDir: string, configFile: string | null): void {
+  keepSecretsFromCommands(dataDir);
+  protectFromJail(dataDir, join(homedir(), ".annex"), ...(configFile ? [configFile] : []));
+}
+
 export function keepStoredSecretsFromCommands(): void {
   try {
-    keepSecretsFromCommands(loadConfig().config.dataDir);
+    const { config, path } = loadConfig();
+    keepOwnFilesFromCommands(config.dataDir, path);
   } catch {
-    keepSecretsFromCommands(DEFAULT_CONFIG.dataDir);
+    keepOwnFilesFromCommands(DEFAULT_CONFIG.dataDir, null);
   }
 }
 

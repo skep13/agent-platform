@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, win32 } from "node:path";
 import type { SubscriptionUsage } from "@agent-platform/registry";
 import { commandProcessor, delegateEnv, findOnPath, resolveLaunch, type Launch } from "./delegates.js";
-import { containerName, removeContainer, runArgs, type JobContainer } from "./containers.js";
+import { containerName, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { commandsNeedShield, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD } from "./jail.js";
 import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
@@ -119,7 +119,7 @@ function refuseEndlessRetries(id: SubscriptionId, place: string, remedy: string)
   if (RETRIES_WITHOUT_NETWORK.has(id)) throw new SubscriptionRefusedError(`opencode cannot reach a model from ${place}, which has no network, and would keep trying until the time limit, so it was not started. Choose another worker for this job, or ${remedy}`);
 }
 
-function launchOrRefuse(command: string, args: string[], env: Record<string, string>): Launch {
+function launchOrRefuse(command: string, args: string[], env: NodeJS.ProcessEnv): Launch {
   try {
     return hostLaunch(command, args, env);
   } catch (error) {
@@ -252,7 +252,7 @@ export class SubscriptionWorkers {
     const above = options.container ? undefined : configAbove(id, options.root);
     if (above) throw new SubscriptionRefusedError(`${above} is in a folder above the worktree and could change the CLI's sandbox, approvals, plugins or MCP servers, so ${settings.routeLabel} was not started`);
     const taskOnStdin = !settings.args.some((arg) => arg.includes(TASK_PLACEHOLDER));
-    let env = delegateEnv(process.env);
+    let env: NodeJS.ProcessEnv = delegateEnv(process.env);
     const request = asPlainRequest(id, instruction);
     const args = settings.args.map((arg) => arg.split(TASK_PLACEHOLDER).join(request));
     refuseUnpassableArguments(args);
@@ -267,10 +267,15 @@ export class SubscriptionWorkers {
       const job = options.container;
       if (!job.settings.network) refuseEndlessRetries(id, "a task container", "set tasks.container.network to true, which goes for the containers of all jobs");
       const name = containerName(job.taskId);
-      command = job.runtime.command;
-      env = containerRuntimeEnv(process.env);
-      launchArgs = runArgs(job, realpathSync(options.root), name, [settings.command, ...args], taskOnStdin);
-      done = watchGitFilesDuring(options.root).finish;
+      const start = startRuntime(job.runtime.command, runArgs(job, realpathSync(options.root), name, [settings.command, ...args], taskOnStdin), containerRuntimeEnv(process.env));
+      command = start.file;
+      launchArgs = start.args;
+      env = start.env;
+      const watch = watchGitFilesDuring(options.root);
+      done = () => {
+        watch.finish();
+        start.done();
+      };
       container = { job, name };
     } else {
       const launch = launchOrRefuse(command, args, env);

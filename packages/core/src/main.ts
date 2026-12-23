@@ -1,12 +1,13 @@
 import { readFileSync } from "node:fs";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
-import { hideSignInsFromCommands, protectFromJail } from "./jail.js";
+import { protectFromJail } from "./jail.js";
+import { letAgentsWriteIn } from "./listed-program.js";
 import { cloudDoctorChecks, keyFilesOf } from "./cloud-providers.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { serve } from "@hono/node-server";
-import { Auth, OWNER_TOKEN_FILE, TOKENS_FILE } from "./auth.js";
+import { Auth } from "./auth.js";
 import { banner } from "./banner.js";
 import { bareHost, loadConfig, pageUrl } from "./config.js";
 import { loadInstanceId, removeLeftoverContainers } from "./containers.js";
@@ -172,13 +173,14 @@ const annexHome = join(homedir(), ".annex");
 const previews = new PreviewStore(previewsFolder(annexHome));
 const agent = config.tasks.workspace ? { turn: chatTurn, workspace: config.tasks.workspace, repos: config.tasks.repos, sandboxDir: join(homedir(), ".annex", "sandboxes"), container: config.tasks.container, github: config.tasks.github, instance, previews } : undefined;
 console.log(agent ? `coding agent: on, workspace ${agent.workspace}` : "coding agent: off (set tasks.workspace to a git repository to turn it on)");
-const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
-if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
+protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []), ...keyFilesOf(config.providers));
+letAgentsWriteIn(() => [join(annexHome, "sandboxes"), dropDir()]);
 const guard = new Guard(() => registry.list(), config, join(config.dataDir, "usage.jsonl"));
 const secrets = new SecretDesk(new SecretStore(config.dataDir), {}, auth !== undefined);
 if (secrets.store.problem) console.error(secrets.store.problem);
+const leftovers = agent ? await removeLeftoverContainers(config.tasks.container, instance) : [];
+if (leftovers.length) console.log(`removed ${leftovers.length} job container(s) left from before the restart`);
 guard.useSecretMask(secrets.mask.hide);
-hideSignInsFromCommands(join(config.dataDir, OWNER_TOKEN_FILE), join(config.dataDir, TOKENS_FILE), join(process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config"), "annex"));
 if (guard.ledger.problem) console.error(guard.ledger.problem);
 function openTasks(): TaskStore {
   try {
@@ -189,6 +191,7 @@ function openTasks(): TaskStore {
   }
 }
 const tasks = openTasks();
+letAgentsWriteIn(() => tasks.repos().map((repo) => repo.path));
 function closeTasks(): void {
   try {
     tasks.close();
@@ -213,7 +216,6 @@ const evalStore = new EvalStore(config.dataDir);
 evalStore.recoverInterrupted();
 const evals = new EvalRunner(registry, evalStore, tasks.evalQueue(), undefined, chatTurn, guard);
 for (const warning of unmeteredSpendLimits(config.providers, config.budgets, config.models)) console.warn(warning);
-protectFromJail(annexHome, config.dataDir, ...(path ? [path] : []), ...keyFilesOf(config.providers));
 keepUntrustedGitFoldersIn(join(annexHome, "untrusted-git.json"));
 const mcp = agent ? await startMcp(loadMcpConfig(annexHome), (l) => console.log(l)) : undefined;
 const annex = new AnnexNetwork(annexHome);

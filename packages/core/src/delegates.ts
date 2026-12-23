@@ -14,7 +14,10 @@ export interface DelegateSpec {
   /** Arguments, with {task} replaced by the task text. */
   args: string[];
   description: string;
+  hasOwnSignIn?: boolean;
 }
+
+export const NO_DELEGATE = "It needs its own sign-in, and while a secret is stored no agent's command can see one. Use another worker, or remove the stored secrets first (annex secrets).";
 
 export const BUILT_IN_DELEGATES: DelegateSpec[] = [
   {
@@ -22,6 +25,7 @@ export const BUILT_IN_DELEGATES: DelegateSpec[] = [
     command: "claude",
     args: ["-p", "{task}", "--permission-mode", "acceptEdits", "--output-format", "text"],
     description: "Claude Code, with your own Claude sign-in. It edits files in the worktree.",
+    hasOwnSignIn: true,
   },
 ];
 
@@ -175,11 +179,12 @@ export interface DelegateResult {
 /** Runs the delegate on a task inside the worktree. Our own API keys are not passed to it. */
 export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts: { signal?: AbortSignal; onText?: (t: string) => void; timeoutMs?: number } = {}): Promise<DelegateResult> {
   return new Promise((resolve, reject) => {
+    if (spec.hasOwnSignIn && commandsNeedShield()) throw new Error(`${spec.name} was not started. ${NO_DELEGATE}`);
     const env = delegateEnv(process.env);
     const direct = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
     const shielded = commandsNeedShield() ? shield(direct.command, direct.args, cwd) : null;
     const launch = shielded ? { ...direct, command: shielded.file, args: shielded.args } : direct;
-    const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    const child = spawn(launch.command, launch.args, { cwd, env: { ...env, ...shielded?.env }, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20 * 60_000);
     const onAbort = () => child.kill("SIGKILL");
@@ -192,10 +197,12 @@ export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts:
     child.stderr.on("data", (d: Buffer) => (output += d.toString("utf8")));
     child.on("error", (e) => {
       clearTimeout(timer);
+      shielded?.done();
       reject(new Error(`Could not start ${spec.command}: ${e.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      shielded?.done();
       opts.signal?.removeEventListener("abort", onAbort);
       resolve({ output: output.trim(), code });
     });

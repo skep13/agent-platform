@@ -1,10 +1,11 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { classifyCommand, clip, fail, headTail, int, ok, str, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
-import { CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
+import { CONTAINER_PROGRAM, CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
-import { commandsNeedShield, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, shield } from "./jail.js";
+import { commandsNeedShield, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, shield, ShieldRefused } from "./jail.js";
+import type { CheckedProgram } from "./listed-program.js";
 import { programName } from "./safety.js";
 import { refuseRepositoriesInside } from "./sandbox.js";
 
@@ -81,26 +82,45 @@ type Runner = { launch: Launch } | { refused: string };
 
 export interface RunWithSecret {
   env: Record<string, string>;
-  program?: string;
+  program?: CheckedProgram;
   socket?: { folder: string; name: string; env: string };
   isReadOnly: boolean;
   hasNetwork: boolean;
   timeoutMs?: number;
 }
 
+function startOrFinish<T>(watch: { finish(): void }, start: () => T): T {
+  try {
+    return start();
+  } catch (e) {
+    watch.finish();
+    throw e;
+  }
+}
+
 function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer, given?: RunWithSecret): Launch {
   const name = containerName(job.taskId);
   const added = { ...given?.env, ...(given?.socket ? { [given.socket.env]: `${CONTAINER_SOCKET_FOLDER}/${given.socket.name}` } : {}) };
-  const extras = given ? { envNames: Object.keys(added), isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(given.socket ? { socketFolder: given.socket.folder } : {}) } : undefined;
-  const args = runArgs(job, realpathSync(ctx.root), name, words, false, extras);
+  const extras = given ? { envNames: Object.keys(added), isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(given.socket ? { socketFolder: given.socket.folder } : {}), ...(given.program ? { program: given.program.copy } : {}) } : undefined;
+  const args = runArgs(job, realpathSync(ctx.root), name, given?.program ? [CONTAINER_PROGRAM, ...words.slice(1)] : words, false, extras);
   const watch = watchGitFilesDuring(ctx.root);
-  return { file: job.runtime.command, args, env: { ...process.env, ...added }, container: { job, name }, done: watch.finish };
+  const start = startOrFinish(watch, () => startRuntime(job.runtime.command, args, process.env, added));
+  const done = (): void => {
+    watch.finish();
+    start.done();
+  };
+  return { file: start.file, args: start.args, env: start.env, container: { job, name }, done };
+}
+
+function pathWithout(root: string): string {
+  const own = realpathSync(root);
+  return (process.env.PATH ?? "").split(delimiter).filter((folder) => isAbsolute(folder) && existsSync(folder) && !inside(own, realpathSync(folder))).join(delimiter);
 }
 
 function jailedWithSecret(words: string[], ctx: ToolContext, given: RunWithSecret): Launch {
-  const { socket, program = words[0]! } = given;
-  const jailed = jail(program, words.slice(1), ctx.root, { isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(given.program ? { readable: [given.program] } : {}), ...(socket ? { socketFolder: socket.folder } : {}) });
-  const added = { ...given.env, ...(socket ? { [socket.env]: join(socket.folder, socket.name) } : {}) };
+  const { socket, program } = given;
+  const jailed = jail(program?.path ?? words[0]!, words.slice(1), ctx.root, { isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(program ? { program } : {}), ...(socket ? { socketFolder: socket.folder } : {}) });
+  const added = { ...given.env, ...(program ? { PATH: pathWithout(ctx.root) } : {}), ...(socket ? { [socket.env]: join(socket.folder, socket.name) } : {}) };
   return { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env, ...added }, done: jailed.done };
 }
 
@@ -116,7 +136,18 @@ function runnerFor(words: string[], ctx: ToolContext, given?: RunWithSecret): Ru
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
   if (commandsNeedShield() && !jailAvailable()) return { refused: NO_SHIELD };
   if (programName(words[0]!) === "git") return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: true } };
-  return { launch: { ...(commandsNeedShield() ? shield(words[0]!, words.slice(1), ctx.root) : { file: words[0]!, args: words.slice(1) }), env: hostEnv() } };
+  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv() } };
+  const shielded = shield(words[0]!, words.slice(1), ctx.root);
+  return { launch: { ...shielded, env: { ...hostEnv(), ...shielded.env } } };
+}
+
+function runnerOrRefusal(words: string[], ctx: ToolContext, given?: RunWithSecret): Runner {
+  try {
+    return runnerFor(words, ctx, given);
+  } catch (e) {
+    if (e instanceof ShieldRefused) return { refused: e.message };
+    throw e;
+  }
 }
 
 const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
@@ -130,7 +161,7 @@ function runHostGit(root: string, args: string[], options: HardenedGitOptions): 
 }
 
 export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSecret): Promise<ToolResult> {
-  const runner = runnerFor(words, ctx, given);
+  const runner = runnerOrRefusal(words, ctx, given);
   const timeoutMs = given?.timeoutMs ?? ctx.commandTimeoutMs;
   const hide = ctx.hide ?? ((text: string) => text);
   if ("refused" in runner) return Promise.resolve({ ...fail(runner.refused), ran: false });
@@ -153,7 +184,7 @@ export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSec
       resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
     };
     if (launch.hardenedGit) {
-      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const, settings: NO_SUBMODULE_RECURSION, ...(commandsNeedShield() ? { wrap: shield } : {}) };
+      const options = { env: launch.env, signal: ctx.signal, timeoutMs: ctx.commandTimeoutMs, maxBuffer: COMMAND_MAX_BUFFER, killSignal: "SIGKILL" as const, settings: NO_SUBMODULE_RECURSION };
       runHostGit(ctx.root, launch.args, options).then(
         (run) => finish(run.error, run.stdout, run.stderr),
         (e: unknown) => resolveResult(fail(ctx.signal?.aborted ? "Stopped." : e instanceof Error ? e.message : String(e))),

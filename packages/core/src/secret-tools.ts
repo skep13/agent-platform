@@ -1,6 +1,4 @@
-import { realpathSync } from "node:fs";
-import { relative, sep, isAbsolute } from "node:path";
-import { findOnPath } from "./delegates.js";
+import { checkedProgram, requireUnchanged } from "./listed-program.js";
 import { OWNER_ONLY_TIER, type NamedSecret } from "./owner-tools.js";
 import { escapeNonAscii } from "./run-files.js";
 import { checkOutgoing, openSecretSocket, RequestRefused, sendWithSecret, type Outgoing, type Reach, type Reply } from "./secret-proxy.js";
@@ -45,11 +43,6 @@ const isNamedForJob = (secret: SecretView, { unattended }: SecretUser): boolean 
 function describe(secret: SecretView): string {
   const uses = [...(secret.hosts.length ? [`requests to ${secret.hosts.join(", ")}`] : []), ...(secret.programs.length ? [`the program ${secret.programs.join(", ")} (reads ${secret.env})`] : [])];
   return `"${secret.name}" for ${uses.join(" and ")}`;
-}
-
-function isInside(folder: string, path: string): boolean {
-  const rel = relative(folder, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
 function headersFrom(given: unknown): Record<string, string> {
@@ -109,23 +102,23 @@ export class SecretDesk {
   }
 
   private async runWithEnv(secret: OpenSecret, command: string, words: string[], why: string | null, who: () => SecretUser, onUse: SecretUse, ctx: ToolContext): Promise<ToolResult> {
-    const program = ctx.container ? undefined : findOnPath(words[0]!);
-    if (program === null) return { ...fail(`"${words[0]}" is not installed on this machine.`), ran: false };
-    if (program !== undefined && [program, realpathSync(program)].some((path) => isInside(realpathSync(ctx.root), path))) return { ...fail(`"${words[0]}" lies in the job's own folder, so it does not get the secret.`), ran: false };
-    const where = program === undefined ? "in the job's container" : `from ${shown(program, ADDRESS_SHOWN_CHARS)}`;
-    const reason = `Hands the stored secret "${secret.name}" to ${words[0]} ${where}, in its environment as ${secret.env}. It can read the job's folder and change nothing${ctx.jail ? ", and has no network" : ", and has the network"}.${why ? ` ${why}` : ""}`;
+    const listed = secret.files.find((file) => file.name === words[0])!;
+    requireUnchanged(listed, ctx.root);
+    const where = `${shown(listed.path, ADDRESS_SHOWN_CHARS)}${ctx.container ? ", copied into the job's container" : ""}`;
+    const reason = `Hands the stored secret "${secret.name}" itself to ${words[0]} (${where}), in its environment as ${secret.env}. Check what it is asked to do: it could print or pass on what it holds. It can read the job's folder and change nothing${ctx.jail ? ", and has no network" : ", and has the network"}.${why ? ` ${why}` : ""}`;
     const refused = await this.approved(secret, who, ctx, `use secret ${secret.name}: ${shown(command, ADDRESS_SHOWN_CHARS)}`, reason);
     if (refused) return { ...fail(refused), ran: false };
-    onUse(secret.name, this.mask.hide(shown(command, ADDRESS_SHOWN_CHARS)));
-    return runProgram(words, { ...ctx, hide: this.mask.hide }, { env: { [secret.env!]: secret.value }, ...(program === undefined ? {} : { program }), isReadOnly: true, hasNetwork: !ctx.jail });
+    const program = checkedProgram(listed, ctx.root);
+    try {
+      onUse(secret.name, this.mask.hide(shown(command, ADDRESS_SHOWN_CHARS)));
+      return await runProgram(words, { ...ctx, hide: this.mask.hide }, { env: { [secret.env!]: secret.value }, program, isReadOnly: true, hasNetwork: !ctx.jail });
+    } finally {
+      program.done();
+    }
   }
 
   private async runWithProxy(secret: OpenSecret, words: string[], who: () => SecretUser, onUse: SecretUse, ctx: ToolContext): Promise<ToolResult> {
-    const socket = await openSecretSocket(this.store.folder, async (given) => {
-      const now = this.open(secret.name, who());
-      if (now !== secret) throw new RequestRefused(CHANGED);
-      return this.send(secret, checkOutgoing(secret, given), who, onUse, ctx);
-    });
+    const socket = await openSecretSocket(this.store.folder, (given) => this.send(secret, checkOutgoing(secret, given), who, onUse, ctx));
     try {
       return await runProgram(words, { ...ctx, hide: this.mask.hide }, { env: {}, socket: { folder: socket.folder, name: socket.name, env: PROXY_ENV }, isReadOnly: false, hasNetwork: false, timeoutMs: Math.max(ctx.commandTimeoutMs, PROXIED_COMMAND_TIMEOUT_MS) });
     } finally {

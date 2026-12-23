@@ -1,7 +1,10 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { helperFolders, helperProgram, HELPER_LANGUAGE } from "./helpers.js";
+import { commandsNeedShield, refuseHiddenFoldersIn, shield } from "./jail.js";
 
 export type RuntimeName = "docker" | "podman";
 
@@ -68,10 +71,46 @@ export const NO_CONTAINER_GIT = "git runs outside the job's container, so a job 
 export const NO_RUNTIME_NOTICE =
   "No Docker or Podman was found, so this job's commands run in its worktree only, as the service's user, with the network the service has.";
 
+export interface RuntimeStart {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  done(): void;
+}
+
+const CONNECTION_SETTINGS = ["DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "CONTAINER_HOST", "XDG_RUNTIME_DIR"];
+const DEFAULT_SOCKET = "/var/run/docker.sock";
+const UNIX_ADDRESS = /^unix:\/\/(\/.+)$/;
+
+export function startRuntime(command: string, args: string[], env: NodeJS.ProcessEnv = process.env, added: Record<string, string> = {}): RuntimeStart {
+  if (!commandsNeedShield()) return { file: command, args, env: { ...env, ...added }, done: () => undefined };
+  const program = isAbsolute(command) ? command : helperProgram(command);
+  const settings = Object.fromEntries(CONNECTION_SETTINGS.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : [])));
+  const clean = { PATH: helperFolders().join(delimiter), LANG: HELPER_LANGUAGE, ...settings, ...added };
+  const noSettings = realpathSync(mkdtempSync(join(tmpdir(), "annex-runtime-")));
+  const removeSettings = (): void => rmSync(noSettings, { recursive: true, force: true });
+  if (command === "podman") return { file: program, args, env: { ...clean, HOME: homedir(), XDG_CONFIG_HOME: noSettings }, done: removeSettings };
+  const socket = UNIX_ADDRESS.exec(process.env.DOCKER_HOST ?? "")?.[1] ?? DEFAULT_SOCKET;
+  const started = shield(program, args, null, { isHelper: true, visible: [socket, noSettings, ...(process.env.DOCKER_CERT_PATH ? [process.env.DOCKER_CERT_PATH] : [])].filter(existsSync).map((path) => realpathSync(path)) });
+  return {
+    ...started,
+    env: { ...clean, ...started.env, DOCKER_CONFIG: noSettings },
+    done: () => {
+      started.done();
+      removeSettings();
+    },
+  };
+}
+
+async function finishRuntime(command: string, args: string[], timeout: number): Promise<string | null> {
+  const start = startRuntime(command, args);
+  return new Promise<string | null>((resolve) => {
+    execFile(start.file, start.args, { timeout, windowsHide: true, env: start.env }, (error, stdout) => resolve(error ? null : stdout));
+  }).finally(start.done);
+}
+
 const probeCommand: Probe = (command, args) =>
-  new Promise((resolve) => {
-    execFile(command, args, { timeout: PROBE_TIMEOUT_MS, windowsHide: true }, (error) => resolve(!error));
-  });
+  finishRuntime(command, args, PROBE_TIMEOUT_MS).then((answer) => answer !== null, () => false);
 
 export async function detectRuntime(choice: RuntimeChoice, probe: Probe = probeCommand): Promise<ContainerRuntime | null> {
   const candidates: RuntimeName[] = choice === "auto" ? ["docker", "podman"] : [choice];
@@ -100,12 +139,15 @@ export interface ContainerExtras {
   socketFolder?: string;
   isReadOnly?: boolean;
   hasNetwork?: boolean;
+  program?: string;
 }
 
+export const CONTAINER_PROGRAM = "/annex-program";
 export const CONTAINER_SOCKET_FOLDER = "/annex-socket";
 
 export function runArgs(job: JobContainer, root: string, name: string, words: string[], keepStdinOpen = false, extras: ContainerExtras = { envNames: [] }): string[] {
-  if ([root, extras.socketFolder ?? ""].some((path) => path.includes(","))) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
+  if ([root, extras.socketFolder ?? "", extras.program ?? ""].some((path) => path.includes(","))) throw new Error("The job's folder has a comma in its path, which a container mount cannot take.");
+  refuseHiddenFoldersIn(root);
   const { settings } = job;
   return [
     ...job.runtime.prefix,
@@ -135,6 +177,7 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
     `type=bind,source=${root},target=${WORK_DIR}${extras.isReadOnly ? ",readonly" : ""}`,
     ...gitMount(root),
     ...(extras.socketFolder === undefined ? [] : ["--mount", `type=bind,source=${extras.socketFolder},target=${CONTAINER_SOCKET_FOLDER},readonly`]),
+    ...(extras.program === undefined ? [] : ["--mount", `type=bind,source=${extras.program},target=${CONTAINER_PROGRAM},readonly`]),
     "-w",
     WORK_DIR,
     "-e",
@@ -148,10 +191,8 @@ export function runArgs(job: JobContainer, root: string, name: string, words: st
   ];
 }
 
-function runtimeCall(runtime: ContainerRuntime, args: string[]): Promise<string> {
-  return new Promise((resolve) => {
-    execFile(runtime.command, [...runtime.prefix, ...args], { timeout: REMOVE_TIMEOUT_MS, windowsHide: true }, (error, stdout) => resolve(error ? "" : stdout));
-  });
+async function runtimeCall(runtime: ContainerRuntime, args: string[]): Promise<string> {
+  return (await finishRuntime(runtime.command, [...runtime.prefix, ...args], REMOVE_TIMEOUT_MS)) ?? "";
 }
 
 export async function removeContainer(runtime: ContainerRuntime, name: string): Promise<void> {

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { commandsNeedShield, shield } from "./jail.js";
 import { OWNER_ONLY_TIER } from "./owner-tools.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
 
@@ -28,6 +29,8 @@ export class McpClient {
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private buffer = "";
+  private isShielded = false;
+  private restarting?: Promise<void>;
   stderr = "";
 
   constructor(readonly config: McpServerConfig) {}
@@ -35,14 +38,31 @@ export class McpClient {
   async start(): Promise<void> {
     const env: Record<string, string> = {};
     for (const key of ["PATH", "HOME", "TMPDIR", "LANG", "SystemRoot"]) if (process.env[key]) env[key] = process.env[key]!;
-    this.child = spawn(this.config.command, this.config.args ?? [], { env: { ...env, ...this.config.env }, stdio: ["pipe", "pipe", "pipe"] });
-    this.child.stdout.on("data", (d: Buffer) => this.onData(d.toString("utf8")));
-    this.child.stderr.on("data", (d: Buffer) => (this.stderr = (this.stderr + d.toString("utf8")).slice(-2000)));
-    this.child.stdin.on("error", () => this.failAll(new Error(`MCP server "${this.config.name}" closed its input. ${this.stderr.trim().slice(-300)}`)));
-    this.child.on("error", (e) => this.failAll(new Error(`MCP server "${this.config.name}" could not start: ${e.message}`)));
-    this.child.on("exit", (code) => this.failAll(new Error(`MCP server "${this.config.name}" exited (code ${code}). ${this.stderr.trim().slice(-300)}`)));
+    const shielded = commandsNeedShield() ? shield(this.config.command, this.config.args ?? [], null) : null;
+    const child = spawn(shielded?.file ?? this.config.command, shielded?.args ?? this.config.args ?? [], { env: { ...env, ...shielded?.env, ...this.config.env }, stdio: ["pipe", "pipe", "pipe"] });
+    const failIfCurrent = (e: Error): void => {
+      if (this.child === child) this.failAll(e);
+    };
+    this.child = child;
+    this.isShielded = shielded !== null;
+    this.buffer = "";
+    child.stdout.on("data", (d: Buffer) => this.child === child && this.onData(d.toString("utf8")));
+    child.stderr.on("data", (d: Buffer) => (this.stderr = (this.stderr + d.toString("utf8")).slice(-2000)));
+    child.stdin.on("error", () => failIfCurrent(new Error(`MCP server "${this.config.name}" closed its input. ${this.stderr.trim().slice(-300)}`)));
+    child.on("error", (e) => failIfCurrent(new Error(`MCP server "${this.config.name}" could not start: ${e.message}`)));
+    child.on("exit", (code) => failIfCurrent(new Error(`MCP server "${this.config.name}" exited (code ${code}). ${this.stderr.trim().slice(-300)}`)));
+    child.on("close", () => shielded?.done());
     await this.request("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "annex", version: "0.1.0" } });
     this.notify("notifications/initialized");
+  }
+
+  private async shieldOnceNeeded(): Promise<void> {
+    if (this.isShielded || !commandsNeedShield()) return;
+    this.restarting ??= (async () => {
+      this.stop();
+      await this.start();
+    })().finally(() => (this.restarting = undefined));
+    await this.restarting;
   }
 
   private onData(chunk: string): void {
@@ -108,6 +128,7 @@ export class McpClient {
             const yes = await ctx.approve({ command: `${server}:${t.name} ${clip(JSON.stringify(args), 200)}`, reason: `MCP server "${server}" tool "${t.name}"${forTokens ? ", for a named token" : ""}`, ...(forTokens ? { tier: OWNER_ONLY_TIER } : {}) });
             if (!yes) return fail("The owner did not approve that tool call.");
           }
+          await this.shieldOnceNeeded();
           const out = (await this.request("tools/call", { name: t.name, arguments: args })) as { content?: { type: string; text?: string }[]; isError?: boolean };
           const text = (out.content ?? []).map((c) => (c.type === "text" ? (c.text ?? "") : `[${c.type}]`)).join("\n");
           return (out.isError ? fail : ok)(clip(text || "(no output)", OUTPUT_CHARS));

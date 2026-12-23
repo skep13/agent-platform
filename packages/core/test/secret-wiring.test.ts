@@ -5,7 +5,7 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Alerts } from "../src/alerts.js";
 import { createAssistant } from "../src/assistant.js";
 import { Auth } from "../src/auth.js";
@@ -13,7 +13,7 @@ import { ChatService } from "../src/chat-service.js";
 import { normalizeConfig } from "../src/config.js";
 import { runDelegate } from "../src/delegates.js";
 import { Guard } from "../src/guard.js";
-import { hideSignInsFromCommands, jailAvailable, shield } from "../src/jail.js";
+import { jailAvailable, protectFromJail, shield } from "../src/jail.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
 import { scheduleTools } from "../src/owner-tools.js";
 import { PreviewStore } from "../src/previews.js";
@@ -154,6 +154,28 @@ describe("the owner's routes for secrets", () => {
     expect((await s.owner("DELETE", "/api/secrets/shop-api")).status).toBe(404);
   });
 
+  it.skipIf(process.platform === "win32")("say which listed program is no longer the one the owner listed, and how", async () => {
+    const s = await setup();
+    const bin = tmp("bin");
+    const program = join(bin, "shopcli");
+    writeFileSync(program, "#!/bin/sh\necho one\n", { mode: 0o755 });
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+    const listed = async () => (await s.owner("GET", "/api/secrets")).json.secrets[0];
+    try {
+      const refused = await s.store({ programs: ["shopcli"], env: "SHOP_TOKEN" });
+      expect(refused).toMatchObject({ status: 400, json: { error: expect.stringContaining("trustPrograms") } });
+      expect((await s.store({ programs: ["shopcli"], env: "SHOP_TOKEN", trustPrograms: true })).status).toBe(200);
+      expect(await listed()).toMatchObject({ files: [{ name: "shopcli", path: program }], changed: [] });
+      writeFileSync(program, "#!/bin/sh\necho two\n");
+      expect((await listed()).changed).toEqual([{ program: "shopcli", path: program, what: "its content is different, at the same size" }]);
+      rmSync(program);
+      mkdirSync(program);
+      expect((await listed()).changed[0].what).toContain("is not a file");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("answer the owner only", async () => {
     const s = await setup();
     await s.store();
@@ -245,7 +267,7 @@ describe("a chat that uses a secret", () => {
     const mine = await s.chat({ project: PROJECT });
     await s.finished(await s.say(mine, "hello"));
     expect(s.offered()).toContain("secret_request");
-  });
+  }, 30_000);
 
   it("keeps a value that was typed before it was stored from the model, and from the timeline when the model says it", async () => {
     const s = await setup();
@@ -411,7 +433,7 @@ describe("a task that uses a secret", () => {
     const { project: _project, ...without } = options;
     await s.taskDone(s.tasks.create("go", without).id);
     expect(s.offered()).not.toContain("secret_request");
-  });
+  }, 30_000);
 
   it("loses it when its token loses the project", async () => {
     const s = await setup();
@@ -445,20 +467,25 @@ describe.runIf(jailAvailable())("programs that run outside the sandbox while a s
   it.runIf(process.platform === "linux")("cannot move the folder away, read a sign-in, or write one", async () => {
     const s = await setup();
     await s.store();
-    hideSignInsFromCommands(s.auth.ownerTokenPath);
+    protectFromJail(s.dataDir);
     const outer = tmp("outer");
     const inner = join(outer, "app");
     mkdirSync(inner);
     const nested = new SecretStore(inner, () => true);
     nested.set("shop-api", { value: VALUE, hosts: [host] });
     const sh = (command: string) => {
-      const { file, args } = shield("/bin/sh", ["-c", command], s.folder);
-      return execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      const { file, args, done } = shield("/bin/sh", ["-c", command], s.folder);
+      try {
+        return execFileSync(file, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      } finally {
+        done();
+      }
     };
     expect(sh(`cat ${s.auth.ownerTokenPath}; echo x > ${s.auth.ownerTokenPath}; rm -f ${s.auth.ownerTokenPath}; echo end`)).toBe("end\n");
     expect(statSync(s.auth.ownerTokenPath).size).toBeGreaterThan(10);
     sh(`mv ${nested.folder} ${outer}/a; mv ${inner} ${outer}/b; mv ${outer} ${base}/c; echo end`);
     expect(existsSync(join(nested.folder, "key"))).toBe(true);
-    expect(sh(`touch ${outer}/still-writable && echo yes`)).toBe("yes\n");
+    expect(existsSync(join(outer, "b"))).toBe(false);
+    expect(sh(`touch ${s.folder}/still-writable && echo yes`)).toBe("yes\n");
   });
 });

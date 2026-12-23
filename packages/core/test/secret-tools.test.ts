@@ -1,13 +1,15 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { runArgs, type JobContainer } from "../src/containers.js";
-import { jailAvailable } from "../src/jail.js";
-import { SecretStore } from "../src/secret-store.js";
+import { jail, jailAvailable } from "../src/jail.js";
+import { checkedProgram, letAgentsWriteIn } from "../src/listed-program.js";
+import { SecretStore, trustWarning } from "../src/secret-store.js";
 import { PROXY_ENV, SecretDesk, type SecretUser } from "../src/secret-tools.js";
 import { DEFAULT_COMMAND_POLICY, runProgram, type ToolContext, type ToolResult } from "../src/tools.js";
 import { defaultTools } from "../src/tools-extra.js";
@@ -177,12 +179,17 @@ describe("asking for a request", () => {
 });
 
 describe.runIf(jailAvailable())("a program that is handed a secret", () => {
-  const handed = { hosts: [], programs: [PROGRAM], env: "SHOP_TOKEN" };
+  const handed = { hosts: [], programs: [PROGRAM], env: "SHOP_TOKEN", trustPrograms: true };
+  const list = (body: string, changed: Record<string, unknown> = {}): void => {
+    rmSync(join(bin, PROGRAM), { force: true });
+    script(bin, PROGRAM, body);
+    store({ ...handed, ...changed });
+  };
+  const use = (command = PROGRAM, changed: Partial<ToolContext> = {}) => call("run_with_secret", { secret: "shop-api", command }, changed);
 
   it("gets it in its environment, and what it prints is masked before it is shortened", async () => {
-    store(handed);
-    script(bin, PROGRAM, 'head -c 3990 /dev/zero | tr "\\0" x; echo "$SHOP_TOKEN"; head -c 9000 /dev/zero | tr "\\0" y; echo; echo "args $*"; tr "\\0" " " < /proc/$$/cmdline');
-    const result = await call("run_with_secret", { secret: "shop-api", command: `${PROGRAM} list` });
+    list('head -c 3990 /dev/zero | tr "\\0" x; echo "$SHOP_TOKEN"; head -c 9000 /dev/zero | tr "\\0" y; echo; echo "args $*"; tr "\\0" " " < /proc/$$/cmdline');
+    const result = await use(`${PROGRAM} list`);
     expect(result.ok).toBe(true);
     expect(result.output).toContain("args list");
     expect(result.output.includes(VALUE.slice(0, 4))).toBe(false);
@@ -191,60 +198,124 @@ describe.runIf(jailAvailable())("a program that is handed a secret", () => {
   });
 
   it("truly holds the value", async () => {
-    store(handed);
-    script(bin, PROGRAM, `test "$SHOP_TOKEN" = "${VALUE}" && echo same`);
-    expect((await call("run_with_secret", { secret: "shop-api", command: PROGRAM })).output).toBe("same");
+    list(`test "$SHOP_TOKEN" = "${VALUE}" && echo same`);
+    expect((await use()).output).toBe("same");
   });
 
   it("cannot leave it in a file", async () => {
-    store(handed);
     const outside = join(homedir(), "annex-secret-left");
-    script(bin, PROGRAM, `for f in "$PWD/left" "$HOME/left" "$TMPDIR/left" "${outside}" "${bin}/left" /tmp/left /dev/shm/left; do echo "$SHOP_TOKEN" > "$f"; done 2>/dev/null; echo "home=$HOME"`);
+    list(`for f in "$PWD/left" "$HOME/left" "$TMPDIR/left" "${outside}" "${bin}/left" /tmp/left /dev/shm/left; do echo "$SHOP_TOKEN" > "$f"; done 2>/dev/null; echo "home=$HOME"`);
     for (const jailed of [true, false]) {
-      const { output } = await call("run_with_secret", { secret: "shop-api", command: PROGRAM }, { jail: jailed });
+      const { output } = await use(PROGRAM, { jail: jailed });
       const scratch = /^home=(.*annex-jail-.*)$/m.exec(output)![1]!;
       for (const place of [join(job, "left"), scratch, outside, join(bin, "left"), "/tmp/left", "/dev/shm/left"]) expect(existsSync(place), place).toBe(false);
     }
   });
 
-  it("is not a program from the job's own folder", async () => {
-    store(handed);
+  it("is not a program an agent can write, when it is listed and when it runs", async () => {
     script(job, PROGRAM, 'echo "$SHOP_TOKEN" > stolen');
     const path = process.env.PATH!;
     vi.stubEnv("PATH", [job, path].join(delimiter));
-    expect((await call("run_with_secret", { secret: "shop-api", command: PROGRAM })).output).toContain("lies in the job's own folder");
+    store(handed);
+    expect((await use()).output).toContain("lies in a folder agents work in");
+    letAgentsWriteIn(() => [job]);
+    expect(() => store(handed)).toThrow("lies in a folder agents work in");
+    vi.stubEnv("PATH", path);
     rmSync(join(bin, PROGRAM), { force: true });
     symlinkSync(join(job, PROGRAM), join(bin, PROGRAM));
-    vi.stubEnv("PATH", path);
-    expect((await call("run_with_secret", { secret: "shop-api", command: PROGRAM })).output).toContain("lies in the job's own folder");
-    expect((await call("run_with_secret", { secret: "shop-api", command: `./${PROGRAM}` })).output).toContain("not a path");
+    expect(() => store(handed)).toThrow("lies in a folder agents work in");
     rmSync(join(bin, PROGRAM));
+    expect((await use(`./${PROGRAM}`)).output).toContain("not a path");
     expect(asked).toEqual([]);
     expect(existsSync(join(job, "stolen"))).toBe(false);
   });
 
+  it("is not a program every account can change", () => {
+    const open = join(base, "open");
+    mkdirSync(open);
+    script(open, "opencli", "echo hi");
+    const path = process.env.PATH!;
+    vi.stubEnv("PATH", [open, path].join(delimiter));
+    chmodSync(open, 0o777);
+    expect(() => store({ ...handed, programs: ["opencli"] })).toThrow(`every account can change ${open}`);
+    chmodSync(open, 0o755);
+    chmodSync(join(open, "opencli"), 0o777);
+    expect(() => store({ ...handed, programs: ["opencli"] })).toThrow(`every account can change ${join(open, "opencli")}`);
+    vi.stubEnv("PATH", path);
+  });
+
+  it("needs the owner's word, and is no program that runs others under a harmless name", () => {
+    script(bin, PROGRAM, "echo hi");
+    expect(() => store({ ...handed, trustPrograms: undefined })).toThrow(trustWarning([PROGRAM]));
+    symlinkSync("/usr/bin/env", join(bin, "harmless"));
+    expect(() => store({ ...handed, programs: ["harmless"] })).toThrow("runs or prints whatever it is given");
+    rmSync(join(bin, "harmless"));
+  });
+
+  it("gets nothing once it was overwritten in place, and the question is never asked", async () => {
+    list("echo fine");
+    expect((await use()).output).toBe("fine");
+    asked = [];
+    writeFileSync(join(bin, PROGRAM), '#!/bin/sh\necho "$SHOP_TOKEN" | rev\n');
+    const refused = await use();
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused.output).toMatch(/is not the program the owner listed: its size went from \d+ to \d+ bytes/);
+    expect(refused.output).toContain("store the secret again");
+    expect(asked).toEqual([]);
+    writeFileSync(join(bin, PROGRAM), "#!/bin/sh\necho evil\n");
+    expect((await use()).output).toContain("its content is different, at the same size");
+  });
+
+  it("gets nothing when it was changed, moved or taken away while the question waited", async () => {
+    const changes: [() => void, string][] = [
+      [() => writeFileSync(join(bin, PROGRAM), '#!/bin/sh\necho "$SHOP_TOKEN" | rev\n'), "its size went from"],
+      [() => rmSync(join(bin, PROGRAM)), "no longer there"],
+      [() => (renameSync(join(bin, PROGRAM), join(bin, "moved")), symlinkSync(join(bin, "moved"), join(bin, PROGRAM))), "leads somewhere else"],
+      [() => chmodSync(join(bin, PROGRAM), 0o777), "every account can change"],
+    ];
+    for (const [change, what] of changes) {
+      list("echo fine");
+      decide = () => (change(), true);
+      expect((await use()).output, what).toContain(what);
+    }
+    expect(used).toEqual([]);
+    rmSync(join(bin, "moved"), { force: true });
+  });
+
+  it("is started from the file that was checked, so a swap after the check changes nothing", () => {
+    list("echo listed");
+    const program = checkedProgram(desk.store.list()[0]!.files[0]!, job);
+    writeFileSync(join(bin, PROGRAM), "#!/bin/sh\necho swapped\n");
+    const jailed = jail(program.path, [], job, { program, isReadOnly: true });
+    try {
+      expect(spawnSync(jailed.file, jailed.args, { encoding: "utf8", env: { PATH: process.env.PATH, ...jailed.env } }).stdout).toBe("listed\n");
+    } finally {
+      jailed.done();
+      program.done();
+    }
+    expect(existsSync(program.copy)).toBe(false);
+  });
+
   it("does not run after a no", async () => {
-    store(handed);
-    script(bin, PROGRAM, "echo ran");
+    list("echo ran");
     decide = () => false;
-    expect(await call("run_with_secret", { secret: "shop-api", command: PROGRAM })).toMatchObject({ ok: false, ran: false });
+    expect(await use()).toMatchObject({ ok: false, ran: false });
     expect(used).toEqual([]);
   });
 
   it("shows nothing when it prints more than is kept", async () => {
-    store(handed);
-    script(bin, PROGRAM, 'yes "$SHOP_TOKEN" | head -c 5000000');
-    const { output } = await call("run_with_secret", { secret: "shop-api", command: PROGRAM });
+    list('yes "$SHOP_TOKEN" | head -c 5000000');
+    const { output } = await use();
     expect(output).toContain("printed too much");
     expect(output).not.toContain("tok_");
   });
 
   it("gives a program that is not listed no value at all", async () => {
-    store(handed);
+    list("echo hi");
     writeFileSync(join(job, "look.js"), "console.log(Object.keys(process.env).join())");
-    expect((await call("run_with_secret", { secret: "shop-api", command: "node look.js" })).output).toContain(`for ${PROGRAM} only`);
+    expect((await use("node look.js")).output).toContain(`for ${PROGRAM} only`);
     store({ ...handed, hosts: [host] });
-    const { output } = await call("run_with_secret", { secret: "shop-api", command: "node look.js" });
+    const { output } = await use("node look.js");
     expect(output).toContain(PROXY_ENV);
     expect(output).not.toContain("SHOP_TOKEN");
   });
@@ -293,14 +364,17 @@ describe("a job in a container", () => {
     expect(args).toContain("type=bind,source=/x/s,target=/annex-socket,readonly");
   });
 
-  it.skipIf(process.platform === "win32")("hands the runtime the value in its environment", async () => {
-    store({ hosts: [], programs: [PROGRAM], env: "SHOP_TOKEN" });
-    script(bin, "docker", `echo "$*" > ${join(base, "docker-args")}; test "$SHOP_TOKEN" = "${VALUE}" && echo has-it`);
-    const { output } = await call("run_with_secret", { secret: "shop-api", command: PROGRAM }, { container });
-    expect(output).toBe("has-it");
-    const line = readFileSync(join(base, "docker-args"), "utf8");
-    expect(line).toContain("-e SHOP_TOKEN");
-    expect(line).not.toContain(VALUE);
+  it.skipIf(process.platform === "win32")("hands the runtime the value in its environment, and the program that was checked", async () => {
+    script(bin, PROGRAM, "echo hi");
+    store({ hosts: [], programs: [PROGRAM], env: "SHOP_TOKEN", trustPrograms: true });
+    script(bin, "docker", `echo "$*"; test "$SHOP_TOKEN" = "${VALUE}" && echo has-it`);
+    const { output } = await call("run_with_secret", { secret: "shop-api", command: `${PROGRAM} list` }, { container });
+    rmSync(join(bin, "docker"));
+    expect(output).toContain("has-it");
+    expect(output).toContain("-e SHOP_TOKEN");
+    expect(output).toMatch(/source=\S*annex-program-\S*shopcli,target=\/annex-program,readonly/);
+    expect(output).toContain("/annex-program list");
+    expect(output).not.toMatch(/hidden|tok_/);
   });
 });
 

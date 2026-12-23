@@ -55,8 +55,8 @@ export class ApplyConflictError extends Error {
   }
 }
 
-function git(cwd: string, args: string[], signal?: AbortSignal, pinned?: PinnedGitDir): Promise<string> {
-  return runHardenedGit(cwd, args, { signal, pinned });
+function git(cwd: string, args: string[], signal?: AbortSignal, pinned?: PinnedGitDir, writes?: string[]): Promise<string> {
+  return runHardenedGit(cwd, args, { signal, pinned, writes });
 }
 
 export const pinnedTo = (sandbox: Sandbox): PinnedGitDir | undefined => (sandbox.gitDir ? { gitDir: sandbox.gitDir, workTree: sandbox.path } : undefined);
@@ -150,7 +150,7 @@ export async function createSandbox(repo: string, taskId: string, sandboxesDir: 
   const path = join(sandboxesDir, name);
   const branch = `annex/${name}`;
   const gitDir = await takeTurnIn(top, async () => {
-    await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, base], signal);
+    await git(top, ["worktree", "add", "--no-checkout", "-b", branch, path, base], signal, undefined, [sandboxesDir]);
     return worktreeGitDir(top, path, signal);
   });
   const sandbox = { path, branch, repo: top, gitDir, base };
@@ -190,7 +190,7 @@ export function removeSandbox(sandbox: Sandbox): Promise<void> {
 }
 
 async function removeHeld(sandbox: Sandbox): Promise<void> {
-  await git(sandbox.repo, ["worktree", "remove", "--force", sandbox.path]).catch(() => undefined);
+  await git(sandbox.repo, ["worktree", "remove", "--force", sandbox.path], undefined, undefined, [dirname(sandbox.path)]).catch(() => undefined);
   await git(sandbox.repo, ["branch", "-D", sandbox.branch]).catch(() => undefined);
 }
 
@@ -312,13 +312,14 @@ async function mergeIn(checkout: string, branch: string, message: string, signal
 }
 
 async function mergeElsewhere(sandbox: Sandbox, target: string, message: string, signal?: AbortSignal): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), "annex-apply-"));
+  const own = mkdtempSync(join(tmpdir(), "annex-apply-"));
+  const scratch = join(own, "work");
   try {
-    await git(sandbox.repo, ["worktree", "add", "--quiet", scratch, target], signal);
+    await git(sandbox.repo, ["worktree", "add", "--quiet", scratch, target], signal, undefined, [own]);
     await mergeIn(scratch, sandbox.branch, message, signal);
   } finally {
-    await git(sandbox.repo, ["worktree", "remove", "--force", scratch]).catch(() => undefined);
-    rmSync(scratch, { recursive: true, force: true });
+    await git(sandbox.repo, ["worktree", "remove", "--force", scratch], undefined, undefined, [own]).catch(() => undefined);
+    rmSync(own, { recursive: true, force: true });
   }
 }
 

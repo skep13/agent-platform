@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { commandsNeedShield, isKeptFromCommands, jail, jailAvailable, shield } from "../src/jail.js";
 import { headerParts, SecretError, SecretStore } from "../src/secret-store.js";
 
@@ -87,6 +87,28 @@ describe("the store of secrets", () => {
     expect(readFileSync(storeFile(dir), "utf8")).toBe(edited);
   });
 
+  it.skipIf(process.platform === "win32")("does not open a folder another account made", () => {
+    const dir = dataDir();
+    new SecretStore(dir, HAS_SANDBOX).set("shop-api", BODY);
+    const own = process.getuid!();
+    vi.spyOn(process as { getuid(): number }, "getuid").mockReturnValue(own + 1);
+    try {
+      const store = new SecretStore(dir, HAS_SANDBOX);
+      expect(store.problem).toContain("belongs to another account");
+      expect(store.open("shop-api")).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it.skipIf(process.platform === "win32")("closes its folder to other accounts again when it opens it", () => {
+    const dir = dataDir();
+    new SecretStore(dir, HAS_SANDBOX).set("shop-api", BODY);
+    chmodSync(join(dir, "secrets"), 0o755);
+    expect(new SecretStore(dir, HAS_SANDBOX).open("shop-api")).not.toBeNull();
+    expect(statSync(join(dir, "secrets")).mode & 0o777).toBe(0o700);
+  });
+
   it("does not make a new key over a store whose key is gone", () => {
     const dir = dataDir();
     new SecretStore(dir, HAS_SANDBOX).set("shop-api", BODY);
@@ -147,7 +169,7 @@ describe("the store of secrets", () => {
     expect(refused.message).not.toContain(VALUE);
   });
 
-  it.each(["bash", "sh", "env", "python3", "node", "npm", "make", "git", "curl", "ssh", "xargs", "Python3", "printenv"])("does not take %s as a program", (program) => {
+  it.each(["bash", "sh", "env", "python3", "node", "npm", "make", "git", "curl", "ssh", "xargs", "Python3", "printenv", "jq", "yq", "rbash", "openssl"])("does not take %s as a program", (program) => {
     expect(refusal(() => new SecretStore(dataDir(), HAS_SANDBOX).set("shop-api", { ...BODY, programs: [program], env: "SHOP_TOKEN" })).message).toContain("runs or prints whatever it is given");
   });
 
@@ -176,14 +198,18 @@ describe.runIf(jailAvailable())("a command and the stored secrets", () => {
 
   it("cannot read them when it runs without the sandbox otherwise, but still works", () => {
     const wrapped = shield("/bin/sh", ["-c", `${look}; echo made > ${job}/made`], job);
-    holdsNothing(spawnSync(wrapped.file, wrapped.args, { encoding: "utf8", cwd: job }).stdout);
+    const { stdout } = spawnSync(wrapped.file, wrapped.args, { encoding: "utf8", cwd: job });
+    wrapped.done();
+    holdsNothing(stdout);
     expect(readFileSync(join(job, "made"), "utf8")).toBe("made\n");
     expect(existsSync(join(store.folder, "x"))).toBe(false);
   });
 
   it.runIf(process.platform === "linux")("cannot reach them through the core's own process", () => {
     const wrapped = shield("/bin/sh", ["-c", `cat /proc/${process.pid}/root${keyFile(dir)}; ls -d /proc/${process.pid}/root; echo end`], job);
-    holdsNothing(spawnSync(wrapped.file, wrapped.args, { encoding: "utf8" }).stdout);
+    const { stdout } = spawnSync(wrapped.file, wrapped.args, { encoding: "utf8" });
+    wrapped.done();
+    holdsNothing(stdout);
   });
 
   it("cannot read them from the sandbox, even when its folder holds them", () => {

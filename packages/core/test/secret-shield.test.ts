@@ -64,12 +64,17 @@ describe.skipIf(ownPlatform === "win32")("the macOS rules while a secret is stor
     expect(rules.join("\n")).not.toContain("/bin/ps");
   });
 
-  it("leave a chat's commands everything else", () => {
+  it("let a chat's command write only its folder and a private one, and reach the network but no socket of another program", () => {
     setPlatform("darwin");
-    const rules = rulesOf(shield("/bin/true", [], job).args);
+    const shielded = shield("/bin/true", [], job);
+    shielded.done();
+    const rules = rulesOf(shielded.args);
     expect(rules).toContain("(allow default)");
+    expect(rules).toContain("(deny file-write*)");
+    expect(rules.find((rule) => rule.startsWith(`(allow file-write* (subpath "${job}")`))).toBeDefined();
     expect(rules.join("\n")).toContain(`(subpath "${store.folder}")`);
-    expect(rules.join("\n")).not.toContain("(deny network");
+    expect(rules).toContain('(deny network-outbound (subpath "/"))');
+    expect(rules).not.toContain("(deny network*)");
   });
 });
 

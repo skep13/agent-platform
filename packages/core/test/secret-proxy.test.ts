@@ -33,7 +33,7 @@ let answer: (res: ServerResponse, got: Seen) => void = (res) => void res.end("fi
 const mask = new SecretMask();
 mask.add({ name: "shop-api", value: VALUE });
 
-const secretFor = (changed: Partial<OpenSecret> = {}): OpenSecret => ({ name: "shop-api", createdAt: "", value: VALUE, hosts: [`${HOST}:${port}`], header: "Authorization: Bearer {secret}", programs: [], env: null, projects: [], jobs: [], tokens: false, ...changed });
+const secretFor = (changed: Partial<OpenSecret> = {}): OpenSecret => ({ name: "shop-api", createdAt: "", value: VALUE, hosts: [`${HOST}:${port}`], header: "Authorization: Bearer {secret}", programs: [], env: null, files: [], projects: [], jobs: [], tokens: false, ...changed });
 const reach = (changed: Partial<Reach> = {}): Reach => ({ lookup: async () => [LOOPBACK], isPublic: () => true, ca: certificate.cert, ...changed });
 const send = (given: Partial<Parameters<typeof checkOutgoing>[1]> = {}, how: Partial<Reach> = {}, secret = secretFor()): Promise<Reply> => sendWithSecret(secret, checkOutgoing(secret, { url: `https://${HOST}:${port}/me`, ...given }), mask.hide, reach(how));
 
