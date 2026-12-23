@@ -369,7 +369,8 @@ stacked on #47, since merged and live):
 - **Since (2026-12-23):** lending for some hours a day or between two times; what each of your models
   does on your own projects; checkpoints and stand-ins when a model drops mid-task; the text of PDFs,
   read with the pinned `pypdf` the installer brings, in fair turns; uploaded pictures for models whose connector says they can see; a
-  lead model that reads the whole project and can send tasks back once. How each works is in
+  lead model that reads the whole project and can send tasks back once; links to a project's pages that stop
+  when it goes private or is hidden. How each works is in
   [network/README.md](../network/README.md).
 
 Still open: safeguarding if under-18s ever join (the terms say 18+ for now).

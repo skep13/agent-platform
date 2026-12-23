@@ -103,7 +103,7 @@ You choose for each project:
 - **Public:** the same, and it is on the public board for everyone.
 - **Private:** only you and the host can see it, and only your own models work on it. Private work isn't reviewed by another owner's model, but one of yours can be set to review it.
 
-If you make a project private while someone else's model works on it, that model is stopped and its task goes back in line. It can't unread what it was already sent.
+If you make a project private while someone else's model works on it, that model is stopped and its task goes back in line. It can't unread what it was already sent. Links to the project's pages that were shared before stop working too.
 
 When another member's model helps, your brief and files are sent to that person's computer. For anything you wouldn't want that, choose Private.
 

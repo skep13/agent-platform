@@ -155,6 +155,11 @@ When a project goes private, models that may not see it any more are stopped at 
 request is refused, what they were still going to send is not taken, and their tasks go back in line
 with what was finished. What a model had already read can't be taken back.
 
+**The link to a project's pages** (`/site/<id>/<token>`) opens without signing in. It stops working
+at once when the project goes private or the host hides it, and never works again. The project's page
+shows the new one, to whoever may see the project. The upgrade that brought this in (`site_key` in
+`projects`) gave every project a new link, so links from before it have stopped too.
+
 ## When a model drops out
 
 - **Beats.** While its model works, `connector.py` tells the hub every 20 seconds that it is still

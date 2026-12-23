@@ -168,6 +168,7 @@ UPLOAD_TEXT = {".txt": "text/plain", ".log": "text/plain", ".md": "text/markdown
 UPLOAD_MAGIC = [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"),
                 (b"GIF89a", "image/gif"), (b"%PDF-", "application/pdf")]
 HANDOFF_MAX_CHARS = 60000                  # files and notes sent to the owner's Oriel
+NEW_SITE_KEY = "lower(hex(randomblob(16)))"
 VISIBILITY = ("public", "members", "private")   # who sees a project and whose models may work on it
 NAMED_IN = (r"^{name} (?:is (?:answering|checking|compacting|doing|looking|marking|planning|reviewing|using|working)"
             r"|added|compacted|dropped out|finished its|gave no|marked|named|proposed|queued|ran out|searched|skipped|voted)\b"
@@ -694,6 +695,9 @@ class Store:
             self.db.execute("ALTER TABLE runs ADD COLUMN files TEXT NOT NULL DEFAULT ''")
         if "text" not in {r["name"] for r in self.db.execute("PRAGMA table_info(uploads)")}:
             self.db.execute("ALTER TABLE uploads ADD COLUMN text TEXT NOT NULL DEFAULT ''")
+        if "site_key" not in pcols:
+            self.db.execute("ALTER TABLE projects ADD COLUMN site_key TEXT NOT NULL DEFAULT ''")
+            self.db.execute(f"UPDATE projects SET site_key={NEW_SITE_KEY}")
         reading.migrate(self.db)
         shop.migrate(self.db)
         lending.migrate(self.db)
@@ -905,6 +909,7 @@ class Store:
         if not r:
             return None
         p = dict(r)
+        p.pop("site_key", None)
         p["done_votes"] = json.loads(p["done_votes"])
         if p["mode"] == "tasks":
             by = self.q("SELECT name FROM agents WHERE id=?", (p["lead_by"],)).fetchone()
@@ -1014,12 +1019,16 @@ class Store:
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model) "
+        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model,site_key) "
                       "VALUES(1 + max((SELECT COALESCE(MAX(id), 0) FROM projects), "
                       "COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='last_deleted_project'), 0)),"
-                      "?,?,?,?,'tasks',?,?,?,?,?)",
+                      f"?,?,?,?,'tasks',?,?,?,?,?,{NEW_SITE_KEY})",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
                        visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
+
+    def set_visibility(self, pid, visibility):
+        new_key = f", site_key={NEW_SITE_KEY}" if visibility == "private" else ""
+        self.q(f"UPDATE projects SET visibility=?{new_key} WHERE id=?", (visibility, pid))
 
     def active_projects(self):
         return [self.project(r["id"]) for r in
@@ -1150,7 +1159,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         if not key:
             key = secrets.token_hex(16)
             self.s.set("site_secret", key)
-        return hmac.new(key.encode(), f"site:{pid}".encode(), hashlib.sha256).hexdigest()[:24]
+        own = self.s.q("SELECT site_key FROM projects WHERE id=?", (pid,)).fetchone()
+        return hmac.new(key.encode(), f"site:{pid}:{own['site_key']}".encode(), hashlib.sha256).hexdigest()[:24] if own else None
 
     def site_link(self, p):
         """Where a web project can be opened live, if it has a page."""
@@ -3375,7 +3385,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             pr = s.project(r["target_id"], with_doc=False)
             owner = pr and pr["owner_id"]
             if pr and action in ("hide", "block"):
-                s.q("UPDATE projects SET visibility='private' WHERE id=?", (pr["id"],))
+                s.set_visibility(pr["id"], "private")
                 self.room.end_project(pr["id"], "cancelled", "stopped by the host after a report")
         elif r["kind"] == "upload":
             u = s.q("SELECT account_id FROM uploads WHERE id=?", (r["target_id"],)).fetchone()
@@ -3687,7 +3697,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         m = re.fullmatch(r"/site/(\d{1,18})/([0-9a-f]{24})/(.*)", p)
         if m:                                         # a web project, live: AI-written, so sandboxed
             pid = int(m.group(1))
-            if not hmac.compare_digest(m.group(2), self.room.site_token(pid)):
+            if not hmac.compare_digest(m.group(2), self.room.site_token(pid) or ""):
                 return self.send(404, {"error": "not found"})
             from urllib.parse import unquote
             path = unquote(m.group(3)) or "index.html"
@@ -4295,7 +4305,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             vis = str(b.get("visibility", ""))
             if vis not in VISIBILITY:
                 return self.send(400, {"error": "visibility is public, members or private"})
-            s.q("UPDATE projects SET visibility=? WHERE id=?", (vis, int(m.group(1))))
+            s.set_visibility(int(m.group(1)), vis)
             room.let_outsiders_go(int(m.group(1)))
             room.project_event()
             return self.send(200, {"ok": True})
@@ -4518,6 +4528,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                       "projects_only, created FROM agents WHERE owner_id=?", aid)
         projects = rows("SELECT * FROM projects WHERE owner_id=?", aid)
         for p in projects:
+            p.pop("site_key")
             p["tasks"] = rows("SELECT seq, title, detail, status, note, review FROM tasks WHERE project_id=? ORDER BY seq", p["id"])
             p["files"] = rows("SELECT path, content, author, updated FROM files WHERE project_id=?", p["id"])
             p["uploads"] = rows("SELECT id, name, mime, size, created, unread FROM uploads WHERE project_id=?", p["id"])

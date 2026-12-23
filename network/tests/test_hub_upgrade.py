@@ -13,7 +13,7 @@ import pdftext
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEFORE = os.path.join(HERE, "fixtures", "hub-before-lending.sql")
 NEW_COLUMNS = {"agents": {"lend_hours", "own_role"}, "tasks": {"helpers"}, "uploads": {"text", "unread"},
-               "projects": {"lead_state", "lead_by", "lead_note"}}
+               "projects": {"lead_state", "lead_by", "lead_note", "site_key"}}
 NEW_TABLES = {"lent_time", "checkpoints"}
 
 
@@ -62,6 +62,19 @@ class Upgrade(unittest.TestCase):
         self.assertIn("an old log", room.jobs[ann]["turn"]["messages"][0]["text"])
         self.assertNotIn(bob, room.jobs)
         self.assertEqual(store.project(2)["lead_state"], "")
+
+    def test_every_project_gets_a_value_of_its_own_for_its_links_and_keeps_it(self):
+        links = []
+        for _ in range(2):
+            store = hub.Store(self.path)
+            keys = [r["site_key"] for r in store.q("SELECT site_key FROM projects")]
+            self.assertEqual(len(set(keys)), len(self.before["projects"]))
+            for key in keys:
+                self.assertRegex(key, r"\A[0-9a-f]{32}\Z")
+            room = hub.Room(store)
+            links.append([room.site_token(p["id"]) for p in self.before["projects"]])
+            store.db.close()
+        self.assertEqual(links[0], links[1])
 
 
 class Installed(unittest.TestCase):
