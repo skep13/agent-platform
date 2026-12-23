@@ -83,6 +83,11 @@ Commands:
   token new <name>              Make a named token for another device or script
   token list                    List named tokens (names and dates only)
   token revoke <name>           Revoke a named token
+  phone [<name>] [--address <url>]
+                                Pair the phone app: show a code to scan or type that
+                                works once, for five minutes (owner only). The phone gets
+                                a named token; end it with token revoke <name>.
+                                --address picks one of the core's addresses
   project                       List projects (a named token sees only those it is granted)
   project new <id> [--name <text>] [--repo <name>] [--data <level>]
                                 Make a project: its own notes, approval rules, data level
@@ -197,6 +202,7 @@ export type Command =
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
   | { name: "share"; id: string; days?: number; yes: boolean }
   | { name: "shares" }
+  | { name: "phone"; phoneName?: string; address?: string }
   | { name: "unshare"; id: string }
   | { name: "doctor" }
   | { name: "open" }
@@ -243,6 +249,7 @@ const OPTIONS = {
   priority: { type: "string" },
   tunnel: { type: "string" },
   hostname: { type: "string" },
+  address: { type: "string" },
   credentials: { type: "string" },
   service: { type: "boolean" },
   timeout: { type: "string" },
@@ -374,6 +381,7 @@ interface Flags {
   priority?: string;
   tunnel?: string;
   hostname?: string;
+  address?: string;
   credentials?: string;
   service?: boolean;
   project?: string;
@@ -551,6 +559,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
   onlyFor("--yes", !flags.yes || name === "eval" || name === "share", name);
+  onlyFor("--address", flags.address === undefined || name === "phone", name);
   onlyFor("--days", flags.days === undefined || name === "share", name);
   onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project" || name === "run", name);
   const runOptions = runFlagsGiven(flags);
@@ -592,6 +601,10 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "share": {
       const [id] = exactly(positionals, ["task or preview"], name);
       return { name, id: nonBlank(id!, "task or preview id"), ...(flags.days === undefined ? {} : { days: parseShareDays(flags.days) }), yes: flags.yes === true };
+    }
+    case "phone": {
+      const [phoneName] = positionals.length ? exactly(positionals, ["name"], name) : [];
+      return { name, ...(phoneName === undefined ? {} : { phoneName: nonBlank(phoneName, "phone name") }), ...(flags.address === undefined ? {} : { address: nonBlank(flags.address, "address") }) };
     }
     case "shares":
       exactly(positionals, [], name);
@@ -739,7 +752,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, browser: browserAccess(values), tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens, "trust-programs": values["trust-programs"], "stop-running": values["stop-running"], "keep-running": values["keep-running"] } });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, browser: browserAccess(values), tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), address: values.address?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens, "trust-programs": values["trust-programs"], "stop-running": values["stop-running"], "keep-running": values["keep-running"] } });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

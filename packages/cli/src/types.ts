@@ -234,6 +234,15 @@ export interface Share {
   expires: string;
 }
 
+export interface PhoneCode {
+  name: string;
+  address: string;
+  code: string;
+  expires: string;
+  link: string;
+  qr: string[];
+}
+
 export interface ShareReach {
   elsewhere: boolean;
   note: string;

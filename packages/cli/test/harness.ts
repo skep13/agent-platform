@@ -82,11 +82,11 @@ export interface Core {
   close: () => Promise<void>;
 }
 
-export async function startCore(options: { auth?: boolean; projects?: boolean } = {}): Promise<Core> {
+export async function startCore(options: { auth?: boolean; projects?: boolean; allowedHosts?: string[] } = {}): Promise<Core> {
   const dataDir = options.auth ? mkdtempSync(join(tmpdir(), "annex-cli-")) : null;
   const auth = dataDir ? new Auth(dataDir) : undefined;
   const config = normalizeConfig({
-    server: { auth: auth ? "token" : "off" },
+    server: { auth: auth ? "token" : "off", ...(options.allowedHosts ? { allowedHosts: options.allowedHosts } : {}) },
     providers: [{ id: "fake", baseUrl: "http://fake.test/v1" }],
     models: {
       "fake/tiny": { roles: ["router"], score: 0.5 },

@@ -3,7 +3,7 @@ import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
 import type { AlertEntry, RunComparison, RunDetail, RunSummary, WatcherView } from "./runs-view.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, Share, SharedItem, ShareReach, RepairedList, RunningCommand, StoredSecret } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, PhoneCode, Share, SharedItem, ShareReach, RepairedList, RunningCommand, StoredSecret } from "./types.js";
 import type { RunningChoice, SecretSettings } from "./secret-args.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -388,6 +388,10 @@ export class Client {
 
   repairStoreList(): Promise<RepairedList> {
     return this.call("POST", "/api/secret-stores/repair");
+  }
+
+  phoneCode(wanted: { name?: string; address?: string }): Promise<PhoneCode> {
+    return this.call("POST", "/api/pairing", wanted);
   }
 
   shares(): Promise<{ shares: Share[]; reach: ShareReach }> {

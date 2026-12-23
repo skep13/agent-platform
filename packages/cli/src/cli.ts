@@ -12,6 +12,7 @@ import { installSystemService, uninstallSystemService } from "./system-service.j
 import { printable } from "./printable.js";
 import { runCommand } from "./runs-view.js";
 import { secretCommand } from "./secret-command.js";
+import { phoneCommand } from "./phone-command.js";
 import { shareCommand, sharesCommand, unshareCommand } from "./share-command.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderProject, renderProjects, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { spawn } from "node:child_process";
@@ -257,6 +258,8 @@ async function execute(command: Command, client: Client, json: boolean, print: P
     }
     case "share":
       return shareCommand(client, command, print, json, io);
+    case "phone":
+      return phoneCommand(client, command, print, json);
     case "shares":
       return sharesCommand(client, print, json);
     case "secrets":
