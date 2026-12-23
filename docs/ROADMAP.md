@@ -72,7 +72,11 @@ Some later pieces were built first, to make it usable every day.
   servers, and with the real `gh`, cargo and npm without a network. Not tried: macOS, a real
   container, a real outside service, real builds with the other tools, the panel in a real
   browser, or an installed service.
-- **Still to build:** a browser the agent drives.
+- **A browser for coding jobs (2026-12-23):** off by default. It uses the
+  installed Chrome with an empty profile for each job, behind a gate that keeps
+  it off private addresses, and asks before anything that can send
+  ([BROWSER.md](BROWSER.md)). Tried on Linux with Chrome only, against small
+  local servers and a stand-in for the model.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,

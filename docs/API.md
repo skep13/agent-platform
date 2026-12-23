@@ -371,6 +371,12 @@ event; nothing happens off the timeline.
   The task then follows the project's data level, provider rule, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
   project or one a named token is not granted.
+- `browser` (optional): gives a coding task a [browser](BROWSER.md) of its own,
+  as `{ "sites": ["docs.example"], "local": ["nas.lan:8080"] }`. Both lists are
+  optional: `sites` are read without a question, `local` are hosts on your own
+  network it may reach. Owner token only (403). 400 when `browser.jobs` is off,
+  no Chrome was found, `skill` is not `code`, the `tier` is `read-only` or
+  `workspace-write`, the model is a subscription, or an entry is not valid.
 - `files` (optional): screenshots, logs and documents for the task, as
   `[{ "name": "shot.png", "data": "<base64>" }]`. See [uploads](#uploads).
 
@@ -459,6 +465,17 @@ settles again after the revision.
 ```bash
 curl -N http://127.0.0.1:4400/api/events -H "Authorization: Bearer $TOKEN"
 ```
+
+### The task's browser
+
+A task with a [browser](BROWSER.md) has `browser` events on its timeline:
+`{ "type": "browser", "phase": "page", "address", "title" }` for each page, and
+`{ "type": "browser", "phase": "closed", "reason", "pages", "bytes" }` when it
+stopped before the work was over, such as at a limit.
+
+`GET /api/tasks/:id/browser/picture` is a JPEG of the page as it is now. Owner
+token only (403). 404 when the task has no browser open, 409 when Chrome could
+not take the picture.
 
 ## Approve a task
 
@@ -674,7 +691,7 @@ before it runs (never by the prompt):
 | `workspace-write` | `write_file`, `edit_file`, inside the worktree | `workspace-write`, `commands`, `ask` |
 | `allowlisted` | a command on the allowlist | `commands`, `ask` |
 | `outside` | a command outside the allowlist | `ask`: the owner is asked. `commands`: refused at once, and the job is told why |
-| `publish` | a command that reaches the network or publishes something | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
+| `publish` | a command that reaches the network or publishes something, and the steps of a [job's browser](BROWSER.md) | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
 
 - With `read-only` and `workspace-write` the job is not offered the tools it
   may not use, and is told so in its instructions. A call to one anyway is
@@ -2069,8 +2086,9 @@ A coding task, queued or handed off from a chat, has the same tool. Its previews
 are on the task's timeline as `preview` events (`{ "preview": { "id", "task",
 "kind", "title", ... } }`) and the task's page shows them in the same pane, with
 the same rules: a `local-only` task's previews are `offline`. A task keeps its
-newest 50, and rejecting the task deletes them. A job can't read web pages, so
-all its report sources are marked as not read. Tasks that are not coding jobs,
+newest 50, and rejecting the task deletes them. A job can't read web pages
+unless it has a [browser](BROWSER.md), so all its report sources are marked as
+not read; with one, the pages it opened are marked as read. Tasks that are not coding jobs,
 and jobs done by a subscription CLI, don't have the tool.
 
 A report must name its sources (`{ "title", "url" }`, up to 50). Each source

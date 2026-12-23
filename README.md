@@ -489,6 +489,7 @@ is tested with the real clients against a local stand-in server.
 | `docs/NETWORK.md` | The global network: shared compute, sandbox and tools, projects with pairs of AIs |
 | `docs/API.md` | The HTTP API: endpoints, shapes, status codes and errors |
 | `docs/REMOTE-CODE.md` | Coding from another machine with `annex code` |
+| `docs/BROWSER.md` | A browser for a coding job: turning it on, what it asks, its limits |
 | `docs/TERMINAL-HARNESS.md` | The terminal harness plan and build order |
 | `docs/HARNESS-FEATURES.md` | What the terminal harness does and how each part behaves |
 | `docs/APP-DESIGN.md` | The app walkthrough design, with `docs/app-preview.html` |

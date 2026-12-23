@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · A browser for coding jobs
+
+- [BROWSER.md](BROWSER.md) says what it does. Off by default (`browser.jobs`), owner token only, one per job.
+  The chats' browser (`browser.ts`, its own lasting profile) is as it was.
+- `job-browser.ts` drives Chrome over a pipe, so there is no debugging port. `job-browser-gate.ts` is the proxy and
+  depends only on `job-browser-policy.ts` and `web-policy.ts`, so another local proxy can be joined to it.
+  `job-browser-page.ts` runs in the page, `job-browser-tools.ts` is what the model gets and what asks.
+- The agent loop can take pictures from a tool (`ToolResult.images`): one message after the tool's answer, and only the
+  newest is kept.
+- The tests with real Chrome skip themselves where none is found. They treat `127.0.0.1` as a public address and `::1`
+  as a private one.
+- Seen, not changed: by reading, `isPrivateAddress` in `web-policy.ts` misses some reserved ranges and IPv4 addresses
+  written inside IPv6 in hex. The gate has its own stricter `AddressRules`.
+- Not tried: a real model, real websites, macOS, Windows (where the memory limit is not enforced), Chromium or another
+  browser, Docker, the core as a system service, and a phone.
+
 ### 2026-12-24 · drew-codes-things · Secrets: first runs of build tools, and a repair that goes on
 
 - With a secret stored, `dotnet` could not write the file that marks its first run. A tool that makes files
