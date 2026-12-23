@@ -416,7 +416,7 @@ providers:
   `AWS_ENDPOINT_URL` and `OPENAI_BASE_URL` change nothing, and a redirect is not
   followed. No variable adds a header either: `ANTHROPIC_CUSTOM_HEADERS`,
   `OPENAI_CUSTOM_HEADERS` and `GOOGLE_CLOUD_QUOTA_PROJECT` are not used for these
-  kinds.
+  kinds. A quota project written in the Google credentials file is still sent.
 - **FIPS addresses are not supported, and asking for them stops the provider.**
   When `AWS_USE_FIPS_ENDPOINT` is `true`, or `use_fips_endpoint` is in the AWS
   profile in use, a `bedrock` provider lists no models and sends nothing. The error

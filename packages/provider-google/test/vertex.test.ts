@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -75,6 +76,15 @@ const elsewhere = (res: ServerResponse) => {
 
 const hello: AgentMessage = { role: "user", content: "Hi" };
 
+const SIGNED_WITHOUT_A_REQUEST = { universe_domain: "cloud.invalid" };
+
+function serviceAccountFile(folder: string, extra: Record<string, string>): string {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  const file = join(folder, "credentials.json");
+  writeFileSync(file, JSON.stringify({ type: "service_account", project_id: "my-project", client_email: "robot@cloud.invalid", private_key: privateKey, ...SIGNED_WITHOUT_A_REQUEST, ...extra }));
+  return file;
+}
+
 describe("Gemini on Vertex AI", () => {
   it("signs in with the machine's Google Cloud identity and calls the named project and region, whatever the environment says", async () => {
     vi.stubEnv("GOOGLE_VERTEX_BASE_URL", "http://127.0.0.1:9");
@@ -96,6 +106,26 @@ describe("Gemini on Vertex AI", () => {
     await adapter.listModels(provider, {}, 3000);
     expect(seen).toHaveLength(2);
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
+  });
+
+  it.each([
+    ["is set to another project", "another-quota-project"],
+    ["is set to the same project", "quota-project-of-file"],
+    ["is not set", undefined],
+  ])("sends the quota project of the credentials file when the variable %s", async (_case, variable) => {
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", serviceAccountFile(home, { quota_project_id: "quota-project-of-file" }));
+    vi.stubEnv("GOOGLE_CLOUD_QUOTA_PROJECT", variable);
+    replies.push(json(200, reply([{ text: "Hello." }])));
+    await adapter.turn({ provider, model: MODEL, messages: [hello] }, {});
+    expect(seen.map((request) => request.headers["x-goog-user-project"])).toEqual(["quota-project-of-file"]);
+  });
+
+  it("sends no quota project when only the variable names one", async () => {
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", serviceAccountFile(home, {}));
+    vi.stubEnv("GOOGLE_CLOUD_QUOTA_PROJECT", "another-quota-project");
+    replies.push(json(200, reply([{ text: "Hello." }])));
+    await adapter.turn({ provider, model: MODEL, messages: [hello] }, {});
+    expect(seen.map((request) => request.headers["x-goog-user-project"])).toEqual([undefined]);
   });
 
   it("does not wait for a sign-in that takes its time when it is stopped", async () => {

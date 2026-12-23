@@ -159,9 +159,20 @@ function fetchBoundTo(signal: AbortSignal): typeof fetch {
   return (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }
 
-function vertexRequest(init: RequestInit | undefined): RequestInit {
+async function quotaProjectInCredentialsFile(project: string): Promise<string | undefined> {
+  const { GoogleAuth } = await import("google-auth-library");
+  const auth = new GoogleAuth({ scopes: VERTEX_SCOPE, projectId: project });
+  await auth.getClient();
+  return (auth.jsonContent as { quota_project_id?: string } | null)?.quota_project_id;
+}
+
+async function vertexRequest(init: RequestInit | undefined, project: string): Promise<RequestInit> {
   const headers = new Headers(init?.headers);
-  if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) headers.delete(QUOTA_PROJECT_HEADER);
+  if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) {
+    headers.delete(QUOTA_PROJECT_HEADER);
+    const quotaProject = await quotaProjectInCredentialsFile(project);
+    if (quotaProject) headers.set(QUOTA_PROJECT_HEADER, quotaProject);
+  }
   return { ...init, headers, redirect: "manual" };
 }
 
@@ -203,9 +214,9 @@ function startCall(where: string, provider: ProviderInfo, access: Access, reques
   const boundFetch = fetchBoundTo(controller.signal);
   const isVertex = "project" in access;
   let hasReachedApi = false;
-  const client = clientFor(provider, access, (input, init) => {
+  const client = clientFor(provider, access, async (input, init) => {
     hasReachedApi = true;
-    return boundFetch(input, isVertex ? vertexRequest(init) : init);
+    return boundFetch(input, "project" in access ? await vertexRequest(init, access.project) : init);
   });
   let reason: StopReason | undefined;
   const stopWith = (why: StopReason) => {

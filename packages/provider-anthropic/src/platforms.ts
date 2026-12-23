@@ -1,5 +1,6 @@
 import type { ClientOptions } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
+import type { GoogleAuth } from "google-auth-library";
 import type { Credentials, ProviderInfo } from "./index.js";
 
 export interface Connection {
@@ -22,6 +23,7 @@ export const isPlatform = (kind: string | undefined): kind is Platform => kind !
 const ENTRA_SCOPE = "https://ai.azure.com/.default";
 const HEADERS_VARIABLE = "ANTHROPIC_CUSTOM_HEADERS";
 const QUOTA_PROJECT_HEADER = "x-goog-user-project";
+const VERTEX_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
 export class SignInFailed extends Error {
   constructor() {
@@ -56,17 +58,23 @@ function withoutVariable<T>(name: string, build: () => T): T {
   }
 }
 
-function withoutQuotaProject(send: Transport["fetch"]): Transport["fetch"] {
+function withQuotaProjectOfFile(auth: GoogleAuth, send: Transport["fetch"]): Transport["fetch"] {
   return (input, init) => {
     const headers = new Headers(init?.headers);
-    if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) headers.delete(QUOTA_PROJECT_HEADER);
+    if (process.env.GOOGLE_CLOUD_QUOTA_PROJECT) {
+      headers.delete(QUOTA_PROJECT_HEADER);
+      const quotaProject = (auth.jsonContent as { quota_project_id?: string } | null)?.quota_project_id;
+      if (quotaProject) headers.set(QUOTA_PROJECT_HEADER, quotaProject);
+    }
     return (send ?? fetch)(input, { ...init, headers });
   };
 }
 
 async function connectToVertex(provider: ProviderInfo, transport: Transport): Promise<Connection> {
   const { AnthropicVertex } = await import("@anthropic-ai/vertex-sdk");
-  const settings = { ...transport, fetch: withoutQuotaProject(transport.fetch), baseURL: `${provider.baseUrl}/v1`, region: provider.region ?? null, projectId: provider.project ?? null };
+  const { GoogleAuth } = await import("google-auth-library");
+  const googleAuth = new GoogleAuth({ scopes: VERTEX_SCOPE });
+  const settings = { ...transport, googleAuth, fetch: withQuotaProjectOfFile(googleAuth, transport.fetch), baseURL: `${provider.baseUrl}/v1`, region: provider.region ?? null, projectId: provider.project ?? null };
   const client = withoutVariable(HEADERS_VARIABLE, () => new AnthropicVertex(settings));
   return { messages: client.messages, headers: { Authorization: null, "X-Api-Key": null } };
 }

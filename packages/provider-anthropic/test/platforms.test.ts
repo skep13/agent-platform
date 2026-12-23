@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from "node:crypto";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
@@ -112,6 +113,15 @@ afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
 });
 
+const SIGNED_WITHOUT_A_REQUEST = { universe_domain: "cloud.invalid" };
+
+function serviceAccountFile(folder: string, extra: Record<string, string>): string {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
+  const file = join(folder, "credentials.json");
+  writeFileSync(file, JSON.stringify({ type: "service_account", project_id: "my-project", client_email: "robot@cloud.invalid", private_key: privateKey, ...SIGNED_WITHOUT_A_REQUEST, ...extra }));
+  return file;
+}
+
 describe("Claude on Vertex AI", () => {
   it("signs in with the machine's Google Cloud identity and calls the named project and region, whatever the environment says", async () => {
     replies.push(json(200, message([{ type: "text", text: "Hello." }])), streamed);
@@ -125,6 +135,26 @@ describe("Claude on Vertex AI", () => {
     expect(JSON.stringify(seen)).not.toMatch(/another-/);
     expect(heard).toEqual(["Hello"]);
     expect(turn).toMatchObject({ content: "Hello", usage: { inputTokens: 10, outputTokens: 7 } });
+  });
+
+  it.each([
+    ["is set to another project", "another-quota-project"],
+    ["is set to the same project", "quota-project-of-file"],
+    ["is not set", undefined],
+  ])("sends the quota project of the credentials file when the variable %s", async (_case, variable) => {
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", serviceAccountFile(folder, { quota_project_id: "quota-project-of-file" }));
+    vi.stubEnv("GOOGLE_CLOUD_QUOTA_PROJECT", variable);
+    replies.push(json(200, message([{ type: "text", text: "Hello." }])));
+    await adapter.chat(ask(vertex), {});
+    expect(seen.map((request) => request.headers["x-goog-user-project"])).toEqual(["quota-project-of-file"]);
+  });
+
+  it("sends no quota project when only the variable names one", async () => {
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS", serviceAccountFile(folder, {}));
+    vi.stubEnv("GOOGLE_CLOUD_QUOTA_PROJECT", "another-quota-project");
+    replies.push(json(200, message([{ type: "text", text: "Hello." }])));
+    await adapter.chat(ask(vertex), {});
+    expect(seen.map((request) => request.headers["x-goog-user-project"])).toEqual([undefined]);
   });
 
   it("says how to sign in when there is no sign-in, and what to check when it is refused", async () => {
