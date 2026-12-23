@@ -245,6 +245,21 @@ describe("a chat that uses a secret", () => {
     expect(s.offered()).toContain("secret_request");
   });
 
+  it("keeps a value that was typed before it was stored from the model, and from the timeline when the model says it", async () => {
+    const s = await setup();
+    const id = await s.chat();
+    await s.finished(await s.say(id, `the key is ${VALUE}`));
+    expect(JSON.stringify(s.sent.at(-1)!.messages)).toContain(VALUE);
+    await s.store();
+    s.play([{ content: `It was ${VALUE}.`, toolCalls: [] }]);
+    const from = await s.say(id, "say it again");
+    await s.finished(from);
+    expect(JSON.stringify(s.sent.at(-1)!.messages)).toContain(`the key is ${HIDDEN}`);
+    expect(JSON.stringify(s.sent.at(-1)!.messages)).not.toContain(VALUE);
+    expect(JSON.stringify(s.events.slice(from))).toContain(`It was ${HIDDEN}.`);
+    expect(JSON.stringify(s.events.slice(from))).not.toContain(VALUE);
+  });
+
   it("masks what a file it is given holds, for the model and for the owner's view of the changes", async () => {
     const s = await setup();
     await s.store();

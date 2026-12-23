@@ -88,6 +88,12 @@ describe("a request with a secret", () => {
     expect(() => checkOutgoing(secretFor(), { url: `https://${HOST}:${port}/`, headers: { [name]: "x" } })).toThrow(RequestRefused);
   });
 
+  it("does not let the agent write the owner's header, even one it could write for another secret", () => {
+    const ask = (secret: OpenSecret) => () => checkOutgoing(secret, { url: `https://${HOST}:${port}/`, headers: { "X-API-Version": "2" } });
+    expect(ask(secretFor())).not.toThrow();
+    expect(ask(secretFor({ header: "X-Api-Version: {secret}" }))).toThrow("is added for you");
+  });
+
   it("does not let a header's text start another header", () => {
     expect(() => checkOutgoing(secretFor(), { url: `https://${HOST}:${port}/`, headers: { accept: "a\r\nHost: evil" } })).toThrow(RequestRefused);
   });
