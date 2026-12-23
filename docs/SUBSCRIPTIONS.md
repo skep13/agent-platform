@@ -359,7 +359,9 @@ On Linux it also ends what has left the tree: a background process whose own
 parent has ended, and one still there after the CLI finished by itself. Each
 process inherits a mark in its environment (`ANNEX_WORKER_RUN`), and Annex ends
 the processes of its own user that carry it. So nothing a run starts outlives
-it, a background service included. Still outside that guarantee: a process that
+it, a background service included. The answer is what was printed until the CLI
+itself finished: what a program it left in the background would print after that
+is lost, so let the CLI wait for its commands. Still outside that guarantee: a process that
 left the tree and cleared its environment or changed user, external services,
 and on macOS and Windows anything that left the tree. Prefer an independently
 provisioned boundary.

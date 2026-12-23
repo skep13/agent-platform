@@ -149,6 +149,12 @@ describe("work a CLI leaves behind", () => {
     await expectNoMoreWork(root);
   }, 20_000);
 
+  it.runIf(process.platform === "linux")("adds nothing to the answer once the CLI has finished", async () => {
+    const late = `setTimeout(() => process.stdout.write(" late"), ${BEAT_MS * 6})`;
+    const source = `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(late)}], { detached: true, stdio: ["ignore", "inherit", "ignore"] }).unref(); process.stdout.write("done");`;
+    expect(await worker(source).run("artycode", "task", runOptions(temp()))).toBe("done");
+  });
+
   it.runIf(process.platform === "linux")("is found by its mark, among this user's processes only", async () => {
     const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: { ...process.env, [WORKER_MARK]: "one" }, stdio: "ignore" });
     try {
