@@ -27,6 +27,8 @@ const SIGN_INS = [
   ".local/share/fish/fish_history", ".local/share/keyrings/login.keyring", ".local/share/opencode/auth.json", ".local/share/uv/credentials/credentials.toml", ".local/state/gh/device-id", ".m2/settings-security.xml", ".m2/settings.xml", ".mozilla/firefox/logins.json",
   ".netrc", ".npm/_logs/sign-in.log", ".npmrc", ".nuget/NuGet/NuGet.Config", ".password-store/shop.gpg", ".pypirc", ".python_history", ".ssh/id_ed25519", ".stack/config.yaml", ".stack/upload/credentials.json", ".zhistory", ".tool-of-next-year/token",
   "snap/chromium/common/Cookies", "snap/firefox/common/logins.json", "snap/tool-of-next-year/token",
+  ".asdf/installs/rust/1.80/credentials.toml", ".cache/deno/location_data/x/local_storage", ".cache/ms-playwright/mcp-chrome-profile/Default/Cookies", ".conda/envs/shop/.condarc", ".dotnet/corefx/cryptography/x509stores/my/shop.pfx",
+  ".fnm/node-versions/v22/installation/etc/npmrc", ".local/share/pipx/venvs/shop/pip.conf", ".nvm/versions/node/v22/etc/npmrc", ".opam/plugins/opam-publish/shop.token", ".virtualenvs/shop/pip.conf",
 ];
 
 interface Build {
@@ -66,6 +68,12 @@ const BUILDS: Record<string, Build> = {
     files: { "go/pkg/mod/cache/download/m": "module\n", "go/pkg/sumdb/sum.golang.org/latest": "sum\n", ".cache/go-build/00": "object\n" },
     build: "fake-go",
     said: "module\nsum\nobject",
+  },
+  ".NET, with its packages, and a browser to test with": {
+    tools: { ".dotnet/dotnet": 'cat "$HOME/.dotnet/sdk/8.0/sdk.txt" "$HOME/.dotnet/shared/runtime.txt" "$HOME/.nuget/packages/json/lib" "$HOME/.cache/ms-playwright/chromium-1200/chrome"; echo x > "$HOME/.nuget/packages/new" && echo x > "$HOME/.cache/ms-playwright/chromium-1200/new" && echo ok' },
+    files: { ".dotnet/sdk/8.0/sdk.txt": "sdk\n", ".dotnet/shared/runtime.txt": "runtime\n", ".nuget/packages/json/lib": "json\n", ".cache/ms-playwright/chromium-1200/chrome": "browser\n" },
+    build: "dotnet",
+    said: "sdk\nruntime\njson\nbrowser\nok",
   },
   "Haskell, with ghcup and Cabal": {
     tools: { ".ghcup/bin/fake-cabal": '. "$HOME/.ghcup/ghc/9.6/lib/ghc.sh"; cat "$HOME/.cabal/packages/hackage/index" "$HOME/.cabal/store/ghc-9.6/text"; [ -s "$HOME/.cabal/config" ] || echo default > "$HOME/.cabal/config"; echo x > "$HOME/.cabal/store/ghc-9.6/new" && echo ok' },
@@ -110,8 +118,9 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
   const look = (paths: string[]): string => `cat ${paths.map((path) => `'${path}'`).join(" ")} 2>/dev/null | grep -c sign-in; echo end`;
 
   it.each([false, true])("shows none of the sign-ins (unattended: %s)", async (jail) => {
-    for (const name of SIGN_INS) expect(await run(look([join(home, name)]), jail), name).toBe("0\nend");
-  }, 60_000);
+    const command = `${SIGN_INS.map((name) => `grep -qs sign-in '${join(home, name)}' && echo '${name}'`).join("; ")}; echo end`;
+    expect(await run(command, jail)).toBe("end");
+  });
 
   it.runIf(process.platform === "linux")("shows none that is made while a command runs", async () => {
     const running = run(`echo ready > started; while [ ! -e go-on ]; do sleep 0.05; done; ${look([join(home, ".new-tool", "token"), join(home, ".cargo", "new-token")])}`);
@@ -124,7 +133,7 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
 
   it.each([
     ["XDG_CONFIG_HOME", "settings", ["gh/hosts.yml", "gcloud/credentials.db", "uv/uv.toml", "tool-of-next-year/token"]],
-    ["XDG_DATA_HOME", "share", ["uv/credentials/credentials.toml", "keyrings/login.keyring"]],
+    ["XDG_DATA_HOME", "share", ["uv/credentials/credentials.toml", "keyrings/login.keyring", "virtualenvs/shop/pip.conf"]],
     ["CARGO_HOME", "cargo", ["credentials.toml"]],
     ["STACK_ROOT", "stack", ["config.yaml", "upload/credentials.json"]],
     ["CABAL_DIR", "cabal", ["config"]],
@@ -150,6 +159,13 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
     put(join(home, "big", "rbenv", "version"), "3.3\n");
     symlinkSync(join(home, "big", "rbenv"), join(home, ".rbenv"));
     symlinkSync(join(home, ".ssh"), join(home, "keys"));
+    put(join(home, "big", "pyenv", "versions", "3.12", "pip.conf"), "sign-in-5521");
+    symlinkSync(join(home, "big", "pyenv"), join(home, ".pyenv"));
+    expect(await run(look([join(home, ".pyenv/versions/3.12/pip.conf"), join(home, "big/pyenv/versions/3.12/pip.conf")]))).toBe("0\nend");
+    put(join(home, "big", "volta", "image", "node", "v22", "etc", "npmrc"), "sign-in-5521");
+    mkdirSync(join(home, ".volta"), { recursive: true });
+    symlinkSync(join(home, "big", "volta"), join(home, ".volta", "tools"));
+    expect(await run(look([join(home, ".volta/tools/image/node/v22/etc/npmrc"), join(home, "big/volta/image/node/v22/etc/npmrc")]))).toBe("0\nend");
     expect(await run(`${look([join(home, "dotfiles/ssh/id_shop"), join(home, ".aws-link/id_shop"), join(home, "keys/id_ed25519")])}; cat ${home}/.rbenv/version`)).toBe("0\nend\n3.3");
   });
 

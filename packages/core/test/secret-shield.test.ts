@@ -100,8 +100,8 @@ describe.skipIf(ownPlatform === "win32")("what the macOS rules decide while a se
     writeFileSync(path, "x");
     return path;
   };
-  const shown = ["notes.txt", ".cargo/bin/cargo", ".rustup/toolchains/x", ".local/share/uv/python/x", "projects/other/a.txt", "projects/app/a.txt", "projects/app/.git/config"].map((name) => join(home, name));
-  const hidden = [".ssh/id", ".cargo/credentials.toml", ".stack/config.yaml", ".cabal/config", ".local/share/uv/credentials/x", ".config/gh/hosts.yml", "Library/Keychains/x", "Library/Caches/Google/x", "snap/x/token"].map((name) => join(home, name));
+  const shown = ["notes.txt", ".cargo/bin/cargo", ".dotnet/sdk/x", ".rustup/toolchains/x", "Library/Android/sdk/x", "Library/Developer/Toolchains/x", ".local/share/uv/python/x", "projects/other/a.txt", "projects/app/a.txt", "projects/app/.git/config"].map((name) => join(home, name));
+  const hidden = [".ssh/id", ".cargo/credentials.toml", ".stack/config.yaml", ".cabal/config", ".local/share/uv/credentials/x", ".config/gh/hosts.yml", "Library/Keychains/x", ".dotnet/corefx/cryptography/x509stores/my/x", "Library/Caches/Google/x", "Library/Caches/ms-playwright/mcp-chrome/Cookies", "Library/Developer/Xcode/UserData/x", "snap/x/token"].map((name) => join(home, name));
   const starts = { "a chat's command": shield, "an unattended command": jail } as const;
 
   beforeAll(() => {

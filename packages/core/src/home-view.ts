@@ -2,7 +2,7 @@ import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const CACHES_OF_BUILDS = [
-  "bazel", "bazelisk", "bun", "cabal", "ccache", "composer/files", "composer/repo", "coursier", "Cypress", "deno", "electron", "electron-builder", "esbuild", "fontconfig", "ghcide", "ghcup", "go-build", "golangci-lint", "gopls",
+  "bazel", "bazelisk", "bun", "cabal", "ccache", "composer/files", "composer/repo", "coursier", "Cypress", "deno/deps", "deno/gen", "deno/npm", "deno/registries", "deno/remote", "electron", "electron-builder", "esbuild", "fontconfig", "ghcide", "ghcup", "go-build", "golangci-lint", "gopls",
   "hie-bios", "huggingface/datasets", "huggingface/hub", "ms-playwright", "mypy", "nix", "node", "node-gyp", "pdm", "pip", "pipenv", "pnpm", "pre-commit", "puppeteer", "pypoetry/artifacts", "pypoetry/virtualenvs", "ruff", "sccache",
   "stack", "torch", "turbo", "typescript", "uv", "virtualenv", "yarn", "zig",
 ];
@@ -36,13 +36,25 @@ const TOOL_FOLDERS: readonly ToolFolder[] = [
   { folder: ".local/share/pnpm/store", copy: WHOLE, setting: "npm_config_store_dir" },
 ];
 
+const DOTNET = ["dotnet", "host", "library-packs", "metadata", "packs", "sdk", "sdk-manifests", "shared", "templates", "tools"];
 const ONLY_TO_READ = [
-  ".asdf", ".bun", ".deno", ".dotnet", ".elan", ".fnm", ".ghcup", ".goenv", ".jenv", ".juliaup", ".node-gyp", ".nvm", ".opam", ".pnpm-store", ".pyenv", ".rbenv", ".rustup", ".rvm", ".sdkman", ".virtualenvs", ".volta", ".yarn",
+  ".asdf", ".bun", ".deno", ...DOTNET.map((name) => `.dotnet/${name}`), ".elan", ".fnm", ".ghcup", ".goenv", ".jenv", ".juliaup", ".node-gyp", ".nvm", ".opam", ".pnpm-store", ".pyenv", ".rbenv", ".rustup", ".rvm", ".sdkman", ".virtualenvs", ".volta", ".yarn",
   ".tool-versions", ".nix-profile", ".nix-defexpr", ".config/nvm",
   ...["bin", "include", "lib", "lib64", "opt", "pipx", "state/nix"].map((name) => `.local/${name}`),
   ...["fnm", "man", "mise", "nvm", "pipx", "pnpm", "rtx", "rustup", "uv/python", "uv/tools", "virtualenv", "virtualenvs"].map((name) => `.local/share/${name}`),
 ];
-const OF_LIBRARY = ["Android", "Developer", "Java", "Python", "pnpm", ...[...CACHES_OF_BUILDS, ...CACHES_ON_MACOS].map((name) => `Caches/${name}`)].map((name) => `Library/${name}`);
+const OF_LIBRARY = ["Android/sdk", "Developer/Toolchains", "Developer/Xcode/DerivedData", "Developer/Xcode/iOS DeviceSupport", "Java", "Python", "pnpm", ...[...CACHES_OF_BUILDS, ...CACHES_ON_MACOS].map((name) => `Caches/${name}`)].map((name) => `Library/${name}`);
+
+const NODES = [".asdf/installs/nodejs", ".config/nvm/versions/node", ".local/share/fnm/node-versions", ".local/share/mise/installs/node", ".local/share/nvm", ".local/share/pnpm/nodejs", ".local/share/rtx/installs/node", ".nvm/versions/node", ".volta/tools/image/node"];
+const ENVIRONMENTS = [".cache/pypoetry/virtualenvs", ".conda/envs", ".local/pipx/venvs", ".local/share/pipx/venvs", ".local/share/uv/tools", ".local/share/virtualenvs", ".pyenv/versions", ".virtualenvs"];
+const SIGN_INS_OF_TOOLS = [
+  ...NODES.map((folder) => `${folder}/*/etc/npmrc`),
+  ...[".fnm/node-versions", ".local/share/fnm/node-versions"].map((folder) => `${folder}/*/installation/etc/npmrc`),
+  ...ENVIRONMENTS.map((folder) => `${folder}/*/pip.conf`),
+  ...["credentials", "credentials.toml"].map((name) => `.asdf/installs/rust/*/${name}`),
+  ".conda/envs/*/.condarc", ".opam/plugins/opam-publish",
+  ...[".cache", "Library/Caches"].map((folder) => `${folder}/ms-playwright/mcp-*`),
+];
 const FOLDERS_OF_APPS = new Set(["AppData", "snap"]);
 
 const SIGN_IN_SETTINGS = [
@@ -70,10 +82,25 @@ const isThere = (path: string): boolean => {
 
 export const isOwnersFile = (name: string): boolean => !name.startsWith(".") && !FOLDERS_OF_APPS.has(name) && !(process.platform === "darwin" && name === "Library");
 
+function matches(at: string, parts: readonly string[]): string[] {
+  const [part, ...rest] = parts;
+  if (part === undefined) return isThere(at) ? [at] : [];
+  if (!part.endsWith("*")) return matches(join(at, part), rest);
+  return namesIn(at).filter((name) => name.startsWith(part.slice(0, -1))).flatMap((name) => matches(join(at, name), rest));
+}
+
+const signInsOfTools = (home: string, folder = ""): string[] => SIGN_INS_OF_TOOLS.filter((pattern) => isWithin(folder, pattern) || folder === "").flatMap((pattern) => matches(home, relative(folder, pattern).split(sep)));
+
+function without(path: string, signIns: readonly string[]): string[] {
+  if (signIns.includes(path)) return [];
+  return signIns.some((each) => isWithin(path, each)) ? namesIn(path).flatMap((name) => without(join(path, name), signIns)) : [path];
+}
+
 export function shownInHome(home: string): string[] {
   const listed = [...LISTED, ...(process.platform === "darwin" ? OF_LIBRARY : [])].map((name) => join(home, name));
   const all = [...new Set([...namesIn(home).filter(isOwnersFile).map((name) => join(home, name)), ...listed])].filter(isThere);
-  return all.filter((path) => !all.some((top) => top !== path && isWithin(top, path)));
+  const signIns = signInsOfTools(home);
+  return all.filter((path) => !all.some((top) => top !== path && isWithin(top, path))).flatMap((path) => without(path, signIns));
 }
 
 function allBut(folder: string, shown: readonly string[]): string[] {
@@ -85,15 +112,20 @@ function allBut(folder: string, shown: readonly string[]): string[] {
 
 const pathIn = (setting: string): string[] => (process.env[setting] ?? "").split(setting === "KUBECONFIG" ? /[:;]/ : /\0/).map((path) => path.trim()).filter(isAbsolute).map((path) => resolve(path));
 
+function shownWhereMoved(folder: string, path: string): string[] {
+  const signIns = signInsOfTools(path, folder);
+  return LISTED.filter((name) => isWithin(folder, name)).map((name) => join(path, relative(folder, name))).flatMap((each) => without(each, signIns));
+}
+
 function movedSignIns(home: string): string[] {
   const holdsHome = (path: string): boolean => isWithin(path, home);
   const named = SIGN_IN_SETTINGS.flatMap(pathIn).filter((path) => !holdsHome(path));
   const settings = pathIn("XDG_CONFIG_HOME").flatMap((path) => (holdsHome(path) ? SETTINGS_FOLDERS_OF_TOOLS.map((name) => join(path, name)) : [path]));
-  const parts = MOVED_FOLDERS.flatMap(([setting, folder]) => pathIn(setting).filter((path) => !holdsHome(path) && path !== join(home, folder)).flatMap((path) => allBut(path, LISTED.filter((name) => isWithin(folder, name)).map((name) => join(path, relative(folder, name))))));
+  const parts = MOVED_FOLDERS.flatMap(([setting, folder]) => pathIn(setting).filter((path) => !holdsHome(path) && path !== join(home, folder)).flatMap((path) => allBut(path, shownWhereMoved(folder, path))));
   return [...named, ...settings, ...parts].filter(existsSync);
 }
 
-export const homeBeyondBuilds = (home: string): string[] => [...allBut(home, shownInHome(home)), ...movedSignIns(home)].filter(isThere);
+export const homeBeyondBuilds = (home: string): string[] => [...allBut(home, shownInHome(home)), ...signInsOfTools(home), ...movedSignIns(home)].filter(isThere);
 
 export interface CacheCopy {
   from: string;
@@ -108,7 +140,8 @@ export interface ToolCaches {
 
 export function toolCaches(home: string): ToolCaches {
   const there = TOOL_FOLDERS.filter(({ folder }) => existsSync(join(home, folder)));
-  const parts = there.flatMap(({ folder, copy = [] }) => copy.map((part) => join(home, folder, part))).filter((path) => existsSync(path) && lstatSync(realpathSync(path)).isDirectory());
+  const signIns = signInsOfTools(home);
+  const parts = there.flatMap(({ folder, copy = [] }) => copy.map((part) => join(home, folder, part))).flatMap((path) => without(path, signIns)).filter((path) => existsSync(path) && lstatSync(realpathSync(path)).isDirectory());
   return {
     ownFolders: there.filter(({ copy }) => copy !== WHOLE).map(({ folder }) => join(home, folder)),
     copies: parts.map((at) => ({ from: realpathSync(at), at })),
