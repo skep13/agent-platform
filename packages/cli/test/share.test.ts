@@ -69,6 +69,17 @@ describe("annex share against a core", () => {
     expect(await links()).toEqual([]);
   });
 
+  it("makes nothing when the answer is only Enter, or the question fails", async () => {
+    const id = await finishedTask();
+    const noAnswer: (() => Promise<string>)[] = [async () => "", async () => { throw new Error("the input ended"); }];
+    for (const ask of noAnswer) {
+      const refused = await owner(["share", id], { ask });
+      expect(refused.code).toBe(0);
+      expect(refused.out).toContain("No link was made.");
+      expect(await links()).toEqual([]);
+    }
+  });
+
   it("shows control characters in a task's request as text, on one short line", async () => {
     const id = await finishedTask(`Say\nhello \u001b[2J\u202e${"x".repeat(200)}`);
     const ask = vi.fn(async (_question: string) => "n");

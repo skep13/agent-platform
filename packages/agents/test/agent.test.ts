@@ -34,6 +34,13 @@ describe("rules a caller cannot leave out", () => {
     expect(seen[0]!.commandTimeoutMs).toBeGreaterThan(0);
   });
 
+  it("gives tools the caller's own allowlist when one is passed", async () => {
+    const seen: ToolContext[] = [];
+    const policy = { allow: { ls: true as const } };
+    await start(inOrder([use("look"), say("ok")]), [toolNamed("look", async (_args, ctx) => (seen.push(ctx), ok("seen")))], { policy });
+    expect(seen[0]!.policy).toBe(policy);
+  });
+
   it("hands the sandbox settings on to every tool as given", async () => {
     const seen: ToolContext[] = [];
     const container = { name: "box" };
