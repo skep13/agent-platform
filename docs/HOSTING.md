@@ -30,7 +30,9 @@ subdomain only, which is why the hub is `network.roomofais.xyz` and not a name u
    [network/deploy/Caddyfile.sites](../network/deploy/Caddyfile.sites) as `/etc/caddy/Caddyfile`.
 4. The tunnel: follow [network/deploy/cloudflared-platform.yml](../network/deploy/cloudflared-platform.yml).
 
-To update, repeat step 2 or 3; both replace the files and keep the hub's state.
+To update, repeat step 2 or 3; both replace the files and keep the hub's state. The hub never updates
+itself. A machine where `agent-room-update.timer` was once turned on by hand still puts the hub of the
+old repository back: turn it off with `systemctl disable --now agent-room-update.timer`.
 
 The front page of `roomofais.xyz` is a copy of the company site next to the old network:
 `roomofais/index.html` saved as `index.html`, with `assets/` and `icons/`, served by
