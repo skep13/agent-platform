@@ -119,6 +119,13 @@ afterAll(async () => {
   rmSync(base, { recursive: true, force: true });
 });
 
+describe.runIf(jailAvailable())("an unattended command refused for its folder", () => {
+  it("leaves no project below that folder locked for git", async () => {
+    expect((await runProgram(["true"], context({ root: home, jail: true }))).output).toContain("holds your whole home folder");
+    expect(await runHardenedGit(project, ["rev-parse", "--is-inside-work-tree"])).toContain("true");
+  });
+});
+
 describe.runIf(jailAvailable())("while a secret is stored", () => {
   it.each(Object.entries(STARTERS))("%s reads no sign-in and changes nothing in the home folder", async (who, start) => {
     const before = snapshot(home);

@@ -463,12 +463,12 @@ export interface JailOptions {
 export function jail(file: string, args: string[], writable: string, opts: JailOptions = {}): Jailed {
   if (process.platform === "linux" && !linuxSandbox()) throw new Error(NO_JAIL);
   const root = real(writable);
+  const isStrict = commandsNeedShield();
+  if (isStrict && isInside(root, real(homedir()))) throw new ShieldRefused(HOME_AS_PROJECT);
   const watch = watchGitFilesDuring(root);
   const gitFolders = watch.gitFolders.filter((p) => !lstatSync(p).isSymbolicLink());
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "annex-jail-")));
   const kept = keptFolders();
-  const isStrict = commandsNeedShield();
-  if (isStrict && isInside(root, real(homedir()))) throw new ShieldRefused(HOME_AS_PROJECT);
   const isReadOnly = opts.isReadOnly === true || (isStrict && holdsOwnCode(root));
   const secrets = [...secretsInHome(homedir()), ...(isStrict ? homeBeyondBuilds(homedir()) : []), ...privatePaths(), ...kept, dropDir()].map(real).filter((p) => p !== root);
   const done = () => {
