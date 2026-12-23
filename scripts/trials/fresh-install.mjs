@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ANSWER, startStandIn } from "./stand-in-model.mjs";
 import { ask, bearer, check, CLI, CORE, environmentFor, finishedTask, freePort, isHealthy, ROOT, runTrial, until, writeConfig } from "./trial.mjs";
@@ -92,8 +92,10 @@ await runTrial(usesThisCheckout ? "A fresh start from this checkout, in a tempor
     await finishedTask(core.url, core.token, "And after the update?");
     await core.stop();
   });
-  if (!usesThisCheckout) await trial.step("removing the code and the two commands leaves only your own files", async () => {
-    for (const made of [".local/share/agent-platform", ".local/bin/annex", ".local/bin/annex-core"]) rmSync(join(home, made), { recursive: true });
+  if (!usesThisCheckout) await trial.step("uninstall.sh removes the code and the two commands, and leaves only your own files", async () => {
+    const uninstall = () => trial.run("sh", ["scripts/uninstall.sh"], { env: installed.env });
+    await uninstall();
+    check((await uninstall()).includes("Nothing to remove."), "a second run found something to remove");
     const left = [".local/share", ".local/bin"].flatMap((folder) => readdirSync(join(home, folder)));
     check(left.length === 0, `still there: ${left.join(", ")}`);
     check(existsSync(join(home, ".annex/data")), "the data went with the code");

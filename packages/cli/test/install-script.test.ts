@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -237,28 +237,30 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
   });
 });
 
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
+
+function published() {
+  const m = machine({ git: null, npm: REAL_GIT_NPM });
+  const origin = join(m.top, "origin");
+  mkdirSync(join(origin, "packages/core"), { recursive: true });
+  writeFileSync(join(origin, "packages/core/package.json"), "{}");
+  writeFileSync(join(origin, ".gitignore"), "node_modules/\ndist/\ndata/\nconfig.yaml\n");
+  git(origin, "init", "-q", "-b", "main");
+  const release = (tag: string) => {
+    writeFileSync(join(origin, "version.txt"), tag);
+    git(origin, "add", "-A");
+    git(origin, "commit", "-q", "-m", tag);
+    git(origin, "tag", tag);
+  };
+  mkdirSync(join(origin, "scripts"));
+  writeFileSync(join(origin, "scripts/uninstall.sh"), readFileSync(fileURLToPath(new URL("../../../scripts/uninstall.sh", import.meta.url))));
+  release("one");
+  const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home });
+  const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
+  return { ...m, release, install, versions };
+}
+
 describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
-
-  function published() {
-    const m = machine({ git: null, npm: REAL_GIT_NPM });
-    const origin = join(m.top, "origin");
-    mkdirSync(join(origin, "packages/core"), { recursive: true });
-    writeFileSync(join(origin, "packages/core/package.json"), "{}");
-    writeFileSync(join(origin, ".gitignore"), "node_modules/\ndist/\ndata/\n");
-    git(origin, "init", "-q", "-b", "main");
-    const release = (tag: string) => {
-      writeFileSync(join(origin, "version.txt"), tag);
-      git(origin, "add", "-A");
-      git(origin, "commit", "-q", "-m", tag);
-      git(origin, "tag", tag);
-    };
-    release("one");
-    const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home });
-    const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
-    return { ...m, release, install, versions };
-  }
-
   it.each(["ci", "run"])("keeps the old install whole when npm %s fails in an update, and updates when run again", (step) => {
     const m = published();
     expect(m.install("one").out).toContain("Installed.");
@@ -313,5 +315,185 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(m.install("one").code).toBe(0);
     expect(git(join(m.home, "annex-files"), "log", "--format=%s").trim()).toBe("Start");
     expect(existsSync(ran)).toBe(false);
+  });
+});
+
+describe.skipIf(onWindows)("scripts/uninstall.sh", () => {
+  const UNINSTALL = fileURLToPath(new URL("../../../scripts/uninstall.sh", import.meta.url));
+  const MARK = ".installed-by-install-sh";
+
+  function installed() {
+    const m = published();
+    expect(m.install("one").out).toContain("Installed.");
+    rmSync(m.log, { force: true });
+    const service = join(m.home, ".config/systemd/user/annex.service");
+    const startOnLogin = (code = m.code) => {
+      mkdirSync(dirname(service), { recursive: true });
+      writeFileSync(service, `[Unit]\nDescription=Annex job runner\nExecStart="/usr/bin/node" "${code}/packages/core/dist/main.js"\n`);
+    };
+    const uninstall = (args: string[] = [], { typed = "", script = UNINSTALL, env = {} }: { typed?: string; script?: string; env?: Record<string, string> } = {}) => {
+      const r = spawnSync(SHELL, [script, ...args], { input: typed, cwd: m.home, encoding: "utf8", env: { PATH: `${join(m.top, "fakes")}:/usr/bin:/bin`, HOME: m.home, FAKE_LOG: m.log, ...env } });
+      return { code: r.status, out: r.stdout + r.stderr };
+    };
+    return { ...m, core: `${m.annex}-core`, service, startOnLogin, uninstall };
+  }
+
+  const failingAnnex = { node: FAKES.node!.replace("*/main.js) ", '*/main.js) [ ! -e "$FAKE_LOG.annex-fails" ] || { echo "no bus" >&2; exit 1; }; ') };
+
+  it("says what goes, runs annex uninstall first, removes the code and the commands, keeps your data, and can be run again", () => {
+    const m = installed();
+    m.startOnLogin();
+    writeFileSync(join(m.home, ".annex/chat.json"), "mine");
+    const r = m.uninstall([], { script: join(m.code, "scripts/uninstall.sh") });
+    expect(r.code, r.out).toBe(0);
+    const announced = r.out.indexOf("This removes:");
+    for (const path of [m.service, m.annex, m.core, m.code]) {
+      const at = r.out.indexOf(`  ${path} (`);
+      expect(at, path).toBeGreaterThan(announced);
+      expect(at, path).toBeLessThan(r.out.indexOf("Removed "));
+    }
+    expect(m.calls()).toMatch(/^annex uninstall, config /);
+    expect(readdirSync(join(m.home, ".local/share"))).toEqual([]);
+    expect(readdirSync(join(m.home, ".local/bin"))).toEqual([]);
+    expect(readFileSync(join(m.home, ".annex/chat.json"), "utf8")).toBe("mine");
+    expect(existsSync(join(m.home, "annex-files/.git"))).toBe(true);
+    rmSync(m.service);
+    const again = m.uninstall();
+    expect(again).toEqual({ code: 0, out: "Nothing to remove.\n" });
+  });
+
+  it("leaves a stranger's command, link, folder and service of the same name", () => {
+    const m = installed();
+    rmSync(m.annex);
+    writeFileSync(m.annex, `#!/bin/sh\necho "not ${MARK}, though I start ${m.code}/packages/cli/dist/main.js"\n`);
+    const target = join(m.top, "elsewhere");
+    writeFileSync(target, readFileSync(m.core));
+    rmSync(m.core);
+    symlinkSync(target, m.core);
+    m.startOnLogin("/opt/another");
+    const tunnel = m.service.replace("annex.service", "annex-tunnel.service");
+    writeFileSync(tunnel, "");
+    const r = m.uninstall();
+    expect(existsSync(tunnel)).toBe(true);
+    expect(r.out).toContain(`Leaving ${tunnel} alone`);
+    expect(r.code, r.out).toBe(0);
+    expect(existsSync(m.code)).toBe(false);
+    expect(readFileSync(m.annex, "utf8")).toContain("though I start");
+    expect(lstatSync(m.core).isSymbolicLink()).toBe(true);
+    expect(existsSync(m.service)).toBe(true);
+    expect(m.calls()).not.toContain("annex uninstall");
+    for (const path of [m.annex, m.core, m.service]) expect(r.out).toContain(`Leaving ${path} alone`);
+
+    mkdirSync(m.code);
+    writeFileSync(join(m.code, "mine.txt"), "mine");
+    expect(m.uninstall().out).toContain(`Leaving ${m.code} alone: install.sh did not make it.`);
+    expect(readFileSync(join(m.code, "mine.txt"), "utf8")).toBe("mine");
+  });
+
+  it("leaves the commands of another install in the same folder", () => {
+    const m = installed();
+    const other = join(m.top, "other");
+    expect(m.install("one", ["--dir", other]).code).toBe(0);
+    const r = m.uninstall();
+    expect(r.code, r.out).toBe(0);
+    expect(existsSync(m.code)).toBe(false);
+    expect(existsSync(m.annex)).toBe(true);
+    expect(m.uninstall(["--dir", other]).code).toBe(0);
+    expect([other, m.annex, m.core].filter((path) => existsSync(path))).toEqual([]);
+  });
+
+  it.each(["", "\n", "y\n", "yes\n", "Delete\n"])("removes nothing at all when --data is answered with %j", (typed) => {
+    const m = installed();
+    const r = m.uninstall(["--data"], { typed });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("nothing was removed");
+    expect(m.calls()).toBe("");
+    for (const path of [m.code, m.annex, m.core, m.config, join(m.home, "annex-files")]) expect(existsSync(path), path).toBe(true);
+  });
+
+  it("deletes your data only with --data and the word it asks for, and nothing beside it", () => {
+    const m = installed();
+    const keys = join(m.home, ".config/annex/env");
+    mkdirSync(dirname(keys), { recursive: true });
+    writeFileSync(keys, "KEY='x'");
+    writeFileSync(join(m.home, ".config/annex/other"), "stays");
+    writeFileSync(join(m.home, "notes.txt"), "stays");
+    const r = m.uninstall(["--data"], { typed: "delete\n" });
+    expect(r.code, r.out).toBe(0);
+    for (const path of [join(m.home, ".annex"), join(m.home, "annex-files"), keys]) {
+      expect(r.out.indexOf(`  ${path} (`), path).toBeLessThan(r.out.indexOf("Type "));
+      expect(r.out).toContain(`  ${path} (`);
+    }
+    expect(readdirSync(m.home).sort()).toEqual([".config", ".local", "notes.txt"]);
+    expect(readdirSync(join(m.home, ".config/annex"))).toEqual(["other"]);
+  });
+
+  it.each([
+    ["a config", "config.yaml"],
+    ["data", "packages/core/data/tasks.json"],
+    ["a new file", "notes.txt"],
+    ["a changed file", "version.txt"],
+  ])("removes nothing while the folder with the code holds %s of yours", (_what, file) => {
+    const m = installed();
+    mkdirSync(dirname(join(m.code, file)), { recursive: true });
+    writeFileSync(join(m.code, file), "mine");
+    for (const args of [[], ["--data"]]) {
+      const r = m.uninstall(args, { typed: "delete\n" });
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("holds files that install.sh did not put there");
+      expect(r.out).toContain(file.startsWith("packages") ? "packages/core/data/" : file);
+    }
+    expect(readFileSync(join(m.code, file), "utf8")).toBe("mine");
+    expect(m.calls()).toBe("");
+    expect(existsSync(m.annex)).toBe(true);
+  });
+
+  it("goes on where an earlier removal was cut off", () => {
+    const m = installed();
+    rmSync(join(m.code, "version.txt"));
+    rmSync(m.annex);
+    expect(m.uninstall().code).toBe(0);
+    expect(existsSync(m.code)).toBe(false);
+    mkdirSync(m.code);
+    writeFileSync(join(m.code, MARK), "");
+    expect(m.uninstall().code).toBe(0);
+    expect(existsSync(m.code)).toBe(false);
+  });
+
+  it("removes nothing when the service cannot be removed, and does when it can", () => {
+    const m = installed();
+    writeFileSync(join(m.top, "fakes/node"), `#!/bin/sh\n${failingAnnex.node}\n`);
+    m.startOnLogin();
+    writeFileSync(`${m.log}.annex-fails`, "");
+    const r = m.uninstall(["--data"], { typed: "delete\n" });
+    expect(r.code).toBe(1);
+    expect(r.out).toMatch(/no bus[\s\S]*nothing else was removed[\s\S]*systemctl --user disable --now annex\.service/);
+    for (const path of [m.code, m.annex, m.core, m.config, m.service]) expect(existsSync(path), path).toBe(true);
+    rmSync(m.service);
+    expect(m.uninstall().out).toContain("there is no service to remove");
+    expect(existsSync(m.code)).toBe(false);
+  });
+
+  it("finds the service of a folder whose name systemd writes differently", () => {
+    const m = installed();
+    const odd = join(m.top, "100%");
+    expect(m.install("one", ["--dir", odd]).code).toBe(0);
+    rmSync(m.log, { force: true });
+    m.startOnLogin(odd.replace("%", "%%"));
+    expect(m.uninstall(["--dir", odd]).out).toContain(`  ${m.service} (`);
+    expect(m.calls()).toContain("annex uninstall");
+  });
+
+  it("refuses root, a relative folder and an option it does not know, before it changes anything", () => {
+    const m = installed();
+    for (const args of [["--dir", "x"], ["--bin", "x"], ["--all"], ["--dir"]]) expect(m.uninstall(args).code, args.join(" ")).toBe(1);
+    writeFileSync(join(m.top, "fakes/id"), "#!/bin/sh\necho 0\n");
+    expect(m.uninstall().out).toContain("not as root");
+    expect(m.calls()).toBe("");
+    expect(existsSync(m.code)).toBe(true);
+  });
+
+  it("is in the manual beside the install script", () => {
+    expect(readFileSync(fileURLToPath(new URL("../../../docs/SERVICE.md", import.meta.url)), "utf8")).toContain("scripts/uninstall.sh");
   });
 });

@@ -690,6 +690,35 @@ installs `main` as it is that day, not the tag you checked out.
   changes of its own, and never overwrites a command in `--bin` it did not
   write.
 
+### Removing it
+
+`scripts/uninstall.sh` takes away what `install.sh` put down. It is also in the
+installed folder:
+
+```sh
+sh ~/.local/share/agent-platform/scripts/uninstall.sh
+```
+
+- It first lists what it will remove. Then it runs `annex uninstall` for the
+  service, and deletes the `annex` and `annex-core` commands and the folder with
+  the code. Give `--dir` and `--bin` (or `ORIEL_DIR` and `ORIEL_BIN`) again if
+  you installed with them. Stop a core you started with `annex-core` yourself
+  first.
+- It only removes the folder with the installer's marker, and a command the
+  installer wrote for that folder. A file of someone else's with the same name
+  stays, and so does a service that starts another core, the own-account service
+  and the tunnel's service; it names each one it leaves.
+- It stops, with nothing removed, when the service cannot be removed, or when
+  the folder with the code holds files or changes of your own (such as a config
+  or a data folder you put there). Move those away first.
+- **Your data stays**: `~/.annex`, `~/annex-files` and the service's keys in
+  `~/.config/annex/env`. With `--data` it lists those too and deletes them, with
+  the service's logs, only after you type `delete`. The desktop app uses the
+  same `~/.annex`. A config or data folder you keep elsewhere is never touched.
+- It can be run again, also after it was cut off. It refuses to run as root.
+- There is no install script for Windows, so there is none to undo; see
+  [Windows](#windows) for `annex uninstall --system`.
+
 ## Docker
 
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The

@@ -46,7 +46,8 @@ Set this first (in PowerShell, type the whole `docker compose` line each time):
 | `annex open` | The chat page, signed in. Say hello and get the stand-in's answer |
 | `annex start "What can you do?" --watch` | Each step, then the answer |
 | Sign out of the system, sign in, `annex list` | The job is still there, without starting anything |
-| `annex uninstall`, then `rm -rf ~/.local/share/agent-platform ~/.local/bin/annex ~/.local/bin/annex-core` | `http://127.0.0.1:4400` does not answer. `~/.annex` and `~/annex-files` are left: your data, delete them if you want |
+| `sh scripts/uninstall.sh`, then the same line again | It lists the service, the two commands and the code before it removes them; `http://127.0.0.1:4400` does not answer. `~/.annex` and `~/annex-files` are left. The second time: `Nothing to remove.` |
+| `sh scripts/uninstall.sh --data`, type `delete` | It lists your data and asks first. Then `~/.annex` and `~/annex-files` are gone |
 
 ## Windows
 

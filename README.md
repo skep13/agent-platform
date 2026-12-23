@@ -213,8 +213,9 @@ It puts the code in `~/.local/share/agent-platform`, the `annex` and
 `annex-core` commands in `~/.local/bin`, and a config in
 `~/.annex/config.yaml` (the same file the desktop app uses), written only when
 missing. Add `--service` to start the core on login. Run it again with a newer
-tag to update. See [docs/SERVICE.md](docs/SERVICE.md#install-script) for
-its options, and the [Docker](docs/SERVICE.md#docker) section for a
+tag to update, and `sh scripts/uninstall.sh` to remove it; your data stays
+unless you ask for it to go. See [docs/SERVICE.md](docs/SERVICE.md#install-script)
+for the options, and the [Docker](docs/SERVICE.md#docker) section for a
 container instead.
 
 To work on the code itself: needs Node 22 or newer; works on Linux, macOS and

@@ -15,6 +15,8 @@ change between versions. Newest first.
 - **Models in your own cloud account.** Oriel can use models on AWS Bedrock, Google Vertex AI and Microsoft Foundry,
   signed in the way that cloud's own tools are. You name the region or resource; keys never go in the settings file.
   Not yet used with a real account of any of the three.
+- **Uninstall.** `scripts/uninstall.sh` removes what the install script put on your computer. Your chats, settings and
+  files stay unless you add `--data` and confirm.
 - **opencode and ArtyCode as coding workers** were run for real, with a stand-in model. Stopping a job now also ends the
   commands they started, and an ArtyCode job can take a second pass. On Linux that includes commands left running in
   the background, unless they cleared their environment or changed user; on macOS and Windows such commands can

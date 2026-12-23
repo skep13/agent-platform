@@ -279,7 +279,9 @@ Some later pieces were built first, to make it usable every day.
 - One-command Docker install.
 - One-command install (built 2026-12-19: `scripts/install.sh` installs the
   core and `annex` for your own user on Linux and macOS, with `--service` to
-  start on login; Docker through the existing `compose.yaml`).
+  start on login; Docker through the existing `compose.yaml`). Built since
+  (2026-12-23): `scripts/uninstall.sh` removes it again and keeps your data
+  unless you give `--data` and confirm. Not tried on macOS.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs (built 2026-12-23: `packages/registry`,
