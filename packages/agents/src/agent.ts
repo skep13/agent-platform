@@ -59,6 +59,7 @@ export interface AgentOptions<Container = unknown> {
   policy?: CommandPolicy;
   /** Run commands in the sandbox. */
   jail?: boolean;
+  hide?: (text: string) => string;
   /** Ask the owner before a command outside the allowlist. Without it such commands are refused. */
   approve?: ApproveFn;
   onStep?: (step: AgentStep) => void;
@@ -209,6 +210,7 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
   const base = opts.system ?? AGENT_SYSTEM;
 
   const { tools } = opts;
+  const hide = opts.hide ?? ((text: string) => text);
   let textMode = false;
   const systemMessage = (content: string): AgentMessage => ({ role: "system", content, ...(opts.notes ? { notes: opts.notes } : {}) });
   const messages: AgentMessage[] = [
@@ -274,19 +276,20 @@ export async function runAgent<Container = unknown>(opts: AgentOptions<Container
     const args = normalizeArgs(name, rawArgs);
     const tool = tools.find((t) => t.spec.name === name);
     let result: ToolResult;
-    opts.onStepStart?.(describeCall(name, args));
+    opts.onStepStart?.(hide(describeCall(name, args)));
     try {
       if (!tool) throw new Error(`There is no tool called "${name}". Tools: ${tools.map((t) => t.spec.name).join(", ")}.`);
       if (mentionsHiddenSecret(args)) throw new Error(`${HIDDEN_SECRET} stands for a secret you were not shown, so it cannot be used or written. Leave the secret where it is and use edit_file on the lines around it.`);
-      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail, container: opts.container });
+      result = await tool.run(args, { root: opts.root, signal: opts.signal, policy, commandTimeoutMs, approve: opts.approve, jail: opts.jail, container: opts.container, ...(opts.hide ? { hide } : {}) });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const takes = tool ? Object.keys((tool.spec.parameters.properties as Record<string, unknown> | undefined) ?? {}).join(", ") : null;
       result = { ok: false, output: takes === null ? message : `${message} ${name} takes: ${takes || "no arguments"}.`, ran: false };
     }
+    result = { ...result, output: hide(result.output) };
     steps++;
     if (result.ran !== false) checks.note(name, args, result.ok);
-    opts.onStep?.({ call: describeCall(name, args), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
+    opts.onStep?.({ call: hide(describeCall(name, args)), ok: result.ok, output: result.output.slice(0, STEP_OUTPUT_KEPT), tool: name, args });
     if (result.ok && CHANGES_FILES.has(name)) repeats.reset();
     const repeated = repeats.note(name, args, result.output);
     const output = (PRINTS_WHAT_RAN.test(name) ? headTail : clip)(result.output, resultLimit(contextTokens));

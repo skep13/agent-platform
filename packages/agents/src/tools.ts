@@ -18,6 +18,7 @@ export interface ToolContext<Container = unknown> {
   /** Nobody is watching: commands run in the sandbox, including ones the owner approved. */
   jail?: boolean;
   container?: Container;
+  hide?: (text: string) => string;
 }
 
 export interface Tool<Container = unknown> {

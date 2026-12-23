@@ -3,6 +3,8 @@ import type { AgentMessage } from "./turns.js";
 import { hidePrivateKeys } from "./private-keys.js";
 
 export const HIDDEN_SECRET = "[secret hidden from this model]";
+const NAMED_SECRET = "[secret hidden: ";
+export const hiddenSecretNamed = (name: string): string => `${NAMED_SECRET}${name}]`;
 
 const WHOLE_SECRETS = [
   /(?<![\w-])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{20,}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{30,}|hf_[A-Za-z0-9]{30,}|[sr]k_(?:live|test)_[A-Za-z0-9]{16,}|xox[abeoprs]-[\w-]{10,}|xapp-[\w-]{20,}|AIza[\w-]{35}|(?:AKIA|ASIA)[A-Z0-9]{16}(?!\w))/g,
@@ -104,4 +106,7 @@ export function maskMessages<M extends AgentMessage | ChatMessage>(messages: M[]
   }));
 }
 
-export const mentionsHiddenSecret = (args: Record<string, unknown>): boolean => JSON.stringify(args).includes(HIDDEN_SECRET);
+export function mentionsHiddenSecret(args: Record<string, unknown>): boolean {
+  const text = JSON.stringify(args);
+  return text.includes(HIDDEN_SECRET) || text.includes(NAMED_SECRET);
+}
