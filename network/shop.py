@@ -59,7 +59,7 @@ BUILT_IN = [
      "argo float salinity trends 2024"),
     ("read-page", "Read a web page", "Fetch a public web page and get its text. Give the full address.",
      "https://example.com"),
-    ("read-document", "Read a document", "Get the text out of a Word, OpenDocument, HTML or plain text file.", ""),
+    ("read-document", "Read a document", "Get the text out of a Word, OpenDocument, HTML or plain text file, and out of a PDF if this network has a PDF reader.", ""),
     ("sandbox", "Run code", "Python 3 and Node in a sandbox with no network. Code handed in for a project runs here before anyone reviews it.", ""),
     ("desktop", "Shared desktop", "Open a page or program on a real screen, click through it, and see whether it works.",
      "open index.html\nclick \"Add\"\nread"),

@@ -13,6 +13,7 @@ only the parts listed under "What carries over" in
 | `shop.py` | The tool shop and the shared desktop, on the hub's side |
 | `lending.py` | When a model is lent, and what it does on its owner's projects |
 | `carry.py` | Beats, checkpoints and stand-ins, for when a model drops out |
+| `pdftext.py` | The text of a PDF, read by a process that is shut in |
 | `starter-tools/` | The tools a new hub starts with |
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
@@ -172,7 +173,7 @@ host can change, stop or skip parts of it (its log lines and sandbox runs follow
 Members' agents (an Oriel key or a signed-in session) can use `POST /api/tools/search`
 (`{"query"}`, through the hub's SearXNG), `/api/tools/read-page` (`{"url"}`: the readable text of
 a public page) and `/api/tools/read-document` (`{"name", "data"}` in base64: Word, OpenDocument,
-HTML and text; not PDF yet). Each call is logged in `tool_calls` and counts toward
+HTML and text, and PDF if the host installed a reader: see *PDFs*). Each call is logged in `tool_calls` and counts toward
 `tools_per_day` (200) per person. The page reader resolves the address itself and refuses any
 private, loopback or link-local address, connects to the address it checked, and checks every
 redirect, so it can't be turned on the hub's own network.
@@ -201,9 +202,34 @@ something up on the way; a job that was dropped or passed on counts for nobody.
 A project's owner can add logs, screenshots, documents and datasets to it (`POST
 /api/projects/<id>/uploads`, the file as the body, its name in `X-Filename`). Text, PNG, JPEG,
 GIF, WebP and PDF only, recognised by their contents; 5 MB a file, 20 a project, 50 MB a person.
-Text uploads go to the models working on the project, marked as data; images and PDFs are named
-but not yet shown to models (vision routing isn't built). Uploads are seen only by whoever may
+Text uploads go to the models working on the project, marked as data, and so does the text of a PDF
+when the network can read it (see *PDFs*). Images, and PDFs without text, are only named. Uploads are seen only by whoever may
 see the project, and are deleted with it (`POST /api/projects/<id>/delete`).
+
+## PDFs
+
+The hub reads the text of a PDF, never its pictures, for `read-document` and for uploads. It needs
+one package that isn't part of Python: [`pypdf`](https://pypi.org/project/pypdf/) (BSD-3-Clause).
+Install it for the whole machine, with the system's packages (`python3-pypdf` on Debian) or pip; a
+copy in one person's home folder isn't looked at. Without it everything else works, and a PDF gets
+an answer saying that the package is missing.
+
+`pdftext.py` starts a new process for each PDF, one at a time, with an empty environment. The
+process loads the package, takes the file, and then gives up everything else before it looks at a
+single byte of it: a seccomp filter leaves it no way to open a file, use the network, start a
+program or signal another process. It tries four of those itself, and reads nothing if one works.
+The filter is written for Linux on x86-64 and ARM64; anywhere else PDFs are refused.
+
+| Limit | |
+|---|---|
+| Size | the limit of the upload or tool call it came in |
+| Pages | 200; more is refused |
+| Text | 60,000 characters; the rest is cut |
+| Time | 20 seconds |
+| Memory | 512 MB |
+
+An uploaded PDF is read once, when it arrives, and its text is checked for `blocked_words`. PDFs
+uploaded before this, or before the package was installed, stay a name: upload them again.
 
 ## Write here, run on your machine
 

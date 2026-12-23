@@ -14,6 +14,8 @@ import ssl
 import zipfile
 from urllib.parse import urljoin, urlparse
 
+import pdftext
+
 FETCH_MAX_BYTES = 2 * 1024 * 1024
 FETCH_TIMEOUT = 12
 FETCH_REDIRECTS = 4
@@ -189,7 +191,11 @@ def read_document(name, data):
         except zipfile.BadZipFile:
             raise ToolError("that file is damaged")
     elif data[:5] == b"%PDF-":
-        raise ToolError("PDFs can't be read yet: paste the text instead")
+        try:
+            text, cut = pdftext.read_pdf(data)
+        except pdftext.PdfError as e:
+            raise ToolError(str(e))
+        return {"name": name[:120], "text": text, "cut": cut}
     elif ext in ("html", "htm") or data.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
         text = html_text(decode(data))[1]
     else:
