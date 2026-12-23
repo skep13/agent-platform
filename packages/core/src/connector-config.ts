@@ -103,7 +103,8 @@ function safeAddress(value: unknown, name: string): string {
   const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null;
   const isPrivate = url?.protocol === "https:" || (url?.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname));
   if (!url || !isPrivate) throw new Error(`${name} must be an https address, or http on this machine`);
-  if (url.username || url.password || url.search || url.hash) throw new Error(`${name} must hold no password, query or fragment`);
+  if (/[?#]/.test(String(value))) throw new Error(`${name} must hold no ? or #, also not at its end`);
+  if (url.username || url.password) throw new Error(`${name} must hold no user name or password`);
   return url.href;
 }
 

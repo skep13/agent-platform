@@ -387,7 +387,7 @@ it("is off by default and checks its settings", () => {
   const read = (webhookSettings: unknown) => normalizeConfig({ connectors: { webhook: webhookSettings } }).connectors.webhook;
   expect(normalizeConfig({}).connectors.webhook).toBeNull();
   expect(read(given)).toEqual({ enabled: false, url: given.url, ownerIds: ["ann"], secretEnv: "ANNEX_WEBHOOK_SECRET" });
-  for (const wrong of [{ url: "http://hooks.example.org" }, { url: "https://u:p@hooks.example.org" }, { url: "https://hooks.example.org/?key=1" }, { ownerIds: [] }, { ownerIds: [7] }, { secret: SECRET }, { secretEnv: SECRET }]) {
+  for (const wrong of [{ url: "http://hooks.example.org" }, { url: "https://u:p@hooks.example.org" }, { url: "https://hooks.example.org/?key=1" }, { url: "https://hooks.example.org/annex?" }, { url: "https://hooks.example.org/annex#" }, { ownerIds: [] }, { ownerIds: [7] }, { secret: SECRET }, { secretEnv: SECRET }]) {
     expect(() => read({ ...given, ...wrong }), JSON.stringify(wrong)).toThrow();
   }
 });

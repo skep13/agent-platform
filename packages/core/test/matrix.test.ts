@@ -458,12 +458,16 @@ it("splits long results into events and only posts to its own room", async () =>
   await expect(matrix.send("!other:example.org", "hi")).rejects.toThrow("Invalid Matrix room");
 });
 
+it("says what is wrong with an address that ends in ? or #", () => {
+  for (const end of ["?", "#", "/?", "?a=1", "#a"]) expect(() => normalizeConfig({ connectors: { matrix: { homeserver: `https://matrix.example.org${end}`, roomId: ROOM, ownerIds: [OWNER] } } }), end).toThrow("connectors.matrix.homeserver must hold no ? or #, also not at its end");
+});
+
 it("is off by default and checks its settings", () => {
   const given = { homeserver: "https://matrix.example.org/", roomId: ROOM, ownerIds: [OWNER] };
   const read = (matrixSettings: unknown) => normalizeConfig({ connectors: { matrix: matrixSettings } }).connectors.matrix;
   expect(normalizeConfig({}).connectors.matrix).toBeNull();
   expect(read(given)).toEqual({ enabled: false, homeserver: "https://matrix.example.org", roomId: ROOM, ownerIds: [OWNER], tokenEnv: "ANNEX_MATRIX_TOKEN" });
-  for (const wrong of [{ homeserver: "http://matrix.example.org" }, { homeserver: "https://a:b@matrix.example.org" }, { roomId: "#alias:example.org" }, { ownerIds: [] }, { ownerIds: ["owner"] }, { token: TOKEN }, { tokenEnv: "syt-literal" }, { enabled: "yes" }]) {
+  for (const wrong of [{ homeserver: "http://matrix.example.org" }, { homeserver: "https://a:b@matrix.example.org" }, { homeserver: "https://matrix.example.org/#" }, { homeserver: "https://matrix.example.org?" }, { roomId: "#alias:example.org" }, { ownerIds: [] }, { ownerIds: ["owner"] }, { token: TOKEN }, { tokenEnv: "syt-literal" }, { enabled: "yes" }]) {
     expect(() => read({ ...given, ...wrong }), JSON.stringify(wrong)).toThrow();
   }
 });
