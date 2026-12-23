@@ -8,11 +8,12 @@ import { RunsView, WatchersView } from "./ops-panels";
 import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
 import { PreviewPane, type Preview } from "./preview-pane";
+import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | "secrets" | null;
-const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "phone" | "telegram" | "discord" | "preview" | "secrets" | null;
+const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone app", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 interface Command {
   name: string;
   hint: string;
@@ -516,6 +517,7 @@ export function Chat() {
             <button onClick={() => setPanel("secrets")}>Secrets</button>
             <h2>Reach it from</h2>
             <a href="#phone">Phone</a>
+            <button onClick={() => setPanel("phone")}>Phone app</button>
             <button onClick={() => setPanel("telegram")}>Telegram</button>
             <button onClick={() => setPanel("discord")}>Discord</button>
           </details>
@@ -690,6 +692,7 @@ export function Chat() {
           {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
           {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}
           {panel === "secrets" && <Secrets />}
+          {panel === "phone" && <PairPhone />}
           {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "discord" && <DiscordSetup fail={fail} />}
           {panel === "files" && (
