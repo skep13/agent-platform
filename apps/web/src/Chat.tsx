@@ -4,11 +4,12 @@ import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size,
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
+import { PreviewPane, type Preview } from "./preview-pane";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | null;
-const TITLES = { files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
+type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | null;
+const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -88,6 +89,8 @@ export function Chat() {
   const [newModel, setNewModel] = useState("");
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Preview[]>([]);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const stream = useRef<EventSource | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -146,8 +149,11 @@ export function Chat() {
     setPatch("");
     setMenu(false);
     stuck.current = true;
-    const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number }>(`/api/chats/${id}`);
+    const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
     setOpen(view.chat);
+    setPreviews(view.previews ?? []);
+    setPreviewId(null);
+    setPanel((p) => (p === "preview" ? null : p));
     setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
     if (view.chat.branch) void loadDiff(id);
     setPage(null);
@@ -179,6 +185,7 @@ export function Chat() {
       else if (e.type === "approval_answer") setAsk(null);
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
+      else if (e.type === "preview") (setPreviews((all) => [...all.filter((p) => p.id !== e.preview.id), e.preview]), setPreviewId(e.preview.id), setPanel("preview"));
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
@@ -249,6 +256,7 @@ export function Chat() {
     { name: "undo", hint: "Undo the last change", run: () => act("undo", {}, "Undone.") },
     { name: "discard", hint: "Throw the changes away", run: () => (confirm("Throw away this chat's changes?") ? act("discard", {}, "Discarded.") : undefined) },
     { name: "compact", hint: "Summarise older messages", run: () => act("compact") },
+    { name: "preview", hint: "Show what the agent made", run: () => setPanel("preview") },
     { name: "job", hint: "Hand this off to a queued job", run: (arg) => act("handoff", arg ? { request: arg } : {}, "Handed off to a job.") },
     { name: "stop", hint: "Stop the agent", run: () => act("stop") },
     { name: "memory", hint: "What the agent remembers", run: () => setPanel("memory") },
@@ -402,7 +410,7 @@ export function Chat() {
 
   return (
     <div
-      className={`annex app-chat ${panel ? "with-panel" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
+      className={`annex app-chat ${panel ? "with-panel" : ""} ${panel === "preview" ? "with-preview" : ""} ${menu ? "menu-open" : ""} ${dragging ? "dragging" : ""}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -466,6 +474,9 @@ export function Chat() {
             <strong>{open?.title ?? "New chat"}</strong>
             {open && <small>{folderName(open.repo)}{open.branch ? ` · ${open.branch}` : " · read only"}</small>}
           </div>
+          {open && previews.length > 0 && panel !== "preview" && (
+            <button className="chip" onClick={() => setPanel("preview")}>Preview{previews.length > 1 ? ` · ${previews.length}` : ""}</button>
+          )}
           {open && changed.length > 0 && (
             <button className="chip warm" onClick={() => setPanel("changes")}>{changed.length} changed</button>
           )}
@@ -600,6 +611,7 @@ export function Chat() {
             <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
+          {panel === "preview" && <PreviewPane previews={previews} current={previewId} pick={setPreviewId} />}
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
           {panel === "store" && <SkillsStore fail={fail} />}

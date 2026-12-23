@@ -4,6 +4,7 @@ import type { AgentMessage } from "./llm.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
+import { previewsFolder, PreviewStore } from "./previews.js";
 
 /** A chat the owner can come back to: the conversation, where its working copy was, and the model in use. */
 export interface SavedSession {
@@ -33,6 +34,8 @@ export interface SavedSession {
   onSharedFolder?: boolean;
   tokenTouched?: boolean;
   ownerTurns?: OwnerTurn[];
+  /** Pages the chat read with web_fetch, for a report's sources. */
+  fetched?: string[];
 }
 
 const KEEP_DAYS = 60;
@@ -77,6 +80,7 @@ export class SessionStore {
       if (!s) continue;
       if (Date.parse(s.updated) < cutoff) {
         this.remove(s.id);
+        new PreviewStore(previewsFolder(this.home)).removeChat(s.id);
         continue;
       }
       if (!repo || s.repo === repo) out.push(s);

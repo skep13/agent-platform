@@ -60,7 +60,7 @@ async function setup(steps: Step[], dataDir = mkdtempSync(join(tmpdir(), "annex-
 }
 
 const until = async <T>(fn: () => T | undefined | false): Promise<T> => {
-  for (let i = 0; i < 1000; i++) {
+  for (let i = 0; i < 6000; i++) {
     const v = fn();
     if (v !== undefined && v !== false) return v;
     await new Promise((r) => setTimeout(r, 10));

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -128,6 +129,12 @@ describe("launching delegates", () => {
   });
 });
 
+function windowsRunsScripts(): boolean {
+  if (!onWindows) return false;
+  const policy = execFileSync(powershellPath(), ["-NoProfile", "-Command", "Get-ExecutionPolicy"], { env: delegateEnv(process.env), encoding: "utf8", windowsHide: true }).trim();
+  return !["Restricted", "AllSigned"].includes(policy);
+}
+
 describe.skipIf(!onWindows)("delegates installed as shims on Windows", () => {
   function installFake(): string {
     const bin = tmp();
@@ -178,7 +185,7 @@ describe.skipIf(!onWindows)("delegates installed as shims on Windows", () => {
     }
   });
 
-  it("runs a .ps1 delegate", async () => {
+  it.skipIf(!windowsRunsScripts())("runs a .ps1 delegate", async () => {
     const bin = installFake();
     expect(JSON.parse(await runFake("viaps.ps1", ["one", "two words"], bin))).toEqual(["one", "two words"]);
   }, 120_000);

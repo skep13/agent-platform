@@ -201,6 +201,32 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .browser-cover { position: absolute; inset: 0; }
 .browser-empty { display: grid; place-items: center; height: 100%; color: #666; font-size: 0.8125rem; }
 
+/* Preview pane: what the agent made, beside the chat. Pages run in a sandboxed frame. */
+.app-chat.with-preview { grid-template-columns: 264px minmax(0, 1fr) minmax(360px, 50%); }
+.drawer .preview { display: flex; flex-direction: column; gap: 8px; flex: 1 1 auto; min-height: 0; }
+.drawer:has(.preview) { overflow: hidden; }
+.preview-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.preview-bar strong, .preview-bar select { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preview-open { flex: none; }
+.preview-body { flex: 1 1 auto; min-height: 0; overflow: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); }
+.preview-frame .preview-body { display: flex; flex-direction: column; }
+.preview-body iframe { flex: 1 1 auto; width: 100%; min-height: 420px; border: 0; background: #fff; }
+.preview-body img { display: block; max-width: 100%; margin: 0 auto; }
+.preview-doc, .preview-plain { padding: 16px 20px; }
+.preview-plain { white-space: pre-wrap; margin: 0; }
+.preview-sources { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+.preview-sources h3 { margin: 0 0 6px; font-size: 1rem; }
+.preview-sources ol { margin: 0; padding-left: 1.4em; }
+.preview-sources li { margin: 4px 0; }
+.preview-sources small { color: var(--dim); margin-left: 4px; }
+.preview-sources .chip { margin-left: 6px; }
+.preview-from { margin: 0; font-size: .8rem; overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .app-chat.with-preview { grid-template-columns: 220px minmax(0, 1fr); }
+  .app-chat .drawer:has(.preview) { width: min(720px, 100%); }
+}
+@media (max-width: 720px) { .app-chat.with-preview { grid-template-columns: minmax(0, 1fr); } }
+
 /* The sidebar keeps the daily links in view and folds the rest, so the chat history has room. */
 .rail-more summary { cursor: pointer; padding: 8px 12px; border-radius: var(--r); color: var(--dim); }
 .rail-more summary:hover { background: var(--raised); color: var(--ink); }

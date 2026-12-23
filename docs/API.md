@@ -33,6 +33,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 - [Data policies](#data-policies)
 - [Budgets and spend](#budgets-and-spend)
 - [Model evaluations](#model-evaluations)
+- [Previews](#previews)
 - [Other endpoints](#other-endpoints)
 - [Not there yet](#not-there-yet)
 
@@ -2039,6 +2040,39 @@ Held alerts also include the Web Push alert (see
 
 `annex doctor` shows them, and a watcher with `kind: queue` alerts when they
 change.
+
+## Previews
+
+A chat's agent can show its work in the app's preview pane with the
+`show_preview` tool: a site (an `.html` file, with the files beside it), a
+document (Markdown or plain text), a report (Markdown with sources) or a design
+(SVG, PNG, JPEG, GIF or WebP). The tool copies the files under
+`~/.annex/previews/<id>/` (at most 400 files and 25 MB, never hidden files), so
+later edits in the workspace don't change what was shown. A chat keeps its
+newest 50 previews. The chat gets a `preview` event, and
+`GET /api/chats/:id` lists the chat's `previews`.
+
+A report must name its sources (`{ "title", "url" }`, up to 50). Each source
+is marked `read: true` when the chat fetched that page with `web_fetch`, so the
+pane can say which ones were named but never read. A report with no sources is
+refused.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/previews/:id/` | The preview's entry file |
+| `GET /api/previews/:id/<path>` | Another file of the preview |
+
+These need no token: the id is 22 random characters and is the proof, as for
+webhooks. The host checks still apply. Every file is served with a
+`Content-Security-Policy` that puts the page in a sandbox with no origin of
+its own, so a preview's scripts run but can't read cookies, storage or the
+app, and `connect-src 'none'` stops their scripts calling out. Pictures, styles
+and fonts may come from any `https` address, except in a preview from a
+`local-only` chat (`offline: true`), which loads nothing from other machines.
+The app's own page only frames this server, so a preview in the pane can't
+replace itself with a page from elsewhere. A tab of its own has no such guard,
+so the pane offers "Open" only for previews that are not `offline`. Deleting a
+chat deletes its previews, and so does dropping one that is 60 days old.
 
 ## Other endpoints
 
