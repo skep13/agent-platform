@@ -52,7 +52,8 @@ Some later pieces were built first, to make it usable every day.
   left out is listed under M3 below.
 - **Other chat apps (2026-12-23):** Matrix and a signed webhook on the connectors
   framework, and Telegram and Discord approvals through it. Scheduled jobs ask
-  through it too, and on Slack one named owner answers. Tested with local
+  through it too, and on Slack one named owner answers. A webhook message that
+  was waiting when the core ended is done at the next start. Tested with local
   stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
 - **Still to build:** a browser the agent drives, secrets the agent never sees.
 
@@ -243,8 +244,9 @@ Some later pieces were built first, to make it usable every day.
   refused when the repository carries its own opencode or `.arty` settings; run
   on 2026-12-23 with opencode 2.2.6 and ArtyCode 1.6.1 on Linux against a
   stand-in model server, not yet with a real model, in a container, or on macOS
-  or Windows; neither can work inside the host sandbox, where opencode is
-  refused before it starts; a wrong entry turns off only its own worker).
+  or Windows; neither can work inside the host sandbox; opencode is refused
+  before it starts there and in a task container without network, and takes only
+  a short list of options; a wrong entry turns off only its own worker).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
   tried in the desktop app). Queued coding tasks and handed-off jobs show them

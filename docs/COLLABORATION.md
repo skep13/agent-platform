@@ -58,6 +58,25 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The chat apps and the coding workers together, and what their reviews left
+
+- Both branches are in one line. Telegram and Discord are started by the connector registry only, and a stop ends the
+  workers first and the connectors after them.
+- `main.ts` takes a stop signal, and the desktop app closing its pipe, from its first line. What there is to end is
+  filled in as it opens (`endWorkers`, `closeParts`): something new that must be ended goes in `closeParts`.
+- opencode takes a short list of options (`OPENCODE_OPTIONS`). One that a later version adds is refused until it is put
+  there. It is also refused in a task container without network.
+- What a background program prints after its CLI has finished is lost. That is written down, not changed.
+- Webhook: a message is saved with its ID in `webhook-seen.json` and taken out right before it is begun. Keep that
+  order: it is what makes it "at most once". A start with the connector off drops what was waiting.
+- The IDs stay 30 days, about 1666 messages a day: a retry signed again has a new time, so only its ID shows it is the
+  same. The log now says when the list is full.
+- The start rule of the webhook counts time that has passed, not the time of day. `annex share` and `--token` take
+  values that start with `-`.
+- Known gap: a start that fails by itself after a queued job has begun, such as a runs file that cannot be read, exits
+  without ending that job's worker.
+- Not tried: a real homeserver, webhook service, Docker or Podman, opencode itself with the new list, macOS and Windows.
+
 ### 2026-12-23 · drew-codes-things · Fixes after a review of Matrix and the webhook
 
 - Webhook: the IDs taken are kept 30 days in `webhook-seen.json` (`seen-ids.ts`), written before the job starts. Never
