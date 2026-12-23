@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { win32 } from "node:path";
 import { gzipSync } from "node:zlib";
 import { RequestError, UsageError } from "./errors.js";
-import { ADAPTER_FOLDERS, refuseControlCharacters, type ServiceHost } from "./install.js";
+import { LIBRARY_FOLDERS, PACKAGE_FOLDERS, refuseControlCharacters, type ServiceHost } from "./install.js";
 import type { SystemInstallOptions, SystemUninstallOptions } from "./system-service.js";
 import { OWNER_TOKEN_FILE, WINDOWS_OWNER_COPIES_FOLDER, WINDOWS_SERVICE_FOLDER } from "./token.js";
 
@@ -465,7 +465,7 @@ function makeAccount(): string[] {
   ];
 }
 
-function copyBuiltAdapter(name: string): string[] {
+function copyBuiltPackage(name: string): string[] {
   return [
     `if (Test-Path -LiteralPath (Join-Path $Source 'packages\\${name}\\dist\\index.js')) {`,
     `  $StagedAdapter = Join-Path $StagingDir 'node_modules\\@agent-platform\\${name}'`,
@@ -490,7 +490,7 @@ function copyProgram(): string[] {
     "Copy-Item -LiteralPath (Join-Path $Source 'packages\\core\\package.json') -Destination $StagedCore",
     "Copy-Tree (Join-Path $Source 'packages\\core\\dist') (Join-Path $StagedCore 'dist')",
     "if (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\node_modules')) { Copy-Tree (Join-Path $Source 'packages\\core\\node_modules') (Join-Path $StagedCore 'node_modules') }",
-    ...ADAPTER_FOLDERS.flatMap(copyBuiltAdapter),
+    ...PACKAGE_FOLDERS.flatMap(copyBuiltPackage),
     "if (Test-Path -LiteralPath (Join-Path $Source 'apps\\web\\dist')) { Copy-Tree (Join-Path $Source 'apps\\web\\dist') (Join-Path $StagingDir 'apps\\web\\dist') }",
     "Copy-Item -LiteralPath $Node -Destination (Join-Path $StagingDir 'bin\\node.exe')",
     `Set-Content -LiteralPath (Join-Path $StagingDir ${quotePowerShell(RUN_SCRIPT_NAME)}) -Encoding ASCII -Value @'`,
@@ -732,6 +732,7 @@ export function buildWindowsInstallScript(host: ServiceHost, options: SystemInst
     ...ACCOUNT_RIGHTS_HELPERS,
     ...COPY_HELPERS,
     "if (-not (Test-Path -LiteralPath (Join-Path $Source 'packages\\core\\dist\\main.js'))) { Fail \"The core is not built. Run npm run build in $Source first.\" }",
+    ...LIBRARY_FOLDERS.map((name) => `if (-not (Test-Path -LiteralPath (Join-Path $Source 'packages\\${name}\\dist\\index.js'))) { Fail "The core is not built: packages\\${name} is missing. Run npm run build in $Source first." }`),
     "if (-not (Test-Path -LiteralPath $Node)) { Fail \"Node is not at $Node.\" }",
     ...checkBeforeInstall(options.force),
     ...makeAccount(),

@@ -38,7 +38,16 @@ create_agent_user() {
 write_fake_install() {
   local app="$OWNER_HOME/agent-platform"
   mkdir -p "$app/packages/core/dist" "$app/packages/cli/dist" "$app/apps/web/dist" "$app/node_modules" "$app/data" "$OWNER_HOME/.annex" "$OWNER_HOME/Library/LaunchAgents"
+  for library in registry router agents; do
+    mkdir -p "$app/packages/$library/dist" "$app/node_modules/@agent-platform"
+    echo "{\"name\":\"@agent-platform/$library\",\"type\":\"module\",\"main\":\"dist/index.js\"}" > "$app/packages/$library/package.json"
+    echo "export {};" > "$app/packages/$library/dist/index.js"
+    ln -s "../../packages/$library" "$app/node_modules/@agent-platform/$library"
+  done
   cat > "$app/packages/core/dist/main.js" <<JS
+import "@agent-platform/registry";
+import "@agent-platform/router";
+import "@agent-platform/agents";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 const token = readFileSync(new URL("../../../data/owner-token", import.meta.url), "utf8").trim();

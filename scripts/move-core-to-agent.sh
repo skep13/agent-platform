@@ -36,7 +36,11 @@ if [ ! -d "$A/agent-platform" ]; then
   sed -i '' "s#$O/#$A/#g" "$A/agent-platform/config.yaml"
 else
   rsync -a "$O/agent-platform/node_modules/" "$A/agent-platform/node_modules/"
-  for p in packages/core packages/cli apps/web; do rsync -a --delete "$O/agent-platform/$p/dist/" "$A/agent-platform/$p/dist/"; done
+  for p in packages/registry packages/router packages/agents; do
+    mkdir -p "$A/agent-platform/$p"
+    cp "$O/agent-platform/$p/package.json" "$A/agent-platform/$p/package.json"
+  done
+  for p in packages/registry packages/router packages/agents packages/core packages/cli apps/web; do rsync -a --delete "$O/agent-platform/$p/dist/" "$A/agent-platform/$p/dist/"; done
 fi
 mkdir -p "$A/.annex"
 chown -R "$AGENT:staff" "$A/agent-platform" "$A/.annex"
