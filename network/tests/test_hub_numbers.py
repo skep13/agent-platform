@@ -104,6 +104,11 @@ class NumbersOverHttp(Members):
     def test_a_code_in_other_digits_is_wrong_not_an_error(self):
         self.assertEqual(auth.totp_check(auth.totp_secret(), "\u00b2" * 6), 0)
 
+    def test_a_number_that_does_not_fit_is_refused_where_replies_are_read(self):
+        for number in TOO_LARGE:
+            with self.subTest(number=number[:12]), self.assertRaises(ValueError):
+                tools.read_json(f'{{"a": [{number}]}}')
+
     def test_numbers_that_fit_are_taken_as_they_are(self):
         self.assertEqual(tools.read_json(b'{"a": 9223372036854775807, "b": -1.5}'), {"a": 2 ** 63 - 1, "b": -1.5})
         self.assertEqual([tools.whole(x) for x in ("7", 7.9, True, None, "x", [])], [7, 7, 1, 0, 0, 0])
