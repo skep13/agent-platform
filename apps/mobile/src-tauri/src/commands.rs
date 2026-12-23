@@ -26,12 +26,18 @@ pub struct ReadInvitation {
     code: String,
 }
 
-fn on_phone_page(window: &WebviewWindow, shell: &Shell) -> Result<(), String> {
+fn on_phone_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<(), String> {
+    if !shell.page_key.is(page) {
+        return Err(ONLY_THE_PHONE_PAGE.into());
+    }
     let url = window.url().map_err(|error| error.to_string())?;
     if shell.core().is_some_and(|core| core.is_phone_page(&url)) { Ok(()) } else { Err(ONLY_THE_PHONE_PAGE.into()) }
 }
 
-fn on_start_page(window: &WebviewWindow, shell: &Shell) -> Result<bool, String> {
+fn on_start_page(window: &WebviewWindow, shell: &Shell, page: &str) -> Result<bool, String> {
+    if !shell.page_key.is(page) {
+        return Ok(false);
+    }
     let url = window.url().map_err(|error| error.to_string())?;
     Ok(held(&shell.start_page).as_ref().is_some_and(|start| start.scheme() == url.scheme() && start.host_str() == url.host_str() && start.port() == url.port()))
 }
@@ -76,10 +82,10 @@ pub fn pair_phone(shell: State<'_, Shell>, address: String, code: String, accept
 }
 
 #[tauri::command(async)]
-pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<Option<String>, String> {
-    let is_on_start_page = on_start_page(&window, &shell)?;
+pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String) -> Result<Option<String>, String> {
+    let is_on_start_page = on_start_page(&window, &shell, &page)?;
     if !is_on_start_page {
-        on_phone_page(&window, &shell)?;
+        on_phone_page(&window, &shell, &page)?;
     }
     *held(&shell.core) = None;
     let warning = shell.phone.sign_out(device::web_data(&app, &window)).warning();
@@ -91,8 +97,8 @@ pub fn sign_out(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) 
 }
 
 #[tauri::command(async)]
-pub fn sign_in_again(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<(), String> {
-    on_phone_page(&window, &shell)?;
+pub fn sign_in_again(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String) -> Result<(), String> {
+    on_phone_page(&window, &shell, &page)?;
     match go_to_phone_page(&app, &window, &shell)? {
         Opened::Opening => Ok(()),
         Opened::NotPaired | Opened::LeftBehind { .. } | Opened::Problem { .. } => go_to_start_page(&window, &shell),
@@ -100,9 +106,9 @@ pub fn sign_in_again(app: AppHandle, window: WebviewWindow, shell: State<'_, She
 }
 
 #[tauri::command(async)]
-pub fn open_share_link(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, link: String) -> Result<(), String> {
-    if !on_start_page(&window, &shell)? {
-        on_phone_page(&window, &shell)?;
+pub fn open_share_link(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String, link: String) -> Result<(), String> {
+    if !on_start_page(&window, &shell, &page)? {
+        on_phone_page(&window, &shell, &page)?;
     }
     open_in_browser(&app, &read_share_link(&link)?);
     Ok(())
@@ -113,15 +119,15 @@ fn is_allowed_by_phone(state: PermissionState) -> bool {
 }
 
 #[tauri::command(async)]
-pub fn notifications_on(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>) -> Result<bool, String> {
-    on_phone_page(&window, &shell)?;
+pub fn notifications_on(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String) -> Result<bool, String> {
+    on_phone_page(&window, &shell, &page)?;
     let state = app.notification().permission_state().map_err(|error| error.to_string())?;
     Ok(shell.phone.wants_notifications() && is_allowed_by_phone(state))
 }
 
 #[tauri::command(async)]
-pub fn set_notifications(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, wanted: bool) -> Result<(), String> {
-    on_phone_page(&window, &shell)?;
+pub fn set_notifications(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String, wanted: bool) -> Result<(), String> {
+    on_phone_page(&window, &shell, &page)?;
     if wanted {
         let state = app.notification().request_permission().map_err(|error| error.to_string())?;
         if !is_allowed_by_phone(state) {
@@ -132,8 +138,8 @@ pub fn set_notifications(app: AppHandle, window: WebviewWindow, shell: State<'_,
 }
 
 #[tauri::command(async)]
-pub fn notify_task(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, notice: Notice) -> Result<(), String> {
-    on_phone_page(&window, &shell)?;
+pub fn notify_task(app: AppHandle, window: WebviewWindow, shell: State<'_, Shell>, page: String, notice: Notice) -> Result<(), String> {
+    on_phone_page(&window, &shell, &page)?;
     if !shell.phone.wants_notifications() {
         return Ok(());
     }

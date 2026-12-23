@@ -42,11 +42,12 @@ describe("what a page inside the phone app may call", () => {
   });
 });
 
-describe("the camera and signing out", () => {
+describe("the camera, frames and signing out", () => {
   const android = read("src-tauri/src/device/android.rs");
 
-  it("gives no page a camera or a microphone", () => {
+  it("gives no page a camera or a microphone, and only the top page the key", () => {
     expect(shell).toContain(".on_permission_request(refuse_every_device)");
+    expect(shell).toContain(".initialization_script(page_key)");
   });
 
   it("wipes the web data first and never asks the plugin to remove notifications without a list", () => {

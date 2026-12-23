@@ -1,5 +1,6 @@
 pub mod address;
 pub mod core;
+pub mod page;
 pub mod phone;
 pub mod vault;
 pub mod wipe;

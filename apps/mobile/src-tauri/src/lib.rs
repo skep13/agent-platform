@@ -6,6 +6,7 @@ mod tests;
 use device::DeviceVault;
 use phone_link::{
     address::{travel, CoreAddress, Travel},
+    page::PageKey,
     phone::Phone,
 };
 use std::sync::{Mutex, MutexGuard};
@@ -26,7 +27,7 @@ type WebviewWindow = tauri::WebviewWindow<Runtime>;
 
 const WINDOW: &str = "main";
 const BACKGROUND: Color = Color(9, 9, 10, 255);
-const PHONE_APP_MARK: &str = "window.__ANNEX_PHONE_APP__ = true;";
+const PAGE_KEY_NAME: &str = "__ANNEX_PHONE_APP__";
 const PHONE_PAGE_PERMISSIONS: [&str; 6] = ["allow-sign-out", "allow-sign-in-again", "allow-open-share-link", "allow-notifications-on", "allow-set-notifications", "allow-notify-task"];
 
 struct Shell {
@@ -34,6 +35,7 @@ struct Shell {
     start_page: Mutex<Option<Url>>,
     core: Mutex<Option<CoreAddress>>,
     allowed: Mutex<Vec<String>>,
+    page_key: PageKey,
     sign_out_warning: Mutex<Option<String>>,
 }
 
@@ -42,14 +44,15 @@ fn held<T>(place: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shell {
-    fn new(vault: DeviceVault) -> Self {
-        Shell {
+    fn new(vault: DeviceVault) -> Result<Self, String> {
+        Ok(Shell {
             phone: Phone::new(vault),
             start_page: Mutex::default(),
             core: Mutex::default(),
             allowed: Mutex::default(),
+            page_key: PageKey::new()?,
             sign_out_warning: Mutex::default(),
-        }
+        })
     }
 
     fn core(&self) -> Option<CoreAddress> {
@@ -113,9 +116,10 @@ fn assemble(builder: tauri::Builder<Runtime>) -> tauri::Builder<Runtime> {
         ])
         .setup(|app| {
             let handle = app.handle().clone();
+            let page_key = app.state::<Shell>().page_key.script_for_the_top_page(PAGE_KEY_NAME);
             WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
                 .background_color(BACKGROUND)
-                .initialization_script(PHONE_APP_MARK)
+                .initialization_script(page_key)
                 .on_permission_request(refuse_every_device)
                 .on_navigation(move |url| may_go_to(&handle, url))
                 .on_page_load(|window, page| {

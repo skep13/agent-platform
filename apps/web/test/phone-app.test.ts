@@ -3,6 +3,7 @@ import type { Task, TaskEvent, TaskStatus } from "../src/api";
 import { inPhoneApp, maySignInAgain, noticesSince, phoneApp, seenIn, signInAgainOnce } from "../src/phone-app";
 import { phoneRoute, reloadOnSignInLink, signInLink } from "../src/phone-lib";
 
+const KEY = "0f".repeat(32);
 const AT = "2026-12-23T12:00:00.000Z";
 const approval = (id: string): TaskEvent => ({ type: "approval", at: AT, id, command: "rm -rf build", reason: "outside the list" });
 const task = (id: string, status: TaskStatus, events: TaskEvent[] = []): Task => ({ id, prompt: "secret plan", status, skill: null, createdAt: AT, updatedAt: AT, result: null, events });
@@ -10,7 +11,7 @@ const seen = (...tasks: Task[]) => seenIn(tasks, tasks);
 
 function asApp(invoke = vi.fn(async (..._given: unknown[]): Promise<unknown> => true)) {
   const kept = new Map<string, string>();
-  vi.stubGlobal("window", { __ANNEX_PHONE_APP__: true, __TAURI__: { core: { invoke } } });
+  vi.stubGlobal("window", { __ANNEX_PHONE_APP__: KEY, __TAURI__: { core: { invoke } } });
   vi.stubGlobal("sessionStorage", { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
   return invoke;
 }
@@ -43,7 +44,7 @@ describe("the bridge to the phone app", () => {
     expect(inPhoneApp()).toBe(false);
     vi.stubGlobal("window", { __TAURI__: { core: { invoke: vi.fn() } } });
     expect(inPhoneApp()).toBe(false);
-    vi.stubGlobal("window", { __ANNEX_PHONE_APP__: true });
+    vi.stubGlobal("window", { __ANNEX_PHONE_APP__: KEY });
     expect(inPhoneApp()).toBe(false);
     asApp();
     expect(inPhoneApp()).toBe(true);
@@ -58,7 +59,7 @@ describe("the bridge to the phone app", () => {
     const invoke = asApp();
     expect(await signInAgainOnce()).toBe(true);
     expect(await signInAgainOnce()).toBe(false);
-    expect(invoke.mock.calls).toEqual([["sign_in_again", undefined]]);
+    expect(invoke.mock.calls).toEqual([["sign_in_again", { page: KEY }]]);
     expect(maySignInAgain("1000", 30_999)).toBe(false);
     expect(maySignInAgain("1000", 31_000)).toBe(true);
   });
@@ -81,6 +82,6 @@ describe("notices in the phone app", () => {
   it("sends the kind only, never the task's words", async () => {
     const invoke = asApp();
     for (const notice of noticesSince(seen(), seen(task("a", "running", [approval("1")])))) await phoneApp.notify(notice);
-    expect(invoke.mock.calls).toEqual([["notify_task", { notice: "approval" }]]);
+    expect(invoke.mock.calls).toEqual([["notify_task", { page: KEY, notice: "approval" }]]);
   });
 });

@@ -1,6 +1,7 @@
 use crate::{
     address::{read_share_link, travel, CoreAddress, Invitation, Travel},
     core::CoreClient,
+    page::PageKey,
     phone::{Notice, Opening, Phone},
     vault::{MemoryVault, Pairing, Vault},
     wipe::WipeStep,
@@ -403,4 +404,13 @@ fn the_phone_is_wiped_before_the_core_is_asked() {
     let phone = core.paired_phone(HOME);
     let done = phone.sign_out(vec![WipeStep::new("the cookies", || if core.requests().is_empty() && phone.open() == Opening::NotPaired { Ok(()) } else { Err("too late".into()) })]);
     assert_eq!(done.left_behind, Vec::<&str>::new());
+}
+
+#[test]
+fn the_page_key_is_new_each_time_and_given_to_the_top_page_only() {
+    let (one, other) = (PageKey::new().unwrap(), PageKey::new().unwrap());
+    let script = one.script_for_the_top_page("mark");
+    let key = script.split('"').nth(3).unwrap();
+    assert!(script.starts_with("if (window.top === window) "));
+    assert!(key.len() == 64 && one.is(key) && !other.is(key) && !one.is(""));
 }

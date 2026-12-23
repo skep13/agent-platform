@@ -26,7 +26,7 @@ mod trial {
     pub fn init() -> TauriPlugin<Runtime> {
         Builder::new("device")
             .setup(|app, _| {
-                app.manage(Shell::new(DeviceVault::default()));
+                app.manage(Shell::new(DeviceVault::default())?);
                 #[cfg(test)]
                 app.manage(Rehearsal::default());
                 Ok(())

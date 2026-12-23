@@ -61,7 +61,17 @@ impl PhoneApp {
         self.window().navigate(Url::parse(url).unwrap()).unwrap();
     }
 
+    fn key(&self) -> String {
+        let script = self.shell().page_key.script_for_the_top_page("mark");
+        script.split('"').nth(3).unwrap().to_string()
+    }
+
     fn call(&self, command: &str, given: Value) -> Result<Value, String> {
+        self.call_with_key(command, given, &self.key())
+    }
+
+    fn call_with_key(&self, command: &str, mut given: Value, key: &str) -> Result<Value, String> {
+        given["page"] = json!(key);
         let request = InvokeRequest {
             cmd: command.into(),
             callback: CallbackFn(0),
@@ -97,7 +107,11 @@ fn another_page_of_the_core_is_refused_by_the_app_itself() {
             callback: CallbackFn(0),
             error: CallbackFn(1),
             url: Url::parse(&format!("{CORE}/")).unwrap(),
-            body: InvokeBody::Json(serde_json::from_str(given).unwrap()),
+            body: InvokeBody::Json({
+                let mut given: Value = serde_json::from_str(given).unwrap();
+                given["page"] = json!(app.key());
+                given
+            }),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
         };
@@ -105,6 +119,27 @@ fn another_page_of_the_core_is_refused_by_the_app_itself() {
         assert_eq!(get_ipc_response(&app.window(), request_from_the_top).unwrap_err(), json!(REFUSED), "{command}");
         assert_eq!(app.rehearsal().wipes.load(SeqCst), 0);
     }
+}
+
+#[test]
+fn a_frame_in_the_phone_page_has_no_key_and_is_refused() {
+    let app = PhoneApp::at_the_phone_page();
+    for (command, given) in HARMLESS_CALLS {
+        for key in ["", "true", &"0".repeat(64)] {
+            assert_eq!(app.call_with_key(command, serde_json::from_str(given).unwrap(), key).unwrap_err(), REFUSED, "{command}");
+        }
+    }
+    assert_eq!(app.rehearsal().wipes.load(SeqCst), 0);
+}
+
+#[test]
+fn the_first_page_needs_the_key_too() {
+    let app = PhoneApp::at_its_start_page();
+    for (command, given) in [("sign_out", json!({})), ("open_share_link", json!({ "link": "not a link" }))] {
+        assert_eq!(app.call_with_key(command, given, "").unwrap_err(), REFUSED, "{command}");
+    }
+    assert_eq!(app.rehearsal().wipes.load(SeqCst), 0);
+    assert_eq!(app.call("sign_out", json!({})), Ok(Value::Null));
 }
 
 #[test]

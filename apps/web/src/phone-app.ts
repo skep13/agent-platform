@@ -6,13 +6,15 @@ export type Notice = "approval" | "finished" | "failed";
 
 const invoke = (): Invoke | undefined => (window as unknown as { __TAURI__?: { core?: { invoke: Invoke } } }).__TAURI__?.core?.invoke;
 
-export const inPhoneApp = (): boolean => (window as unknown as { __ANNEX_PHONE_APP__?: boolean }).__ANNEX_PHONE_APP__ === true && invoke() !== undefined;
+const pageKey = (): unknown => (window as unknown as { __ANNEX_PHONE_APP__?: unknown }).__ANNEX_PHONE_APP__;
+
+export const inPhoneApp = (): boolean => typeof pageKey() === "string" && invoke() !== undefined;
 
 async function ask<T>(command: string, given?: Record<string, unknown>): Promise<T> {
   const call = invoke();
   if (!call) throw new Error("This works only in the phone app.");
   try {
-    return (await call(command, given)) as T;
+    return (await call(command, { page: pageKey(), ...given })) as T;
   } catch (e) {
     throw e instanceof Error ? e : new Error(String(e));
   }

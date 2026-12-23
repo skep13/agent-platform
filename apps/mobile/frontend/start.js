@@ -4,6 +4,7 @@ const NO_CAMERA = "The camera could not be used here. Type the address and the c
 
 const part = (id) => document.getElementById(id);
 const call = (command, given) => window.__TAURI__.core.invoke(command, given);
+const callFromPage = (command, given) => call(command, { page: window.__ANNEX_PHONE_APP__, ...given });
 const camera = (command, given) => call(`plugin:barcode-scanner|${command}`, given);
 const wordsOf = (error) => (typeof error === "string" ? error : (error?.message ?? String(error)));
 
@@ -99,7 +100,7 @@ async function pair() {
 
 async function signOut() {
   try {
-    const warning = await call("sign_out");
+    const warning = await callFromPage("sign_out");
     if (warning) showLeftBehind(warning);
     else showPairing();
   } catch (error) {
@@ -127,7 +128,7 @@ part("share").addEventListener("submit", async (event) => {
   event.preventDefault();
   part("share-problem").textContent = "";
   try {
-    await call("open_share_link", { link: part("link").value });
+    await callFromPage("open_share_link", { link: part("link").value });
     part("share").reset();
   } catch (error) {
     part("share-problem").textContent = wordsOf(error);

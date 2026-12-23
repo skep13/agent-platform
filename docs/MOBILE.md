@@ -75,7 +75,9 @@ A page of the paired core can call six functions, and nothing else of the phone:
 | `notify_task` | Shows one of three fixed texts |
 
 They are open only to the paired address, and each call checks again that the window shows that
-address at `/`, so a shared page or a preview from the same core cannot use them.
+address at `/`, so a shared page or a preview from the same core cannot use them. A frame inside the
+page, such as a preview in the desktop view, cannot either: each call has to carry a key that the app
+makes at every start and gives only to the page at the top.
 
 No page gets the camera, the microphone, the location or the screen: the app refuses every such
 request without asking you. Only the app's own scanner, on its first page, uses the camera. Pairing

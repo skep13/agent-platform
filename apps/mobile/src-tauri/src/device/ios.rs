@@ -36,7 +36,7 @@ impl Vault for DeviceVault {
         self.clear()?;
         let failed = |error: Error| format!("The Keychain could not keep the phone's token: {error}");
         let mut options = PasswordOptions::new_generic_password(SERVICE, ACCOUNT);
-        options.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly), NO_EXTRA_CONDITIONS as _).map_err(failed));
+        options.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly), NO_EXTRA_CONDITIONS as _).map_err(failed)?);
         set_generic_password_options(secret.as_bytes(), options).map_err(failed)
     }
 
@@ -48,7 +48,7 @@ impl Vault for DeviceVault {
 pub fn init() -> TauriPlugin<Runtime> {
     Builder::new("device")
         .setup(|app, _| {
-            app.manage(Shell::new(DeviceVault));
+            app.manage(Shell::new(DeviceVault)?);
             Ok(())
         })
         .build()
