@@ -54,8 +54,8 @@ the container and the browser runs on the host.
 | open a new address in a `local-only` job, also on a listed site or host | every time it is new, with the whole address |
 | open a link or address that reads as if it does something (`Delete`, `/logout`) | every time |
 | press a button, tick a box, type or choose something | every time, with the address of the page, all the words on the control and the text |
-| send a form | in the same question: where it goes and every value in it, a password only as "a password" |
-| send anything else after a step you allowed (a script's `POST`, a redirect that sends the form on) | every time, with the method, the address, what is sent and the names of the headers the page added, at most 5 per step |
+| send a form | in the same question: where it goes, every value in it (a password only as "a password"), and whether cookies go along |
+| send anything else after a step you allowed (a script's `POST`, a redirect that sends the form on) | every time, with the method, the address, what is sent as far as [it can be shown](#passwords-in-a-question), its type, the headers the page added and whether cookies go along, at most 5 per step |
 | fill in a password, a code or a card number, or upload a file | it cannot |
 
 These questions are at the `publish` [tier](API.md#safety-tiers-and-approvals):
@@ -67,8 +67,8 @@ refused.
 **Nothing is sent without a yes for exactly that.** To send is any request but
 `GET` and `HEAD`. A page that sends when nobody pressed anything, from a frame
 or a worker, or as it is left, is refused without a question. If a form changes
-after you said yes, you are asked again with what it really sends. What cannot
-be shown whole, such as a file or a long text, is refused. This also stops the
+after you said yes, you are asked again about what it really sends. A file or a
+long text is refused. This also stops the
 statistics many sites send. Pages that load their content with `POST` or ask
 the server first with `OPTIONS` stay partly empty; that is accepted.
 
@@ -77,14 +77,56 @@ what is then sent. That is on purpose, because the first question cannot know
 what the script will do.
 
 **A yes is for one exact request.** A form goes without a second question only
-if everything in it is what you were shown, its passwords too. A password is
-never written out. If what is sent as a password is not what a password field
-of the page held when you were asked, the question says so and gives its
-length: `(a password, but not one the page held when you were asked: 16
-characters)`. A page can put anything there, so say no unless you know why. To
-compare them, the core reads the page's password fields once for each question
-and keeps only a keyed digest of each. Headers the page added are shown by
-name, not by value. Cookies go along as in any browser and are not shown.
+if everything in it is what you were shown, its passwords too, and if it takes
+no cookies when the question said there were none.
+
+### Passwords in a question
+
+Everyone who may read the job can read its questions, so they are written like
+this:
+
+- **What a password field held is hidden**, whatever the field is called: in
+  the address, the names of headers, the type and the body, and in the words of
+  the page. This counts for every password field the core saw on any page of
+  the job, also when it was a text field later, and for what the job typed into
+  a field that became one. A field that by its name or label is for a password,
+  a code or a card number counts too. The core looks each time it reads a page,
+  and before each question. It also knows the value in capitals, percent
+  encoding, base64 and hex. One of three characters or fewer is hidden only
+  where it stands by itself.
+- **A value is written out only if it belongs to the form you were shown**: a
+  field of that form, sent to the site that form goes to. The text the job types
+  and the address it opens are written out too, because you have to see them.
+- **Every other value is described**, with its name:
+  `note=(text, 16 characters)`. That is what a script sends, what goes on to
+  another site, and everything the core could not check against the
+  password fields at the moment it was sent.
+- **A value whose name says password is hidden too**, in a question about sending
+  and in an address on the timeline: `pwd`, `pass`, `pw`, `pin`, `otp`, `code`,
+  `secret`, `token`, `key` and names made with them, such as `apiKey`.
+
+If what is hidden is not what the page held when you were asked, the question
+says so: `(a password, but not one the page held when you were asked: 16
+characters)`. A page can put anything there, so say no unless you know why.
+Headers the page added are shown by name and length. Of cookies you are told
+only that they go along, yes or no; in the question about a form, yes means that
+the browser has some for that address.
+
+A site whose name holds a known password is not asked about, because you could
+not see where it goes. After more than 500 different passwords, or 64 KB of
+them, in one job nothing more is asked. The same passwords are hidden in what
+the job reads of a page and on the timeline. For this the core keeps them in
+memory while the job's browser lives, and never on disk.
+
+**What this does not cover.** Names of fields and the path of an address are
+always shown, so a page that puts a password there is caught only if a field
+held it. That is also so for a field of the shown form that a script fills with a
+password from somewhere else. A password in a frame from another site, in a
+closed shadow root, or in a field that a script filled and emptied again between
+two looks is not seen. Nor is one that a page writes in some other way, such as
+in pieces or encrypted. The question before `browser open` hides known passwords
+but nothing by its name, and a text field the job reads is shown with its value
+whatever it is called. Pictures and saved pages are as the page made them.
 
 The words of a page come to the model as data between two marks that are new
 each time, on one line and without hidden characters where they could pass for

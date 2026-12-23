@@ -58,6 +58,26 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The job browser hides passwords by what they are
+
+- After a third review. Until now only a field's name hid a password in a question, so one called `pwd` or `k` that a
+  redirect or a script sent on was written out, and holders of named tokens can read questions.
+- `job-browser-passwords.ts` keeps what password fields held, in memory, and finds it again in a text, also encoded.
+  `job-browser.ts` collects it in every frame of the page's own process (`HELD_PASSWORDS` in `job-browser-page.ts`).
+- Chrome answers nothing about a page that is on its way to another one. So the script that presses also reads the
+  password fields and what the form sends, and only those values may be written out while the page leaves.
+- `job-browser-words.ts` writes the body, the type and the address of a question. A value is written out only if it is a
+  field of the form the owner was shown, going to that form's site. Everything else is a kind and a length. If you add a
+  new kind of body, let it fall to the length first.
+- A question also has the type of an empty body, the length of each added header, and `cookies: yes` or `no`. A form
+  that takes cookies after a question that said `no` is asked about again.
+- The names that hide a value (`isPasswordName`) are for questions and addresses only. What the job may type into is
+  still up to `looksSecret` in `browser.ts`, which the chats' browser shares.
+- What is not covered is listed in [BROWSER.md](BROWSER.md#passwords-in-a-question). This replaces what the entry below
+  says about headers, cookies and frames.
+- Not tried: a real model, real websites (so not how often a described value is too little to decide on), macOS,
+  Windows, Chromium or another browser, Docker, and a phone.
+
 ### 2026-12-23 · drew-codes-things · The job browser ends with its job, and says more about passwords
 
 - After a second review of the two entries below. A stop, the core closing or a failed start closes the gate, then
