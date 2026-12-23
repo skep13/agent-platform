@@ -56,8 +56,12 @@ The address, the token, its name and the notification choice are one entry:
 
 **Sign out** removes that entry first, then wipes the web view's cookies, storage and cache and the
 notifications on show, and then ends the token on the core. Each step runs even when another one
-fails. When something could not be wiped, or the core did not confirm that the token has ended, the app's
-first page says so and offers to wipe again. If the computer still lists the token, end it there.
+fails. When something could not be wiped, the app's first page says so and offers to wipe again.
+
+The token may still be valid when the core did not confirm that it has ended: the core was away, or the kept
+entry could not be read, so the app did not know which core to ask. The first page then says so until you tap
+**Go on**, also after another wipe and after the app was closed. For that the app keeps a short note without the
+address or the token. End the token on the computer, in the list under **Phone app** or with `annex token revoke`.
 
 At each start the app checks the token with the core, opens the core's page and signs in with it.
 The page trades the token for its usual session cookie and drops it from the address.
@@ -77,12 +81,21 @@ A page of the paired core can call six functions, and nothing else of the phone:
 They are open only to the paired address, and each call checks again that the window shows that
 address at `/`, so a shared page or a preview from the same core cannot use them. A frame inside the
 page, such as a preview in the desktop view, cannot either: each call has to carry a key that the app
-makes at every start and gives only to the page at the top.
+makes anew each time the page at the top loads, and gives only to that page. The key of an earlier load is refused.
+After you sign out, going back cannot open the core's page again.
 
 No page gets the camera, the microphone, the location or the screen: the app refuses every such
-request without asking you. Only the app's own scanner, on its first page, uses the camera. Pairing
-belongs to that page too. Links to other sites open in the
+request without asking you. Only the app's own scanner, on its first page, uses the camera. One way
+is left on Android: when you tap a file field that a page marks with `capture`, the web view may ask you for the
+camera and open the phone's camera app. The page gets only the picture you take and confirm there. The core's own
+pages have no such field; a preview could.
+
+Pairing belongs to the first page too. Links to other sites open in the
 phone's browser. No other app can start a pairing: the app registers no link of its own.
+
+In the app, the core's page loads nothing over plain http except from the core itself, so a picture in an
+answer that points to an `http` address stays empty. Previews and shared pages follow
+[their own rules](API.md#previews), and take from elsewhere only what comes over https, if anything.
 
 ## Notifications
 
@@ -110,12 +123,17 @@ its own parts on the first build. The APK is for 64-bit ARM phones, Android 8 or
 debug key made for that build and thrown away, so a new build does not install over an older one: remove
 the old app first.
 
-A release APK, minified and **not signed**, so no phone installs it as it is:
+A release APK, minified and **not signed**, so no phone installs it as it is, and after any build the tests of
+the Android code that need no phone:
 
 ```bash
-export ANDROID_HOME="$HOME/Android/Sdk" NDK_HOME="$HOME/Android/Sdk/ndk/28.2.13676358"
-npm -w @agent-platform/mobile run tauri -- android build --apk --target aarch64 --ci
+npm -w @agent-platform/mobile run android:release
+npm -w @agent-platform/mobile run android:test
 ```
+
+Build through these scripts, not with `tauri` itself: they give the folders of your computer other names in the
+app (`/home`, `/annex`, `/cargo`), and fail when the finished file still names your home folder, the
+repository or the folders of Rust.
 
 | Build | File, under `apps/mobile/src-tauri/gen/android/app/build/outputs/apk/universal/` | Size |
 |---|---|---|
@@ -175,10 +193,9 @@ in the repository. Fees and store rules change; check them when you get there.
    `com.skep13.annex.phone`) in `src-tauri/tauri.conf.json`. The id cannot change after the first
    upload. Changing it means running `tauri android init` again and carrying over the edits
    in `gen/android`.
-2. **Owner:** write a privacy policy page. The app itself sends data only to the core its user paired. On
-   Android the scanner is Google's, through Play services, and its library brings Google's own service for
-   sending usage numbers into the app (`com.google.android.datatransport`). Say so there and in the data
-   safety form, or have the scanner replaced.
+2. **Owner:** write a privacy policy page. The app sends data only to the core its user paired. Its scanner works
+   on the phone: on Android with CameraX and [ZXing](https://github.com/zxing/zxing) (both Apache 2.0), without a
+   Google service, on an iPhone with the system's own.
 3. **Owner:** set up a core the reviewers can pair with, with nothing private on it, and put the steps in the
    review notes. A pairing code lasts 5 minutes, so they need a way to get a fresh one. Without a core
    the app shows only its pairing page, and a store may refuse an app that is mostly a web page.
@@ -190,7 +207,7 @@ in the repository. Fees and store rules change; check them when you get there.
    run a closed test before they can publish.
 2. **Owner:** make an upload key and keep it, with its password, outside the repository:
    `keytool -genkeypair -v -keystore upload.jks -keyalg RSA -keysize 4096 -validity 10000 -alias upload`.
-3. Build with `npm -w @agent-platform/mobile run tauri -- android build --aab`, using NDK r28 or newer, and sign the
+3. Build with `npm -w @agent-platform/mobile run android:bundle`, using NDK r28 or newer, and sign the
    bundle with `jarsigner -keystore upload.jks <file>.aab upload`.
 4. **Owner:** create the app, accept Play App Signing, fill in the listing, the data safety form and the
    content rating, and upload to the internal test track first.
@@ -210,18 +227,26 @@ in the repository. Fees and store rules change; check them when you get there.
 
 Tested: the pairing codes, routes and QR code; the address rules, which the core and the app check against the same
 list; pairing, the http proof, sign-out and the kept entry against a stand-in core; the page's side
-of the app; and the lists of permissions. The app's own commands are tested without a window: which page may call them, and that
-signing out wipes. The same app was also built for Linux and driven against a real core
-on a private address: pairing, what the core's page may and may not call, share links, a revoked token, a restarted
-core and signing out. That build keeps the token in memory only and has no scanner; it is for trying, not for use.
+of the app, its first page among them; and the lists of permissions. The app's own commands are tested without a
+window: which page may call them and with which key, and that signing out wipes, warns and closes the way back.
+
+The Android code that needs no phone is tested on the computer. The scanner's reader reads the codes that the pairing page
+draws, in pictures made by the test: at normal and small size, turned, and with noise. The encryption of the kept
+entry and the order of the wipe run with a stand-in for the phone's key store and web view.
+
+The same app was also built for Linux and driven against a real core
+on a private address: pairing, what the core's page may and may not call, a new key at each load, a picture over plain
+http, share links, a revoked token, a restarted core, signing out and going back. That build keeps the token in memory
+only and has no scanner; it is for trying, not for use.
 
 Built on Linux on 2026-12-23, and read with the SDK's own tools: the debug and the release APK for Android.
 
 - They ask for the network and its state, the camera and notifications. The debug one also asks for the local network, for Tauri's development server.
 - Only the app's own screen is open to other apps. The one other exported part, AndroidX's profile installer, answers only to `adb`.
+- No service of Google's is in them, and neither names a folder of the computer that built it.
 - Backups are off, http is allowed (the app itself refuses it except as [above](#which-addresses-work)), and the oldest Android is 8.
 - A camera is not required. The minified build still has every function that the Rust side calls by name, the ones of the wipe among them.
 
-Not tested: the app on a phone or an emulator, so none of its Android code has ever run: the wipe, the scanner, the Keystore,
-notifications, and the refusal of the camera. Nor any build for iPhone, the CI jobs, the Keychain code, a page over http
+Not tested: the app on a phone or an emulator, so nothing of it has run on Android: the wipe, the scanner with a
+real camera, the Keystore, notifications, the refusal of the camera, and the way back. Nor any build for iPhone, the CI jobs, the Keychain code, a page over http
 inside the iPhone app, and both stores.

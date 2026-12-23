@@ -310,7 +310,8 @@ Some later pieces were built first, to make it usable every day.
 - Native mobile app (Tauri) through TestFlight and the stores. **The Android app builds; nothing has run on a phone yet**
   (2026-12-23, `apps/mobile`, [MOBILE.md](MOBILE.md)): pairing with a one-time code (`annex phone`), a
   named token in the phone's key store, https except to private addresses you confirm, and a sign-out
-  that wipes the phone. Not tried: any iPhone build, or the app on a real phone. Left for the owner:
+  that wipes the phone and says when the token may still be valid. Its scanner on Android is ZXing, without a Google
+  service. Not tried: any iPhone build, or the app on a real phone. Left for the owner:
   the store accounts, signing and listings, and push through Apple and Google.
 - Read-only share links for tasks and previews (built 2026-12-23: a fixed copy
   behind a random link that ends after 7 days, 30 at most, and can be revoked;

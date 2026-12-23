@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · Phone app: the small points of the second review
+
+- Signing out with an entry that cannot be read, or while the core is away, says that the token may still be valid and where
+  to end it. The warning stays until it is dismissed, also after the app was closed (`link/src/phone.rs`).
+- Each load of the top page gets a new key from the app (`page_loaded` in `src/lib.rs`), so the page asks for it:
+  `await window.__ANNEX_PHONE_APP__.key()`. After signing out, going back leads to the first page.
+- Android reports a cache that could not be cleared. The entry, the wipe and the QR reader are Kotlin classes of their own, with tests
+  that need no phone: `android:test`, after a build.
+- The scanner on Android is ours, on CameraX and ZXing core (Apache 2.0), under the old plugin's name and calls. The Tauri
+  plugin stays for the iPhone only. The merged manifest names no Google service.
+- Build through `scripts/android.mjs` (`android:debug`, `android:release`, `android:bundle`): it renames the folders of your computer
+  in the app and fails when the finished file still names one. A plain `tauri android build` does neither.
+- In the app the core's page loads nothing over plain http from elsewhere. A file field with `capture` can still ask for the camera on
+  Android, as the web view library handles it itself; [MOBILE.md](MOBILE.md#what-the-page-may-ask-of-the-phone) says so.
+- Not tried: the app on any phone or emulator, so not the new scanner with a real camera, nor the wipe, the Keystore or the way back on
+  Android; any iPhone build; the CI jobs; and `android:bundle`.
+
 ### 2026-12-23 · drew-codes-things · Phone app: fixes after a review, and the first Android build
 
 - Signing out wiped no web data on Android, as its first step always failed and ended it. Now every step runs, the kept
