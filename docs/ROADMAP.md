@@ -74,8 +74,8 @@ Some later pieces were built first, to make it usable every day.
   browser, or an installed service.
 - **A browser for coding jobs (2026-12-23):** off by default. It uses the
   installed Chrome with an empty profile for each job, behind a gate that keeps
-  it off private addresses, and asks before anything that can send
-  ([BROWSER.md](BROWSER.md)). Tried on Linux with Chrome only, against small
+  it off private addresses and lets nothing be sent without a yes for exactly
+  that request ([BROWSER.md](BROWSER.md)). Tried on Linux with Chrome only, against small
   local servers and a stand-in for the model.
 
 ### M0 – Skeleton (done)

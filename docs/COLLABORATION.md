@@ -58,6 +58,25 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-23 · drew-codes-things · The job browser's gate judges every request
+
+- After a security review of the entry below. The gate (`job-browser-gate.ts`) now sees single requests, also inside
+  `https`: it ends the browser's side of TLS itself with a certificate made in memory
+  (`job-browser-certificate.ts`), and checks the site's certificate with Node. Without this, what an `https` page
+  sends as it is closed could not be stopped: Chrome lets those requests past its own debugging hooks.
+- Any request but `GET` and `HEAD` needs the owner's yes for exactly that request, or matches the form the owner was
+  shown (`job-browser-sends.ts`). So a button whose script sends something asks twice: for the press, then for what
+  is sent.
+- A host of `--local-site` needs a one-time ticket that only its own pages get, and has a browser context of its own.
+- Everything from a page that the owner or the model sees goes through `fromPage` in `job-browser-words.ts`.
+- `isPrivateAddress` in `web-policy.ts` has the stricter list now, and the gate uses it: one list for both.
+- A `local-only` job asks before every new address, also on listed sites.
+- The gate has a test with 700 malformed answers and requests from a fixed seed.
+- Seen, not changed: `push.ts` still has reserved ranges of its own beside `isPrivateAddress`.
+- Not tried: a real model, real websites (so not how many of them mind losing `POST`, `OPTIONS`, WebSockets or
+  HTTP/2), macOS, Windows, Chromium or another browser, Docker, and a phone. That Chrome's own calls are switched off
+  was seen by hand with Chrome 159; another version may make others, which the gate refuses.
+
 ### 2026-12-23 · drew-codes-things · A browser for coding jobs
 
 - [BROWSER.md](BROWSER.md) says what it does. Off by default (`browser.jobs`), owner token only, one per job.

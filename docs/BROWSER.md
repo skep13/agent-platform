@@ -29,7 +29,7 @@ annex code "Read the release notes on docs.example and update our config" \
 |---|---|
 | `--browser` | Gives the job a browser. Every address is put to you |
 | `--site <name>` | Pages of this site open without a question. Repeat it for more |
-| `--local-site <host[:port]>` | A host on your own network the job may reach. Repeat it for more, at most 10 |
+| `--local-site <host[:port]>` | A host on your own network the job may open. Repeat it for more, at most 10 |
 
 A site covers its subdomains too: `docs.example` also opens `api.docs.example`.
 `--site "*"` is every public site, so nothing the job reads is put to you; its
@@ -51,8 +51,11 @@ the container and the browser runs on the host.
 | read a page of a listed site or host, scroll, take a picture | no |
 | save a page or a picture as a new file in its checkout | no, it is part of the changes you review |
 | open any other address | every time, with the whole address |
+| open a new address in a `local-only` job, also on a listed site or host | every time it is new, with the whole address |
 | open a link or address that reads as if it does something (`Delete`, `/logout`) | every time |
-| press a button, tick a box, type or choose something | every time, with the address of the page, the words on the control and the text |
+| press a button, tick a box, type or choose something | every time, with the address of the page, all the words on the control and the text |
+| send a form | in the same question: where it goes and every value in it, a password only as "a password" |
+| send anything else after a step you allowed (a script's `POST`, a redirect that sends the form on) | every time, with the method, the address and what is sent, at most 5 per step |
 | fill in a password, a code or a card number, or upload a file | it cannot |
 
 These questions are at the `publish` [tier](API.md#safety-tiers-and-approvals):
@@ -61,25 +64,59 @@ the control changes while you decide, nothing is done and the job has to read
 the page again. A question too long to show whole is not asked, and the step is
 refused.
 
+**Nothing is sent without a yes for exactly that.** To send is any request but
+`GET` and `HEAD`. A page that sends when nobody pressed anything, from a frame
+or a worker, or as it is left, is refused without a question. If a form changes
+after you said yes, you are asked again with what it really sends. What cannot
+be shown whole, such as a file or a long text, is refused. This also stops the
+statistics many sites send, and pages that load their content with `POST` or
+ask the server first with `OPTIONS` stay partly empty.
+
 The words of a page come to the model as data between two marks that are new
-each time. A page cannot answer a question: only your answer does. A page's own
+each time, on one line and without hidden characters where they could pass for
+something else. Addresses a page was refused are between the marks too. A page cannot answer a question: only your answer does. A page's own
 question box ("Are you sure?") is always answered no.
 
 **A listed site can still receive things.** Opening an address sends that
 address to the site, so list only sites you would trust with what the job
 knows. Pages also load pictures, scripts and frames from other public sites, as
-in any browser, and those are not put to you.
+in any browser, and those are not put to you, also not in a `local-only` job. A
+page could put what it knows into the address of a picture. In a `local-only`
+job a page does not go on to another address by itself: the job has to ask.
 
 ## The gate
 
 All traffic of the browser goes through a small proxy inside the core, on this
-machine only: every page, frame, window and worker. For each connection it
-looks the name up once, refuses private, local and reserved addresses, connects
-to the address it checked, and checks the address it is really connected to. A
+machine only: every page, frame, window and worker. For each request it looks
+the name up once, refuses private, local and reserved addresses, connects to
+the address it checked, and checks the address it is really connected to. A
 name that leads to your router is refused, whatever the name is.
 
-A host you list with `--local-site` can be reached, by the job or by a page of
-that host, but not by a page from elsewhere. The core itself is never reached.
+To see what is sent over `https` as well, the gate opens those connections
+itself. This browser, and no other, trusts a certificate the gate makes for it
+in memory at each start; the gate checks the certificate of the real site, and
+refuses the site if it is not good. It knows the public certificate authorities
+that come with Node, so a site with a certificate of your own is refused unless
+`NODE_EXTRA_CA_CERTS` names it for the core.
+
+A host you list with `--local-site` answers only its own pages, and only while
+the job is on them. Each such host gets a browser session of its own that ends,
+with its cookies and open connections, when the job goes elsewhere; the
+public sites share another one. A page from elsewhere, a frame, a redirect or a
+page already left does not reach the host, and frames from elsewhere are not
+shown on its pages. The core itself is never reached.
+
+The gate also refuses live connections (WebSockets), because what goes over
+them cannot be put to you, and service workers, because they go on after their
+page. It takes at most 64 KB of headers, waits 30 seconds for an answer and 60
+for more of it, and ends a request after 10 minutes.
+
+Addresses that would start another program (`mailto:`, `tel:`, `vscode:` and
+every kind but `http` and `https`) are blocked in the browser, also when they
+are pressed; the page may be gone after one. There are no extensions. Chrome's
+own calls to its maker are switched off where there is a switch, and the gate
+refuses any other it sees over `https`, without telling the job. That includes
+the check behind Chrome's warnings about dangerous sites, so there are none.
 
 Each browser starts with an empty profile in the core's data folder, with no
 sign-ins, and with a home folder of its own. On Linux the browsers share one
@@ -96,7 +133,7 @@ start.
 | `pages` | 50 pages opened | 1 to 1000 |
 | `minutes` | 15 minutes open, not counting the time it waits for you | 1 to 240 |
 | `memoryMB` | 1500 MB for Chrome and all its processes | 300 to 32768 |
-| `megabytes` | 200 MB of traffic, both ways | 1 to 10000 |
+| `megabytes` | 200 MB of traffic with the sites, both ways, headers included | 1 to 10000 |
 
 At a limit the browser closes and the timeline says which one it was. The job
 goes on without it. The limits count again when you send the job a message and
@@ -112,6 +149,7 @@ for the owner token only.
 ## What it cannot do
 
 - Sign in, upload, download, or agree to a page's own question box.
+- Keep a live connection open, or run a service worker.
 - List the controls inside a frame or a shadow root. A picture shows them.
 - Tell every risky link from its words: the words it knows are mostly English.
   A site that changes something on a plain visit to an ordinary address would
