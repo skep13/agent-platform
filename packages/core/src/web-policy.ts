@@ -52,7 +52,7 @@ export function isPrivateAddress(ip: string): boolean {
   return true; // not an address at all: refuse
 }
 
-const listed = (host: string, sites: string[]) => sites.some((s) => s === "*" || host === s || (s.startsWith("*.") ? host.endsWith(s.slice(1)) : host.endsWith(`.${s}`)));
+export const listed = (host: string, sites: string[]) => sites.some((s) => s === "*" || host === s || (s.startsWith("*.") ? host.endsWith(s.slice(1)) : host.endsWith(`.${s}`)));
 
 export type Lookup = (host: string) => Promise<string[]>;
 const defaultLookup: Lookup = async (host) => (await dnsLookup(host, { all: true })).map((a) => a.address);
