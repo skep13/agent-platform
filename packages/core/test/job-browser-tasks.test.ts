@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { Auth } from "../src/auth.js";
 import { findChrome } from "../src/browser.js";
 import { normalizeConfig } from "../src/config.js";
@@ -69,7 +69,7 @@ async function core({ settings = { enabled: true }, vision = false, steps = [], 
     return tasks.get(id)!;
   };
   const toolNames = () => (asked[0]?.tools ?? []).map((tool) => tool.name).filter((name) => name.startsWith("browser_"));
-  return { ask, asked, ended, owner, phone, replies, start, tasks, toolNames };
+  return { ask, asked, ended, owner, phone, registry, replies, start, tasks, toolNames };
 }
 
 const events = <T extends TaskEvent["type"]>(task: Task, type: T) => task.events.filter((e): e is Extract<TaskEvent, { type: T }> => e.type === type);
@@ -113,6 +113,18 @@ describe("who may give a job a browser", () => {
     const seeing = await core({ vision: true });
     await seeing.ended((await seeing.start()).body.id);
     expect(seeing.toolNames()).toContain("browser_picture");
+  });
+
+  it("never hands a job with a browser to a subscription, which runs its own tools", async () => {
+    const on = await core();
+    const picked = vi.spyOn(on.registry, "pickTaskWorker");
+    const mayBeSubscription = async (over: Record<string, unknown>) => {
+      picked.mockClear();
+      await on.ended((await on.start(over)).body.id);
+      return new Set(picked.mock.calls.map(([, withSubscriptions]) => withSubscriptions));
+    };
+    expect(await mayBeSubscription({ browser: undefined })).toEqual(new Set([true]));
+    expect(await mayBeSubscription({})).toEqual(new Set([false]));
   });
 
   it("takes the browser away from a job a named token has written in", async () => {

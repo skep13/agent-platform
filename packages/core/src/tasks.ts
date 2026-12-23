@@ -1367,7 +1367,6 @@ export class TaskStore extends EventEmitter {
       },
     });
     this.browsers.set(task.id, browser);
-    signal.addEventListener("abort", () => void browser.close(), { once: true });
     return browser;
   }
 
