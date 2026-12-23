@@ -250,6 +250,12 @@ export interface StoredSecret {
   changed?: ChangedProgram[];
 }
 
+export interface RunningCommand {
+  id: string;
+  what: string;
+  since: string;
+}
+
 export interface ChangedProgram {
   program: string;
   path: string;

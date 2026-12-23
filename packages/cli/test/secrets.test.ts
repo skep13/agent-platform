@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { parseInvocation, USAGE } from "../src/args.js";
 import { renderEvent } from "../src/render.js";
+import { LIMITS } from "../src/secret-command.js";
 import { readSecretFrom } from "../src/secret-input.js";
 import { cli, startCore, type Core } from "./harness.js";
 
@@ -67,6 +69,62 @@ describe("annex secret against a core", () => {
       expect(refused).toMatchObject({ code: 1 });
       expect(refused.err).toContain("nothing was stored");
     }
+  });
+
+  describe("while programs run that started without the shield", () => {
+    const set = ["secret", "set", "github", "--hosts", "api.github.com"];
+    const listing = (...ids: string[]) => ({ secrets: [], canStore: true, problem: null, running: ids.map((id) => ({ id, what: `node ${id}.js`, since: "2026-12-23T10:00:00.000Z" })) });
+    const attempt = async (args: string[], extra: Partial<Parameters<typeof cli>[2]> = {}, later = listing("c1")) => {
+      const sent: Record<string, unknown>[] = [];
+      let asked = 0;
+      const fetch = async (_url: unknown, init?: RequestInit) => {
+        if (init?.method !== "PUT") return Response.json(asked++ ? later : listing("c1"));
+        sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return later.running.length > 1 ? Response.json({ error: "still running" }, { status: 409 }) : Response.json({ secret: { name: "github", hosts: ["api.github.com"], programs: [], projects: [], jobs: [] } });
+      };
+      const result = await cli([...set, ...args], "http://127.0.0.1:9", { env: { ANNEX_TOKEN: "x" }, readSecret: async () => VALUE, fetch: fetch as typeof globalThis.fetch, ...extra });
+      return { ...result, sent };
+    };
+
+    it("lists them and asks, before it asks for the value", async () => {
+      for (const [answer, choice] of [["s", { stopRunning: true }], ["keep", { keepRunning: ["c1"] }]] as const) {
+        const order: string[] = [];
+        const done = await attempt([], { askOnce: async () => (order.push("what runs"), answer), readSecret: async () => (order.push("value"), VALUE) });
+        expect(done.out).toContain("node c1.js, since 2026-12-23T10:00:00.000Z");
+        expect(done.sent).toEqual([expect.objectContaining(choice)]);
+        expect(order).toEqual(["what runs", "value"]);
+      }
+    });
+
+    it("sends nothing without an answer", async () => {
+      for (const askOnce of [async () => "", async () => "no", () => Promise.reject(new Error("closed"))]) expect(await attempt([], { askOnce })).toMatchObject({ code: 1, sent: [] });
+      const unattended = await attempt([]);
+      expect(unattended).toMatchObject({ code: 1, sent: [] });
+      expect(unattended.err).toContain("node c1.js");
+      expect(unattended.err).toContain("--stop-running");
+    });
+
+    it("takes the answer as an option, and only one of the two", async () => {
+      expect((await attempt(["--stop-running"])).sent).toEqual([expect.objectContaining({ stopRunning: true })]);
+      expect((await attempt(["--keep-running"])).sent).toEqual([expect.objectContaining({ keepRunning: ["c1"] })]);
+      expect(() => parse([...set, "--stop-running", "--keep-running"])).toThrow(/not both/);
+    });
+
+    it("names what started in the meantime", async () => {
+      const refused = await attempt(["--keep-running"], {}, listing("c1", "c2"));
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain("node c2.js");
+      expect(refused.err).not.toContain("node c1.js");
+    });
+  });
+
+  it("says what stays outside the protection before it asks for the value, in the words of the page", async () => {
+    let before = "";
+    const out: string[] = [];
+    await owner(["secret", "set", "github", "--hosts", "api.github.com"], { out: (text) => out.push(text), readSecret: async () => ((before = out.join()), VALUE) });
+    expect(before).toContain(LIMITS);
+    expect(readFileSync(new URL("../../../apps/web/src/secrets-panel.tsx", import.meta.url), "utf8")).toContain(LIMITS);
+    await owner(["secret", "remove", "github"]);
   });
 
   it("does not even ask for the value when the server's address is not encrypted", async () => {

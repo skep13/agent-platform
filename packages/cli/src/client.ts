@@ -3,8 +3,8 @@ import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
 import type { AlertEntry, RunComparison, RunDetail, RunSummary, WatcherView } from "./runs-view.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, Share, SharedItem, ShareReach, StoredSecret } from "./types.js";
-import type { SecretSettings } from "./secret-args.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, Share, SharedItem, ShareReach, RunningCommand, StoredSecret } from "./types.js";
+import type { RunningChoice, SecretSettings } from "./secret-args.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -368,11 +368,11 @@ export class Client {
     await this.call<{ revoked: string }>("DELETE", `/api/tokens/${encodeURIComponent(name)}`);
   }
 
-  secrets(): Promise<{ secrets: StoredSecret[]; canStore: boolean; problem: string | null }> {
+  secrets(): Promise<{ secrets: StoredSecret[]; canStore: boolean; problem: string | null; running?: RunningCommand[] }> {
     return this.call("GET", "/api/secrets");
   }
 
-  async setSecret(name: string, settings: SecretSettings & { value: string }): Promise<StoredSecret> {
+  async setSecret(name: string, settings: SecretSettings & RunningChoice & { value: string }): Promise<StoredSecret> {
     return (await this.call<{ secret: StoredSecret }>("PUT", `/api/secrets/${encodeURIComponent(name)}`, settings)).secret;
   }
 

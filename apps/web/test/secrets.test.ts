@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Task } from "../src/api";
 import { TaskView, type TaskActions } from "../src/App";
-import { fieldsOf, NO_FIELDS, secretBody, SecretsForm, type SecretsState, type StoredSecret } from "../src/secrets-panel";
+import { choiceFor, fieldsOf, isNewSince, LIMITS, NO_FIELDS, secretBody, SecretsForm, type SecretsState, type StoredSecret } from "../src/secrets-panel";
 
 const at = "2026-12-23T00:00:00.000Z";
 const VALUE = "tok_4Zt9QmX27vLpRb81";
@@ -32,6 +32,27 @@ describe("the secrets panel", () => {
 
   it("says which listed program changed", () => {
     expect(form({ secrets: [stored({ changed: [{ program: "gh", path: "/usr/bin/gh", what: "it is no longer there" }] })] })).toContain("gh (/usr/bin/gh) changed: it is no longer there.");
+  });
+
+  it("says what stays outside the protection before Save", () => {
+    const html = form({});
+    expect(html).toContain(LIMITS);
+    expect(html.indexOf(LIMITS)).toBeLessThan(html.indexOf(">Save<"));
+  });
+
+  it("names the programs that run without the shield, and saves only with a choice", () => {
+    const running = [{ id: "c1", what: "npm run watch", since: at }];
+    const html = form({ running });
+    expect(html).toContain("npm run watch");
+    expect(html).toContain("Stop them and save");
+    expect(html).toContain("Let them go on and save");
+    expect(html).not.toContain(">Save<");
+    expect(choiceFor("stop", running)).toEqual({ stopRunning: true });
+    expect(choiceFor("keep", running)).toEqual({ keepRunning: ["c1"] });
+    expect(choiceFor(undefined, running)).toEqual({});
+    expect(isNewSince(running, running)).toBe(false);
+    expect(isNewSince(running, [])).toBe(false);
+    expect(isNewSince(running, [...running, { ...running[0]!, id: "c2" }])).toBe(true);
   });
 
   it("offers no form where nothing can be stored, and says why", () => {

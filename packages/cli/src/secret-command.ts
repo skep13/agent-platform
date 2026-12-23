@@ -1,11 +1,14 @@
 import type { Client } from "./client.js";
 import { RequestError } from "./errors.js";
 import { printable } from "./printable.js";
-import type { SecretCommand } from "./secret-args.js";
+import type { RunningChoice, SecretCommand, WhatRuns } from "./secret-args.js";
 import { isLoopbackServer } from "./token.js";
-import type { StoredSecret } from "./types.js";
+import type { RunningCommand, StoredSecret } from "./types.js";
 
 type Print = (text: string) => void;
+type Ask = (question: string) => Promise<string>;
+
+export const LIMITS = "Two things stay outside the protection: Podman can see your home folder, and a project file that is a hard link to a file elsewhere is that same file, so a change to one changes both.";
 
 const mayUse = ({ projects, jobs }: StoredSecret): string => {
   const parts = [...(projects.length ? [`projects ${projects.join(", ")}`] : []), ...(jobs.length ? [`jobs ${jobs.join(", ")}`] : [])];
@@ -33,7 +36,34 @@ async function valueFor(name: string, readSecret: ((question: string) => Promise
   return value;
 }
 
-export async function secretCommand(client: Client, command: SecretCommand, print: Print, json: boolean, readSecret?: (question: string) => Promise<string>): Promise<void> {
+const named = (running: RunningCommand[]): string => printable(running.map(({ what, since }) => `  ${what}, since ${since}`).join("\n"));
+
+async function whatToDoWith(running: RunningCommand[], given: WhatRuns | undefined, ask: Ask | undefined, print: Print): Promise<RunningChoice> {
+  if (!running.length) return {};
+  const keepThese: RunningChoice = { keepRunning: running.map(({ id }) => id) };
+  if (given !== undefined) return given === "stop" ? { stopRunning: true } : keepThese;
+  const list = `These programs started before a secret was stored and could read it:\n${named(running)}`;
+  if (!ask) throw new RequestError(`${list}\nNothing was stored. Add --stop-running to stop them, or --keep-running to let them go on.`);
+  print(list);
+  const answer = (await ask("Stop them, or let them go on knowing that? [s]top, [k]eep, anything else stores nothing: ").catch(() => "")).trim().toLowerCase();
+  if (answer === "s" || answer === "stop") return { stopRunning: true };
+  if (answer === "k" || answer === "keep") return keepThese;
+  throw new RequestError("Nothing was stored, and nothing was stopped.");
+}
+
+async function store(client: Client, name: string, settings: Parameters<Client["setSecret"]>[1]): Promise<StoredSecret> {
+  try {
+    return await client.setSecret(name, settings);
+  } catch (e) {
+    if (!(e instanceof RequestError) || e.status !== 409) throw e;
+    const { running = [] } = await client.secrets();
+    const started = running.filter(({ id }) => !settings.keepRunning?.includes(id));
+    if (!started.length) throw e;
+    throw new RequestError(`Another program started meanwhile and could read the secret:\n${named(started)}\nNothing was stored. Run the command again.`, e.status);
+  }
+}
+
+export async function secretCommand(client: Client, command: SecretCommand, print: Print, json: boolean, readSecret?: Ask, ask?: Ask): Promise<void> {
   if (command.name === "secrets") {
     const listed = await client.secrets();
     if (json) return print(JSON.stringify(listed, null, 2));
@@ -45,6 +75,9 @@ export async function secretCommand(client: Client, command: SecretCommand, prin
     return print(json ? JSON.stringify({ removed: command.secret }) : `Removed ${command.secret}. If it may have been seen anywhere, also revoke it where it was made.`);
   }
   refuseInClear(client.server);
-  const secret = await client.setSecret(command.secret, { ...command.settings, value: await valueFor(command.secret, readSecret) });
+  print(json ? JSON.stringify({ warning: LIMITS }) : LIMITS);
+  const { running = [] } = await client.secrets();
+  const choice = await whatToDoWith(running, command.running, ask, print);
+  const secret = await store(client, command.secret, { ...command.settings, ...choice, value: await valueFor(command.secret, readSecret) });
   print(json ? JSON.stringify({ secret }, null, 2) : `Stored.\n${describe(secret)}`);
 }

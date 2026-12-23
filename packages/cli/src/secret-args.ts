@@ -11,6 +11,13 @@ export interface SecretSettings {
   trustPrograms?: boolean;
 }
 
+export interface RunningChoice {
+  stopRunning?: boolean;
+  keepRunning?: string[];
+}
+
+export type WhatRuns = "stop" | "keep";
+
 export interface SecretFlags {
   hosts?: string;
   header?: string;
@@ -20,9 +27,11 @@ export interface SecretFlags {
   jobs?: string;
   tokens?: boolean;
   "trust-programs"?: boolean;
+  "stop-running"?: boolean;
+  "keep-running"?: boolean;
 }
 
-export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings } | { name: "secretRemove"; secret: string };
+export type SecretCommand = { name: "secrets" } | { name: "secretSet"; secret: string; settings: SecretSettings; running?: WhatRuns } | { name: "secretRemove"; secret: string };
 
 export const SECRET_USAGE = `  secrets                       List stored secrets and who may use them, never a value
   secret set <name> [secret options]
@@ -41,9 +50,12 @@ Secret options (lists are separated by commas):
   --jobs <ids>          Single chats, tasks or scheduled jobs that may use it
   --tokens              Also where a named token took part (default: never)
   --trust-programs      You know the listed programs print no environment, change no
-                        text for an agent and start no other program`;
+                        text for an agent and start no other program
+  --stop-running        Stop the programs that already run and could read the secret
+  --keep-running        Let them go on, knowing that they could read it
+                        (without either you are asked, in a terminal)`;
 
-const FLAG_NAMES: (keyof SecretFlags)[] = ["hosts", "header", "programs", "env", "projects", "jobs", "tokens", "trust-programs"];
+const FLAG_NAMES: (keyof SecretFlags)[] = ["hosts", "header", "programs", "env", "projects", "jobs", "tokens", "trust-programs", "stop-running", "keep-running"];
 
 export function secretFlagsGiven(flags: SecretFlags): string[] {
   return FLAG_NAMES.filter((name) => flags[name] !== undefined).map((name) => `--${name}`);
@@ -76,5 +88,7 @@ export function buildSecretCommand(positionals: string[], flags: SecretFlags): S
     return { name: "secretRemove", secret };
   }
   if (flags.hosts === undefined && flags.programs === undefined) throw new UsageError("Say where it may be used: --hosts, or --programs with --env");
-  return { name: "secretSet", secret, settings: settingsFrom(flags) };
+  const [stops, keeps] = [flags["stop-running"], flags["keep-running"]];
+  if (stops && keeps) throw new UsageError("Give --stop-running or --keep-running, not both");
+  return { name: "secretSet", secret, settings: settingsFrom(flags), ...(stops ? { running: "stop" } : keeps ? { running: "keep" } : {}) };
 }
