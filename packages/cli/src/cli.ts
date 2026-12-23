@@ -10,6 +10,7 @@ import { defaultServiceHost, installService, uninstallService, type ServiceHost 
 import { installSystemService, uninstallSystemService } from "./system-service.js";
 import { printable } from "./printable.js";
 import { runCommand } from "./runs-view.js";
+import { shareCommand, sharesCommand, unshareCommand } from "./share-command.js";
 import { renderActions, renderPullRequest, renderQueue, renderDiff, renderEvent, renderList, renderProject, renderProjects, renderTokens, renderOutcome, renderTask, shortId } from "./render.js";
 import { spawn } from "node:child_process";
 import { clearTokenWarning, isLoopbackServer, readTextFileIfPresent, resolveToken, sendsTokenInClear, type ReadTextFile } from "./token.js";
@@ -247,6 +248,12 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       print(json ? JSON.stringify({ tasks }, null, 2) : renderList(tasks));
       return;
     }
+    case "share":
+      return shareCommand(client, command, print, json, io);
+    case "shares":
+      return sharesCommand(client, print, json);
+    case "unshare":
+      return unshareCommand(client, command.id, print, json);
     case "show": {
       const task = await client.task(await client.resolveId(command.id));
       printTask(task, renderTask(task));

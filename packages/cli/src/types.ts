@@ -219,3 +219,18 @@ export type ChatEvent =
   | { type: "mode"; mode: "plan" | "build" }
   | { type: "model"; model: string }
   | { type: "handoff"; task: string; request: string };
+
+export type SharedItem = { task: string } | { preview: string };
+
+export interface Share {
+  id: string;
+  of: SharedItem;
+  title: string;
+  created: string;
+  expires: string;
+}
+
+export interface ShareReach {
+  elsewhere: boolean;
+  note: string;
+}
