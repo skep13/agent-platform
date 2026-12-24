@@ -234,6 +234,23 @@ function browserMisfit(options: TaskOptions, wanted: Model | undefined): string 
   return wanted && subscriptionId(wanted.id) ? `${wanted.id} runs its own tools, so it cannot use the browser: choose another model` : null;
 }
 
+function assistantChecks({ home, scheduler, telegram, discord }: Assistant & { home: string }): DoctorCheck[] {
+  const checks: DoctorCheck[] = [];
+  const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
+  const mem = readMemory(home).length;
+  add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
+  const pending = listPending(home);
+  add("Skills", true, `${listSkills(home).length} in use${pending.length ? `, ${pending.length} waiting for your approval` : ""}`);
+  const jobs = scheduler.list();
+  const failing = jobs.filter((j) => j.lastError);
+  add("Jobs", failing.length === 0, `${jobs.length} set up${failing.length ? `; last run failed: ${failing.map((j) => j.name).join(", ")}` : ""}`);
+  const tg = telegram.status();
+  add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
+  const dc = discord.status();
+  add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
+  return checks;
+}
+
 export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, extras: AppExtras = {}): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
@@ -1201,19 +1218,38 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
   }
 
+  const owned = (action: (c: Context<Env>, body: Record<string, unknown>) => unknown) => async (c: Context<Env>) => {
+    if (c.get("principal").kind !== "owner") return c.json({ error: "only the owner can use this" }, 403);
+    const body = c.req.method === "GET" || c.req.method === "DELETE" ? {} : (((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
+    try {
+      return c.json(((await action(c, body)) ?? { ok: true }) as object);
+    } catch (e) {
+      if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError || e instanceof DiscordError) return c.json({ error: e.message }, 400);
+      throw e;
+    }
+  };
+
+  app.get("/api/doctor", owned(async () => {
+    const checks: DoctorCheck[] = [];
+    const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
+    const models = registry.list();
+    const online = models.filter((m) => m.online);
+    const slots = registry.slots();
+    add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
+    add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
+    add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
+    const ledgerProblem = registry.subscriptions.ledgerProblem;
+    if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
+    for (const problem of registry.subscriptions.problems()) add("Subscriptions", false, problem);
+    if (assistant) checks.push(...assistantChecks(assistant));
+    else add("Chats", null, "Off, with memory, scheduled jobs, Telegram and Discord: set tasks.workspace in config.yaml to a git repository (optional).");
+    checks.push(...((await extras.doctorChecks?.()) ?? []));
+    return { checks };
+  }));
+
   // ---- memory, skills, schedules and Telegram: the owner's only
   if (assistant) {
     const { home, scheduler, telegram, discord } = assistant;
-    const owned = (action: (c: Context<Env>, body: Record<string, unknown>) => unknown) => async (c: Context<Env>) => {
-      if (c.get("principal").kind !== "owner") return c.json({ error: "only the owner can use this" }, 403);
-      const body = c.req.method === "GET" || c.req.method === "DELETE" ? {} : (((await c.req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>);
-      try {
-        return c.json(((await action(c, body)) ?? { ok: true }) as object);
-      } catch (e) {
-        if (e instanceof KnowledgeError || e instanceof ScheduleError || e instanceof TelegramError || e instanceof DiscordError) return c.json({ error: e.message }, 400);
-        throw e;
-      }
-    };
     const param = (c: Context<Env>, name: string) => c.req.param(name)!;
     const text = (v: unknown) => (typeof v === "string" ? v : "");
 
@@ -1226,33 +1262,6 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     app.get("/api/skills/:name", owned((c) => ({ body: readSkill(home, param(c, "name")) })));
     app.put("/api/skills/:name", limitBody, owned((c, b) => writeSkill(home, param(c, "name"), text(b.body))));
     app.delete("/api/skills/:name", owned((c) => removeSkill(home, param(c, "name"))));
-
-    app.get("/api/doctor", owned(async () => {
-      const checks: { name: string; ok: boolean | null; detail: string }[] = [];
-      const add = (name: string, ok: boolean | null, detail: string) => checks.push({ name, ok, detail });
-      const models = registry.list();
-      const online = models.filter((m) => m.online);
-      const slots = registry.slots();
-      add("Models", online.length > 0, online.length ? `${online.length} of ${models.length} online: ${online.map((m) => m.id).join(", ")}` : "No model answers. Check the providers in config.yaml and that the model server is up.");
-      add("Worker", Boolean(slots.worker), slots.worker ?? "No model can do the work.");
-      add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
-      const ledgerProblem = registry.subscriptions.ledgerProblem;
-      if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
-      for (const problem of registry.subscriptions.problems()) add("Subscriptions", false, problem);
-      const mem = readMemory(home).length;
-      add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
-      const pending = listPending(home);
-      add("Skills", true, `${listSkills(home).length} in use${pending.length ? `, ${pending.length} waiting for your approval` : ""}`);
-      const jobs = scheduler.list();
-      const failing = jobs.filter((j) => j.lastError);
-      add("Jobs", failing.length === 0, `${jobs.length} set up${failing.length ? `; last run failed: ${failing.map((j) => j.name).join(", ")}` : ""}`);
-      const tg = telegram.status();
-      add("Telegram", tg.error ? false : null, tg.configured ? (tg.error ?? `@${tg.bot ?? "bot"}, ${tg.allowed.length} paired`) : "Not set up (optional).");
-      const dc = discord.status();
-      add("Discord", dc.error ? false : null, dc.configured ? (dc.error ?? "Set up") : "Not set up (optional).");
-      checks.push(...((await extras.doctorChecks?.()) ?? []));
-      return { checks };
-    }));
 
     app.get("/api/schedules", owned((c) => {
       const project = c.req.query("project");

@@ -208,4 +208,17 @@ describe("annex doctor checks for M3", () => {
     expect(names.indexOf("Discord")).toBeGreaterThan(-1);
     expect(names.indexOf("Discord")).toBeLessThan(names.indexOf("Bottlenecks"));
   });
+
+  it("answers GET /api/doctor without a folder to work in, and says what is off", async () => {
+    const cfg = normalizeConfig({ server: { auth: "off" }, providers: [{ id: "h", baseUrl: "http://h.test/v1" }], models: { "h/m": { roles: ["worker"] } } });
+    const reg = new Registry(cfg, async () => ["m"]);
+    await reg.refresh();
+    const app = createApp(cfg, reg, new TaskStore(reg, async () => "x", null), undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, { doctorChecks: async () => [{ name: "Bottlenecks", ok: true, detail: "None" }] });
+    const reply = await app.request("/api/doctor");
+    expect(reply.status).toBe(200);
+    const { checks } = (await reply.json()) as { checks: { name: string; ok: boolean | null; detail: string }[] };
+    expect(checks.map((c) => c.name)).toEqual(["Models", "Worker", "Sandbox", "Chats", "Bottlenecks"]);
+    expect(checks.find((c) => c.name === "Models")).toMatchObject({ ok: true });
+    expect(checks.find((c) => c.name === "Chats")).toMatchObject({ ok: null, detail: expect.stringContaining("tasks.workspace") });
+  });
 });
