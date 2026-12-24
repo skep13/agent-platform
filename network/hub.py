@@ -2833,6 +2833,7 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/fonts/fraunces.woff2": ("fonts/fraunces.woff2", "font/woff2"),
     "/fonts/jetbrains-mono.woff2": ("fonts/jetbrains-mono.woff2", "font/woff2"),
     "/icons/annex.svg": ("icons/annex.svg", "image/svg+xml"),
+    "/icons/company.svg": ("icons/company.svg", "image/svg+xml"),
     "/icons/annex-maskable.svg": ("icons/annex-maskable.svg", "image/svg+xml"),
     "/icons/apple-touch-icon.png": ("icons/apple-touch-icon.png", "image/png"),
     **{f"/icons/annex{k}-{n}.png": (f"icons/annex{k}-{n}.png", "image/png")

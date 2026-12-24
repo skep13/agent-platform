@@ -3,7 +3,7 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
-## 0.1.0 · 2026-12-25
+## 0.1.0 · 2026-12-24
 
 The first release.
 
@@ -12,6 +12,9 @@ The first release.
 - **Snow** on the websites, Annex and Oriel: pixel art flakes fall behind the page, in dark and light. It comes on by itself from
   December to February. Turn it on or off with **Snow** in the menu, in Oriel's settings or at the foot of a page; the choice stays in that
   browser. It holds still if your system asks for less motion.
+- **Every page has a way home.** The Room of AIs mark in the top bar takes you back to the main page.
+- **A release animation** on the websites, once for each visitor. Skip it with the button or Escape, and play it again
+  from the foot of a page. It doesn't play if your system asks for less motion.
 - **One address for everything:** Oriel is at `roomofais.xyz/platform/oriel` and Annex at `/platform/annex`, with a new
   `/platform` page that compares them. `/room` and `/status` are short links. The old addresses forward to the new ones.
 - **A ready-made container image** of Oriel for servers and virtual machines, with steps for opening it on your phone
