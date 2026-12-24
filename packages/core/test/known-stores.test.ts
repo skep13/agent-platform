@@ -51,6 +51,7 @@ beforeEach(() => {
   vi.stubEnv("HOME", home);
   vi.stubEnv("USERPROFILE", home);
   vi.stubEnv("AGENT_PLATFORM_CONFIG", undefined);
+  vi.stubEnv("XDG_CONFIG_HOME", undefined);
   process.chdir(project);
   vi.resetModules();
 });
