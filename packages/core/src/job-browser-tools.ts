@@ -57,7 +57,7 @@ const askedAddress = (address: string, hide: Hide): string => `${fromPage(addres
 const exactly = (text: string, hide: Hide): string => `${fromPage(text, Infinity, "exact")}${heldNote(text, hide)}`;
 
 function sendsWords({ method, address, fields, hasCookies }: FormSend, hide: Hide): string {
-  if (fields.reduce((sum, { value }) => sum + (value?.length ?? 0), address.length) > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
+  if (fields.reduce((sum, { name, value }) => sum + name.length + (value ?? PASSWORD).length, address.length) > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
   const values = fields.map(({ name, value }) => `${exactly(name, hide)}=${value === null ? PASSWORD : exactly(value, hide)}`);
   return ` and send ${method} to ${askedAddress(address, hide)} with ${values.join(", ") || "no values"}${cookiesWords(hasCookies)}`;
 }

@@ -1,6 +1,6 @@
-import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { findChrome } from "../src/browser.js";
-import { MAX_PASSWORDS } from "../src/job-browser-passwords.js";
+import { MAX_PASSWORDS, SeenPasswords } from "../src/job-browser-passwords.js";
 import { closeWorlds, page, removeProfiles, TIMEOUT_MS, world, type Driven, type DriveOptions, type Pages, type Question } from "./job-browser-world.js";
 
 afterEach(closeWorlds);
@@ -164,6 +164,15 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(await w.press("Long")).toContain("too long to show the owner whole");
     expect(w.asked).toHaveLength(1);
     expect(w.outside.asked).toEqual(["GET shop.example/"]);
+  });
+
+  it("and a form with long names is refused before its names are looked through", async () => {
+    const w = await opened({ "shop.example/": page(`<form method=post action="/f"><input type=password name=p value=hunter2><button>Many</button></form><script>for (let i = 0; i < 1000; i++) document.forms[0].insertAdjacentHTML("beforeend", '<input type=hidden name="' + ("n" + i).padEnd(1000, "x") + '">')</script>`) }, { answer: () => true });
+    const hide = vi.spyOn(SeenPasswords.prototype, "hide");
+    expect(await w.press("Many")).toContain("too long to show the owner whole");
+    expect(hide.mock.calls.reduce((sum, [text]) => sum + text.length, 0)).toBeLessThan(10_000);
+    hide.mockRestore();
+    expect(w.asked).toEqual([]);
   });
 
   it("nor is a value written when the page cannot be read at that moment", async () => {
