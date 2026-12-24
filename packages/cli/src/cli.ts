@@ -447,9 +447,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const { command, server, token: flag, json } = parseInvocation(argv, io.env);
     if (command.name === "install" || command.name === "uninstall") {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
-      const lines = await runServiceCommand(host, command);
-      const print = json ? () => undefined : (text: string) => io.out(printable(text));
-      lines.forEach(print);
+      const print = (text: string) => io.out(printable(text));
+      const lines = await runServiceCommand(json ? host : { ...host, show: print }, command);
+      if (!json) lines.forEach(print);
       if (json) io.out(JSON.stringify({ [command.name]: lines }, null, 2));
       return EXIT_OK;
     }

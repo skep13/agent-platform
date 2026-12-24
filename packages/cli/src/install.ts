@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createInterface } from "node:readline";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -30,7 +31,9 @@ export interface RunResult {
   output: string;
 }
 
-export type CommandRunner = (command: string, args: string[]) => Promise<RunResult>;
+export type ShowLine = (line: string) => void;
+
+export type CommandRunner = (command: string, args: string[], show?: ShowLine) => Promise<RunResult>;
 
 export interface ServiceHost {
   platform: NodeJS.Platform;
@@ -42,6 +45,7 @@ export interface ServiceHost {
   cwd: string;
   run: CommandRunner;
   sleep: (ms: number) => Promise<void>;
+  show?: ShowLine;
   systemUnitPath?: string;
 }
 
@@ -61,16 +65,24 @@ export interface Service {
 
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 
-export const runCommand: CommandRunner = (command, args) =>
+export const runCommand: CommandRunner = (command, args, show) =>
   new Promise((done) => {
-    execFile(command, args, { encoding: "utf8" }, (error, stdout, stderr) => {
-      const output = `${stdout}${stderr}`.trim();
+    const child = execFile(command, args, { encoding: "utf8" }, async (error, stdout, stderr) => {
+      if (child.pid !== undefined) await allShown;
+      const output = `${show ? "" : stdout}${stderr}`.trim();
       if (!error) return done({ status: 0, output });
       const code = (error as NodeJS.ErrnoException).code;
       if (typeof code === "number") return done({ status: code, output });
       done({ status: 127, output: output || error.message });
     });
+    const allShown = show && child.stdout ? showLines(child.stdout, show) : Promise.resolve();
   });
+
+function showLines(stream: NodeJS.ReadableStream, show: ShowLine): Promise<void> {
+  return new Promise((done) => {
+    createInterface({ input: stream }).on("line", show).once("close", done);
+  });
+}
 
 export function defaultServiceHost(env: Record<string, string | undefined>, cwd: string): ServiceHost {
   return {

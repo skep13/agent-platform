@@ -470,7 +470,7 @@ function needsRootMessage(command: string): string {
 }
 
 async function runScript(host: ServiceHost, command: string, script: string): Promise<string[]> {
-  const result = await host.run("/bin/sh", ["-c", script]);
+  const result = await host.run("/bin/sh", ["-c", script], host.show);
   if (result.status !== 0) throw new RequestError(`annex ${command} --system failed with exit status ${result.status}${result.output ? `:\n${result.output}` : ""}`);
   return result.output ? [result.output] : [];
 }
