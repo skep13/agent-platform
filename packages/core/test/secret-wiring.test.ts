@@ -74,7 +74,7 @@ async function setup(isOwnerKnown = true) {
   git(folder, "add", "-A");
   git(folder, "commit", "-q", "-m", "start");
   const [dataDir, home, shared] = [tmp("data"), tmp("home"), tmp("shared")];
-  const config = normalizeConfig({ server: { auth: "token" }, providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }], models: { "home/small": { roles: ["worker"], skills: ["code"], score: 0.5 } } });
+  const config = normalizeConfig({ server: { auth: "token", allowedHosts: ["annex.example.com"] }, providers: [{ id: "home", baseUrl: "http://home.test/v1", data: "local-only" }], models: { "home/small": { roles: ["worker"], skills: ["code"], score: 0.5 } } });
   const registry = new Registry(config, async () => ["small"]);
   await registry.refresh();
   const auth = new Auth(dataDir);
@@ -444,6 +444,42 @@ describe("a task that uses a secret", () => {
     await s.taskDone(s.tasks.create("go", without).id);
     expect(s.offered()).not.toContain("secret_request");
   }, 30_000);
+
+  it("shows a paired phone the question without the value, takes no yes from it, and is over for it when it signs out", async () => {
+    const s = await setup();
+    await s.store({ tokens: true });
+    const pair = async () => {
+      const { code } = (await s.owner("POST", "/api/pairing", {})).json;
+      return (await s.api("", "POST", "/api/pair", { code })).json as { name: string; token: string };
+    };
+    const phone = await pair();
+    await s.owner("POST", `/api/projects/${PROJECT}/tokens`, { name: phone.name });
+    s.play([ask()]);
+    const by = { kind: "named", name: phone.name } as const;
+    const { id } = s.tasks.create(`use it, not ${VALUE}`, options, by);
+    const asked = (await s.until(() => s.tasks.get(id)!.events.find((e) => e.type === "approval"))) as { id: string };
+    const seen = await s.api(phone.token, "GET", `/api/tasks/${id}`);
+    expect(JSON.stringify(seen.json)).toContain(`use it, not ${HIDDEN}`);
+    expect(JSON.stringify(seen.json)).toContain("use secret shop-api");
+    expect(JSON.stringify(seen.json)).not.toContain(VALUE);
+    expect((await s.api(phone.token, "POST", `/api/tasks/${id}/approvals/${asked.id}`, { decision: "once" })).status).toBe(403);
+    expect((await s.api(phone.token, "GET", "/api/secrets")).status).toBe(403);
+    expect(hits).toBe(0);
+    await s.owner("POST", `/api/tasks/${id}/approvals/${asked.id}`, { decision: "deny" });
+    await s.taskDone(id);
+    expect((await s.api(phone.token, "POST", "/api/unpair")).status).toBe(200);
+    expect((await s.api(phone.token, "GET", `/api/tasks/${id}`)).status).toBe(401);
+    s.play([]);
+    s.tasks.message(id, "more");
+    await s.taskDone(id);
+    expect(s.offered()).not.toContain("secret_request");
+    const next = await pair();
+    expect(next.name).toBe(phone.name);
+    expect((await s.api(next.token, "GET", `/api/tasks/${id}`)).status).not.toBe(200);
+    expect((await s.owner("GET", "/api/secrets")).json.secrets).toHaveLength(1);
+    await s.taskDone(s.tasks.create("go", options).id);
+    expect(s.offered()).toContain("secret_request");
+  });
 
   it("loses it when its token loses the project", async () => {
     const s = await setup();
