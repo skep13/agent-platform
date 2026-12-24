@@ -78,6 +78,20 @@ describe("the demo video", () => {
     for (const wrong of [{ width: 1920 }, { height: 1080 }, { seconds: 59 }, { seconds: 91 }, { bytes: 8_000_001 }]) expect(problemWith({ ...good, ...wrong }), JSON.stringify(wrong)).not.toBeNull();
   });
 
+  it("has a stand-in model whose tool calls keep their place and their id, in one piece or as a stream", async () => {
+    const { startStandIn } = await load("trials/stand-in-model.mjs");
+    const calls = ["read_file", "todo_write"].map((name, i) => ({ id: `call-7-${i}`, type: "function", function: { name, arguments: `{"n":${i}}` } }));
+    const model = await startStandIn({ answerWith: () => ({ content: "", tool_calls: calls }) });
+    try {
+      for (const onText of [undefined, () => undefined]) {
+        const { toolCalls } = await chatTurn({ provider: { id: "local", baseUrl: model.url }, model: "stand-in", messages: [{ role: "user", content: "Go" }], tools: [{ name: "read_file", description: "", parameters: { type: "object" } }], onText });
+        expect(toolCalls).toEqual([{ id: "call-7-0", name: "read_file", arguments: '{"n":0}' }, { id: "call-7-1", name: "todo_write", arguments: '{"n":1}' }]);
+      }
+    } finally {
+      model.stop();
+    }
+  });
+
   it("has a stand-in model that asks for one step after the other through the core's own client, and answers the rest as before", async () => {
     const [{ ANSWER, startStandIn }, { followScript, CART_JOB, OLD_FILE }] = await Promise.all([load("trials/stand-in-model.mjs"), load("demo-video/story.mjs")]);
     const model = await startStandIn({ answerWith: followScript });
@@ -92,6 +106,7 @@ describe("the demo video", () => {
         });
       const [first, asksToRemove, other] = await Promise.all([turn(CART_JOB), turn(CART_JOB, 5, () => undefined), turn("Hi")]);
       expect(first.toolCalls.map(({ name }) => name)).toEqual(["todo_write"]);
+      expect([...first.toolCalls, ...asksToRemove.toolCalls].map(({ id }) => id)).toEqual(["call-0-0", "call-5-0"]);
       expect(asksToRemove.toolCalls.map((call) => JSON.parse(call.arguments))).toEqual([{ command: `rm ${OLD_FILE}` }]);
       expect(other).toMatchObject({ content: ANSWER, toolCalls: [] });
     } finally {
