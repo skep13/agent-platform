@@ -44,6 +44,13 @@ class PretendProcesses implements ProcessTable {
   }
 }
 
+class GroupsAsOnMacos extends PretendProcesses {
+  override signal(target: number, signal: NodeJS.Signals): void {
+    if (target < 0) throw Object.assign(new Error("group not permitted"), { code: "EPERM" });
+    super.signal(target, signal);
+  }
+}
+
 const end = (table: PretendProcesses, leaderExited = false) => endWorkerProcesses({ leader: LEADER, leaderExited, mark: MARK }, table);
 
 describe("ending a worker's processes", () => {
@@ -96,6 +103,22 @@ describe("ending a worker's processes", () => {
     const table = new PretendProcesses({ [LEADER]: { parent: 1, group: LEADER }, 200: { parent: LEADER, group: 200, protected: true }, 201: { parent: LEADER, group: 201 } });
     expect(() => end(table)).toThrow("not permitted");
     expect(table.running()).toEqual([200]);
+  });
+
+  it("takes a refusal for a group whose processes have all just ended, as macOS gives, for what it is", () => {
+    expect(() => end(new GroupsAsOnMacos({}), true)).not.toThrow();
+  });
+
+  it("ends the worker and its processes one by one when macOS refuses the group", () => {
+    const table = new GroupsAsOnMacos({ [LEADER]: { parent: 1, group: LEADER }, 200: { parent: LEADER, group: 200 } });
+    expect(() => end(table)).not.toThrow();
+    expect(table.running()).toEqual([]);
+  });
+
+  it("reports the refusal when the worker itself may not be ended either", () => {
+    const table = new GroupsAsOnMacos({ [LEADER]: { parent: 1, group: LEADER, protected: true } });
+    expect(() => end(table)).toThrow("not permitted");
+    expect(table.running()).toEqual([LEADER]);
   });
 
   it("still ends the worker's own group and reports the failure when processes cannot be listed", () => {

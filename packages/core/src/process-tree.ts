@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 
 const NOT_RUNNING = "ESRCH";
+const ENDED_GROUP_ON_MACOS = "EPERM";
 const LIST_TIMEOUT_MS = 5000;
 const LIST_MAX_BYTES = 16 * 1024 * 1024;
 const MOST_PASSES = 100;
@@ -76,6 +77,15 @@ export function processTable(platform: NodeJS.Platform = process.platform): Proc
   return { parents: onLinux ? parentsFromProc : parentsFromPs, marked: onLinux ? markedInProc : () => [], signal: signalIfRunning };
 }
 
+function killGroup(leader: number, leaderExited: boolean, table: ProcessTable): void {
+  try {
+    table.signal(-leader, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== ENDED_GROUP_ON_MACOS) throw error;
+    if (!leaderExited) table.signal(leader, "SIGKILL");
+  }
+}
+
 export function endWorkerProcesses({ leader, leaderExited, mark }: WorkerRun, table: ProcessTable = processTable()): void {
   const failures: unknown[] = [];
   const attempt = (step: () => void): void => {
@@ -100,9 +110,9 @@ export function endWorkerProcesses({ leader, leaderExited, mark }: WorkerRun, ta
   attempt(() => {
     for (let pass = 0; pauseNewcomers(); pass++) if (pass === MOST_PASSES) throw new Error("The subscription worker kept starting processes while it was being stopped; some may still run");
   });
-  attempt(() => table.signal(-leader, "SIGKILL"));
+  attempt(() => killGroup(leader, leaderExited, table));
   for (const pid of paused) {
-    attempt(() => table.signal(-pid, "SIGKILL"));
+    attempt(() => killGroup(pid, false, table));
     attempt(() => table.signal(pid, "SIGKILL"));
   }
   if (failures.length > 0) throw failures[0];
