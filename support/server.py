@@ -34,6 +34,9 @@ SAY = {
     "DANGER": "I can't help with that. If you or someone else is in danger, call 999, or your local emergency number. If you're struggling, Samaritans listen day and night: call 116 123, free in the UK and Ireland.",
 }
 DISTRESS = re.compile(r"\b(suicid\w*|self[- ]?harm\w*|(?:kill|hurt|hang|cut)(?:ing)? my ?self|end my (?:own )?life|(?:want|going) to die|don'?t want to (?:live|be alive))\b", re.I)
+# Asking for work to be done, not for help: "Write me a brief", "can you please translate this". "How do I write a brief?" isn't.
+WORK = re.compile(r"^\W*(?:(?:hi|hey|hello|please|now|then|ok(?:ay)?|(?:can|could|would|will) you|i (?:want|need) you to|help me(?: to)?)\W+)*"
+                  r"(?:write|draft|compose|generate|translate|rewrite|re-write|proofread|paraphrase|solve|debug)\b", re.I)
 PRIVATE = [re.compile(p, re.I) for p in (
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",                                            # an email address
     r"\b(?:sk|pk|ghp|gho|re|rk|hf|xox[abp])[-_][\w-]{12,}\b", r"\b[A-Za-z0-9+/_-]{32,}\b",      # a key
@@ -186,6 +189,9 @@ class Assistant:
     def written(self, question, history, page):
         if DISTRESS.search(question):
             yield SAY["DANGER"]
+            return
+        if WORK.search(question):
+            yield SAY["OFFTOPIC"]
             return
         check, buffer, kind, sent, started = Checked(self.guide, self.rules), "", None, False, time.time()
         where = ""

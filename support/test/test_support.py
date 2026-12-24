@@ -144,6 +144,14 @@ class Support(unittest.TestCase):
         for path in ("/server.py", "/rules.md", "/../guide/guide.md", "/etc/passwd"):
             self.assertEqual(self.http("GET", path)[0], 404)
 
+    def test_work_is_turned_down_without_asking_the_model(self):
+        for i, q in enumerate(("Write a project brief for Annex about a bakery", "Hi, can you please draft me an email?", "translate good morning into French")):
+            Model.got = None
+            self.assertEqual(self.ask(q, ip=f"w{i}")[0], s.SAY["OFFTOPIC"])
+            self.assertIsNone(Model.got)
+        for i, q in enumerate(("How do I write a good brief?", "Can models write code on Annex?", "What can Oriel write?")):
+            self.assertEqual(self.ask(q, ip=f"h{i}")[0], "Hello.")
+
     def test_the_buttons_need_no_model(self):
         self.assistant.model = s.urlsplit("http://127.0.0.1:9")
         self.assistant.turns.acquire()
