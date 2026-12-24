@@ -296,7 +296,7 @@ function published() {
   mkdirSync(join(origin, "scripts"));
   writeFileSync(join(origin, "scripts/uninstall.sh"), readFileSync(fileURLToPath(new URL("../../../scripts/uninstall.sh", import.meta.url))));
   release("one");
-  const install = (ref: string, args: string[] = []) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home });
+  const install = (ref: string, args: string[] = [], env: Record<string, string> = {}) => m.run(["--ref", ref, ...args], { ORIEL_REPO: origin, HOME: m.home, ...env });
   const versions = () => ["version.txt", "node_modules/version.txt", "packages/cli/dist/main.js"].map((file) => (existsSync(join(m.code, file)) ? readFileSync(join(m.code, file), "utf8") : "missing"));
   return { ...m, release, install, versions };
 }
@@ -353,6 +353,22 @@ describe.skipIf(onWindows)("scripts/install.sh with a real repository", () => {
     expect(m.install("four", ["--try"]).out).toContain("Installed.");
     expect(m.versions()).toEqual(["four", "four", "four"]);
     expect(readFileSync(join(m.code, ".installed-by-install-sh"), "utf8").trim()).toBe(join(m.home, ".local/bin"));
+  }, 60_000);
+
+  it("gives a new version on a slow disk ten minutes to answer, and says when it did not in time", () => {
+    const m = published();
+    const origin = join(m.top, "origin");
+    expect(m.install("one").code).toBe(0);
+    mkdirSync(join(origin, "built-core"), { recursive: true });
+    writeFileSync(join(origin, "packages/core/package.json"), '{"type":"module"}');
+    writeFileSync(join(origin, "built-core/config.js"), "export const loadConfig = () => {};");
+    writeFileSync(join(origin, "built-core/main.js"), "setInterval(() => {}, 1000);");
+    m.release("two");
+    const r = m.install("two", ["--try"], { ORIEL_TRY_SECONDS: "2" });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("no answer within 2 seconds");
+    expect(m.versions()).toEqual(["one", "one", "one"]);
+    expect(source).toContain('TRY_SECONDS="${ORIEL_TRY_SECONDS:-600}"');
   }, 60_000);
 
   it("refuses to update over changes made in its folder, and keeps them", () => {

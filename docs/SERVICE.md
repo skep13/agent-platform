@@ -691,7 +691,8 @@ installs `main` as it is that day, not the tag you checked out.
   The desktop app reads and writes the same file, so the two share one core.
 - `--service` runs `annex install` at the end, so the core starts on login.
 - `--try` starts a new version once on the side, with an empty home and a free port, and reads your config with it. If either
-  fails, nothing is changed. The core uses this when it updates itself, which it does from release tags every six hours
+  fails, nothing is changed. The new version gets ten minutes to answer (`ORIEL_TRY_SECONDS`), since a first start
+  from a slow disk can take minutes. The core uses this when it updates itself, which it does from release tags every six hours
   unless you switch it off in Settings, then Updates.
 - Run it again with a newer tag to update: it fetches `--ref`, builds
   it in a folder beside the installed one and puts it in place once that worked,
