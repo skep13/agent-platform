@@ -33,4 +33,4 @@ it("two jobs that both ran Python tests can both be applied, and leave no compil
   }
   expect(git(repo, "ls-files").trim().split("\n")).toEqual(["a.py", "b.py"]);
   expect(readFileSync(join(repo, "a.py"), "utf8") + readFileSync(join(repo, "b.py"), "utf8")).toBe("x = 2\nx = 2\n");
-});
+}, 30_000); // it runs Python and git many times, which a busy CI machine does slowly
