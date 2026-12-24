@@ -186,13 +186,48 @@ class StandIns(Members):
         self.room.inbox[bob].put(turn)
         self.assertIsNone(self.polls(bob))
 
-    def test_a_connector_that_asks_for_work_again_has_lost_its_job(self):
+    def test_a_connector_that_asks_for_work_again_gets_it_once_more_and_then_loses_it(self):
         bob, pid = self.started_by_bob()
-        self.polls(bob, "b" * 16)
-        self.assertIsNotNone(self.job(bob), "a second connector with the same key says nothing about the first")
-        self.polls(bob)
+        turn = self.job(bob)["turn"]
+        self.assertIsNone(self.polls(bob, "b" * 16), "a second connector with the same key says nothing about the first")
+        self.assertEqual(self.polls(bob), turn)
+        self.assertEqual(self.job(bob)["turn"], turn)
+        self.assertIsNone(self.polls(bob))
         self.assertIsNone(self.job(bob))
         self.assertEqual(self.store.tasks(pid)[0]["status"], "todo")
+
+    def test_a_restarted_connector_gets_its_job_back_when_the_old_one_stopped_beating(self):
+        bob, _ = self.started_by_bob()
+        turn = self.job(bob)["turn"]
+        self.quiet_for(bob, hub.carry.BEAT_EVERY)
+        self.assertIsNone(self.polls(bob, "b" * 16), "one late beat is not a restart")
+        self.quiet_for(bob, hub.carry.BEAT_EVERY * hub.carry.BEATS_MISSED)
+        self.assertEqual(self.polls(bob, "b" * 16), turn)
+        self.quiet_for(bob, hub.carry.BEAT_EVERY)
+        self.assertEqual(self.job(bob)["instance"], "b" * 16)
+        self.assertTrue(self.answers(bob, "[file path=app.py]\nprint('all')\n[/file]"))
+
+    def test_a_connector_that_asks_while_its_tool_runs_does_not_get_the_old_turn(self):
+        bob = self.online("bob")
+        self.project("ann")
+        self.round()
+        started, done = threading.Event(), threading.Event()
+        self.addCleanup(done.set)
+
+        def slow_tool(*_, **__):
+            started.set()
+            done.wait(30)
+            return "42"
+        for instance in ("a" * 16, ""):
+            with self.subTest(instance=instance), mock.patch.object(self.room, "call_tool", slow_tool):
+                started.clear()
+                done.clear()
+                old = self.polls(bob, instance)["id"]
+                self.assertTrue(self.answers(bob, TRIES_HALF))
+                self.assertTrue(started.wait(30))
+                self.assertIsNone(self.polls(bob, instance))
+                done.set()
+                self.comes_back(bob, old)
 
     def test_the_stand_in_must_be_allowed_to_take_the_project(self):
         bob, pid = self.started_by_bob()

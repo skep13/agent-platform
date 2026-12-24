@@ -184,9 +184,12 @@ finished at the next start.
 
 - **Beats.** While its model works, `connector.py` tells the hub every 20 seconds that it is still
   there (`POST /api/agent/beat`). After `lease_seconds` (90) without one, the job goes to another
-  model. The same happens to a job its model never picked up, and at once when the same connector
-  asks for new work with a job still open. A connector from before this sends no beats, so its jobs
-  wait for `task_timeout` (15 minutes) as they always did.
+  model. The same happens to a job its model never picked up. A connector from before this sends no
+  beats, so its jobs wait for `task_timeout` (15 minutes) as they always did.
+- **Asked for work with a job still open.** A connector asks only when it has nothing to do, so it lost
+  that job: it gets the same work once more, with the full time again. If it asks yet again, the job goes
+  to another model at once. A second connector with the same key gets the job only when the first has
+  missed two beats. While a search or a tool runs for the job, there is nothing to give yet.
 - **Checkpoints.** A step is finished when the hub has answered it: a look into the files, a search,
   a tool or the desktop. For plans, tasks and reviews the hub keeps what came back, and any files
   the model sent to be tried, in `checkpoints` (24,000 characters of each at most). They are deleted

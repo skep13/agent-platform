@@ -9,6 +9,7 @@ CARRIED = ("plan", "work", "review", "lead")
 COUNTS = ("looked", "searched", "tooled", "final")
 DROPS_BEFORE_OUT = 3
 BEAT_EVERY = 20
+BEATS_MISSED = 2
 INSTANCE_RE = re.compile(r"[A-Za-z0-9]{8,32}")
 OF_ONE_STEP = ("delivered", "beat", "sent", "answered", "holding", "read_now")
 AWAITING = {"work": ("working", "todo"), "review": ("reviewing", "review")}
@@ -55,12 +56,6 @@ def add_drafts(kept, new, budget):
 
 
 class RoomCarry:
-
-    def carry_start(self):
-        now = time.time()
-        running = "project_id IN (SELECT id FROM projects WHERE status='active')"
-        self.s.q(f"UPDATE tasks SET status='todo', updated=? WHERE status='working' AND {running}", (now,))
-        self.s.q(f"UPDATE tasks SET status='review', reviewer=NULL, updated=? WHERE status='reviewing' AND {running}", (now,))
 
     def checkpoint(self, project_id, kind, task_id=None):
         r = self.s.q("SELECT * FROM checkpoints WHERE project_id=? AND kind=? AND task_id=?", (project_id, kind, task_id or 0)).fetchone()
@@ -162,6 +157,18 @@ class RoomCarry:
         with self.job_lock:
             if self.turn_id_of(agent_id) == job["answered"]:
                 del self.jobs[agent_id]
+
+    def held_by_another(self, job, instance):
+        return bool(job.get("instance")) and job["instance"] != instance and time.time() - job["beat"] < BEATS_MISSED * BEAT_EVERY
+
+    def given_again(self, agent_id, instance):
+        with self.job_lock:
+            job = self.jobs.get(agent_id)
+            if not job or not job.get("delivered") or job.get("holding") or job.get("again") or self.held_by_another(job, instance):
+                return None
+            now = time.time()
+            job.update(again=True, delivered=now, beat=now, instance=instance, deadline=now + self.s.num("task_timeout"))
+            return job["turn"]
 
     def lost_by_its_connector(self, agent_id, instance):
         with self.job_lock:

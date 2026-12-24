@@ -1161,13 +1161,12 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         self.bench = {}              # runner id -> {name, seen, stats, run}: test benches that have polled
         self.bench_live = {}         # run id -> {stage, text}: output of runs in progress
         self.close_lent_after_restart()
-        self.carry_start()
         self.lead_start()
         self.reading_start()
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
         # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
-        self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
-        self.s.q("UPDATE tasks SET status='review', reviewer=NULL WHERE status='reviewing'")
+        self.s.q("UPDATE tasks SET status='todo', updated=? WHERE status='working'", (time.time(),))
+        self.s.q("UPDATE tasks SET status='review', reviewer=NULL, updated=? WHERE status='reviewing'", (time.time(),))
         for a in self.s.agents():    # and so do half-done tryouts
             st = self.s.tryout_of(a["id"]).get("state")
             if st in ("asked", "grading"):
@@ -1317,16 +1316,12 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
     # ---- agent side
     def poll(self, agent, instance=""):
         self.last_seen[agent["id"]] = time.time()
+        lost = self.given_again(agent["id"], instance)
+        if lost:
+            self.delivered[lost["id"]] = time.time()
+            return lost
         self.lost_by_its_connector(agent["id"], instance)
         q = self.inbox.setdefault(agent["id"], queue.Queue())
-        with self.job_lock:
-            job = self.jobs.get(agent["id"])
-            if job and q.empty() and job["turn"]["id"] in self.delivered and not (job.get("again") or job.get("held")):
-                # A connector asks for work only when it has none, so it lost this: it was restarted, or its
-                # reply never got here. Give it the same work once more instead of waiting for the deadline.
-                job["again"], job["deadline"] = True, time.time() + self.s.num("task_timeout")
-                self.delivered[job["turn"]["id"]] = time.time()
-                return job["turn"]
         try:
             turn = q.get(timeout=POLL_WAIT)
         except queue.Empty:
