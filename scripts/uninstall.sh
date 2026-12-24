@@ -9,6 +9,7 @@ MARK=".installed-by-install-sh"
 CLI="packages/cli/dist/main.js"
 CORE="packages/core/dist/main.js"
 SYSTEM_SERVICES="/etc/systemd/system/annex.service /Library/LaunchDaemons/ai.annex.core.plist"
+HUB_SERVICE="/etc/systemd/system/agent-room.service"
 CONFIRMATION="delete"
 DATA=0
 
@@ -25,8 +26,8 @@ leaves alone what install.sh did not make. It can be run again.
 
   --dir DIR   where the code is (default ~/.local/share/agent-platform; ORIEL_DIR)
   --bin DIR   where the commands are (default ~/.local/bin; ORIEL_BIN)
-  --data      also delete your own data: ~/.annex with your config, tokens, chats and jobs,
-              ~/annex-files with your work, and the service's keys and logs. It asks first.
+  --data      also delete your own data: ~/.annex with your config, tokens, stored secrets,
+              chats and jobs, ~/annex-files with your work, and the service's keys and logs. It asks first.
 USAGE
 }
 
@@ -66,6 +67,17 @@ files_of_your_own() {
   [ -e "$DIR/.git" ] || { find "$DIR" -mindepth 1 -maxdepth 1 ! -name "$MARK"; return; }
   changes="$(git --no-optional-locks -C "$DIR" status --porcelain --untracked-files=all --ignored=matching)" || fail "cannot tell whether $DIR holds files of your own, since git cannot read it. Look into it and delete it yourself."
   printf '%s\n' "$changes" | grep -vE "^( D|D )|^!! (.*/)?(node_modules|dist|\.DS_Store|$MARK)/?\$" || true
+}
+
+stores_elsewhere() {
+  for entry in "$CONFIG_HOME"/secret-stores/*.json; do
+    [ -f "$entry" ] && [ -r "$entry" ] || continue
+    store="$(sed -n 's/^{"dataDir":"\([^"\\]*\)".*/\1/p' "$entry")"
+    case "$store" in
+      "" | "$CONFIG_HOME" | "$CONFIG_HOME"/*) ;;
+      *) [ ! -e "$store/secrets" ] || printf '%s\n' "$store/secrets" ;;
+    esac
+  done
 }
 
 announce() {
@@ -146,6 +158,12 @@ main() {
   for file in $SYSTEM_SERVICES; do
     [ ! -e "$file" ] || say "Leaving the own-account service alone ($file). To remove it: sudo annex uninstall --system"
   done
+  [ ! -e "$HUB_SERVICE" ] || say "Leaving the network hub alone ($HUB_SERVICE): network/deploy/install.sh made it, under an account of its own."
+  if [ "$HAS_DATA" = 1 ]; then
+    stores_elsewhere | while IFS= read -r store; do
+      say "Leaving the secrets in $store alone: they are outside $CONFIG_HOME, which holds the list that hides them from agents. Delete them there, or start the core that uses them once more."
+    done
+  fi
   case "$HAS_CODE$HAS_ANNEX$HAS_ANNEX_CORE$HAS_SERVICE$HAS_DATA" in
     00000) say "Nothing to remove."; exit 0 ;;
   esac
@@ -163,7 +181,7 @@ $OWN"
   [ "$HAS_CODE" = 0 ] || announce "the code" "$DIR"
   if [ "$HAS_DATA" = 1 ]; then
     say "And your own data, which nothing can bring back:"
-    announce "your config, tokens, chats, notes and jobs; the desktop app uses it too" "$CONFIG_HOME"
+    announce "your config, tokens, stored secrets with their key, chats, notes and jobs; the desktop app uses it too" "$CONFIG_HOME"
     announce "the folder chats work in, with everything in it" "$WORKSPACE"
     announce "the keys you gave the service" "$SERVICE_KEYS"
     announce "the service's logs" "$SERVICE_LOGS"

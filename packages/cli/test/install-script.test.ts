@@ -428,6 +428,36 @@ describe.skipIf(onWindows)("scripts/uninstall.sh", () => {
     expect(readdirSync(join(m.home, ".config/annex"))).toEqual(["other"]);
   });
 
+  it("says that stored secrets go with your data, deletes them and the browsers of jobs, and names the stores and the network hub it leaves", () => {
+    const m = installed();
+    const data = join(m.home, ".annex/data");
+    const [kept, gone, hub] = [join(m.top, "srv kept"), join(m.top, "gone"), join(m.top, "agent-room.service")];
+    for (const folder of [join(data, "secrets"), join(data, "job-browsers/one/Default"), join(kept, "secrets"), join(m.home, ".annex/secret-stores")]) mkdirSync(folder, { recursive: true });
+    for (const file of [join(data, "secrets/key"), join(kept, "secrets/key"), join(data, "job-browsers/one/Default/Cookies"), hub]) writeFileSync(file, "x");
+    [data, kept, gone].forEach((dataDir, i) => writeFileSync(join(m.home, `.annex/secret-stores/${String(i).repeat(64)}.json`), `${JSON.stringify({ dataDir, config: null })}\n`));
+    const script = join(m.top, "uninstall.sh");
+    writeFileSync(script, readFileSync(UNINSTALL, "utf8").replace("/etc/systemd/system/agent-room.service", hub));
+    const refused = m.uninstall(["--data"], { script, typed: "no\n" });
+    expect(refused.code).toBe(1);
+    expect(existsSync(join(data, "secrets/key"))).toBe(true);
+    const r = m.uninstall(["--data"], { script, typed: "delete\n" });
+    expect(r.code, r.out).toBe(0);
+    expect(r.out).toContain("stored secrets with their key");
+    expect(r.out.match(/^Leaving the secrets in .*$/gm)).toEqual([expect.stringContaining(`Leaving the secrets in ${join(kept, "secrets")} alone`)]);
+    expect(r.out).toContain(`Leaving the network hub alone (${hub})`);
+    expect(existsSync(join(m.home, ".annex"))).toBe(false);
+    expect([existsSync(join(kept, "secrets/key")), existsSync(hub)]).toEqual([true, true]);
+  });
+
+  it("keeps stored secrets without --data", () => {
+    const m = installed();
+    const key = join(m.home, ".annex/data/secrets/key");
+    mkdirSync(dirname(key), { recursive: true });
+    writeFileSync(key, "x");
+    expect(m.uninstall().code).toBe(0);
+    expect(readFileSync(key, "utf8")).toBe("x");
+  });
+
   it.each([
     ["a config", "config.yaml"],
     ["data", "packages/core/data/tasks.json"],
