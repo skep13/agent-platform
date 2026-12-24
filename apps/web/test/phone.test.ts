@@ -50,6 +50,16 @@ describe("phone routes", () => {
   });
 });
 
+describe("the tabs on a narrow screen", () => {
+  const css = readFileSync(new URL("../src/phone.css", import.meta.url), "utf8").replaceAll("\r\n", "\n").split("\n");
+  const ruleOf = (selector: string) => css.find((line) => line.startsWith(`${selector} {`)) ?? "";
+
+  it("stay in one row that scrolls sideways, as wide as their words", () => {
+    expect(ruleOf(".phone-tabs")).toMatch(/overflow-x: auto;/);
+    expect(ruleOf(".phone-tabs a")).toMatch(/flex: \d+ 0 auto; white-space: nowrap;/);
+  });
+});
+
 describe("what the phone fetches", () => {
   it("loads full details only for active tasks and the one being followed", () => {
     const list = [summary("run", "running"), summary("wait", "queued"), summary("old", "done"), summary("review", "awaiting_approval"), summary("open", "failed")];
