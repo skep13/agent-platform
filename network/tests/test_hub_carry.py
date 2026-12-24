@@ -32,11 +32,6 @@ class StandIns(Members):
         super().setUp()
         self.addCleanup(self.wait_for_threads)
 
-    def wait_for_threads(self):
-        for t in threading.enumerate():
-            if "ask_again" in t.name:
-                t.join(5)
-
     def polls(self, name, instance="a" * 16):
         agent = self.store.agent_by_name(name) if isinstance(name, str) else self.store.agent(name)
         with mock.patch.object(hub, "POLL_WAIT", 0.01):
@@ -271,8 +266,9 @@ class StandIns(Members):
         self.round()
         job, going, finished = self.job(bob), threading.Event(), threading.Event()
         self.room.jobs.pop(bob)
-        self.room.ask_again(job, self.store.agent(bob), "", lambda: going.set() or finished.wait(5) and "a secret", False, "go on")
-        going.wait(5)
+        self.addCleanup(finished.set)
+        self.room.ask_again(job, self.store.agent(bob), "", lambda: going.set() or finished.wait() and "a secret", False, "go on")
+        self.assertTrue(going.wait(30))
         self.made_private(pid)
         finished.set()
         self.wait_for_threads()
@@ -480,16 +476,14 @@ class StandIns(Members):
         self.room.jobs.pop(bob)
         def slow():
             going.set()
-            finished.wait(5)
+            finished.wait()
             return "the slow answer"
+        self.addCleanup(finished.set)
         self.room.ask_again(job, self.store.agent(bob), TRIES_HALF, slow, False, "go on", tooled=1)
-        going.wait(5)
+        self.assertTrue(going.wait(30))
         self.room.let_go(bob)
         finished.set()
-        for _ in range(300):
-            if self.room.checkpoint_of(job)["found"]:
-                break
-            time.sleep(0.01)
+        self.wait_for_threads()
         cat = self.online("cat")
         self.room.last_seen.pop(bob)
         self.round()
@@ -503,7 +497,8 @@ class StandIns(Members):
         self.polls(bob)
         job, finished = self.job(bob), threading.Event()
         self.room.jobs.pop(bob)
-        self.room.ask_again(job, self.store.agent(bob), "", lambda: finished.wait(5) and "x", False, "go on")
+        self.addCleanup(finished.set)
+        self.room.ask_again(job, self.store.agent(bob), "", lambda: finished.wait() and "x", False, "go on")
         self.quiet_for(bob, 1000)
         self.room.drop_silent()
         self.assertIsNotNone(self.job(bob))
@@ -565,7 +560,7 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         self.rfile.read(int(self.headers["Content-Length"]))
-        self.release.wait(5)
+        self.release.wait(30)
         body = json.dumps({"choices": [{"message": {"content": "[doc]a real answer[/doc]"}, "finish_reason": "stop"}]}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(body)))
@@ -592,10 +587,11 @@ class Beats(Members):
         with mock.patch.object(carry, "BEAT_EVERY", 0.02):
             turn = connector.http("GET", f"{self.hub}/api/agent/poll?model=m&beats={connector.INSTANCE}", key="ar_bob")["turn"]
         self.job(bob)["beat"] = 0
-        threading.Timer(0.5, Model.release.set).start()
-        with connector.StillWorking(self.hub, "ar_bob", turn), mock.patch("builtins.print"):
+        beat = self.room.beat
+        answers_after_a_beat = mock.patch.object(self.room, "beat", lambda *args: (beat(*args), Model.release.set())[0])
+        with answers_after_a_beat, connector.StillWorking(self.hub, "ar_bob", turn), mock.patch("builtins.print"):
             text, _ = connector.answer_turn(self.cfg, turn, self.hub)
-        self.assertGreater(self.job(bob)["beat"], time.time() - 5)
+        self.assertGreater(self.job(bob)["beat"], 0)
         reply = {"turn_id": turn["id"], "text": text}
         self.assertTrue(connector.hand_in(self.hub, "ar_bob", reply))
         self.assertFalse(connector.hand_in(self.hub, "ar_bob", reply), "the same job is never handed in twice")

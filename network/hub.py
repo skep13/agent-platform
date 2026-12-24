@@ -184,6 +184,7 @@ SANDBOX_QUEUED_PER_OWNER = 2     # waiting direct runs per person
 DIRECT_RUNNER_VERSION = 2        # runners from this version keep each direct run in a folder of its own
 CODE_FILE_RE = re.compile(r"\.(py|js|mjs|cjs|sh)$|(^|/)package\.json$", re.I)
 POLL_WAIT = 25
+ASK_AGAIN = "ask_again"
 UNSTORABLE = "that text can't be stored: it holds half of a character (a lone surrogate, \\ud800 to \\udfff)"
 MAX_BODY = 64 * 1024
 # A reverse proxy on another machine (e.g. a Tailscale Funnel node): its
@@ -1800,7 +1801,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                 self.jobs[agent["id"]] = dict(job, turn=turn, final=final,
                                               deadline=time.time() + self.s.num("task_timeout"), **counts)
             self.inbox.setdefault(agent["id"], queue.Queue()).put(turn)
-        threading.Thread(target=run, daemon=True).start()
+        threading.Thread(target=run, name=ASK_AGAIN, daemon=True).start()
 
     def project_head(self, p, attached):
         return (f"Project: {p['title']}\nBrief from the people who set it:\n{p['brief']}" + self.city_source(p)

@@ -67,13 +67,17 @@ class Members(LiveHub):
             return do(*args, **kw)
         return mock.patch.object(self.room, step, tick_first)
 
+    def wait_for_threads(self):
+        for t in threading.enumerate():
+            if t.name == hub.ASK_AGAIN:
+                t.join(30)
+                self.assertFalse(t.is_alive(), "the hub never got what the model asked for")
+
     def comes_back(self, aid, old_turn):
-        for _ in range(300):
-            job = self.job(aid)
-            if job and job["turn"]["id"] != old_turn:
-                return job
-            time.sleep(0.01)
-        self.fail("the job never came back")
+        self.wait_for_threads()
+        job = self.job(aid)
+        self.assertTrue(job and job["turn"]["id"] != old_turn, "the job never came back")
+        return job
 
     def meanwhile(self, target, step, change):
         do, once = getattr(target, step), threading.Lock()
