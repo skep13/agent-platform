@@ -3,7 +3,7 @@ import type { SendingRequest } from "../src/job-browser-gate.js";
 import type { FormSend } from "../src/job-browser-page.js";
 import { MAX_PASSWORDS, SeenPasswords } from "../src/job-browser-passwords.js";
 import { digestOf, opensAsShown, passwordDigest, sendsAsShown, typedInto, withoutSecrets } from "../src/job-browser-sends.js";
-import { addressWords, bodyWords, isPasswordName, isPlaceHidden, otherPasswordWords, typeWords, type SentView } from "../src/job-browser-words.js";
+import { addressWords, bodyWords, isPasswordName, isPlaceHidden, otherPasswordWords, pageView, typeWords, type SentView } from "../src/job-browser-words.js";
 
 const CUT = "... (cut)";
 const FORM_TYPE = "application/x-www-form-urlencoded";
@@ -232,6 +232,16 @@ describe("what is sent, as the owner reads it", () => {
     expect(addressWords("https://me:some@a.example/x#hunter2", view())).toBe("https://(a password)@a.example/x#(a password)");
     const hide = (text: string) => seen.hide(text);
     expect(["https://HUNTER2.example/", "https://a.example/hunter2"].map((address) => isPlaceHidden(address, hide))).toEqual([true, false]);
+  });
+
+  it("hides in the part after the # what it hides in a query", () => {
+    const timeline = pageView(seen);
+    const at = (hash: string) => addressWords(`https://a.example/x${hash}`, timeline).slice("https://a.example/x".length);
+    expect(at("#access_token=abcd&state=ok&u=hunter2")).toBe("#access_token=(hidden, 4 characters)&state=ok&u=(a password)");
+    expect(at("#/done?token=abcd&n=1")).toBe("#/done?token=(hidden, 4 characters)&n=1");
+    expect(at("#token=abcd?n=1")).toBe("#token=(hidden, 4 characters)?n=1");
+    expect([at("#part-2"), at("#"), at("")]).toEqual(["#part-2", "#", ""]);
+    expect(addressWords("https://a.example/x#n=abcd", view())).toBe("https://a.example/x#n=(text, 4 characters)");
   });
 
   it("shows the kind of content a page named, and describes what it hung on it", () => {

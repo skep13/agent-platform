@@ -142,12 +142,18 @@ export function isPlaceHidden(address: string, hide: Hide): boolean {
   return hide(place) !== place;
 }
 
+function hashWords(hash: string, view: SentView): string {
+  const at = hash.indexOf("?");
+  if (at >= 0) return `${hashWords(hash.slice(0, at), view)}?${pairsWords(hash.slice(at + 1), view)}`;
+  return hash.includes("=") ? `#${pairsWords(hash.slice(1), view)}` : view.hide(hash);
+}
+
 export function addressWords(address: string, view: SentView): string {
   const parts = ADDRESS_PARTS.exec(address);
   if (!parts) return view.hide(address);
   const [, scheme, place, path, query, hash = ""] = parts;
   const queryWords = query === undefined ? "" : `?${pairsWords(query.slice(1), view)}`;
-  return `${scheme}${view.hide(place!.replace(NAME_AND_PASSWORD, `${A_PASSWORD}@`))}${view.hide(path!)}${queryWords}${view.hide(hash)}`;
+  return `${scheme}${view.hide(place!.replace(NAME_AND_PASSWORD, `${A_PASSWORD}@`))}${view.hide(path!)}${queryWords}${hashWords(hash, view)}`;
 }
 
 function plain(text: string): string {
