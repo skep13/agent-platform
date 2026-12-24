@@ -38,6 +38,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · One bad item no longer stops Annex handing out work
+
+- A test question sent in the wrong shape made the hub's loop fail every second, before it reached the projects. Every step and every
+  project now runs even when another fails (`Room.each` in `network/hub.py`), and a question like that is refused or marked failed.
+- `scheduler error` in the log now names the function and line, and the same one is printed at most every 10 minutes.
+
 ### 2026-12-24 · Claude · A help assistant on the websites
 
 - `support/`: a small chat icon on the websites and some of Annex's pages opens an AI (gpt-oss 20B, on the cloud server). It sums up
