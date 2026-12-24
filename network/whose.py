@@ -152,12 +152,20 @@ def room_to_upgrade(db):
     return size, int(size * COPIES_WHILE_UPGRADING) + MB
 
 
+def free_space(path):
+    try:
+        disk = shutil.disk_usage(os.path.dirname(os.path.realpath(path)))
+    except OSError:
+        return None
+    return disk.free if disk.total else None
+
+
 def check_room(db, path):
     if not tables_to_copy(db):
         return
     size, needed = room_to_upgrade(db)
-    free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
-    if free < needed:
+    free = free_space(path)
+    if free is not None and free < needed:
         raise NoRoomToUpgrade(f"Not enough free space to upgrade the database. {path} is {size / MB:.0f} MB, and the upgrade needs "
                               f"{needed / MB:.0f} MB free on that disk; {free / MB:.0f} MB is. Nothing was changed. "
                               "Free some space, then start the hub again.")

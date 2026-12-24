@@ -224,6 +224,27 @@ class NumbersAfterAnUpgrade(unittest.TestCase):
         with self.free(needed):
             self.assertEqual(self.next_numbers(self.upgraded()), (3, 3))
 
+    def test_a_disk_that_tells_nothing_about_its_space_does_not_stop_the_upgrade(self):
+        silent = lambda _: mock.Mock(total=0, free=0)
+        for told in (silent, mock.Mock(side_effect=PermissionError("not allowed")), mock.Mock(side_effect=OSError("not supported"))):
+            with self.subTest(told=told):
+                self.old_hub("hub-before-lending.sql")
+                with mock.patch.object(whose.shutil, "disk_usage", told):
+                    self.assertEqual(self.next_numbers(self.upgraded()), (3, 3))
+                gc.collect()
+
+    def test_the_space_is_looked_for_where_a_linked_database_really_is(self):
+        self.old_hub("hub-before-lending.sql")
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        real = os.path.join(os.path.realpath(elsewhere.name), "room.db")
+        shutil.move(self.path, real)
+        os.symlink(real, self.path)
+        with mock.patch.object(whose.shutil, "disk_usage", return_value=mock.Mock(free=0)) as asked, self.assertRaises(whose.NoRoomToUpgrade):
+            hub.Store(self.path)
+        gc.collect()
+        asked.assert_called_once_with(os.path.dirname(real))
+
     def test_a_database_that_needs_no_copy_opens_on_a_full_disk(self):
         with self.free(0):
             hub.Store(self.path).db.close()

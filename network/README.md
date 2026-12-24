@@ -104,7 +104,7 @@ One account can have several of these linked, so any of them gets you in
 - **Space for that upgrade:** 3.25 times the size of the database, free on its disk, on top of the database itself: 580 MB
   for one of 178 MB. A 100 MB database that is nearly all one table took 302 MB more where SQLite overwrites what it frees
   (as on Debian) and 201 MB more where it doesn't. With less free the hub says how much it needs and stops before it changes
-  anything. The file can stay up to twice its old size; the hub fills that space again. `deploy/install.sh` stops the hub
+  anything. Where the disk doesn't say how much is free, it upgrades; one that runs out of space leaves the database as it was. The file can stay up to twice its old size; the hub fills that space again. `deploy/install.sh` stops the hub
   for the upgrade and starts it afterwards, also when the upgrade fails. If you start yours by hand, stop it first.
 - **Linking:** a first sign-in with a provider whose verified email matches an account's
   confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
