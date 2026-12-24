@@ -228,6 +228,11 @@ At a limit the browser closes and the timeline says which one it was. The job
 goes on without it. The limits count again when you send the job a message and
 it does another round. On Windows the memory limit is not enforced.
 
+Chrome has 20 seconds to answer each thing the core asks of it, not counting the
+time a question waits for you. On a busy machine its start may take longer: the
+core waits as long as Chrome is at work, and gives up when it does next to
+nothing for 20 seconds. On Windows it gives up after the first 20 seconds.
+
 ## Watch it
 
 Each page is a step on the task's timeline, in the web app and in the terminal.

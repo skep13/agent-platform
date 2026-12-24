@@ -1,7 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { findChrome } from "../src/browser.js";
 import { AddressRules } from "../src/job-browser-policy.js";
-import { closeWorlds, drive, page, removeProfiles, TIMEOUT_MS, until, web, world, type Driven, closers } from "./job-browser-world.js";
+import { changePage, closeWorlds, drive, page, removeProfiles, TIMEOUT_MS, until, web, world, type Driven, closers } from "./job-browser-world.js";
 
 afterEach(closeWorlds);
 afterAll(removeProfiles);
@@ -97,8 +97,8 @@ describe.runIf(Boolean(findChrome()))("a job's browser, with real Chrome", { tim
   });
 
   it("does nothing when the control or the page changed while the owner was deciding", async () => {
-    const swap = `<button id=b onclick="fetch('/sent', { method: 'POST' })">Show more</button><script>setTimeout(() => (b.textContent = "Pay 500"), 1200)</script>`;
-    const w = await world({ "shop.example/": page(swap) }, { answer: async () => new Promise((done) => setTimeout(() => done(true), 1500)) });
+    const button = `<button id=b onclick="fetch('/sent', { method: 'POST' })">Show more</button>`;
+    const w = await world({ "shop.example/": page(button) }, { answer: async () => (await changePage(w, `document.getElementById("b").textContent = "Pay 500"`), true) });
     const read = await w.use("browser_open", { url: w.at("shop.example/") });
     const result = await w.use("browser_click", { n: w.numberOf(read, "Show more") });
     expect(result.output).toContain("changed after the owner was asked");

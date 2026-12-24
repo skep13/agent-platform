@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { findChrome } from "../src/browser.js";
-import { closeWorlds, page, removeProfiles, TIMEOUT_MS, until, world, type Driven } from "./job-browser-world.js";
+import { changePage, closeWorlds, page, removeProfiles, TIMEOUT_MS, until, world, type Driven } from "./job-browser-world.js";
 
 afterEach(closeWorlds);
 afterAll(removeProfiles);
@@ -39,11 +39,11 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a question or an
   });
 
   it("have a link that says it deletes opened without a question by leaving out its #, or by its words changing", async () => {
-    const w = await world({ "shop.example/": page(`<a href="/x#a">Delete</a><a id=later href="/y">Next</a><script>setTimeout(() => (later.textContent = "Delete all"), 900)</script>`) });
+    const w = await world({ "shop.example/": page(`<a href="/x#a">Delete</a><a id=later href="/y">Next</a>`) });
     const read = await w.use("browser_open", { url: w.at("shop.example/") });
     await w.use("browser_click", { n: w.numberOf(read, "Delete") });
     await w.use("browser_open", { url: w.at("shop.example/x") });
-    await pause(1_000);
+    await changePage(w, `document.getElementById("later").textContent = "Delete all"`);
     await w.use("browser_click", { n: w.numberOf(read, "Next") });
     expect(said(w)).toEqual(["x#a", "x", "y"].map((path) => `browser open ${w.at("shop.example/")}${path}`));
     expect(w.outside.asked).toEqual(["GET shop.example/"]);
@@ -53,7 +53,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a question or an
     const words = `${"please ".repeat(60)}and pay 500`;
     const w = await world({ "shop.example/": page(`<button>${words}</button><button>${"long ".repeat(400)}</button><button onclick="fetch('/sent', { method: 'POST' })">Move</button>`) }, {
       answer: async (q) => {
-        if (q.command.includes("Move")) await (w.browser as unknown as { evaluate: (tab: unknown, script: string) => Promise<unknown>; tab: unknown }).evaluate((w.browser as unknown as { tab: unknown }).tab, `history.pushState(null, "", "/elsewhere")`);
+        if (q.command.includes("Move")) await changePage(w, `history.pushState(null, "", "/elsewhere")`);
         return true;
       },
     });
@@ -81,8 +81,12 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do to a question or an
   });
 
   it("does not use up the browser's time while the owner thinks", async () => {
-    const w = await world({ "shop.example/": page("<button>Go</button>") }, { limits: { minutes: 0.1 }, answer: async () => (await pause(6_500), true) });
+    const w = await world({ "shop.example/": page("<button>Go</button>") }, { answer: async () => (await pause(6_500), true) });
     await w.use("browser_open", { url: w.at("shop.example/") });
+    const inner = w.browser as unknown as { msLeft: number; stopClock: () => void; startClock: () => void };
+    inner.stopClock();
+    inner.msLeft = 6_000;
+    inner.startClock();
     expect((await w.use("browser_click", { n: 1 })).ok).toBe(true);
     await until(() => w.news.at(-1)?.phase === "closed", "the time to be used up", 8_000);
   });

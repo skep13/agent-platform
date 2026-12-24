@@ -87,6 +87,39 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
     expect(profilesIn(w.profiles)).toEqual([]);
   });
 
+  it.runIf(process.platform !== "win32")("waits for a Chrome that is slow to start as long as it is at work, and not for one that does nothing", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "annex-job-slow-"));
+    const chromeThat = (does: string, runs: string) => {
+      const file = join(bin, runs.replace(/\W/g, "").slice(0, 20));
+      writeFileSync(file, `#!/bin/sh\n${does}\nexec ${runs}\n`, { mode: 0o755 });
+      return file;
+    };
+    const opened = async (chrome: string) => {
+      const w = await world({ "shop.example/": page("Hello") }, { chrome });
+      const inside = w.browser as unknown as { times: { callMs: number }; gate: { open: () => void } };
+      const { times, gate } = inside;
+      const open = gate.open.bind(gate);
+      gate.open = () => ((inside.times = times), open());
+      inside.times = { ...times, callMs: 1_500 };
+      return (await w.use("browser_open", { url: w.at("shop.example/") })).output;
+    };
+    expect(await opened(chromeThat("end=$(($(date +%s) + 5)); while [ $(date +%s) -lt $end ]; do :; done", `"${findChrome()}" "$@"`))).toContain("Hello");
+    expect(await opened(chromeThat("", "sleep 60"))).toContain("Chrome did not answer");
+  });
+
+  it("gives a first page that is slow to be set up its time for each step", async () => {
+    const w = await world({ "shop.example/": page("Hello") });
+    const inside = w.browser as unknown as { times: { callMs: number }; launch: () => Promise<void>; send: (...call: unknown[]) => Promise<unknown> };
+    const [launch, send, usual] = [inside.launch.bind(w.browser), inside.send.bind(w.browser), inside.times];
+    inside.launch = async () => (await launch(), void (inside.times = { ...usual, callMs: 2_000 }));
+    inside.send = async (...call) => {
+      if (inside.times !== usual && call[2]) await new Promise((done) => setTimeout(done, 700));
+      if (call[0] === "Page.navigate") inside.times = usual;
+      return send(...call);
+    };
+    expect((await w.use("browser_open", { url: w.at("shop.example/") })).output).toContain("Hello");
+  });
+
   it("can be closed while it is still starting", async () => {
     const w = await world({ "shop.example/": page("x") });
     const opening = w.use("browser_open", { url: w.at("shop.example/") });

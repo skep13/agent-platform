@@ -7,7 +7,7 @@ import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
 import { helperFolders, HELPER_LANGUAGE } from "./helpers.js";
 import { commandsNeedShield, shield, type Shielded } from "./jail.js";
 import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
-import { memoryOfTree } from "./job-browser-memory.js";
+import { memoryOfTree, workOfTree } from "./job-browser-memory.js";
 import { clickOn, factsOf, HELD_PASSWORDS, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
 import { SeenPasswords } from "./job-browser-passwords.js";
 import { holdsStored, notChecked, PICTURE_OF_A_SECRET, PictureRefused, type HideStored, type PageSnapshot } from "./job-browser-picture.js";
@@ -246,6 +246,8 @@ function shareFontList(profile: string, fonts: string): void {
   symlinkSync(fonts, join(profile, ".cache", "fontconfig"));
 }
 
+const LEAST_WORK_OF_A_START = 0.01;
+
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export class JobBrowser {
@@ -270,6 +272,8 @@ export class JobBrowser {
   private going: string | undefined;
   private step: Step | undefined;
   private asking = 0;
+  private isLaunching = false;
+  private workMs = 0;
   private pages = 0;
   private msLeft: number;
   private clock: { timer: NodeJS.Timeout; since: number } | undefined;
@@ -450,6 +454,7 @@ export class JobBrowser {
       return null;
     } finally {
       this.asking--;
+      for (const { timer } of this.waiting.values()) timer.refresh();
     }
   }
 
@@ -646,14 +651,17 @@ export class JobBrowser {
     this.listen(proc.stdio[DEVTOOLS_OUT] as Readable);
     this.startClock();
     this.memoryTimer = setInterval(() => void this.checkMemory(), MEMORY_CHECK_MS);
+    this.isLaunching = true;
     await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: PAGE }, { exclude: true }] });
+    this.isLaunching = false;
     this.gate.open();
   }
 
   private async firstTab(): Promise<void> {
-    const deadline = Date.now() + this.times.callMs;
+    let deadline = Date.now() + this.times.callMs;
     while (!this.tabs.length) {
       this.mustRun();
+      if (this.attaching) deadline = Date.now() + this.times.callMs;
       if (Date.now() > deadline) throw new BrowserError("Chrome opened no page.");
       await pause(LOAD_CHECK_MS);
     }
@@ -755,15 +763,23 @@ export class JobBrowser {
     if (!toChrome || this.ended !== undefined) return Promise.reject(new BrowserError(`The browser was closed: ${this.ended ?? "it is not running"}.`));
     const id = this.next++;
     return new Promise<T>((resolve, reject) => {
-      const waiter: Waiter = { resolve: resolve as (value: unknown) => void, reject, timer: setTimeout(() => giveUp(), this.times.callMs) };
-      const giveUp = () => {
-        if (this.asking) return void (waiter.timer = setTimeout(giveUp, this.times.callMs));
+      const waiter: Waiter = { resolve: resolve as (value: unknown) => void, reject, timer: setTimeout(() => void giveUp(), this.times.callMs) };
+      const giveUp = async () => {
+        const mayGoOn = this.asking > 0 || (this.isLaunching && (await this.hasWorked()));
+        if (!this.waiting.has(id)) return;
+        if (mayGoOn) return void waiter.timer.refresh();
         this.waiting.delete(id);
         reject(new BrowserError(`Chrome did not answer ${method}.`));
       };
       this.waiting.set(id, waiter);
       toChrome.write(`${JSON.stringify({ id, method, params, ...(session ? { sessionId: session } : {}) })}\0`);
     });
+  }
+
+  private async hasWorked(): Promise<boolean> {
+    const before = this.workMs;
+    this.workMs = this.proc?.pid === undefined ? 0 : await workOfTree(this.proc.pid);
+    return this.workMs - before >= this.times.callMs * LEAST_WORK_OF_A_START;
   }
 
   private async attach({ sessionId, targetInfo }: Attached): Promise<void> {

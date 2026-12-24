@@ -78,9 +78,10 @@ describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser,
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const driven = drive({ access: { sites: ["safe.example"] }, trusted: cert });
     closers.push(() => driven.browser.close(), () => (site.closeAllConnections(), server.close()));
-    const read = await driven.use("browser_open", { url: `https://safe.example:${(server.address() as AddressInfo).port}/` });
-    expect(read.output).toContain("refused true");
-    expect(read.output).toContain("a service worker, which would go on after its page");
+    let { output } = await driven.use("browser_open", { url: `https://safe.example:${(server.address() as AddressInfo).port}/` });
+    while (!/(refused|registered) (true|false)/.test(output)) output += (await driven.use("browser_read")).output;
+    expect(output).toContain("refused true");
+    expect(output).toContain("a service worker, which would go on after its page");
     expect(asked.filter((line) => line !== "GET /favicon.ico")).toEqual(["GET /"]);
     const { targetInfos } = await (driven.browser as unknown as { send: (method: string, params: unknown) => Promise<{ targetInfos: { type: string; url: string }[] }> }).send("Target.getTargets", { filter: [{}] });
     expect(targetInfos.filter(({ type, url }) => /extension|service_worker|background/.test(`${type} ${url}`))).toEqual([]);

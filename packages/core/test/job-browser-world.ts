@@ -143,6 +143,16 @@ export function drive({ access = {}, limits = {}, answer = () => false, corePort
   };
 }
 
+interface InnerPages {
+  tab: unknown;
+  evaluate: (tab: unknown, script: string) => Promise<unknown>;
+}
+
+export function changePage({ browser }: Driven, script: string): Promise<unknown> {
+  const inner = browser as unknown as InnerPages;
+  return inner.evaluate(inner.tab, script);
+}
+
 export const page = (body: string, title = "Shop") => `<!doctype html><title>${title}</title><body>${body}`;
 
 export const profilesIn = (dir: string): string[] => readdirSync(dir).filter((name) => name.startsWith("profile-"));

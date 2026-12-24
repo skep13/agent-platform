@@ -96,17 +96,17 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
   });
 
   it("have two questions put at once, or have a question cut short by the browser's own waiting times", async () => {
-    let [open, most] = [0, 0];
+    let [open, most, pressedAt] = [0, 0, 0];
     const w = await world({
       "shop.example/": page(`<button onclick="fetch('/a', { method: 'POST' }); fetch('/b', { method: 'POST' })">Both</button>
         <button onclick="const r = new XMLHttpRequest(); r.open('POST', '/held', false); r.send('x'); document.title = r.responseText">Hold</button>
-        <button onclick="fetch('/a', { method: 'POST' }).then(() => setTimeout(() => (document.title = 'settled'), 600))">Later</button>`),
-      "shop.example/a": "ok", "shop.example/b": "ok", "shop.example/held": "answered",
+        <button onclick="fetch('/a', { method: 'POST' }).then(() => setTimeout(() => (document.title = 'settled'), 200))">Later</button>`),
+      "shop.example/a": "ok", "shop.example/b": "ok", "shop.example/held": { body: "answered", waitMs: 600 },
     }, {
       answer: async (q) => {
-        if (presses(q)) return true;
+        if (presses(q)) return (pressedAt = Date.now()) > 0;
         most = Math.max(most, ++open);
-        await pause(q.command.includes("/held") ? 2_500 : 1_300);
+        await pause(q.command.includes("/held") ? pressedAt + 1_800 - Date.now() : 1_300);
         open--;
         return true;
       },
