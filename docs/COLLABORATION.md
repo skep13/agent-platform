@@ -58,6 +58,22 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · The demo video: leftovers, missing programs and three tests
+
+- Chrome's own temporary files are in the script's folder now and go with it: after a full run, Ctrl+C and a plain `kill`. The path
+  of that folder has to be short, as Chrome on Linux does not start when its socket's path has more than 107 characters.
+- `ffmpeg` and `ffprobe` are asked for before the first step, not after all filming.
+- Three changes that nobody would have noticed have a test: the reason for a missing picture is passed on to the panel
+  (`task-browser.tsx`), the owner token counts as a private word (`privateWordsOf` in `film.mjs`), and the stand-in model's tool
+  calls keep their index and id.
+- The test of slow text in `mask-shapes.test.ts` counts processor time, with the same limit of a second. A test beside it shows that a
+  slow pattern is over it.
+- All scripts of the trials clean up when their terminal is closed too (SIGHUP). Before, a closed terminal left the folder and a
+  running Chrome. After `kill -9` both are still left.
+- Tried on Linux with the part that starts Chrome, 8 times each for a full run, Ctrl+C and `kill`, and once with a closed terminal.
+- Not tried: the video was not filmed again, as no picture changes. Where Chrome puts its files on macOS and Windows was not
+  looked at.
+
 ### 2026-12-24 · drew-codes-things · The demo video
 
 - `scripts/demo-video/make.mjs` films a real core and joins the pictures with ffmpeg ([TRIALS.md](TRIALS.md#the-demo-video)). The

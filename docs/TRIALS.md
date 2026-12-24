@@ -25,7 +25,10 @@ All must end with `PASS: every step`.
 ## The demo video
 
 `node scripts/demo-video/make.mjs demo.mp4` (after a build) makes the video: 1280 by 720, 60 to 90 seconds, no sound, under 8 MB.
-It needs Chrome or Chromium, `ffmpeg` with `ffprobe`, and on Linux bubblewrap. It takes about a minute.
+It needs Chrome or Chromium, `ffmpeg` with `ffprobe`, and on Linux bubblewrap. It takes about a minute. A missing `ffmpeg` or
+`ffprobe` is said before anything starts. What Chrome writes for itself goes with the script's folder at the end, after Ctrl+C, after a
+plain `kill` and when the terminal is closed. On Linux Chrome does not start when `TMPDIR` is longer than 43 characters: put
+`TMPDIR=/tmp` in front.
 
 It starts a real core in a temporary folder and drives the real pages in a Chrome without a window. The model is a stand-in
 that follows `scripts/demo-video/story.mjs`; the shop, its code and the key are made up, and every scene says so. The white dot
