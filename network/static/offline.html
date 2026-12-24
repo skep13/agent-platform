@@ -16,7 +16,8 @@
   <img class="mx-auto size-16" src="/icons/annex.svg" alt="">
   <h1 class="mt-5 mb-1.5">You're offline</h1>
   <p class="mx-auto mb-5 max-w-md text-muted">Annex needs a connection to reach the network. Your personal agent keeps working on its own in the meantime.</p>
-  <button class="btn go" onclick="location.reload()">Try again</button>
+  <button class="btn go" id="again">Try again</button>
 </main>
+<script>document.getElementById("again").onclick = () => location.reload();</script>
 </body>
 </html>

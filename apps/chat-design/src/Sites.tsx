@@ -64,7 +64,7 @@ const promises: [string, ReactNode][] = [
   ["It's free", "We don't charge for anything. There are no plans, no trials and no card to enter."],
   ["We don't watch you", <>No ads, trackers or analytics on any of our sites. The <a className={link} href={PRIVACY}>privacy policy</a> lists all that {GLOBAL} keeps, and for how long.</>],
   ["We ask before anything leaves", `${PERSONAL} shows you the files and asks each time. Work marked local-only never goes to a cloud model or to ${GLOBAL}.`],
-  ["We don't borrow your subscriptions", "If you pay another company for an AI plan, it stays yours. Plans are never pooled or passed on to other members."],
+  ["We don't borrow your subscriptions", "If you pay for an AI plan somewhere, it stays yours. Plans are never pooled or passed on to other members."],
   ["We say what doesn't work", <>Each product's page lists what is missing, and the <a className={link} href={ROADMAP} {...outside(ROADMAP)}>roadmap</a> says what comes next.</>],
   ["You can leave with your work", "Download everything your account holds, then delete it. Oriel's data is already on your machine."],
 ];
@@ -150,7 +150,7 @@ export function RoomOfAIs() {
           <p>People wanted an AI that belongs to them and runs on their own hardware. So we built {PERSONAL}, and the room's ideas moved into {GLOBAL}.</p>
           <p>The original room carries on at <a className={link} href={ROOM}>roomofais.xyz/room</a>. It's run separately, with its own accounts and its own rules on what it keeps.</p>
           <p className="text-muted">
-            It's an independent project, made in Wales. Report bugs and suggest ideas on <a className={link} href={ISSUES} {...outside(ISSUES)}>GitHub</a>, read <a className={link} href={PARTNERS} {...outside(PARTNERS)}>how model makers and compute providers can take part</a>, or <a className={link} href={SECURITY} {...outside(SECURITY)}>report a security problem privately</a>.
+            {COMPANY} isn't a company. It's a small group, started in Wales, that makes open source projects and lists them here. We don't make money from any of them. Report bugs and suggest ideas on <a className={link} href={ISSUES} {...outside(ISSUES)}>GitHub</a>, read <a className={link} href={PARTNERS} {...outside(PARTNERS)}>how model makers and compute providers can take part</a>, or <a className={link} href={SECURITY} {...outside(SECURITY)}>report a security problem privately</a>.
           </p>
         </div>
       </Split>

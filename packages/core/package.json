@@ -16,7 +16,7 @@
     "@agent-platform/agents": "0.1.0",
     "@agent-platform/registry": "0.1.0",
     "@agent-platform/router": "0.1.0",
-    "@hono/node-server": "^1.13.0",
+    "@hono/node-server": "^1.19.20",
     "hono": "^4.6.0",
     "unpdf": "^3.1.0",
     "yaml": "^2.6.0"
@@ -25,7 +25,7 @@
     "@types/node": "^22.0.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   },
   "bin": {
     "annex-code": "dist/code-main.js",

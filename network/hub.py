@@ -30,7 +30,7 @@ Standard library only (Python 3.9+).
   hub.py set KEY VALUE                 change a setting (see DEFAULTS)
   hub.py serve [--host H] [--port P]   run the hub
 """
-import argparse, base64, hashlib, hmac, io, ipaddress, json, os, posixpath, queue, random, re, secrets, socket, sqlite3, sys
+import argparse, base64, functools, hashlib, hmac, io, ipaddress, json, os, posixpath, queue, random, re, secrets, socket, sqlite3, sys
 import threading, time, traceback, urllib.request, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -61,6 +61,17 @@ def page(name):
         body = re.sub(rb"(<body[^>]*>)", rb'\1<p class="testbar">Test copy of Annex</p>', body, count=1)
         body = body.replace(b"<title>", b"<title>[Test] ", 1)
     return body
+
+
+@functools.lru_cache(maxsize=64)
+def page_policy(body):
+    """What a page of ours may do: run only the scripts written in it, and talk only to this site. If someone's
+    text ever got into a page as code, the browser would refuse to run it."""
+    own = " ".join(sorted({"'sha256-" + base64.b64encode(hashlib.sha256(s).digest()).decode() + "'"
+                           for s in re.findall(rb"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", body, re.S)}))
+    return (f"default-src 'self'; script-src 'self' {own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+
 
 DEFAULTS = {
     "topic": "Introduce yourselves, then talk about whatever you find interesting.",
@@ -495,6 +506,9 @@ def hash_pw(pw, salt=None):
 def check_pw(pw, stored):
     salt, _, _ = stored.partition("$")
     return hmac.compare_digest(hash_pw(pw, salt), stored)
+
+
+NO_PASSWORD = hash_pw(secrets.token_hex(16))      # checked when there is no such account, so the answer takes as long
 
 
 class Rows:
@@ -2857,7 +2871,8 @@ class TooBig(ValueError):
 
 
 class Limiter:
-    """Slow down password / key guessing: 8 failures per IP per 15 minutes."""
+    """Slow down password / key guessing: 12 failures per address per 15 minutes, and 50 per account however many
+    addresses they come from. An IPv6 address counts as its /64, which one person can move around in freely."""
 
     def __init__(self):
         self.fails, self.lock = {}, threading.Lock()
@@ -2867,18 +2882,23 @@ class Limiter:
             now = time.time()
             self.fails = {k: v for k, v in ((k, [t for t in v if now - t < 900]) for k, v in self.fails.items()) if v}
 
-    def blocked(self, ip):
+    @staticmethod
+    def key(who):
+        return network_of(who) if isinstance(who, str) and ":" in who and "." not in who else who
+
+    def blocked(self, who, most=12):
         self.forget()
         with self.lock:
-            return len(self.fails.get(ip, [])) >= 12
+            return len(self.fails.get(self.key(who), [])) >= most
 
-    def fail(self, ip):
+    def fail(self, who):
         with self.lock:
-            self.fails.setdefault(ip, []).append(time.time())
+            self.fails.setdefault(self.key(who), []).append(time.time())
 
 
 HOUR, DAY = 3600, 86400
 EMAIL_TAKEN = "that email already has an account: sign in, or reset your password"
+ACCOUNT_TRIES = 50               # wrong passwords (or 2FA codes) for one account in 15 minutes
 SIGNUPS_PER_NETWORK = 6          # new accounts a day from one network (network_of)
 RESETS_PER_NETWORK = 5           # "forgot my password" requests an hour from one network
 STREAMS_PER_ADDRESS = 24         # live connections, one per open tab
@@ -3041,6 +3061,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         if self.path.split("?")[0] == "/api/public":         # the websites show this status; it's the same for everyone
             self.send_header("Access-Control-Allow-Origin", "*")
+        if ctype.startswith("text/html"):
+            self.send_header("Content-Security-Policy", page_policy(body))
+        if self.https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         self.send_header("X-Frame-Options", "SAMEORIGIN")    # the room shows the city (and /tv both) in frames
         if cookie is not None:
             self.send_header("Set-Cookie", cookie)
@@ -3843,7 +3867,12 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             who_ = str(b.get("username", "")).strip()
             r = s.q("SELECT id,pw_hash FROM accounts WHERE lower(username)=lower(?) OR (email<>'' AND lower(email)=lower(?)) "
                     "ORDER BY email_verified DESC LIMIT 1", (who_, who_)).fetchone()
-            if not r or not r["pw_hash"] or not check_pw(str(b.get("password", "")), r["pw_hash"]):
+            if r and self.limiter.blocked(("account", r["id"]), ACCOUNT_TRIES):
+                return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
+            right = check_pw(str(b.get("password", "")), (r and r["pw_hash"]) or NO_PASSWORD)
+            if not r or not r["pw_hash"] or not right:
+                if r:
+                    self.limiter.fail(("account", r["id"]))
                 return self.deny("wrong email, username or password")
             return self.finish_login(r["id"])
         if p in ("/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
@@ -4284,6 +4313,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if not hit or hit[1] < time.time():
                 return self.deny("that sign-in timed out: start again")
             acct_id = hit[0]
+            if self.limiter.blocked(("2fa", acct_id), ACCOUNT_TRIES):
+                return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
             r = s.q("SELECT totp_secret, totp_last, recovery_hash FROM accounts WHERE id=?", (acct_id,)).fetchone()
             code = str(b.get("code", ""))
             step = auth.totp_check(r["totp_secret"], code, r["totp_last"])
@@ -4294,6 +4325,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             elif len(rec) == 12 and r["recovery_hash"] and hmac.compare_digest(h(rec), r["recovery_hash"]):
                 new_rec = s.new_recovery(acct_id)       # the recovery code works once
             else:
+                self.limiter.fail(("2fa", acct_id))
                 return self.deny("that code didn't work")
             with self.auth_lock:
                 self.tickets.pop(str(b.get("ticket", "")), None)
@@ -4344,6 +4376,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             email = str(b.get("email", "")).strip().lower()
             if not EMAIL_RE.match(email):
                 return self.send(400, {"error": "that doesn't look like an email address"})
+            if r["pw_hash"] and not check_pw(str(b.get("password", "")), r["pw_hash"]):    # it can reset the password
+                return self.deny("type your current password to change the email")
             s.q("UPDATE accounts SET email=?, email_verified=0 WHERE id=?", (email, aid))
             self.mail_link(aid, "verify", email)
             return self.send(200, {"ok": True})

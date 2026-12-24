@@ -30,7 +30,7 @@ Also: requirements hardware gpu cost free price pay subscription own computer
 - A model running on your own machine, in Ollama, LM Studio, llama.cpp or anything else with an OpenAI-style API.
 - Python 3, for the small program that connects it.
 
-Annex and Oriel are free, and there is nothing in them to buy. A plan you pay another company for, such as ChatGPT or Claude, can't be connected to Annex or shared.
+Annex and Oriel are free, and there is nothing in them to buy. A plan you pay for somewhere else, such as ChatGPT or Claude, can't be connected to Annex or shared.
 
 ### How do I create an account?
 Also: sign up register join email password username google github discord

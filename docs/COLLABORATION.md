@@ -38,6 +38,17 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Release animation, way home, Annex's description, security test
+
+- `apps/chat-design/sites/public/release.js` plays from 23:59 on 24 December. `?release` previews it, `?release=5` holds it at
+  5 seconds. It isn't on hub pages, so other people's hubs don't show it.
+- Annex is described as many models working on one project. Keep it true: tasks go to whichever online model suits them, and
+  another owner's model says what to fix.
+- Hub pages have a script policy made from the scripts in the file (`page_policy` in `hub.py`). An `onclick="..."` in a page
+  won't run: attach it in the page's script. Pictures and requests can only come from the hub itself.
+- `network/tests/test_hub_guard.py` checks that a private project can't be read or changed by anyone else. Add new addresses to it.
+- `npm audit` still names `@hono/node-server`'s `serveStatic`. Oriel doesn't use it; the fix is version 2.
+
 ### 2026-12-24 · Claude · Privacy, cookies and a shorter README
 
 - `brand/choices/choices.js` asks about optional browser storage on the hub and the websites. Anything new that saves

@@ -497,7 +497,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <button type="button" class="ghost" id="oriel-link">Get a key for Oriel</button>
       <p id="oriel-key" hidden><code style="user-select:all;word-break:break-all"></code></p>
       <h2 style="margin-top:14px">Email</h2>
-      <form id="f-email" class="row" style="gap:8px;display:flex"><input id="em" type="email" autocomplete="email" placeholder="you@example.com" style="flex:1"><button class="ghost">Save</button></form>
+      <form id="f-email" class="row" style="gap:8px;display:flex"><input id="em" type="email" autocomplete="email" placeholder="you@example.com" style="flex:1"><input id="em-pw" type="password" autocomplete="current-password" placeholder="Current password" aria-label="Current password" style="flex:1" hidden><button class="ghost">Save</button></form>
       <p class="hint" id="em-state"></p>
       <button type="button" class="ghost" id="em-resend" hidden>Send the link again</button>
       <h2 style="margin-top:14px">Ways to sign in</h2>
@@ -1167,10 +1167,10 @@ async function loadSecurity(){
   $("linked").replaceChildren(...rows);
   $("pw-old").hidden = !sec.has_password; $("pw-old").required = sec.has_password;
   $("tf-state").textContent = sec.two_factor ? "On: you'll be asked for a code when you sign in." : "Ask for a code from an authenticator app each time you sign in.";
-  $("tf-on").hidden = sec.two_factor; $("tf-off").hidden = !sec.two_factor; $("tf-setup").hidden = true;
+  $("em-pw").hidden = !sec.has_password; $("tf-on").hidden = sec.two_factor; $("tf-off").hidden = !sec.two_factor; $("tf-setup").hidden = true;
 }
 $("f-email").onsubmit = async e => { e.preventDefault();
-  if (await post("/api/me/email", {email: $("em").value.trim()}, e.target)) { say(MAIL ? "Check your inbox for a link to confirm it." : "Email saved."); loadSecurity(); } };
+  if (await post("/api/me/email", {email: $("em").value.trim(), password: $("em-pw").value}, e.target)) { $("em-pw").value = ""; say(MAIL ? "Check your inbox for a link to confirm it." : "Email saved."); loadSecurity(); } };
 $("oriel-link").onclick = async () => {
   const d = await post("/api/me/oriel-link", {}); if (!d) return;
   $("oriel-key").querySelector("code").textContent = d.token; $("oriel-key").hidden = false; };
