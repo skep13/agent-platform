@@ -9,7 +9,7 @@ import { SecretStore } from "../src/secret-store.js";
 
 const run = (title: string, file: string, args: string[], env = process.env) => {
   const { status, signal, stdout, stderr, error } = spawnSync(file, args, { encoding: "utf8", timeout: 25_000, env });
-  console.log(`== ${title}: ${status} ${signal} ${error?.message ?? ""}\n${(stdout ?? "").slice(0, 700)}\n--\n${(stderr ?? "").slice(0, 2500)}`);
+  console.log(`== ${title}: ${status} ${signal} ${error?.message ?? ""}\n${(stdout ?? "").slice(0, 700)}\n--\n${(stderr ?? "").slice(0, 1800)}`);
 };
 
 it("looks", { timeout: 400_000 }, () => {
@@ -25,11 +25,23 @@ it("looks", { timeout: 400_000 }, () => {
     started.done();
   };
   const chromeArgs = (profile: string) => ["--headless=new", "--no-first-run", "--disable-gpu", "--enable-logging=stderr", `--user-data-dir=${profile}`, "--dump-dom", "data:text/html,forty"];
-  const [plain, one, two] = ["plain", "one", "two"].map(at);
-  run("chrome plain", chrome, chromeArgs(plain!));
-  shielded("chrome shielded", chrome, chromeArgs(one!), [one!]);
-  shielded("chrome shielded, own sandbox off", chrome, ["--no-sandbox", ...chromeArgs(two!)], [two!]);
-  if (process.platform === "linux") shielded("nested user namespace", "/usr/bin/unshare", ["-Ur", "true"], [at("three")]);
+  const clean = (profile: string) => ({ PATH: process.env.PATH, LANG: "C.UTF-8", HOME: profile, TMPDIR: profile, TMP: profile, TEMP: profile });
+  const tried = (title: string, change: (args: string[]) => string[], extra: string[] = []) => {
+    const profile = at(title.replace(/\W+/g, "-"));
+    const started = shield(chrome, [...extra, ...chromeArgs(profile)], null, { writes: [profile] });
+    run(title, started.file, change(started.args), { ...clean(profile), ...started.env, HOME: profile });
+    started.done();
+  };
+  const same = (args: string[]) => args;
+  tried("shield", same);
+  tried("shield without own sandbox", same, ["--no-sandbox"]);
+  if (process.platform === "darwin") {
+    const more = (rules: string) => (args: string[]) => args.map((arg, i) => (i === 1 ? `${arg}\n${rules}` : arg));
+    const singleton = '(allow file-write* network-bind network-outbound (regex #"^/private/var/folders/[^/]+/[^/]+/T/(com\\.google\\.Chrome|org\\.chromium\\.Chromium)\\.[^/]+(/|$)"))';
+    tried("socket folder", more(singleton));
+    tried("socket folder without own sandbox", more(singleton), ["--no-sandbox"]);
+    tried("socket folder and all of the temporary folder", more('(allow file-write* (subpath "/private/var/folders"))'));
+  }
   const spy = join(at("system"), "docker");
   writeFileSync(spy, '#!/bin/sh\necho "from $0"\n');
   chmodSync(spy, 0o755);
