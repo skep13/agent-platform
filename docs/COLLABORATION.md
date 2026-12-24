@@ -74,6 +74,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   round was red, 3 to 7 of 17 tests; after, every round was green. `test_hub_carry` was green in all twenty; its fault shows when the hub
   is made to wait 50 ms before it hands the job out: red before, green after. With a fifth of a processor, two of the longest tests still
   run into their own limit of 90 seconds.
+- Left as it is: one run of the other browser tests with a quarter of a processor had 5 of 90 red, and none with a third. Four waited 40
+  seconds for a job that was still at work. In `job-browser-sends.test.ts` a page's second request came after the step the owner had
+  allowed was over, so it was refused; a longer step would let a page send more.
 - Tests of a page change it themselves (`changePage` in `job-browser-world.ts`). Do not race a timer inside the page.
 - The wiring tests run with an empty home: behind the shield, each git command lists the whole of it.
 - For the owner to decide, both also in [ROADMAP.md](ROADMAP.md) and [TRIALS.md](TRIALS.md): whether storing the first secret may
