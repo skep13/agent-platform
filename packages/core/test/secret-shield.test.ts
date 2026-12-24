@@ -42,11 +42,11 @@ describe("where there is no sandbox while a secret is stored", () => {
   });
 
   it("refuses a subscription that was allowed to run without one", async () => {
-    const settings = normalizeConfig({ dataDir: join(base, "subs"), subscriptions: { opencode: { enabled: true, command: process.execPath, args: ["-v", "--", "{task}"], allowUnsandboxed: true } } });
+    const settings = normalizeConfig({ dataDir: join(base, "subs"), subscriptions: { "codex-cli": { enabled: true, command: process.execPath, args: ["-v", "--", "{task}"], allowUnsandboxed: true } } });
     const workers = new SubscriptionWorkers(settings.subscriptions, settings.dataDir, undefined, () => false);
-    expect(workers.status("opencode")).toMatchObject({ available: false, reason: NO_SHIELD });
+    expect(workers.status("codex-cli")).toMatchObject({ available: false, reason: NO_SHIELD });
     store.remove("shop-api");
-    expect(workers.status("opencode")).toMatchObject({ available: true });
+    expect(workers.status("codex-cli")).toMatchObject({ available: true });
     store.set("shop-api", { value: "tok_4Zt9QmX27vLpRb81", hosts: ["api.example.com"] });
   });
 });

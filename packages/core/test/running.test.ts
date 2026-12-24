@@ -191,9 +191,9 @@ describe.skipIf(process.platform === "win32")("saving the first secret while com
 
   describe("that a subscription started", () => {
     const start = (root: string, hasJail: boolean) => {
-      const settings = normalizeConfig({ dataDir: mkdtempSync(join(base, "subs-")), subscriptions: { opencode: { enabled: true, command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)", "--", "{task}"], routeLabel: "Owner CLI", allowUnsandboxed: true } } });
+      const settings = normalizeConfig({ dataDir: mkdtempSync(join(base, "subs-")), subscriptions: { "codex-cli": { enabled: true, command: process.execPath, args: ["-e", "setInterval(() => {}, 1000)", "--", "{task}"], routeLabel: "Owner CLI", allowUnsandboxed: true } } });
       const ended = new AbortController();
-      const running = new SubscriptionWorkers(settings.subscriptions, settings.dataDir).run("opencode", "x", { root, signal: ended.signal, jailAvailable: () => hasJail }).catch(() => undefined);
+      const running = new SubscriptionWorkers(settings.subscriptions, settings.dataDir).run("codex-cli", "x", { root, signal: ended.signal, jailAvailable: () => hasJail }).catch(() => undefined);
       return { stop: () => (ended.abort(), running) };
     };
 
