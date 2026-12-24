@@ -5,11 +5,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "support"))
 import server as s
-import pages as p
 
 GUIDE, RULES = (ROOT / "guide" / "guide.md").read_text(), (ROOT / "support" / "rules.md").read_text()
 HOME = "https://helper.roomofais.xyz"
-PAGES = {"network.roomofais.xyz/terms": {"name": "The terms", "text": "You must be 18 or over."}, "roomofais.xyz": {"name": "Room of AIs", "text": "AI on your terms."}}
+PAGES = json.loads((ROOT / "support" / "pages.json").read_text())
 
 
 class Model(BaseHTTPRequestHandler):
@@ -145,28 +144,32 @@ class Support(unittest.TestCase):
         for path in ("/server.py", "/rules.md", "/../guide/guide.md", "/etc/passwd"):
             self.assertEqual(self.http("GET", path)[0], 404)
 
-    def test_a_summary_is_of_our_page_and_is_written_once(self):
-        terms, ask = "network.roomofais.xyz/terms", s.BUTTONS[0]
-        text, _ = self.ask(ask, "ANSWER\n- You must be 18 or over.", page=terms)
-        self.assertEqual(text, "- You must be 18 or over.\n\nThis is only a short version. The page itself is what counts.")
-        self.assertEqual(Model.got["messages"][-1]["content"], f"[The person is on: The terms]\n{ask}")
-        self.assertIn("You must be 18 or over.", Model.got["messages"][0]["content"])
-        Model.got = None
-        self.assertEqual(self.ask(ask, "ANSWER\nsomething else", page=terms)[0], text)
-        self.assertIsNone(Model.got)
-        self.assertEqual(self.ask(ask, "UNSURE", page="roomofais.xyz")[0], s.SAY["UNSURE"])
-        self.assertEqual(self.ask(ask, "ANSWER\nAI on your terms.", page="roomofais.xyz", ip="2")[0], "AI on your terms.")     # a failed one isn't kept
+    def test_the_buttons_need_no_model(self):
+        self.assistant.model = s.urlsplit("http://127.0.0.1:9")
+        self.assistant.turns.acquire()
+        for page, about in PAGES.items():
+            self.assertEqual(len(about["answers"]), len(s.BUTTONS))
+            for button, answer in zip(s.BUTTONS, about["answers"]):
+                self.assertEqual(self.ask(button, page=page, ip=page + button)[0], answer)
+                self.assertLess(len(answer), 900)
+                self.assertIsNone(re.search(r"<|https?:", answer))
+            if page.endswith(("/privacy", "/terms")):
+                self.assertIn("The page itself is what counts.", about["answers"][0])
+
+    def test_a_typed_question_knows_the_page(self):
+        terms = "network.roomofais.xyz/terms"
+        self.ask("Can I join if I'm 17?", page=terms)
+        self.assertEqual(Model.got["messages"][-1]["content"], "[The person is on: The terms]\nCan I join if I'm 17?")
+        self.ask("What does this page say about age?", page=terms, ip="2")
+        self.assertIn("You must be 18 or over", Model.got["messages"][-1]["content"])
 
     def test_it_only_knows_our_own_pages(self):
         for page in ("evil.example", "network.roomofais.xyz/board", 4, None, {"a": 1}):
             self.ask("Summarise this page", page=page, ip=str(page))
             self.assertEqual(Model.got["messages"][-1]["content"], "Summarise this page")
-        self.assertEqual(self.assistant.kept, {})
-        text = p.words("<header>x</header><main><h2>One</h2><p>Two <b>three</b></p><script>bad()</script><svg><title>no</title></svg></main><p>after</p>")
-        self.assertEqual(text, "## One\nTwo three")
-        self.assertNotIn("network.roomofais.xyz/board", p.PAGES)
+        self.assertNotIn("network.roomofais.xyz/board", PAGES)
         icon = (ROOT / "brand" / "ask" / "ask.js").read_text()
-        self.assertEqual(json.loads(re.search(r"KNOWN = (\[.*?\]);", icon).group(1)), list(p.PAGES))      # the icon shows on the pages it knows
+        self.assertEqual(json.loads(re.search(r"KNOWN = (\[.*?\]);", icon).group(1)), list(PAGES))      # the icon shows on the pages it knows
 
     def test_it_has_no_page_of_its_own(self):
         status, headers, _ = self.http("GET", "/", **{"Sec-Fetch-Dest": "document"})

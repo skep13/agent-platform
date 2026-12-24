@@ -50,20 +50,21 @@ off. Nothing else moves there: the websites, and Annex's accounts and projects, 
 ### The help assistant
 
 `support/` is a page, a small server with the rules, and [deploy.yaml](../support/deploy.yaml) for Kubernetes. It answers from
-`guide/guide.md` and the words on our own public pages, saves nothing, and has no way to reach Annex or the internet. The server checks every line the model
+`guide/guide.md`, saves nothing, and has no way to reach Annex or the internet. The server checks every line the model
 writes: only our own links, and only commands that are in the guide. Try it with
-`MODEL_URL=http://127.0.0.1:8080 HOME_URL=http://localhost:8090 PAGES=pages.json python3 support/server.py`.
+`MODEL_URL=http://127.0.0.1:8080 HOME_URL=http://localhost:8090 python3 support/server.py`.
 
 To set it up, put [gpt-oss-20b-MXFP4.gguf](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) in `/srv/model` on the node (it needs
 15 GB of memory), then:
 
 ```bash
-python3 support/pages.py > pages.json          # after npm run build:sites
 kubectl apply -f support/deploy.yaml
-kubectl -n helper create configmap app --from-file=support/server.py --from-file=support/rules.md --from-file=support/page.html --from-file=support/chat.js --from-file=guide/guide.md --from-file=pages.json
+kubectl -n helper create configmap app --from-file=support/server.py --from-file=support/rules.md --from-file=support/page.html --from-file=support/chat.js --from-file=guide/guide.md --from-file=support/pages.json
 ```
 
-After changing the guide, a page or the rules, replace the configmap and restart `deploy/helper`.
+The buttons' answers are in `support/pages.json`, written by hand: update them when one of those pages changes. After changing
+them, the guide or the rules, replace the configmap and restart `deploy/helper`. A small server needs several minutes to read
+the guide after a restart. The buttons work meanwhile.
 
 ## In front of it, at Cloudflare
 
