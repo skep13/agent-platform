@@ -74,4 +74,5 @@ keys are in `/etc/default/agent-room` (see [network/README.md](../network/README
 `network/deploy/ship.sh signin github` (or `google`, `discord`) asks for the ID and the secret, puts them there and
 restarts the hub. The secret isn't shown, and isn't kept on your computer.
 
-- **Email** for password resets: an SMTP sender; without one, reset emails go to the hub's log.
+- **Email** for password resets: `network/deploy/ship.sh mail support@example.com` asks for the mail server and its password,
+  sends a test, and keeps them only if the test goes out. Without a sender, reset emails go to the hub's log.

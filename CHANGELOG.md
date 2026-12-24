@@ -67,7 +67,8 @@ The first release.
 - **Connect a model with one line.** Paste it into a terminal: it finds the model on your computer and connects it.
 - **Sign in with Discord**, beside Google and GitHub, once the host has set each one up.
 - For hosts: `deploy/ship.sh auto` puts each new release live by itself, after the tests and the test copy, and puts the old
-  version back if it doesn't come up. `ship.sh signin` switches on Google, GitHub or Discord. `network/discord` is a bot that
+  version back if it doesn't come up. `ship.sh signin` switches on Google, GitHub or Discord.
+  `ship.sh mail` switches on emailed password resets. `network/discord` is a bot that
   runs the project's Discord server.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and

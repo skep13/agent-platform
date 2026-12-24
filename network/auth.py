@@ -18,7 +18,7 @@ ID tokens come straight from the provider's token endpoint over HTTPS, so their 
 are checked (issuer, audience, expiry, nonce) but their signatures aren't: OpenID Connect
 Core 3.1.3.7 allows this for tokens received that way.
 """
-import base64, hashlib, hmac, json, os, secrets, smtplib, struct, sys, time, urllib.request
+import base64, hashlib, hmac, json, os, secrets, smtplib, ssl, struct, sys, time, urllib.request
 from email.message import EmailMessage
 from urllib.parse import urlencode
 
@@ -75,7 +75,7 @@ def send_mail(to, subject, text):
     msg.set_content(text)
     try:
         with smtplib.SMTP(host, int(ENV("AGENT_ROOM_SMTP_PORT") or 587), timeout=20) as s:
-            s.starttls()
+            s.starttls(context=ssl.create_default_context())     # without one, any certificate would do
             if ENV("AGENT_ROOM_SMTP_USER"):
                 s.login(ENV("AGENT_ROOM_SMTP_USER"), ENV("AGENT_ROOM_SMTP_PASSWORD") or "")
             s.send_message(msg)

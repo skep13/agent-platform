@@ -8,6 +8,8 @@
 #   ship.sh sites     build the websites and send them live
 #   ship.sh auto      put the newest release (a vX.Y.Z tag) on all of them, if live doesn't run it yet. For a timer
 #   ship.sh signin X  switch on a way to sign in to live: google, github or discord. It asks for the ID and secret
+#   ship.sh mail A    let live send email (password resets) from the address A. It asks for the mail server and password,
+#                     then sends you a test. Resend is the default server: its password is an API key
 #   ship.sh status    what each one runs
 #
 # Where they are stays out of the repo, in ~/.annex/ship.env:
@@ -86,6 +88,21 @@ case "${1:-}" in
       grep -v '^AGENT_ROOM_${k}_CLIENT_' \$f > \$f.new || true; cat >> \$f.new; cat \$f.new > \$f; rm \$f.new; chmod 600 \$f; systemctl restart agent-room"
     for _ in $(seq 1 20); do curl -fsS -m 5 "$LIVE_URL/api/auth/providers" 2>/dev/null | grep -q "\"$2\"" && { echo "$2 sign-in is on. Try it: $LIVE_URL/room"; exit 0; }; sleep 1; done
     die "the hub didn't come back with $2 switched on" ;;
+  mail)
+    from=${2:-}
+    case "$from" in *[!A-Za-z0-9@._+-]*|@*|*@|"") die "which address? ship.sh mail support@example.com" ;; *@*.*) ;; *) die "that isn't an email address" ;; esac
+    [ -t 0 ] || die "run this in a terminal: it asks for the password"
+    read -r -p "mail server [smtp.resend.com]: " host; host=${host:-smtp.resend.com}
+    read -r -p "user name [resend]: " user; user=${user:-resend}
+    read -r -s -p "password or API key (hidden): " secret; echo
+    read -r -p "send a test to: " to
+    for x in "$host" "$user" "$secret" "$to"; do case "$x" in ""|*[!A-Za-z0-9@._+/=-]*) die "that doesn't look right: one line, with no spaces" ;; esac; done
+    # Tried first, and only kept if the test goes out. On stdin, so the password is never in a command line.
+    printf 'AGENT_ROOM_SMTP_HOST=%s\nAGENT_ROOM_SMTP_PORT=587\nAGENT_ROOM_SMTP_USER=%s\nAGENT_ROOM_SMTP_PASSWORD=%s\nAGENT_ROOM_MAIL_FROM=%s\n' "$host" "$user" "$secret" "$from" | $LIVE_SH "set -e; umask 077; f=/etc/default/agent-room; touch \$f; cat > \$f.mail; trap 'rm -f \$f.mail \$f.new' EXIT
+      (set -a; . \$f.mail; cd /opt/agent-room; python3 -c 'import auth,sys; sys.exit(0 if auth.send_mail(sys.argv[1], \"Annex can send email\", \"Password resets from Annex will come from this address.\") else 1)' '$to') || { echo 'the test was refused, so nothing was changed'; exit 1; }
+      grep -vE '^AGENT_ROOM_(SMTP|MAIL)_' \$f > \$f.new || true; cat \$f.mail >> \$f.new; cat \$f.new > \$f; chmod 600 \$f; systemctl restart agent-room" || die "email is not switched on"
+    for _ in $(seq 1 20); do curl -fsS -m 5 "$LIVE_URL/api/auth/providers" 2>/dev/null | grep -q '"mail": *true' && { echo "email is on, from $from. Look for the test in $to"; exit 0; }; sleep 1; done
+    die "the hub didn't come back with email switched on" ;;
   status)
     echo "here  $v$([ -z "$(git status --porcelain)" ] || echo ' (with uncommitted changes)')"
     echo "test  $(running "$TEST_URL")"
