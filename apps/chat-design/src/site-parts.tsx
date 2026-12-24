@@ -85,19 +85,19 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
   const up = home !== "roa";   // every page but the main one has a way back to it
   return (
     <header className="sticky top-3 z-20 mt-3 px-3">
-      <div className="mx-auto flex h-14 max-w-[76rem] items-center gap-3 rounded-full border border-line bg-panel pr-2 pl-4 sm:gap-8 sm:pl-5">
+      <div className="mx-auto flex h-14 max-w-[76rem] items-center gap-1.5 rounded-full border border-line bg-panel pr-1.5 pl-3 sm:gap-8 sm:pr-2 sm:pl-5">
         <div className="flex items-center gap-2">
           {up && (
             <>
               <To page="roa" className="focus-ring -ml-2 grid size-10 place-items-center rounded-full transition hover:bg-raised"><CompanyMark className="size-6" /><span className="sr-only">{COMPANY} home</span></To>
-              <span aria-hidden="true" className="mr-1 text-muted">/</span>
+              <span aria-hidden="true" className="mr-1 hidden text-muted sm:inline">/</span>
             </>
           )}
-          <To page={home} className="focus-ring flex items-center gap-2.5 rounded-full font-semibold tracking-tight">{mark}{name}</To>
+          <To page={home} className="focus-ring flex items-center gap-2.5 rounded-full font-semibold tracking-tight"><span className={up ? "hidden sm:contents" : "contents"}>{mark}</span>{name}</To>
         </div>
         <nav aria-label="Main" className="hidden gap-6 text-sm text-muted lg:flex">{items("focus-ring rounded-ui-sm transition hover:text-fg")}</nav>
         <div className="ml-auto flex items-center gap-2">
-          {cta}
+          <div className="contents max-[22rem]:hidden">{cta}</div>
           <details ref={menu} className="relative lg:hidden" onClick={(e) => (e.target as HTMLElement).closest("a") && menu.current && (menu.current.open = false)}>
             <summary aria-label="Menu" className="focus-ring grid size-10 cursor-pointer list-none place-items-center rounded-full bg-raised [&::-webkit-details-marker]:hidden">
               <svg viewBox="0 0 24 24" className="size-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16" /></svg>
