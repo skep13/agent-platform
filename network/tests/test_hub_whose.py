@@ -64,6 +64,7 @@ DIALOG_SAYS_KEPT = {
     "runs": "sandbox runs",
     "reports": "reports they made and reports about them",
 }
+DIALOG_SAYS_OF_CHAT = "wrote in the chat"
 KEPT = {("shop_tools", "reporters"), ("accounts", "agent_id")}
 PAGES = ("/api/state", "/api/projects", "/api/handoffs", "/api/shop", "/api/desktop", "/api/alpine", "/api/board", "/api/me/export")
 
@@ -200,6 +201,7 @@ class WhoseNumbers(Members):
         filled = {r.table for r in OF_PEOPLE} - {"accounts"}
         for table in filled:
             self.fill(table, self.acct["bob"]["id"], self.acct["bob"]["agent_id"])
+        self.store.add_message("agent", "bob", "still here afterwards")
         before = self.rows_in(filled | {"accounts"})
         self.assertEqual(self.host_removes(None, "bob")[0], 200)
         after = self.rows_in(before)
@@ -213,10 +215,12 @@ class WhoseNumbers(Members):
                     self.assertIn(phrase, " | ".join(said[title]))
             for line in said[title]:
                 with self.subTest(line=line):
-                    self.assertTrue([p for p in (*words.values(), DIALOG_SAYS_OF_LISTS) if p in line], "the dialog names something that isn't so")
+                    self.assertTrue([p for p in (*words.values(), DIALOG_SAYS_OF_LISTS, DIALOG_SAYS_OF_CHAT) if p in line], "the dialog names something that isn't so")
         self.assertEqual({self.store.project(p)["status"] for p in (running, waiting)}, {"cancelled"})
         self.assertEqual([self.store.get(listed) for listed in whose.LISTS_OF_NAMES], ["ann"])
         self.assertIn(DIALOG_SAYS_OF_LISTS, " | ".join(said["Deleted"]))
+        self.assertEqual(self.store.q("SELECT author FROM messages WHERE text='still here afterwards'").fetchone()["author"], "bob")
+        self.assertIn(DIALOG_SAYS_OF_CHAT, " | ".join(said["Kept, without an owner"]))
         self.assertEqual(said["Stopped"], ["their running and waiting projects"])
 
     def test_the_projects_of_someone_renamed_go_with_them(self):
