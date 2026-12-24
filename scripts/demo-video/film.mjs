@@ -11,6 +11,10 @@ const FADE_SECONDS = 0.25;
 const QUALITY = "23";
 const MS_PER_SECOND = 1000;
 
+export async function checkPrograms(trial, programs) {
+  for (const program of programs) await trial.run(program, ["-version"]);
+}
+
 export function refusePrivateWords(shown, privateWords) {
   const found = privateWords.find(({ words }) => shown.toLowerCase().includes(words.toLowerCase()));
   check(!found, `a picture would show ${found?.what}`);

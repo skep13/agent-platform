@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,21 @@ describe("the demo video", () => {
     expect(readdirSync(join(top, "film"))).toEqual([]);
     await film.round(scene("nothing of it"), 1);
     expect(readdirSync(join(top, "film"))).toHaveLength(1);
+  });
+
+  it("says that ffmpeg is missing before it does anything else", () => {
+    const { status, stdout } = spawnSync(process.execPath, [join(SCRIPTS, "demo-video/make.mjs"), join(top, "never.mp4")], { encoding: "utf8", env: { PATH: top, SystemRoot: process.env.SystemRoot } });
+    expect(status).toBe(1);
+    expect(stdout.split("\n").slice(1, 3)).toEqual(["FAIL  ffmpeg and ffprobe are there", expect.stringContaining("ffmpeg could not be started")]);
+  });
+
+  it("asks for each program it needs, the last one too", async () => {
+    const { checkPrograms } = await load("demo-video/film.mjs");
+    const run = async (program: string) => {
+      if (program === "ffprobe") throw new Error("ffprobe could not be started");
+    };
+    await expect(checkPrograms({ run }, ["ffmpeg", "ffprobe"])).rejects.toThrow("ffprobe could not be started");
+    await checkPrograms({ run }, ["ffmpeg"]);
   });
 
   it.skipIf(process.platform === "win32")("gives Chrome a temporary folder inside its own, so that nothing of it is left elsewhere", async () => {
