@@ -81,10 +81,11 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
   });
 
   it("nor to the job, with a character in it that nobody sees, or where the text of the page is cut", async () => {
-    const w = await opened({ "shop.example/": page(`<input type=password value=hunter2pw><p>First hun&#8203;ter2pw, hun&#65279;ter2pw, hun&#8232;ter2pw</p><p id=long></p><script>long.textContent = "x".repeat(12000 - document.body.innerText.length - 6) + "hunter2pw"</script>`) });
+    const w = await opened({ "shop.example/": page(`<input type=password value=hunter2pw><p>First hun&#8203;ter2pw, hun&#65279;ter2pw, hun&#8232;ter2pw</p>`), "shop.example/long": page(`<input type=password value=hunter2pw><p id=long></p><script>long.textContent = "x".repeat(11994) + "hunter2pw"</script>`) });
     expect(w.read.output).toContain("First (a password), (a password), hun ter2pw");
-    expect(w.read.output).toMatch(/xxx(\(a pass|\.\.\.)/);
-    expect(w.read.output).not.toMatch(/xhu|hunter/);
+    const long = await w.use("browser_open", { url: w.at("shop.example/long") });
+    expect(long.output).toContain(`${"x".repeat(100)}... (cut)`);
+    expect(w.read.output + long.output).not.toMatch(/xhu|hunter/);
   });
 
   it("while a field that only sounds like one is shown, and one that is one is not", async () => {

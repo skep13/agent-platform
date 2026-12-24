@@ -124,7 +124,7 @@ describe("a password a page was seen to hold", () => {
 
   it("is hidden inside a word, but one of three characters or fewer only where it stands alone", () => {
     expect(hiding("hunter2")("/xhunter2y")).toBe("/x(a password)y");
-    expect(hiding("abc")("/abc/abcd?q=%20abc&abc")).toBe("/(a password)/abcd?q=%20(a password)&(a password)");
+    expect(hiding("abc")("/abc/abcd/xabc?q=%20abc&abc")).toBe("/(a password)/abcd/xabc?q=%20(a password)&(a password)");
     expect(hiding("", " ")("a b")).toBe("a b");
   });
 
@@ -172,6 +172,12 @@ describe("a password a page was seen to hold", () => {
   it("is hidden once, at its whole length, among others that begin or end like it", () => {
     expect(hiding("abcd", "abcdefgh", "cdef", "fghi")("xabcdefghiy abcdef bcde")).toBe("x(a password)y (a password) bcde");
     expect(hiding("Hunter2", "hunter2")("HUNTER2")).toBe("(a password)");
+  });
+
+  it("is called another one when any that it runs together with is another", () => {
+    const both = new SeenPasswords();
+    both.add(["abcdef", "defghi"]);
+    for (const known of ["abcdef", "defghi"]) expect(both.hide("xabcdefghiy", Infinity, (password) => (password === known ? undefined : "(another)"))).toBe("x(another)y");
   });
 
   it.each([["1,000 fields, one a longer than the other", 1_000], ["as many of them as can be told apart", 175]])("does not hold up the core with %s", (_what, count) => {
