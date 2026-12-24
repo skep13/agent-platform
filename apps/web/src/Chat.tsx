@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
 import { SnowSwitch } from "./snow-switch";
+import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
@@ -88,6 +89,10 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  /** Where the next chat works: "" is the shared folder, otherwise a repository's path. Remembered in this browser. */
+  const [place, setPlace] = useState(() => localStorage.getItem("place") ?? "");
+  const [repos, setRepos] = useState<{ name: string; path: string }[]>([]);
+  const chosen = repos.some((r) => r.path === place) ? place : "";
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
@@ -115,6 +120,9 @@ export function Chat() {
     // Chats need a project folder (tasks.workspace). Without one the core has no chat routes to call.
     if (i.chat === false) return;
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
+    // A core that has no list of repositories still chats, on the shared folder.
+    const r = await call<{ repos: { name: string; path: string }[] }>("/api/repos").catch(() => ({ repos: [] }));
+    setRepos(r.repos);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
@@ -240,8 +248,8 @@ export function Chat() {
     fail(e);
   };
 
-  const start = async (repo: "shared" | "project") => {
-    const made = await call<Summary>("/api/chats", { ...(repo === "shared" ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
+  const start = async (repo?: string) => {
+    const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     await refresh();
     await show(made.id);
     input.current?.focus();
@@ -282,7 +290,7 @@ export function Chat() {
 
   const commands: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
-    { name: "code", hint: "New chat on the project", run: () => start("project").then(() => undefined, fail) },
+    { name: "code", hint: "New chat on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
     { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
     { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
@@ -344,7 +352,7 @@ export function Chat() {
       setNotice("");
       setText("");
       stuck.current = true;
-      const id = open?.id ?? (await start("shared"));
+      const id = open?.id ?? (await start(chosen || "shared"));
       await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
       sending.current = false;
       await refresh();
@@ -576,9 +584,7 @@ export function Chat() {
               </div>
             )}
             {busy && !ask && (
-              <div className="working">
-                <span className="orbit" /> Working
-              </div>
+              <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} />
             )}
           </div>
         </div>
@@ -617,6 +623,22 @@ export function Chat() {
                   ＋ Files
                   <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
+                {!open && repos.length > 0 && (
+                  <select
+                    className="chip"
+                    value={chosen}
+                    onChange={(e) => {
+                      setPlace(e.target.value);
+                      localStorage.setItem("place", e.target.value);
+                    }}
+                    aria-label="Where this chat works"
+                  >
+                    <option value="">Shared files</option>
+                    {repos.map((r) => (
+                      <option key={r.path} value={r.path}>Project: {r.name}</option>
+                    ))}
+                  </select>
+                )}
                 <select className="chip" value={current} disabled={busy} onChange={(e) => void setModel(e.target.value)} aria-label="Model">
                   {!open && <option value="">Automatic model</option>}
                   {online.map((m) => (

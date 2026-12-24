@@ -84,9 +84,9 @@ const sha256 = (text: string): Buffer => createHash("sha256").update(text).diges
 const sameDigest = (a: Buffer, b: Buffer): boolean => a.length === b.length && timingSafeEqual(a, b);
 
 /** Never starts with a dash: on a command line, `--token -abc` reads as another option. */
-export function newSecret(random: (size: number) => Buffer = randomBytes): string {
+export function newSecret(random: (size: number) => Buffer = randomBytes, bytes = OWNER_TOKEN_BYTES): string {
   for (;;) {
-    const secret = random(OWNER_TOKEN_BYTES).toString("base64url");
+    const secret = random(bytes).toString("base64url");
     if (!secret.startsWith("-")) return secret;
   }
 }

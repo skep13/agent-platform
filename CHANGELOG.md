@@ -14,6 +14,9 @@ yet: `main` is the version to run. Newest first.
 
 ### Oriel
 
+- **Choose where a new chat works** beside the message box: your shared files, or a project it can edit. Before, that
+  needed the `/code` command.
+- A chat that is waiting for the model says so, and for how long.
 - **Libraries.** The model list, the router and the agent loop are packages you can use in your own project, each with
   a README and an example. They are in the repository, not on npm yet.
 - **Type while it works** in both terminal chats: messages reach the model before its next step, and `/stop` acts at once.

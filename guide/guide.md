@@ -179,7 +179,7 @@ tasks:
   workspace: ~/code/my-project
 ```
 
-Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
+Then choose the project beside the message box when you start a chat. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
 
 ### What can I type in a chat?
 Also: commands slash shortcuts plan mode model stop help
