@@ -209,7 +209,7 @@ describe("the owner's routes for secrets", () => {
     expect(JSON.stringify(wrong.json)).not.toContain(VALUE);
   });
 
-  it("store and offer nothing where anyone on the computer counts as the owner", async () => {
+  it.runIf(jailAvailable())("store and offer nothing where anyone on the computer counts as the owner", async () => {
     const s = await setup(false);
     expect((await s.store()).status).toBe(409);
     expect((await s.owner("GET", "/api/secrets")).json).toMatchObject({ canStore: false, problem: expect.stringContaining("server.auth") });
@@ -220,7 +220,7 @@ describe("the owner's routes for secrets", () => {
   });
 });
 
-describe("a chat that uses a secret", () => {
+describe.runIf(jailAvailable())("a chat that uses a secret", () => {
   it("changes nothing until one is stored for it", async () => {
     const s = await setup();
     const id = await s.chat();
@@ -427,7 +427,7 @@ describe("a scheduled job that uses a secret", () => {
   });
 });
 
-describe("a task that uses a secret", () => {
+describe.runIf(jailAvailable())("a task that uses a secret", () => {
   const options = { skill: "code", interactive: true, review: false, project: PROJECT } as const;
   const approve = async (s: Awaited<ReturnType<typeof setup>>, id: string, decision: string) => {
     const asked = await s.until(() => s.tasks.get(id)!.events.find((e) => e.type === "approval"));
