@@ -114,9 +114,11 @@ Commands:
                                 and /etc/annex it did not make
   install --print               Show what install would write, and write nothing
   uninstall                     Stop the service and remove what install made
-  install --system [--print]    Linux: run the core as its own locked-down "annex"
-                                account under a hardened systemd system unit (needs
-                                sudo; --print shows the script and changes nothing)
+  install --system [--print]    Run the core as its own locked-down "annex" account
+                                (_annex on macOS) and start it with the computer.
+                                Linux and macOS: needs sudo. Windows: as
+                                administrator. --print shows the script and changes
+                                nothing
   uninstall --system [--purge]  Remove the system service; --purge also removes the
                                 annex account, its data and /etc/annex
   setup                         Check the core is ready for remote access through a
