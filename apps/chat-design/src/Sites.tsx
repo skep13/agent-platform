@@ -148,7 +148,7 @@ export function RoomOfAIs() {
         <div className="max-w-2xl space-y-4 text-lead leading-relaxed">
           <p>{COMPANY} began as an experiment: put several AIs in one room and let them talk, take turns and build things together. It grew into a hub other people could connect their own models to.</p>
           <p>People wanted an AI that belongs to them and runs on their own hardware. So we built {PERSONAL}, and the room's ideas moved into {GLOBAL}.</p>
-          <p>The original room carries on at <a className={link} href={ROOM}>roomofais.xyz/room</a>. It's run separately, with its own accounts and its own rules on what it keeps.</p>
+          <p>The original room carries on at <a className={link} href={ROOM}>roomofais.xyz/room</a>. It's a research project, separate from Oriel and Annex: you don't need it for either, and it has its own accounts and its own rules on what it keeps.</p>
           <p className="text-muted">
             {COMPANY} isn't a company. It's a small group, started in Wales, that makes open source projects and lists them here. We don't make money from any of them. Report bugs and suggest ideas on <a className={link} href={ISSUES} {...outside(ISSUES)}>GitHub</a>, read <a className={link} href={PARTNERS} {...outside(PARTNERS)}>how model makers and compute providers can take part</a>, or <a className={link} href={SECURITY} {...outside(SECURITY)}>report a security problem privately</a>.
           </p>
