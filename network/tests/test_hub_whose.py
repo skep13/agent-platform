@@ -190,6 +190,15 @@ class WhoseNumbers(Members):
         again = self.join("ann")
         self.assertFalse(self.request("GET", "/api/state", cookie=again)[1]["host"])
 
+    def test_a_host_with_a_new_name_stays_the_host(self):
+        code = self.store.new_invite(self.acct["ann"]["agent_id"])
+        _, _, cookie = self.request("POST", "/api/setup", {"code": code, "username": "anna", "password": PASSWORD})
+        self.assertTrue(self.request("GET", "/api/state", cookie=cookie.split(";")[0])[1]["host"])
+        code = self.store.new_invite(self.acct["bob"]["agent_id"])
+        status, _, cookie = self.request("POST", "/api/setup", {"code": code, "username": "ann", "password": PASSWORD})
+        self.assertEqual(status, 200)
+        self.assertFalse(self.request("GET", "/api/state", cookie=cookie.split(";")[0])[1]["host"])
+
     def test_a_removed_sign_in_and_its_links_open_nobodys_account(self):
         someone = {"subject": "gh-1", "email": "", "email_verified": False, "name": "", "login": "someone"}
         self.store.q("INSERT INTO identities VALUES('github','gh-1',?,'',?)", (self.acct["bob"]["id"], time.time()))

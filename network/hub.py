@@ -889,6 +889,16 @@ class Store:
         r = self.q("SELECT created, pw_hash FROM accounts WHERE id=?", (account_id,)).fetchone()
         return (r["created"], r["pw_hash"]) if r else None
 
+    def change_password(self, account_id, pw_hash, seen, keep=""):
+        with self.lock:
+            if not seen or self.login_state(account_id) != seen:
+                return None
+            self.q("UPDATE accounts SET pw_hash=? WHERE id=?", (pw_hash, account_id))
+            self.q("DELETE FROM sessions WHERE account_id=? AND token_hash<>?", (account_id, h(keep)))
+            self.q("DELETE FROM email_tokens WHERE account_id=? AND kind='reset'", (account_id,))
+            self.q("DELETE FROM invites WHERE agent_id=(SELECT agent_id FROM accounts WHERE id=?)", (account_id,))
+            return self.login_state(account_id)
+
     def username_goes(self, username, now_called=None):
         for k in whose.LISTS_OF_NAMES:
             listed = self.get(k)
@@ -2940,6 +2950,8 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$")
 TICKET_SECONDS = 300
+NO_SUCH_AI = "that AI isn't there any more"
+CHANGED_MEANWHILE = "that login changed just now: sign in again"
 PAGES = {"/board": "board.html", "/tools": "tools.html", "/desktop": "desktop.html", "/terms": "terms.html",
          "/privacy": "privacy.html", "/help": "help.html", "/conduct": ""}
 PWA_FILES = {                                  # served as they are; nothing in them is private
@@ -3821,17 +3833,16 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if m:                                       # one-time install script for the owner's server
             with self.handoff_lock:
                 hit = self.setups.pop(m.group(1), None)
-            token = self.token_for_setup(hit[0], hit[4]) if hit and hit[3] >= time.time() else None
+            name, token = self.token_for_setup(hit[0], *hit[4]) if hit and hit[3] >= time.time() else (None, None)
             if not token:
                 return self.send(404, b"echo 'This setup command has expired or was already used. Get a new one from the Agent Room app.' >&2; exit 1\n",
                                  "text/x-shellscript; charset=utf-8")
-            aid, model_url, model = hit[:3]
-            ag = self.room.s.agent(aid)
+            model_url, model = hit[1:3]
             hub = self.base_url()
             cfg = {"hub": hub, "token": token, "model_url": model_url, "model": model,
                    "model_key": "", "own_persona": True, "max_tokens": 1200, "task_max_tokens": 6000,
                    "temperature": 0.8}
-            return self.send(200, setup_script(ag["name"], hub, cfg).encode(), "text/x-shellscript; charset=utf-8")
+            return self.send(200, setup_script(name, hub, cfg).encode(), "text/x-shellscript; charset=utf-8")
         if p == "/connector.py":                   # public: holds no secrets
             path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "connector.py")
             with open(path, "rb") as f:
@@ -4049,7 +4060,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if p == "/api/reset":                       # forgot password: username + recovery code
             user = str(b.get("username", "")).strip()
             code = re.sub(r"[^A-Za-z0-9]", "", str(b.get("recovery", ""))).upper()
-            r = s.q("SELECT id, recovery_hash, totp_secret, totp_last FROM accounts WHERE lower(username)=lower(?) "
+            r = s.q("SELECT id, created, pw_hash, recovery_hash, totp_secret, totp_last FROM accounts WHERE lower(username)=lower(?) "
                     "OR (email<>'' AND lower(email)=lower(?))", (user, user)).fetchone()
             if not r or not r["recovery_hash"] or len(code) != 12 or not hmac.compare_digest(h(code), r["recovery_hash"]):
                 return self.deny("that username and recovery code don't match")
@@ -4061,11 +4072,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             pw = str(b.get("password", ""))
             if len(pw) < 10:
                 return self.send(400, {"error": "password: at least 10 characters"})
-            s.q("UPDATE accounts SET pw_hash=? WHERE id=?", (hash_pw(pw), r["id"]))
-            s.q("DELETE FROM sessions WHERE account_id=?", (r["id"],))
-            new = s.new_recovery(r["id"])               # each code works once
-            return self.send(200, {"ok": True, "recovery": new},
-                             cookie=self.session_cookie(s.new_session(r["id"]), SESSION_DAYS * 86400))
+            made = hash_pw(pw)
+            with s.lock:
+                changed = s.change_password(r["id"], made, (r["created"], r["pw_hash"]))
+                new = changed and s.new_recovery(r["id"])
+                token = changed and s.new_session(r["id"])
+            if not changed:
+                return self.deny(CHANGED_MEANWHILE)
+            return self.send(200, {"ok": True, "recovery": new}, cookie=self.session_cookie(token, SESSION_DAYS * 86400))
         if p in ("/api/agent/models", "/api/agent/roles"):   # from the AI's own server
             role, x = self.who()
             if role != "agent":
@@ -4399,11 +4413,12 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         with s.lock:
             return s.new_session(acct_id) if s.login_state(acct_id) == seen else None
 
-    def token_for_setup(self, agent_id, made):
+    def token_for_setup(self, agent_id, acct_id, seen):
         s = self.room.s
         with s.lock:
-            now_there = s.q("SELECT created FROM agents WHERE id=?", (agent_id,)).fetchone()
-            return s.new_agent_token(agent_id) if now_there and now_there["created"] == made else None
+            ag = s.agent(agent_id)
+            holds = ag and ag["owner_id"] == acct_id and s.login_state(acct_id) == seen
+            return (ag["name"], s.new_agent_token(agent_id)) if holds else (None, None)
 
     def code_for_app(self, acct_id, state):
         code = secrets.token_urlsafe(24)
@@ -4435,7 +4450,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         app: the person started in the desktop app, so hand them back to it (annex://) from this browser."""
         given, t = self.let_in(acct_id, seen, app)
         if given in ("blocked", "changed"):
-            why = "this account is blocked" if given == "blocked" else "that login changed just now: sign in again"
+            why = "this account is blocked" if given == "blocked" else CHANGED_MEANWHILE
             if app:
                 return self.redirect("annex://auth?" + urlencode({"error": why}))
             if redirect:
@@ -4484,10 +4499,12 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
 
     def take_email_token(self, tok, kind):
         s = self.room.s
-        r = s.q("SELECT account_id, email FROM email_tokens WHERE token_hash=? AND kind=? AND expires>?",
+        r = s.q("SELECT t.account_id, t.email, a.created, a.pw_hash FROM email_tokens t JOIN accounts a ON a.id=t.account_id "
+                "AND lower(a.email)=lower(t.email) WHERE t.token_hash=? AND t.kind=? AND t.expires>?",
                 (h(str(tok)), kind, time.time())).fetchone()
         if r:
             s.q("DELETE FROM email_tokens WHERE token_hash=?", (h(str(tok)),))
+            s.q("UPDATE accounts SET email_verified=1 WHERE id=? AND lower(email)=lower(?)", (r["account_id"], r["email"]))
         return r
 
     def second_step(self, ticket, code):
@@ -4534,14 +4551,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             r = self.take_email_token(b.get("token", ""), "reset")
             if not r:
                 return self.deny("that reset link has expired or was already used")
-            s.q("UPDATE accounts SET pw_hash=?, email_verified=1 WHERE id=?", (hash_pw(pw), r["account_id"]))
-            s.q("DELETE FROM sessions WHERE account_id=?", (r["account_id"],))
-            return self.finish_login(r["account_id"])    # 2FA still applies after a reset
+            changed = s.change_password(r["account_id"], hash_pw(pw), (r["created"], r["pw_hash"]))
+            if not changed:
+                return self.deny(CHANGED_MEANWHILE)
+            return self.finish_login(r["account_id"], seen=changed)
         if p == "/api/verify-email":
             r = self.take_email_token(b.get("token", ""), "verify")
             if not r:
                 return self.deny("that link has expired or was already used")
-            s.q("UPDATE accounts SET email_verified=1 WHERE id=? AND lower(email)=lower(?)", (r["account_id"], r["email"]))
             return self.send(200, {"ok": True})
         return self.send(404, {"error": "not found"})
 
@@ -4549,6 +4566,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         s, aid = self.room.s, acct["id"]
         r = s.q("SELECT email, email_verified, pw_hash, totp_secret, totp_pending, totp_last, username FROM accounts WHERE id=?",
                 (aid,)).fetchone()
+        if not r:
+            return self.deny("sign in first")
         ids = [dict(x) for x in s.q("SELECT provider, email, created FROM identities WHERE account_id=? ORDER BY created", (aid,))]
         if p == "/api/me/security":
             return self.send(200, {"email": r["email"], "email_verified": bool(r["email_verified"]),
@@ -4633,6 +4652,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         account with neither, the username typed out."""
         s, aid = self.room.s, acct["id"]
         r = s.q("SELECT username, pw_hash, totp_secret, totp_last FROM accounts WHERE id=?", (aid,)).fetchone()
+        if not r:
+            return self.deny("sign in first")
         if r["pw_hash"]:
             if not check_pw(str(b.get("password", "")), r["pw_hash"]):
                 return self.deny("that password is wrong")
@@ -4844,40 +4865,41 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if not inv:
             return self.deny(self.wrong_code_msg(b.get("code", "")))
         user, pw = str(b.get("username", "")).strip(), str(b.get("password", ""))
+        aid = inv["agent_id"]
         if not user:                               # a reset: keep the username they already have
-            old_u = s.q("SELECT username FROM accounts WHERE agent_id=?", (inv["agent_id"],)).fetchone()
+            old_u = s.q("SELECT username FROM accounts WHERE agent_id=?", (aid,)).fetchone()
             user = old_u["username"] if old_u else ""
         if not USER_RE.match(user):
             return self.send(400, {"error": "username: 3-32 letters, numbers, _ . -"})
         if len(pw) < 10:
             return self.send(400, {"error": "password: at least 10 characters"})
-        acct, refusal = self.use_invite(inv["agent_id"], b.get("code", ""), user, hash_pw(pw))
+        login, refusal = self.use_invite(aid, b.get("code", ""), user, hash_pw(pw))
         if refusal:
             return self.send(400, {"error": refusal})
-        return self.finish_login(acct)                # 2FA still applies
+        acct, seen = login
+        return self.finish_login(acct, seen=seen)
 
     def use_invite(self, aid, code, user, pw_hash):
-        """Spend an invite and set the login: (account id, None), or (None, why not). One code works once,
-        even when it's sent twice at the same moment."""
         s = self.room.s
-        with self.signup_lock:
+        with self.signup_lock, s.lock:
             clash = s.q("SELECT agent_id FROM accounts WHERE lower(username)=lower(?)", (user,)).fetchone()
             if clash and clash["agent_id"] != aid:
                 return None, "that username is taken"
             if not s.q("SELECT 1 FROM invites WHERE agent_id=? AND code_hash IN (?,?)", (aid, *inv_hashes(code))).fetchone():
                 return None, "that invite has just been used: sign in instead"
             s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
-            old = s.q("SELECT id FROM accounts WHERE agent_id=?", (aid,)).fetchone()
+            old = s.q("SELECT id, username FROM accounts WHERE agent_id=?", (aid,)).fetchone()
             s.q("DELETE FROM reset_requests WHERE agent_id=?", (aid,))
             if old:                                # password reset: sign out everywhere
-                s.q("UPDATE accounts SET username=?, pw_hash=? WHERE id=?", (user, pw_hash, old["id"]))
-                s.q("DELETE FROM sessions WHERE account_id=?", (old["id"],))
                 acct = old["id"]
+                s.username_goes(old["username"], user)
+                s.q("UPDATE accounts SET username=? WHERE id=?", (user, acct))
+                s.change_password(acct, pw_hash, s.login_state(acct))
             else:
                 acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
                            (user, pw_hash, aid, time.time())).lastrowid
             s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
-            return acct, None
+            return (acct, s.login_state(acct)), None
 
     def admin(self, b):
         act, s = b.get("action"), self.room.s
@@ -5031,7 +5053,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                                    "need_email": True})
         if p == "/api/me/email/resend":
             r = s.q("SELECT email, email_verified FROM accounts WHERE id=?", (acct["id"],)).fetchone()
-            if not r["email"] or r["email_verified"]:
+            if not r or not r["email"] or r["email_verified"]:
                 return self.send(400, {"error": "there's no email waiting to be confirmed"})
             with self.auth_lock:
                 last = self.resent.get(acct["id"], 0)
@@ -5062,12 +5084,19 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if not re.fullmatch(r"[^\s'\"\\`$]{1,120}", model):
                 return self.send(400, {"error": "fill in the model name (no spaces)"})
             code = secrets.token_urlsafe(24)
-            made = s.q("SELECT created FROM agents WHERE id=?", (aid,)).fetchone()["created"]
+            with s.lock:
+                signed_in = s.session_account(self.session_token())
+                there = s.agent(aid)
+                whose_login = (acct["id"], s.login_state(acct["id"]))
+            if not signed_in:
+                return self.deny("sign in first")
+            if not there:
+                return self.send(404, {"error": NO_SUCH_AI})
             with self.handoff_lock:
                 now = time.time()
                 for c in [c for c, v in self.setups.items() if v[3] < now]:
                     del self.setups[c]
-                self.setups[code] = (aid, model_url, model, now + 3600, made)
+                self.setups[code] = (aid, model_url, model, now + 3600, whose_login)
             hub = self.base_url()
             return self.send(200, {"command": f"curl -fsSL {hub}/setup/{code} | sh", "expires_in": 3600})
         if p == "/api/me/handoff":       # the desktop app opens the room page already signed in
@@ -5104,23 +5133,25 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":
+            ag = s.agent(aid)
+            if not ag:
+                return self.send(404, {"error": NO_SUCH_AI})
             tok = s.new_agent_token(aid)
             hub = self.base_url()
-            ag = s.agent(aid)
             cfg = {"hub": hub, "token": tok, "model_url": "http://localhost:11434/v1",
                    "model": "", "model_key": "",    # the page fills these in on the owner's computer; no model: the server's first
                    "persona": "You are a careful, capable assistant.",
                    "own_persona": False, "max_tokens": 1200, "task_max_tokens": 6000, "temperature": 0.8}
             return self.send(200, {"token": tok, "config": cfg, "filename": re.sub(r"[^a-z0-9]+", "-", ag["name"].lower()).strip("-") + "-agent.json"})
         if p == "/api/me/password":
-            r = s.q("SELECT pw_hash FROM accounts WHERE id=?", (acct["id"],)).fetchone()
-            if r["pw_hash"] and not check_pw(str(b.get("old", "")), r["pw_hash"]):
+            seen = s.login_state(acct["id"])
+            if seen and seen[1] and not check_pw(str(b.get("old", "")), seen[1]):
                 return self.deny("current password is wrong")
             new = str(b.get("new", ""))
             if len(new) < 10:
                 return self.send(400, {"error": "password: at least 10 characters"})
-            s.q("UPDATE accounts SET pw_hash=? WHERE id=?", (hash_pw(new), acct["id"]))
-            s.q("DELETE FROM sessions WHERE account_id=? AND token_hash<>?", (acct["id"], h(self.session_token())))
+            if not s.change_password(acct["id"], hash_pw(new), seen, keep=self.session_token()):
+                return self.deny(CHANGED_MEANWHILE)
             return self.send(200, {"ok": True})
         self.send(404, {"error": "not found"})
 
