@@ -68,6 +68,11 @@ describe("the form the owner was shown", () => {
     expect(sendsAsShown(typedInto(named, "q", "2"), sent({ body: "pwd=hunter2&q=2" }))).toBe(true);
   });
 
+  it("goes by what a field really is before what it is called: a choice is no password, a password field is one", () => {
+    const fields = [{ name: "pass", value: "Day", isSecret: false, isChosen: true }, { name: "pass", value: "x", isSecret: false, isChosen: false }, { name: "product_code", value: "x", isSecret: true, isChosen: true }];
+    expect(withoutSecrets({ role: "button", words: "", named: "", secret: false, does: "acts", sends: { method: "POST", address: ADDRESS, fields } }).sends!.fields.map(({ value }) => value)).toEqual(["Day", null, null]);
+  });
+
   it("that reads goes only to the address shown, with the fields shown", () => {
     const search: FormSend = { method: "GET", address: "https://shop.example/find?old=1", fields: [{ name: "q", value: "red trains" }] };
     expect(opensAsShown(search, "GET", "https://shop.example/find?q=red+trains")).toBe(true);
@@ -77,11 +82,11 @@ describe("the form the owner was shown", () => {
 });
 
 describe("a name that is a password's", () => {
-  it.each(["pwd", "pass", "pw", "pin", "otp", "code", "secret", "token", "key", "userPwd", "user_pass", "loginpw", "pin2", "smsOTP", "authCode", "client-secret", "accesstoken", "apiKey", "api_key", "XMLKey", "password", "cvc"])("%s", (name) => {
+  it.each("pwd pass pw pin otp code codes secret token key userPwd user_pass userpass loginpw pin2 smsOTP authCode auth_code client-secret accesstoken access_token refreshToken csrf_token id_token apiKey api_key apikey XMLKey ssh_key private_key password new_password motdepasse pass_word passwd passphrase passcode user[password] mypassword1 one_time_code verification_code security_code recovery_codes 2fa_code backupCode login_code cvc cvv card_number".split(" "))("%s", (name) => {
     expect(isPasswordName(name)).toBe(true);
   });
-  it.each(["q", "note", "k", "colour", "shipping", "amount", "keyword2x", "email"])("and not %s", (name) => {
-    expect(isPasswordName(name)).toBe(name.startsWith("key"));
+  it.each("q note k colour shipping amount keyword keyword2x email product_code postcode post_code passengers passengerCount country_code countryCode zip_code zipcode area_code promo_code discountCode coupon_code currency_code language_code color_code status_code error_code barcode qr_code tax_code airport_code station_code course_code dial_code passport passport_country bypass compass day_pass ski_pass boardingPass keyboard keynote key_points hotkey monkey turkey sort_key primary_key public_key cache_key secretary secretariat tokenize max_tokens token_count token_type codec encoder shopping spinner opinion pinned pinterest topic laptop recipient quantity to".split(" "))("and not %s", (name) => {
+    expect(isPasswordName(name)).toBe(false);
   });
 });
 

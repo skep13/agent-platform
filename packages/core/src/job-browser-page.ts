@@ -28,7 +28,7 @@ export interface FormSend {
 }
 
 export interface RawControl extends Omit<Control, "sends"> {
-  sends?: Omit<FormSend, "fields"> & { fields: { name: string; value: string; isSecret: boolean }[] };
+  sends?: Omit<FormSend, "fields"> & { fields: { name: string; value: string; isSecret: boolean; isChosen?: boolean }[] };
 }
 
 export interface RawLook {
@@ -72,10 +72,14 @@ const FORM_SEND = `((el, form, isButton) => {
   try { address = new URL(own("action") || document.URL, document.baseURI).href; } catch { return undefined; }
   const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get.call(form);
   const secrets = new Set(Array.from(elements).filter((one) => (${SECRET_FIELD})(one)).map((one) => attribute(one, "name")));
+  const isChosen = (one) => /^(select-one|select-multiple|checkbox|radio|range|color|date|datetime-local|month|week|time|email)$/.test(one.type);
+  const typed = new Set(Array.from(elements).filter((one) => !isChosen(one)).map((one) => attribute(one, "name")));
+  const names = new Set(Array.from(elements, (one) => attribute(one, "name")));
   const fields = Array.from(new FormData(form, isButton ? el : null), ([name, value]) => ({
     name: name.slice(0, ${MAX_WORDS_CHARS}),
     value: (typeof value === "string" ? value : value.name).slice(0, secrets.has(name) ? ${MAX_PASSWORD_CHARS} : ${MAX_WORDS_CHARS}),
     isSecret: secrets.has(name),
+    isChosen: names.has(name) && !typed.has(name),
   }));
   return { method: kind === "post" ? "POST" : "GET", address, fields: fields.slice(0, ${MAX_FIELDS}) };
 })`;

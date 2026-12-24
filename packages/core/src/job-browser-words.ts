@@ -24,13 +24,30 @@ export function fromPage(text: unknown, maxChars: number, shape: Shape = "one li
 
 export const quotedFromPage = (text: unknown, maxChars = Infinity): string => JSON.stringify(fromPage(text, maxChars));
 
-const PASSWORD_WORD = /pwd|pass|secret|token|otp|^(?:pin|pw|key|code)|(?:pin|pw|key|code)s?$/;
+const PASSWORD_WORD = /^(?:pin|pass|passe|pw|cvc|cvv|csc|credentials?)$|(?:pwd|passwords?|passwd|passwort|motdepasse|passord|passphrase|passcode|passkey|secrets?|token|otp|loginpw|userpw)$/;
+const PASSWORD_IN_PIECES = /pass(?:words?|wd|phrase|code|key)$/;
+const OWNER_OF_A_CODE = "2fa|access|activation|admin|api|auth|authentication|authorization|backup|client|confirm|confirmation|db|email|encryption|login|master|mfa|my|new|old|onetime|otp|pin|private|recovery|reset|root|secret|security|session|sign|signing|sms|ssh|tfa|totp|unlock|user|verification|verify|wifi";
+const CODE_IN_ONE_WORD = new RegExp(`^(?:${OWNER_OF_A_CODE})(?:codes?|keys?|pass|pin|pw)$`);
+const CODE_OWNER = new RegExp(`^(?:${OWNER_OF_A_CODE}|fa|time)$`);
+const ORDINARY_KEY = /^(?:answer|cache|foreign|group|item|map|music|order|partition|primary|public|row|song|sort)$/;
+const ORDINARY_PASS = /^(?:boarding|bus|day|museum|park|season|ski|train|travel)$/;
+const MEASURE = /^(?:count|length|limit|max|min|total|type)$/;
 const WORD_STARTS = /([a-z0-9])(?=[A-Z])|([A-Z])(?=[A-Z][a-z])/g;
 const NOT_LETTERS = /[^\p{L}]+/gu;
 
+function areWordsOfAPassword(words: string[]): boolean {
+  const last = words.at(-1) ?? "";
+  const others = words.slice(0, -1);
+  if (words.some((word) => MEASURE.test(word))) return false;
+  if (last === "pass") return !others.some((word) => ORDINARY_PASS.test(word));
+  if (/^keys?$/.test(last)) return !others.some((word) => ORDINARY_KEY.test(word));
+  if (/^codes?$/.test(last) && (!others.length || others.some((word) => CODE_OWNER.test(word)))) return true;
+  return words.some((word) => PASSWORD_WORD.test(word) || CODE_IN_ONE_WORD.test(word)) || PASSWORD_IN_PIECES.test(words.join(""));
+}
+
 export function isPasswordName(name: string): boolean {
   const words = name.replace(WORD_STARTS, "$1$2 ").toLowerCase().split(NOT_LETTERS);
-  return [...words, words.join("")].some((word) => PASSWORD_WORD.test(word)) || looksSecret({ tag: "input", type: "", wasPassword: false, inputMode: "", maxLength: 0, names: name.toLowerCase() });
+  return areWordsOfAPassword(words.filter(Boolean)) || looksSecret({ tag: "input", type: "", wasPassword: false, inputMode: "", maxLength: 0, names: name.toLowerCase() });
 }
 
 export interface SentView {

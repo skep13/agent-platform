@@ -87,6 +87,12 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(w.read.output).not.toMatch(/xhu|hunter/);
   });
 
+  it("while a field that only sounds like one is shown, and one that is one is not", async () => {
+    const w = await opened({ "shop.example/": page(`<form action="/f" method=post><select name=pass><option>Day</select><input name=postcode value=1234><input name=token type=hidden value=abcd><input name=product_code type=password value=efgh><button>Buy</button></form>`) });
+    await w.press("Buy");
+    expect(said(w)[0]).toContain('with "pass"="Day", "postcode"="1234", "token"=a password, "product_code"=a password, cookies: no');
+  });
+
   it("and a site whose name holds one, or more of them than can be told apart, are not asked about", async () => {
     const w = await opened({ "shop.example/": page(`<input type=password value="hunter2"><img src="http://hunter2.lan:PORT/"><button onclick="fetch('http://hunter2.example:PORT/', { method: 'POST', mode: 'no-cors' })">Tell</button><button onclick="document.body.insertAdjacentHTML('beforeend', Array.from({ length: ${MAX_PASSWORDS + 1} }, (_, i) => '<input type=password value=password' + i + '>').join(''))">Many</button>`) }, { answer: () => true });
     expect(w.read.output).toContain('"(a password).lan (a private or local address)"');

@@ -21,7 +21,7 @@ export const passwordDigest = (password: string): string => digestOf(oneLineEnd(
 
 export function withoutSecrets({ sends, ...control }: RawControl): Omit<RawControl, "sends"> & { sends?: FormSend } {
   if (!sends) return control;
-  return { ...control, sends: { ...sends, fields: sends.fields.map(({ name, value, isSecret }) => (isSecret || isPasswordName(name) ? { name, value: null, digest: passwordDigest(value) } : { name, value })) } };
+  return { ...control, sends: { ...sends, fields: sends.fields.map(({ name, value, isSecret, isChosen }) => (isSecret || (!isChosen && isPasswordName(name)) ? { name, value: null, digest: passwordDigest(value) } : { name, value })) } };
 }
 
 const isAsShown = (sent: string, { value, digest }: FormField): boolean => (value === null ? passwordDigest(sent) === digest : oneLineEnd(sent) === oneLineEnd(value));
