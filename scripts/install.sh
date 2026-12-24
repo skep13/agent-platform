@@ -253,7 +253,12 @@ say ""
 say "Installed. Commands: $BIN/annex and $BIN/annex-core"
 case ":$PATH:" in
   *":$BIN:"*) ;;
-  *) say "Add $BIN to your PATH to use them by name, for example: echo 'export PATH=\"$BIN:\$PATH\"' >> ~/.profile" ;;
+  *)
+    case "${SHELL:-}" in
+      */zsh) profile="~/.zprofile" ;;
+      *) profile="~/.profile" ;;
+    esac
+    say "Add $BIN to your PATH to use them by name, for example: echo 'export PATH=\"$BIN:\$PATH\"' >> $profile" ;;
 esac
 if [ "$SERVICE" = 1 ]; then
   say "The core runs in the background now. Open http://127.0.0.1:$PORT and sign in with: annex open"
