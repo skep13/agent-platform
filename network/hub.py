@@ -1193,6 +1193,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                 except queue.Full:
                     self.watchers.remove(w)
 
+    def check_watchers(self):
+        self.broadcast("still there", None)
+
     def site_token(self, pid):
         key = self.s.get("site_secret")
         if not key:
@@ -3405,6 +3408,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         for a in s.owned_agents(acct_id):
             room.last_seen.pop(a["id"], None)
             room.let_go(a["id"])
+        room.check_watchers()
 
     def host_reports(self, p, b, host_acct):
         s = self.room.s
@@ -4079,6 +4083,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 token = changed and s.new_session(r["id"])
             if not changed:
                 return self.deny(CHANGED_MEANWHILE)
+            self.room.check_watchers()
             return self.send(200, {"ok": True, "recovery": new}, cookie=self.session_cookie(token, SESSION_DAYS * 86400))
         if p in ("/api/agent/models", "/api/agent/roles"):   # from the AI's own server
             role, x = self.who()
@@ -4195,6 +4200,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             for r in s.q("SELECT id FROM projects WHERE owner_id=? AND status IN ('active','queued')", (acct["id"],)):
                 self.room.end_project(r["id"], "cancelled", "stopped: the owner's login was removed")
             s.remove_account(acct["id"])
+            self.room.check_watchers()
             return self.send(200, {"ok": True, "removed": acct["username"]})
         if p == "/api/city/report":                 # export: a report of the last 24 hours, right now
             if not self.can_act(role, x if role == "owner" else None) or not self.room.city:
@@ -4554,6 +4560,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             changed = s.change_password(r["account_id"], hash_pw(pw), (r["created"], r["pw_hash"]))
             if not changed:
                 return self.deny(CHANGED_MEANWHILE)
+            self.room.check_watchers()
             return self.finish_login(r["account_id"], seen=changed)
         if p == "/api/verify-email":
             r = self.take_email_token(b.get("token", ""), "verify")
@@ -4680,6 +4687,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         for ag in agents:
             self.room.let_go(ag)
             self.room.last_seen.pop(ag, None)
+        self.room.check_watchers()
         self.room.broadcast("state", self.room.state())
         return self.send(200, {"ok": True, "deleted": {"ais": len(agents), "projects": len(pids)}},
                          cookie=self.session_cookie("", 0))
@@ -4877,6 +4885,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if refusal:
             return self.send(400, {"error": refusal})
         acct, seen = login
+        self.room.check_watchers()
         return self.finish_login(acct, seen=seen)
 
     def use_invite(self, aid, code, user, pw_hash):
@@ -5152,6 +5161,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(400, {"error": "password: at least 10 characters"})
             if not s.change_password(acct["id"], hash_pw(new), seen, keep=self.session_token()):
                 return self.deny(CHANGED_MEANWHILE)
+            self.room.check_watchers()
             return self.send(200, {"ok": True})
         self.send(404, {"error": "not found"})
 
@@ -5178,6 +5188,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         guest = role == "viewer"                     # guests get the chat only
         signed = role in ("owner", "admin")          # run output is for people signed in to the room
         host = self.is_host(role, x if role == "owner" else None)
+
+        def still_there():
+            nonlocal x
+            now, y = self.who()
+            same = (now, (y or {}).get("id")) == (role, (x or {}).get("id"))
+            x = y if same else x
+            return same
 
         def emit(ev, data):
             if guest and ev not in ("state", "history", "message"):
@@ -5207,8 +5224,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             while q in self.room.watchers:
                 try:
                     ev, data = q.get(timeout=15)
-                    emit(ev, data)
                 except queue.Empty:
+                    ev, data = "keepalive", None
+                if not still_there():
+                    break
+                if data is not None:
+                    emit(ev, data)
+                elif ev == "keepalive":
                     self.wfile.write(b": keepalive\n\n")
                     self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
