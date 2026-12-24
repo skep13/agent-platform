@@ -99,6 +99,12 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/f")} with the values below as "application/json", cookies: no:\nto: (text, 3 characters)\nitems[0].id: (a number, 1 character)\nword: (a password)`);
   });
 
+  it("in the name of a header the page added", async () => {
+    const w = await opened({ "shop.example/": page(`<input type=password value=hunter2><button onclick="fetch('/f', { method: 'POST', headers: { 'x-hunter2-y': 'abc' } })">Order</button>`) });
+    await w.press("Order");
+    expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/f")} and with headers the page added: "x-(a password)-y" (3 characters), cookies: no`);
+  });
+
   it("and a site whose name holds one, or more of them than can be told apart, are not asked about", async () => {
     const w = await opened({ "shop.example/": page(`<input type=password value="hunter2"><img src="http://hunter2.lan:PORT/"><button onclick="fetch('http://hunter2.example:PORT/', { method: 'POST', mode: 'no-cors' })">Tell</button><button onclick="document.body.insertAdjacentHTML('beforeend', Array.from({ length: ${MAX_PASSWORDS + 1} }, (_, i) => '<input type=password value=password' + i + '>').join(''))">Many</button>`) }, { answer: () => true });
     expect(w.read.output).toContain('"(a password).lan (a private or local address)"');
