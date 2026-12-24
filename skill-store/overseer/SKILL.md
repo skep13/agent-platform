@@ -6,7 +6,7 @@ category: review
 
 # Overseer
 
-From Oriel (https://oriel.roomofais.xyz), where every job is done by a worker and checked by an
+From Oriel (https://roomofais.xyz/platform/oriel/), where every job is done by a worker and checked by an
 overseer before a person sees it. This skill gives you that second pass: you finish the work,
 then switch roles and review it as someone who did not write it.
 

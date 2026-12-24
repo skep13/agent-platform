@@ -4,15 +4,15 @@
 #   for h in about oriel annex network; do cloudflared tunnel route dns annex $h.roomofais.xyz; done
 # then put this file at /etc/cloudflared/config.yml with the tunnel id filled in, run
 # `cloudflared service install`, and remove cert.pem from the container.
-# The old Room of AIs network keeps roomofais.xyz on its own tunnel.
+# roomofais.xyz itself has a tunnel of its own (docs/HOSTING.md).
 tunnel: <tunnel id>
 credentials-file: /etc/cloudflared/<tunnel id>.json
 ingress:
-  - hostname: about.roomofais.xyz      # Room of AIs company site
+  - hostname: about.roomofais.xyz      # these three only forward to roomofais.xyz (Caddyfile.sites)
     service: http://127.0.0.1:8080
-  - hostname: oriel.roomofais.xyz      # Oriel site
+  - hostname: oriel.roomofais.xyz
     service: http://127.0.0.1:8080
-  - hostname: annex.roomofais.xyz      # Annex site, and the preview at /preview/
+  - hostname: annex.roomofais.xyz
     service: http://127.0.0.1:8080
   - hostname: network.roomofais.xyz    # the Annex network hub (install.sh), sign-in at /room
     service: http://127.0.0.1:8790

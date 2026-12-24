@@ -52,6 +52,26 @@ class Queue(LiveHub):
         self.assertEqual(self.job_of(ann)["task_id"], tid)
         self.assertEqual(self.job_of(bob)["project_id"], pid, "Bob's idle AI helps, since he lends it")
 
+    def test_a_task_everyone_passed_on_is_offered_again_and_then_skipped(self):
+        ann, bob = self.online("ann"), self.online("bob")
+        pid, tid = self.project("ann", task_status={"declined": [ann]})
+        tick = lambda: self.room.work_round(self.store.active_projects())
+        ago = lambda s: self.store.q("UPDATE tasks SET updated=? WHERE id=?", (time.time() - s, tid))
+        tick()
+        self.assertEqual(self.job_of(bob)["task_id"], tid, "Bob hasn't had a go yet")
+        self.room.jobs.clear()
+        self.store.set_task(tid, status="todo", declined=[ann, bob])
+        tick()
+        self.assertFalse(self.room.jobs, "not straight away: the model may be busy")
+        ago(hub.TASK_RETRY_WAIT + 1)
+        tick()
+        self.assertEqual(self.job_of(ann)["task_id"], tid)
+        self.room.jobs.clear()
+        self.store.set_task(tid, status="todo", declined=[ann, bob] * hub.TASK_TRIES)
+        tick()
+        self.assertEqual(self.store.task(tid)["status"], "skipped")
+        self.assertFalse(self.room.jobs)
+
     def test_a_model_that_isnt_lent_only_works_for_its_owner(self):
         self.online("ann")
         bob = self.online("bob")

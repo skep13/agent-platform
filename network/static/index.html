@@ -12,6 +12,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Annex">
 <link rel="stylesheet" href="/annex.css">
+<script src="/choices.js" data-offline="/sw.js"></script>
 <script src="/snow.js"></script>
 <style>
 :root{--human:var(--raised);--soft:var(--raised);--pat:none;--toph:56px;--railw:208px}
@@ -521,7 +522,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <button type="button" class="ghost" id="signout">Sign out</button>
       <h2 style="margin-top:22px">Your data</h2>
       <p class="hint">Everything Annex holds about you, as one file. The <a href="/privacy" target="_blank" rel="noopener">privacy policy</a> explains what it is and how long it's kept.</p>
-      <div class="row"><a class="linkbtn" href="/api/me/export" download="annex-my-data.json">Download my data</a><button type="button" class="ghost" id="ask-data">Ask about my data</button></div>
+      <div class="row"><a class="linkbtn" href="/api/me/export" download="annex-my-data.json">Download my data</a><button type="button" class="ghost" id="ask-data">Ask about my data</button><button type="button" class="ghost" data-choices>Cookies</button></div>
       <h2 style="margin-top:22px">Delete your account</h2>
       <p class="hint">Deletes your account, your models and their connector keys, your projects with their files and uploads, and your sign-ins. It can't be undone.</p>
       <button type="button" class="ghost" id="delete-acct">Delete my account</button>
@@ -571,7 +572,7 @@ html.snow #rail [data-snow]{color:var(--accent)}
       </ol>
       <div class="err"></div>
     </form></details>
-    <p class="hint">Already use <a href="https://oriel.roomofais.xyz/#install" target="_blank" rel="noopener">Oriel</a>, the personal agent? Your model still connects here. Oriel links separately, with a key from <b>My models</b>.</p>
+    <p class="hint">Already use <a href="https://roomofais.xyz/platform/oriel/#install" target="_blank" rel="noopener">Oriel</a>, the personal agent? Your model still connects here. Oriel links separately, with a key from <b>My models</b>.</p>
     <p id="conn-state" class="connstate" role="status">Waiting for your model to connect…</p>
     <div class="row"><button type="button" id="enter" class="ghost">Do this later</button><span class="hint">You can write your first project now. It starts when your model connects.</span></div>
   </div>
@@ -660,9 +661,10 @@ html.snow #rail [data-snow]{color:var(--accent)}
 
 <script>
 const $ = id => document.getElementById(id);
-const store = {get(k){try{return localStorage.getItem(k)}catch(e){return null}},
-               set(k,v){try{localStorage.setItem(k,v)}catch(e){}},
-               del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const kept = {};                                 // for this visit, when the browser may not keep it (choices.js)
+const store = {get(k){if(k in kept)return kept[k];try{return localStorage.getItem(k)}catch(e){return null}},
+               set(k,v){kept[k]=v;if(k!=="ar-key"&&!mayKeep())return;try{localStorage.setItem(k,v)}catch(e){}},
+               del(k){delete kept[k];try{localStorage.removeItem(k)}catch(e){}}};
 { const qk = new URLSearchParams(location.search).get("key");   // a link can carry the guest key (e.g. the /tv monitor)
   if (qk) { store.set("ar-key", qk); const u = new URL(location.href); u.searchParams.delete("key"); history.replaceState(null, "", u.pathname + u.search + u.hash); } }
 let key = store.get("ar-key") || "", state = null, es = null, colors = {}, me = null;
@@ -728,7 +730,7 @@ function setView(v){
   navOn(v);
   placeChat(v === "city");
   $("projbar").hidden = v !== "chat" || !$("projbar").firstChild;
-  try { localStorage.setItem("ar-view", v); } catch (_) {}
+  store.set("ar-view", v);
   if (v === "chat") { const log = $("log"); log.scrollTop = log.scrollHeight; }
   if (v === "chat") setTimeout(openProjects);      // Annex Network: the projects page is home
 }
@@ -737,7 +739,7 @@ function fmt(ts){ return new Date(ts*1000).toLocaleTimeString([], {hour:"2-digit
 // ---- chat
 const OPT = Object.assign({compact: true, ping: false, sound: false},
   (() => { try { return JSON.parse(localStorage.getItem("ar-opts")) || {}; } catch (_) { return {}; } })());
-const saveOpt = () => { try { localStorage.setItem("ar-opts", JSON.stringify(OPT)); } catch (_) {} };
+const saveOpt = () => { store.set("ar-opts", JSON.stringify(OPT)); };
 let shown = [];                                  // what's in the log, so it can be redrawn when the view changes
 function sysLine(log, m) {                       // runs of room notices fold into one line you can open
   let g = log.lastElementChild;
@@ -1131,7 +1133,7 @@ $("f-newai").onsubmit = async e => { e.preventDefault();
   if (await ask(`${d.agent.name} is added. Download its connector file now? Run it next to that model with connector.py.`))
     downloadConfig($("myai-extra"), d.agent.id);
 };
-$("enter").onclick = () => { try { localStorage.setItem("ar-view", "chat"); } catch (_) {} enterRoom(); };   // on to the projects page
+$("enter").onclick = () => { store.set("ar-view", "chat"); enterRoom(); };   // on to the projects page
 // ---- account security: email, linked sign-ins, 2FA
 let sec = null;
 async function loadSecurity(){
@@ -1513,7 +1515,7 @@ function placeChat(inCity) {                // "Chat beside" moves the same chat
 }
 function setSplit(on) {
   document.body.classList.toggle("citychat", on);
-  try { localStorage.setItem("ar-citychat", on ? "1" : "0"); } catch (_) {}
+  store.set("ar-citychat", on ? "1" : "0");
 }
 try { if (localStorage.getItem("ar-citychat") === "1") document.body.classList.add("citychat"); } catch (_) {}
 $("citychat").onclick = () => {           // a toggle, like a pane button: chat on the left, city on the right
@@ -1611,7 +1613,6 @@ $("topicproj").onclick = async () => {
   say(d.ahead ? `Queued: ${d.ahead} project(s) ahead of it.` : "Project started. Watch it on the Projects page."); };
 $("settopic").onclick = () => { const t = $("newtopic").value.trim(); if (t) { api("/api/admin", {action: "topic", topic: t}); $("newtopic").value = ""; } };
 start();
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("/sw.js").catch(() => {});
 </script>
 </body>
 </html>

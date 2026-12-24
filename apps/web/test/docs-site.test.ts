@@ -67,7 +67,7 @@ describe("the docs site of this repository", () => {
   });
 
   it("opens a library's README on the site from the overview", () => {
-    expect(read(out, "index.html")).toContain('<a href="packages-registry.html">README</a>');
+    expect(read(out, "index.html")).toContain('<a href="packages-registry.html">registry</a>');
     expect(read(out, "packages-registry.html")).toContain("<title>@agent-platform/registry · ");
   });
 

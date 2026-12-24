@@ -8,7 +8,7 @@ import remarkGfm from "remark-gfm";
 
 export const MENU = [
   { title: "Start", pages: ["README.md"] },
-  { title: "Using it", pages: ["docs/DESKTOP.md", "docs/PHONE.md", "docs/REMOTE-CODE.md", "docs/ACP.md", "docs/CONNECTORS.md", "docs/SUBSCRIPTIONS.md", "docs/EVALS.md"] },
+  { title: "Using it", pages: ["docs/FEATURES.md", "docs/USING.md", "docs/CLOUD-MODELS.md", "docs/DESKTOP.md", "docs/PHONE.md", "docs/REMOTE-CODE.md", "docs/ACP.md", "docs/CONNECTORS.md", "docs/SUBSCRIPTIONS.md", "docs/EVALS.md"] },
   { title: "Running it", pages: ["docs/SERVICE.md", "docs/REMOTE.md", "docs/RELEASE-MACOS.md", "docs/DOCS-SITE.md"] },
   { title: "Reference", pages: ["docs/API.md", "docs/PROVIDERS.md"] },
   { title: "Libraries", pages: ["packages/registry/README.md", "packages/router/README.md", "packages/agents/README.md"] },
@@ -25,6 +25,7 @@ export const LEFT_OUT = [
   "docs/HOSTING.md",
   "docs/PARTNERS.md",
   "docs/RATIONALE.md",
+  "docs/README.md",
   "docs/RELEVANT-IDEAS.md",
   "docs/TERMINAL-HARNESS.md",
 ];

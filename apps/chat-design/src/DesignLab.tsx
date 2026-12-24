@@ -6,6 +6,7 @@ import { accents, annexLogos, companyLogos, contrast, decided, describe, fonts, 
 
 export const pages: { id: Page; name: string; group: string }[] = [
   { id: "roa", name: "Room of AIs", group: "Websites" },
+  { id: "platform", name: "Platform", group: "Websites" },
   { id: "annex-site", name: GLOBAL, group: "Websites" },
   { id: "personal-site", name: PERSONAL, group: "Websites" },
   { id: "annex", name: GLOBAL, group: "Apps" },

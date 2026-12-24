@@ -38,6 +38,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Privacy, cookies and a shorter README
+
+- `brand/choices/choices.js` asks about optional browser storage on the hub and the websites. Anything new that saves
+  something in the browser there must check `mayKeep()`, be added to its `OPTIONAL` list and to the policy's table.
+- The policy says what the code does. A new table, log, company or time limit means changing `network/static/privacy.html`,
+  `docs/legal/data-record.md` and `TERMS_CHANGED` in `hub.py` with it.
+- The README's details moved to `docs/FEATURES.md`, `USING.md` and `CLOUD-MODELS.md`; `docs/README.md` lists every document.
+- The two records in `docs/legal` are drafts for the owner to approve. The hub needs its `contact` setting filled in.
+
 ### 2026-12-24 · Claude · Snow theme, and the bug check merged
 
 - `brand/snow` (see `brand/README.md`) is used by the hub, the websites and Oriel. The hub's copies in `network/static`
@@ -2392,3 +2401,13 @@ entry and the Annex network updates in this log.
   which only the terminal chat did; `config.yaml` wins when both name one.
 - Hub: `/api/me/connect-code` and `/api/agent/join`, used by `connector.py join`. The command holds a one-time code, never the key.
 - `ship.sh auto` for the hosted hub and sites also follows release tags, and only moves forward from what live runs.
+
+### 2026-12-24 · Claude · One address for the websites
+
+- The owner's choice: everything under `roomofais.xyz`, as `/platform`, `/platform/oriel`, `/platform/annex`, `/room` and
+  `/status`. `dist-sites/` now has the same folders as the public addresses (`sites/pages.tsx` FOLDERS), so no server
+  has to rewrite paths, and links between pages are relative everywhere.
+- `/room` and `/status` are redirects made by a Cloudflare Worker (`network/deploy/edge.mjs`): the room is someone
+  else's machine and must not share our origin, and the status page has to work when our own server doesn't.
+- `about.`, `oriel.` and `annex.` forward for good. Annex itself stays at `network.`: sign-in and connectors use it.
+- The guide said backups go within two weeks; they take up to five, as the privacy policy says.
