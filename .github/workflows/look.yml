@@ -1,0 +1,12 @@
+name: Look at a job's browser on Windows
+on: pull_request
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: node packages/core/look/look.mjs
