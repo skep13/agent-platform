@@ -17,7 +17,9 @@ const LONG_ENOUGH_TO_ARRIVE_MS = 800;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser, with real Chrome", { timeout: TIMEOUT_MS, concurrent: false }, () => {
-  it.runIf(process.platform === "linux")("start another program with an address of its kind: by itself, in a frame, in a window or when pressed", async () => {
+  const KINDS = ["mailto:a@b.example", "tel:123", "vscode://file/x", "annexown:x"];
+
+  function startedPrograms(): () => string {
     const bin = mkdtempSync(join(tmpdir(), "annex-job-bin-"));
     const started = join(bin, "started");
     writeFileSync(join(bin, "xdg-open"), `#!/bin/sh\necho "$@" >> ${started}\n`);
@@ -25,21 +27,31 @@ describe.runIf(Boolean(findChrome()))("how a page cannot get out of the browser,
     const path = process.env.PATH;
     process.env.PATH = `${bin}${delimiter}${path}`;
     closers.push(() => void (process.env.PATH = path));
-    const kinds = ["mailto:a@b.example", "tel:123", "vscode://file/x", "annexown:x"];
+    return () => (existsSync(started) ? readFileSync(started, "utf8") : "");
+  }
+
+  it.runIf(process.platform === "linux")("start another program with an address of its kind, by itself or in a frame", async () => {
+    const started = startedPrograms();
+    const w = await world(Object.fromEntries(KINDS.map((kind, i) => [`shop.example/${i}`, page(`<iframe src="${kind}"></iframe><script>setTimeout(() => (location = "${kind}"), 300)</script>`)])));
+    for (const i of KINDS.keys()) await w.use("browser_open", { url: w.at(`shop.example/${i}`) });
+    await pause(LONG_ENOUGH_TO_ARRIVE_MS);
+    expect(started()).toBe("");
+  });
+
+  it.runIf(process.platform === "linux")("start another program with an address of its kind when pressed, or in a window", async () => {
+    const started = startedPrograms();
     const w = await world({
-      ...Object.fromEntries(kinds.map((kind, i) => [`shop.example/${i}`, page(`<iframe src="${kind}"></iframe><script>setTimeout(() => (location = "${kind}"), 300)</script>`)])),
-      "shop.example/links": page(kinds.map((kind, i) => `<a href="${kind}">Call ${i}</a>`).join(" ")),
+      "shop.example/links": page(KINDS.map((kind, i) => `<a href="${kind}">Call ${i}</a>`).join(" ")),
       "shop.example/window": page(`<button onclick="window.open('mailto:c@d.example')">Write</button>`),
     }, { answer: () => true });
-    for (const i of kinds.keys()) {
-      await w.use("browser_open", { url: w.at(`shop.example/${i}`) });
+    for (const i of KINDS.keys()) {
       const links = await w.use("browser_open", { url: w.at("shop.example/links") });
       await w.use("browser_click", { n: w.numberOf(links, `Call ${i}`) });
     }
     const read = await w.use("browser_open", { url: w.at("shop.example/window") });
     await w.use("browser_click", { n: w.numberOf(read, "Write") });
     await pause(LONG_ENOUGH_TO_ARRIVE_MS);
-    expect(existsSync(started) ? readFileSync(started, "utf8") : "").toBe("");
+    expect(started()).toBe("");
   });
 
   it("open many windows, download a file, or be opened with a name and password in its address", async () => {
