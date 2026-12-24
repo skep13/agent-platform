@@ -1,8 +1,9 @@
 // The Cloudflare Worker "down-redirect", in front of the public pages. It runs at Cloudflare, so it still
 // answers when everything here is off. Paste it into the Worker to update it. docs/HOSTING.md lists its routes.
 //   roomofais.xyz/room and /status   sent on to where they run
-//   a page that can't be reached     the status page, or a short note if that is down too
+//   a page that can't be reached     the maintenance page, which brings people back, or a short note if that is down too
 const STATUS = "https://status.roomofais.xyz/";
+const MAINTENANCE = "https://maintenance.roomofais.xyz/";
 const SHORT = { "/room": "https://room.roomofais.xyz/", "/status": STATUS };
 const MAIN = ["roomofais.xyz", "www.roomofais.xyz"]; // not network.roomofais.xyz, whose /room is Annex's sign-in
 const isDown = (code) => code === 502 || code === 503 || code === 504 || (code >= 520 && code <= 530);
@@ -27,8 +28,8 @@ export default {
     const answer = await reach(request);
     if (answer && !isDown(answer.status)) return answer;
     if (request.method !== "GET" && request.method !== "HEAD") return answer ?? new Response("Down", { status: 503 });
-    const status = await reach(STATUS, 4000);
-    if (status && status.ok) return to(STATUS);
+    const page = await reach(MAINTENANCE, 4000);
+    if (page && page.ok) return to(`${MAINTENANCE}?from=${encodeURIComponent(url.origin + url.pathname)}`);
     return new Response(NOTE, { status: 503, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "retry-after": "120" } });
   },
 };

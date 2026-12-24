@@ -9,9 +9,9 @@ Where the public parts of the platform run. Oriel itself is not hosted: everyone
 | `roomofais.xyz/platform/oriel`, `/platform/annex` | A page for each; the early Annex design at `/platform/annex/preview/` | the same |
 | `roomofais.xyz/room` | Forwards to `room.roomofais.xyz`, the original room, which someone else runs on their own machine | Cloudflare ([edge.mjs](../network/deploy/edge.mjs)) |
 | `roomofais.xyz/status` | Forwards to `status.roomofais.xyz` | Cloudflare |
-| `roomofais.xyz/dev/` | The password-protected test site ([DEV-SITE.md](DEV-SITE.md)) | its own small server |
 | `about.`, `oriel.` and `annex.roomofais.xyz` | Forward to the pages above | Caddy |
-| `status.roomofais.xyz` | Whether everything is up | its own container and tunnel |
+| `status.roomofais.xyz` | Whether everything is up | Kubernetes on a cloud server, with its own tunnel |
+| `maintenance.roomofais.xyz` | "We'll be back soon", which takes people back when the page they wanted is up ([source](../network/deploy/maintenance)) | the same |
 | `network.roomofais.xyz` | The Annex network hub (`network/`): sign-in at `/room` | `hub.py` |
 
 The room and the status page keep addresses of their own on purpose. The room is another person's machine, so
@@ -43,16 +43,17 @@ private or you hide it, and never work again. The first update to a hub that kee
 (`site_key`) ends every link from before it, also those of public projects. Tell your members before that
 update: each project's page shows its new link. If that update is cut off, the next start finishes it.
 
-`roomofais.xyz` has a tunnel of its own. It sends `/dev` to the test site, and `^/$` and
-`^/(assets|icons|cards|platform)(/.*)?$` to a static server (`python3 -m http.server` on a loopback port) with the
-same built files. Everything else is a 404.
+The websites run in two places, the hub's machine and a small Kubernetes on a cloud server, on one tunnel with two
+ends, so they stay up when either is off. `ship.sh sites` updates both. The cloud server also runs the status and
+maintenance pages. It only runs public pages: Annex's accounts and projects are never copied to it.
 
 ## In front of it, at Cloudflare
 
 The Worker `down-redirect` runs [network/deploy/edge.mjs](../network/deploy/edge.mjs). It forwards `/room` and
-`/status`, and sends people to the status page when a page can't be reached. Its routes:
+`/status`, and sends people to the maintenance page when a page can't be reached. Its routes:
 
 - `roomofais.xyz/`, `www.roomofais.xyz/` and `network.roomofais.xyz/`
+- Annex's pages, not its API: `/room`, `/board`, `/tools`, `/desktop` and `/help` on `network.roomofais.xyz`
 - `roomofais.xyz/platform*`, `roomofais.xyz/room*` and `roomofais.xyz/status*`, and the same on `www.`
 
 ## A test copy, and going live
