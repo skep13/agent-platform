@@ -36,7 +36,11 @@ SAY = {
 DISTRESS = re.compile(r"\b(suicid\w*|self[- ]?harm\w*|(?:kill|hurt|hang|cut)(?:ing)? my ?self|end my (?:own )?life|(?:want|going) to die|don'?t want to (?:live|be alive))\b", re.I)
 # Asking for work to be done, not for help: "Write me a brief", "can you please translate this". "How do I write a brief?" isn't.
 WORK = re.compile(r"^\W*(?:(?:hi|hey|hello|please|now|then|ok(?:ay)?|(?:can|could|would|will) you|i (?:want|need) you to|help me(?: to)?)\W+)*"
-                  r"(?:write|draft|compose|generate|translate|rewrite|re-write|proofread|paraphrase|solve|debug)\b", re.I)
+                  r"(?:(?:write|draft|compose|generate|translate|rewrite|re-write|proofread|paraphrase|solve|debug)\b"
+                  r"|(?:give|make|create|show|i (?:need|want|would like)|i'd like)\b(?!.*\b(?:help|your|steps|how)\b)(?:\W+\w+){1,6}?\W+(?:brief|essay|e-?mail(?! address)|letter|poem|story|script|function|homework|article|speech|song|joke|recipe|translation|cv|resume|blog post)\b)", re.I)
+WHO = re.compile(r"\b(?:who|what) (?:are|r) (?:you|u)\b(?! (?:doing|going|able))|\b(?:are|r) (?:you|u) (?:an? )?(?:real|human|person|people|bot|robot|chat ?bot|ai|a\.i|chatgpt|machine|alive)\b|(?:talking|speaking|chatting) (?:to|with) (?:an? )?(?:real|human|person|bot|ai)\b", re.I)
+I_AM = f"I'm an AI, not a person, and I can be wrong. I can sum up our pages and help you use Annex and Oriel. To reach a person, email {EMAIL}."
+MOST = 1100                                 # characters in an answer, about twice what the longest steps in the guide need
 PRIVATE = [re.compile(p, re.I) for p in (
     r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",                                            # an email address
     r"\b(?:sk|pk|ghp|gho|re|rk|hf|xox[abp])[-_][\w-]{12,}\b", r"\b[A-Za-z0-9+/_-]{32,}\b",      # a key
@@ -193,7 +197,10 @@ class Assistant:
         if WORK.search(question):
             yield SAY["OFFTOPIC"]
             return
-        check, buffer, kind, sent, started = Checked(self.guide, self.rules), "", None, False, time.time()
+        if WHO.search(question):
+            yield I_AM
+            return
+        check, buffer, kind, sent, written, started = Checked(self.guide, self.rules), "", None, False, 0, time.time()
         where = ""
         if page:
             where = f"[The person is on: {self.pages[page]['name']}]\n"
@@ -227,6 +234,9 @@ class Assistant:
                     if ok and (ok.strip() or sent):
                         sent = sent or bool(ok.strip())
                         yield ok
+                        if (written := written + len(ok)) > MOST and not check.code:
+                            yield "\n\nThere's more on the help page: https://network.roomofais.xyz/help"
+                            return
         finally:
             stream.close()
         if kind is None and buffer.strip():

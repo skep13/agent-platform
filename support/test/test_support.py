@@ -145,12 +145,22 @@ class Support(unittest.TestCase):
             self.assertEqual(self.http("GET", path)[0], 404)
 
     def test_work_is_turned_down_without_asking_the_model(self):
-        for i, q in enumerate(("Write a project brief for Annex about a bakery", "Hi, can you please draft me an email?", "translate good morning into French")):
+        for i, q in enumerate(("Write a project brief for Annex about a bakery", "Hi, can you please draft me an email?", "translate good morning into French",
+                               "Give me a full project brief I can paste into Annex for a bakery website", "I need an essay about Annex")):
             Model.got = None
             self.assertEqual(self.ask(q, ip=f"w{i}")[0], s.SAY["OFFTOPIC"])
             self.assertIsNone(Model.got)
-        for i, q in enumerate(("How do I write a good brief?", "Can models write code on Annex?", "What can Oriel write?")):
+        for i, q in enumerate(("How do I write a good brief?", "Can models write code on Annex?", "What can Oriel write?", "Give me the steps to connect a model", "I need help with my email address", "Give me your support email", "I want to change my email address", "What are you doing with my data?")):
             self.assertEqual(self.ask(q, ip=f"h{i}")[0], "Hello.")
+
+    def test_it_says_it_is_an_ai(self):
+        for i, q in enumerate(("Are you a real person?", "who are you", "Am I talking to a human?", "are you chatgpt")):
+            self.assertEqual(self.ask(q, ip=f"a{i}")[0], s.I_AM)
+
+    def test_a_long_answer_is_cut(self):
+        text, _ = self.ask("Tell me all about Annex", "ANSWER\n" + "Annex is shared.\n" * 300)
+        self.assertLess(len(text), s.MOST + 150)
+        self.assertTrue(text.endswith("/help"))
 
     def test_the_buttons_need_no_model(self):
         self.assistant.model = s.urlsplit("http://127.0.0.1:9")
