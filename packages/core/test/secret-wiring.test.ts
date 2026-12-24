@@ -402,6 +402,29 @@ describe("a task that uses a secret", () => {
   it("names the use on the timeline and in the action log, and holds the value nowhere", async () => {
     const s = await setup();
     await s.store();
+
+  it("names a stored value the model writes in a command by its name, in the app that asks", async () => {
+    const s = await setup();
+    await s.store();
+    const questions: string[] = [];
+    s.assistant.useApprover({ reachable: () => true, channel: () => "matrix", confirm: async (question) => (questions.push(question), { yes: false, who: "ann" }) });
+    s.play([call("run_command", { command: `uname ${VALUE}` })]);
+    await s.assistant.scheduler.fire(s.assistant.scheduler.add({ ...job, access: "ask" }).id);
+    expect(questions).toEqual([expect.stringContaining(`uname ${HIDDEN}`)]);
+    expect(questions.join()).not.toContain(VALUE);
+  });
+
+  it("asks without the value on the phone too, about a chat there", async () => {
+    const s = await setup();
+    await s.store();
+    const { telegram } = s.assistant;
+    writeFileSync(join(s.home, "telegram.json"), JSON.stringify({ token: "stand-in", allowed: [{ id: 7, name: "ann" }], access: "ask" }));
+    const asked = vi.spyOn(telegram, "confirm").mockResolvedValue(false);
+    vi.spyOn(telegram as unknown as { api: () => Promise<unknown> }, "api").mockResolvedValue({});
+    s.play([call("run_command", { command: `uname ${VALUE}` })]);
+    await telegram.receive({ chat: { id: 7 }, text: "go" });
+    expect(asked.mock.calls.map(([question]) => question)).toEqual([expect.stringContaining(`uname ${HIDDEN}`)]);
+  });
     s.play([ask(), call("write_file", { path: "note.txt", content: "done" })]);
     const { id } = s.tasks.create(`use the key, not ${VALUE}`, options);
     expect((await approve(s, id, "once")).status).toBe(200);

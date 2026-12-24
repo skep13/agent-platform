@@ -219,7 +219,8 @@ sandbox goes away later no command runs until it is back or the secrets are remo
 
 A stored value is replaced by `[secret hidden: shop-api]` in everything the
 agent, any model (yours included), the timeline and the logs get: also when it comes
-back in base64, hex, URL or JSON form, or in part. This is on top of the
+back in base64, hex, URL or JSON form, or in part. The questions a scheduled job or a chat
+on your phone puts to you in a chat app name it that way too. This is on top of the
 [masking by shape](API.md#secrets-are-masked). A value you removed or replaced stays
 hidden until the core restarts.
 

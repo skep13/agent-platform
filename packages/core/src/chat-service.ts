@@ -292,7 +292,7 @@ export class ChatService {
     this.guard = deps.guard ?? new Guard(() => deps.registry.list());
   }
 
-  private readonly hide = (text: string): string => this.deps.secrets?.mask.hide(text) ?? text;
+  readonly hide = (text: string): string => this.deps.secrets?.mask.hide(text) ?? text;
 
   private hideIn<T>(value: T): T {
     return this.deps.secrets?.mask.hideIn(value) ?? value;

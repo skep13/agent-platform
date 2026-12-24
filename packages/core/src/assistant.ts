@@ -19,7 +19,7 @@ export function createAssistant(chats: ChatService, home: string, folder: () => 
 
   /** A chat on the shared folder with the rights the owner chose. It can never save memory. */
   const unattended = async (title: string, access: Access, put: typeof ask, web?: JobWeb, data?: DataLevel, project?: string, creator?: ScheduleCreator, repo?: string, providers?: ProviderRule, job?: { schedule: string; secrets: string[] }) => {
-    const askOwner: Approver = (req) => put(`"${title}" wants to run:\n${req.command}\n(${req.reason})`, req.ownerOnly === true);
+    const askOwner: Approver = (req) => put(chats.hide(`"${title}" wants to run:\n${req.command}\n(${req.reason})`), req.ownerOnly === true);
     const base: Approver | undefined =
       access === "full" ? async (req) => req.secret === undefined || askOwner(req) : access === "ask" ? askOwner : undefined;
     // Web use the owner allowed when setting the job up needs no question; other requests go as before.
