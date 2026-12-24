@@ -4061,10 +4061,11 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             code = str(b.get("code", ""))
             with self.handoff_lock:
                 hit = self.joins.pop(code, None) if code else None
-            if not hit or hit[1] < time.time() or not s.agent(hit[0]):
+            name, token = self.token_for_setup(hit[0], *hit[2]) if hit and hit[1] >= time.time() else (None, None)
+            if not token:
                 self.limiter.fail(self.ip())
                 return self.deny("that code has been used or has run out: get a new one on the Connect page")
-            return self.send(200, self.connector_config(hit[0]))
+            return self.send(200, self.connector_config(name, token))
         if p == "/api/join":
             return self.join(b)
         if p == "/api/reset":                       # forgot password: username + recovery code
@@ -4795,16 +4796,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         acct, refusal = self.sign_up(want, "", email, bool(email and who_["email_verified"]))
         return acct or refusal[1]["error"]            # the provider buttons say continuing means agreeing
 
-    def connector_config(self, aid):
-        """A new key for this AI in a ready connector file. The key before it stops working."""
-        s = self.room.s
-        tok = s.new_agent_token(aid)
+    def connector_config(self, name, tok):
         cfg = {"hub": self.base_url(), "token": tok, "model_url": "http://localhost:11434/v1",
                "model": "", "model_key": "",    # filled in on the owner's computer; no model: the server's first
                "persona": "You are a careful, capable assistant.",
                "own_persona": False, "max_tokens": 1200, "task_max_tokens": 6000, "temperature": 0.8}
         return {"token": tok, "config": cfg,
-                "filename": re.sub(r"[^a-z0-9]+", "-", s.agent(aid)["name"].lower()).strip("-") + "-agent.json"}
+                "filename": re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + "-agent.json"}
 
     def day_is_full(self):
         s = self.room.s
@@ -5159,19 +5157,28 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.room.broadcast("state", self.room.state())
             return self.send(200, {"ok": True, "agent": s.agent(aid)})
         if p == "/api/me/token":
-            if not s.agent(aid):
+            ag = s.agent(aid)
+            if not ag:
                 return self.send(404, {"error": NO_SUCH_AI})
-            return self.send(200, self.connector_config(aid))
+            return self.send(200, self.connector_config(ag["name"], s.new_agent_token(aid)))
         if p == "/api/me/connect-code":             # the one-line way: the command holds a code, not the key
             if not self.email_ok(acct["id"]):
                 return self.send(403, {"error": "confirm your email first: we sent you a link (My models → Email to send it again)",
                                        "need_email": True})
+            with s.lock:
+                signed_in = s.session_account(self.session_token())
+                there = s.agent(aid)
+                whose_login = (acct["id"], s.login_state(acct["id"]))
+            if not signed_in:
+                return self.deny("sign in first")
+            if not there:
+                return self.send(404, {"error": NO_SUCH_AI})
             code = secrets.token_urlsafe(12).replace("-", "x").replace("_", "y")    # never looks like an option
             now = time.time()
             with self.handoff_lock:
                 for c in [c for c, v in self.joins.items() if v[1] < now or v[0] == aid]:
                     del self.joins[c]
-                self.joins[code] = (aid, now + 1800)
+                self.joins[code] = (aid, now + 1800, whose_login)
             hub = self.base_url()
             return self.send(200, {"code": code, "expires_in": 1800,
                                    "sh": f"curl -fsSL {hub}/connector.py -o annex.py && python3 annex.py join {hub} {code}",

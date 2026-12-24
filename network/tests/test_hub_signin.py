@@ -23,7 +23,7 @@ class CodesAndSessions(Members):
         super().setUp()
         self.bob = self.acct["bob"]["id"]
         self.changed_hash = hub.hash_pw(NEW)
-        for codes in ("handoffs", "tickets", "setups", "oauth_saved"):
+        for codes in ("handoffs", "tickets", "setups", "joins", "oauth_saved"):
             fresh = mock.patch.object(hub.Handler, codes, {})
             fresh.start()
             self.addCleanup(fresh.stop)
@@ -136,6 +136,19 @@ class CodesAndSessions(Members):
                 self.assertEqual((status, b"ar_" in script), (404, False))
                 self.assertEqual(self.keys(), kept)
 
+    def test_a_connect_code_never_gives_a_key_of_someone_else(self):
+        for change in (self.password_changes, self.the_ai_gets_another_owner, self.someone_else_signs_up_instead):
+            with self.subTest(change=change.__name__):
+                self.store.q("UPDATE accounts SET pw_hash=? WHERE id=?", (hub.hash_pw(OLD), self.bob))
+                self.store.q("UPDATE agents SET owner_id=? WHERE id=?", (self.bob, self.acct["bob"]["agent_id"]))
+                self.cookies["bob"] = self.log_in()[2].split(";")[0]
+                code = self.asks_as_bob("/api/me/connect-code")["code"]
+                change()
+                kept = self.keys()
+                status, said, _ = self.request("POST", "/api/agent/join", {"code": code})
+                self.assertEqual((status, "config" in said), (401, False))
+                self.assertEqual(self.keys(), kept)
+
     def test_a_sign_in_is_linked_only_to_the_account_that_asked(self):
         for change, linked in ((lambda: None, 1), (self.password_changes, 0), (self.someone_else_signs_up_instead, 0)):
             with self.subTest(linked=linked), mock.patch.dict("os.environ", GITHUB), \
@@ -172,6 +185,10 @@ class CodesAndSessions(Members):
         status, said, _ = self.goes_first("/api/me/setup", (self.store, "login_state", self.password_changes),
                                           model_url="http://127.0.0.1:8765/v1", model="a-model")
         self.assertFalse(status == 200 and b"ar_" in self.fetch(urlparse(said["command"].split()[2]).path)[2])
+
+    def test_a_connect_code_made_as_the_password_changes_gives_no_key(self):
+        status, said, _ = self.goes_first("/api/me/connect-code", (self.store, "login_state", self.password_changes))
+        self.assertFalse(status == 200 and self.request("POST", "/api/agent/join", {"code": said["code"]})[0] == 200)
 
     def test_a_setup_command_used_as_the_password_changes_was_first(self):
         command = self.asks_as_bob("/api/me/setup", model_url="http://127.0.0.1:8765/v1", model="a-model")["command"]
