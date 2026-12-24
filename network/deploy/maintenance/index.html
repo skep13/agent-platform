@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Back soon</title>
+<style>
+:root { color-scheme: light dark; --bg: #f5f4f1; --text: #1c1c1c; --soft: #5d5d5d; --teal: #0b7a73; --on: #fff; }
+@media (prefers-color-scheme: dark) { :root { --bg: #09090a; --text: #eee; --soft: #a5a5a5; --teal: #14a39a; --on: #04211f; } }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--text); font: 18px/1.5 system-ui, sans-serif; text-align: center; overflow: hidden; }
+main { padding: 24px; max-width: 32rem; position: relative; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 12px; }
+p { color: var(--soft); margin: 0 0 24px; }
+a { display: inline-block; margin: 4px; padding: 10px 18px; border-radius: 12px; color: var(--teal); text-decoration: none; border: 1px solid; }
+a.main { background: var(--teal); border-color: var(--teal); color: var(--on); }
+a:focus-visible { outline: 3px solid; outline-offset: 3px; }
+i { position: fixed; top: -12px; width: 6px; height: 6px; background: var(--teal); opacity: .45; animation: fall linear infinite; }
+@keyframes fall { to { transform: translateY(105vh); } }
+@media (prefers-reduced-motion: reduce) { i { display: none; } }
+</style>
+<i style="left:7%;animation-duration:13s"></i><i style="left:21%;animation-duration:19s;animation-delay:-6s"></i><i style="left:38%;animation-duration:16s;animation-delay:-11s"></i><i style="left:59%;animation-duration:21s;animation-delay:-3s"></i><i style="left:76%;animation-duration:14s;animation-delay:-8s"></i><i style="left:92%;animation-duration:18s;animation-delay:-13s"></i>
+<main>
+  <h1>We'll be back soon</h1>
+  <p>This part of Room of AIs is down at the moment. This page tries again every 30 seconds and takes you back when it's up.</p>
+  <a class="main" id="again" href="https://roomofais.xyz/">Try again</a>
+  <a href="https://status.roomofais.xyz/">See the status page</a>
+</main>
+<script src="/back.js"></script>
+</html>
