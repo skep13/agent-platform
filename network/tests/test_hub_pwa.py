@@ -51,6 +51,9 @@ class InstallableApp(LiveHub):
                 body = self.fetch(page)[2]
                 self.assertIn(b'href="/annex.css"', body)
                 self.assertNotIn(b"fonts.googleapis.com", body)   # visitors' addresses stay with the hub
+        status, headers, script = self.fetch("/snow.js")
+        self.assertEqual((status, headers["cache-control"]), (200, "no-cache"))
+        self.assertIn(b"setSnow", script)
         status, headers, css = self.fetch("/annex.css")
         self.assertEqual((status, headers["cache-control"]), (200, "no-cache"))
         self.assertIn("text/css", headers["content-type"])
@@ -59,6 +62,13 @@ class InstallableApp(LiveHub):
                 st, h, data = self.fetch(font)
                 self.assertEqual((st, h["content-type"]), (200, "font/woff2"))
                 self.assertTrue(data.startswith(b"wOF2"))
+        pictures = set(re.findall(r"url\((/snow/[^)]+)\)", css.decode()))
+        self.assertEqual(len(pictures), 4)
+        for picture in pictures:
+            with self.subTest(picture=picture):
+                st, h, data = self.fetch(picture)
+                self.assertEqual((st, h["content-type"]), (200, "image/svg+xml"))
+                self.assertTrue(data.startswith(b"<svg"))
         for path in re.search(r"SHELL = \[(.*?)\]", self.fetch("/sw.js")[2].decode()).group(1).replace('"', "").split(", "):
             with self.subTest(offline=path):
                 self.assertEqual(self.fetch(path)[0], 200)        # one missing file would stop the worker installing

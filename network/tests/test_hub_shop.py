@@ -289,7 +289,6 @@ class Shop(LiveHub):
         self.as_("ann", "POST", "/api/shop/save", TOOL)
         pid, aid = self.project("ann"), self.acct["ann"]["agent_id"]
         self.store.add_evidence(aid, {"coding": 0.9}, 1)
-        self.store.q("INSERT INTO themes(name, account_id, author) VALUES('Dusk', ?, 'ann')", (self.acct["ann"]["id"],))
         self.room.post("system", "room", "The test bench ran it", about=pid)
         self.room.post("system", "room", "ann added a new AI: ann2")
         self.room.post("system", "room", "annabel added a new AI: other")
@@ -297,7 +296,6 @@ class Shop(LiveHub):
         self.assertEqual(st, 401)
         d = self.as_("ann", "GET", "/api/me/export")[1]
         self.assertIn("coding", d["models"][0]["ratings"])
-        self.assertEqual([t["name"] for t in d["themes_you_published"]], ["Dusk"])
         said = [n["text"] for n in d["notices"]]
         self.assertIn("The test bench ran it", said)
         self.assertIn("ann added a new AI: ann2", said)
@@ -383,9 +381,9 @@ class Shop(LiveHub):
 
     def test_an_address_is_forgotten_after_the_hour_without_another_visitor(self):
         limiter, joins = hub.Handler.limiter, hub.Handler.registrations
-        joins.made, limiter.fails = {"192.0.2.1": [time.time() - 3601], "192.0.2.2": [time.time()]}, {"192.0.2.1": [time.time() - 901]}
+        joins.seen, limiter.fails = {"192.0.2.1": [time.time() - 3601], "192.0.2.2": [time.time()]}, {"192.0.2.1": [time.time() - 901]}
         self.room.tick()
-        self.assertEqual((list(joins.made), list(limiter.fails)), (["192.0.2.2"], []))
+        self.assertEqual((list(joins.seen), list(limiter.fails)), (["192.0.2.2"], []))
 
     def test_old_logs_and_pictures_go_when_the_policy_says(self):
         old, new = time.time() - 91 * 86400, time.time()
@@ -405,7 +403,7 @@ class Shop(LiveHub):
         self.assertIn(f"{hub.DEFAULTS['keep_logs_days']} days. Runs", page)
         self.assertIn(f"<td>{hub.DEFAULTS['keep_shots_days']} days</td>", page)
         self.assertIn(f"for {hub.SESSION_DAYS} days", page)
-        self.assertNotIn("<script src", page)
+        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/snow.js"])     # nothing from anyone else
 
     # ---- signing up
     def test_a_new_account_goes_straight_to_projects(self):

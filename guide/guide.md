@@ -179,7 +179,7 @@ tasks:
   workspace: ~/code/my-project
 ```
 
-Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
+Then choose the project beside the message box when you start a chat. Oriel edits a copy. Type `/diff` to see what changed, `/undo` to take back the last change, `/apply` to put the rest in your own files, or `/discard` to throw it all away.
 
 ### What can I type in a chat?
 Also: commands slash shortcuts plan mode model stop help
@@ -193,6 +193,11 @@ Type `/` to see every command. The ones you'll use most:
 - `/job` hands the work to a job that carries on without you.
 
 Type `@` to point at a file, or drop files on the page.
+
+### How do I turn the snow on or off?
+Also: theme winter background wallpaper flakes appearance
+
+It comes on by itself from December to February. In Oriel and in Annex, choose **Snow** in the menu. On the other pages it is at the foot of the page. The choice stays in that browser, and the snow holds still if your system is set to reduce motion.
 
 ### Can I add something while it works?
 Also: interrupt steer change mind running busy message during

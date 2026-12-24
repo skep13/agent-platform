@@ -1,6 +1,6 @@
 {
   "name": "@agent-platform/chat-design",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "check": "tsc --noEmit && node hub/build.mjs --check",
+    "check": "tsc --noEmit && node ../../brand/snow/build.mjs --check && node hub/build.mjs --check",
     "build:sites": "vite build --config vite.sites.config.ts",
     "dev:sites": "vite --config vite.sites.config.ts",
     "build:hub": "node hub/build.mjs"

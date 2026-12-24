@@ -665,10 +665,21 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   }
 }
 
+/** A long word that starts with a dash and can only be a token made before tokens stopped starting with one. */
+const DASHED_TOKEN = /^-[A-Za-z0-9_-]{20,}$/;
+
+function joinDashedToken(argv: string[]): string[] {
+  const at = argv.indexOf("--token");
+  const end = argv.indexOf("--");
+  const value = argv[at + 1];
+  if (at < 0 || (end >= 0 && end < at) || value === undefined || !DASHED_TOKEN.test(value)) return argv;
+  return [...argv.slice(0, at), `--token=${value}`, ...argv.slice(at + 2)];
+}
+
 export function parseInvocation(argv: string[], env: Record<string, string | undefined>): Invocation {
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: joinDashedToken(argv), options: OPTIONS, allowPositionals: true, strict: true });
   } catch (e) {
     throw new UsageError(e instanceof Error ? e.message : String(e));
   }

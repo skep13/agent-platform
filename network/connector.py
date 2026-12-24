@@ -498,7 +498,14 @@ def ask(cfg, msgs, turn):
     known = _tight.get(job)
     asked = dict(cfg, **known) if known else cfg
     asked["_cut"] = False
-    text = ask_patiently(asked, msgs, kind)
+    try:
+        text = ask_patiently(asked, msgs, kind)
+    except urllib.error.HTTPError as e:
+        if not known or "thinking" not in known or e.code not in (400, 422):
+            raise
+        known.pop("thinking")                       # this server doesn't know that switch
+        asked = dict(cfg, **known, _cut=False)
+        text = ask_patiently(asked, msgs, kind)
     if known:
         cfg["_cut"], cfg["_served_by"] = asked["_cut"], asked.get("_served_by", cfg["model"])
         return text
@@ -508,8 +515,11 @@ def ask(cfg, msgs, turn):
     key, limit = ("task_max_tokens", 6000) if task else ("max_tokens", 400)
     room = int(cfg.get(key, limit))
     if time.time() - t0 > int(cfg.get("task_timeout", 880)) / 3:   # a second try would come too late
-        print(f"used all {room} tokens before finishing, and there's no time to ask again: "
-              f"raise {key}, or set \"thinking\": false", flush=True)
+        print(f"used all {room} tokens before finishing, and there's no time to ask again now: "
+              f"the next try gets {room * 2} and no thinking", flush=True)
+        if len(_tight) > 50:
+            _tight.clear()
+        _tight[job] = {key: room * 2, "thinking": False}
         return text
     print(f"used all {room} tokens before finishing, asking again with {room * 2} and no thinking", flush=True)
     more = dict(cfg, **{key: room * 2, "thinking": False})

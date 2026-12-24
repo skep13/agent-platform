@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeKept } from "./kept-file.js";
 import { DATA_LEVELS, dataView, type DataLevel, type DataView } from "./data-policy.js";
 import { SessionStore, type SavedSession } from "./sessions.js";
 import { clip, fail, ok, type Tool } from "./tools.js";
@@ -55,8 +56,7 @@ const noteLine = (note: string, level: DataLevel): string => (level === "allow" 
 
 export function writeMemory(home: string, text: string): void {
   if (text.length > MEMORY_MAX) throw new KnowledgeError(`Memory is limited to ${MEMORY_MAX} characters. Shorten it first.`);
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  writeFileSync(memoryFile(home), text, { mode: 0o600 });
+  writeKept(memoryFile(home), text);
 }
 
 /** Skill names double as folder names, so only plain words are allowed. */

@@ -446,7 +446,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   }));
 
   app.get("/api/info", (c) =>
-    c.json({ name: config.brand.name, version: "0.0.1", auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
+    c.json({ name: config.brand.name, version: "0.1.0", auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
 
   app.use("/api/evals/*", async (c, next) => {

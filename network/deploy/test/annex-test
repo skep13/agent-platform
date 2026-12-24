@@ -160,7 +160,7 @@ def main():
         d = up()
         print(f"test copy at {URL}: version {d['version'] or 'unknown'}")
         print(f"sandbox {'up' if d['bench'] else 'down'}, desktop {'up' if d['desktop'] else 'down'}, models: "
-              + (", ".join(a["name"] for a in d["agents"] if a["online"]) or "none"))
+              + f"{sum(a['online'] for a in d['agents'])} online")
     elif cmd == "down":
         for n in ("tester", "reviewer", "tunnel"):
             stop(n)

@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Unauthorized } from "./api";
 import { Icon, toolLook } from "./tool-look.js";
 
 export interface Summary {
@@ -15,7 +16,7 @@ export interface Summary {
   todos: { text: string; status: string }[];
   contextPct: number;
 }
-export type Line = { kind: "you" | "agent" | "note" } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
+export type Line = { kind: "you" | "agent" | "note"; good?: boolean } & { text: string } | { kind: "tool"; text: string; output?: string; ok?: boolean; running?: boolean };
 export type Checks = { state: "passed" | "failed" | "not_run" | "unknown"; command?: string; was?: "passed" | "failed"; after?: string };
 export type Ask = { id: string; command: string; reason: string };
 export type SharedFile = { name: string; size: number };
@@ -27,7 +28,7 @@ export const checkedLine = (c: Checks): string =>
   : c.state === "unknown" ? `Not known: ${c.command} ${c.was}, but ${c.after} ran after it and may have changed the code.`
   : "No check was run after the last change.";
 
-export class Unauthorized extends Error {}
+export { Unauthorized };
 
 export async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
   const res = await fetch(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });

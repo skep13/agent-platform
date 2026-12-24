@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../brand/snow/snow.css";
 /* The real sites build from sites/, outside this folder, so name where the classes live. */
 @source "./";
 
@@ -245,3 +246,6 @@ html:has(body[data-site]) { scroll-behavior: smooth; }
   }
 }
 .faq[open] > div { animation: var(--animate-rise); }
+
+/* The websites in winter (brand/snow). */
+html.snow body[data-site] #main { background: transparent; }

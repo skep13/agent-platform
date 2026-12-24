@@ -38,6 +38,26 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Snow theme, and the bug check merged
+
+- `brand/snow` (see `brand/README.md`) is used by the hub, the websites and Oriel. The hub's copies in `network/static`
+  are built by `npm run build:hub`; never edit those. Each app's stylesheet says which surfaces let the snow through:
+  a new full-page background needs a line there or it hides the snow.
+- The switch is `<button data-snow>` in plain pages and `window.setSnow` in React.
+- The bug-check branch is merged. Its reply-gap fix moved to `packages/agents`, where the loop lives now.
+- Version 0.1.0 everywhere. `@hono/node-server` stays at 1.19.19 on purpose: `npm audit fix` goes down to 1.19.9, which has
+  worse holes. What is reported for 1.19.19 is in `serveStatic`, which we don't use.
+- New `termius-servers` skill. Termius has no public interface, so it works from `~/.ssh/config`, which Termius imports.
+  Not in Annex's tool shop: tools there have no network, and must not reach a member's servers.
+- Tested end to end with a local Qwen4 that answers one request at a time, which found: Oriel ended replies after five
+  minutes in all (Node's fetch has the same limit of its own; `llm.ts` lifts both and counts silence instead);
+  `__pycache__` was committed with a job's work, so two jobs clashed; `annex code` exited with 0 on failure; Annex never
+  put tasks back in line after a hub restart; and a connector that lost its task waited out the deadline.
+- The first release is tagged `v0.1.0`, not `oriel-v0.1.0`: that tag starts the signed Mac build, which needs the
+  Developer ID secrets. Until they exist, Oriel is installed from source.
+- Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
+  the desktop app's window.
+
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
 - `npm run docs` builds `docs-site/` (`apps/web/scripts/build-docs.mjs`; styles and scripts beside
@@ -65,6 +85,21 @@ changes that touch the same files should be done one at a time, not in parallel.
   (`paths` in `tsconfig.base.json`, `library-sources.mjs`). A new library goes in both.
 - Run `npm ci` after pulling, for the links in `node_modules`.
 - Not tried: a Docker build, `ci-move-core.sh`, and the system install on macOS and Windows.
+
+### 2026-12-23 · Claude Code · Bug check of Annex and Oriel
+
+- Oriel's core: git worktree work takes turns per repository (`sandbox.ts`); chats save the message before any work;
+  event numbers start from the clock; an empty answer counts as an outage; small settings files go through
+  `kept-file.ts` (use it for new ones). Tokens never start with a dash.
+- Terminal: `annex chat`, `annex code` and `annex-chat` take messages while the agent works. ACP still can't.
+- Web: sign-in on a first visit, no double sends, recovery after the core restarts, Personal/Annex follow the
+  address, phone layouts.
+- Hub: every request gets an answer. Bad input is 400, too much is 413, and a fault is 500 with its type and line in
+  the log (tokens masked). It used to drop the connection.
+- Tested with a pretend model, a local hub and two real connectors: plan, work, changes asked for, approval. The full
+  suites pass; under heavy load a few core tests go over their 5 s limit and pass alone.
+- Not tested: real providers, Windows, Linux, the Tauri app, a real sandbox runner. Not deployed.
+- Branch `bug-check-2026-12-23`.
 
 ### 2026-12-23 · drew-codes-things · Previews from jobs, and share links
 
@@ -2327,3 +2362,19 @@ entry and the Annex network updates in this log.
 - The *Honest status* section of DECISIONS.md still says Annex is not built; that wording is the
   owner's to update.
 - Branch `sites-and-apps-polish`.
+
+### 2026-12-24 · Claude · What was left in agent-room
+
+- skep13/agent-room is archived. Its hub, connector, runner and bench images were already in `network/`; the
+  city, the TV view, the free chat and its desktop app stay behind, as docs/NETWORK.md decided.
+- Brought over from its last open pull request (agent-room 3), fitted to email and provider sign-up:
+  at most 6 new accounts a day and 5 "forgot my password" requests an hour from one network; at most 24
+  live connections from one address and 400 in all; the pending reset count goes to the host only.
+- Sign-ups and invites now check and write under one lock. Two at once could share an email, go over the
+  daily cap, or use one invite twice.
+- Removed `network/deploy/autoupdate.py` and its units: nothing installed them, and they would have put the
+  old hub over Annex. `ship.sh` is how the hub is updated.
+- Themes are gone for good, on the owner's word: the workshop page, its styles, `/api/themes`, `theme_mods`,
+  and the `themes` table (dropped at start; Annex never let anyone save one). An old database keeps an empty
+  `accounts.theme` column.
+- Not deployed. Tests: `network/tests/test_hub_limits.py`.

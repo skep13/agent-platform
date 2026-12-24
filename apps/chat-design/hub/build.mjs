@@ -1,7 +1,7 @@
 // Builds what the hub's pages share: the stylesheet (Tailwind), and the bar and footer in each public page.
 //   node hub/build.mjs           write them into network/static
 //   node hub/build.mjs --check   fail if network/static is out of date, or the colours differ from the websites'
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compile, optimize } from "@tailwindcss/node";
@@ -63,15 +63,22 @@ if (!process.argv.includes("--check")) for (const [file, text] of out) writeFile
 const source = join(here, "annex.css");
 const tailwind = await compile(read(source), { base: here, from: source, onDependency() {} });
 const scanner = new Scanner({ sources: tailwind.sources });
-const css = optimize(tailwind.build(scanner.scan()), { minify: true }).code.trim();
+const css = optimize(tailwind.build(scanner.scan()), { minify: true }).code.trim().replace(/url\("?(flakes-(?:far-)?(?:dark|light)\.svg)"?\)/g, "url(/snow/$1)");
+if (css.split("url(/snow/").length !== 5) throw new Error("annex.css: the four snow pictures are not all there");
 out.set("annex.css", `/* Built from apps/chat-design/hub/annex.css. Don't edit this file: see that one. */\n${css}\n`);
 
+const snow = resolve(here, "../../../brand/snow");
+out.set("snow.js", read(join(snow, "snow.js")));
+for (const file of readdirSync(snow).filter((f) => f.endsWith(".svg"))) out.set(`snow/${file}`, read(join(snow, file)));
+
 if (!process.argv.includes("--check")) {
+  mkdirSync(join(pagesDir, "snow"), { recursive: true });
   for (const [file, text] of out) writeFileSync(join(pagesDir, file), text);
   writeFileSync(join(core, "guide-text.ts"), guideText);
   console.log(`wrote ${[...out.keys()].join(", ")}`);
 } else {
-  const problems = [...out].filter(([file, text]) => read(join(pagesDir, file)) !== text)
+  const same = (file, text) => { try { return read(join(pagesDir, file)) === text; } catch { return false; } };
+  const problems = [...out].filter(([file, text]) => !same(file, text))
     .map(([file]) => `network/static/${file} is out of date: run npm run build:hub -w @agent-platform/chat-design`);
   if (read(join(core, "guide-text.ts")) !== guideText) problems.push("packages/core/src/guide-text.ts is out of date: run npm run build:hub -w @agent-platform/chat-design");
   const tokens = read(resolve(here, "../../../brand/tokens.css"));

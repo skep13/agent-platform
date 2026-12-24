@@ -8,18 +8,22 @@ import { Help } from "./Help";
 import { isPhoneRoute } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
+import "../../../brand/snow/snow.js";
 
 /** Chat is the front page; the task board is at #tasks, the Annex page at #annex and help at #help. */
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const changed = () => setHash(location.hash);
+    const changed = () => {
+      if (location.hash.startsWith("#login=")) void signInFromApp().then(() => location.reload());
+      else setHash(location.hash);
+    };
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);
   if (isPhoneRoute(hash)) return <Phone />;
   if (/^#help(\/|$)/.test(hash)) return <Help />;
-  return hash === "#tasks" || hash === "#annex" ? <App /> : <Chat />;
+  return hash === "#tasks" || hash === "#annex" ? <App space={hash === "#annex" ? "global" : "personal"} /> : <Chat />;
 }
 
 /** The desktop app opens the page with #login=<token>: trade it for a session and drop it from the address. */

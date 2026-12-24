@@ -1,4 +1,5 @@
 @import "../../../brand/tokens.css";
+@import "../../../brand/snow/snow.css";
 /* Annex's look, chosen 2026-12-18 (docs/DECISIONS.md): teal accent on the
    Terminal surface, SF Pro body, Fraunces headings, JetBrains Mono, large text.
    Button tones (--accent-strong) keep white text at WCAG AA. Red is for real problems only. */
@@ -158,7 +159,8 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
   .view-models .panel { grid-column: auto; }
   .top-status { display: none; }
   .tabs { margin-left: auto; }
-  .composer { padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  .composer { flex-wrap: wrap; justify-content: flex-end; padding-bottom: max(18px, env(safe-area-inset-bottom)); }
+  .composer textarea { flex-basis: 100%; }
 }
 
 /* Markdown */
@@ -250,7 +252,10 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
 }
 
 /* Annex tab: Oriel's link to the network */
-.global form input[type="password"] { width: 100%; max-width: 28em; margin: 8px 8px 8px 0; }
+.global form input[type="password"] { width: 100%; max-width: 28em; margin: 8px 8px 8px 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 14px; font: inherit; outline: none; }
+.global form input[type="password"]:focus { border-color: var(--accent); }
+.global button:not(.ghost), .global .attach { display: inline-flex; align-items: center; min-height: 40px; border: 0; border-radius: 999px; padding: 0 20px; background: var(--accent-strong); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.global button:disabled { opacity: 0.45; cursor: default; }
 .global h2 { margin-top: 24px; }
 .annex-run pre { max-height: 320px; overflow: auto; white-space: pre-wrap; font-size: 12.5px; }
 .annex-list { list-style: none; padding: 0; margin: 0 0 1.5rem; border-top: 1px solid var(--line); }

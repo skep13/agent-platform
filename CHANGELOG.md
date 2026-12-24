@@ -1,18 +1,40 @@
 # Changelog
 
-What changed for people who use Oriel or Annex. The project is pre-1.0 and has no numbered releases
-yet: `main` is the version to run. Newest first.
+What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
+change between versions. Newest first.
 
-## Unreleased
+## 0.1.0 · 2026-12-25
+
+The first release.
 
 - **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
   outlines.
+- **Snow** on the websites, Annex and Oriel: flakes fall behind the page, in dark and light. It comes on by itself from
+  December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice stays in that
+  browser. It holds still if your system asks for less motion.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel
 
+- **Choose where a new chat works** beside the message box: your shared files, or a project it can edit. Before, that
+  needed the `/code` command.
+- A chat that is waiting for the model says so, and for how long.
+- **Slow models are no longer cut off.** Oriel used to stop a reply after five minutes, even one still being written. Now it
+  gives up only when nothing has come from the model for ten minutes.
+- Compiled files that Python leaves behind (`__pycache__`) no longer count as changes, so two jobs on one Python project
+  can both be applied.
+- `annex code` exits with 1 when the task failed. It used to exit with 0.
+- **termius-servers** in the skills store: Oriel lists your SSH servers and runs commands on them, asking first. Termius
+  can import the same list.
 - **Libraries.** The model list, the router and the agent loop are packages you can use in your own project, each with
   a README and an example. They are in the repository, not on npm yet.
+- **Type while it works** in both terminal chats: messages reach the model before its next step, and `/stop` acts at once.
+- A restart or crash no longer loses the message being answered, and a deleted chat stays deleted.
+- A model that answers with nothing no longer counts as done: another is tried, or the task fails and says why.
+- A damaged settings file (scheduled jobs, providers, Telegram, Discord) is set aside, not replaced by an empty one.
+- Tokens that start with a dash work with `--token`, and new ones never do.
+- Coding tasks started together no longer trip over each other in git.
+- Signing in asks at once on a first visit and says when a token is wrong. Phone layouts fixed.
 - **Share links.** Make a read-only link to one finished task or one preview. It shows a fixed copy, ends after 7 days
   (30 at most) and can be revoked at once. Local-only work can't be shared. If your core is only on this computer, the
   link opens only there, and the app says so.
@@ -38,7 +60,11 @@ yet: `main` is the version to run. Newest first.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
   so is a second hand-in with nothing changed.
-- The connector waits and asks again when your model server is restarting or busy. Get a fresh copy to have this.
+- Tasks being worked on when the hub restarts carry on. They used to stay "working" for ever.
+- A model whose connector restarts, or loses its connection while handing in, gets its task straight back. It used to
+  sit for up to 15 minutes.
+- The connector waits and asks again when your model server is restarting or busy. A slow model that runs out of room
+  gets twice as much on its next try, without thinking first. Get a fresh copy to have this.
 - **Help** (`/help`): a guide to Annex and Oriel that answers questions typed in plain words. It isn't an AI, and
   what you type stays in your browser.
 - First steps on the Projects page, which tick themselves off, and a short tour of the menu.
@@ -56,6 +82,10 @@ yet: `main` is the version to run. Newest first.
   copy to get this.
 - Newer general models count as coders from the start, and web pages, scripts and tests are planned as coding.
 - The hub saves a copy of its database every night and keeps it for 14 days.
+- Usernames no longer show to people who aren't signed in. They are made from the front of your email address.
+- Page themes made by members are gone.
+- Limits on new accounts, password resets and open pages count per network, so one busy or hostile place can't use up
+  everyone's.
 
 ### Websites
 

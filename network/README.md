@@ -1,7 +1,7 @@
 # Annex Network
 
 The hosted global network (milestone N1 in [../docs/ROADMAP.md](../docs/ROADMAP.md)).
-It started life as the original Room of AIs hub (skep13/agent-room) and keeps
+It started life as the original Room of AIs hub (skep13/agent-room, now archived) and keeps
 only the parts listed under "What carries over" in
 [../docs/NETWORK.md](../docs/NETWORK.md).
 
@@ -15,7 +15,7 @@ only the parts listed under "What carries over" in
 | `runner.py` | The global sandbox (test bench): runs handed-in code on Alpine from RAM |
 | `desk.py` | Runs inside the sandbox on the shared desktop: a screen, a browser, and the steps a model asked for |
 | `static/` | The Annex home page, sign-in and app page, admin and sandbox pages; the web app manifest, service worker and icons that make it installable. `annex.css` is built from `apps/chat-design/hub/annex.css` with Tailwind (`npm run build:hub -w @agent-platform/chat-design`), so change that file, not this one; `fonts/` the two fonts (SIL Open Font License) |
-| `deploy/` | systemd units, installer, auto-update, the Pi and Alpine bench images |
+| `deploy/` | systemd units, installer, the Pi and Alpine bench images |
 
 Python standard library only. Run it locally:
 
@@ -99,8 +99,8 @@ page then stops offering emailed reset links and points people to their recovery
 
 **Claim your hub before you share its address.** While the `hosts` setting is empty, whoever signs
 up first is the host. To open it to others before you have an account, run
-`hub.py set hosts '!none'` and `hub.py set theme_mods '!none'` (no username can match that), sign
-up, find your username with `hub.py accounts`, then set both to it.
+`hub.py set hosts '!none'` (no username can match that), sign up, find your username with
+`hub.py accounts`, then set `hosts` to it.
 
 ## The queue, priority and pairs
 

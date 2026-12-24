@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { SnowSwitch } from "./snow-switch";
+import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
@@ -87,6 +89,10 @@ export function Chat() {
   const [palette, setPalette] = useState<string | null>(null);
   const [pick, setPick] = useState(0);
   const [newModel, setNewModel] = useState("");
+  /** Where the next chat works: "" is the shared folder, otherwise a repository's path. Remembered in this browser. */
+  const [place, setPlace] = useState(() => localStorage.getItem("place") ?? "");
+  const [repos, setRepos] = useState<{ name: string; path: string }[]>([]);
+  const chosen = repos.some((r) => r.path === place) ? place : "";
   const [page, setPage] = useState<{ url: string; title: string } | null>(null);
   const [browserWait, setBrowserWait] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Preview[]>([]);
@@ -95,6 +101,11 @@ export function Chat() {
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const stuck = useRef(true);
+  /** Counts the chats opened, so a slow answer about one never lands on another opened since. */
+  const opening = useRef(0);
+  const sending = useRef(false);
+  const working = useRef(false);
+  working.current = open !== null && open.status !== "idle";
 
   const fail = useCallback((e: unknown) => {
     if (e instanceof Unauthorized) setSignedOut(true);
@@ -109,6 +120,9 @@ export function Chat() {
     // Chats need a project folder (tasks.workspace). Without one the core has no chat routes to call.
     if (i.chat === false) return;
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
+    // A core that has no list of repositories still chats, on the shared folder.
+    const r = await call<{ repos: { name: string; path: string }[] }>("/api/repos").catch(() => ({ repos: [] }));
+    setRepos(r.repos);
     setChats(c.chats);
     setFiles(f.files);
     setFolder(f.folder);
@@ -141,7 +155,11 @@ export function Chat() {
     [fail],
   );
 
+  const linesOf = (messages: { role: string; text: string; output?: string }[]) =>
+    messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text }));
+
   const show = async (id: string) => {
+    const mine = ++opening.current;
     stream.current?.close();
     setNotice("");
     setAsk(null);
@@ -150,19 +168,38 @@ export function Chat() {
     setMenu(false);
     stuck.current = true;
     const view = await call<{ chat: Summary; messages: { role: string; text: string; output?: string }[]; since: number; previews?: Preview[] }>(`/api/chats/${id}`);
+    if (mine !== opening.current) return;
     setOpen(view.chat);
     setPreviews(view.previews ?? []);
     setPreviewId(null);
     setPanel((p) => (p === "preview" ? null : p));
-    setLines(view.messages.map((m): Line => (m.role === "tool" ? { kind: "tool", text: m.text, output: m.output } : { kind: m.role === "user" ? "you" : "agent", text: m.text })));
+    setLines(linesOf(view.messages));
     if (view.chat.branch) void loadDiff(id);
     setPage(null);
     setBrowserWait(null);
     call<{ url: string; title: string; waiting: boolean }>(`/api/chats/${id}/browser`)
-      .then((b) => (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
+      .then((b) => mine !== opening.current ? undefined : (b.url && b.url !== "about:blank" ? setPage({ url: b.url, title: b.title }) : undefined, b.waiting ? setBrowserWait("The agent is waiting for you in the browser.") : undefined))
       .catch(() => undefined);
     const es = new EventSource(`/api/chats/${id}/events?since=${view.since}`);
     stream.current = es;
+    let dropped = false;
+    es.onerror = () => {
+      dropped = true;
+      // The browser tries again by itself after a lost connection, but not after a refusal: a restarted core has signed everyone out.
+      if (es.readyState === EventSource.CLOSED) setTimeout(() => mine === opening.current && void show(id).catch(lost), 1000);
+    };
+    // Back after a drop: if the core restarted meanwhile, the work it was doing is over and nobody will say so.
+    es.onopen = () => {
+      if (!dropped) return;
+      dropped = false;
+      if (!working.current) return;
+      call<{ chat: Summary; messages: { role: string; text: string; output?: string }[] }>(`/api/chats/${id}`).then((v) => {
+        if (mine !== opening.current || v.chat.status !== "idle") return;
+        setOpen(v.chat);
+        setAsk(null);
+        setLines(linesOf(v.messages));
+      }, fail);
+    };
     es.addEventListener("chat", (raw) => {
       const e = JSON.parse((raw as MessageEvent<string>).data);
       const add = (line: Line) => setLines((all) => [...all, line]);
@@ -196,7 +233,7 @@ export function Chat() {
         setLines((all) => (e.summary && all.at(-1)?.kind !== "agent" ? [...all, { kind: "agent", text: e.summary }] : all));
         if (e.stopReason === "stuck") add({ kind: "note", text: "Stopped because it kept repeating the same step." });
         if (e.stopReason === "max_turns") add({ kind: "note", text: 'Stopped after many steps. Say "continue" to go on.' });
-        if (e.checks) add({ kind: "note", text: checkedLine(e.checks) });
+        if (e.checks) add({ kind: "note", text: checkedLine(e.checks), good: e.checks.state === "passed" });
         call<{ chat: Summary }>(`/api/chats/${id}`).then((v) => patchOpen({ contextPct: v.chat.contextPct, title: v.chat.title }), fail);
         refresh().catch(fail);
       } else if (e.type === "status") patchOpen({ status: e.status });
@@ -205,8 +242,14 @@ export function Chat() {
     });
   };
 
-  const start = async (repo: "shared" | "project") => {
-    const made = await call<Summary>("/api/chats", { ...(repo === "shared" ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
+  /** An open chat that is no longer there is closed, not left looking busy. */
+  const lost = (e: unknown) => {
+    if (!(e instanceof Unauthorized)) blank();
+    fail(e);
+  };
+
+  const start = async (repo?: string) => {
+    const made = await call<Summary>("/api/chats", { ...(repo ? { repo } : {}), ...(newModel ? { model: newModel } : {}) });
     await refresh();
     await show(made.id);
     input.current?.focus();
@@ -214,6 +257,7 @@ export function Chat() {
   };
 
   const blank = () => {
+    opening.current++;
     stream.current?.close();
     setOpen(null);
     setLines([]);
@@ -246,7 +290,7 @@ export function Chat() {
 
   const commands: Command[] = [
     { name: "new", hint: "Start a new chat", run: blank },
-    { name: "code", hint: "New chat on the project", run: () => start("project").then(() => undefined, fail) },
+    { name: "code", hint: "New chat on the project", run: () => start(chosen || undefined).then(() => undefined, fail) },
     { name: "plan", hint: "Read only: no edits or commands", run: () => act("mode", { mode: "plan" }, "Read only.") },
     { name: "build", hint: "Allow edits and commands", run: () => act("mode", { mode: "build" }, "Can edit.") },
     { name: "model", hint: "Choose a model", run: (arg) => (arg ? setModel(arg) : setPanel("models")) },
@@ -302,15 +346,21 @@ export function Chat() {
       if (c) return run(c, typed[2]);
       return setNotice(`No command /${typed[1]}. Type / to see them.`);
     }
+    if (sending.current) return; // a second Enter before the first is through would send it twice
+    sending.current = true;
     try {
       setNotice("");
-      stuck.current = true;
-      const id = open?.id ?? (await start("shared"));
-      await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
       setText("");
+      stuck.current = true;
+      const id = open?.id ?? (await start(chosen || "shared"));
+      await call(`/api/chats/${id}/messages`, { text: message, ...(busy ? { during: true } : {}) });
+      sending.current = false;
       await refresh();
     } catch (e) {
+      if (sending.current) setText((now) => (now ? `${message}\n${now}` : message));
       fail(e);
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -386,7 +436,8 @@ export function Chat() {
         className="annex signin"
         onSubmit={(e) => {
           e.preventDefault();
-          api.login(token.trim()).then(refresh).catch(fail);
+          setNotice("");
+          api.login(token.trim()).then(() => setToken("")).then(refresh).then(() => (open ? show(open.id).catch(lost) : undefined)).catch((err) => setNotice(err instanceof Error ? err.message : String(err)));
         }}
       >
         <img src="/mark.svg" alt="" />
@@ -463,6 +514,7 @@ export function Chat() {
             <button onClick={() => setPanel("telegram")}>Telegram</button>
             <button onClick={() => setPanel("discord")}>Discord</button>
           </details>
+          <SnowSwitch />
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
       </aside>
@@ -516,7 +568,7 @@ export function Chat() {
                   <Answer text={l.text} />
                 </div>
               ) : (
-                <div key={i} className={l.kind}>{l.text}</div>
+                <div key={i} className={l.kind === "note" && l.good ? "note good" : l.kind}>{l.text}</div>
               ),
             )}
             {ask && (
@@ -532,9 +584,7 @@ export function Chat() {
               </div>
             )}
             {busy && !ask && (
-              <div className="working">
-                <span className="orbit" /> Working
-              </div>
+              <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} />
             )}
           </div>
         </div>
@@ -573,6 +623,22 @@ export function Chat() {
                   ＋ Files
                   <input type="file" multiple hidden onChange={(e) => e.target.files && upload(e.target.files)} />
                 </label>
+                {!open && repos.length > 0 && (
+                  <select
+                    className="chip"
+                    value={chosen}
+                    onChange={(e) => {
+                      setPlace(e.target.value);
+                      localStorage.setItem("place", e.target.value);
+                    }}
+                    aria-label="Where this chat works"
+                  >
+                    <option value="">Shared files</option>
+                    {repos.map((r) => (
+                      <option key={r.path} value={r.path}>Project: {r.name}</option>
+                    ))}
+                  </select>
+                )}
                 <select className="chip" value={current} disabled={busy} onChange={(e) => void setModel(e.target.value)} aria-label="Model">
                   {!open && <option value="">Automatic model</option>}
                   {online.map((m) => (

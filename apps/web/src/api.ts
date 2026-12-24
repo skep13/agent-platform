@@ -266,10 +266,14 @@ export function onAuthRequired(listener: () => void): () => void {
   };
 }
 
+/** Nobody is signed in here, or the token given is not right. */
+export class Unauthorized extends Error {}
+
 async function json<T>(res: Response): Promise<T> {
   if (res.status === 401) authRequiredListener?.();
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { error?: string };
+    if (res.status === 401) throw new Unauthorized(body.error === "invalid token" ? "That token isn't right. Check it and try again." : "You're not signed in.");
     throw new Error(body.error ?? `HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;

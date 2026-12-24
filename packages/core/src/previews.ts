@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { newSecret } from "./auth.js";
 import { fail, ok, str, type Tool } from "./tools.js";
 
 /**
@@ -190,7 +191,7 @@ export class PreviewStore {
     const ext = extname(file).toLowerCase();
     if (!KIND_FILES[given.kind].includes(ext)) throw new PreviewError(`A ${given.kind} preview shows ${KIND_FILES[given.kind].join(", ")} files, not ${ext || "files without an extension"}.`);
     const site = ext === ".html" || ext === ".htm";
-    const id = randomBytes(16).toString("base64url");
+    const id = newSecret(randomBytes, 16); // typed after `annex share`, so never with a dash in front
     const home = join(this.dir, id);
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     try {

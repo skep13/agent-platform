@@ -13,5 +13,11 @@ that were not picked.
 Colours: teal `#14a39a`, text `#e4e4e4`, background `#09090a`; on light backgrounds the text
 colour is `#17181b`. Red is kept for real problems only.
 
+## Snow
+
+`snow/` is the winter theme of the websites, Annex and Oriel: flakes falling behind the page, and
+nothing else (the owner's choice). `build.mjs` draws them (`npm run check` fails if they are out of date),
+`snow.css` puts them behind the page and `snow.js` decides when: December to February, unless someone used the switch.
+
 Oriel's app icons (web, phone, desktop) are made from the Oriole's bitmap in
 `apps/chat-design/src/pixel.tsx` by `python3 scripts/oriel-icons.py`.

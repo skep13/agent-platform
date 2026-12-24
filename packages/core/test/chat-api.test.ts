@@ -84,6 +84,39 @@ async function setup(turn: TurnFn = coder, withModel = true) {
 const done = (e: ChatEvent) => e.type === "done" || e.type === "error";
 
 describe("chat API", () => {
+  it("does not bring back a chat that was deleted while it worked", async () => {
+    let stopped = false;
+    const { api, make } = await setup(async (req) => {
+      await new Promise<void>((resolve) => req.signal!.addEventListener("abort", () => resolve(), { once: true }));
+      await new Promise((r) => setTimeout(r, 500)); // a command that is slow to stop
+      stopped = true;
+      throw new Error("aborted");
+    });
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "a long job" });
+    expect((await api("DELETE", `/api/chats/${id}`)).status).toBe(200);
+    for (let i = 0; i < 100 && !stopped; i++) await new Promise((r) => setTimeout(r, 10));
+    await new Promise((r) => setTimeout(r, 100));
+    expect((await api("GET", "/api/chats")).json.chats).toEqual([]);
+    expect(make().list()).toEqual([]);
+  });
+
+  it("keeps a message and its chat when the core dies while working on it", async () => {
+    const { api, make } = await setup(() => new Promise<Turn>(() => undefined));
+    const id = (await api("POST", "/api/chats", {})).json.id as string;
+    await api("POST", `/api/chats/${id}/messages`, { text: "a long job" });
+    const view = await make().get(id); // what a core started afterwards finds
+    expect(view.chat).toMatchObject({ title: "a long job", status: "idle" });
+    expect(view.messages.map((m) => m.text)).toEqual(["a long job", expect.stringContaining("stopped before it could answer")]);
+  });
+
+  it("starts several chats at the same moment", async () => {
+    const { api } = await setup();
+    const made = await Promise.all(Array.from({ length: 6 }, () => api("POST", "/api/chats", {})));
+    expect(made.map((m) => m.status)).toEqual([201, 201, 201, 201, 201, 201]);
+    expect(new Set(made.map((m) => m.json.id)).size).toBe(6);
+  }, 60_000);
+
   it("runs a whole conversation: streams text, asks about a command, shows the change, applies it", async () => {
     const { api, events, workspace } = await setup();
     const made = await api("POST", "/api/chats", {});

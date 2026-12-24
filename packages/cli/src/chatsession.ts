@@ -1,18 +1,24 @@
 import { RequestError } from "./errors.js";
 import { printable } from "./printable.js";
+import type { TypedLines } from "./ask.js";
 import type { Client } from "./client.js";
 import type { ChatEvent, ChatSummary } from "./types.js";
 
 export interface ChatIo {
   /** Asks one question; null when input has ended or the signal gave up on it. */
   ask?: (question: string, signal?: AbortSignal) => Promise<string | null>;
+  /** Lines typed while no question was waiting. Without it, nothing can be said while the agent works. */
+  typed?: TypedLines;
   /** A fresh signal for each turn, so Ctrl-C stops the turn and not the session. */
   turnSignal?: () => AbortSignal;
   /** Text with no newline added, for streamed answers. */
   write: (text: string) => void;
 }
 
-export const CHAT_HELP = `Type a request. Commands:
+const HTTP_CONFLICT = 409;
+
+export const CHAT_HELP = `Type a request. While it works, type more and it reads that before its next step.
+Ctrl-C or /stop stops it. Other commands typed meanwhile run when it has finished. Commands:
   /mode plan|build    plan: read only; build: can edit and run
   /model <name>       switch model        /diff    what changed so far
   /undo               undo the last change
@@ -87,11 +93,37 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
     }
   }
 
+  /** What was typed while it worked and has to wait until it is done: commands, and messages that came too late. */
+  const later: string[] = [];
+
   const turn = async (text: string): Promise<void> => {
     const signal = io.turnSignal?.() ?? new AbortController().signal;
     await client.chatSend(chat.id, text);
+    let expected = 1;
+    let said = 0;
+    let sending: Promise<void> = Promise.resolve();
+    const whileWorking = (typed: string) => {
+      const more = typed.trim();
+      if (!more) return;
+      if (more === "/stop") return void client.chatAction(chat.id, "stop").catch(() => undefined);
+      if (more.startsWith("/")) {
+        later.push(more);
+        return line(`(${more} runs when it has finished)`);
+      }
+      sending = sending.then(async () => {
+        try {
+          await client.chatSend(chat.id, more, true);
+          expected++;
+          line("(it reads that before its next step)");
+        } catch (e) {
+          if (e instanceof RequestError && e.status === HTTP_CONFLICT) later.push(more);
+          else line(`Not sent: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      });
+    };
     const stop = new AbortController();
-    const onAbort = () => void client.chatAction(chat.id, "stop").catch(() => undefined);
+    let finished = false;
+    const onAbort = () => (finished ? stop.abort() : void client.chatAction(chat.id, "stop").catch(() => undefined));
     signal.addEventListener("abort", onAbort, { once: true });
     let streamed = false;
     let atLineStart = true;
@@ -100,11 +132,22 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
       atLineStart = true;
       print(t);
     };
+    /** A message that arrived just after it finished has started it again, so there is more to show. */
+    const goesOn = async () => {
+      await sending;
+      finished = true;
+      return !signal.aborted && said < expected;
+    };
+    const stopListening = io.typed?.listen(whileWorking);
     try {
       for await (const { seq, event } of client.chatEvents(chat.id, seen, stop.signal)) {
         seen = Math.max(seen, seq);
         const e: ChatEvent = event;
-        if (e.type === "text") {
+        if (e.type === "user") {
+          said++;
+          finished = false;
+        }
+        else if (e.type === "text") {
           streamed = true;
           io.write(printable(e.delta));
           atLineStart = e.delta.endsWith("\n");
@@ -123,6 +166,7 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
           if (e.files.length) line(`changed: ${e.files.join(", ")}`);
         } else if (e.type === "error") {
           line(`error: ${printable(e.message)}`);
+          if (await goesOn()) continue;
           break;
         } else if (e.type === "done") {
           if (!streamed && e.summary) line(printable(e.summary));
@@ -139,12 +183,16 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
               : "No check was run after the last change.",
             );
           }
+          streamed = false;
+          if (await goesOn()) continue;
           break;
         }
       }
     } finally {
+      stopListening?.();
       stop.abort();
       signal.removeEventListener("abort", onAbort);
+      await sending;
     }
   };
 
@@ -253,7 +301,9 @@ export async function chatSession(client: Client, opts: { repo?: string; model?:
   };
 
   for (;;) {
-    const line = await ask("you> ");
+    const waiting = later.shift() ?? io.typed?.next();
+    if (waiting !== undefined) print(`you> ${printable(waiting)}`);
+    const line = waiting ?? (await ask("you> "));
     if (line === null) break;
     const text = line.trim();
     if (!text) continue;

@@ -361,4 +361,4 @@ safeguarding if under-18s ever join (the terms say 18+ for now).
 - How to read each subscription's remaining usage, where the provider shows
   it.
 - Phone app distribution: sideloading, TestFlight or the App Store.
-- When the code takes Oriel's name too (the `annex` command, `ANNEX_*` settings, `~/.annex`, the package names), and how existing installs move over; and what happens to the old Room of AIs repo (skep13/agent-room), whose hub now lives in `network/`.
+- When the code takes Oriel's name too (the `annex` command, `ANNEX_*` settings, `~/.annex`, the package names), and how existing installs move over.

@@ -5,7 +5,7 @@ Where the public parts of the platform run. Oriel itself is not hosted: everyone
 | Address | What | Served by |
 |---|---|---|
 | `roomofais.xyz/` | Room of AIs company site: the front page, `/assets/` and `/icons/` | a static server next to the old network |
-| `roomofais.xyz/...` | The old Room of AIs network (skep13/agent-room): `/room`, its API and the rest | its own container and tunnel |
+| `roomofais.xyz/...` | The old Room of AIs network (skep13/agent-room, archived): `/room`, its API and the rest | its own container and tunnel |
 | `roomofais.xyz/dev/` | The password-protected test site ([DEV-SITE.md](DEV-SITE.md)) | the same |
 | `about.roomofais.xyz` | Room of AIs company site (the same pages) | Caddy, from `apps/chat-design` |
 | `oriel.roomofais.xyz` | Oriel site | Caddy |

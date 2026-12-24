@@ -6,6 +6,12 @@ from livehub import LiveHub, hub
 
 
 class Board(LiveHub):
+    def test_people_who_are_not_signed_in_see_no_usernames(self):
+        for path in ("/api/public", "/api/board"):
+            body = self.fetch(path)[2]
+            for row in self.store.q("SELECT username FROM accounts"):
+                self.assertNotIn(row["username"].encode(), body)
+
     def test_only_public_projects_are_on_the_board(self):
         self.store.add_project("Open one", "make a small public thing", "x", visibility="public")
         self.store.add_project("Members one", "make a small members thing", "x")

@@ -159,6 +159,10 @@ no request for the same session as a coding session. Leaving with changes not ap
 them to the folder, keep them on their branch for later, or discard them. Ctrl-C stops the turn; Ctrl-D leaves
 and keeps the changes.
 
+You can type while it works, here and in `annex-chat`: a message goes to the model before its next step, `/stop`
+stops at once, and other commands wait until it has finished. Typing ahead never answers an approval question.
+Editors that connect over ACP can't add to a running turn yet.
+
 `annex` with no arguments chats about the current folder (owner, same machine only; the home folder and its
 hidden folders are refused). In a git repository, edits happen in a copy until `/apply`; plan mode reads the real
 folder, so uncommitted files are visible. A folder without git is read only.
@@ -166,6 +170,9 @@ folder, so uncommitted files are visible. A folder without git is read only.
 ## Memory, skills, scheduled jobs and Telegram (core)
 
 All under `~/.annex` of the user the core runs as; owner-only API.
+
+Settings files here are written whole or not at all. One that is damaged is moved to `<name>.unreadable` and named in
+the log, never written over.
 
 - Memory: `memory.md`, added to every chat's prompt; the agent appends with `remember`.
 - Skills: `skills/<name>/SKILL.md`; names and descriptions are in the prompt, loaded with `use_skill`.

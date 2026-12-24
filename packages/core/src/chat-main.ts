@@ -30,9 +30,24 @@ const read = (prompt: string): Promise<string | null> =>
     if (closed) return resolve(null);
     waiting = resolve;
   });
+/** A person's typing: a line typed ahead never answers a question that came later. Piped input has no "later", so it is read in order. */
+const typing = Boolean(process.stdin.isTTY);
+const readFresh = (prompt: string): Promise<string | null> => {
+  if (!typing) return read(prompt);
+  return new Promise((resolve) => {
+    process.stdout.write(prompt);
+    if (closed) return resolve(null);
+    waiting = resolve;
+  });
+};
+const typed = (): string[] => {
+  const lines: string[] = [];
+  while (queue.length && !queue[0]!.trim().startsWith("/")) lines.push(queue.shift()!);
+  return lines.filter((l) => l.trim());
+};
 const readSecret = async (prompt: string): Promise<string | null> => {
   muted = true;
-  const v = await read(prompt);
+  const v = await readFresh(prompt);
   muted = false;
   process.stdout.write("\n");
   return v;
@@ -54,6 +69,8 @@ process.exitCode = await runChat(process.argv.slice(2), {
   write: (t) => process.stdout.write(t),
   line: (t) => process.stdout.write(`${t}\n`),
   read,
+  readFresh,
+  ...(typing ? { typed } : {}),
   readSecret,
   banner: Boolean(process.stdout.isTTY) && !process.env.NO_COLOR,
   turnSignal: () => (controller = new AbortController()).signal,

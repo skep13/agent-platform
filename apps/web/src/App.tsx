@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, onAuthRequired, onTaskEvents, subtaskStates, UPLOAD_ACCEPT, uploadBodies, uploadUrl, type Info, type Model, type PlannedSubtask, type Slots, type SubtaskEvent, type SubtaskStatus, type Task, type TaskEvent, type TaskStatus, type TaskSummary, type UploadInfo } from "./api";
 import { GlobalSpace } from "./annex-global";
+import { DEFAULT_NAME } from "./chat-lib";
 import { PreviewPane, taskPreviews } from "./preview-pane";
 import { ShareBox } from "./share-box";
 
@@ -486,7 +487,10 @@ export function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function App() {
+/** Follows the address, so Back, a reload and links elsewhere in the app all land on the right side. */
+export type Space = "personal" | "global";
+
+export function App({ space }: { space: Space }) {
   const [needsLogin, setNeedsLogin] = useState(false);
   const [info, setInfo] = useState<Info | null>(null);
   const [models, setModels] = useState<Model[]>([]);
@@ -500,7 +504,6 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<"tasks" | "task" | "models">("task");
-  const [space, setSpace] = useState<"personal" | "global">(location.hash === "#annex" ? "global" : "personal");
   const selectedId = useRef<string | null>(null);
   selectedId.current = selected?.id ?? null;
 
@@ -664,8 +667,8 @@ export function App() {
           <span>{info?.name ?? "…"}</span>
         </a>
         <div className="space-switch" role="tablist" aria-label="This computer or Annex">
-          <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => setSpace("personal")}>Personal</button>
-          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => setSpace("global")}>Annex</button>
+          <button role="tab" aria-selected={space === "personal"} className={space === "personal" ? "on" : ""} onClick={() => { location.hash = "tasks"; }}>Personal</button>
+          <button role="tab" aria-selected={space === "global"} className={space === "global" ? "on" : ""} onClick={() => { location.hash = "annex"; }}>Annex</button>
         </div>
         <div className="top-status">
           {running > 0 ? <span className="live"><span className="spinner" /> {running} working</span> : <span className="muted">Idle</span>}
@@ -683,7 +686,7 @@ export function App() {
       {error && <div className="banner" role="alert">{error} <button className="ghost" onClick={() => void loadAll()}>Retry</button></div>}
 
       {space === "global" ? (
-        <GlobalSpace />
+        <GlobalSpace name={info?.name ?? DEFAULT_NAME} />
       ) : (<>
       <nav className="sidebar">
         <button className="new" onClick={() => { setSelected(null); setView("task"); }}>New task</button>

@@ -3,8 +3,8 @@
 .phone-brand { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; text-decoration: none; }
 .phone-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .phone-actions .ghost { margin-left: 0; }
-.phone-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; padding: 8px 0; background: var(--bg); }
-.phone-tabs a { flex: 1; text-align: center; padding: 10px 8px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); text-decoration: none; }
+.phone-tabs { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 8px 0; background: var(--bg); }
+.phone-tabs a { flex: 1 0 auto; white-space: nowrap; text-align: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); text-decoration: none; }
 .phone-tabs a[aria-current="page"] { color: var(--text); border-color: var(--accent); background: var(--accent-soft); }
 .phone-main h1 { font-size: 1.375rem; margin: 16px 0 8px; }
 .phone-app button, .phone-app textarea, .phone-app input, .phone-tabs a { min-height: 44px; font-size: 1rem; }
@@ -17,6 +17,7 @@
 .phone-card pre, .phone-app pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
 .phone-error { color: var(--bad); }
 .phone-footer { margin-top: 32px; text-align: center; }
+.phone-footer a { color: var(--accent-text); text-underline-offset: 3px; }
 .phone-app .task { padding: 12px 0; min-width: 0; }
 .phone-app .task h1 { font-size: 1.25rem; }
 .phone-app .task-tags, .phone-app .approval, .phone-app .step-head { flex-wrap: wrap; }

@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Auth, OWNER_TOKEN_FILE, SESSION_COOKIE, TOKENS_FILE } from "../src/auth.js";
+import { Auth, newSecret, OWNER_TOKEN_FILE, SESSION_COOKIE, TOKENS_FILE } from "../src/auth.js";
 import { isLoopbackHost, normalizeConfig, pageUrl } from "../src/config.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
@@ -386,4 +386,10 @@ describe("single-user mode config", () => {
   it("has no page address for one with a network card in it, which no browser opens", () => {
     expect(pageUrl("fe80::1%eth0", 4400)).toBeNull();
   });
+});
+
+it("never makes a token that a command line would read as an option", () => {
+  const made = [Buffer.alloc(32, 0xfb), Buffer.alloc(32, 1)]; // 0xfb… encodes as "-_v7…"
+  expect(made[0]!.toString("base64url").startsWith("-")).toBe(true);
+  expect(newSecret(() => made.shift()!).startsWith("-")).toBe(false);
 });

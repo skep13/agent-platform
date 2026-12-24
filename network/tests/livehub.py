@@ -22,6 +22,8 @@ class LiveHub(unittest.TestCase):
         hub.Handler.limiter = hub.Limiter()
         hub.Handler.reset_mails = hub.Registrations(per_hour=5)
         hub.Handler.resent = {}
+        hub.Handler.signup_networks = hub.WindowLimit(50, hub.DAY)
+        hub.Handler.reset_networks = hub.WindowLimit(50, hub.HOUR)
         self.server = hub.Server(("127.0.0.1", 0), hub.Handler)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
