@@ -417,6 +417,20 @@ fn the_warning_is_kept_before_the_core_is_asked_and_goes_when_the_token_ends() {
     assert_eq!((phone.open(), vault.read().unwrap()), (Opening::NotPaired, None));
 }
 
+#[test]
+fn the_warning_is_kept_before_the_web_data_is_wiped_as_the_app_may_be_stopped_there() {
+    let core = FakeCore::start(Kind::Core);
+    let vault = Arc::new(core.kept_entry(HOME));
+    let phone = Phone::with_client(vault.clone(), CoreClient::that_finds(Always(core.address)));
+    let mut kept_meanwhile = None;
+    phone.sign_out(vec![WipeStep::new("the page's data", || {
+        kept_meanwhile = vault.read()?;
+        Ok(())
+    })]);
+    assert_eq!(kept_meanwhile.as_deref(), Some("the token may still work"));
+    assert_eq!(vault.read(), Ok(None));
+}
+
 struct WatchedVault {
     entry: Arc<MemoryVault>,
     notes: Arc<Mutex<Vec<usize>>>,
@@ -487,7 +501,7 @@ fn every_step_of_the_wipe_runs_whatever_the_others_do() {
 fn the_phone_is_wiped_before_the_core_is_asked() {
     let core = FakeCore::start(Kind::Core);
     let phone = core.paired_phone(HOME);
-    let done = phone.sign_out(vec![WipeStep::new("the cookies", || if core.requests().is_empty() && phone.open() == Opening::NotPaired { Ok(()) } else { Err("too late".into()) })]);
+    let done = phone.sign_out(vec![WipeStep::new("the cookies", || if core.requests().is_empty() && phone.open() == Opening::TokenMayStillWork { Ok(()) } else { Err("too late".into()) })]);
     assert_eq!(done.left_behind, Vec::<&str>::new());
 }
 

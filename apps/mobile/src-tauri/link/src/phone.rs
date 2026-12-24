@@ -146,12 +146,18 @@ impl<V: Vault> Phone<V> {
         let kept = self.kept();
         let may_have_held_a_token = !matches!(kept, Ok(Kept::Nothing));
         let mut is_entry_gone = false;
-        let kept_entry = WipeStep::new(KEPT_ENTRY, || self.vault.clear().inspect(|()| is_entry_gone = true));
+        let kept_entry = WipeStep::new(KEPT_ENTRY, || {
+            let cleared = self.vault.clear();
+            is_entry_gone = cleared.is_ok();
+            if may_have_held_a_token {
+                self.warn_of_the_token(is_entry_gone);
+            }
+            cleared
+        });
         let left_behind = left_behind(std::iter::once(kept_entry).chain(web_data));
         if !may_have_held_a_token {
             return SignedOut { token: Token::NeverHeld, left_behind };
         }
-        self.warn_of_the_token(is_entry_gone);
         let is_ended = kept.is_ok_and(|kept| matches!(kept, Kept::Pairing(pairing) if self.end_token(&pairing)));
         if !is_ended {
             return SignedOut { token: Token::MayStillWork, left_behind };
