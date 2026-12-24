@@ -333,7 +333,10 @@ Some later pieces were built first, to make it usable every day.
 - A fresh install to try by hand (written 2026-12-23): [TRIALS.md](TRIALS.md) has the steps for each system, and
   `scripts/trials/` runs most of them with a stand-in model. Run on Linux only. Not tried: the Docker, macOS and
   Windows steps, a real tunnel, a static web host and a real phone.
-- Demo video, the real name.
+- Demo video (script built 2026-12-24: `scripts/demo-video` films a real core with a stand-in model and made-up data;
+  [TRIALS.md](TRIALS.md#the-demo-video)). Made on Linux only. Not published, and it does not show several machines or
+  subscriptions at work, which [RATIONALE.md](RATIONALE.md) wants for the launch.
+- The real name.
 
 ### After launch
 - Email: sort, summarise, draft (sending needs approval).

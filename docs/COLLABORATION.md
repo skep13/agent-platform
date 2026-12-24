@@ -58,6 +58,20 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · The demo video
+
+- `scripts/demo-video/make.mjs` films a real core and joins the pictures with ffmpeg ([TRIALS.md](TRIALS.md#the-demo-video)). The
+  words of the scenes are in `make.mjs`, what the stand-in model says is in `story.mjs`. The MP4 is not in the repository.
+- The stand-in model of the trials takes `answerWith`, so a script can let it use tools. Without it, it answers as before.
+- Five guards that could be removed unnoticed have a test: the text a page lays out, a frame that can't be read, the time limit
+  between two pieces of a page, the tabs of the phone page, and the reason shown for a missing picture.
+- Seen, not changed: when `node_modules` holds a second copy of itself, the built web app is a blank page, as React is then in it
+  twice, and two tests of `platforms.test.ts` in `provider-anthropic` are red. Both are fine with one copy.
+- For the owner to decide: where the video is published, and whether the launch waits for one with several machines and real
+  models.
+- Not tried: the script on macOS or Windows, with Chromium, or with a real phone. The phone page is shown at a phone's size
+  in Chrome on the computer.
+
 ### 2026-12-24 · drew-codes-things · The small points of the last review
 
 - While a secret is stored, no picture is made of a page before all of it was looked through: text, fields, shadow roots and
