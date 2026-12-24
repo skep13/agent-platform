@@ -198,7 +198,15 @@ function outcomeOf(launch: GitStart, cwd: string, opts: HardenedGitOptions): Pro
   });
 }
 
-const gitFailure = (args: readonly string[], { stderr, error }: GitRun): Error => new Error(`git ${args[0]} failed: ${(stderr || error?.message || "").trim().slice(0, 300)}`);
+const GIT_REFUSED = 128;
+
+export class GitDidNotAnswer extends Error {}
+
+function gitFailure(args: readonly string[], { stderr, error }: GitRun): Error {
+  const said = stderr.trim() || (error?.killed ? "it took too long or was stopped" : (error?.message ?? ""));
+  const Failure = error?.code === GIT_REFUSED ? Error : GitDidNotAnswer;
+  return new Failure(`git ${args[0]} failed: ${said.trim().slice(0, 300)}`);
+}
 
 async function execGit(cwd: string, args: readonly string[], opts: HardenedGitOptions): Promise<string> {
   const run = await captureGit(cwd, args, [], opts);

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { assertGitTrusted, findGitFolders, holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { assertGitTrusted, findGitFolders, GitDidNotAnswer, holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
 
 /**
  * A job's own copy of a repository: a git worktree on a new branch, so edits never touch the
@@ -139,7 +139,8 @@ export const newChatCopyId = (): string => `chat${randomBytes(4).toString("hex")
 export async function createSandbox(repo: string, taskId: string, sandboxesDir: string, signal?: AbortSignal): Promise<Sandbox> {
   if (!existsSync(repo)) throw new Error(`The workspace "${repo}" does not exist.`);
   assertGitTrusted(repo);
-  const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch(() => {
+  const top = resolve((await git(repo, ["rev-parse", "--show-toplevel"], signal).catch((e: unknown) => {
+    if (e instanceof GitDidNotAnswer) throw new Error(`Git could not look at the workspace "${repo}": ${e.message}`);
     throw new Error(`The workspace "${repo}" is not a git repository.`);
   })).trim());
   const base = (await git(top, ["rev-parse", "--verify", "HEAD"], signal).catch(() => {
