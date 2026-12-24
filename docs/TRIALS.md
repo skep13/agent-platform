@@ -22,6 +22,19 @@ folder is not on your `PATH`.
 
 All must end with `PASS: every step`.
 
+## The demo video
+
+`node scripts/demo-video/make.mjs demo.mp4` (after a build) makes the video: 1280 by 720, 60 to 90 seconds, no sound, under 8 MB.
+It needs Chrome or Chromium, `ffmpeg` with `ffprobe`, and on Linux bubblewrap. It takes about a minute.
+
+It starts a real core in a temporary folder and drives the real pages in a Chrome without a window. The model is a stand-in
+that follows `scripts/demo-video/story.mjs`; the shop, its code and the key are made up, and every scene says so. The white dot
+where something is pressed is added by the script. It stops when the project changed before *Apply*, or when a page would
+show the key's value, the owner token, or the name of your account, home folder or computer. The question about the key shows
+the path of the temporary folder: with `TMPDIR=/tmp` in front it says nothing about you.
+
+Look at the video before you publish it. The file is not kept in the repository.
+
 ## Docker
 
 Set this first (in PowerShell, type the whole `docker compose` line each time):
