@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { jailAvailable } from "../src/jail.js";
 import type { Turn } from "../src/llm.js";
 
-const disk = vi.hoisted(() => ({ isFull: false, ofAnother: "", isHeld: false, foldersSynced: [] as string[][] }));
+const disk = vi.hoisted(() => ({ isFull: false, ofAnother: "", code: "EPERM", isHeld: false, foldersSynced: [] as string[][] }));
 vi.mock("node:fs", async (original) => {
   const fs = await original<typeof import("node:fs")>();
   const fsyncSync = (fd: number): void => {
@@ -15,7 +15,7 @@ vi.mock("node:fs", async (original) => {
     if (process.platform === "linux" && fs.fstatSync(fd).isDirectory()) disk.foldersSynced.push(fs.readdirSync(`/proc/self/fd/${fd}`));
   };
   const refuseFor = (path: unknown): void => {
-    if (disk.ofAnother && path === disk.ofAnother) throw Object.assign(new Error(`EPERM: operation not permitted, '${disk.ofAnother}'`), { code: "EPERM" });
+    if (disk.ofAnother && path === disk.ofAnother) throw Object.assign(new Error(`${disk.code}: refused, '${disk.ofAnother}'`), { code: disk.code });
   };
   const chmodSync: typeof fs.chmodSync = (path, mode) => (refuseFor(path), fs.chmodSync(path, mode));
   const renameSync: typeof fs.renameSync = (from, to) => {
@@ -332,6 +332,36 @@ describe("a list that cannot be read", () => {
     } finally {
       Object.assign(disk, { ofAnother: "", isHeld: false });
     }
+  });
+
+  it.each(["EROFS", "EACCES", "ENOENT"])("goes on with the rest when an entry cannot be made readable for another reason (%s)", async (code) => {
+    const ofAnother = await listTwo();
+    writeFileSync(ofAnother, "{");
+    const core = await terminal();
+    Object.assign(disk, { ofAnother, code, isHeld: true });
+    try {
+      const { stores, stillDamaged } = core.openStore(join(home, "third")).repairList();
+      expect(stores).toEqual([join(home, "second")]);
+      expect(stillDamaged).toEqual([expect.stringContaining(`${ofAnother} (${code}`)]);
+      expect(core.storeListProblem()).not.toBeNull();
+    } finally {
+      Object.assign(disk, { ofAnother: "", code: "EPERM", isHeld: false });
+    }
+  });
+
+  it("names the list itself when what is in its place cannot be moved, and makes no other", async () => {
+    await storeOne();
+    rmSync(entries(), { recursive: true });
+    writeFileSync(entries(), "x");
+    const core = await terminal();
+    Object.assign(disk, { ofAnother: entries(), isHeld: true });
+    try {
+      expect(core.openStore(join(home, "third")).repairList()).toEqual({ stores: [], setAside: [], stillDamaged: [expect.stringContaining(`${entries()} (EPERM`)] });
+      expect(core.storeListProblem()).not.toBeNull();
+    } finally {
+      Object.assign(disk, { ofAnother: "", isHeld: false });
+    }
+    expect(readFileSync(entries(), "utf8")).toBe("x");
   });
 
   it("puts no data folder on the list that holds no secret", async () => {

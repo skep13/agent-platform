@@ -10,7 +10,6 @@ const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
 const ENTRY = /^[0-9a-f]{64}\.json$/;
 const DAMAGED = "damaged";
-const OF_ANOTHER_ACCOUNT = "EPERM";
 
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const entryOf = (dataDir: string): string => `${createHash("sha256").update(resolve(dataDir)).digest("hex")}.json`;
@@ -144,24 +143,30 @@ export class StoreList {
     for (const { path } of this.contents().unreadable) {
       try {
         if (lstatSync(path).isFile()) chmodSync(path, PRIVATE_FILE_MODE);
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== OF_ANOTHER_ACCOUNT) throw e;
+      } catch {
+        continue;
       }
     }
   }
 
-  private putAsideWhatIsNoFolder(isKnown: (path: string) => boolean): { stores: KnownStore[]; setAside: string[] } {
+  private putAsideWhatIsNoFolder(isKnown: (path: string) => boolean): { stores: KnownStore[]; setAside: string[]; stuck?: Unreadable } {
     if (!this.isThere() || lstatSync(this.folder).isDirectory()) return { stores: [], setAside: [] };
     this.takeBackReading();
     const { stores, unreadable } = this.contents();
-    const aside = putAside(this.folder);
+    let aside: string;
+    try {
+      aside = putAside(this.folder);
+    } catch (e) {
+      return { stores, setAside: [], stuck: { path: this.folder, why: errorText(e) } };
+    }
     const damaged = unreadable.filter(({ path }) => path !== this.folder && !isKnown(path)).map(({ path }) => join(aside, basename(path)));
     return { stores, setAside: [aside, ...damaged] };
   }
 
   repair(known: readonly KnownStore[]): RepairedList {
     const isKnown = (path: string): boolean => known.some(({ dataDir }) => entryOf(dataDir) === basename(path));
-    const { stores: behindALink, setAside } = this.putAsideWhatIsNoFolder(isKnown);
+    const { stores: behindALink, setAside, stuck } = this.putAsideWhatIsNoFolder(isKnown);
+    if (stuck) return { stores: behindALink.map(({ dataDir }) => dataDir).sort(), setAside, stillDamaged: [named(stuck)] };
     this.makeFolder();
     this.takeBackReading();
     const { stores, unreadable } = this.contents();
