@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFile } from "./replace-file.js";
 import { emptyMap, TRACKER_KINDS, type MetricPoint } from "./trackers.js";
 
 export type StoredValue = number | "NaN" | "Infinity" | "-Infinity";
@@ -90,7 +91,7 @@ export function writeAtomic(dir: string, name: string, text: string): void {
   const path = join(dir, name);
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, text, { mode: 0o600 });
-  renameSync(temp, path);
+  replaceFile(temp, path);
 }
 
 export function removeFiles(dir: string, names: string[]): void {

@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { replaceFile } from "./replace-file.js";
 
 export const OWNER_TOKEN_BYTES = 32;
 export const OWNER_TOKEN_FILE = "owner-token";
@@ -142,7 +143,7 @@ export function writePrivateFile(path: string, content: string): void {
     writeFileSync(open, content);
     if (isPosix()) fchmodSync(open, PRIVATE_FILE_MODE);
   });
-  renameSync(tmp, path);
+  replaceFile(tmp, path);
 }
 
 function createOwnerToken(path: string): string {

@@ -1,6 +1,6 @@
 import { StringDecoder } from "node:string_decoder";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, win32 } from "node:path";
@@ -10,6 +10,7 @@ import { containerName, removeContainer, runArgs, startRuntime, type JobContaine
 import { watchGitFilesDuring } from "./git-hardening.js";
 import { commandsNeedShield, holdsAStore, jail, jailAvailable, jailName, NO_JAIL, NO_SHIELD, storeListProblem } from "./jail.js";
 import { endWorkerProcesses, WORKER_MARK } from "./process-tree.js";
+import { replaceFile } from "./replace-file.js";
 import { noteUnshielded } from "./running.js";
 import { SUBSCRIPTION_IDS, TASK_PLACEHOLDER, type SubscriptionConfig, type SubscriptionId } from "./subscription-config.js";
 
@@ -218,7 +219,7 @@ export class SubscriptionWorkers {
     mkdirSync(join(this.file, ".."), { recursive: true, mode: 0o700 });
     const temporary = `${this.file}.${randomUUID()}.tmp`;
     writeFileSync(temporary, JSON.stringify(next), { flag: "wx", mode: 0o600 });
-    renameSync(temporary, this.file);
+    replaceFile(temporary, this.file);
     this.runs = next;
   }
 

@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill } from "@agent-platform/registry";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
+import { replaceFile } from "./replace-file.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
 import { normalizeConnectors, type ConnectorSettings } from "./connector-config.js";
 import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, unknownWorkerProblems, type SubscriptionConfig } from "./subscription-config.js";
@@ -390,7 +391,7 @@ function writeBeside(path: string, text: string): void {
     closeSync(fd);
   }
   try {
-    renameSync(tmp, path);
+    replaceFile(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;

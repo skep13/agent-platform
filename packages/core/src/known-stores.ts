@@ -3,6 +3,7 @@ import { chmodSync, closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdi
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { readTextIfPresent } from "./auth.js";
 import { keepFromCommands, knowStores, protectFromJail, type StoresElsewhere } from "./jail.js";
+import { replaceFile } from "./replace-file.js";
 import { dataDirOrNull, isDataFolder, isMissing, mayHoldSecrets, ownersConfigs, ownSettings, placesACoreMayUse, secretsFolder, type KnownStore } from "./store-places.js";
 
 const LIST_FOLDER = "secret-stores";
@@ -40,7 +41,7 @@ function writeWhole(folder: string, name: string, text: string): void {
     } finally {
       closeSync(fd);
     }
-    renameSync(unfinished, join(folder, name));
+    replaceFile(unfinished, join(folder, name));
   } finally {
     rmSync(unfinished, { force: true });
   }

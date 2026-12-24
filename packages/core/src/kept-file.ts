@@ -1,5 +1,6 @@
 import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { replaceFile } from "./replace-file.js";
 
 /**
  * Small settings files people would miss: scheduled jobs, paired chats, memory. They are read, changed and
@@ -40,5 +41,5 @@ export function writeKept(file: string, text: string): void {
   }
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, text, { mode: 0o600 });
-  renameSync(temp, path);
+  replaceFile(temp, path);
 }

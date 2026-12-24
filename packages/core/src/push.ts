@@ -1,10 +1,11 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, type JsonWebKey } from "node:crypto";
 import { lookup as lookupAll } from "node:dns/promises";
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { join } from "node:path";
 import { decodeKey, encryptPush, parseSubscription, PushInputError, vapidAuthorization, type PushSubscription } from "./push-crypto.js";
+import { replaceFile } from "./replace-file.js";
 import type { TaskEvent } from "./tasks.js";
 import { isPrivateAddress } from "./web-policy.js";
 
@@ -118,7 +119,7 @@ function writePrivate(path: string, value: unknown): void {
     throw error;
   }
   closeSync(fd);
-  renameSync(temp, path);
+  replaceFile(temp, path);
 }
 
 function ipv6Groups(address: string): number[] | null {

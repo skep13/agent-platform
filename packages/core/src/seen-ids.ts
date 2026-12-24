@@ -1,5 +1,6 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { object } from "./connector-kit.js";
+import { replaceFile } from "./replace-file.js";
 
 export const KEEP_DAYS = 30;
 const KEEP_SECONDS = KEEP_DAYS * 24 * 3600;
@@ -102,6 +103,6 @@ export class SeenIds {
     });
     const unfinished = `${this.file}.tmp`;
     writeFileSync(unfinished, JSON.stringify(entries), { mode: 0o600, flush: true });
-    renameSync(unfinished, this.file);
+    replaceFile(unfinished, this.file);
   }
 }
