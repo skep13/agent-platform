@@ -208,12 +208,14 @@ export function addressKey(address: string): string {
   return url.href;
 }
 
+const WINDOWS_OWN_FOLDER = join("AppData", "Local");
 const fontListOf = (profiles: string): string => join(profiles, "fonts");
 
 function newProfile(profiles: string): string {
   mkdirSync(profiles, { recursive: true, mode: 0o700 });
   const profile = mkdtempSync(join(profiles, "profile-"));
-  if (process.platform !== "win32") symlinkSync(mkdtempSync(join(tmpdir(), SHORT_FOLDER)), join(profile, SHORT_LINK));
+  if (process.platform === "win32") mkdirSync(join(profile, WINDOWS_OWN_FOLDER), { recursive: true });
+  else symlinkSync(mkdtempSync(join(tmpdir(), SHORT_FOLDER)), join(profile, SHORT_LINK));
   mkdirSync(join(profile, "Default"), { mode: 0o700 });
   writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify(OWN_SETTINGS), { mode: 0o600 });
   if (process.platform === "linux") shareFontList(profile, fontListOf(profiles));
