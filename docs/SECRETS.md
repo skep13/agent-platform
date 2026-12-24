@@ -257,7 +257,10 @@ the values again.
 - A project you run yourself runs what an agent wrote in it, with your rights. Read a change
   before you build it outside Annex.
 - A picture of a page shows a value that stands only in another picture, a drawing (a canvas) or a video on it, or that
-  the page writes in parts under 12 characters in another order than they are seen in.
+  the page writes in parts under 12 characters in another order than they are seen in. The same goes for a value split by
+  spaces, over fields of one letter each, or over two frames.
+- A value that a page shows and hides very fast can still get into a picture. The page is looked through before and after
+  the picture, not at the moment it is taken: a page that did so every 40 ms got it in, in 17 of 99 tries.
 - A program you let go on when you stored the first secret can read the store for as long as it runs.
 - A program left in the background is only found on Linux, and only in the core's own service or
   container, in the session of a training run, or in the core's own session with the mark
