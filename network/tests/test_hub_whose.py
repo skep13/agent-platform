@@ -44,6 +44,26 @@ NOT_ANYONES = {
     "uploads": {"id", "size"},
 }
 OF_PEOPLE = [r for r in whose.REFS if r.to in ("accounts", "agents")]
+DIALOG_SAYS_DELETED = {
+    "accounts": "their login",
+    "sessions": "signed out everywhere",
+    "identities": "Google, GitHub and company sign-ins",
+    "invites": "unused invite",
+    "email_tokens": "reset and email links",
+    "reset_requests": "their request for a reset",
+    "shop_tools": "tools they published",
+    "handoffs": "fixes sent to their own computer",
+    "tool_calls": "log of the shared tools they used",
+    "ledger": "count of jobs they gave and used",
+}
+DIALOG_SAYS_OF_LISTS = "their say as a host"
+DIALOG_SAYS_KEPT = {
+    "agents": "their other AIs",
+    "projects": "their projects",
+    "uploads": "uploads",
+    "runs": "sandbox runs",
+    "reports": "reports they made and reports about them",
+}
 KEPT = {("shop_tools", "reporters"), ("accounts", "agent_id")}
 PAGES = ("/api/state", "/api/projects", "/api/handoffs", "/api/shop", "/api/desktop", "/api/alpine", "/api/board", "/api/me/export")
 
@@ -160,6 +180,44 @@ class WhoseNumbers(Members):
             self.assertIsNone(self.store.session_account("old-session"))
             self.assertEqual(self.request("POST", "/api/reset-email/confirm", {"token": "old-link", "password": PASSWORD})[0], 401)
             self.assertEqual(self.request("POST", "/api/setup", {"code": "OLDINVITE", "username": "thief", "password": PASSWORD})[0], 401)
+
+    def dialog(self):
+        with open(os.path.join(os.path.dirname(os.path.abspath(hub.__file__)), "static", "index.html")) as f:
+            words = re.search(r"const removeLoginWords = x => \[\n(.*?)\n\]\.join", f.read(), re.S).group(1)
+        lines = [line.strip().rstrip(",")[1:-1].replace("\\u2022 ", "") for line in words.split("\n")]
+        parts = " | ".join(lines).split(" |  | ")
+        return {title.rstrip(":"): said for title, *said in (part.split(" | ") for part in parts)}
+
+    def rows_in(self, tables):
+        return {t: self.store.q(f"SELECT COUNT(*) c FROM {t}").fetchone()["c"] for t in tables}
+
+    def test_the_host_is_told_what_goes_with_a_login_and_what_stays(self):
+        self.others = self.project("ann")
+        for listed in whose.LISTS_OF_NAMES:
+            self.store.set(listed, "ann,bob")
+        running = self.project("bob")
+        waiting = self.store.add_project("Later", "one that waits its turn", "bob")
+        filled = {r.table for r in OF_PEOPLE} - {"accounts"}
+        for table in filled:
+            self.fill(table, self.acct["bob"]["id"], self.acct["bob"]["agent_id"])
+        before = self.rows_in(filled | {"accounts"})
+        self.assertEqual(self.host_removes(None, "bob")[0], 200)
+        after = self.rows_in(before)
+        said = self.dialog()
+        self.assertEqual({t for t in before if after[t] < before[t]}, set(DIALOG_SAYS_DELETED),
+                         "removing a login deletes something else now: name it in removeLoginWords (index.html) and here")
+        self.assertEqual({r.table for r in whose.refs_to("accounts") if r.when_gone == whose.CUT}, set(DIALOG_SAYS_KEPT))
+        for title, words in (("Deleted", DIALOG_SAYS_DELETED), ("Kept, without an owner", DIALOG_SAYS_KEPT)):
+            for table, phrase in words.items():
+                with self.subTest(table=table):
+                    self.assertIn(phrase, " | ".join(said[title]))
+            for line in said[title]:
+                with self.subTest(line=line):
+                    self.assertTrue([p for p in (*words.values(), DIALOG_SAYS_OF_LISTS) if p in line], "the dialog names something that isn't so")
+        self.assertEqual({self.store.project(p)["status"] for p in (running, waiting)}, {"cancelled"})
+        self.assertEqual([self.store.get(listed) for listed in whose.LISTS_OF_NAMES], ["ann"])
+        self.assertIn(DIALOG_SAYS_OF_LISTS, " | ".join(said["Deleted"]))
+        self.assertEqual(said["Stopped"], ["their running and waiting projects"])
 
     def test_the_projects_of_someone_renamed_go_with_them(self):
         code = self.store.new_invite(self.acct["bob"]["agent_id"])
