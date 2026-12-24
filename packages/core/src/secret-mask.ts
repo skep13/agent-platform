@@ -119,6 +119,10 @@ export class SecretMask {
   private readonly unescaped = new PieceIndex();
   private isEmpty = true;
 
+  get hidesSomething(): boolean {
+    return !this.isEmpty;
+  }
+
   add({ name, value }: NamedValue): void {
     const mark = hiddenSecretNamed(name);
     this.isEmpty = false;

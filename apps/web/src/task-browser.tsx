@@ -17,10 +17,18 @@ export function openPage(task: Task): PageEvent | null {
 
 export const pictureUrl = (task: string, turn: number) => `/api/tasks/${encodeURIComponent(task)}/browser/picture?turn=${turn}`;
 
+export async function reasonForNoPicture(url: string): Promise<string> {
+  const res = await fetch(url);
+  if (res.ok) return "";
+  const { error = "" } = (await res.json().catch(() => ({}))) as { error?: string };
+  return error;
+}
+
 export function TaskBrowser({ task }: { task: Task }) {
   const page = openPage(task);
   const [turn, setTurn] = useState(0);
   const [hasPicture, setHasPicture] = useState(true);
+  const [reason, setReason] = useState("");
   const isOpen = page !== null;
   useEffect(() => {
     if (!isOpen) return;
@@ -28,12 +36,18 @@ export function TaskBrowser({ task }: { task: Task }) {
     return () => clearInterval(timer);
   }, [isOpen]);
   if (!page) return null;
+  const url = pictureUrl(task.id, turn);
+  const noPicture = () => {
+    setHasPicture(false);
+    void reasonForNoPicture(url).then(setReason, () => setReason(""));
+  };
   return (
     <section className="result task-browser" aria-label="The job's browser">
       <h2>Browser</h2>
       <p>{page.title || "A page with no title"}</p>
       <p className="muted task-browser-address">{page.address}</p>
-      <img src={pictureUrl(task.id, turn)} alt={`The page now: ${page.title || page.address}`} hidden={!hasPicture} onLoad={() => setHasPicture(true)} onError={() => setHasPicture(false)} />
+      <img src={url} alt={`The page now: ${page.title || page.address}`} hidden={!hasPicture} onLoad={() => setHasPicture(true)} onError={noPicture} />
+      {!hasPicture && reason && <p className="muted">{reason}</p>}
       <p className="muted">You can only watch here. The job asks you before it types, presses a button or leaves the sites you listed.</p>
     </section>
   );

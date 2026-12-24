@@ -494,7 +494,8 @@ stopped before the work was over, such as at a limit.
 
 `GET /api/tasks/:id/browser/picture` is a JPEG of the page as it is now. Owner
 token only (403). 404 when the task has no browser open, 409 when Chrome could
-not take the picture.
+not take the picture, or when the page holds [a stored secret](SECRETS.md#hiding-what-comes-back)
+or could not be checked for one; `error` says which.
 
 ## Approve a task
 

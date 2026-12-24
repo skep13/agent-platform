@@ -233,7 +233,8 @@ it does another round. On Windows the memory limit is not enforced.
 Each page is a step on the task's timeline, in the web app and in the terminal.
 While the browser is open, the task's page in the web app shows the address and
 a picture that is renewed every few seconds. You can only watch. The picture is
-for the owner token only.
+for the owner token only. There is none of a page that holds [a stored
+secret](SECRETS.md#hiding-what-comes-back), and the page of the task says so.
 
 ## What it cannot do
 

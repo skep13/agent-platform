@@ -1352,7 +1352,7 @@ export class TaskStore extends EventEmitter {
   async browserPicture(id: string): Promise<Buffer> {
     const browser = this.browsers.get(this.find(id).id);
     if (!browser?.isRunning) throw new TaskStateError(`Task ${id} has no browser open now`, "not_found");
-    return browser.picture();
+    return browser.livePicture();
   }
 
   private browserFor(task: Task, signal: AbortSignal): JobBrowser | undefined {
@@ -1362,6 +1362,7 @@ export class TaskStore extends EventEmitter {
       ...setup,
       access: task.options!.browser!,
       asksEveryAddress: () => this.jobOf(task).data === "local-only",
+      hidesStored: () => (this.secrets?.mask.hidesSomething ? this.hide : undefined),
       limits: settings,
       onNews: (news) => {
         if (!signal.aborted) this.push(task, { type: "browser", at: now(), ...news });

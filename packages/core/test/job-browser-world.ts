@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { findChrome } from "../src/browser.js";
 import { JobBrowser, type JobBrowserNews } from "../src/job-browser.js";
+import type { HideStored } from "../src/job-browser-picture.js";
 import { AddressRules, DEFAULT_JOB_BROWSER, type JobBrowserAccess, type JobBrowserSettings } from "../src/job-browser-policy.js";
 import { jobBrowserTools } from "../src/job-browser-tools.js";
 import { DEFAULT_COMMAND_POLICY, type Tool, type ToolContext, type ToolResult } from "../src/tools.js";
@@ -97,9 +98,10 @@ export interface DriveOptions {
   asksEveryAddress?: () => boolean;
   trusted?: string;
   chrome?: string;
+  hidesStored?: () => HideStored | undefined;
 }
 
-export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, asksEveryAddress, trusted, chrome = findChrome() }: DriveOptions): Driven {
+export function drive({ access = {}, limits = {}, answer = () => false, corePort, seesPictures = false, mayUse = () => true, rules = new PublicLoopback(), profiles = PROFILES, asksEveryAddress, trusted, chrome = findChrome(), hidesStored }: DriveOptions): Driven {
   const root = mkdtempSync(join(tmpdir(), "annex-job-root-"));
   const news: JobBrowserNews[] = [];
   const asked: Question[] = [];
@@ -114,6 +116,7 @@ export function drive({ access = {}, limits = {}, answer = () => false, corePort
     ...(corePort === undefined ? {} : { corePort }),
     ...(asksEveryAddress ? { asksEveryAddress } : {}),
     ...(trusted ? { trusted } : {}),
+    ...(hidesStored ? { hidesStored } : {}),
   });
   const tools: Tool[] = jobBrowserTools(browser, { seesPictures, mayUse });
   const ctx: ToolContext = {

@@ -225,7 +225,10 @@ hidden until the core restarts.
 
 In [a job's browser](BROWSER.md) that covers the page the job reads, the questions, also on your
 phone, and a page saved into the project. A picture can't be masked, so none is made of a page
-whose text or source holds a stored value.
+that holds a stored value: not for the job, not as a saved file, and not in the live view of the task.
+The whole page is looked through before and after the picture is taken, with its source, its frames,
+its shadow roots, what its styles write and what its fields hold. If that takes over 10 seconds, or a
+part can't be read, there is no picture either, and the job and the live view say why.
 
 It covers what is written after you stored the secret. If the value was already in a
 chat or a file, treat it as known and make a new one.
@@ -252,7 +255,8 @@ the values again.
   worked on the machine before, look first.
 - A project you run yourself runs what an agent wrote in it, with your rights. Read a change
   before you build it outside Annex.
-- A picture of a page shows what stands only in a field someone filled in, in a frame or in another picture.
+- A picture of a page shows a value that stands only in another picture, a drawing (a canvas) or a video on it, or that
+  the page writes in parts under 12 characters in another order than they are seen in.
 - A program you let go on when you stored the first secret can read the store for as long as it runs.
 - A program left in the background is only found on Linux, and only in the core's own service or
   container, in the session of a training run, or in the core's own session with the mark

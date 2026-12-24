@@ -10,6 +10,8 @@ import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
 import { memoryOfTree } from "./job-browser-memory.js";
 import { clickOn, factsOf, HELD_PASSWORDS, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
 import { SeenPasswords } from "./job-browser-passwords.js";
+import { holdsStored, notChecked, PICTURE_OF_A_SECRET, PictureRefused, type HideStored, type PageSnapshot } from "./job-browser-picture.js";
+import { PipeReader } from "./job-browser-pipe.js";
 import { placeOf, type AddressRules, type JobBrowserAccess, type JobBrowserSettings, type Place } from "./job-browser-policy.js";
 import { oneLineEnd, opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "./job-browser-sends.js";
 import { addressWords, fromPage, pageView } from "./job-browser-words.js";
@@ -19,9 +21,10 @@ import type { Lookup } from "./web-policy.js";
 
 const BYTES_PER_MB = 1024 * 1024;
 const MS_PER_MINUTE = 60_000;
+const MS_PER_SECOND = 1_000;
 const DEVTOOLS_IN = 3;
 const DEVTOOLS_OUT = 4;
-const TIMES = { callMs: 20_000, loadMs: 20_000 };
+const TIMES = { callMs: 20_000, loadMs: 20_000, pictureCheckMs: 10_000 };
 const LOAD_CHECK_MS = 150;
 const SETTLE_MS = 400;
 const SETTLE_AFTER_STEP_MS = 800;
@@ -43,6 +46,7 @@ const SHORT_FOLDER = "ab-";
 const SHORT_LINK = "tmp";
 const WORLD = "job-browser";
 const BLANK = "about:blank";
+const PAGE = "page";
 const NO_CHROME = "No Chrome or Chromium was found on the machine the core runs on. Install one, or set ANNEX_BROWSER to its path.";
 
 const QUIET_FEATURES = "PreconnectToSearch,NetworkTimeServiceQuerying,OptimizationHints,MediaRouter,DialMediaRouteProvider,Translate,InterestFeedContentSuggestions,CertificateTransparencyComponentUpdater,AutofillServerCommunication,AimEnabled";
@@ -115,6 +119,7 @@ export interface JobBrowserOptions {
   rules?: AddressRules;
   trusted?: string;
   asksEveryAddress?: () => boolean;
+  hidesStored?: () => HideStored | undefined;
 }
 
 export type AskToSend = (request: SendingRequest, isRead: (value: string) => boolean) => Promise<boolean>;
@@ -162,9 +167,15 @@ interface Tab {
   world?: number;
 }
 
+interface TargetInfo {
+  targetId: string;
+  type: string;
+  browserContextId?: string;
+}
+
 interface Attached {
   sessionId: string;
-  targetInfo: { targetId: string; browserContextId?: string };
+  targetInfo: TargetInfo;
 }
 
 interface Waiter {
@@ -264,6 +275,7 @@ export class JobBrowser {
   private clock: { timer: NodeJS.Timeout; since: number } | undefined;
   private memoryTimer: NodeJS.Timeout | undefined;
   private lastNews = "";
+  private watched: Promise<Buffer> | undefined;
 
   constructor(private options: JobBrowserOptions) {
     this.msLeft = options.limits.minutes * MS_PER_MINUTE;
@@ -455,8 +467,72 @@ export class JobBrowser {
 
   async picture(format: "jpeg" | "png" = "jpeg"): Promise<Buffer> {
     this.mustRun();
-    const { data } = await this.send<{ data: string }>("Page.captureScreenshot", { format, ...(format === "jpeg" ? { quality: PICTURE_QUALITY } : {}) }, this.tab.session);
+    const { tab } = this;
+    const hide = this.options.hidesStored?.();
+    if (!hide) return this.capture(tab, format);
+    const deadline = Date.now() + this.times.pictureCheckMs;
+    await this.mustHoldNothingStored(tab, hide, deadline);
+    const picture = await this.capture(tab, format);
+    await this.mustHoldNothingStored(tab, hide, deadline);
+    return picture;
+  }
+
+  livePicture(): Promise<Buffer> {
+    return (this.watched ??= this.picture().finally(() => (this.watched = undefined)));
+  }
+
+  private async capture({ session }: Tab, format: "jpeg" | "png"): Promise<Buffer> {
+    const { data } = await this.send<{ data: string }>("Page.captureScreenshot", { format, ...(format === "jpeg" ? { quality: PICTURE_QUALITY } : {}) }, session);
     return Buffer.from(data, "base64");
+  }
+
+  private async mustHoldNothingStored(tab: Tab, hide: HideStored, deadline: number): Promise<void> {
+    const tooSlow = new PictureRefused(notChecked(`it took longer than ${this.times.pictureCheckMs / MS_PER_SECOND} seconds`));
+    const mustGoOn = (): void => {
+      if (Date.now() >= deadline) throw tooSlow;
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(tooSlow), Math.max(0, deadline - Date.now()))));
+    try {
+      if (await Promise.race([this.holdsStoredNow(tab, hide, mustGoOn), late])) throw new PictureRefused(PICTURE_OF_A_SECRET);
+    } catch (e) {
+      this.mustRun();
+      throw e instanceof PictureRefused || !(e instanceof BrowserError) ? e : new PictureRefused(notChecked(`a part of it could not be read (${e.message})`));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private async holdsStoredNow({ session }: Tab, hide: HideStored, mustGoOn: () => void): Promise<boolean> {
+    if (await holdsStored(await this.snapshotOf(session), hide, mustGoOn)) return true;
+    for (const targetId of await this.framesFromElsewhere()) {
+      const snapshot = await this.snapshotOfFrame(targetId);
+      if (snapshot && (await holdsStored(snapshot, hide, mustGoOn))) return true;
+    }
+    return false;
+  }
+
+  private snapshotOf(session: string): Promise<PageSnapshot> {
+    return this.send<PageSnapshot>("DOMSnapshot.captureSnapshot", { computedStyles: [] }, session);
+  }
+
+  private async framesFromElsewhere(): Promise<string[]> {
+    const { targetInfos } = await this.send<{ targetInfos: TargetInfo[] }>("Target.getTargets", { filter: [{ type: "iframe" }] });
+    return targetInfos.filter(({ browserContextId }) => browserContextId === this.zone?.context).map(({ targetId }) => targetId);
+  }
+
+  private async snapshotOfFrame(targetId: string): Promise<PageSnapshot | undefined> {
+    try {
+      const { sessionId } = await this.send<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+      try {
+        return await this.snapshotOf(sessionId);
+      } finally {
+        void this.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      }
+    } catch (e) {
+      if ((await this.framesFromElsewhere()).includes(targetId)) throw e;
+      return undefined;
+    }
   }
 
   async source(as: "text" | "html", maxChars: number): Promise<string> {
@@ -570,7 +646,7 @@ export class JobBrowser {
     this.listen(proc.stdio[DEVTOOLS_OUT] as Readable);
     this.startClock();
     this.memoryTimer = setInterval(() => void this.checkMemory(), MEMORY_CHECK_MS);
-    await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }, { exclude: true }] });
+    await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: PAGE }, { exclude: true }] });
     this.gate.open();
   }
 
@@ -635,14 +711,13 @@ export class JobBrowser {
   }
 
   private listen(fromChrome: Readable): void {
-    let unread = "";
+    const reader = new PipeReader(
+      (message) => this.receive(JSON.parse(message) as Message),
+      (id) => this.answer({ id, error: { message: "Chrome's answer was too long to read" } }),
+    );
     fromChrome.setEncoding("utf8");
     fromChrome.on("error", () => this.end("Chrome stopped by itself"));
-    fromChrome.on("data", (chunk: string) => {
-      const messages = (unread + chunk).split("\0");
-      unread = messages.pop()!;
-      for (const message of messages) this.receive(JSON.parse(message) as Message);
-    });
+    fromChrome.on("data", (chunk: string) => reader.read(chunk));
   }
 
   private receive(message: Message): void {
@@ -693,6 +768,7 @@ export class JobBrowser {
 
   private async attach({ sessionId, targetInfo }: Attached): Promise<void> {
     const { zone } = this;
+    if (targetInfo.type !== PAGE) return;
     if (!zone || targetInfo.browserContextId !== zone.context) return;
     const isOpenedByPage = this.tabs.length > 0;
     const tab: Tab = { target: targetInfo.targetId, session: sessionId, passed: new Set(), ...(zone.home === undefined ? {} : { home: zone.home }) };

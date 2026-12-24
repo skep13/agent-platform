@@ -35,7 +35,7 @@ function storeWith(stored: boolean) {
   return { store, save };
 }
 
-async function job(pages: Pages, steps: (at: (path: string) => string) => Turn[]) {
+async function job(pages: Pages, steps: (at: (path: string) => string) => Turn[], whenAsked: (tasks: TaskStore, id: string) => Promise<unknown> = async () => undefined) {
   const sites = await web(pages);
   const at = (path: string) => `http://shop.example:${sites.outside.port}${path}`;
   const workspace = tmp("repo");
@@ -58,7 +58,7 @@ async function job(pages: Pages, steps: (at: (path: string) => string) => Turn[]
   tasks.useSecrets(new SecretDesk(storeWith(true).store, {}, true));
   closers.push(() => tasks.close(), sites.close);
   const byPhone: string[] = [];
-  tasks.setRemoteApprover({ reachable: () => true, channel: () => "phone", confirm: async (question) => (byPhone.push(question), { yes: true, who: "owner" }) });
+  tasks.setRemoteApprover({ reachable: () => true, channel: () => "phone", confirm: async (question) => (byPhone.push(question), await whenAsked(tasks, id), { yes: true, who: "owner" }) });
   const { id } = tasks.create("look at the shop", { skill: "code", browser: { sites: ["shop.example"], local: [] } });
   await until(() => !["queued", "running"].includes(tasks.get(id)!.status), "the job to end", STEP_MS);
   const events = <T extends TaskEvent["type"]>(type: T) => tasks.get(id)!.events.filter((event): event is Extract<TaskEvent, { type: T }> => event.type === type);
@@ -89,6 +89,14 @@ describe.runIf(Boolean(findChrome()) && jailAvailable())("a job's browser while 
     for (const [where, text] of Object.entries({ model: JSON.stringify(env.heard), task: JSON.stringify(task), log: JSON.stringify(env.tasks.actionsOf(env.id)), phone: env.byPhone.join(), saved: saved.join() })) expect(text, where).not.toContain(VALUE);
     expect(JSON.stringify(env.heard)).not.toContain("image/jpeg");
     expect(JSON.stringify(env.heard)).toContain("cannot be hidden in a picture");
+  });
+
+  it("gives the owner no live picture of a page that holds a stored value, and one of a page that does not", async () => {
+    const pictures: string[] = [];
+    const look = async (tasks: TaskStore, id: string) => pictures.push(await tasks.browserPicture(id).then((picture) => picture.subarray(0, 2).toString("hex"), (e: Error) => e.message));
+    const next = page("<button>Go</button>");
+    await job({ "shop.example/": SHOWS_IT, "shop.example/plain": next }, (at) => [call("browser_open", { url: at("/") }), call("browser_click", { n: 3 }), call("browser_open", { url: at("/plain") }), call("browser_click", { n: 1 })], look);
+    expect(pictures).toEqual([expect.stringContaining("cannot be hidden in a picture"), "ffd8"]);
   });
 
   it("names the stored secret in the question when the job types its value, and types nothing after a no", async () => {
