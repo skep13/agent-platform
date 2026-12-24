@@ -675,10 +675,13 @@ installs `main` as it is that day, not the tag you checked out.
 
 ## Docker
 
+To run the ready-made image, see [CONTAINER.md](CONTAINER.md). This section is about building it yourself, and how it is
+put together.
+
 The repository has a `Dockerfile`, a `compose.yaml` and a `.dockerignore`. The
 image is built in stages from `node:22-bookworm-slim`, pinned by digest in the
-first `FROM` line of the `Dockerfile` (Dependabot's `docker` entry updates that
-line): the first builds the core, its libraries, the provider adapters
+two `FROM` lines of the `Dockerfile` (Dependabot's `docker` entry updates
+both): the first builds the core, its libraries, the provider adapters
 and the web app, the second installs only their runtime dependencies, and
 the last holds just what was built and those dependencies, owned by
 root and run as the user `annex` (uid 10001, no shell).
@@ -713,9 +716,10 @@ deletes the token and all the data.
 **Other devices and a proxy.** Publishing on `0.0.0.0` or a LAN address is a
 choice you make in `compose.yaml` (`ports`). The core answers only to
 `localhost`, `127.0.0.1` and `[::1]` Host names, so a name or address you open
-it by also goes in `server.allowedHosts` (see [API.md](API.md)), and a proxy in
-front of it must send `X-Forwarded-For`. Put the proxy on https. Do this with a
-config file of your own (below), not by editing the image.
+it by also goes in `server.allowedHosts` (see [API.md](API.md)) or in the
+environment variable `ANNEX_ALLOWED_HOSTS`, split by commas, and a proxy in
+front of it must send `X-Forwarded-For`. Put the proxy on https. Do this with that
+variable or a config file of your own (below), not by editing the image.
 
 Before you publish beyond this machine, know what it means:
 

@@ -1,0 +1,28 @@
+# Runs Oriel from the ready-made image: nothing to build and no copy of the code needed.
+# See docs/CONTAINER.md. Start it with:  docker compose -f oriel.yaml up -d
+services:
+  oriel:
+    image: ghcr.io/skep13/oriel:${ORIEL_VERSION:-latest}
+    init: true
+    restart: unless-stopped
+    ports:
+      # Only this machine. docs/CONTAINER.md shows how to reach it from a phone.
+      - "127.0.0.1:${ORIEL_PORT:-4400}:4400"
+    environment:
+      # The name you open it by, when that isn't localhost, such as my-server.my-tailnet.ts.net
+      ANNEX_ALLOWED_HOSTS: ${ORIEL_HOSTS:-}
+    extra_hosts:
+      # So a model server on this machine can be reached as host.docker.internal
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - oriel-data:/var/lib/annex
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  oriel-data:

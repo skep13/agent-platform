@@ -2411,3 +2411,13 @@ entry and the Annex network updates in this log.
   else's machine and must not share our origin, and the status page has to work when our own server doesn't.
 - `about.`, `oriel.` and `annex.` forward for good. Annex itself stays at `network.`: sign-in and connectors use it.
 - The guide said backups go within two weeks; they take up to five, as the privacy policy says.
+
+### 2026-12-24 · Claude · A ready-made container image
+
+- `.github/workflows/image.yml` builds `ghcr.io/skep13/oriel` for amd64 and arm64 on a `v*` tag (`latest`, `0.1.0`, `0.1`),
+  or by hand (`edge`). It runs `scripts/check-docker.sh` before it pushes anything.
+- `docker/oriel.yaml` is the compose file people download; `docs/CONTAINER.md` is the guide, phone included.
+- `ANNEX_ALLOWED_HOSTS` adds names to `server.allowedHosts`, so a phone address needs no config file. The image's own
+  config now says Oriel, like `config.example.yaml`.
+- Found on the test copy: `choices.js` was served by the hub but missing from `network/deploy/files.sh`, so no installed
+  hub had it. Every script in `static/` is now copied, and `test_install_files.py` checks the list against what is served.

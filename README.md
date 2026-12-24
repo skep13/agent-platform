@@ -26,7 +26,10 @@ sh scripts/install.sh --ref <tag> --service
 ```
 
 Then run `annex chat`. The command is still called `annex`, Oriel's earlier name.
-See [docs/SERVICE.md](docs/SERVICE.md) for the options and Docker, and [docs/USING.md](docs/USING.md) for everyday use.
+To run it all day on a server or in a virtual machine and open it on your phone, use the ready-made image:
+[docs/CONTAINER.md](docs/CONTAINER.md).
+
+See [docs/SERVICE.md](docs/SERVICE.md) for the options, and [docs/USING.md](docs/USING.md) for everyday use.
 
 ## Join Annex
 
