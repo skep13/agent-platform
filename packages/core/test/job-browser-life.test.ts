@@ -109,12 +109,17 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
 
   it("gives a first page that is slow to be set up its time for each step", async () => {
     const w = await world({ "shop.example/": page("Hello") });
-    const inside = w.browser as unknown as { times: { callMs: number }; launch: () => Promise<void>; send: (...call: unknown[]) => Promise<unknown> };
-    const [launch, send, usual] = [inside.launch.bind(w.browser), inside.send.bind(w.browser), inside.times];
-    inside.launch = async () => (await launch(), void (inside.times = { ...usual, callMs: 2_000 }));
+    const inside = w.browser as unknown as { times: { callMs: number }; firstTab: () => Promise<void>; send: (...call: unknown[]) => Promise<unknown> };
+    const [firstTab, send, usual] = [inside.firstTab.bind(w.browser), inside.send.bind(w.browser), inside.times];
+    let isSetUp = false;
+    inside.firstTab = async () => {
+      inside.times = { ...usual, callMs: 1_000 };
+      const opened = firstTab();
+      inside.times = usual;
+      await opened.finally(() => (isSetUp = true));
+    };
     inside.send = async (...call) => {
-      if (inside.times !== usual && call[2]) await new Promise((done) => setTimeout(done, 700));
-      if (call[0] === "Page.navigate") inside.times = usual;
+      if (!isSetUp && call[2]) await new Promise((done) => setTimeout(done, 400));
       return send(...call);
     };
     expect((await w.use("browser_open", { url: w.at("shop.example/") })).output).toContain("Hello");
