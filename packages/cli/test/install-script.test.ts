@@ -182,6 +182,14 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(source).not.toMatch(/curl[^\n]*\| sh/);
   });
 
+  it("sends Windows users to steps that exist, as the guide does", () => {
+    const manual = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
+    expect(manual("docs/SERVICE.md")).toMatch(/^### Windows\r?$/m);
+    expect(source).toContain("On Windows, follow docs/SERVICE.md, under Windows.");
+    expect(manual("guide/guide.md")).toContain("agent-platform/blob/main/docs/SERVICE.md#windows)");
+    for (const text of [source, manual("guide/guide.md")]) expect(text).not.toMatch(/quick[ -]start/);
+  });
+
   it.each([
     ["a remark after it", "server:\n  port: 45871 # mine\n", "45871"],
     ["other spacing and quotes", 'dataDir: ./data\nserver:\n      auth: token\n      "port":   "45871"\n', "45871"],

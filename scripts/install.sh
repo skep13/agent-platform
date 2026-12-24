@@ -122,7 +122,7 @@ done
 [ "$(id -u)" != 0 ] || fail "run this as yourself, not as root. It installs for your own user and never needs sudo."
 case "$(uname -s)" in
   Linux|Darwin) ;;
-  *) fail "this script is for Linux and macOS. On Windows, follow the quick start in README.md." ;;
+  *) fail "this script is for Linux and macOS. On Windows, follow docs/SERVICE.md, under Windows." ;;
 esac
 plain "HOME" "$HOME"
 plain "--dir" "$DIR"

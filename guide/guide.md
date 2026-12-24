@@ -178,7 +178,7 @@ sh scripts/install.sh --ref v0.1.0 --service
 
 That starts Oriel now and each time you log in, and opens it in your browser. It keeps itself up to date from there.
 
-On Windows, follow [the README](https://github.com/skep13/agent-platform#quick-start).
+On Windows, follow [these steps](https://github.com/skep13/agent-platform/blob/main/docs/SERVICE.md#windows).
 
 ### How do I connect a model to Oriel?
 Also: add another model provider server key ollama lm studio openai anthropic openrouter gemini local address you yourself
