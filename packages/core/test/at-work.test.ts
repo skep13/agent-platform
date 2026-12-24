@@ -15,8 +15,12 @@ describe("whether a new version may start now", () => {
     expect(isWorkGoingOn({ ...QUIET, chats: undefined })).toBe(false);
   });
 
+  it("may while a job waits that has not begun, because it goes on after the restart", () => {
+    expect(isWorkGoingOn({ ...QUIET, tasks: { list: () => [{ status: "queued" }] } })).toBe(false);
+  });
+
   it.each<[string, Partial<Working>]>([
-    ["a waiting job", { tasks: { list: () => [{ status: "queued" }] } }],
+    ["a job that has begun and waits for its next turn", { tasks: { list: () => [{ status: "queued", started: { at: "2026-12-24T12:00:00Z", model: "m" } }] } }],
     ["a running job", { tasks: { list: () => [{ status: "running" }] } }],
     ["a chat that answers", { chats: { list: () => [{ status: "running" }] } }],
     ["a chat that waits for a yes", { chats: { list: () => [{ status: "waiting" }] } }],
