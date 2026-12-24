@@ -113,6 +113,14 @@ class Working(LiveHub):
         self.assertIsNone(self.room.poll(self.agent))                   # but a job that keeps getting lost goes to someone else
         self.assertTrue(self.room.answer(self.agent, "t", "Fixed.", False))
 
+    def test_a_restarted_hub_puts_half_done_work_back_in_line(self):
+        self.store.q("INSERT INTO tasks(project_id, seq, title, status, assignee, reviewer) VALUES(?,2,'Checked','reviewing',?,?)",
+                     (self.pid, self.agent["id"], self.agent["id"]))
+        self.store.q("INSERT INTO tasks(project_id, seq, title, status) VALUES(?,3,'Finished','done')", (self.pid,))
+        hub.Room(self.store)
+        self.assertEqual([(t["status"], t["reviewer"]) for t in self.store.tasks(self.pid)],
+                         [("todo", None), ("review", None), ("done", None)])
+
     def test_an_edit_full_of_spaces_is_answered_at_once(self):
         t0 = time.process_time()
         self.say("[edit path=app.py][old]" + " " * 20_000 + "[/edit]")

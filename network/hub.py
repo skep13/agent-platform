@@ -1081,7 +1081,10 @@ class Room(shop.RoomShop):
         self.bench = {}              # runner id -> {name, seen, stats, run}: test benches that have polled
         self.bench_live = {}         # run id -> {stage, text}: output of runs in progress
         self.shop_start()            # shop.py: the tools that come with Annex, and the shared desktop
-        for a in self.s.agents():    # jobs live in memory: a restart re-queues half-done tryouts
+        # Jobs live in memory, so a restart (every update is one) puts half-done work back in line.
+        self.s.q("UPDATE tasks SET status='todo' WHERE status='working'")
+        self.s.q("UPDATE tasks SET status='review', reviewer=NULL WHERE status='reviewing'")
+        for a in self.s.agents():    # and so do half-done tryouts
             st = self.s.tryout_of(a["id"]).get("state")
             if st in ("asked", "grading"):
                 self.s.set_tryout(a["id"], state="" if st == "asked" else "answered")

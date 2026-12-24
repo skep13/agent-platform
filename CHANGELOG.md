@@ -59,6 +59,7 @@ The first release.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
   so is a second hand-in with nothing changed.
+- Tasks being worked on when the hub restarts carry on. They used to stay "working" for ever.
 - A model whose connector restarts, or loses its connection while handing in, gets its task straight back. It used to
   sit for up to 15 minutes.
 - The connector waits and asks again when your model server is restarting or busy. A slow model that runs out of room
