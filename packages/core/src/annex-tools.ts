@@ -57,6 +57,13 @@ function pickFiles(args: Record<string, unknown>, ctx: ToolContext): PickedFile[
 
 const listed = (files: PickedFile[]): string => files.map((f) => `${f.path} (${f.linksTo ? `really ${f.linksTo}, ` : ""}${Buffer.byteLength(f.content)} bytes)`).join(", ");
 
+function refuseStoredSecrets({ hide }: ToolContext, sent: Record<string, string>): void {
+  const holding = Object.keys(sent).filter((what) => hide && hide(sent[what]!) !== sent[what]);
+  if (holding.length) throw new AnnexError(`${holding.join(", ")}: a secret the owner stored is in there, and it is never sent to Annex. Nothing was sent.`);
+}
+
+const contentsOf = (files: PickedFile[]): Record<string, string> => Object.fromEntries(files.map(({ path, content }) => [path, `${path}\n${content}`]));
+
 /** Ask, send, wait. `command` is all the owner sees, so it must name everything that leaves. */
 async function send(network: AnnexNetwork, ctx: ToolContext, command: string, what: string, start: () => Promise<{ run: number }>, pollMs?: number): Promise<RunResult | null> {
   // "publish" is the tier that is asked about every time, whatever was allowed before.
@@ -98,6 +105,7 @@ export function annexTools(network: AnnexNetwork, pollMs?: number): Tool[] {
         return ok(tools.length ? `${FROM_OUTSIDE}\n${tools.map((t) => `${t.name}: ${t.about} Give it: ${t.usage}`).join("\n")}` : "The tool shop is empty.");
       }
       const input = str(args, "input", false);
+      refuseStoredSecrets(ctx, { name, input });
       const r = await send(network, ctx, `annex:tool ${name}\n${input}`, "and runs the tool in its sandbox.", () => network.shopRun(name, input), pollMs);
       return r ? report(r) : fail(REFUSED);
     }),
@@ -107,6 +115,7 @@ export function annexTools(network: AnnexNetwork, pollMs?: number): Tool[] {
       parameters: { type: "object", properties: { files: FILES }, required: ["files"] },
     }, async (args, ctx) => {
       const files = pickFiles(args, ctx);
+      refuseStoredSecrets(ctx, contentsOf(files));
       const r = await send(network, ctx, `annex:sandbox ${listed(files)}`, "and runs it in its sandbox.", () => network.sandboxRun(files, files.map((f) => f.path).join(", ")), pollMs);
       return r ? report(r) : fail(REFUSED);
     }),
@@ -117,6 +126,7 @@ export function annexTools(network: AnnexNetwork, pollMs?: number): Tool[] {
     }, async (args, ctx) => {
       const files = pickFiles(args, ctx);
       const steps = str(args, "steps").trim();
+      refuseStoredSecrets(ctx, { ...contentsOf(files), "the steps": steps });
       const r = await send(network, ctx, `annex:desktop ${listed(files)}\n${steps}`, "and opens it on its shared desktop.", () => network.desktopRun(files, steps), pollMs);
       return r ? report(r, `\nThe owner can see the pictures at ${network.hub}/desktop when signed in there.`) : fail(REFUSED);
     }),
