@@ -77,7 +77,7 @@ If PowerShell says that running scripts is disabled when you type `npm` or `anne
 |---|---|
 | `npm ci`, `npm run build`, `npm link -w @agent-platform/cli` | `annex --help` prints the commands |
 | `annex install --system --config scripts\trials\windows-config.yaml` | It ends without an error, and `C:\ProgramData\annex-work` is there |
-| `git init C:\ProgramData\annex-work\trial`, `git -C C:\ProgramData\annex-work\trial commit --allow-empty -m Start`, then the install line again | The task `Annex` is running in Task Scheduler |
+| `git init C:\ProgramData\annex-work\trial`, `git -C C:\ProgramData\annex-work\trial -c user.name=Trial -c user.email=trial@example.com commit --allow-empty -m Start`, then the install line again | The task `Annex` is running in Task Scheduler |
 | `node scripts\trials\stand-in-model.mjs` in a second window; after a minute `annex doctor` | `ok   Models` with `local/stand-in`. `FIX  Sandbox` is expected on Windows |
 | `annex open`, `annex start "What can you do?" --watch` | As on macOS |
 | Restart Windows, `annex list` | The job is still there |

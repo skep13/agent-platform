@@ -3006,4 +3006,3 @@ entry and the Annex network updates in this log.
 - SIGTERM, Ctrl+C and the desktop app's stop end the workers first, within five seconds. SIGKILL and a crash cannot.
 - Not tried: the real opencode and ArtyCode with these changes, bubblewrap (not on the test machine), a real
   container, macOS, Windows, and the Models panel in a browser.
-- Branch `m5-workers`.
