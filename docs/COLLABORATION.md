@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · Tried on a Mac and on Windows
+
+- Built, started and tested on macOS 15 (Intel, Node 22) and Windows 10 (Node 26), with the stand-in model only.
+- Windows: a saved file could not be replaced while a virus scanner had it open, and for the task list that ended the core. All saves go
+  through `replaceFile` now, which waits up to 1.3 seconds. Use it for every new file that is written beside the old one.
+- macOS: a tool's folder behind a link, such as `~/.rbenv`, works with a secret stored, and Apple's `git`, `make`, `clang` and `python3`
+  no longer end with an error about their cache.
+- `.gitattributes` keeps LF on Windows. A checkout from before it keeps CRLF until its files are written again.
+- Tests that need a sandbox are left out where there is none, and the macOS ones ask for what its sandbox does.
+- Seen, not changed: once a secret is stored and the sandbox is gone, a new chat says that its folder "is not a git repository". A first
+  sign-in to Vertex AI that is too slow can be reported as a wrong model name. When a task can't be saved for longer, as on a full disk,
+  the core still ends.
+- `webhook.test.ts` needs a quick disk: on a Mac whose disk takes 0.2 to 0.8 seconds for each flush, two or three of its tests fail.
+  On Windows four tests of `core` need `uname`, which is in `usr\bin` of Git for Windows.
+- Not tried: the login service on a Mac, as nobody was signed in at its screen, and `annex install --system` on Windows, as that
+  computer had an older install.
+
 ### 2026-12-24 · drew-codes-things · The demo video: leftovers, missing programs and three tests
 
 - Chrome's own temporary files are in the script's folder now and go with it: after a full run, Ctrl+C and a plain `kill`. The path
