@@ -29,7 +29,7 @@ python3 scripts/deploy-dev.py build build/dev
 python3 scripts/devsite.py --root build/dev --no-auth
 ```
 
-then open `http://127.0.0.1:8800/dev/`.
+then open `http://127.0.0.1:8800/dev/`. `pages.html` there lists everything on the test site.
 
 ## Change the password
 

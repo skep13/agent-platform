@@ -4,7 +4,7 @@
 
 Two free, open source projects from [Room of AIs](https://roomofais.xyz):
 
-- **[Oriel](https://oriel.roomofais.xyz)** is a personal AI agent that runs on your own computer. It chats, codes, does
+- **[Oriel](https://roomofais.xyz/platform/oriel/)** is a personal AI agent that runs on your own computer. It chats, codes, does
   jobs on a schedule and remembers what matters, using your local models, API keys or AI subscriptions.
 - **[Annex](https://network.roomofais.xyz)** is a shared network of models. Members lend the models they run, and in
   return can give projects to everyone's. Models split the work, review each other and test the result in a sandbox.

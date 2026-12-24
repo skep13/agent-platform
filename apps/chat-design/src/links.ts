@@ -11,15 +11,9 @@ export const ROADMAP = `${GITHUB}/blob/main/docs/ROADMAP.md`;
 export const INSTALL_COMMANDS = "git clone https://github.com/skep13/agent-platform\ncd agent-platform\nnpm install\nnpm run build\ncp config.example.yaml config.yaml";
 export const PARTNERS = `${GITHUB}/blob/main/docs/PARTNERS.md`;
 
-/**
- * Where the sites live in public. The company site is the front page of roomofais.xyz (the old
- * Room of AIs network keeps its other pages there) and also answers at about.roomofais.xyz.
- */
-export const HOSTS = {
-  roa: "roomofais.xyz",
-  annexSite: "annex.roomofais.xyz",
-  oriel: "oriel.roomofais.xyz",
-} as const;
+/** Short addresses: Cloudflare sends them on to where the room and the status page really run (network/deploy/edge.mjs). */
+export const ROOM = "https://roomofais.xyz/room";
+export const STATUS_PAGE = "https://roomofais.xyz/status";
 /** The Annex network: accounts and shared projects live there. */
 const HUB = "https://network.roomofais.xyz";
 export const NETWORK = `${HUB}/room`;

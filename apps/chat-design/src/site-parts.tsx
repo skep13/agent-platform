@@ -1,14 +1,17 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
 import { COMPANY, GLOBAL, PERSONAL } from "./brand";
 import { CompanyMark, Icon } from "./parts";
-import { BOARD, CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, SECURITY, STATUS, SUPPORT, TERMS } from "./links";
+import { CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, ROOM, SECURITY, STATUS, STATUS_PAGE, SUPPORT, TERMS } from "./links";
 
-export type Page = "roa" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
+export type Page = "roa" | "platform" | "annex-site" | "annex" | "personal-site" | "personal" | "logos";
 /** Open a page; section is the id of a part of it to scroll to. */
 export type Go = (p: Page, section?: string) => void;
 
 /** How the pages link to each other: real addresses on the sites, page switches in the design lab. */
-export const Links = createContext<{ href: (p: Page, section?: string) => string; go: Go }>({ href: () => "#", go: () => undefined });
+export const Links = createContext<{ href: (p: Page, section?: string) => string; go: Go; root: string }>({ href: () => "#", go: () => undefined, root: "/" });
+
+/** The address of a product picture, from whichever folder the page is in. */
+export const useShot = () => { const { root } = useContext(Links); return (name: string) => `${root}assets/shots/${name}.webp`; };
 
 /** Other websites open in a new tab; our own sites and sign-in stay in this one. */
 export const outside = (href: string) => (/^https?:/.test(href) && !/^https:\/\/([a-z-]+\.)?roomofais\.xyz(\/|$)/.test(href) ? { target: "_blank", rel: "noopener noreferrer" } : {});
@@ -16,12 +19,13 @@ export const outside = (href: string) => (/^https?:/.test(href) && !/^https:\/\/
 /** A link to one of our own pages, or to a section of this one. */
 export function To({ page, section, className, children }: { page: Page; section?: string; className?: string; children: ReactNode }) {
   const { href, go } = useContext(Links);
+  const to = href(page, section);
   return (
     <a
-      href={href(page, section)}
+      href={to}
       className={className}
       onClick={(e) => {
-        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // a new tab or window
+        if (!to.startsWith("#") || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // another page, or a new tab or window
         e.preventDefault();
         go(page, section);
       }}
@@ -67,15 +71,15 @@ export function Words({ text, start = 0, className = "" }: { text: string; start
   );
 }
 
-/** links are [label, section id or web address]. On a phone they fold into a menu. */
-export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: ReactNode; links: [string, string][]; cta: ReactNode; home: Page }) {
+/** links are [label, section id or web address, the page if it is another one]. On a phone they fold into a menu. */
+export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: ReactNode; links: [string, string, Page?][]; cta: ReactNode; home: Page }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const items = (className: string) =>
-    links.map(([label, to]) =>
+    links.map(([label, to, page = home]) =>
       /^https?:/.test(to) ? (
         <a key={label} href={to} {...outside(to)} className={className}>{label}</a>
       ) : (
-        <To key={label} page={home} section={to} className={className}>{label}</To>
+        <To key={label} page={page} section={to || undefined} className={className}>{label}</To>
       ),
     );
   return (
@@ -248,9 +252,9 @@ export function Footer() {
   const ours = (label: string, page: Page, section?: string) => <To page={page} section={section} className={link}>{label}</To>;
   const web = (label: string, href: string) => <a href={href} {...outside(href)} className={link}>{label}</a>;
   const columns: [string, ReactNode[]][] = [
-    ["Products", [ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
+    ["Products", [ours("Compare them", "platform"), ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
     ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Contributing", CONTRIBUTING), web("Issues", ISSUES)]],
-    ["Company", [ours("About", "roa", "about"), web("Annex status", BOARD), web("Help", SUPPORT)]],
+    ["Company", [ours("About", "roa", "about"), web("The room", ROOM), web("Status", STATUS_PAGE), web("Help", SUPPORT)]],
     ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), <button type="button" data-choices="" className={link}>Cookies</button>, web("Security", SECURITY)]],
   ];
   return (

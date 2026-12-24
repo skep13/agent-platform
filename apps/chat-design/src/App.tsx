@@ -5,7 +5,7 @@ import { Global } from "./Global";
 import { Logos } from "./Logos";
 import { Personal } from "./Personal";
 import { SpaceSwitch } from "./parts";
-import { AnnexSite, PersonalSite, RoomOfAIs, type Page } from "./Sites";
+import { AnnexSite, PersonalSite, Platform, RoomOfAIs, type Page } from "./Sites";
 import { Links } from "./site-parts";
 import { DesignContext, applyDesign, decided, presets, type Design } from "./theme";
 
@@ -68,11 +68,12 @@ export function App() {
 
   return (
     <DesignContext.Provider value={design}>
-      <Links.Provider value={{ href: (p, section) => (p === page && section ? `#${section}` : `#${p}`), go }}>
+      <Links.Provider value={{ href: (p, section) => (p === page && section ? `#${section}` : `#${p}`), go, root: "/" }}>
       <a href="#main" className="skip-link">Skip to content</a>
       <div className={`h-full bg-bg font-sans text-fg transition-[padding] duration-[calc(var(--m)*380ms)] ease-out-soft ${lab ? "pr-[20.75rem]" : ""}`}>
         <div id="main" key={page} className="h-full animate-fade-in" tabIndex={-1}>
           {page === "roa" && <RoomOfAIs />}
+          {page === "platform" && <Platform />}
           {page === "annex-site" && <AnnexSite />}
           {page === "personal-site" && <PersonalSite />}
           {page === "personal" && <Personal {...props} />}

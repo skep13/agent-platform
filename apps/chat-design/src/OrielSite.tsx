@@ -1,7 +1,7 @@
 import { GLOBAL, PERSONAL } from "./brand";
 import { DOCS, GITHUB, INSTALL_COMMANDS } from "./links";
 import { PersonalMark } from "./parts";
-import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Section, Split, Status, Words } from "./site-parts";
+import { Btn, BtnTo, Commands, Footer, H1, H2, Nav, PageFrame, Pill, Reveal, Section, Split, Status, useShot, Words } from "./site-parts";
 
 /*
  * Oriel's page. The terminal shows what `annex start --watch` really prints (packages/cli), and the
@@ -74,6 +74,7 @@ tasks:
   workspace: ~/code/my-project`;
 
 export function PersonalSite() {
+  const shot = useShot();
   return (
     <PageFrame>
       <Nav
@@ -103,10 +104,10 @@ export function PersonalSite() {
       <Section label="The web app" tint>
         <figure>
           <Reveal><picture>
-            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-phone-light.webp" width="780" height="1400" />
-            <source media="(max-width: 700px)" srcSet="../assets/shots/oriel-chat-phone-dark.webp" width="780" height="1400" />
-            <source media="(prefers-color-scheme: light)" srcSet="../assets/shots/oriel-chat-light.webp" />
-            <img src="../assets/shots/oriel-chat-dark.webp" width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
+            <source media="(max-width: 700px) and (prefers-color-scheme: light)" srcSet={shot("oriel-chat-phone-light")} width="780" height="1400" />
+            <source media="(max-width: 700px)" srcSet={shot("oriel-chat-phone-dark")} width="780" height="1400" />
+            <source media="(prefers-color-scheme: light)" srcSet={shot("oriel-chat-light")} />
+            <img src={shot("oriel-chat-dark")} width="2240" height="1300" alt={`${PERSONAL}'s web app. A question about a retry bug, the file it read, and its answer with a suggested fix.`} className="h-auto w-full rounded-ui-lg border border-line" />
           </picture></Reveal>
           <figcaption className="mt-4 text-small text-muted">The web app, with an example chat. The same chats open in the terminal and the desktop app.</figcaption>
         </figure>

@@ -2401,3 +2401,13 @@ entry and the Annex network updates in this log.
   which only the terminal chat did; `config.yaml` wins when both name one.
 - Hub: `/api/me/connect-code` and `/api/agent/join`, used by `connector.py join`. The command holds a one-time code, never the key.
 - `ship.sh auto` for the hosted hub and sites also follows release tags, and only moves forward from what live runs.
+
+### 2026-12-24 · Claude · One address for the websites
+
+- The owner's choice: everything under `roomofais.xyz`, as `/platform`, `/platform/oriel`, `/platform/annex`, `/room` and
+  `/status`. `dist-sites/` now has the same folders as the public addresses (`sites/pages.tsx` FOLDERS), so no server
+  has to rewrite paths, and links between pages are relative everywhere.
+- `/room` and `/status` are redirects made by a Cloudflare Worker (`network/deploy/edge.mjs`): the room is someone
+  else's machine and must not share our origin, and the status page has to work when our own server doesn't.
+- `about.`, `oriel.` and `annex.` forward for good. Annex itself stays at `network.`: sign-in and connectors use it.
+- The guide said backups go within two weeks; they take up to five, as the privacy policy says.

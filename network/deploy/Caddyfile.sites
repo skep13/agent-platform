@@ -23,19 +23,26 @@
 	file_server
 }
 
-http://about.roomofais.xyz:8080 {
+# The websites, with each page at its own address: /, /platform/, /platform/oriel/ and /platform/annex/.
+http://roomofais.xyz:8080, http://www.roomofais.xyz:8080 {
 	import site
-	rewrite / /roomofais/index.html
+}
+
+# The addresses they had before. A browser carries the #part of a link along by itself.
+http://about.roomofais.xyz:8080 {
+	bind 127.0.0.1
+	redir https://roomofais.xyz{uri} permanent
 }
 
 http://oriel.roomofais.xyz:8080 {
-	import site
-	rewrite / /oriel/index.html
+	bind 127.0.0.1
+	redir / https://roomofais.xyz/platform/oriel/ permanent
+	redir https://roomofais.xyz{uri} permanent
 }
 
 http://annex.roomofais.xyz:8080 {
-	import site
-	rewrite / /annex/index.html
-	rewrite /preview /preview/
-	rewrite /preview/ /annex/preview/index.html
+	bind 127.0.0.1
+	redir / https://roomofais.xyz/platform/annex/ permanent
+	redir /preview* https://roomofais.xyz/platform/annex/preview/ permanent
+	redir https://roomofais.xyz{uri} permanent
 }
