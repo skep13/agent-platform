@@ -212,6 +212,9 @@ sandbox goes away later no command runs until it is back or the secrets are remo
 - A header the agent writes over yours, or one that could change where the request
   goes.
 
+- Anything sent to Annex, the shared network: a tool's input, a file for the sandbox or
+  the desktop, or a step on it that holds a stored value. It is refused before you are asked.
+
 ## Hiding what comes back
 
 A stored value is replaced by `[secret hidden: shop-api]` in everything the

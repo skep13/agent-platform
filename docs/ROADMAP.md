@@ -68,7 +68,9 @@ Some later pieces were built first, to make it usable every day.
   their project, see no sign-in, and a listed program is checked against what you listed
   ([SECRETS.md](SECRETS.md#the-shield)). Before the first one is stored you stop the
   programs that already run, or let them go on. If the list of stores can't be read, no
-  agent's command runs until `annex secret repair`. Tried on Linux against local test
+  agent's command runs until `annex secret repair`. A stored value is not typed into a page
+  or sent on without your yes in [a job's browser](SECRETS.md#hiding-what-comes-back), and
+  never sent to the shared network. Tried on Linux against local test
   servers, and with the real `gh`, cargo and npm without a network. Not tried: macOS, a real
   container, a real outside service, real builds with the other tools, the panel in a real
   browser, or an installed service.
@@ -299,7 +301,8 @@ Some later pieces were built first, to make it usable every day.
   core and `annex` for your own user on Linux and macOS, with `--service` to
   start on login; Docker through the existing `compose.yaml`). Built since
   (2026-12-23): `scripts/uninstall.sh` removes it again and keeps your data
-  unless you give `--data` and confirm. Not tried on macOS.
+  unless you give `--data` and confirm; it names stored secrets elsewhere and the
+  network hub, which it leaves. Not tried on macOS.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs (built 2026-12-23: `packages/registry`,

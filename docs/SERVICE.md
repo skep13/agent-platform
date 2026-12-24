@@ -717,6 +717,13 @@ sh ~/.local/share/agent-platform/scripts/uninstall.sh
   `~/.config/annex/env`. With `--data` it lists those too and deletes them, with
   the service's logs, only after you type `delete`. The desktop app uses the
   same `~/.annex`. A config or data folder you keep elsewhere is never touched.
+- `~/.annex` also holds your [stored secrets](SECRETS.md) with their key, the
+  profiles of [jobs' browsers](BROWSER.md) and the tokens of paired phones. A
+  phone keeps its own copy, which opens nothing afterwards: sign out in the app.
+  If another core keeps secrets elsewhere, the script names that folder: the list
+  that hides it from agents goes with `~/.annex`, until that core starts again.
+- The [network hub](../network/README.md) has its own installer and account. The
+  script names it and leaves it.
 - It can be run again, also after it was cut off. It refuses to run as root.
 - There is no install script for Windows, so there is none to undo; see
   [Windows](#windows) for `annex uninstall --system`.

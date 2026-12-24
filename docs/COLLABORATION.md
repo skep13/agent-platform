@@ -58,6 +58,29 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · Secrets, the jobs' browser, the network and the phone app, joined
+
+- The four were built side by side. Where they met, both rules hold. New rules that none of them had:
+  - A job's browser runs behind the shield once a secret is stored; one that was open before is closed at its next step
+    (`job-browser.ts`). Its questions, also by phone, and saved pages name a stored value instead of showing it, and no
+    picture is made of a page that holds one.
+  - Nothing that holds a stored secret is sent to Annex (`refuseStoredSecrets` in `annex-tools.ts`). The question showed
+    the name while the value went out.
+  - A new way out for an agent's text has to look at `ctx.hide` itself: the timeline is masked by the core, what a tool
+    sends is not.
+- `uninstall.sh --data` says that stored secrets and their key go too, and names stores outside `~/.annex` and the network
+  hub, which stay. [TRIALS.md](TRIALS.md) has steps for secrets and the browser.
+- Small points: `annex secret repair` names what it cannot change and goes on; a form's long names count for the limit of a
+  question; `oauth_code`, `device_code`, `gift_code` and `voucher_code` are hidden; the hub upgrades where the disk does not
+  say how much is free, and looks beside the real file of a linked database; the phone keeps its warning about the token
+  before it wipes the page's data; a build folder given with a slash at its end is found in a finished app.
+- Left alone: `go_to_phone_page` in `apps/mobile/src-tauri/src/commands.rs` remembers the core before the page opens, so it stays set
+  when opening fails. A test needs the whole Tauri build.
+- For the owner to decide: whether a job's open browser may be closed when the first secret is stored, or storing should
+  wait for it.
+- Not tried: macOS and Windows, a real phone or a build of the phone app, the network hub on its host, a real outside service
+  or model, the Docker image, and the steps for the browser in TRIALS.
+
 ### 2026-12-23 · drew-codes-things · Phone app: the small points of the second review
 
 - Signing out with an entry that cannot be read, or while the core is away, says that the token may still be valid and where

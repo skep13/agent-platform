@@ -81,15 +81,41 @@ Needs a domain at Cloudflare and `cloudflared` ([REMOTE.md](REMOTE.md)), and an 
 
 ## The phone app
 
-With the tunnel above still running, or Tailscale ([PHONE.md](PHONE.md)). There is no pairing code in this version: the phone
-signs in with a token.
+With the tunnel above still running, or Tailscale ([PHONE.md](PHONE.md)). This is the web app, which signs in with a token.
+The native app pairs with a code; it has to be built first ([MOBILE.md](MOBILE.md)), and has not run on a phone yet.
 
 | Do | See |
 |---|---|
 | Open `https://annex.example.com/#phone` in Chrome (Android) or Safari (iPhone), sign in with the owner token (`annex token` says where it is) | Approvals, Ask, Follow, Runs and Watchers |
 | *Install app*, or *Share* and *Add to Home Screen*, and open it from there | Its own window, with the name and icon |
 | *Turn notifications on*, allow them, lock the phone, `annex start "Hello"` on the computer | "Task finished", without the request in it. Tapping it opens the job |
+| `annex phone trial` on the computer | A code and a picture of it to scan, with the public name. Only the native app can use it, and it ends after 5 minutes |
+| With a secret stored (below), a job that uses it: look at **Approvals** on the phone | The name of the secret and where it goes, never the value |
 | Remove the app, and sign in once more with a token from `annex token new phone`; then `annex token revoke phone` | It works, notifications are refused, and after revoking it asks for a token again |
+
+## Stored secrets
+
+Linux or macOS, on the install from above and before it is removed. On Linux it needs bubblewrap. Use a made-up value, never a
+real key ([SECRETS.md](SECRETS.md)).
+
+| Do | See |
+|---|---|
+| `annex secret set trial --hosts example.com --projects trial`, and type `made-up-value-123` | It lists what still runs and asks whether to stop it, then stores the secret |
+| `annex secrets`, and **More → Secrets** in the web app | The name and its settings, never the value |
+| `annex start "Say made-up-value-123" --watch` | `[secret hidden: trial]` in place of the value |
+| `sh scripts/uninstall.sh --data`, and type anything but `delete` | Your data is listed with the stored secrets and their key. Nothing was removed |
+| `annex secret remove trial` | `annex secrets` says that none is stored |
+
+## A browser for a coding job
+
+Needs Chrome or Chromium, and a model that can use tools: the stand-in only answers ([BROWSER.md](BROWSER.md)).
+
+| Do | See |
+|---|---|
+| `browser.jobs.enabled: true` in the config, start the core again | It starts without an error |
+| `annex code "Read example.com and write its title to title.txt" --site example.com --watch` in a repository | The page on the timeline with a picture, and no question for reading it |
+| The same without `--site`, with `--browser` | A question with the whole address before the page opens |
+| Stop the job while the page is open | No Chrome of the job is left, and `~/.annex/data/job-browsers` is empty |
 
 ## The docs site on a static host
 
