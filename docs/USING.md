@@ -26,6 +26,10 @@ npm link -w @agent-platform/cli
 annex start "Write a haiku about tea" --watch
 ```
 
+If npm answers `EACCES`, its folder belongs to root, as with the Node from nodejs.org on a Mac. Give npm a folder of your
+own instead: `npm_config_prefix="$HOME/.local" npm link -w @agent-platform/cli` puts `annex` in `~/.local/bin`, which has
+to be on your `PATH`.
+
 `annex --help` lists the commands. It talks to http://127.0.0.1:4400 unless
 you pass `--server <url>` or set `ANNEX_SERVER`. On the same machine it finds
 the owner token by itself when you run it from the folder that holds `data/`
