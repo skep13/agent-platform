@@ -35,9 +35,10 @@
 .history .row-delete { opacity: 0; padding: 4px 8px; }
 .history .row:hover .row-delete, .history .row-delete:focus-visible { opacity: 0.6; }
 .rail-links { display: flex; flex-direction: column; padding-top: 8px; }
-.annex .rail-links button, .rail-links a { display: flex; justify-content: space-between; background: none; border: 0; padding: 8px 12px; color: var(--ink); text-decoration: none; text-align: left; border-radius: var(--r); }
+.annex .rail-links button, .rail-links a { display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 8px 12px; color: var(--ink); text-decoration: none; text-align: left; border-radius: var(--r); }
 .annex .rail-links button:hover, .rail-links a:hover { background: var(--raised); }
-.rail-links em { color: var(--dim); font-style: normal; font-size: 0.75rem; }
+.rail-links .icon { color: var(--dim); }
+.rail-links em { margin-left: auto; color: var(--dim); font-style: normal; font-size: 0.75rem; }
 
 /* The page is a rounded sheet beside the sidebar. */
 .tc-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; margin: 8px 8px 8px 0; border-radius: var(--r-lg); background: var(--bg); overflow: hidden; }
@@ -228,11 +229,49 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 }
 @media (max-width: 720px) { .app-chat.with-preview { grid-template-columns: minmax(0, 1fr); } }
 
-/* The sidebar keeps the daily links in view and folds the rest, so the chat history has room. */
-.rail-more summary { cursor: pointer; padding: 8px 12px; border-radius: var(--r); color: var(--dim); }
-.rail-more summary:hover { background: var(--raised); color: var(--ink); }
-.rail-more[open] { max-height: 34vh; overflow: auto; }
-.rail-more h2 { padding: 10px 8px 2px; }
+/* Settings: everything that isn't a chat, a task or a file. */
+.settings { display: grid; gap: 18px; }
+.settings section { display: grid; background: var(--raised); border-radius: var(--r-lg); overflow: hidden; }
+.settings h2 { padding: 12px 16px 4px; }
+.annex .settings button, .settings a { display: flex; align-items: center; gap: 14px; width: 100%; padding: 11px 16px; background: none; border: 0; border-radius: 0; color: var(--ink); text-align: left; text-decoration: none; }
+.annex .settings button:hover, .settings a:hover { background: var(--line); }
+.settings .icon { flex: none; color: var(--dim); }
+.settings span { flex: 1; min-width: 0; display: grid; }
+.settings b { font-weight: 500; }
+.settings small, .settings em { color: var(--dim); font-size: 0.8125rem; font-style: normal; }
+.settings [aria-pressed="true"] em { color: var(--accent-text); }
+.annex .drawer header .back { background: none; color: var(--accent-text); padding: 6px 4px; }
+
+.found { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--raised); border-radius: var(--r-lg); }
+.found span { flex: 1; display: grid; gap: 2px; }
+.provider button { margin-left: auto; }
+.you-form small a { color: var(--accent-text); }
+
+/* Your profile, and the updates switch. */
+.rail-links .me-mark { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent-strong); color: #fff; font-size: 0.75rem; font-weight: 600; }
+.you-form { display: grid; gap: 16px; }
+.you-form label { display: grid; gap: 6px; }
+.you-form b, .switch-row b { font-weight: 500; }
+.you-form textarea { resize: vertical; }
+.switch-row { display: flex; gap: 12px; align-items: flex-start; }
+.switch-row input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent-strong); }
+.switch-row span { display: grid; gap: 2px; }
+
+/* Steps that follow each other, folded into a sentence that says what they come to. */
+.steps { margin: 6px 0 6px 36px; }
+.steps > summary { display: flex; align-items: baseline; gap: 10px; padding: 4px 0; cursor: pointer; list-style: none; color: var(--dim); font-size: 0.875rem; }
+.steps > summary::-webkit-details-marker { display: none; }
+.steps > summary::before { content: "▸"; flex: none; }
+.steps[open] > summary::before { content: "▾"; }
+.steps > summary:hover .steps-said { color: var(--ink); }
+.steps-said { overflow-wrap: anywhere; min-width: 0; }
+.steps small { flex: none; margin-left: auto; font-size: 0.75rem; }
+.steps .tool { margin-left: 0; }
+
+/* Thin scroll bars, and the chat list's shows only while you are in the list. */
+.annex * { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.annex .history { scrollbar-color: transparent transparent; }
+.annex .history:is(:hover, :focus-within) { scrollbar-color: var(--line) transparent; }
 
 /* First run: no folder to work in yet. */
 .setup { max-width: 540px; margin: 0 auto; padding-top: 7vh; }
@@ -283,5 +322,4 @@ html.snow :is(.app-chat, .app, .main, .help) { background: transparent; }
 html.snow :is(.rail, .topbar, .sidebar) { background: color-mix(in srgb, var(--panel) 72%, transparent); }
 html.snow .tc-main { background: color-mix(in srgb, var(--bg) 45%, transparent); }
 @media (max-width: 720px) { html.snow .app-chat.menu-open .rail { background: var(--panel); } }
-.rail-links [aria-pressed="true"] em { color: var(--accent-text); }
 html.snow .composer { background: transparent; }

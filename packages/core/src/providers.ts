@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isRecord, readKept, writeKept } from "./kept-file.js";
@@ -12,11 +12,12 @@ const LOCAL_SERVERS: { id: string; baseUrl: string; label: string }[] = [
   { id: "vllm", baseUrl: "http://127.0.0.1:8000/v1", label: "vLLM" },
 ];
 
-const HOSTED: { id: string; kind?: ProviderKind; baseUrl: string; env: string; label: string }[] = [
-  { id: "openai", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", label: "OpenAI" },
-  { id: "anthropic", kind: "anthropic", baseUrl: ANTHROPIC_DEFAULT_URL, env: "ANTHROPIC_API_KEY", label: "Anthropic" },
-  { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", label: "OpenRouter" },
-  { id: "gemini", kind: "google", baseUrl: GOOGLE_DEFAULT_URL, env: "GEMINI_API_KEY", label: "Google Gemini" },
+/** Services people pay for or sign up to. `keys` is the page where their key is made. */
+export const SERVICES: { id: string; kind?: ProviderKind; baseUrl: string; env: string; label: string; keys: string }[] = [
+  { id: "openai", baseUrl: "https://api.openai.com/v1", env: "OPENAI_API_KEY", label: "OpenAI", keys: "https://platform.openai.com/api-keys" },
+  { id: "anthropic", kind: "anthropic", baseUrl: ANTHROPIC_DEFAULT_URL, env: "ANTHROPIC_API_KEY", label: "Anthropic", keys: "https://console.anthropic.com/settings/keys" },
+  { id: "openrouter", baseUrl: "https://openrouter.ai/api/v1", env: "OPENROUTER_API_KEY", label: "OpenRouter", keys: "https://openrouter.ai/keys" },
+  { id: "gemini", kind: "google", baseUrl: GOOGLE_DEFAULT_URL, env: "GEMINI_API_KEY", label: "Google Gemini", keys: "https://aistudio.google.com/apikey" },
 ];
 
 export interface Discovered {
@@ -50,7 +51,7 @@ export async function discoverProviders(env: Record<string, string | undefined>,
       if (models) found.push({ provider: { id: s.id, baseUrl: s.baseUrl }, label: s.label, how: "running", models });
     }),
   );
-  for (const h of HOSTED) {
+  for (const h of SERVICES) {
     if (!env[h.env]) continue;
     const provider: ProviderConfig = { id: h.id, ...(h.kind ? { kind: h.kind } : {}), baseUrl: h.baseUrl, apiKeyEnv: h.env };
     found.push({ provider, label: h.label, how: "key", models: [] });
@@ -75,7 +76,7 @@ export class ProviderBook {
   }
 
   /** Adds or replaces a provider. A key given here is written to its own 0600 file, never into providers.json. */
-  add(input: { id: string; baseUrl: string; apiKey?: string; apiKeyEnv?: string }): ProviderConfig {
+  add(input: { id: string; kind?: ProviderKind; baseUrl: string; apiKey?: string; apiKeyEnv?: string; data?: ProviderConfig["data"] }): ProviderConfig {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(input.id)) throw new Error("The name may use letters, digits, - and _ (up to 32).");
     let baseUrl: string;
     try {
@@ -85,7 +86,7 @@ export class ProviderBook {
     } catch {
       throw new Error(`"${input.baseUrl}" is not an address. Use something like https://api.example.com/v1`);
     }
-    const provider: ProviderConfig = { id: input.id, baseUrl };
+    const provider: ProviderConfig = { id: input.id, ...(input.kind ? { kind: input.kind } : {}), baseUrl, ...(input.data ? { data: input.data } : {}) };
     if (input.apiKeyEnv) provider.apiKeyEnv = input.apiKeyEnv;
     if (input.apiKey) {
       const keys = join(this.dir, "keys");
@@ -103,6 +104,7 @@ export class ProviderBook {
     const all = this.list();
     if (!all.some((p) => p.id === id)) return false;
     this.save(all.filter((p) => p.id !== id));
+    rmSync(join(this.dir, "keys", id), { force: true });
     return true;
   }
 }

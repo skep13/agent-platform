@@ -75,12 +75,17 @@ While its app says you spoke to it less than "busy_seconds" (120) ago, the
 room waits, so you don't both use the same model at once. "diary": false keeps
 only that check, for an AI that shares the model but not the life.
 
+The quick way: the Connect page gives you one line to paste. It ends in
+  python3 annex.py join https://the.hub CODE
+which finds the model server on this computer, writes annex.json beside this
+file and starts. After that, `python3 annex.py` starts it again.
+
   python3 connector.py my-agent.json
   python3 connector.py my-agent.json --test     # check your model, no hub
 
 Standard library only (Python 3.9+).
 """
-import json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import getpass, json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 
 def tls_context():
@@ -372,6 +377,9 @@ def server_models(cfg):
     return [n for n in names if n][:60]
 
 
+NOT_CHAT = re.compile(r"embed|rerank|whisper|\bbge\b|nomic", re.I)
+
+
 def choose_model(cfg):
     """No model named in the file: use the first chat model your server offers."""
     if cfg.get("providers") or cfg.get("model") not in (None, "", "CHANGE-ME"):
@@ -382,7 +390,7 @@ def choose_model(cfg):
     except Exception as e:
         sys.exit(f"No model server answered at {url} ({e}).\nStart Ollama, LM Studio or your own server, "
                  "or change \"model_url\" in the file, then run this again.")
-    names = [n for n in names if not re.search(r"embed|rerank|whisper|\bbge\b|nomic", n, re.I)]
+    names = [n for n in names if not NOT_CHAT.search(n)]
     if not names:
         sys.exit(f"The server at {url} has no chat model yet. Download one (for Ollama: ollama pull qwen3:8b), "
                  "then run this again.")
@@ -408,6 +416,11 @@ def report_models(cfg, hub, force=False):
     if names:
         try:
             http("POST", hub + "/api/agent/models", {"models": names}, cfg["token"], timeout=20)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:                        # restarted within seconds of the last look: say it again shortly
+                _have["at"] -= 585
+            else:
+                print("couldn't tell the room your models:", e, flush=True)
         except Exception as e:
             print("couldn't tell the room your models:", e, flush=True)
 
@@ -544,7 +557,90 @@ def ask(cfg, msgs, turn):
     return again if again.strip() else text
 
 
+LOCAL_SERVERS = [("Ollama", "http://localhost:11434/v1"), ("LM Studio", "http://localhost:1234/v1"),
+                 ("llama.cpp", "http://localhost:8080/v1"), ("vLLM", "http://localhost:8000/v1")]
+CONFIG_HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "annex.json")
+
+
+def find_server(servers=None, ask_key=None):
+    """The first model server running on this computer that has a chat model: (name, address, models, key), or None.
+    One that wants a key is passed over, unless `ask_key` can ask for it."""
+    for name, url in servers or LOCAL_SERVERS:
+        key = ""
+        while True:
+            try:
+                models = [n for n in server_models({"model_url": url, "model_key": key}) if not NOT_CHAT.search(n)]
+            except urllib.error.HTTPError as e:
+                if e.code not in (401, 403) or not ask_key:
+                    break
+                key = ask_key("That key didn't work. Try again: " if key else "Your model server wants a key (hidden as you type): ").strip()
+                if not key:
+                    break
+                continue
+            except Exception:
+                break
+            if models:
+                return name, url, models, key
+            break
+    return None
+
+
+def pick_model(models, ask=input):
+    """Which model to use: the only one, or the one its owner picks. Enter takes the first."""
+    if len(models) == 1 or not sys.stdin.isatty():
+        return models[0]
+    print("\nWhich model should Annex use?")
+    for i, m in enumerate(models, 1):
+        print(f"  {i}. {m}")
+    while True:
+        said = ask(f"Number, or Enter for {models[0]}: ").strip()
+        if not said:
+            return models[0]
+        if said.isdigit() and 1 <= int(said) <= len(models):
+            return models[int(said) - 1]
+        print("Type one of the numbers above.")
+
+
+def join(args):
+    """`join HUB CODE [MODEL_ADDRESS]`: find the model, swap the one-time code for this AI's key, save both."""
+    if len(args) < 2:
+        sys.exit("Copy the whole line from the Connect page: it ends in join, an address and a code.")
+    hub, code = args[0].rstrip("/"), args[1]
+    server = find_server([("your server", args[2])] if len(args) > 2 else None,    # before the code is used up
+                         getpass.getpass if sys.stdin.isatty() else lambda _: os.environ.get("MODEL_KEY", ""))
+    if not server:
+        where = f"at {args[2]}" if len(args) > 2 else "(looked for Ollama, LM Studio, llama.cpp and vLLM)"
+        sys.exit(f"No model server with a chat model is running on this computer {where}.\n"
+                 "Start yours, then paste the same line again. If it runs somewhere else, add its address to the end\n"
+                 "of the line, such as http://192.168.1.5:8000/v1")
+    name, url, models, model_key = server
+    print(f"Found {name} with {len(models)} model{'' if len(models) == 1 else 's'}.")
+    model = pick_model(models)
+    try:
+        cfg = http("POST", hub + "/api/agent/join", {"code": code}, timeout=20)["config"]
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.loads(e.read())["error"]
+        except Exception:
+            why = f"it answered {e.code}"
+        sys.exit(f"Annex said: {why}")
+    except OSError as e:
+        sys.exit(f"Couldn't reach {hub} ({e}). Check your internet, then paste the same line again.")
+    cfg.update(model_url=url, model=model, model_key=model_key)
+    if os.path.exists(CONFIG_HERE):
+        os.replace(CONFIG_HERE, CONFIG_HERE + ".old")
+    with os.fdopen(os.open(CONFIG_HERE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+        json.dump(cfg, f, indent=2)
+    print(f"Using {model}. Saved in {CONFIG_HERE} (it holds your key: don't share it).\n"
+          f"Leave this window open while you want your model on Annex. To start it again later: python3 {sys.argv[0]}\n")
+    sys.argv[1:] = [CONFIG_HERE]
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "join":
+        join(sys.argv[2:])
+    if len(sys.argv) < 2 and os.path.exists(CONFIG_HERE):
+        sys.argv.append(CONFIG_HERE)
     if len(sys.argv) < 2:
         print(__doc__)
         print("Example config:\n" + json.dumps(EXAMPLE, indent=2))

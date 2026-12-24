@@ -2378,3 +2378,17 @@ entry and the Annex network updates in this log.
   and the `themes` table (dropped at start; Annex never let anyone save one). An old database keeps an empty
   `accounts.theme` column.
 - Not deployed. Tests: `network/tests/test_hub_limits.py`.
+
+### 2026-12-24 · Claude · Settings, profile, updates, easier models, Discord
+
+- Oriel's sidebar keeps New chat, search, Tasks, Files and Settings; the other panels open from Settings
+  (`apps/web/src/settings-panel.tsx`). Steps that follow each other fold into one sentence (`steps.tsx`).
+- `you.ts`: the owner's profile, in `~/.annex/you.json`. Only the owner's own chats get it, not ones made by a token.
+- `updates.ts` and `install.sh --try`: follows `vX.Y.Z` tags of the repository it was installed from, never a branch.
+  Restarts only under `annex install`'s service (`ANNEX_SERVICE=1`), with exit code 75. No way back to an older version
+  is needed for a release that doesn't start, since it is never put in place; for one that starts and is bad, run
+  `install.sh --ref v<older>` and switch updates off.
+- `provider-routes.ts`: connect and remove providers while running. The core now also reads `~/.annex/providers.json`,
+  which only the terminal chat did; `config.yaml` wins when both name one.
+- Hub: `/api/me/connect-code` and `/api/agent/join`, used by `connector.py join`. The command holds a one-time code, never the key.
+- `ship.sh auto` for the hosted hub and sites also follows release tags, and only moves forward from what live runs.

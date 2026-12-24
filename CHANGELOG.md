@@ -9,13 +9,20 @@ The first release.
 
 - **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
   outlines.
-- **Snow** on the websites, Annex and Oriel: flakes fall behind the page, in dark and light. It comes on by itself from
-  December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice stays in that
+- **Snow** on the websites, Annex and Oriel: pixel art flakes fall behind the page, in dark and light. It comes on by itself from
+  December to February. Turn it on or off with **Snow** in the menu, in Oriel's settings or at the foot of a page; the choice stays in that
   browser. It holds still if your system asks for less motion.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel
 
+- **Connect models from the page.** A server running on your computer shows up with a Connect button. Add your own
+  address or a service's key in **Settings**, then **Models**. It is checked before it is kept.
+- **It updates itself** from GitHub releases when installed with `scripts/install.sh`. The new version is started once on
+  the side first, and nothing restarts while work is going on. Switch it off in **Settings**, then **Updates**.
+- **Your profile:** your name, what it should call you, what you do and how it should answer.
+- **A simpler sidebar:** your chats, Tasks, Files and Settings. Everything else is in Settings, with a line on what it is for.
+- **It says what it is doing** while it works, and sums up its steps in a sentence you can open.
 - **Choose where a new chat works** beside the message box: your shared files, or a project it can edit. Before, that
   needed the `/code` command.
 - A chat that is waiting for the model says so, and for how long.
@@ -53,10 +60,16 @@ The first release.
   question to Oriel. In any chat, Oriel reads the same guide before it answers questions about itself or Annex.
 - In a chat, Oriel can use Annex: tools from the shop, the sandbox, and the shared desktop. It shows you what
   it will send and asks every time. Not in chats marked local-only, and not while you are away.
-- The Annex page is in the sidebar, and lists what your chats can use.
+- The Annex page, in Settings, lists what your chats can use.
 
 ### Annex
 
+- **Connect a model with one line.** Paste it into a terminal: it finds the model on your computer and connects it.
+- **Sign in with Discord**, beside Google and GitHub, once the host has set each one up.
+- For hosts: `deploy/ship.sh auto` puts each new release live by itself, after the tests and the test copy, and puts the old
+  version back if it doesn't come up. `ship.sh signin` switches on Google, GitHub or Discord.
+  `ship.sh mail` switches on emailed password resets. `network/discord` is a bot that
+  runs the project's Discord server.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
   so is a second hand-in with nothing changed.
