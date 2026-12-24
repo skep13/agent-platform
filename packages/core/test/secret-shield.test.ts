@@ -49,6 +49,16 @@ describe("where there is no sandbox while a secret is stored", () => {
     expect(workers.status("codex-cli")).toMatchObject({ available: true });
     store.set("shop-api", { value: "tok_4Zt9QmX27vLpRb81", hosts: ["api.example.com"] });
   });
+
+  it("refuses that subscription also when the sandbox went away after it was found available", async () => {
+    const settings = normalizeConfig({ dataDir: join(base, "gone"), subscriptions: { "codex-cli": { enabled: true, command: process.execPath, args: ["-e", "0", "--", "{task}"], allowUnsandboxed: true } } });
+    const workers = new SubscriptionWorkers(settings.subscriptions, settings.dataDir, undefined, () => true);
+    expect(workers.status("codex-cli")).toMatchObject({ available: true });
+    const started: string[] = [];
+    const run = workers.run("codex-cli", "go", { root: job, signal: new AbortController().signal, jailAvailable: () => false, onStarted: (_usage, isolation) => started.push(isolation) });
+    await expect(run).rejects.toThrow(NO_SHIELD);
+    expect(started).toEqual([]);
+  });
 });
 
 describe.skipIf(ownPlatform === "win32")("the macOS rules while a secret is stored", () => {

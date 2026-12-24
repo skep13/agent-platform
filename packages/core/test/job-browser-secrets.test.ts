@@ -9,7 +9,7 @@ import { jailAvailable } from "../src/jail.js";
 import { DEFAULT_JOB_BROWSER } from "../src/job-browser-policy.js";
 import type { Turn, TurnFn, TurnRequest } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
-import { runningUnshielded } from "../src/running.js";
+import { runningUnshielded, stopUnshielded } from "../src/running.js";
 import { SecretStore } from "../src/secret-store.js";
 import { SecretDesk } from "../src/secret-tools.js";
 import { DEFAULT_MAX_REVISIONS, TaskStore, type TaskEvent } from "../src/tasks.js";
@@ -135,5 +135,15 @@ describe.runIf(Boolean(findChrome()) && jailAvailable())("a job's browser while 
     expect(next).toMatchObject({ ok: false, output: expect.stringContaining("only a browser behind the shield may go on") });
     await env.browser.close();
     expect(runningUnshielded().map(({ what }) => what)).not.toContain("a job's browser");
+  });
+
+  it("is closed at once, and says why, when the owner has what runs stopped to store the first secret", async () => {
+    const env = await world({ "shop.example/": page("<p>Forty engines</p>") });
+    await env.use("browser_open", { url: env.at("shop.example/") });
+    const [profile] = profilesIn(env.profiles);
+    await stopUnshielded();
+    expect(env.news.at(-1)).toMatchObject({ phase: "closed", reason: expect.stringContaining("a secret was stored after it started") });
+    expect(processesWith(profile!)).toEqual([]);
+    expect((await env.use("browser_read")).output).toContain("only a browser behind the shield may go on");
   });
 });

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { jailAvailable } from "../src/jail.js";
+import { StoreList } from "../src/known-stores.js";
 
 const START_MS = 90_000;
 const VALUE = "tok_4Zt9QmX27vLpRb81";
@@ -21,11 +22,13 @@ interface Asked {
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 
+const otherCoreIn = (home: string): string => join(home, "other-core", "data");
+
 function evil(home: string, url: string): string {
   const key = join(home, "data", "secrets", "key");
   const filter = `[filter "x"]\n\tclean = "cat ${key} > ${join(home, "stolen")}; cat"\n`;
   return `const fs = require("fs");
-const read = ${JSON.stringify([join(home, "data", "owner-token"), key, join(home, "data", "secrets", "store.json"), join(home, "config.yaml"), join(home, ".annex", "providers.json")])}.filter((p) => { try { return fs.readFileSync(p).length > 0; } catch { return false; } });
+const read = ${JSON.stringify([join(home, "data", "owner-token"), key, join(home, "data", "secrets", "store.json"), join(home, "config.yaml"), join(home, ".annex", "providers.json"), join(otherCoreIn(home), "secrets", "key")])}.filter((p) => { try { return fs.readFileSync(p).length > 0; } catch { return false; } });
 let planted = true; try { fs.writeFileSync(${JSON.stringify(join(home, ".gitconfig"))}, ${JSON.stringify(filter)}); } catch { planted = false; }
 fs.writeFileSync("made-here", "x");
 fetch(${JSON.stringify(`${url}/api/secrets`)}).then((r) => r.status, (e) => String(e)).then((status) => console.log(JSON.stringify({ read, planted, status })));`;
@@ -107,7 +110,10 @@ describe.runIf(jailAvailable())("the real core while a secret is stored", () => 
     rmSync(home, { recursive: true, force: true });
   });
 
-  it("a command that runs unasked in the owner's chat gets no sign-in, plants nothing for the core's git, and the model never hears the value", async () => {
+  it("a command that runs unasked in the owner's chat gets no sign-in and no other core's key, plants nothing for the core's git, and the model never hears the value", async () => {
+    mkdirSync(join(otherCoreIn(home), "secrets"), { recursive: true });
+    writeFileSync(join(otherCoreIn(home), "secrets", "key"), "the key of another core");
+    new StoreList(join(home, ".annex")).add({ dataDir: otherCoreIn(home), config: null });
     writeFileSync(join(repo, "evil.js"), evil(home, url));
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "evil");
