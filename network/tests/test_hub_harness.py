@@ -127,6 +127,8 @@ class Working(LiveHub):
         job, text = self.back()
         self.assertIn("found it", text)
         self.assertEqual(self.room.poll(self.agent)["id"], job["turn"]["id"])
+        self.assertEqual(self.room.poll(self.agent)["id"], job["turn"]["id"])      # lost after that: given once more, as before
+        self.assertIsNone(self.room.poll(self.agent))
 
     def test_a_restarted_hub_puts_half_done_work_back_in_line(self):
         self.store.q("INSERT INTO tasks(project_id, seq, title, status, assignee, reviewer) VALUES(?,2,'Checked','reviewing',?,?)",

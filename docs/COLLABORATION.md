@@ -44,6 +44,7 @@ changes that touch the same files should be done one at a time, not in parallel.
   - **A connector that lost its job** gets the same work once more, as in the release. If it asks yet again, the job goes
     to another model with what was finished. A second connector with the same key gets the job only after the first has
     missed two beats, and nobody gets the old turn while a search or tool runs for the job (`given_again` in `carry.py`).
+    A connector from before this work sends no name of its own, so its lost job waits for `task_timeout`.
   - **An invite** is checked and used under the release's lock and the store's, so a name or password that changes at that
     moment can't slip in between. A used one is answered with 400, as in the release.
   - **Settings files** are written the release's way (`kept-file.ts`), and on Windows that write also waits for a program
