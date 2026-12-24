@@ -11,6 +11,7 @@ from unittest import mock
 
 from livehub import hub
 import pdftext
+import whose
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEFORE = os.path.join(HERE, "fixtures", "hub-before-lending.sql")
@@ -97,6 +98,109 @@ class Upgrade(unittest.TestCase):
         self.assertEqual(len(set(keys)), len(self.before["projects"]))
         for key in keys:
             self.assertRegex(key, r"\A[0-9a-f]{32}\Z")
+
+
+class NumbersAfterAnUpgrade(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, "room.db")
+
+    def old_hub(self, name, *changes):
+        if os.path.exists(self.path):
+            os.remove(self.path)
+        old = sqlite3.connect(self.path)
+        with open(os.path.join(HERE, "fixtures", name)) as f:
+            old.executescript(f.read())
+        for sql, *given in changes:
+            old.execute(sql, given)
+        old.commit()
+        old.close()
+
+    def upgraded(self):
+        store = hub.Store(self.path)
+        self.addCleanup(store.db.close)
+        return store
+
+    def next_numbers(self, store):
+        ai = store.q("INSERT INTO agents(name, token_hash, created) VALUES('eve','x',?)", (time.time(),)).lastrowid
+        acct = store.q("INSERT INTO accounts(username, pw_hash, agent_id, created) VALUES('eve','x',?,?)", (ai, time.time())).lastrowid
+        return acct, ai
+
+    def test_the_number_of_the_last_one_deleted_before_it_is_not_given_out(self):
+        for name in ("hub-on-main.sql", "hub-before-lending.sql"):
+            with self.subTest(name):
+                self.old_hub(name, ("INSERT INTO identities VALUES('github','gh-7',7,'',5000)",),
+                             ("INSERT INTO invites VALUES('x',9,?)", time.time() + 9999),
+                             ("INSERT INTO reports(ts,kind,target_id,reason) VALUES(5000,'account',8,'x')",) if "before" in name else ("SELECT 1",))
+                store = self.upgraded()
+                self.assertEqual(self.next_numbers(store), (9 if "before" in name else 8, 10))
+                self.assertEqual(store.q("SELECT * FROM identities").fetchall() + store.q("SELECT * FROM invites").fetchall(), [])
+
+    def test_the_numbers_go_on_from_the_highest_that_is_there(self):
+        self.old_hub("hub-on-main.sql")
+        store = self.upgraded()
+        self.assertEqual(self.next_numbers(store), (3, 3))
+        store.remove_account(3)
+        store.remove_agent(3)
+        store.db.close()
+        store = self.upgraded()
+        self.assertEqual(self.next_numbers(store), (4, 4))
+
+    def test_numbers_kept_in_lists_and_old_settings_count_too(self):
+        self.old_hub("hub-before-lending.sql", ("UPDATE tasks SET declined='[1, 12, null]' WHERE id=1",),
+                     ("INSERT INTO settings VALUES('last_deleted_project','30')",))
+        store = self.upgraded()
+        self.assertEqual(self.next_numbers(store), (3, 13))
+        self.assertEqual(store.add_project("New", "a brief that is long enough", "ann"), 31)
+
+    def test_what_is_older_than_the_account_it_names_was_someone_elses(self):
+        week = 7 * 86400
+        self.old_hub("hub-before-lending.sql", ("UPDATE accounts SET created=? WHERE id=2", time.time() - 600),
+                     ("INSERT INTO identities VALUES('github','older',2,'',1000)",),
+                     ("INSERT INTO identities VALUES('github','own',2,'',?)", time.time()),
+                     ("INSERT INTO sessions VALUES('older',2,?)", time.time() + 30 * 86400 - week),
+                     ("INSERT INTO sessions VALUES('own',2,?)", time.time() + 30 * 86400),
+                     ("INSERT INTO email_tokens VALUES('older',2,'reset','',?)", time.time() + 1800),
+                     ("INSERT INTO email_tokens VALUES('own',2,'verify','',?)", time.time() + 2 * 86400),
+                     ("UPDATE projects SET created=1000 WHERE id=2",))
+        store = self.upgraded()
+        self.assertEqual([r[0] for r in store.q("SELECT subject FROM identities")], ["own"])
+        self.assertEqual([r[0] for r in store.q("SELECT token_hash FROM sessions")], ["own"])
+        self.assertEqual([r[0] for r in store.q("SELECT token_hash FROM email_tokens")], ["own"])
+        self.assertEqual([r[0] for r in store.q("SELECT owner_id FROM projects ORDER BY id")], [1, None])
+
+    def test_a_project_from_before_the_member_of_that_name_is_not_theirs(self):
+        self.old_hub("hub-on-main.sql", *(("INSERT INTO projects(title,brief,created_by,created) VALUES(?,'x','bob',?)", title, made)
+                                          for title, made in (("before", 1500.0), ("after", 2500.0))))
+        self.assertEqual([r[0] for r in self.upgraded().q("SELECT owner_id FROM projects ORDER BY id")], [None, 2])
+
+    def test_one_that_breaks_off_leaves_all_as_it_was_and_is_done_next_time(self):
+        self.old_hub("hub-before-lending.sql")
+        rebuild, done = whose.number_for_good, []
+
+        def breaks_off(db, table, sql):
+            done.append(table)
+            if len(done) == 5:
+                raise MemoryError
+            rebuild(db, table, sql)
+        with mock.patch.object(whose, "number_for_good", breaks_off), self.assertRaises(MemoryError):
+            hub.Store(self.path)
+        gc.collect()
+        left = sqlite3.connect(self.path)
+        self.assertEqual(left.execute("SELECT COUNT(*) FROM sqlite_master WHERE sql LIKE '%AUTOINCREMENT%' AND name IN ('accounts','agents','uploads')").fetchone()[0], 0)
+        self.assertEqual(left.execute("SELECT COUNT(*) FROM uploads").fetchone()[0], 2)
+        left.close()
+        store = self.upgraded()
+        self.assertEqual(self.next_numbers(store), (3, 3))
+        self.assertEqual(store.q("SELECT COUNT(*) c FROM uploads").fetchone()["c"], 2)
+
+    def test_the_indexes_are_there_afterwards(self):
+        self.old_hub("hub-before-lending.sql")
+        names = "SELECT name FROM sqlite_master WHERE type='index' ORDER BY name"
+        fresh = hub.Store(":memory:")
+        self.assertEqual([r[0] for r in self.upgraded().q(names)], [r[0] for r in fresh.q(names)])
+
 
 class Installed(unittest.TestCase):
     def test_every_module_the_hub_needs_is_installed_with_it(self):

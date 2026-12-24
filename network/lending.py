@@ -12,7 +12,7 @@ LENT_KEPT_SECONDS = 3 * 86400
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS lent_time (
-    id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL, started REAL NOT NULL, ended REAL);
+    id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, started REAL NOT NULL, ended REAL);
 CREATE INDEX IF NOT EXISTS lent_time_agent ON lent_time(agent_id, started);
 """
 

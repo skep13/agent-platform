@@ -41,7 +41,7 @@ VERBS = ("open", "click", "type", "press", "scroll", "run", "wait", "read", "loo
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shop_tools (
-    id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, account_id INTEGER,      -- account_id NULL: ours
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, account_id INTEGER,      -- account_id NULL: ours
     author TEXT NOT NULL,
     live TEXT NOT NULL DEFAULT '',              -- the approved version ('' until the first approval)
     pending TEXT NOT NULL DEFAULT '',           -- a version waiting for the host
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS shop_tools (
     version INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0,
     reporters TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', created REAL, updated REAL);
 CREATE TABLE IF NOT EXISTS shots (              -- pictures of the shared desktop, one per step
-    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, ts REAL NOT NULL);
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS shots_run ON shots(run_id);
 """
 

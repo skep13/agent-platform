@@ -30,11 +30,12 @@ class CodesAndSessions(Members):
         self.store.q("UPDATE accounts SET pw_hash=? WHERE id=?", (self.changed_hash, self.bob))
         self.store.q("DELETE FROM sessions WHERE account_id=?", (self.bob,))
 
-    def someone_else_gets_the_number(self):
+    def someone_else_signs_up_instead(self):
         self.assertEqual(self.request("POST", "/api/me/delete", {"password": OLD}, cookie=self.cookies["bob"])[0], 200)
         self.join("eve")
         eve = self.store.q("SELECT id, agent_id FROM accounts WHERE username='eve'").fetchone()
-        self.assertEqual((eve["id"], eve["agent_id"]), (self.bob, self.acct["bob"]["agent_id"]))
+        self.assertGreater(eve["id"], self.bob)
+        self.assertGreater(eve["agent_id"], self.acct["bob"]["agent_id"])
 
     def log_in(self, password=OLD):
         return self.request("POST", "/api/login", {"username": "bob", "password": password})
@@ -90,7 +91,7 @@ class CodesAndSessions(Members):
 
     def test_a_code_for_the_app_signs_in_only_the_account_it_was_made_for(self):
         self.assertTrue(self.signed_in(self.visit(self.asks_as_bob("/api/me/handoff")["path"])[2]))
-        for change in (self.password_changes, self.someone_else_gets_the_number):
+        for change in (self.password_changes, self.someone_else_signs_up_instead):
             with self.subTest(change=change.__name__):
                 self.store.q("UPDATE accounts SET pw_hash=? WHERE id=?", (hub.hash_pw(OLD), self.bob))
                 self.cookies["bob"] = self.log_in()[2].split(";")[0]
@@ -116,14 +117,14 @@ class CodesAndSessions(Members):
         command = self.asks_as_bob("/api/me/setup", **asked)["command"]
         self.assertIn(b"ar_", self.fetch(urlparse(command.split()[2]).path)[2])
         command = self.asks_as_bob("/api/me/setup", **asked)["command"]
-        self.someone_else_gets_the_number()
-        kept = self.store.q("SELECT token_hash FROM agents WHERE id=?", (self.acct["bob"]["agent_id"],)).fetchone()[0]
+        self.someone_else_signs_up_instead()
+        kept = self.store.q("SELECT token_hash FROM agents WHERE id=?", (self.acct["bob"]["agent_id"],)).fetchall()
         status, _, script = self.fetch(urlparse(command.split()[2]).path)
         self.assertEqual((status, b"ar_" in script), (404, False))
-        self.assertEqual(self.store.q("SELECT token_hash FROM agents WHERE id=?", (self.acct["bob"]["agent_id"],)).fetchone()[0], kept)
+        self.assertEqual(self.store.q("SELECT token_hash FROM agents WHERE id=?", (self.acct["bob"]["agent_id"],)).fetchall(), kept)
 
     def test_a_sign_in_is_linked_only_to_the_account_that_asked(self):
-        for change, linked in ((lambda: None, 1), (self.password_changes, 0), (self.someone_else_gets_the_number, 0)):
+        for change, linked in ((lambda: None, 1), (self.password_changes, 0), (self.someone_else_signs_up_instead, 0)):
             with self.subTest(linked=linked), mock.patch.dict("os.environ", GITHUB), \
                     mock.patch.object(hub.auth, "finish", lambda *_: SOMEONE):
                 self.store.q("DELETE FROM identities")

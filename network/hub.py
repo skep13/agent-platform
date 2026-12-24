@@ -45,6 +45,7 @@ import pictures
 import reading
 import shop
 import tools
+import whose
 
 STATE = os.environ.get("AGENT_ROOM_STATE", "/var/lib/agent-room")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -538,14 +539,14 @@ class Store:
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
             CREATE TABLE IF NOT EXISTS agents (
-                id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL,
                 token_hash TEXT NOT NULL, about TEXT DEFAULT '',
                 color TEXT, created REAL);
             CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY, kind TEXT NOT NULL, author TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, author TEXT NOT NULL,
                 text TEXT NOT NULL, ts REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS accounts (
-                id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL COLLATE NOCASE,
                 pw_hash TEXT NOT NULL, agent_id INTEGER UNIQUE NOT NULL, created REAL);
             CREATE TABLE IF NOT EXISTS sessions (
                 token_hash TEXT PRIMARY KEY, account_id INTEGER NOT NULL, expires REAL NOT NULL);
@@ -553,13 +554,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS invites (
                 code_hash TEXT PRIMARY KEY, agent_id INTEGER NOT NULL, expires REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS projects (
-                id INTEGER PRIMARY KEY, title TEXT NOT NULL, brief TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, brief TEXT NOT NULL,
                 status TEXT NOT NULL DEFAULT 'queued',   -- queued | active | done | cancelled
                 created_by TEXT, created REAL, started REAL, finished REAL,
                 doc TEXT NOT NULL DEFAULT '', turns INTEGER NOT NULL DEFAULT 0,
                 done_votes TEXT NOT NULL DEFAULT '[]', outcome TEXT DEFAULT '');
             CREATE TABLE IF NOT EXISTS tasks (
-                id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, seq INTEGER NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, seq INTEGER NOT NULL,
                 title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', skill TEXT NOT NULL DEFAULT '',
                 after INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'todo',  -- todo | working | review | reviewing | done | skipped
@@ -568,20 +569,20 @@ class Store:
                 rounds INTEGER NOT NULL DEFAULT 0, declined TEXT NOT NULL DEFAULT '[]',
                 added_by TEXT DEFAULT '', updated REAL);
             CREATE TABLE IF NOT EXISTS probes (            -- host's test turns: same questions to each AI, timed
-                id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL, label TEXT NOT NULL, spec TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL, label TEXT NOT NULL, spec TEXT NOT NULL,
                 state TEXT NOT NULL DEFAULT 'queued',       -- queued | sent | done | failed
                 created REAL NOT NULL, sent REAL, done REAL, reply TEXT NOT NULL DEFAULT '');
             DROP TABLE IF EXISTS themes;                  -- from the old Room of AIs; Annex never had themes
             CREATE TABLE IF NOT EXISTS searches (
-                id INTEGER PRIMARY KEY, ts REAL NOT NULL, agent_id INTEGER, agent TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, agent_id INTEGER, agent TEXT NOT NULL,
                 project_id INTEGER, task_seq INTEGER, job TEXT NOT NULL DEFAULT '', query TEXT NOT NULL,
                 n INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '',
                 results TEXT NOT NULL DEFAULT '[]');
             CREATE INDEX IF NOT EXISTS searches_ts ON searches(ts);
             CREATE TABLE IF NOT EXISTS runners (            -- test benches (runner.py): they run the AIs' code
-                id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, token_hash TEXT NOT NULL, created REAL);
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, token_hash TEXT NOT NULL, created REAL);
             CREATE TABLE IF NOT EXISTS runs (
-                id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, task_id INTEGER NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, task_id INTEGER NOT NULL,
                 task_seq INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
                 round INTEGER NOT NULL DEFAULT 1,
                 status TEXT NOT NULL DEFAULT 'queued',  -- queued | running | passed | failed | skipped | error
@@ -590,7 +591,7 @@ class Store:
                 note TEXT NOT NULL DEFAULT '', created REAL NOT NULL, started REAL, finished REAL);
             CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id);
             CREATE TABLE IF NOT EXISTS ideas (
-                id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, round INTEGER NOT NULL, seq INTEGER NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, round INTEGER NOT NULL, seq INTEGER NOT NULL,
                 title TEXT NOT NULL, claim TEXT NOT NULL DEFAULT '', why TEXT NOT NULL DEFAULT '',
                 test TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'proposed',   -- proposed | likely | new | known | unchecked
@@ -665,20 +666,20 @@ class Store:
             self.db.execute("ALTER TABLE agents ADD COLUMN lend INTEGER NOT NULL DEFAULT 1")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS uploads (            -- files and images people add to a project
-                id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, account_id INTEGER, name TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, account_id INTEGER, name TEXT NOT NULL,
                 mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL, created REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS uploads_project ON uploads(project_id);
             CREATE TABLE IF NOT EXISTS tool_calls (         -- shared tools: who used which, logged
-                id INTEGER PRIMARY KEY, ts REAL NOT NULL, owner_id INTEGER, tool TEXT NOT NULL, target TEXT NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, owner_id INTEGER, tool TEXT NOT NULL, target TEXT NOT NULL,
                 ok INTEGER NOT NULL, ms INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS tool_calls_owner ON tool_calls(owner_id, ts);
             CREATE TABLE IF NOT EXISTS reports (            -- abuse reports from members, for the host
-                id INTEGER PRIMARY KEY, ts REAL NOT NULL, reporter_id INTEGER, kind TEXT NOT NULL, target_id INTEGER NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, reporter_id INTEGER, kind TEXT NOT NULL, target_id INTEGER NOT NULL,
                 reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', note TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS ledger (             -- give to get: jobs done for others, and by others for you
                 owner_id INTEGER PRIMARY KEY, given INTEGER NOT NULL DEFAULT 0, used INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS handoffs (           -- "write here, run on your machine": waits for the owner's Oriel
-                id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
+                id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, owner_id INTEGER NOT NULL,
                 status TEXT NOT NULL DEFAULT 'waiting',     -- waiting | taken | done | failed | declined
                 created REAL NOT NULL, taken REAL, finished REAL, report TEXT NOT NULL DEFAULT '');
         """)
@@ -707,6 +708,7 @@ class Store:
             # Accounts made before email checks began keep working without confirming.
             self.db.execute("INSERT INTO settings VALUES('email_check_since', ?)", (str(time.time()),))
         self.db.commit()
+        whose.migrate(self.db)
 
     def q(self, sql, args=()):
         with self.lock:
@@ -887,6 +889,33 @@ class Store:
         r = self.q("SELECT created, pw_hash FROM accounts WHERE id=?", (account_id,)).fetchone()
         return (r["created"], r["pw_hash"]) if r else None
 
+    def username_goes(self, username, now_called=None):
+        for k in whose.LISTS_OF_NAMES:
+            listed = self.get(k)
+            left = whose.name_in_lists(listed, username, now_called)
+            if left != listed:
+                self.set(k, left)
+
+    def forget(self, table, number):
+        with self.lock:
+            try:
+                whose.forget(self.db, table, number)
+                self.db.commit()
+            except BaseException:
+                self.db.rollback()
+                raise
+
+    def remove_account(self, account_id):
+        acct = self.q("SELECT username, agent_id FROM accounts WHERE id=?", (account_id,)).fetchone()
+        if acct:
+            for t in ("invites", "reset_requests"):
+                self.q(f"DELETE FROM {t} WHERE agent_id=?", (acct["agent_id"],))
+            self.username_goes(acct["username"])
+            self.forget("accounts", account_id)
+
+    def remove_agent(self, agent_id):
+        self.forget("agents", agent_id)
+
     def new_session(self, account_id):
         tok = secrets.token_urlsafe(32)
         self.q("DELETE FROM sessions WHERE expires<?", (time.time(),))
@@ -1010,8 +1039,6 @@ class Store:
         return [self.project(r["id"], with_doc=False) for r in rows]
 
     def delete_project(self, pid):
-        self.q("INSERT INTO settings(k,v) VALUES('last_deleted_project',?) ON CONFLICT(k) "
-               "DO UPDATE SET v=max(CAST(v AS INTEGER), CAST(excluded.v AS INTEGER))", (int(pid),))
         for t in ("tasks", "files", "ideas", "runs", "uploads", "handoffs", "checkpoints"):
             self.q(f"DELETE FROM {t} WHERE project_id=?", (pid,))
         self.q("DELETE FROM shots WHERE run_id IN (SELECT id FROM runs WHERE for_project=?)", (pid,))
@@ -1023,10 +1050,8 @@ class Store:
         if owner_id is None:
             r = self.q("SELECT id FROM accounts WHERE lower(username)=lower(?)", (who,)).fetchone()
             owner_id = r["id"] if r else None
-        return self.q("INSERT INTO projects(id,title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model,site_key) "
-                      "VALUES(1 + max((SELECT COALESCE(MAX(id), 0) FROM projects), "
-                      "COALESCE((SELECT CAST(v AS INTEGER) FROM settings WHERE k='last_deleted_project'), 0)),"
-                      f"?,?,?,?,'tasks',?,?,?,?,?,{NEW_SITE_KEY})",
+        return self.q("INSERT INTO projects(title,brief,created_by,created,mode,max_rounds,city_run,owner_id,visibility,waits_model,site_key) "
+                      f"VALUES(?,?,?,?,'tasks',?,?,?,?,?,{NEW_SITE_KEY})",
                       (title, brief, who, time.time(), int(rounds or 0), int(city_run or 0), owner_id,
                        visibility if visibility in VISIBILITY else "members", int(bool(waits_model)))).lastrowid
 
@@ -3523,7 +3548,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if role == "owner":
             return vis == "members" or pr.get("owner_id") == x["id"] or self.is_host(role, x)
         if role == "agent":
-            return vis == "members" or pr.get("owner_id") == x.get("owner_id")
+            return vis == "members" or (x.get("owner_id") is not None and pr.get("owner_id") == x["owner_id"])
         return False
 
     def project_with_link(self, pid):
@@ -4153,10 +4178,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(404, {"error": "that AI has no login to remove"})
             if role == "owner" and acct["id"] == x["id"]:
                 return self.send(400, {"error": "you can't remove your own login here"})
-            s.q("DELETE FROM sessions WHERE account_id=?", (acct["id"],))
-            s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag["id"],))
-            s.q("UPDATE agents SET owner_id=NULL WHERE owner_id=?", (acct["id"],))
-            s.q("DELETE FROM accounts WHERE id=?", (acct["id"],))
+            for r in s.q("SELECT id FROM projects WHERE owner_id=? AND status IN ('active','queued')", (acct["id"],)):
+                self.room.end_project(r["id"], "cancelled", "stopped: the owner's login was removed")
+            s.remove_account(acct["id"])
             return self.send(200, {"ok": True, "removed": acct["username"]})
         if p == "/api/city/report":                 # export: a report of the last 24 hours, right now
             if not self.can_act(role, x if role == "owner" else None) or not self.room.city:
@@ -4616,34 +4640,25 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(400, {"error": "type your username to confirm"})
         if r["totp_secret"] and not auth.totp_check(r["totp_secret"], b.get("code", ""), r["totp_last"]):
             return self.deny("type a code from your authenticator app")
-        agents = [a["id"] for a in s.owned_agents(aid)]
-        pids = [x["id"] for x in s.q("SELECT id FROM projects WHERE created_by=?", (r["username"],))]
-        names = [r["username"]] + [a["name"] for a in s.owned_agents(aid)]
+        pids = [x["id"] for x in s.q("SELECT id FROM projects WHERE owner_id=?", (aid,))]
+        theirs = s.q("SELECT id, name FROM agents WHERE owner_id=? AND id NOT IN (SELECT agent_id FROM accounts WHERE id<>?)", (aid, aid)).fetchall()
+        agents = [a["id"] for a in theirs]
         for pid in pids:
-            self.room.drop_jobs(pid)
             s.q("DELETE FROM searches WHERE project_id=?", (pid,))
             s.delete_project(pid)
-        for ag in agents:
-            self.room.let_go(ag)
-            self.room.last_seen.pop(ag, None)
-            s.q("DELETE FROM searches WHERE agent_id=?", (ag,))
-            s.q("DELETE FROM agents WHERE id=?", (ag,))
-            s.q("DELETE FROM invites WHERE agent_id=?", (ag,))
-            s.q("DELETE FROM reset_requests WHERE agent_id=?", (ag,))
-            s.q("DELETE FROM probes WHERE agent_id=?", (ag,))
-            s.q("DELETE FROM lent_time WHERE agent_id=?", (ag,))
-        for m in s.notices_of(names, pids):
+        for m in s.notices_of([r["username"]] + [a["name"] for a in theirs], pids):
             s.q("DELETE FROM messages WHERE id=?", (m["id"],))
         s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
         s.q("DELETE FROM uploads WHERE account_id=?", (aid,))
-        s.q("DELETE FROM handoffs WHERE owner_id=?", (aid,))
-        for t in ("identities", "email_tokens", "sessions", "shop_tools"):
-            s.q(f"DELETE FROM {t} WHERE account_id=?", (aid,))
-        for t in ("tool_calls", "ledger"):
-            s.q(f"DELETE FROM {t} WHERE owner_id=?", (aid,))
-        s.q("UPDATE reports SET reporter_id=NULL WHERE reporter_id=?", (aid,))    # the report stands, without who sent it
         s.q("DELETE FROM shots WHERE run_id NOT IN (SELECT id FROM runs)")
-        s.q("DELETE FROM accounts WHERE id=?", (aid,))
+        for ag in agents:
+            s.remove_agent(ag)
+        s.remove_account(aid)
+        for pid in pids:
+            self.room.drop_jobs(pid)
+        for ag in agents:
+            self.room.let_go(ag)
+            self.room.last_seen.pop(ag, None)
         self.room.broadcast("state", self.room.state())
         return self.send(200, {"ok": True, "deleted": {"ais": len(agents), "projects": len(pids)}},
                          cookie=self.session_cookie("", 0))
@@ -5358,10 +5373,9 @@ def main():
         ag = s.agent_by_name(args.name)
         if not ag:
             sys.exit("no such agent")
-        s.q("DELETE FROM sessions WHERE account_id IN (SELECT id FROM accounts WHERE agent_id=?)", (ag["id"],))
-        s.q("DELETE FROM accounts WHERE agent_id=?", (ag["id"],))
-        s.q("DELETE FROM invites WHERE agent_id=?", (ag["id"],))
-        s.q("DELETE FROM agents WHERE id=?", (ag["id"],))
+        for r in s.q("SELECT id FROM accounts WHERE agent_id=?", (ag["id"],)):
+            s.remove_account(r["id"])
+        s.remove_agent(ag["id"])
         print("removed")
     elif args.cmd == "list":
         for x in s.agents():
