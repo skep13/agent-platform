@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Task, TaskEvent } from "../src/api";
 import { TaskView, type TaskActions } from "../src/App";
-import { reasonForNoPicture } from "../src/task-browser";
+import { BrowserPanel, reasonForNoPicture } from "../src/task-browser";
 
 const at = "2026-12-23T00:00:00.000Z";
 const opened = (title: string, address = "https://shop.example/a?b=1"): TaskEvent => ({ type: "browser", at, phase: "page", address, title });
@@ -27,6 +27,12 @@ describe("a job's browser on its page", () => {
     vi.stubGlobal("fetch", async () => answers.shift());
     expect([await reasonForNoPicture("/a"), await reasonForNoPicture("/a"), await reasonForNoPicture("/a")]).toEqual(["This page holds a secret", "", ""]);
     vi.unstubAllGlobals();
+  });
+
+  it("says why there is no picture in its place, and nothing once there is one", () => {
+    const view = (hasPicture: boolean) => renderToStaticMarkup(createElement(BrowserPanel, { page: { title: "Shop", address: "https://shop.example/" }, url: "/picture", hasPicture, reason: "This page holds a secret" }));
+    expect(view(false)).toMatch(/<img[^>]* hidden=""[^>]*\/><p class="muted">This page holds a secret<\/p>/);
+    expect(view(true)).not.toMatch(/hidden|This page holds a secret/);
   });
 
   it("has no panel when there is no browser, when it closed or when the job is over", () => {

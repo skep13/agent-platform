@@ -24,6 +24,28 @@ export async function reasonForNoPicture(url: string): Promise<string> {
   return error;
 }
 
+interface BrowserPanelProps {
+  page: { title: string; address: string };
+  url: string;
+  hasPicture: boolean;
+  reason: string;
+  onPicture?: () => void;
+  onNoPicture?: () => void;
+}
+
+export function BrowserPanel({ page, url, hasPicture, reason, onPicture, onNoPicture }: BrowserPanelProps) {
+  return (
+    <section className="result task-browser" aria-label="The job's browser">
+      <h2>Browser</h2>
+      <p>{page.title || "A page with no title"}</p>
+      <p className="muted task-browser-address">{page.address}</p>
+      <img src={url} alt={`The page now: ${page.title || page.address}`} hidden={!hasPicture} onLoad={onPicture} onError={onNoPicture} />
+      {!hasPicture && reason && <p className="muted">{reason}</p>}
+      <p className="muted">You can only watch here. The job asks you before it types, presses a button or leaves the sites you listed.</p>
+    </section>
+  );
+}
+
 export function TaskBrowser({ task }: { task: Task }) {
   const page = openPage(task);
   const [turn, setTurn] = useState(0);
@@ -41,14 +63,5 @@ export function TaskBrowser({ task }: { task: Task }) {
     setHasPicture(false);
     void reasonForNoPicture(url).then(setReason, () => setReason(""));
   };
-  return (
-    <section className="result task-browser" aria-label="The job's browser">
-      <h2>Browser</h2>
-      <p>{page.title || "A page with no title"}</p>
-      <p className="muted task-browser-address">{page.address}</p>
-      <img src={url} alt={`The page now: ${page.title || page.address}`} hidden={!hasPicture} onLoad={() => setHasPicture(true)} onError={noPicture} />
-      {!hasPicture && reason && <p className="muted">{reason}</p>}
-      <p className="muted">You can only watch here. The job asks you before it types, presses a button or leaves the sites you listed.</p>
-    </section>
-  );
+  return <BrowserPanel page={page} url={url} hasPicture={hasPicture} reason={reason} onPicture={() => setHasPicture(true)} onNoPicture={noPicture} />;
 }
