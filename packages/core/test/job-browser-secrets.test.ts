@@ -127,7 +127,9 @@ describe.runIf(Boolean(findChrome()) && jailAvailable() && CHROME_STARTS_BEHIND_
     expect(profilesIn(env.profiles)).not.toContain(profile);
     expect(shieldFolders().length).toBeLessThan(before.length);
   });
+});
 
+describe.runIf(Boolean(findChrome()) && jailAvailable())("a job's browser that was open when the first secret came", { timeout: TIMEOUT_MS }, () => {
   it("is listed when it started before the first secret, and is closed at its next step once one is stored", async () => {
     const { save } = storeWith(false);
     const env = await world({ "shop.example/": page("<p>Forty engines</p>") });
