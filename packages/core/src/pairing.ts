@@ -39,6 +39,10 @@ export class PairingCodes {
     return { code, expires: new Date(expiresAt).toISOString() };
   }
 
+  get isWaiting(): boolean {
+    return this.waiting !== null && this.now() < this.waiting.expiresAt;
+  }
+
   redeem(typed: string): string | null {
     const waiting = this.waiting;
     if (!waiting) return null;

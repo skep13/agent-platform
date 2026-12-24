@@ -535,7 +535,9 @@ describe("second review fixes", () => {
     expect(subscriptionSources("subscription/claude-code")).toMatchObject({ code: "default" });
     const runner = new EvalRunner(registry, new EvalStore(config.dataDir), new JobQueue({ perModel: 2, models: {}, agingMinutes: 0 }), async (req) => req.model === "small" ? "WRONG" : correct(req.messages[1]!.content));
     const run = runner.start({ models: ["fake/big", "fake/tiny", "fake/small"] });
+    expect(runner.isRunning).toBe(true);
     await runner.wait(run.id);
+    expect(runner.isRunning).toBe(false);
     expect(run.results.filter((r) => r.model === "fake/tiny").every((r) => r.score === 1)).toBe(true);
     expect(registry.list().find((m) => m.id === "fake/tiny")!.scoreSources!.code).toBe("eval");
     for (const skill of SKILLS) expect(registry.pick("worker", skill)?.id).toBe("fake/big");

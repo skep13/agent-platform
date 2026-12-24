@@ -9,6 +9,7 @@ import { normalizeConfig } from "../src/config.js";
 import { Guard } from "../src/guard.js";
 import { consentCovers, consentTo } from "../src/cloud-consent.js";
 import { writeMemory } from "../src/knowledge.js";
+import { writeYou } from "../src/you.js";
 import type { ChatFn, ToolCall, TurnRequest } from "../src/llm.js";
 import { ProjectStore } from "../src/projects.js";
 import { Registry } from "../src/registry.js";
@@ -479,6 +480,21 @@ describe("a local-only chat with no local model", () => {
     expect(text).toContain("which one was it");
     expect(sent.messages.filter((m) => m.role === "tool").map((m) => m.content)).toEqual([OTHER_WORK_LEFT_OUT, "a\n"]);
     expect(JSON.stringify((await later.chats.get(id)).messages)).toContain("pinch of mace");
+  });
+
+  it("keeps the owner's profile here after a yes, since the question does not name it, and gives it to a local model", async () => {
+    const away = await chatSetup();
+    writeYou(away.home, { name: "Sam Example" });
+    const { id } = await away.chats.create({ data: "local-only" });
+    const { question } = await away.follow(id);
+    const answered = away.chats.ask(id, "hello");
+    away.chats.answerApproval(id, (await question()).id, "once");
+    await answered;
+    expect(JSON.stringify(away.turns[0]!.messages)).not.toContain("Sam Example");
+    const here = await chatSetup([]);
+    writeYou(here.home, { name: "Sam Example" });
+    await here.chats.ask((await here.chats.create({ data: "local-only" })).id, "hello");
+    expect(JSON.stringify(here.turns[0]!.messages)).toContain("Sam Example");
   });
 
   it("is refused at once when nobody is watching", async () => {

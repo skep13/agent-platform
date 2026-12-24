@@ -131,6 +131,19 @@ describe("a one-time code", () => {
     expect(codes.redeem(late)).toBeNull();
   });
 
+  it("holds off a restart until it is used or has ended", () => {
+    const clock = { now: 0 };
+    const codes = new PairingCodes(() => clock.now);
+    expect(codes.isWaiting).toBe(false);
+    const { code } = codes.make("phone");
+    expect(codes.isWaiting).toBe(true);
+    codes.redeem(code);
+    expect(codes.isWaiting).toBe(false);
+    codes.make("phone");
+    clock.now += CODE_MINUTES * 60_000;
+    expect(codes.isWaiting).toBe(false);
+  });
+
   it("is thrown away after too many wrong tries", () => {
     const codes = new PairingCodes();
     const { code } = codes.make("phone");

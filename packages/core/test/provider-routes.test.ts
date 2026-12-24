@@ -81,7 +81,7 @@ describe("connecting models from the page", () => {
 
   it("refuses a name in use, a bad address and what is not in the list", async () => {
     const c = core("owner", {}, [{ id: "local", baseUrl: "http://127.0.0.1:1/v1" }]);
-    for (const body of [{ id: "local", baseUrl: "http://a/v1" }, { id: "x", baseUrl: "file:///etc" }, { id: "../x", baseUrl: "http://a/v1" }, { service: "nope", apiKey: "k" }, { service: "openai" }, { found: "nope" }]) {
+    for (const body of [{ id: "local", baseUrl: "http://a/v1" }, { id: "x", baseUrl: "file:///etc" }, { id: "../x", baseUrl: "http://a/v1" }, { service: "nope", apiKey: "k" }, { service: "openai" }, { found: "nope" }, { id: "subscription", baseUrl: "http://a/v1" }]) {
       expect((await c.call("POST", "", body)).status, JSON.stringify(body)).toBe(400);
     }
     expect((await c.call("DELETE", "/local")).body.error).toContain("config.yaml");

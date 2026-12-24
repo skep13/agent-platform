@@ -11,6 +11,7 @@ import { streamSSE } from "hono/streaming";
 import { parseJobBrowser } from "./job-browser-policy.js";
 import { previewPolicy } from "./previews.js";
 import { mountPairing } from "./pairing-routes.js";
+import type { PairingCodes } from "./pairing.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
 import type { Model, Registry } from "./registry.js";
@@ -172,6 +173,7 @@ export interface AppExtras {
   mounts?: RouteMount[];
   push?: PushService;
   webhook?: WebhookReceiver;
+  pairing?: PairingCodes;
   doctorChecks?: () => Promise<DoctorCheck[]>;
 }
 
@@ -472,7 +474,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     });
   }
 
-  mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name) });
+  mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name), ...(extras.pairing ? { codes: extras.pairing } : {}) });
 
   app.get("/api/info", (c) =>
     c.json({ name: config.brand.name, version: VERSION, auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),

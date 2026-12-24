@@ -1,3 +1,5 @@
+import { isWorkGoingOn } from "./at-work.js";
+import { PairingCodes } from "./pairing.js";
 import { keepUntrustedGitFoldersIn } from "./git-hardening.js";
 import { jailAvailable, protectFromJail } from "./jail.js";
 import { keepStoredSecretsFromCommands, StoreList } from "./known-stores.js";
@@ -327,9 +329,10 @@ if (watchers.loadProblem) console.warn(watchers.loadProblem);
 watchers.start();
 assistant?.scheduler.start();
 connectors.start(connectorController.signal);
+const pairing = new PairingCodes();
 const updates = new Updates({
   file: join(annexHome, "updates.json"),
-  busy: () => tasks.list().some((t) => t.status === "queued" || t.status === "running") || (chats?.list().some((c) => c.status !== "idle") ?? false) || runs.list().some((r) => r.status === "running"),
+  busy: () => isWorkGoingOn({ tasks, chats, runs, evals, pairing }),
   restart: () => void shutdown(RESTART_CODE),
 });
 if (!startedByApp) updates.start();
@@ -350,6 +353,7 @@ closeParts = () => {
 };
 const app = createApp(config, registry, tasks, auth, chats, assistant && { ...assistant, home: annexHome }, undefined, annexHome, path, connectors, evals, projects, {
   push,
+  pairing,
   ...(webhook ? { webhook } : {}),
   mounts: [guideRoutes(), updateRoutes(updates), providerRoutes({ providers: config.providers, registry, book: providerBook }), runRoutes(runs, alerts), secretRoutes(secrets.store, secrets.isOwnerKnown), watcherRoutes(watchers), bottleneckRoutes(currentBottlenecks), shareRoutes({ shares, tasks, ...(chats ? { chats } : {}), previews, server: config.server, privateNames: [homedir(), annexHome, config.dataDir, ...tasks.repos().map((r) => r.path)] }), annexRoutes(annex, config.tasks.workspace ? (prompt) => tasks.create(prompt, { tier: "ask", interactive: true }).id : undefined)],
   doctorChecks: async () => [...cloudDoctorChecks(config.providers, registry.providers()), ...(await opsDoctorChecks({ alerts, runs, watchers, trackers: trackerSetup.trackers, trackerProblems: trackerSetup.problems, quietHours: config.quietHours, bottlenecks: currentBottlenecks }))],

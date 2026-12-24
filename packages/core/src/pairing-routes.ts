@@ -16,7 +16,7 @@ export interface PairingDeps {
   auth: Auth | undefined;
   server: Config["server"];
   tokenEnded: (name: string) => void;
-  now?: () => number;
+  codes?: PairingCodes;
 }
 
 async function bodyOf(c: Context): Promise<Record<string, unknown>> {
@@ -24,8 +24,7 @@ async function bodyOf(c: Context): Promise<Record<string, unknown>> {
   return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
 }
 
-export function mountPairing(app: Hono<Env>, { auth, server, tokenEnded, now }: PairingDeps): void {
-  const codes = new PairingCodes(now);
+export function mountPairing(app: Hono<Env>, { auth, server, tokenEnded, codes = new PairingCodes() }: PairingDeps): void {
   const limitBody = bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.json({ error: "request body is too large" }, 413) });
   const withAuth = (handler: (c: Context<Env>, tokens: Auth) => Response | Promise<Response>) => async (c: Context<Env>) => {
     c.header("cache-control", "no-store");
