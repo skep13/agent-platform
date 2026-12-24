@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import { jobBrowserTools } from "../src/job-browser-tools.js";
 import { DEFAULT_COMMAND_POLICY, type Tool, type ToolContext, type ToolResult } from "../src/tools.js";
 
 const PROFILES = mkdtempSync(join(tmpdir(), "annex-jb-"));
+const FONT_LIST = join(PROFILES, "fonts");
 export const TIMEOUT_MS = 90_000;
 const PUBLIC = "127.0.0.1";
 const PRIVATE = "::1";
@@ -158,6 +159,11 @@ export const page = (body: string, title = "Shop") => `<!doctype html><title>${t
 export const profilesIn = (dir: string): string[] => readdirSync(dir).filter((name) => name.startsWith("profile-"));
 
 export const closers: (() => unknown)[] = [];
+export function newProfilesWithFonts(profiles: string): string {
+  if (existsSync(FONT_LIST)) cpSync(FONT_LIST, join(profiles, "fonts"), { recursive: true });
+  return profiles;
+}
+
 export const removeProfiles = (): void => rmSync(PROFILES, { recursive: true, force: true });
 
 export async function closeWorlds(): Promise<void> {

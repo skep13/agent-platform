@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { findChrome } from "../src/browser.js";
 import { clearProfiles } from "../src/job-browser.js";
-import { closeWorlds, drive, page, processesWith, profilesIn, removeProfiles, TIMEOUT_MS, until, world, type DriveOptions, type Pages } from "./job-browser-world.js";
+import { closeWorlds, drive, newProfilesWithFonts, page, processesWith, profilesIn, removeProfiles, TIMEOUT_MS, until, world, type DriveOptions, type Pages } from "./job-browser-world.js";
 
 afterEach(closeWorlds);
 afterAll(removeProfiles);
@@ -54,7 +54,7 @@ describe.runIf(Boolean(findChrome()))("the life of a job's browser, with real Ch
   });
 
   it("starts from a data folder with a long path, and keeps its other files in a short one that goes too", async () => {
-    const profiles = join(mkdtempSync(join(tmpdir(), "annex-job-long-")), "a-long-folder-name".repeat(6));
+    const profiles = newProfilesWithFonts(join(mkdtempSync(join(tmpdir(), "annex-job-long-")), "a-long-folder-name".repeat(6)));
     const w = await world({ "shop.example/": page("<p>Hello</p>") }, { profiles });
     expect((await w.use("browser_open", { url: w.at("shop.example/") })).output).toContain("Hello");
     if (process.platform === "win32") return;
