@@ -38,6 +38,15 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Privacy, cookies and a shorter README
+
+- `brand/choices/choices.js` asks about optional browser storage on the hub and the websites. Anything new that saves
+  something in the browser there must check `mayKeep()`, be added to its `OPTIONAL` list and to the policy's table.
+- The policy says what the code does. A new table, log, company or time limit means changing `network/static/privacy.html`,
+  `docs/legal/data-record.md` and `TERMS_CHANGED` in `hub.py` with it.
+- The README's details moved to `docs/FEATURES.md`, `USING.md` and `CLOUD-MODELS.md`; `docs/README.md` lists every document.
+- The two records in `docs/legal` are drafts for the owner to approve. The hub needs its `contact` setting filled in.
+
 ### 2026-12-24 · Claude · Snow theme, and the bug check merged
 
 - `brand/snow` (see `brand/README.md`) is used by the hub, the websites and Oriel. The hub's copies in `network/static`

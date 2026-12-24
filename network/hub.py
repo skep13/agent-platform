@@ -2814,6 +2814,7 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/offline.html": ("offline.html", "text/html; charset=utf-8"),
     "/annex.css": ("annex.css", "text/css; charset=utf-8"),
+    "/choices.js": ("choices.js", "text/javascript; charset=utf-8"),
     "/snow.js": ("snow.js", "text/javascript; charset=utf-8"),
     **{f"/snow/{n}.svg": (f"snow/{n}.svg", "image/svg+xml")
        for n in ("flakes-dark", "flakes-light", "flakes-far-dark", "flakes-far-light")},
@@ -2832,7 +2833,7 @@ class Server(ThreadingHTTPServer):
 
 
 HEAD_PAGES = ("/", "/home.html", "/room", "/room/", "/index.html", "/healthz")
-TERMS_CHANGED = 1797897600        # 2026-12-22: when the terms or privacy policy last changed in a way that matters
+TERMS_CHANGED = 1798070400        # 2026-12-24: when the terms or privacy policy last changed in a way that matters
 GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
@@ -3612,7 +3613,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css", "/snow.js") else "public, max-age=86400")
+            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css", "/choices.js", "/snow.js") else "public, max-age=86400")
             if p == "/sw.js":
                 self.send_header("Service-Worker-Allowed", "/")
             self.end_headers()

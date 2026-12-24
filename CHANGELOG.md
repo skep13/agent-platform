@@ -12,6 +12,11 @@ The first release.
 - **Snow** on the websites, Annex and Oriel: pixel art flakes fall behind the page, in dark and light. It comes on by itself from
   December to February. Turn it on or off with **Snow** in the menu, in Oriel's settings or at the foot of a page; the choice stays in that
   browser. It holds still if your system asks for less motion.
+- **You choose what is saved in your browser.** Accept or decline once for all our sites, and change it with **Cookies** at
+  the foot of a page. Nothing optional is saved until you accept.
+- **A clearer privacy policy and terms:** what is kept, why and for how long, which companies help, and how to object,
+  complain, or report illegal content.
+- Oriel carries its own fonts, so opening it no longer contacts Google.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel

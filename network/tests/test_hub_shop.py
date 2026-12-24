@@ -403,7 +403,19 @@ class Shop(LiveHub):
         self.assertIn(f"{hub.DEFAULTS['keep_logs_days']} days. Runs", page)
         self.assertIn(f"<td>{hub.DEFAULTS['keep_shots_days']} days</td>", page)
         self.assertIn(f"for {hub.SESSION_DAYS} days", page)
-        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/snow.js"])     # nothing from anyone else
+        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/choices.js", "/snow.js"])     # nothing from anyone else
+
+    def test_everything_saved_in_the_browser_is_asked_about_and_declared(self):
+        script = self.fetch("/choices.js")[2].decode()
+        optional = set(re.findall(r'"([^"]+)"', re.search(r"OPTIONAL = \[(.*?)\]", script).group(1)))
+        policy = self.fetch("/privacy")[2].decode()
+        for name in optional | {"ar-key", "ar_session", "ar_oauth", "ar_choices", "annex-shell"}:
+            self.assertIn(f"<code>{name}</code>", policy)
+        for p in ("/", "/room", "/board", "/tools", "/desktop", "/privacy", "/terms", "/help", "/admin"):
+            page = self.fetch(p)[2].decode()
+            self.assertLess(page.index("/choices.js"), page.index("/snow.js"), p)      # it decides what the rest may save
+            self.assertNotIn("serviceWorker", page, p)
+            self.assertLessEqual(set(re.findall(r'store\.set\("([^"]+)"', page)), optional | {"ar-key"}, p)
 
     # ---- signing up
     def test_a_new_account_goes_straight_to_projects(self):

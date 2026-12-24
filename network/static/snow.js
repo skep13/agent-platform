@@ -1,5 +1,5 @@
 // Turns the snow theme on or off. By itself it snows from December to February; the switch on each page
-// overrides that, and the choice stays in this browser. Runs as a plain script and as a module.
+// overrides that, and the choice stays in this browser if the visitor allows it (brand/choices). Runs as a plain script and as a module.
 (() => {
   const root = document.documentElement;
   let chosen = null;
@@ -11,7 +11,7 @@
     dispatchEvent(new Event("snow"));
   };
   window.setSnow = (on) => {
-    try { localStorage.setItem("snow", on ? "on" : "off"); } catch { /* for this visit only, then */ }
+    if (window.mayKeep?.() !== false) try { localStorage.setItem("snow", on ? "on" : "off"); } catch { /* for this visit only, then */ }
     show(on);
   };
   show(chosen ? chosen === "on" : winter);

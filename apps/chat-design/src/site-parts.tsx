@@ -251,7 +251,7 @@ export function Footer() {
     ["Products", [ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
     ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Contributing", CONTRIBUTING), web("Issues", ISSUES)]],
     ["Company", [ours("About", "roa", "about"), web("Annex status", BOARD), web("Help", SUPPORT)]],
-    ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), web("Security", SECURITY)]],
+    ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), <button type="button" data-choices="" className={link}>Cookies</button>, web("Security", SECURITY)]],
   ];
   return (
     <footer>

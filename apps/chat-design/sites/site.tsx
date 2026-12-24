@@ -3,6 +3,7 @@ import { createRoot, hydrateRoot } from "react-dom/client";
 import "@fontsource-variable/jetbrains-mono";
 import "@fontsource-variable/fraunces";
 import "../src/styles.css";
+import "../../../brand/choices/choices.js";
 import "../../../brand/snow/snow.js";
 import { HOSTS, INSTALL } from "../src/links";
 import { Global } from "../src/Global";
