@@ -372,7 +372,7 @@ stacked on #47, since merged and live):
   lead model that reads the whole project and can send tasks back once; links to a project's pages that stop
   when it goes private or is hidden; sign-in and setup codes that stop when the password changes or the
   account is deleted; numbers of accounts and models that are never given out again, and live pages that end with the
-  session. How each works is in
+  session; an upgrade that checks for free space before it starts. How each works is in
   [network/README.md](../network/README.md).
 
 Still open: safeguarding if under-18s ever join (the terms say 18+ for now).

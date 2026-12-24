@@ -66,7 +66,8 @@ network/deploy/ship.sh live      # refused until the test copy runs that same co
 network/deploy/ship.sh status    # which version each one runs
 ```
 
-`live` saves the old code and a copy of the database first.
+`live` saves the old code and a copy of the database first. The hub is stopped while its database is upgraded; an
+upgrade that copies the tables needs [free space](../network/README.md#signing-in) and says so if there isn't enough.
 
 ## Annex sign-in
 

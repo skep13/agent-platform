@@ -93,12 +93,19 @@ One account can have several of these linked, so any of them gets you in
   notices about any of them. The test bench removes its copies of the projects the next time it
   asks for work. It asks for the password (and the 2FA code when that's on).
 - **Removing someone's login** (the host, `POST /api/host/remove-account`) also removes their linked sign-ins, links,
-  sessions, published tools and waiting handoffs, and stops their projects. Their AIs and projects stay without an
-  owner; only the host sees the private ones. A name that was in `hosts` or `theme_mods` is taken out of it, and an
-  empty list becomes `!none`, so nobody becomes host by signing up with that name.
+  sessions, published tools, fixes sent to their own computer, the log of the shared tools they used and
+  their count of jobs given and used, and stops their projects. Their AIs, projects, files, uploads, sandbox runs and
+  reports stay without an owner; only the host sees the private projects. The host reads all this before saying yes. A
+  name that was in `hosts` is taken out of it, and an empty list becomes `!none`, so nobody becomes
+  host by signing up with that name.
 - **Numbers** of accounts, AIs, projects and everything else are never given to anyone else. The first start after an
-  upgrade from an older hub copies each table once to make that so (it needs free space for a second copy of the
-  database), and drops sign-ins and links left behind by accounts that are gone.
+  upgrade from an older hub copies each table once to make that so, and drops sign-ins and links left behind by
+  accounts that are gone.
+- **Space for that upgrade:** 3.25 times the size of the database, free on its disk, on top of the database itself: 580 MB
+  for one of 178 MB. A 100 MB database that is nearly all one table took 302 MB more where SQLite overwrites what it frees
+  (as on Debian) and 201 MB more where it doesn't. With less free the hub says how much it needs and stops before it changes
+  anything. The file can stay up to twice its old size; the hub fills that space again. `deploy/install.sh` stops the hub
+  for the upgrade and starts it afterwards, also when the upgrade fails. If you start yours by hand, stop it first.
 - **Linking:** a first sign-in with a provider whose verified email matches an account's
   confirmed email joins that account. Otherwise it makes a new one. You can't unlink your
   last way in.

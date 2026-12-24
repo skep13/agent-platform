@@ -58,6 +58,23 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · What removing a login takes with it, and space for the upgrade
+
+- The host's *Remove* now lists what is deleted, stopped and kept (`removeLoginWords` in `index.html`).
+  `test_hub_whose.py` removes a login that has something in every table and fails when a table loses rows that the list
+  doesn't name, or the list names something that stays.
+- The upgrade that copies the tables needs up to 3.02 times the database in free space, not once: the copy, the
+  write-ahead log, and the freed pages, which SQLite overwrites on Debian. `whose.check_room` asks for 3.25 times before
+  anything is changed and stops with the numbers. A later upgrade that copies tables should go through it too.
+- `deploy/install.sh` stops the hub before the upgrade and starts it afterwards, also when it fails. It used to say
+  "already initialised" whatever went wrong; now the reason is shown and the installer fails. The new code is in place by
+  then, so after a failed upgrade the service tries again every 3 seconds, and is up once there is space.
+- Left alone: the nightly backup opens the database too, so one that starts while the installer is still fetching
+  packages would do the upgrade with the old hub running.
+- Tried: a 176 MB database on a disk of 700 MB (stops, changes nothing) and of 800 MB (upgrades).
+- Not tried: `install.sh` on a real machine with systemd (its commands were stood in for), the dialog on a running hub
+  (it was only drawn in a browser, without the stylesheet), a larger database, `npm run check`.
+
 ### 2026-12-24 · drew-codes-things · Numbers that are never given out again
 
 - A deleted account's or model's number went to the next one, and with it whatever still named it: after the host
