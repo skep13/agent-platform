@@ -1,6 +1,7 @@
 """N2: the network's queue, priority rules, reviews only from another owner, who sees a project."""
 import time
 import unittest
+from unittest import mock
 
 from livehub import LiveHub, hub
 
@@ -51,6 +52,33 @@ class Queue(LiveHub):
         self.room.work_round(self.store.active_projects())
         self.assertEqual(self.job_of(ann)["task_id"], tid)
         self.assertEqual(self.job_of(bob)["project_id"], pid, "Bob's idle AI helps, since he lends it")
+
+    def test_a_test_question_with_no_text_doesnt_stop_the_projects(self):
+        ann = self.online("ann")
+        self.store.set_tryout(ann, state="done")
+        pid, tid = self.project("ann")
+        self.store.q("INSERT INTO probes (agent_id, label, spec, created) VALUES (?,?,?,?)",
+                     (ann, "bad", '{"messages": [{"role": "user", "content": "hello"}]}', time.time()))
+        self.room.tick()
+        self.assertEqual(self.job_of(ann)["task_id"], tid)
+        self.assertEqual(self.store.q("SELECT state FROM probes").fetchone()["state"], "failed")
+
+    def test_one_broken_step_or_project_doesnt_stop_the_others(self):
+        ann, bob = self.online("ann"), self.online("bob")
+        for a in (ann, bob):
+            self.store.set_tryout(a, state="done")
+        broken, _ = self.project("ann")
+        fine, tid = self.project("bob")
+        work_tick = self.room.work_tick
+
+        def sometimes(p, phase=None):
+            if p["id"] == broken:
+                raise KeyError("title")
+            return work_tick(p, phase=phase)
+        with mock.patch.object(self.room, "work_tick", sometimes), mock.patch.object(self.room, "probe_tick", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):            # still said out loud, once everything has had its turn
+                self.room.tick()
+        self.assertEqual(self.job_of(bob)["task_id"], tid)
 
     def test_a_task_everyone_passed_on_is_offered_again_and_then_skipped(self):
         ann, bob = self.online("ann"), self.online("bob")

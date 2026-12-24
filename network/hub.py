@@ -2146,6 +2146,11 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
                     b["run"] = None
             self.bench_done(self.s.run(rid))
 
+    def work_on_projects(self):
+        projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
+        if projects:
+            self.work_round(projects)
+
     def work_round(self, projects):
         """One pass over every running project. Priority (NETWORK.md):
         1. your project, your model: each owner's own AIs work on their own projects first;
@@ -2167,12 +2172,14 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             self.job_failed(job, ag, f"{ag['name']} ran out of time")
         if self.s.get("paused") == "1":
             return
-        for p in projects:
-            self.work_tick(p, phase="own")
-        for p in sorted(projects, key=lambda p: (*self.share_order(p.get("owner_id")), p["id"])):
+
+        def shared(p):
             fresh = self.s.project(p["id"])
             if fresh and fresh["status"] == "active":
                 self.work_tick(fresh, phase="shared")
+        order = sorted(projects, key=lambda p: (*self.share_order(p.get("owner_id")), p["id"]))
+        self.each([functools.partial(self.work_tick, p, phase="own") for p in projects]
+                  + [functools.partial(shared, p) for p in order])
 
     def may_read(self, a, p):
         return p["visibility"] != "private" or (p["owner_id"] is not None and a["owner_id"] == p["owner_id"])
@@ -2702,6 +2709,9 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             if not a or a["id"] not in on or a["id"] in busy or not self.within_hours(a):
                 continue
             spec = json.loads(r["spec"])
+            if not all(isinstance(m, dict) and isinstance(m.get("text"), str) for m in spec["messages"]):
+                self.s.q("UPDATE probes SET state='failed', done=?, reply='(its messages have no text)' WHERE id=?", (now, r["id"]))
+                continue
             kind = "work" if spec.get("kind") == "work" else "chat"
             guide = (WORK_GUIDE if kind == "work" else GUIDELINES).format(name=a["name"]) + (NO_BENCH if kind == "work" else "")
             turn = {"id": secrets.token_hex(8), "kind": kind, "agent_id": a["id"], "agent_name": a["name"],
@@ -2906,27 +2916,38 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
         return random.choice(pool[:2])
 
     def run(self):
+        said, at = "", 0.0
         while True:
             time.sleep(1)
             try:
                 self.tick()
             except Exception as e:                  # keep the room alive
-                print("scheduler error:", repr(e), file=sys.stderr, flush=True)
+                where = traceback.extract_tb(e.__traceback__)[-1]
+                line = f"scheduler error: {e!r} in {where.name}, line {where.lineno}"
+                if line != said or time.time() - at > 600:      # the same one every second would bury the rest
+                    print(line, file=sys.stderr, flush=True)
+                    said, at = line, time.time()
+
+    @staticmethod
+    def each(steps):
+        """Run every step, even when one fails, so one bad row can't stop the rest. The first error is raised at the end."""
+        first = None
+        for step in steps:
+            try:
+                step()
+            except Exception as e:
+                first = first or e
+        if first:
+            raise first
 
     def tick(self):
-        self.settle_clear_vote()
-        self.settle_lent()
-        self.drop_silent()
-        self.tryout_tick()
-        self.probe_tick()
-        self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
-        self.prune()
-        for held in (Handler.limiter, Handler.registrations, Handler.reset_mails, Handler.signup_networks, Handler.reset_networks):
-            held.forget()
-        self.ensure_project()
-        projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
-        if projects:
-            return self.work_round(projects)
+        self.each([
+            self.settle_clear_vote, self.settle_lent, self.drop_silent, self.tryout_tick, self.probe_tick,
+            self.bench_tick,                        # a direct run nobody finished mustn't hold its owner up
+            self.prune,
+            *(held.forget for held in (Handler.limiter, Handler.registrations, Handler.reset_mails,
+                                       Handler.signup_networks, Handler.reset_networks)),
+            self.ensure_project, self.work_on_projects])
         return                                      # Annex Network: projects only, no free conversation
         now = time.time()
         if self.s.get("paused") == "1" or now < self.next_turn_at:
@@ -5492,8 +5513,8 @@ def main():
             sys.exit("no such agent")
         items = json.load(sys.stdin if args.file == "-" else open(args.file))
         for it in items:
-            if not it.get("messages"):
-                sys.exit("each test needs messages")
+            if not it.get("messages") or not all(isinstance(m, dict) and isinstance(m.get("text"), str) for m in it["messages"]):
+                sys.exit('each test needs messages, each with a "text"')
             s.q("INSERT INTO probes (agent_id, label, spec, created) VALUES (?,?,?,?)",
                 (ag["id"], str(it.get("label") or "test")[:60], json.dumps(it), time.time()))
         print(f"queued {len(items)} test turn(s) for {ag['name']}; they go out while the hub runs and it's free")
