@@ -67,6 +67,16 @@ describe("annex code", () => {
     expect(r.out).toContain("Applied.");
   });
 
+  it("fails when the task failed, so a script can tell, and not when the owner stopped it", async () => {
+    const ends = (status: Task["status"]) => {
+      const { client } = fakeClient();
+      client.task = async () => ({ ...base, status, events: [] }) as Task;
+      return codeSession(client, "fix sum", {}, () => undefined, {}, { reconnectDelayMs: 0 });
+    };
+    await expect(ends("failed")).rejects.toThrow("Task 11111111 failed.");
+    await expect(ends("stopped")).resolves.toBeUndefined();
+  });
+
   it("sends 'always' and 'no' as such", async () => {
     expect((await run(["a", "x"])).calls).toEqual(expect.arrayContaining(["answer ab12 always", "reject"]));
     expect((await run(["n", "k"])).calls).toContain("answer ab12 deny");

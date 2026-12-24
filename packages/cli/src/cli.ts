@@ -143,6 +143,7 @@ export async function codeSession(client: Client, request: string, options: { re
   for (;;) {
     const current = await watchTask(client, task.id, show, watchOptions);
     await answering;
+    if (current.status === "failed") throw new RequestError(`Task ${shortId(current.id)} failed.`);
     if (current.status !== "awaiting_approval") {
       print(`Task ${shortId(current.id)} ${current.status}.`);
       return;

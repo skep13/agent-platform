@@ -170,6 +170,19 @@ class RunsOutOfRoom(unittest.TestCase):
         self.assertEqual(self.ask(("", "length"), bad, ("whole", "stop")), "whole")
         self.assertNotIn("chat_template_kwargs", self.sent[2])
 
+    def test_a_slow_model_with_no_time_left_does_better_on_its_next_try(self):
+        self.ask(("", "length"), task_timeout=0)                    # too late to ask again now
+        self.assertEqual(len(self.sent), 1)
+        self.assertEqual(self.ask(("whole", "stop")), "whole")
+        self.assertEqual((self.sent[0]["max_tokens"], self.sent[0]["chat_template_kwargs"]), (12000, {"enable_thinking": False}))
+
+    def test_that_next_try_works_on_a_server_without_the_thinking_switch(self):
+        self.ask(("", "length"), task_timeout=0)
+        bad = connector.urllib.error.HTTPError("http://x", 400, "unknown field", {}, None)
+        self.assertEqual(self.ask(bad, ("whole", "stop")), "whole")
+        self.assertNotIn("chat_template_kwargs", self.sent[1])
+        self.assertEqual(self.sent[1]["max_tokens"], 12000)
+
     def test_a_long_chat_message_is_left_alone(self):
         self.assertEqual(self.ask(("a long story", "length"), kind="chat"), "a long story")
         self.assertEqual(len(self.sent), 1)

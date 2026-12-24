@@ -70,9 +70,40 @@ export function stripThinking(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^[\s\S]*<\/think>/, "").trim();
 }
 
-function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+/** How long a model may say nothing at all. A model on the owner's own machine can be loading, or busy with someone else's work. */
+export const QUIET_MS = 10 * 60_000;
+
+/** Node's fetch gives up by itself after five quiet minutes. The clock below decides instead. */
+function patient(): object {
+  new Headers(); // loads Node's fetch, which sets up its connections on first use
+  const own = (globalThis as Record<symbol, unknown>)[Symbol.for("undici.globalDispatcher.1")] as { constructor: new (options: object) => unknown } | undefined;
+  if (own?.constructor?.name !== "Agent") return {}; // the owner set up a proxy of their own: leave it be
+  return { dispatcher: (patientAgent ??= new own.constructor({ headersTimeout: 0, bodyTimeout: 0 })) };
+}
+let patientAgent: unknown;
+
+interface Clock {
+  signal: AbortSignal;
+  /** Something arrived, so the wait starts again. A limit the caller set counts from the start and is not moved. */
+  heard: () => void;
+  stop: () => void;
+}
+
+function startClock(signal: AbortSignal | undefined, limitMs: number | undefined): Clock {
+  const late = new AbortController();
+  const ms = limitMs ?? QUIET_MS;
+  const span = ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.max(1, Math.round(ms / 1000))} s`;
+  const giveUp = () => late.abort(new DOMException(`nothing came from the model for ${span}; it may be loading, or busy with other work`, "TimeoutError"));
+  let timer = setTimeout(giveUp, ms);
+  return {
+    signal: signal ? AbortSignal.any([signal, late.signal]) : late.signal,
+    heard: () => {
+      if (limitMs !== undefined || late.signal.aborted) return;
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, ms);
+    },
+    stop: () => clearTimeout(timer),
+  };
 }
 
 /** One non-streaming chat completion over the OpenAI-compatible API. */
@@ -82,31 +113,37 @@ export const chat: ChatFn = async (req) => {
     const credentials = adapterCredentials(req.provider);
     return (await adapter).chat(req, credentials);
   }
-  const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: headers(req.provider),
-    body: JSON.stringify({
-      model: req.model,
-      messages: req.messages.map(chatWire),
-      temperature: req.temperature ?? 0.3,
-      max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
-      stream: false,
-      ...(req.json ? { response_format: { type: "json_object" } } : {}),
-    }),
-    signal: withTimeout(req.signal, req.timeoutMs ?? 300_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
+  const clock = startClock(req.signal, req.timeoutMs);
+  try {
+    const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: headers(req.provider),
+      body: JSON.stringify({
+        model: req.model,
+        messages: req.messages.map(chatWire),
+        temperature: req.temperature ?? 0.3,
+        max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
+        stream: false,
+        ...(req.json ? { response_format: { type: "json_object" } } : {}),
+      }),
+      signal: clock.signal,
+      ...patient(),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
+    }
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string; reasoning_content?: string } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+    };
+    const usage = reportedUsage(data.usage);
+    if (usage) req.onUsage?.(usage);
+    const content = data.choices?.[0]?.message?.content ?? "";
+    return stripThinking(content);
+  } finally {
+    clock.stop();
   }
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string; reasoning_content?: string } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-  };
-  const usage = reportedUsage(data.usage);
-  if (usage) req.onUsage?.(usage);
-  const content = data.choices?.[0]?.message?.content ?? "";
-  return stripThinking(content);
 };
 
 /** Lists the model ids a provider serves. */
@@ -202,7 +239,7 @@ interface StreamDelta {
   choices?: { finish_reason?: string | null; delta?: { content?: string | null; tool_calls?: { index?: number; id?: string; function?: { name?: string; arguments?: string } }[] } }[];
 }
 
-async function readStream(res: Response, onText: (delta: string) => void): Promise<Turn> {
+async function readStream(res: Response, onText: (delta: string) => void, heard: () => void): Promise<Turn> {
   const filter = new ThinkFilter();
   let content = "";
   let sawData = false;
@@ -211,6 +248,7 @@ async function readStream(res: Response, onText: (delta: string) => void): Promi
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let usage: Usage | undefined;
   for await (const data of sseData(res.body!)) {
+    heard();
     if (data === "[DONE]") {
       finished = true;
       break;
@@ -253,39 +291,45 @@ export const chatTurn: TurnFn = async (req) => {
     const credentials = adapterCredentials(req.provider);
     return (await adapter).turn(req, credentials);
   }
-  const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: headers(req.provider),
-    body: JSON.stringify({
-      model: req.model,
-      messages: req.messages.map(toWire),
-      temperature: req.temperature ?? 0.2,
-      max_tokens: req.maxTokens ?? TURN_MAX_TOKENS,
-      stream: req.onText !== undefined,
-      ...(req.tools?.length
-        ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
-        : {}),
-    }),
-    signal: withTimeout(req.signal, req.timeoutMs ?? 300_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    if (req.tools?.length && (res.status === 400 || res.status === 422 || res.status === 501) && /tool|function/i.test(body)) {
-      throw new ToolsUnsupportedError(body.slice(0, 160));
+  const clock = startClock(req.signal, req.timeoutMs);
+  try {
+    const res = await fetch(`${req.provider.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: headers(req.provider),
+      body: JSON.stringify({
+        model: req.model,
+        messages: req.messages.map(toWire),
+        temperature: req.temperature ?? 0.2,
+        max_tokens: req.maxTokens ?? TURN_MAX_TOKENS,
+        stream: req.onText !== undefined,
+        ...(req.tools?.length
+          ? { tools: req.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })) }
+          : {}),
+      }),
+      signal: clock.signal,
+      ...patient(),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      if (req.tools?.length && (res.status === 400 || res.status === 422 || res.status === 501) && /tool|function/i.test(body)) {
+        throw new ToolsUnsupportedError(body.slice(0, 160));
+      }
+      throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
     }
-    throw new ModelHttpError(`${req.provider.id}/${req.model}: HTTP ${res.status} ${body.slice(0, 200)}`, res.status, retryAfter(res));
+    if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
+    if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return await readStream(res, req.onText, clock.heard);
+    const data = (await res.json()) as {
+      usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+      choices?: { finish_reason?: string | null; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
+    };
+    const message = data.choices?.[0]?.message;
+    const toolCalls = (message?.tool_calls ?? []).map((c, i) => ({
+      id: c.id || `call_${i}`,
+      name: c.function?.name ?? "",
+      arguments: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}),
+    }));
+    return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage), ...(data.choices?.[0]?.finish_reason === "length" ? { cut: true } : {}) };
+  } finally {
+    clock.stop();
   }
-  if (req.onText && /text\/event-stream/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
-  if (req.onText && res.body && !/json/i.test(res.headers.get("content-type") ?? "")) return readStream(res, req.onText);
-  const data = (await res.json()) as {
-    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
-    choices?: { finish_reason?: string | null; message?: { content?: string | null; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[];
-  };
-  const message = data.choices?.[0]?.message;
-  const toolCalls = (message?.tool_calls ?? []).map((c, i) => ({
-    id: c.id || `call_${i}`,
-    name: c.function?.name ?? "",
-    arguments: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}),
-  }));
-  return { content: stripThinking(message?.content ?? ""), toolCalls, usage: reportedUsage(data.usage), ...(data.choices?.[0]?.finish_reason === "length" ? { cut: true } : {}) };
 };

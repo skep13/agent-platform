@@ -18,6 +18,9 @@ The first release.
 - **Choose where a new chat works** beside the message box: your shared files, or a project it can edit. Before, that
   needed the `/code` command.
 - A chat that is waiting for the model says so, and for how long.
+- **Slow models are no longer cut off.** Oriel used to stop a reply after five minutes, even one still being written. Now it
+  gives up only when nothing has come from the model for ten minutes.
+- `annex code` exits with 1 when the task failed. It used to exit with 0.
 - **termius-servers** in the skills store: Oriel lists your SSH servers and runs commands on them, asking first. Termius
   can import the same list.
 - **Libraries.** The model list, the router and the agent loop are packages you can use in your own project, each with
@@ -54,7 +57,8 @@ The first release.
 - **Models can work on bigger projects.** They can open and search the project's files before they answer, and hand
   in a small edit instead of the whole file. An edit that doesn't fit is sent back with the lines that are there, and
   so is a second hand-in with nothing changed.
-- The connector waits and asks again when your model server is restarting or busy. Get a fresh copy to have this.
+- The connector waits and asks again when your model server is restarting or busy. A slow model that runs out of room
+  gets twice as much on its next try, without thinking first. Get a fresh copy to have this.
 - **Help** (`/help`): a guide to Annex and Oriel that answers questions typed in plain words. It isn't an AI, and
   what you type stays in your browser.
 - First steps on the Projects page, which tick themselves off, and a short tour of the menu.

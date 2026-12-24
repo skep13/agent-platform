@@ -703,7 +703,7 @@ export class ChatService {
       if (result.stopReason === "model_error") this.emit(l, { type: "error", message: `${result.error ?? "The model stopped answering."} What it did so far is kept: say "continue" to carry on.` });
       else this.emit(l, { type: "done", summary: result.summary, stopReason: result.stopReason, ...(result.checks ? { checks: result.checks } : {}) });
     } catch (e) {
-      if (l.takingNotes) l.history.push(...[expanded, ...read].map((content) => ({ role: "user" as const, content })), { role: "assistant", content: "(No answer: the model could not be reached.)" });
+      if (l.takingNotes) l.history.push(...[expanded, ...read].map((content) => ({ role: "user" as const, content })), { role: "assistant", content: e instanceof Error && e.name === "TimeoutError" ? "(No answer: the model took too long.)" : "(No answer: the model could not be reached.)" });
       this.keepUnreadNotes(l);
       this.emit(l, { type: "error", message: signal.aborted ? "Stopped." : e instanceof Error ? e.message : String(e) });
     } finally {
