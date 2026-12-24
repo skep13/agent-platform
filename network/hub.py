@@ -77,7 +77,7 @@ def page_policy(body):
     own = " ".join(sorted({"'sha256-" + base64.b64encode(hashlib.sha256(s).digest()).decode() + "'"
                            for s in re.findall(rb"<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>", body, re.S)}))
     return (f"default-src 'self'; script-src 'self' {own}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-            "font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
+            "font-src 'self' data:; frame-src 'self' https://helper.roomofais.xyz; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'")
 
 
 DEFAULTS = {
@@ -2994,6 +2994,7 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/offline.html": ("offline.html", "text/html; charset=utf-8"),
     "/annex.css": ("annex.css", "text/css; charset=utf-8"),
     "/choices.js": ("choices.js", "text/javascript; charset=utf-8"),
+    "/ask.js": ("ask.js", "text/javascript; charset=utf-8"),
     "/snow.js": ("snow.js", "text/javascript; charset=utf-8"),
     **{f"/snow/{n}.svg": (f"snow/{n}.svg", "image/svg+xml")
        for n in ("flakes-dark", "flakes-light", "flakes-far-dark", "flakes-far-light")},
@@ -3880,7 +3881,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css", "/choices.js", "/snow.js") else "public, max-age=86400")
+            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css", "/choices.js", "/ask.js", "/snow.js") else "public, max-age=86400")
             if p == "/sw.js":
                 self.send_header("Service-Worker-Allowed", "/")
             self.end_headers()

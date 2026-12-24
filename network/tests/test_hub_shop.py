@@ -410,7 +410,16 @@ class Shop(LiveHub):
         self.assertIn(f"{hub.DEFAULTS['keep_logs_days']} days. Runs", page)
         self.assertIn(f"<td>{hub.DEFAULTS['keep_shots_days']} days</td>", page)
         self.assertIn(f"for {hub.SESSION_DAYS} days", page)
-        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/choices.js", "/snow.js"])     # nothing from anyone else
+        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/choices.js", "/snow.js", "/ask.js"])     # nothing from anyone else
+
+    def test_the_help_button_is_on_the_pages_but_not_over_the_apps_menu(self):
+        for p in ("/", "/board", "/tools", "/desktop", "/privacy", "/terms", "/help"):
+            self.assertIn('src="/ask.js"', self.fetch(p)[2].decode(), p)
+        self.assertNotIn("/ask.js", self.fetch("/room")[2].decode())
+        status, headers, script = self.fetch("/ask.js")
+        self.assertEqual(status, 200)
+        self.assertIn(b"roomofais", script)
+        self.assertIn("frame-src 'self' https://helper.roomofais.xyz;", hub.page_policy(b""))
 
     def test_everything_saved_in_the_browser_is_asked_about_and_declared(self):
         script = self.fetch("/choices.js")[2].decode()

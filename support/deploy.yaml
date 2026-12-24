@@ -1,0 +1,91 @@
+# The help assistant in Kubernetes: the model, and the page with its rules (server.py). Neither can reach the internet, and
+# only the page can reach the model. See docs/HOSTING.md for the files and names it expects.
+apiVersion: v1
+kind: Namespace
+metadata: {name: helper}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: model, namespace: helper}
+spec:
+  podSelector: {matchLabels: {app: model}}
+  policyTypes: [Ingress, Egress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: helper}}}], ports: [{port: 8080}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: helper, namespace: helper}
+spec:
+  podSelector: {matchLabels: {app: helper}}
+  policyTypes: [Ingress, Egress]
+  ingress: [{from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: roomofais}}}], ports: [{port: 8090}]}]
+  egress:
+    - {to: [{podSelector: {matchLabels: {app: model}}}], ports: [{port: 8080}]}
+    - {to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}], ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: model, namespace: helper}
+spec: {selector: {app: model}, ports: [{port: 8080}]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: helper, namespace: helper}
+spec: {selector: {app: helper}, ports: [{port: 8090}]}
+---
+# gpt-oss 20B on the processor. It keeps the guide in memory between questions (swa-full), so an answer starts quickly.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: model, namespace: helper}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: model}}
+  template:
+    metadata: {labels: {app: model}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: model
+          image: ghcr.io/ggml-org/llama.cpp@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
+          args: [-m, /model/gpt-oss-20b-MXFP4.gguf, --host, 0.0.0.0, --port, "8080", -c, "20480", --parallel, "2", --threads, "4", --swa-full, --no-mmap, --jinja, --no-webui, --log-disable]
+          resources: {limits: {memory: 15Gi}, requests: {memory: 13Gi, cpu: 100m}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10, timeoutSeconds: 5}
+          startupProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10, failureThreshold: 180}
+          volumeMounts:
+            - {name: model, mountPath: /model, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: model, hostPath: {path: /srv/model, type: Directory}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: helper, namespace: helper}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: helper}}
+  template:
+    metadata: {labels: {app: helper}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: helper
+          image: python:3.13-alpine
+          command: [python3, -B, /app/server.py]
+          env:
+            - {name: MODEL_URL, value: "http://model:8080"}
+            - {name: GUIDE, value: /app/guide.md}
+            - {name: BIND, value: 0.0.0.0}
+          resources: {limits: {memory: 128Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          readinessProbe: {httpGet: {path: /, port: 8090}, periodSeconds: 10}
+          volumeMounts: [{name: app, mountPath: /app, readOnly: true}]
+      volumes:
+        - {name: app, configMap: {name: app}}

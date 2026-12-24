@@ -2,7 +2,7 @@
 // available offline. API calls, sign-in and live streams always go to the network,
 // so nothing private is ever cached.
 const CACHE = "annex-shell-v8";
-const SHELL = ["/", "/room", "/help", "/annex.css", "/choices.js", "/snow.js", "/fonts/fraunces.woff2", "/fonts/jetbrains-mono.woff2", "/manifest.webmanifest", "/icons/annex.svg", "/icons/annex-192.png", "/offline.html"];
+const SHELL = ["/", "/room", "/help", "/annex.css", "/choices.js", "/snow.js", "/ask.js", "/fonts/fraunces.woff2", "/fonts/jetbrains-mono.woff2", "/manifest.webmanifest", "/icons/annex.svg", "/icons/annex-192.png", "/offline.html"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -26,7 +26,7 @@ self.addEventListener("fetch", e => {
     }).catch(() => caches.match(url.pathname).then(r => r || caches.match("/offline.html"))));
     return;
   }
-  if (url.pathname === "/annex.css" || url.pathname === "/choices.js" || url.pathname === "/snow.js") {        // like the pages: current when online, cached when offline
+  if (url.pathname === "/annex.css" || url.pathname === "/choices.js" || url.pathname === "/snow.js" || url.pathname === "/ask.js") {        // like the pages: current when online, cached when offline
     e.respondWith(fetch(req).then(r => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(url.pathname, copy)); }
       return r;

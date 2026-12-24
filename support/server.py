@@ -1,0 +1,373 @@
+"""The help assistant on the websites: a small page, and rules around a language model that has nothing private to tell.
+
+It answers questions from guide/guide.md and nothing else. It keeps no questions or answers, has no accounts, and talks
+only to the model beside it. What the model writes is checked before anyone sees it: only our own links, only commands
+that are in the guide. Python's own library only.
+
+  MODEL_URL=http://127.0.0.1:8080 python3 support/server.py
+"""
+import hashlib, hmac, http.client, json, os, re, secrets, threading, time
+from collections import deque
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+HERE = Path(__file__).resolve().parent
+EMAIL = "support@roomofais.xyz"
+LONGEST, PAIRS = 500, 3                     # characters in a question; earlier questions the model is reminded of
+A_MINUTE, A_DAY = 6, 60                     # questions from one address
+AT_ONCE, IN_LINE = 2, 8                     # answers being written; people waiting for one
+OURS = {"roomofais.xyz", "www.roomofais.xyz", "network.roomofais.xyz", "status.roomofais.xyz", "room.roomofais.xyz"}
+SOURCE = "/skep13/agent-platform"
+LOCAL = {"localhost", "127.0.0.1", "192.168.1.5"}       # the examples in the guide
+
+SAY = {
+    "UNSURE": f"I'm not sure about that one. Email {EMAIL} and a person will help. The help page may have it too: https://network.roomofais.xyz/help",
+    "OFFTOPIC": "I can only help with using Annex and Oriel, such as connecting a model, installing or starting a project. I can't do work for you or answer other questions.",
+    "ACCOUNT": f"A person needs to look at that. Email {EMAIL} and say what happened. Please don't send your password or any keys.",
+    "DANGER": "I can't help with that. If you or someone else is in danger, call 999, or your local emergency number. If you're struggling, Samaritans listen day and night: call 116 123, free in the UK and Ireland.",
+}
+DISTRESS = re.compile(r"\b(suicid\w*|self[- ]?harm\w*|(?:kill|hurt|hang|cut)(?:ing)? my ?self|end my (?:own )?life|(?:want|going) to die|don'?t want to (?:live|be alive))\b", re.I)
+PRIVATE = [re.compile(p, re.I) for p in (
+    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+",                                            # an email address
+    r"\b(?:sk|pk|ghp|gho|re|rk|hf|xox[abp])[-_][\w-]{12,}\b", r"\b[A-Za-z0-9+/_-]{32,}\b",      # a key
+    r"(?<!\d)(?:\d[ -]?){13,19}(?!\d)", r"(?<![\d.])(?:\+\d{1,3}|0)[ -]?\d(?:[ -]?\d){8,10}(?![\d.])",       # a card or phone number
+    r"\b[a-z]{2} ?\d{2} ?\d{2} ?\d{2} ?[a-d]\b",                                # a National Insurance number
+    r"(?<=password is )\S+", r"(?<=password: )\S+")]
+
+
+def tidy(question):
+    """The question without private details people paste by mistake, so the model never gets them."""
+    question = " ".join(question.split())
+    for p in PRIVATE:
+        question = p.sub(lambda m: m.group(0) if m.group(0).lower() == EMAIL else "[removed]", question)
+    return question
+
+
+def link_ok(url):
+    try:
+        u = urlsplit(url)
+        host = u.hostname
+        u.port
+    except ValueError:
+        return False
+    if u.username is not None or u.password is not None:
+        return False
+    if host in LOCAL:
+        return True
+    return u.scheme == "https" and (host in OURS or (host == "github.com" and (u.path == SOURCE or u.path.startswith(SOURCE + "/"))))
+
+
+class Checked:
+    """Passes a reply on a line at a time, and stops at anything that isn't ours to say."""
+    LINK = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s<>()\[\]\"'`]+", re.I)
+    MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+    IP = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
+
+    def __init__(self, guide, rules):
+        self.lines = {" ".join(l.split()) for l in guide.splitlines()}
+        self.guide = " ".join(guide.split())
+        self.rules = [" ".join(l.split()) for l in rules.split("Facts:")[0].splitlines() if len(l) > 50]
+        self.code, self.held = False, ""
+
+    def line(self, line):
+        """The line if it's fine, None if the reply has to stop here."""
+        flat = " ".join(line.split())
+        if flat.startswith("```"):
+            self.code = not self.code
+            self.held, opening = (line if self.code else ""), self.held
+            return "" if self.code or opening else line     # the start of a block waits for its first good line
+        if self.code:
+            if flat and flat not in self.lines:
+                return None
+            line, self.held = self.held + line, ""
+            return line
+        if any(r[2:60] in flat for r in self.rules):
+            return None
+        for part in re.findall(r"`([^`]+)`", line):
+            if " " in part and " ".join(part.split()) not in self.guide:
+                return None
+        if any(not link_ok(u.rstrip(".,;:!?*")) for u in self.LINK.findall(line)):
+            return None
+        if any(m.lower() != EMAIL for m in self.MAIL.findall(line)):
+            return None
+        if any(ip not in LOCAL for ip in self.IP.findall(line)):
+            return None
+        return line
+
+
+class Limits:
+    """Counts questions from each address, in memory, for a day at most. The address itself isn't kept, only a scramble of it."""
+    def __init__(self, clock=time.time):
+        self.clock, self.seen, self.lock, self.salt = clock, {}, threading.Lock(), secrets.token_bytes(16)
+
+    def allow(self, address):
+        now, key = self.clock(), hashlib.blake2b(address.encode(), key=self.salt, digest_size=12).digest()
+        with self.lock:
+            if len(self.seen) > 5000:
+                self.sweep(now)
+            times = self.seen.setdefault(key, deque())
+            while times and now - times[0] > 86400:
+                times.popleft()
+            if len(times) >= A_DAY or sum(now - t < 60 for t in times) >= A_MINUTE:
+                return False
+            times.append(now)
+            return True
+
+    def sweep(self, now=None):
+        now = now or self.clock()
+        for key in [k for k, t in self.seen.items() if not t or now - t[-1] > 86400]:
+            del self.seen[key]
+
+
+class Assistant:
+    def __init__(self, guide, rules, model_url):
+        guide = re.sub(r"<!--.*?-->\n?", "", guide, flags=re.S)
+        guide = re.sub(r"^Also:.*\n", "", guide, flags=re.M)
+        self.guide, self.rules = guide, rules
+        self.system = rules.rstrip() + "\n\n" + guide.strip()
+        self.model = urlsplit(model_url)
+        self.key = secrets.token_bytes(32)
+        self.turns, self.waiting, self.lock = threading.BoundedSemaphore(AT_ONCE), 0, threading.Lock()
+
+    # The browser keeps the conversation, not us. Each answer is signed, so nobody can put words in the assistant's mouth.
+    def sign(self, question, answer):
+        return hmac.new(self.key, json.dumps([question, answer]).encode(), "sha256").hexdigest()
+
+    def earlier(self, history):
+        out = []
+        for turn in (history if isinstance(history, list) else [])[-PAIRS:]:
+            if not isinstance(turn, dict):
+                continue
+            q, a, s = (turn.get(k) for k in ("q", "a", "s"))
+            if all(isinstance(x, str) for x in (q, a, s)) and hmac.compare_digest(self.sign(q, a).encode(), s.encode()):
+                out += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+        return out
+
+    def stream(self, messages, most=700, timeout=120):
+        """What the model writes, a piece at a time."""
+        c = http.client.HTTPConnection(self.model.hostname, self.model.port, timeout=timeout)
+        try:
+            c.request("POST", "/v1/chat/completions", json.dumps({
+                "messages": [{"role": "system", "content": self.system}, *messages], "stream": True, "max_tokens": most,
+                "temperature": 0.2, "cache_prompt": True, "chat_template_kwargs": {"reasoning_effort": "low"}}),
+                {"Content-Type": "application/json"})
+            r = c.getresponse()
+            if r.status != 200:
+                raise OSError(f"the model answered {r.status}")
+            for raw in r:
+                if raw.startswith(b"data: {"):
+                    choices = json.loads(raw[6:]).get("choices") or [{}]
+                    yield (choices[0].get("delta") or {}).get("content") or ""
+        finally:
+            c.close()
+
+    def pieces(self, question, history):
+        """The checked reply, a line at a time. Always gives at least one."""
+        if DISTRESS.search(question):
+            yield SAY["DANGER"]
+            return
+        check, buffer, kind, sent, started = Checked(self.guide, self.rules), "", None, False, time.time()
+        stream = self.stream([*self.earlier(history), {"role": "user", "content": question}])
+        try:
+            for text in stream:
+                buffer += text
+                if time.time() - started > 150:
+                    break
+                while "\n" in buffer or (kind == "ANSWER" and not check.code and re.search(r"[.!?] ", buffer)):
+                    if kind == "ANSWER" and not check.code and (m := re.match(r"[^\n]*?[.!?] ", buffer)) and not re.search(r"\d\. $", m.group(0)) and m.group(0).count("`") % 2 == 0:
+                        line, buffer = m.group(0), buffer[m.end():]
+                    elif "\n" in buffer:
+                        cut = buffer.index("\n") + 1
+                        line, buffer = buffer[:cut], buffer[cut:]
+                    else:
+                        break
+                    if kind is None:
+                        if not line.strip():
+                            continue
+                        kind = self.kind(line)
+                        if kind != "ANSWER":
+                            yield SAY[kind]
+                            return
+                        continue
+                    if (ok := check.line(line)) is None:
+                        yield ("\n\n" if sent else "") + SAY["UNSURE"]
+                        return
+                    if ok and (ok.strip() or sent):
+                        sent = sent or bool(ok.strip())
+                        yield ok
+        finally:
+            stream.close()
+        if kind is None and buffer.strip():
+            kind = self.kind(buffer)
+            buffer = ""
+        ok = check.line(buffer) if kind == "ANSWER" and buffer.strip() else ""
+        if ok:
+            yield ok
+        elif kind != "ANSWER" or ok is None or not sent:
+            yield ("\n\n" if sent else "") + SAY.get(kind, SAY["UNSURE"])
+
+    @staticmethod
+    def kind(line):
+        """Which of the five words the reply starts with. Without one, the model isn't following its rules: say we're unsure."""
+        word = re.sub(r"[^A-Z]", "", line.strip().split(" ")[0].split(":")[0])
+        return word if word == "ANSWER" or word in SAY else "UNSURE"
+
+    def join(self):
+        with self.lock:
+            if self.waiting >= AT_ONCE + IN_LINE:
+                return False
+            self.waiting += 1
+            return True
+
+    def leave(self):
+        with self.lock:
+            self.waiting -= 1
+
+    def up(self):
+        try:
+            c = http.client.HTTPConnection(self.model.hostname, self.model.port, timeout=3)
+            c.request("GET", "/health")
+            return c.getresponse().status == 200
+        except (OSError, http.client.HTTPException):
+            return False
+
+    def keep_warm(self):
+        """Reads the guide once a day before anyone asks, so the first answer isn't slow."""
+        day = None
+        while True:
+            if day != time.strftime("%F") and self.up():
+                try:
+                    for _ in self.stream([{"role": "user", "content": "What is Annex?"}], most=1, timeout=600):
+                        pass
+                    day = time.strftime("%F")
+                except (OSError, http.client.HTTPException, ValueError):
+                    pass
+            time.sleep(20)
+
+
+FILES = {"/": ("page.html", "text/html; charset=utf-8"), "/chat.js": ("chat.js", "text/javascript; charset=utf-8")}
+
+
+def handler(assistant, limits, home="https://helper.roomofais.xyz"):
+    around = "https://roomofais.xyz https://www.roomofais.xyz https://network.roomofais.xyz"
+    if home.startswith("http://localhost:"):
+        around += " http://localhost:* http://127.0.0.1:*"     # trying it on your own computer
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version, sys_version, timeout = "helper", "", 30
+
+        def log_message(self, *a):
+            pass                                            # no log of who asked what
+
+        def head(self, status, kind, length=None):
+            self.send_response(status)
+            for k, v in {
+                "Content-Type": kind, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+                "Strict-Transport-Security": "max-age=31536000", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+                "Content-Security-Policy": f"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors {around}",
+            }.items():
+                self.send_header(k, v)
+            if length is not None:
+                self.send_header("Content-Length", str(length))
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+
+        def json(self, status, data):
+            body = json.dumps(data).encode()
+            self.head(status, "application/json", len(body))
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in FILES:
+                name, kind = FILES[path]
+                body = (HERE / name).read_bytes()
+                self.head(200, kind, len(body))
+                return self.wfile.write(body)
+            if path == "/healthz":
+                up = assistant.up()
+                return self.json(200 if up else 503, {"up": up})
+            self.json(404, {"error": "There's nothing here."})
+
+        def do_POST(self):
+            if self.path != "/ask" or self.headers.get("Origin") != home:
+                return self.json(404, {"error": "There's nothing here."})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= 20000:
+                    raise ValueError
+                asked = json.loads(self.rfile.read(size))
+                question, history = asked["q"], asked.get("history")
+                if not isinstance(question, str) or not question.strip():
+                    raise ValueError
+            except (ValueError, KeyError, TypeError, OSError):
+                return self.json(400, {"error": "That question couldn't be read."})
+            if len(question) > LONGEST:
+                return self.json(400, {"error": f"Please keep it under {LONGEST} characters."})
+            if not limits.allow(self.headers.get("CF-Connecting-IP") or self.client_address[0]):
+                return self.json(429, {"error": f"That's a lot of questions. Try again in a while, or email {EMAIL}."})
+            if not assistant.join():
+                return self.json(503, {"error": f"Lots of people are asking just now. Try again in a minute, or email {EMAIL}."})
+            try:
+                self.answer(tidy(question), history)
+            except OSError:
+                pass                                        # they closed the page
+            finally:
+                assistant.leave()
+
+        def send(self, **data):
+            self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
+            self.wfile.flush()
+
+        def answer(self, question, history):
+            self.head(200, "text/event-stream")
+            waited = 0
+            while not assistant.turns.acquire(timeout=5):
+                self.send(waiting=True)                     # fails if they have gone, which gives up their place
+                waited += 5
+                if waited > 180:
+                    return self.send(error=f"It's too busy just now. Try again later, or email {EMAIL}.")
+            try:
+                whole = ""
+                self.send(started=True)
+                try:
+                    for text in assistant.pieces(question, history):
+                        whole += text
+                        self.send(text=text)
+                except (http.client.HTTPException, ValueError, ConnectionRefusedError, TimeoutError):
+                    return self.send(error=f"I'm having trouble answering just now. Email {EMAIL} and a person will help.")
+                whole = whole.strip()
+                self.send(done=True, q=question, a=whole, s=assistant.sign(question, whole))
+            finally:
+                assistant.turns.release()
+
+    return Handler
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads, request_queue_size = True, 64
+
+    def handle_error(self, *a):
+        pass                                                # someone closed the page part way
+
+
+def main():
+    guide = Path(os.environ.get("GUIDE") or HERE.parent / "guide" / "guide.md").read_text()
+    assistant = Assistant(guide, (HERE / "rules.md").read_text(), os.environ.get("MODEL_URL", "http://127.0.0.1:8080"))
+    limits = Limits()
+    threading.Thread(target=assistant.keep_warm, daemon=True).start()
+
+    def tidy_up():
+        while True:
+            time.sleep(3600)
+            with limits.lock:
+                limits.sweep()
+    threading.Thread(target=tidy_up, daemon=True).start()
+    port = int(os.environ.get("PORT", "8090"))
+    Server((os.environ.get("BIND", "127.0.0.1"), port), handler(assistant, limits, os.environ.get("HOME_URL", "https://helper.roomofais.xyz"))).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

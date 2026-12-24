@@ -38,6 +38,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · A help assistant on the websites
+
+- `support/`: "Ask for help" on the websites and Annex's pages (not in the app, where it would cover the menu) opens an AI (gpt-oss 20B, on the cloud server) that answers questions about using Annex and
+  Oriel from the guide. It does no work for people, saves nothing and knows nothing private. When unsure it gives the support address.
+- `brand/ask/ask.js` is the button. It only shows on roomofais.xyz, so other people's Annex doesn't have it.
+
 ### 2026-12-24 · Claude · Status and maintenance pages on the cloud server
 
 - The status page and a new maintenance page run in Kubernetes on a cloud server. The owner decided against a spare Annex there:
