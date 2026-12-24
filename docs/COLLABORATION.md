@@ -38,10 +38,10 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-24 · Claude · Public pages on the cloud server
+### 2026-12-24 · Claude · Status and maintenance pages on the cloud server
 
-- The status page, a new maintenance page and a second copy of the websites run in Kubernetes on a cloud server. The owner decided
-  against a spare Annex there: accounts and projects stay on the hub's own machine.
+- The status page and a new maintenance page run in Kubernetes on a cloud server. The owner decided against a spare Annex there:
+  accounts and projects stay on the hub's own machine.
 
 ### 2026-12-24 · Claude · Everyone chooses a username
 

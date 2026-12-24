@@ -43,9 +43,8 @@ private or you hide it, and never work again. The first update to a hub that kee
 (`site_key`) ends every link from before it, also those of public projects. Tell your members before that
 update: each project's page shows its new link. If that update is cut off, the next start finishes it.
 
-The websites run in two places, the hub's machine and a small Kubernetes on a cloud server, on one tunnel with two
-ends, so they stay up when either is off. `ship.sh sites` updates both. The cloud server also runs the status and
-maintenance pages. It only runs public pages: Annex's accounts and projects are never copied to it.
+The status and maintenance pages run in a small Kubernetes on a cloud server, so they open when the hub's machine is
+off. Nothing else moves there: the websites, and Annex's accounts and projects, stay on the hub's machine.
 
 ## In front of it, at Cloudflare
 
