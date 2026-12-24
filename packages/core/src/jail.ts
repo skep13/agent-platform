@@ -350,7 +350,7 @@ function linuxShield({ file, args, root, isReadOnly, writes, gitFolders, scratch
   const isGoneWithTmp = (p: string): boolean => isInside(PRIVATE_TMP, p) && !isInside(home, p);
   const outside = outermost(stillThere(secrets).filter((p) => !writes.some((top) => isInside(top, p)) && !isGoneWithTmp(p)));
   const cards = opts.isHelper ? [] : readdirSync("/dev").filter((name) => COMPUTING_CARDS.test(name)).map((name) => join("/dev", name));
-  const shown = [...(isReadOnly ? [root!] : []), ...programFolders(file, [...hidden, PRIVATE_TMP]), ...(opts.visible ?? []), ...(hasNetwork ? [RESOLVER_SETTINGS] : [])].filter(existsSync);
+  const shown = [...(isReadOnly ? [root!] : []), ...programFolders(file, [...hidden, PRIVATE_TMP]), ...(opts.visible ?? []), ...(hasNetwork ? [real(RESOLVER_SETTINGS)] : [])].filter(existsSync);
   const isSeparate = opts.diesWithAnnex !== false;
   const keepsSockets = !opts.isHelper && canKeepSockets();
   return {

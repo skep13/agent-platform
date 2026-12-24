@@ -119,6 +119,8 @@ afterAll(async () => {
   rmSync(base, { recursive: true, force: true });
 });
 
+const SEEN_IN_RUN = `find /run -mindepth 1 ! -type d ! -path "$(readlink -f /etc/resolv.conf)"`;
+
 describe.runIf(jailAvailable())("an unattended command refused for its folder", () => {
   it("leaves no project below that folder locked for git", async () => {
     expect((await runProgram(["true"], context({ root: home, jail: true }))).output).toContain("holds your whole home folder");
@@ -305,7 +307,7 @@ fs.createReadStream(null, { fd: 3 }).on("data", (chunk) => {
     put(join(inside, "owner-token"), SIGN_IN);
     protectFromJail(inside);
     try {
-      expect((await runProgram(["sh", "-c", `(${tryAll}; echo x > data/left && echo wrote; echo x > /run/left && echo wrote; ls -A /run) 2>/dev/null; echo end`], context({ jail }))).output).toBe("end");
+      expect((await runProgram(["sh", "-c", `(${tryAll}; echo x > data/left && echo wrote; echo x > /run/left && echo wrote; ${SEEN_IN_RUN}) 2>/dev/null; echo end`], context({ jail }))).output).toBe("end");
     } finally {
       rmSync(inside, { recursive: true, force: true });
     }
@@ -365,7 +367,7 @@ fs.createReadStream(null, { fd: 3 }).on("data", (chunk) => {
     const reach = (path: string) => `require("net").connect(${JSON.stringify(path)}).on("data", (d) => console.log(String(d))).on("error", (e) => console.log("refused", e.code))`;
     try {
       expect(await asChatCommand(["node", "-e", reach(`\0${byName}`)])).toMatch(/^refused/);
-      expect(await asChatCommand(["sh", "-c", "ls -A /run; echo end"])).toBe("end");
+      expect(await asChatCommand(["sh", "-c", `${SEEN_IN_RUN}; echo end`])).toBe("end");
       expect(await asChatCommand(["node", "-e", `const own = "\\0own-${byName}"; require("net").createServer((s) => s.end("own")).listen(own, () => require("net").connect(own).on("data", (d) => (console.log(String(d)), process.exit())))`])).toBe("own");
     } finally {
       for (const server of servers) server.close();
