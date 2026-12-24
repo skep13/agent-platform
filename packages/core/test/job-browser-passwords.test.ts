@@ -80,6 +80,13 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(everything(w, w.outputs)).not.toMatch(/hunter2|token=abcd/);
   });
 
+  it("nor to the job, with a character in it that nobody sees, or where the text of the page is cut", async () => {
+    const w = await opened({ "shop.example/": page(`<input type=password value=hunter2pw><p>First hun&#8203;ter2pw, hun&#65279;ter2pw, hun&#8232;ter2pw</p><p id=long></p><script>long.textContent = "x".repeat(12000 - document.body.innerText.length - 6) + "hunter2pw"</script>`) });
+    expect(w.read.output).toContain("First (a password), (a password), hun ter2pw");
+    expect(w.read.output).toMatch(/xxx(\(a pass|\.\.\.)/);
+    expect(w.read.output).not.toMatch(/xhu|hunter/);
+  });
+
   it("and a site whose name holds one, or more of them than can be told apart, are not asked about", async () => {
     const w = await opened({ "shop.example/": page(`<input type=password value="hunter2"><img src="http://hunter2.lan:PORT/"><button onclick="fetch('http://hunter2.example:PORT/', { method: 'POST', mode: 'no-cors' })">Tell</button><button onclick="document.body.insertAdjacentHTML('beforeend', Array.from({ length: ${MAX_PASSWORDS + 1} }, (_, i) => '<input type=password value=password' + i + '>').join(''))">Many</button>`) }, { answer: () => true });
     expect(w.read.output).toContain('"(a password).lan (a private or local address)"');

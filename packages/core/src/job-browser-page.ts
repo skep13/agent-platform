@@ -52,7 +52,7 @@ export interface FormRead {
 export type ActOutcome = { ok: true; read?: FormRead; needsEnter?: boolean } | { ok: false; why: "changed" | "gone" | "no choice" };
 
 const MAX_CONTROLS = 150;
-const MAX_TEXT_CHARS = 12_000;
+const TEXT_CHARS_READ = 13_000;
 const MAX_WORDS_CHARS = 4_000;
 const MAX_FIELDS = 1_000;
 const MAX_CHOICES = 20;
@@ -126,7 +126,7 @@ export const READ_PAGE = `(() => {
   const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0.05 && r.bottom > 0 && r.top < innerHeight * ${SCREENS_READ}; };
   const all = Array.from(document.querySelectorAll(pick)).filter((el) => !el.disabled && visible(el));
   globalThis.${FOUND} = all.slice(0, ${MAX_CONTROLS});
-  return { address: location.href, title: ${TIDY}(document.title).slice(0, ${MAX_WORDS_CHARS}), text: (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${MAX_TEXT_CHARS}), controls: globalThis.${FOUND}.map((el) => facts(el, false)), more: all.length > ${MAX_CONTROLS} };
+  return { address: location.href, title: ${TIDY}(document.title).slice(0, ${MAX_WORDS_CHARS}), text: (document.body ? document.body.innerText : "").replace(/\\n{3,}/g, "\\n\\n").slice(0, ${TEXT_CHARS_READ}), controls: globalThis.${FOUND}.map((el) => facts(el, false)), more: all.length > ${MAX_CONTROLS} };
 })()`;
 
 const located = (n: number) => `const el = (globalThis.${FOUND} || [])[${n - 1}]; if (!el || !el.isConnected)`;

@@ -11,8 +11,13 @@ const NUMBER = /^-?\d+(?:\.\d+)?$/;
 
 export const A_PASSWORD = "(a password)";
 
-export type Hide = (text: string) => string;
+const CUT = "... (cut)";
+const READ_PAST_THE_CUT = 1_000;
+
+export type Hide = (text: string, maxChars?: number) => string;
 type OtherWords = (password: string) => string | undefined;
+
+export const cutTo = (text: string, maxChars: number): string => (text.length > maxChars ? `${text.slice(0, maxChars - CUT.length)}${CUT}` : text);
 
 export const characters = (count: number): string => `${count} ${count === 1 ? "character" : "characters"}`;
 
@@ -89,9 +94,10 @@ export class SeenPasswords {
     return this.#seen.has(text);
   }
 
-  hide(text: string, otherWords: OtherWords = () => undefined): string {
-    if (this.#isTooMany) return text && kindWords(text);
-    if (!this.#passwordsOf.size) return text;
+  hide(whole: string, maxChars = Infinity, otherWords: OtherWords = () => undefined): string {
+    if (this.#isTooMany) return whole && kindWords(whole);
+    if (!this.#passwordsOf.size) return cutTo(whole, maxChars);
+    const text = whole.slice(0, maxChars + READ_PAST_THE_CUT);
     const known = new Map<string, string | undefined>();
     const otherWordsOf = (form: string): string | undefined => {
       if (!known.has(form)) known.set(form, this.#passwordsOf.get(form)!.map(otherWords).find((words) => words !== undefined));
@@ -100,10 +106,12 @@ export class SeenPasswords {
     let shown = "";
     let at = 0;
     for (const { from, to, words } of joined(this.#searchNow().find(text), otherWordsOf)) {
+      if (from >= maxChars) break;
       shown += `${text.slice(at, from)}${words ?? A_PASSWORD}`;
       at = to;
     }
-    return shown + text.slice(at);
+    if (whole.length <= maxChars) return shown + text.slice(at);
+    return `${shown}${text.slice(at, Math.max(at, maxChars))}${CUT}`;
   }
 
   #searchNow(): ManyWordSearch {

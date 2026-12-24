@@ -1,26 +1,25 @@
 import { looksSecret } from "./browser.js";
-import { A_PASSWORD, characters, kindWords, type Hide, type SeenPasswords } from "./job-browser-passwords.js";
+import { A_PASSWORD, characters, cutTo, kindWords, type Hide, type SeenPasswords } from "./job-browser-passwords.js";
 
 export type Shape = "one line" | "lines" | "exact";
 
 const UNSEEN = /[\p{C}\p{Z}\s]+/gu;
-const UNSEEN_BUT_LINES = /[^\P{C}\n]|[\p{Zl}\p{Zp}\r\v\f]/gu;
+const ODD_SPACES = /[\t\r\v\f\p{Zl}\p{Zp}]/gu;
+const UNSEEN_BUT_LINES = /[^\P{C}\n]/gu;
 const UNSEEN_BUT_SPACES = /[^\P{C}]|[^\P{Z} ]/gu;
 const MANY_LINES = /\n{3,}/g;
-const CUT = "... (cut)";
 const OTHER_PASSWORD = "(a password, but not one the page held when you were asked";
 
 const codeOf = (char: string): string => `\\u{${char.codePointAt(0)!.toString(16)}}`;
 
 const SHAPED: Record<Shape, (text: string) => string> = {
   "one line": (text) => text.replace(UNSEEN, " ").trim(),
-  lines: (text) => text.replace(/\t/g, " ").replace(UNSEEN_BUT_LINES, "").replace(MANY_LINES, "\n\n"),
+  lines: (text) => text.replace(ODD_SPACES, " ").replace(UNSEEN_BUT_LINES, "").replace(MANY_LINES, "\n\n"),
   exact: (text) => JSON.stringify(text).replace(UNSEEN_BUT_SPACES, codeOf),
 };
 
 export function fromPage(text: unknown, maxChars: number, shape: Shape = "one line"): string {
-  const shaped = SHAPED[shape](typeof text === "string" ? text : "");
-  return shaped.length > maxChars ? `${shaped.slice(0, maxChars - CUT.length)}${CUT}` : shaped;
+  return cutTo(SHAPED[shape](typeof text === "string" ? text : ""), maxChars);
 }
 
 export const quotedFromPage = (text: unknown, maxChars = Infinity): string => JSON.stringify(fromPage(text, maxChars));
@@ -54,7 +53,7 @@ const NAME_AND_PASSWORD = /^[^]*@/;
 export const otherPasswordWords = (password: string): string => `${OTHER_PASSWORD}: ${characters(password.length)})`;
 
 export const pageView = (passwords: SeenPasswords): SentView => ({
-  hide: (text) => passwords.hide(text),
+  hide: (text, maxChars) => passwords.hide(text, maxChars),
   isHeld: (value) => passwords.has(value),
   isSeen: () => false,
   otherWords: (value) => `(hidden, ${characters(value.length)})`,

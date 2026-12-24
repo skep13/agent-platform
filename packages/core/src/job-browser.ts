@@ -326,8 +326,7 @@ export class JobBrowser {
     const raw = await this.readAgain<ReadPage>(READ_PAGE);
     if (!/^https?:/.test(raw.address)) throw new BrowserError("No page is open. Open one with browser_open.");
     await this.passwordsNow();
-    const hide = (text: string): string => this.passwords.hide(text);
-    const page = { ...raw, title: fromPage(hide(raw.title), MAX_TITLE_CHARS), text: fromPage(hide(raw.text), MAX_TEXT_CHARS, "lines") };
+    const page = { ...raw, title: fromPage(this.passwords.hide(raw.title, MAX_TITLE_CHARS), MAX_TITLE_CHARS), text: fromPage(this.passwords.hide(raw.text, MAX_TEXT_CHARS), MAX_TEXT_CHARS, "lines") };
     this.visited.set(addressKey(page.address), page.title);
     this.tell({ phase: "page", address: fromPage(this.wordsOfAddress(page.address), MAX_NEWS_ADDRESS_CHARS), title: page.title });
     return page;

@@ -1,4 +1,5 @@
 const SPACE = /[\t\n\v\f\r\p{Z}+]/u;
+const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}]/u;
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const ONE_CODE = /%([0-9a-f]{2})/iy;
 const CODE_OF_CODES = /%(?:25)*([0-9a-f]{2})/iy;
@@ -42,6 +43,7 @@ function compared({ chars, from, to }: Chars): { text: string; from: number[]; t
   chars.forEach((char, i) => {
     const isSpace = SPACE.test(char);
     if (isSpace && isAfterSpace) return void (ends[ends.length - 1] = to[i]!);
+    if (!isSpace && UNSEEN.test(char)) return;
     isAfterSpace = isSpace;
     for (const unit of (isSpace ? " " : folded(char)).split("")) {
       units.push(unit);

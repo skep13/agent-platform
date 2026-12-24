@@ -5,6 +5,7 @@ import { MAX_PASSWORDS, SeenPasswords } from "../src/job-browser-passwords.js";
 import { digestOf, opensAsShown, passwordDigest, sendsAsShown, typedInto, withoutSecrets } from "../src/job-browser-sends.js";
 import { addressWords, bodyWords, isPasswordName, isPlaceHidden, otherPasswordWords, typeWords, type SentView } from "../src/job-browser-words.js";
 
+const CUT = "... (cut)";
 const FORM_TYPE = "application/x-www-form-urlencoded";
 const ADDRESS = "https://shop.example/buy?from=1";
 const shown: FormSend = withoutSecrets({
@@ -132,6 +133,29 @@ describe("a password a page was seen to hold", () => {
     const long = new SeenPasswords();
     long.add(["x".repeat(64 * 1024)]);
     expect(long.isTooMany).toBe(true);
+  });
+
+  it.each<[string, string]>([
+    ["a space of no width", "hun\u200Bter2pw"],
+    ["a mark that also counts as a space", "hun\uFEFFter2pw"],
+    ["a soft hyphen in an address", "hun%C2%ADter2pw"],
+    ["one between every two letters", [..."hunter2pw"].join("\u2060")],
+    ["a variation mark, a filler and a private sign", "h\uFE0Fu\u3164nte\uE000r2pw"],
+  ])("is hidden with %s in it", (_what, written) => {
+    expect(hiding("hunter2pw")(`x${written}y`)).toBe("x(a password)y");
+  });
+
+  it("is hidden without the invisible characters it was held with", () => {
+    expect(hiding("hun\u200Bter2pw")("xhunter2pwy")).toBe("x(a password)y");
+  });
+
+  it("is hidden before the text is cut, so that no part of it is left", () => {
+    const seen = new SeenPasswords();
+    seen.add(["hunter2pw"]);
+    for (const shift of [1, 5, 8, 9]) expect(seen.hide(`${"x".repeat(100 - shift)}hunter2pw and more`, 100)).toBe(`${"x".repeat(100 - shift)}(a password)${CUT}`);
+    expect(seen.hide(`${"x".repeat(100)}hunter2pw`, 100)).toBe(`${"x".repeat(100)}${CUT}`);
+    expect(seen.hide("hunter2pw ".repeat(100), 20)).toBe(`(a password) (a password) ${CUT}`);
+    expect(seen.hide("short", 20)).toBe("short");
   });
 
   it("is described by kind and length, like everything, when there are more than can be told apart", () => {

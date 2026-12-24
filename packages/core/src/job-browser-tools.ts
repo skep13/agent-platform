@@ -37,7 +37,7 @@ const TOO_MANY_PASSWORDS = "The pages of this job held more passwords than can b
 
 const newMark = (): string => `web-page-${randomBytes(9).toString("hex")}`;
 
-const hidden = ({ words, named, ...control }: Control, hide: Hide): Control => ({ ...control, words: hide(words), named: hide(named) });
+const hidden = ({ words, named, ...control }: Control, hide: Hide, maxChars?: number): Control => ({ ...control, words: hide(words, maxChars), named: hide(named, maxChars) });
 
 function wordsOn({ words, named }: Control, maxChars?: number): string {
   if (words && named) return `${quotedFromPage(words, maxChars)} (also named ${quotedFromPage(named, maxChars)})`;
@@ -63,9 +63,9 @@ function asksBecause({ does }: Control): string {
 function line(control: Control, i: number, view: SentView): string {
   const role = ROLE.test(control.role) ? control.role : "control";
   const goes = control.address ? ` -> ${fromPage(addressWords(control.address, view), LISTED_ADDRESS_CHARS)}` : "";
-  const holds = control.secret ? " (secret: only the owner may fill this in, and not here)" : control.value ? ` (has ${quotedFromPage(view.hide(control.value), LISTED_VALUE_CHARS)})` : "";
-  const choices = control.choices ? ` choices: ${control.choices.map((choice) => quotedFromPage(view.hide(choice), LISTED_WORDS_CHARS)).join(", ")}` : "";
-  return `[${i + 1}] ${role} ${wordsOn(hidden(control, view.hide), LISTED_WORDS_CHARS)}${goes}${holds}${choices}${asksBecause(control)}`;
+  const holds = control.secret ? " (secret: only the owner may fill this in, and not here)" : control.value ? ` (has ${quotedFromPage(view.hide(control.value, LISTED_VALUE_CHARS), LISTED_VALUE_CHARS)})` : "";
+  const choices = control.choices ? ` choices: ${control.choices.map((choice) => quotedFromPage(view.hide(choice, LISTED_WORDS_CHARS), LISTED_WORDS_CHARS)).join(", ")}` : "";
+  return `[${i + 1}] ${role} ${wordsOn(hidden(control, view.hide, LISTED_WORDS_CHARS), LISTED_WORDS_CHARS)}${goes}${holds}${choices}${asksBecause(control)}`;
 }
 
 function marked(body: string): string {
@@ -162,7 +162,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
   const askToSend = (ctx: ToolContext, held: Set<string>, sends?: FormSend): AskToSend => async ({ method, address, type, headers, hasCookies, body }, isRead) => {
     const isFormsPlace = sends !== undefined && originOf(address) === originOf(sends.address);
     const isHeld = (value: string): boolean => held.has(passwordDigest(value)) || (sends?.fields.some(({ digest }) => digest === passwordDigest(value)) ?? false);
-    const hideInSending: Hide = (text) => browser.passwords.hide(text, (password) => (isHeld(password) ? undefined : otherPasswordWords(password)));
+    const hideInSending: Hide = (text) => browser.passwords.hide(text, Infinity, (password) => (isHeld(password) ? undefined : otherPasswordWords(password)));
     const view: SentView = {
       hide: hideInSending,
       isHeld,
