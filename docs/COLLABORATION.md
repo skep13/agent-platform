@@ -40,9 +40,10 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 ### 2026-12-24 · Claude · A help assistant on the websites
 
-- `support/`: "Ask for help" on the websites and Annex's pages (not in the app, where it would cover the menu) opens an AI (gpt-oss 20B, on the cloud server) that answers questions about using Annex and
-  Oriel from the guide. It does no work for people, saves nothing and knows nothing private. When unsure it gives the support address.
-- `brand/ask/ask.js` is the button. It only shows on roomofais.xyz, so other people's Annex doesn't have it.
+- `support/`: a small chat icon on the websites and some of Annex's pages opens an AI (gpt-oss 20B, on the cloud server). It sums up
+  and explains our own public pages, and answers questions about using Annex and Oriel from the guide. It does no work for people, saves
+  nothing and knows nothing private. When unsure it gives the support address.
+- `brand/ask/ask.js` is the icon. It only shows on roomofais.xyz, and not in the Annex app or on the board, where members' own words are.
 
 ### 2026-12-24 · Claude · Status and maintenance pages on the cloud server
 

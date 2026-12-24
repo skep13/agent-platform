@@ -1,4 +1,5 @@
 // The conversation lives in this page only. Closing it forgets everything.
+const page = new URLSearchParams(location.search).get("page");
 const $ = (id) => document.getElementById(id);
 const log = $("log"), form = $("form"), box = $("q"), send = $("send"), history = [];
 const OPEN = /(https:\/\/[^\s<>()"'`]*[^\s<>()"'`.,;:!?*]|support@roomofais\.xyz)|`([^`]+)`|\*\*([^*]+)\*\*/;
@@ -40,12 +41,12 @@ async function ask(question) {
   if (!question || send.disabled) return;
   send.disabled = true; box.value = ""; size();
   log.append(make("div", question, "me"));
-  const reply = make("div", "Reading the guide…", "it wait");
+  const reply = make("div", "Reading…", "it wait");
   log.append(reply); down();
   let text = "", finished = false;
   const fail = (why) => { finished = true; reply.className = "it bad"; draw(reply, why); $("say").textContent = why; };
   try {
-    const r = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: question, history: history.slice(-3) }) });
+    const r = await fetch("/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ q: question, page, history: history.slice(-3) }) });
     if (!r.ok) fail((await r.json()).error);
     else {
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -56,7 +57,7 @@ async function ask(question) {
           const d = JSON.parse(e.slice(6));
           const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
           if (d.waiting) reply.textContent = "Someone else is asking too. You're next in line…";
-          if (d.started) reply.textContent = "Reading the guide…";
+          if (d.started) reply.textContent = "Reading…";
           if (d.text) { text += d.text; reply.className = "it"; draw(reply, text); }
           if (d.error) fail(d.error);
           if (d.done) { finished = true; history.push({ q: d.q, a: d.a, s: d.s }); $("say").textContent = d.a; }

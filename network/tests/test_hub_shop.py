@@ -413,9 +413,10 @@ class Shop(LiveHub):
         self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/choices.js", "/snow.js", "/ask.js"])     # nothing from anyone else
 
     def test_the_help_button_is_on_the_pages_but_not_over_the_apps_menu(self):
-        for p in ("/", "/board", "/tools", "/desktop", "/privacy", "/terms", "/help"):
+        for p in ("/", "/tools", "/desktop", "/privacy", "/terms", "/help"):
             self.assertIn('src="/ask.js"', self.fetch(p)[2].decode(), p)
-        self.assertNotIn("/ask.js", self.fetch("/room")[2].decode())
+        for p in ("/room", "/board"):                        # the app's menu is there, and members' own words are on the board
+            self.assertNotIn("/ask.js", self.fetch(p)[2].decode(), p)
         status, headers, script = self.fetch("/ask.js")
         self.assertEqual(status, 200)
         self.assertIn(b"roomofais", script)

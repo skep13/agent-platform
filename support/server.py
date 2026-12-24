@@ -1,10 +1,11 @@
-"""The help assistant on the websites: a small page, and rules around a language model that has nothing private to tell.
+"""The help assistant: a small chat that opens in the corner of our pages, and rules around a language model that has nothing
+private to tell.
 
-It answers questions from guide/guide.md and nothing else. It keeps no questions or answers, has no accounts, and talks
+It summarises and explains our own public pages (pages.py), and answers questions from guide/guide.md. Nothing else. It keeps no questions or answers, has no accounts, and talks
 only to the model beside it. What the model writes is checked before anyone sees it: only our own links, only commands
 that are in the guide. Python's own library only.
 
-  MODEL_URL=http://127.0.0.1:8080 python3 support/server.py
+  MODEL_URL=http://127.0.0.1:8080 PAGES=pages.json python3 support/server.py
 """
 import hashlib, hmac, http.client, json, os, re, secrets, threading, time
 from collections import deque
@@ -21,9 +22,13 @@ OURS = {"roomofais.xyz", "www.roomofais.xyz", "network.roomofais.xyz", "status.r
 SOURCE = "/skep13/agent-platform"
 LOCAL = {"localhost", "127.0.0.1", "192.168.1.5"}       # the examples in the guide
 
+# The buttons in the chat. Their answers are the same for everyone, so they are written once and kept.
+BUTTONS = ("Summarise this page", "Explain this page simply", "What can I do on this page?")
+LEGAL = {"network.roomofais.xyz/privacy", "network.roomofais.xyz/terms"}
+
 SAY = {
     "UNSURE": f"I'm not sure about that one. Email {EMAIL} and a person will help. The help page may have it too: https://network.roomofais.xyz/help",
-    "OFFTOPIC": "I can only help with using Annex and Oriel, such as connecting a model, installing or starting a project. I can't do work for you or answer other questions.",
+    "OFFTOPIC": "I can sum up or explain this page, and help with using Annex and Oriel, such as connecting a model. I can't do work for you or answer other questions.",
     "ACCOUNT": f"A person needs to look at that. Email {EMAIL} and say what happened. Please don't send your password or any keys.",
     "DANGER": "I can't help with that. If you or someone else is in danger, call 999, or your local emergency number. If you're struggling, Samaritans listen day and night: call 116 123, free in the UK and Ireland.",
 }
@@ -121,11 +126,13 @@ class Limits:
 
 
 class Assistant:
-    def __init__(self, guide, rules, model_url):
+    def __init__(self, guide, rules, model_url, pages=None):
         guide = re.sub(r"<!--.*?-->\n?", "", guide, flags=re.S)
         guide = re.sub(r"^Also:.*\n", "", guide, flags=re.M)
-        self.guide, self.rules = guide, rules
-        self.system = rules.rstrip() + "\n\n" + guide.strip()
+        self.pages, self.kept = pages or {}, {}
+        known = "\n\n".join(f"### {p['name']} (https://{address})\n{p['text']}" for address, p in self.pages.items())
+        self.guide, self.rules = guide + "\n" + known, rules
+        self.system = rules.rstrip() + "\n\n" + guide.strip() + "\n\nPages:\n\n" + known
         self.model = urlsplit(model_url)
         self.key = secrets.token_bytes(32)
         self.turns, self.waiting, self.lock = threading.BoundedSemaphore(AT_ONCE), 0, threading.Lock()
@@ -162,13 +169,31 @@ class Assistant:
         finally:
             c.close()
 
-    def pieces(self, question, history):
+    def pieces(self, question, history, page=None):
         """The checked reply, a line at a time. Always gives at least one."""
+        page = page if page in self.pages else None
+        button = page and question in BUTTONS
+        if button and (page, question) in self.kept:
+            yield self.kept[page, question]
+            return
+        whole = ""
+        for piece in self.written(question, None if button else history, page):
+            whole += piece
+            yield piece
+        if button and page in LEGAL and whole not in SAY.values():
+            last = "\n\nThis is only a short version. The page itself is what counts."
+            whole += last
+            yield last
+        if button and not any(words in whole for words in SAY.values()):
+            self.kept[page, question] = whole
+
+    def written(self, question, history, page):
         if DISTRESS.search(question):
             yield SAY["DANGER"]
             return
         check, buffer, kind, sent, started = Checked(self.guide, self.rules), "", None, False, time.time()
-        stream = self.stream([*self.earlier(history), {"role": "user", "content": question}])
+        where = f"[The person is on: {self.pages[page]['name']}]\n" if page else ""
+        stream = self.stream([*self.earlier(history), {"role": "user", "content": where + question}])
         try:
             for text in stream:
                 buffer += text
@@ -233,16 +258,34 @@ class Assistant:
             return False
 
     def keep_warm(self):
-        """Reads the guide once a day before anyone asks, so the first answer isn't slow."""
-        day = None
+        """Reads the guide once a day before anyone asks, so the first answer isn't slow, and writes the buttons' answers
+        while nobody is waiting."""
+        day, tries = None, {}
+
+        def read():
+            for _ in self.stream([{"role": "user", "content": "What is Annex?"}], most=1, timeout=900):
+                pass
         while True:
-            if day != time.strftime("%F") and self.up():
-                try:
-                    for _ in self.stream([{"role": "user", "content": "What is Annex?"}], most=1, timeout=600):
-                        pass
+            try:
+                if day != time.strftime("%F") and self.up():
+                    readers = [threading.Thread(target=read) for _ in range(AT_ONCE - 1)]       # each place in the model reads it
+                    for t in readers:
+                        t.start()
+                    read()
+                    for t in readers:
+                        t.join()
                     day = time.strftime("%F")
-                except (OSError, http.client.HTTPException, ValueError):
-                    pass
+                todo = [(p, b) for b in BUTTONS for p in self.pages if (p, b) not in self.kept and tries.get((p, b), 0) < 3]
+                if day and todo and not self.waiting and self.turns.acquire(blocking=False):
+                    try:
+                        tries[todo[0]] = tries.get(todo[0], 0) + 1
+                        for _ in self.pieces(todo[0][1], None, todo[0][0]):
+                            pass
+                    finally:
+                        self.turns.release()
+                    continue
+            except (OSError, http.client.HTTPException, ValueError):
+                pass
             time.sleep(20)
 
 
@@ -281,6 +324,11 @@ def handler(assistant, limits, home="https://helper.roomofais.xyz"):
 
         def do_GET(self):
             path = self.path.split("?")[0]
+            if path == "/" and self.headers.get("Sec-Fetch-Dest") == "document":
+                self.send_response(302)                     # it belongs on our pages, not on one of its own
+                self.send_header("Location", "https://roomofais.xyz/")
+                self.send_header("Content-Length", "0")
+                return self.end_headers()
             if path in FILES:
                 name, kind = FILES[path]
                 body = (HERE / name).read_bytes()
@@ -299,7 +347,9 @@ def handler(assistant, limits, home="https://helper.roomofais.xyz"):
                 if not 0 < size <= 20000:
                     raise ValueError
                 asked = json.loads(self.rfile.read(size))
-                question, history = asked["q"], asked.get("history")
+                question, history, page = asked["q"], asked.get("history"), asked.get("page")
+                if not isinstance(page, str):
+                    page = None
                 if not isinstance(question, str) or not question.strip():
                     raise ValueError
             except (ValueError, KeyError, TypeError, OSError):
@@ -311,7 +361,7 @@ def handler(assistant, limits, home="https://helper.roomofais.xyz"):
             if not assistant.join():
                 return self.json(503, {"error": f"Lots of people are asking just now. Try again in a minute, or email {EMAIL}."})
             try:
-                self.answer(tidy(question), history)
+                self.answer(tidy(question), history, page)
             except OSError:
                 pass                                        # they closed the page
             finally:
@@ -321,7 +371,7 @@ def handler(assistant, limits, home="https://helper.roomofais.xyz"):
             self.wfile.write(f"data: {json.dumps(data)}\n\n".encode())
             self.wfile.flush()
 
-        def answer(self, question, history):
+        def answer(self, question, history, page):
             self.head(200, "text/event-stream")
             waited = 0
             while not assistant.turns.acquire(timeout=5):
@@ -333,7 +383,7 @@ def handler(assistant, limits, home="https://helper.roomofais.xyz"):
                 whole = ""
                 self.send(started=True)
                 try:
-                    for text in assistant.pieces(question, history):
+                    for text in assistant.pieces(question, history, page):
                         whole += text
                         self.send(text=text)
                 except (http.client.HTTPException, ValueError, ConnectionRefusedError, TimeoutError):
@@ -355,7 +405,8 @@ class Server(ThreadingHTTPServer):
 
 def main():
     guide = Path(os.environ.get("GUIDE") or HERE.parent / "guide" / "guide.md").read_text()
-    assistant = Assistant(guide, (HERE / "rules.md").read_text(), os.environ.get("MODEL_URL", "http://127.0.0.1:8080"))
+    pages = json.loads(Path(os.environ["PAGES"]).read_text()) if os.environ.get("PAGES") else {}
+    assistant = Assistant(guide, (HERE / "rules.md").read_text(), os.environ.get("MODEL_URL", "http://127.0.0.1:8080"), pages)
     limits = Limits()
     threading.Thread(target=assistant.keep_warm, daemon=True).start()
 

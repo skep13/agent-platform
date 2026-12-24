@@ -1,13 +1,15 @@
-import http.client, json, sys, threading, unittest
+import http.client, json, re, sys, threading, unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "support"))
 import server as s
+import pages as p
 
 GUIDE, RULES = (ROOT / "guide" / "guide.md").read_text(), (ROOT / "support" / "rules.md").read_text()
 HOME = "https://helper.roomofais.xyz"
+PAGES = {"network.roomofais.xyz/terms": {"name": "The terms", "text": "You must be 18 or over."}, "roomofais.xyz": {"name": "Room of AIs", "text": "AI on your terms."}}
 
 
 class Model(BaseHTTPRequestHandler):
@@ -40,7 +42,7 @@ class Support(unittest.TestCase):
             self.addCleanup(lambda: (srv.shutdown(), srv.server_close()))
             return srv.server_address[1]
         Model.got = None
-        self.assistant = s.Assistant(GUIDE, RULES, f"http://127.0.0.1:{run(ThreadingHTTPServer(('127.0.0.1', 0), Model))}")
+        self.assistant = s.Assistant(GUIDE, RULES, f"http://127.0.0.1:{run(ThreadingHTTPServer(('127.0.0.1', 0), Model))}", PAGES)
         self.now = 1000.0
         self.port = run(s.Server(("127.0.0.1", 0), s.handler(self.assistant, s.Limits(lambda: self.now))))
 
@@ -52,9 +54,9 @@ class Support(unittest.TestCase):
         c.close()
         return out
 
-    def ask(self, q, reply="ANSWER\nHello.", history=None, ip="1.1.1.1"):
+    def ask(self, q, reply="ANSWER\nHello.", history=None, ip="1.1.1.1", page=None):
         Model.reply = reply
-        status, _, body = self.http("POST", "/ask", json.dumps({"q": q, "history": history}), **{"Origin": HOME, "CF-Connecting-IP": ip})
+        status, _, body = self.http("POST", "/ask", json.dumps({"q": q, "history": history, "page": page}), **{"Origin": HOME, "CF-Connecting-IP": ip})
         if status != 200:
             return status, json.loads(body)
         events = [json.loads(e[6:]) for e in body.split("\n\n") if e]
@@ -139,9 +141,37 @@ class Support(unittest.TestCase):
         status, headers, page = self.http("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn("frame-ancestors https://roomofais.xyz ", headers["Content-Security-Policy"])
-        self.assertIn("You're talking to an AI", page)
+        self.assertIn("This is an AI, and it can be wrong", page)
         for path in ("/server.py", "/rules.md", "/../guide/guide.md", "/etc/passwd"):
             self.assertEqual(self.http("GET", path)[0], 404)
+
+    def test_a_summary_is_of_our_page_and_is_written_once(self):
+        terms, ask = "network.roomofais.xyz/terms", s.BUTTONS[0]
+        text, _ = self.ask(ask, "ANSWER\n- You must be 18 or over.", page=terms)
+        self.assertEqual(text, "- You must be 18 or over.\n\nThis is only a short version. The page itself is what counts.")
+        self.assertEqual(Model.got["messages"][-1]["content"], f"[The person is on: The terms]\n{ask}")
+        self.assertIn("You must be 18 or over.", Model.got["messages"][0]["content"])
+        Model.got = None
+        self.assertEqual(self.ask(ask, "ANSWER\nsomething else", page=terms)[0], text)
+        self.assertIsNone(Model.got)
+        self.assertEqual(self.ask(ask, "UNSURE", page="roomofais.xyz")[0], s.SAY["UNSURE"])
+        self.assertEqual(self.ask(ask, "ANSWER\nAI on your terms.", page="roomofais.xyz", ip="2")[0], "AI on your terms.")     # a failed one isn't kept
+
+    def test_it_only_knows_our_own_pages(self):
+        for page in ("evil.example", "network.roomofais.xyz/board", 4, None, {"a": 1}):
+            self.ask("Summarise this page", page=page, ip=str(page))
+            self.assertEqual(Model.got["messages"][-1]["content"], "Summarise this page")
+        self.assertEqual(self.assistant.kept, {})
+        text = p.words("<header>x</header><main><h2>One</h2><p>Two <b>three</b></p><script>bad()</script><svg><title>no</title></svg></main><p>after</p>")
+        self.assertEqual(text, "## One\nTwo three")
+        self.assertNotIn("network.roomofais.xyz/board", p.PAGES)
+        icon = (ROOT / "brand" / "ask" / "ask.js").read_text()
+        self.assertEqual(json.loads(re.search(r"KNOWN = (\[.*?\]);", icon).group(1)), list(p.PAGES))      # the icon shows on the pages it knows
+
+    def test_it_has_no_page_of_its_own(self):
+        status, headers, _ = self.http("GET", "/", **{"Sec-Fetch-Dest": "document"})
+        self.assertEqual((status, headers["Location"]), (302, "https://roomofais.xyz/"))
+        self.assertEqual(self.http("GET", "/", **{"Sec-Fetch-Dest": "iframe"})[0], 200)
 
     def test_the_model_being_off_is_said_plainly(self):
         self.assistant.model = s.urlsplit("http://127.0.0.1:9")

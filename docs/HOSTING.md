@@ -12,7 +12,7 @@ Where the public parts of the platform run. Oriel itself is not hosted: everyone
 | `about.`, `oriel.` and `annex.roomofais.xyz` | Forward to the pages above | Caddy |
 | `status.roomofais.xyz` | Whether everything is up | Kubernetes on a cloud server, with its own tunnel |
 | `maintenance.roomofais.xyz` | "We'll be back soon", which takes people back when the page they wanted is up ([source](../network/deploy/maintenance)) | the same |
-| `helper.roomofais.xyz` | "Ask for help": an AI that answers questions about using Annex and Oriel ([support/](../support)) | the same |
+| `helper.roomofais.xyz` | The help assistant in the corner of some pages: an AI that sums up the page and answers questions about using Annex and Oriel ([support/](../support)) | the same |
 | `network.roomofais.xyz` | The Annex network hub (`network/`): sign-in at `/room` | `hub.py` |
 
 The room and the status page keep addresses of their own on purpose. The room is another person's machine, so
@@ -50,19 +50,20 @@ off. Nothing else moves there: the websites, and Annex's accounts and projects, 
 ### The help assistant
 
 `support/` is a page, a small server with the rules, and [deploy.yaml](../support/deploy.yaml) for Kubernetes. It answers from
-`guide/guide.md` only, saves nothing, and has no way to reach Annex or the internet. The server checks every line the model
+`guide/guide.md` and the words on our own public pages, saves nothing, and has no way to reach Annex or the internet. The server checks every line the model
 writes: only our own links, and only commands that are in the guide. Try it with
-`MODEL_URL=http://127.0.0.1:8080 HOME_URL=http://localhost:8090 python3 support/server.py`.
+`MODEL_URL=http://127.0.0.1:8080 HOME_URL=http://localhost:8090 PAGES=pages.json python3 support/server.py`.
 
 To set it up, put [gpt-oss-20b-MXFP4.gguf](https://huggingface.co/ggml-org/gpt-oss-20b-GGUF) in `/srv/model` on the node (it needs
 15 GB of memory), then:
 
 ```bash
+python3 support/pages.py > pages.json          # after npm run build:sites
 kubectl apply -f support/deploy.yaml
-kubectl -n helper create configmap app --from-file=support/server.py --from-file=support/rules.md --from-file=support/page.html --from-file=support/chat.js --from-file=guide/guide.md
+kubectl -n helper create configmap app --from-file=support/server.py --from-file=support/rules.md --from-file=support/page.html --from-file=support/chat.js --from-file=guide/guide.md --from-file=pages.json
 ```
 
-After changing the guide or the rules, replace the configmap and restart `deploy/helper`.
+After changing the guide, a page or the rules, replace the configmap and restart `deploy/helper`.
 
 ## In front of it, at Cloudflare
 

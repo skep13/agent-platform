@@ -50,8 +50,8 @@ spec:
       containers:
         - name: model
           image: ghcr.io/ggml-org/llama.cpp@sha256:51eedc876589a6ac3f0d99b62aa37a538250801c3045e9fdf344cd3c3bdd63fe
-          args: [-m, /model/gpt-oss-20b-MXFP4.gguf, --host, 0.0.0.0, --port, "8080", -c, "20480", --parallel, "2", --threads, "4", --swa-full, --no-mmap, --jinja, --no-webui, --log-disable]
-          resources: {limits: {memory: 15Gi}, requests: {memory: 13Gi, cpu: 100m}}
+          args: [-m, /model/gpt-oss-20b-MXFP4.gguf, --host, 0.0.0.0, --port, "8080", -c, "40960", --parallel, "2", --threads, "4", --swa-full, --no-mmap, --jinja, --no-webui, --log-disable]
+          resources: {limits: {memory: 16Gi}, requests: {memory: 13Gi, cpu: 100m}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           readinessProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10, timeoutSeconds: 5}
           startupProbe: {httpGet: {path: /health, port: 8080}, periodSeconds: 10, failureThreshold: 180}
@@ -82,6 +82,7 @@ spec:
           env:
             - {name: MODEL_URL, value: "http://model:8080"}
             - {name: GUIDE, value: /app/guide.md}
+            - {name: PAGES, value: /app/pages.json}
             - {name: BIND, value: 0.0.0.0}
           resources: {limits: {memory: 128Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
