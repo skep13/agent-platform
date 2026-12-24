@@ -289,6 +289,16 @@ describe("annex install on macOS", () => {
     expect((await install(hostFor("darwin"))).code).toBe(1);
   });
 
+  it("keeps the service for the next sign-in when nobody is signed in at the screen, and says so in plain words", async () => {
+    statuses = { "launchctl bootout": 125, "launchctl bootstrap": 125 };
+    const r = await install(hostFor("darwin"));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Nobody is signed in at this Mac's screen as you");
+    expect(r.out).toContain("sudo annex install --system");
+    expect(r.out).not.toContain("and started it");
+    expect(existsSync(join(root, "home", "Library", "LaunchAgents", "ai.annex.core.plist"))).toBe(true);
+  });
+
   it("refuses to replace a plist it did not make, unless --force", async () => {
     const path = join(root, "home/Library/LaunchAgents/ai.annex.core.plist");
     mkdirSync(join(root, "home/Library/LaunchAgents"), { recursive: true });

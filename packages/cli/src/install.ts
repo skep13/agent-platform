@@ -18,6 +18,7 @@ const RESTART_DELAY_SECONDS = 5;
 const START_LIMIT_INTERVAL_SECONDS = 60;
 const START_LIMIT_BURST = 5;
 const LAUNCHD_THROTTLE_SECONDS = 10;
+const LAUNCHD_NO_SUCH_DOMAIN = 125;
 const UNLOAD_POLL_ATTEMPTS = 20;
 const UNLOAD_POLL_INTERVAL_MS = 250;
 export const ENV_FILE_HEADER = "# One NAME='value' per line, in single quotes, with no export. Read the same by systemd and macOS.\n";
@@ -242,11 +243,12 @@ export function planService(host: ServiceHost, configPath: string | undefined, c
 export const launchdDomain = (host: ServiceHost) => `gui/${host.uid}`;
 const launchdTarget = (host: ServiceHost, label = LAUNCHD_LABEL) => `${launchdDomain(host)}/${label}`;
 
-export async function runChecked(host: ServiceHost, command: string, args: string[]): Promise<void> {
+export async function runChecked(host: ServiceHost, command: string, args: string[], expected: number[] = [0]): Promise<number> {
   const result = await host.run(command, args);
-  if (result.status !== 0) {
+  if (!expected.includes(result.status)) {
     throw new RequestError(`${[command, ...args].join(" ")} failed with exit status ${result.status}${result.output ? `: ${result.output}` : ""}`);
   }
+  return result.status;
 }
 
 export async function writeReplacing(path: string, content: string): Promise<void> {
@@ -388,9 +390,14 @@ export async function installService(host: ServiceHost, options: InstallOptions)
     ];
   }
   await unloadLaunchAgent(host);
-  await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath]);
+  const started = await runChecked(host, "launchctl", ["bootstrap", launchdDomain(host), service.filePath], [0, LAUNCHD_NO_SUCH_DOMAIN]);
   return [
-    `Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`,
+    ...(started === LAUNCHD_NO_SUCH_DOMAIN
+      ? [
+          `Installed ${service.filePath}, but it does not run yet. Nobody is signed in at this Mac's screen as you, and macOS starts it only there: it starts when you sign in.`,
+          "For a Mac nobody signs in to, run annex uninstall, then sudo annex install --system.",
+        ]
+      : [`Installed ${service.filePath} and started it. It runs as your own user and starts when you log in.`]),
     `Logs: ${join(service.logDir!, "annex.log")}`,
     ...common,
   ];

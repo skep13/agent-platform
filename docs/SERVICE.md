@@ -15,6 +15,9 @@ There are two ways to run the core in the background:
 - `annex install` writes the service file, reloads and (re)starts it. Run it
   again to replace and reload. It refuses to replace a file of the same name
   that it did not make, unless you pass `--force`.
+- On a Mac where nobody is signed in at the screen, over ssh for example, it
+  writes the file and says that the core starts at the next sign-in there. For a
+  Mac nobody signs in to, use `sudo annex install --system`.
 - `annex install --print` shows the service file and the env file path and
   writes nothing.
 - `annex install --config <file>` sets `AGENT_PLATFORM_CONFIG` for the service.

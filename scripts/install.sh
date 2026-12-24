@@ -47,6 +47,8 @@ if (!over) await new Promise((r) => { core.once("exit", r); setTimeout(() => { c
 if (!ok) { console.error(said.trim()); process.exit(1); }
 '
 
+is_waiting_for_a_sign_in() { [ "$(uname -s)" = Darwin ] && ! launchctl print "gui/$(id -u)/ai.annex.core" >/dev/null 2>&1; }
+
 say() { printf '%s\n' "$*"; }
 fail() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
@@ -260,7 +262,9 @@ case ":$PATH:" in
     esac
     say "Add $BIN to your PATH to use them by name, for example: echo 'export PATH=\"$BIN:\$PATH\"' >> $profile" ;;
 esac
-if [ "$SERVICE" = 1 ]; then
+if [ "$SERVICE" = 1 ] && is_waiting_for_a_sign_in; then
+  say "The core starts when you sign in at this Mac's screen. To start it now, in this terminal: annex-core"
+elif [ "$SERVICE" = 1 ]; then
   say "The core runs in the background now. Open http://127.0.0.1:$PORT and sign in with: annex open"
 else
   say "Start the core:      annex-core        (or: annex install, to start it on login)"

@@ -202,6 +202,16 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(command).not.toMatch(/ANNEX_DATA_DIR/);
   });
 
+  it.each([
+    [0, "The core runs in the background now."],
+    [113, "The core starts when you sign in at this Mac's screen."],
+  ])("with --service on a Mac where launchctl answers %i for the service, says: %s", (status, said) => {
+    const r = machine({ uname: "echo Darwin", launchctl: `[ "$*" = "print gui/1000/ai.annex.core" ] && exit ${status}` }).run(["--service"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(said);
+    expect(r.out.includes("The core runs in the background now.")).toBe(status === 0);
+  });
+
   it("sends Windows users to steps that exist, as the guide does", () => {
     const manual = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
     expect(manual("docs/SERVICE.md")).toMatch(/^### Windows\r?$/m);
