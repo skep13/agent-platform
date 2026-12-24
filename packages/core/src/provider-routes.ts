@@ -83,6 +83,7 @@ export function providerRoutes({ providers, registry, book, env = process.env, d
         return c.json({ id: added.id, models }, 201);
       } catch (e) {
         book.remove(added.id);
+        if (providers.includes(added)) providers.splice(providers.indexOf(added), 1);
         return refuse(plainly(e));
       }
     }));
