@@ -94,7 +94,7 @@ describe.runIf(jailAvailable())("programs that lie in a hidden folder", () => {
 });
 
 describe.runIf(jailAvailable() && process.platform === "linux")("what the core's own programs may reach", () => {
-  const ourNetwork = readlinkSync("/proc/self/ns/net");
+  const ourNetwork = process.platform === "linux" ? readlinkSync("/proc/self/ns/net") : "";
   const sandbox = { repo: project, path: project, branch: "main" } as Sandbox;
   const heard = (): string => readFileSync(join(project, "heard"), "utf8");
   const spyGit = (): void => {

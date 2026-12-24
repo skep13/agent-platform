@@ -20,7 +20,8 @@ const HOST = "api.example.com";
 const HIDDEN = "[secret hidden: shop-api]";
 const PROGRAM = "shopcli";
 const certificate = certificateFor(HOST);
-const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-sectools-")));
+const SHORT_ENOUGH_FOR_A_SOCKET = process.platform === "darwin" ? "/tmp" : tmpdir();
+const base = realpathSync(mkdtempSync(join(SHORT_ENOUGH_FOR_A_SOCKET, "annex-sectools-")));
 const job = join(base, "job");
 const bin = join(base, "bin");
 const OWNER: SecretUser = { ids: ["chat-1"], project: "shop", hasProject: true, byToken: false };
@@ -188,7 +189,7 @@ describe.runIf(jailAvailable())("a program that is handed a secret", () => {
   const use = (command = PROGRAM, changed: Partial<ToolContext> = {}) => call("run_with_secret", { secret: "shop-api", command }, changed);
 
   it("gets it in its environment, and what it prints is masked before it is shortened", async () => {
-    list('head -c 3990 /dev/zero | tr "\\0" x; echo "$SHOP_TOKEN"; head -c 9000 /dev/zero | tr "\\0" y; echo; echo "args $*"; tr "\\0" " " < /proc/$$/cmdline');
+    list('head -c 3990 /dev/zero | tr "\\0" x; echo "$SHOP_TOKEN"; head -c 9000 /dev/zero | tr "\\0" y; echo; echo "args $*"; [ ! -e /proc/$$/cmdline ] || tr "\\0" " " < /proc/$$/cmdline');
     const result = await use(`${PROGRAM} list`);
     expect(result.ok).toBe(true);
     expect(result.output).toContain("args list");

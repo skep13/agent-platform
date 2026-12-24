@@ -19,6 +19,7 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-homeview-")));
 const home = join(base, "home");
 const project = join(home, "projects", "app");
 const PATH = process.env.PATH!;
+const HAS_PRIVATE_COPIES = process.platform === "linux";
 const store = new SecretStore(join(base, "data"), () => true);
 const put = (path: string, text: string, mode = 0o644): void => {
   mkdirSync(dirname(path), { recursive: true });
@@ -185,11 +186,12 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
     const content = (): string[] => files.map((file) => readFileSync(file, "utf8"));
     const before = content();
     const shielded = await run(command);
-    expect(shielded).toBe(`${said}\nexit 0`);
+    if (HAS_PRIVATE_COPIES) expect(shielded).toBe(`${said}\nexit 0`);
+    else expect(shielded).toContain("Operation not permitted");
     expect(content()).toEqual(before);
     store.remove("shop-api");
     const saved = files.map((file, i) => [file, before[i]!] as const);
-    expect(await run(command)).toBe(shielded);
+    expect(await run(command)).toBe(`${said}\nexit 0`);
     for (const [file, text] of saved) writeFileSync(file, text);
   });
 
@@ -245,7 +247,7 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
     symlinkSync(join(home, ".ssh", "id_ed25519"), join(home, ".dotnet", unseen[3]!));
     mkdirSync(join(home, ".dotnet", unseen[4]!));
     const names = (list: string[]): string[] => list.map((name) => join(home, ".dotnet", name));
-    const shown = await run(`ls -A ${home}/.dotnet`);
+    const shown = await run([...seen, ...unseen].map((name) => `{ [ -e '${home}/.dotnet/${name}' ] || [ -L '${home}/.dotnet/${name}' ]; } && echo '${name}'`).join("; "));
     expect(seen.filter((name) => shown.split("\n").includes(name))).toEqual(seen);
     expect(unseen.filter((name) => shown.split("\n").includes(name))).toEqual([]);
     expect(homeBeyondBuilds(home)).toEqual(expect.arrayContaining(names(unseen)));
@@ -259,7 +261,7 @@ describe.runIf(jailAvailable())("the home folder while a secret is stored", () =
 
   it("shows the owner's own files to read, and no name that is not on the list", async () => {
     put(join(home, "notes.txt"), "mine");
-    expect(await run(`cat ${home}/notes.txt; echo x > ${home}/notes.txt; ls -A ${home}/.cargo ${home}/.local/share/uv`)).toMatch(/^mine[^]*bin\nenv\nregistry\n[^]*python\ntools[^]*Read-only file system/);
+    expect(await run(`cat ${home}/notes.txt; echo x > ${home}/notes.txt; ls -A ${home}/.cargo ${home}/.local/share/uv`)).toMatch(HAS_PRIVATE_COPIES ? /^mine[^]*bin\nenv\nregistry\n[^]*python\ntools[^]*Read-only file system/ : /^mine[^]*notes\.txt: Operation not permitted[^]*\.cargo: Operation not permitted[^]*uv: Operation not permitted/);
     expect(homeBeyondBuilds(home)).toEqual(expect.arrayContaining([join(home, ".cargo", "credentials.toml"), join(home, ".local/share/uv/credentials"), join(home, ".cache/some-app")]));
   });
 });

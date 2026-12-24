@@ -313,7 +313,7 @@ fs.createReadStream(null, { fd: 3 }).on("data", (chunk) => {
 
   it("a build writes its cache into a copy that is thrown away", async () => {
     const cache = join(home, ".cache", "pip");
-    expect(await asChatCommand(["sh", "-c", `echo changed > ${cache}/lib && cat ${cache}/lib`])).toMatch(/changed|Read-only/);
+    expect(await asChatCommand(["sh", "-c", `echo changed > ${cache}/lib && cat ${cache}/lib`])).toMatch(/changed|Read-only|Operation not permitted/);
     expect(readFileSync(join(cache, "lib"), "utf8")).toBe("built");
     expect(await asChatCommand(["cat", join(cache, "lib")])).toBe("built");
   });

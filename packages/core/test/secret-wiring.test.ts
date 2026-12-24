@@ -538,9 +538,9 @@ describe.runIf(jailAvailable())("programs that run outside the sandbox while a s
     const run = runs.start({ name: "look", command: [process.execPath, "-e", look(s.dataDir)] });
     await s.until(() => runs.get(run.id).status !== "running");
     expect(runs.get(run.id).status).toBe("finished");
-    expect(runs.logTail(run.id)).toMatch(/hidden ENOENT\s+hidden ENOENT/);
+    expect(runs.logTail(run.id)).toMatch(/hidden (ENOENT|EPERM)\s+hidden (ENOENT|EPERM)/);
     const delegated = await runDelegate({ name: "fake", command: process.execPath, args: ["-e", look(s.dataDir)], description: "" }, "x", s.folder);
-    expect(delegated.output).toMatch(/hidden ENOENT\s+hidden ENOENT/);
+    expect(delegated.output).toMatch(/hidden (ENOENT|EPERM)\s+hidden (ENOENT|EPERM)/);
   });
 
   it.runIf(process.platform === "linux")("cannot move the folder away, read a sign-in, or write one", async () => {
