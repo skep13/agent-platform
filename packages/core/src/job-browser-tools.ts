@@ -174,8 +174,12 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
     mustShowPlace(address);
     if (JSON.stringify(body).length + address.length > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
     const where = fromPage(addressWords(address, isFormsAddress ? { ...view, isJudged: () => true } : { ...view, isJudged: () => false }), Infinity);
-    const what = body || type ? ` with ${body ? fromPage(bodyWords(body, type, view), Infinity, "exact") : "nothing in it"}${type ? ` as ${quotedFromPage(typeWords(type, hideInSending))}` : ""}` : "";
-    return ask(ctx, `browser send ${fromPage(hideInSending(method), Infinity)} to ${where}${what}${headersWords(headers, hideInSending)}${cookiesWords(hasCookies)}`, `Something in the browser wants to send exactly this after the step you allowed. Values you were not shown before are described, not written out. ${PAGE_WORDS_NOTE}`);
+    const words = bodyWords(body, type, view);
+    const isLines = Array.isArray(words);
+    const lines = isLines && words.length ? `:\n${words.join("\n")}` : "";
+    const content = isLines ? (words.length ? "the values below" : "an empty list or object") : fromPage(words, Infinity, "exact");
+    const what = body || type ? ` with ${body ? content : "nothing in it"}${type ? ` as ${quotedFromPage(typeWords(type, hideInSending))}` : ""}` : "";
+    return ask(ctx, `browser send ${fromPage(hideInSending(method), Infinity)} to ${where}${what}${headersWords(headers, hideInSending)}${cookiesWords(hasCookies)}${lines}`, `Something in the browser wants to send exactly this after the step you allowed. Values you were not shown before are described, not written out. ${PAGE_WORDS_NOTE}`);
   };
 
   const guarded = (tool: Tool): Tool => ({

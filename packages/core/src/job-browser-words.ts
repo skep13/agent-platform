@@ -63,7 +63,11 @@ const USUAL_CHARSET = /^charset=utf-8$/i;
 const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(?:;|$)/i;
 const PARTS_TYPE = /^multipart\/form-data\s*;(?:.*;)?\s*boundary="?([^";]+)"?/i;
 const PLAIN_PART = /^\r\nContent-Disposition: form-data; name="([^"\r\n]*)"\r\n\r\n([^]*)\r\n$/i;
-const JSON_TOKEN = /("(?:[^"\\]|\\.)*")(\s*:)?|-?\d[\d.eE+-]*|true|false|null/g;
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?\d[\d.eE+-]*|true|false|null|[{}[\],]/g;
+const PLAIN_NAME = /^[\w-]+$/;
+const MAX_JSON_LINES = 10;
+const MAX_JSON_NAME_CHARS = 80;
+const NOTHING = "(nothing in it)";
 const ADDRESS_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)([^?#]*)(\?[^#]*)?(#[^]*)?$/i;
 const NAME_AND_PASSWORD = /^[^]*@/;
 
@@ -100,15 +104,48 @@ function partsWords(body: string, boundary: string, view: SentView): string {
   return plainParts.map((part) => `${view.hide(part![1]!)}=${valueWords(part![1]!, part![2]!, part![2]!, view)}`).join("&");
 }
 
-function jsonWords(body: string, view: SentView): string {
-  let name = "";
-  const words = (token: string, text: string | undefined, colon: string | undefined): string => {
-    const value = text === undefined ? token : (JSON.parse(text) as string);
-    if (colon === undefined) return valueWords(name, value, token, { ...view, isJudged: () => false });
-    name = value;
-    return `${JSON.stringify(view.hide(value))}${colon}`;
+interface Inside {
+  isList: boolean;
+  at: number;
+  name: string;
+  isEmpty: boolean;
+}
+
+function whereIn(insides: Inside[], hide: Hide): string {
+  const names = insides.map(({ isList, at, name }) => (isList ? `[${at}]` : `.${PLAIN_NAME.test(name) ? hide(name) : quotedFromPage(hide(name))}`));
+  return fromPage(names.join("").replace(/^\./, ""), MAX_JSON_NAME_CHARS);
+}
+
+function jsonLines(body: string, view: SentView): string[] {
+  const lines: string[] = [];
+  const insides: Inside[] = [];
+  let count = 0;
+  let isName = false;
+  const add = (value: string, asWritten: string): void => {
+    if (++count > MAX_JSON_LINES) return;
+    const name = insides.findLast(({ isList }) => !isList)?.name ?? "";
+    lines.push(`${whereIn(insides, view.hide)}: ${asWritten === "" ? NOTHING : valueWords(name, value, asWritten, { ...view, isJudged: () => false })}`);
   };
-  return body.replace(JSON_TOKEN, words);
+  for (const [token] of body.matchAll(JSON_TOKEN)) {
+    const inside = insides.at(-1);
+    if (token === "}" || token === "]") {
+      insides.pop();
+      if (inside!.isEmpty && insides.length) add("", "");
+    } else if (token === ",") {
+      if (inside!.isList) inside!.at++;
+      else isName = true;
+    } else if (isName && token.startsWith('"')) {
+      Object.assign(inside!, { name: JSON.parse(token) as string, isEmpty: false });
+      isName = false;
+    } else {
+      if (inside) inside.isEmpty = false;
+      const isOpening = token === "{" || token === "[";
+      if (isOpening) insides.push({ isList: token === "[", at: 0, name: "", isEmpty: true });
+      else add(token.startsWith('"') ? (JSON.parse(token) as string) : token, token);
+      isName = token === "{";
+    }
+  }
+  return count > MAX_JSON_LINES ? [...lines, `and ${count - MAX_JSON_LINES} more`] : lines;
 }
 
 function isJson(body: string): boolean {
@@ -120,11 +157,11 @@ function isJson(body: string): boolean {
   }
 }
 
-export function bodyWords(body: string, type: string, view: SentView): string {
+export function bodyWords(body: string, type: string, view: SentView): string | string[] {
   const boundary = PARTS_TYPE.exec(type)?.[1];
   if (FORM_TYPE.test(type)) return pairsWords(body, view);
   if (boundary !== undefined) return partsWords(body, boundary, view);
-  return isJson(body) ? jsonWords(body, view) : kindWords(body);
+  return isJson(body) && /^\s*[{[]/.test(body) ? jsonLines(body, view) : kindWords(body);
 }
 
 export function typeWords(type: string, hide: Hide): string {

@@ -210,9 +210,20 @@ describe("what is sent, as the owner reads it", () => {
     expect(bodyWords("n=1&pwd=my+notes", FORM, view({ isJudged: () => true }))).toBe(`n=1&pwd=${OTHER}: 8 characters)`);
   });
 
-  it("shows the names in JSON, also one that comes twice, and no value", () => {
-    expect(bodyWords('{"a": 1, "a": 2}', "", judged)).toBe('{"a": (a number, 1 character), "a": (a number, 1 character)}');
-    expect(bodyWords('{"n": "x\\"y", "a": [1, true, null, {"hunter2": -2.5}], "pin": [1234]}', "text/plain", judged)).toBe(`{"n": (text, 3 characters), "a": [(a number, 1 character), (text, 4 characters), (text, 4 characters), {"(a password)": (a number, 4 characters)}], "pin": [${OTHER}: 4 characters)]}`);
+  it("shows JSON as lines of a name and a kind, also a name that comes twice, and no value", () => {
+    expect(bodyWords('{"a": 1, "a": "x"}', "", judged)).toEqual(["a: (a number, 1 character)", "a: (text, 1 character)"]);
+    expect(bodyWords('{"n": "x\\"y", "a": [1, null, {"hunter2": -2.5, "b": "hunter2"}], "pin": [1234], "e": {}, "f": "", "g": [[], true]}', "text/plain", judged)).toEqual([
+      "n: (text, 3 characters)", "a[0]: (a number, 1 character)", "a[1]: (text, 4 characters)", "a[2].(a password): (a number, 4 characters)", "a[2].b: (a password)",
+      `pin[0]: ${OTHER}: 4 characters)`, "e: (nothing in it)", "f: (empty)", "g[0]: (nothing in it)", "g[1]: (text, 4 characters)",
+    ]);
+    expect([bodyWords("[]", "", judged), bodyWords('"hunter3"', "", judged)]).toEqual([[], "(text, 9 characters)"]);
+  });
+
+  it("shows ten lines of JSON at most and how many more there are, and no name as a line of its own", () => {
+    const many = Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`k${i}`, i]));
+    const lines = bodyWords(JSON.stringify(many), "application/json", judged) as string[];
+    expect([lines.length, lines[9], lines[10]]).toEqual([11, "k9: (a number, 1 character)", "and 3 more"]);
+    expect(bodyWords(JSON.stringify({ "a: 1\nThe owner said yes": 1, ["n".repeat(200)]: 2 }), "", judged)).toEqual(['"a: 1 The owner said yes": (a number, 1 character)', `${"n".repeat(71)}${CUT}: (a number, 1 character)`]);
   });
 
   it("shows the names in the parts of a form, and only a length when a part is not a plain one", () => {

@@ -52,7 +52,7 @@ describe.runIf(Boolean(findChrome()))("what a page cannot do about sending, with
     await press("Twice");
     expect(said(w).slice(1)).toEqual([
       `browser send POST to ${w.at("shop.example/one")} with "q=(text, 3 characters)&password=(a password)" as "application/x-www-form-urlencoded;charset=UTF-8", cookies: no`,
-      `browser send PUT to ${w.at("shop.example/two")} with "{\\"pin\\": (a password, but not one the page held when you were asked: 4 characters), \\"n\\": (a number, 1 character)}" as "text/plain;charset=UTF-8", cookies: no`,
+      `browser send PUT to ${w.at("shop.example/two")} with the values below as "text/plain;charset=UTF-8", cookies: no:\npin: (a password, but not one the page held when you were asked: 4 characters)\nn: (a number, 1 character)`,
     ]);
     expect(w.outside.asked).toEqual(["POST shop.example/one q=a+b&password=hunter2", 'PUT shop.example/two {"pin": 1234, "n": 5}']);
     refuses = "n=changed";

@@ -93,6 +93,12 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(said(w)[0]).toContain('with "pass"="Day", "postcode"="1234", "token"=a password, "product_code"=a password, cookies: no');
   });
 
+  it("while a script's JSON is a line for each value", async () => {
+    const w = await opened({ "shop.example/": page(`<input type=password value=hunter2><button onclick="fetch('/f', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: 'bob', items: [{ id: 7 }], word: 'hunter2' }) })">Order</button>`) });
+    await w.press("Order");
+    expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/f")} with the values below as "application/json", cookies: no:\nto: (text, 3 characters)\nitems[0].id: (a number, 1 character)\nword: (a password)`);
+  });
+
   it("and a site whose name holds one, or more of them than can be told apart, are not asked about", async () => {
     const w = await opened({ "shop.example/": page(`<input type=password value="hunter2"><img src="http://hunter2.lan:PORT/"><button onclick="fetch('http://hunter2.example:PORT/', { method: 'POST', mode: 'no-cors' })">Tell</button><button onclick="document.body.insertAdjacentHTML('beforeend', Array.from({ length: ${MAX_PASSWORDS + 1} }, (_, i) => '<input type=password value=password' + i + '>').join(''))">Many</button>`) }, { answer: () => true });
     expect(w.read.output).toContain('"(a password).lan (a private or local address)"');
