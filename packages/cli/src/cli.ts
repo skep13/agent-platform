@@ -48,8 +48,10 @@ export interface Io {
   write?: (text: string) => void;
   serviceHost?: ServiceHost;
   /** Opens an address in the person's browser (annex open). */
-  openUrl?: (url: string) => void;
+  openUrl?: (url: string) => unknown;
 }
+
+const BROWSER_WAIT_MS = 5_000;
 
 /** The app's address, signed in when the token can travel in the fragment (never sent over the network). */
 export function openAddress(server: string, token: string | undefined): string {
@@ -60,10 +62,25 @@ export function openAddress(server: string, token: string | undefined): string {
   return url.toString();
 }
 
-function openInBrowser(url: string): void {
+export function startsWell(command: string, args: string[], waitMs = BROWSER_WAIT_MS): Promise<boolean> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { stdio: "ignore", detached: true });
+    const stillRuns = setTimeout(() => done(true), waitMs);
+    const ended = (worked: boolean) => {
+      clearTimeout(stillRuns);
+      done(worked);
+    };
+    child.once("error", () => ended(false)).once("exit", (code) => ended(code === 0));
+    child.unref();
+  });
+}
+
+async function openInBrowser(url: string): Promise<boolean> {
   const [cmd, args] =
     process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  spawn(cmd, args, { stdio: "ignore", detached: true }).unref();
+  const startedWell = await startsWell(cmd, args);
+  const exitCodeSaysNothing = process.platform === "win32";
+  return startedWell || exitCodeSaysNothing;
 }
 
 type Print = (text: string) => void;
@@ -443,7 +460,8 @@ export async function run(argv: string[], io: Io): Promise<number> {
     const out = json ? io.out : (text: string) => io.out(printable(text));
     if (command.name === "open") {
       const signedIn = token !== undefined && isLoopbackServer(server);
-      (io.openUrl ?? openInBrowser)(openAddress(server, token));
+      const opened = await (io.openUrl ?? openInBrowser)(openAddress(server, token));
+      if (opened === false) throw new RequestError(`No browser could be opened here. Open ${new URL(server).origin} in one yourself and sign in with a token: annex token says where the owner token is.`);
       out(signedIn ? `Opened ${new URL(server).origin} in your browser, signed in.` : `Opened ${new URL(server).origin} in your browser. It is not on this machine, so sign in there with a token.`);
       return EXIT_OK;
     }
