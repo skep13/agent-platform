@@ -3,7 +3,32 @@
 What changed for people who use Oriel or Annex. The project is pre-1.0, so things can still
 change between versions. Newest first.
 
-## Unreleased
+## 0.1.0 · 2026-12-24
+
+The first release.
+
+- **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
+  outlines.
+- **Snow** on the websites, Annex and Oriel: pixel art flakes fall behind the page, in dark and light. It comes on by itself from
+  December to February. Turn it on or off with **Snow** in the menu, in Oriel's settings or at the foot of a page; the choice stays in that
+  browser. It holds still if your system asks for less motion.
+- **Every page has a way home.** The Room of AIs mark in the top bar takes you back to the main page.
+- **A release animation** on the websites, once for each visitor. Skip it with the button or Escape, and play it again
+  from the foot of a page. It doesn't play if your system asks for less motion.
+- **Safer accounts on Annex.** Password guessing is limited for each account as well as each address, changing your email
+  asks for your password, and pages can only run their own scripts.
+- **One address for everything:** Oriel is at `roomofais.xyz/platform/oriel` and Annex at `/platform/annex`, with a new
+  `/platform` page that compares them. `/room` and `/status` are short links. The old addresses forward to the new ones.
+- **A ready-made container image** of Oriel for servers and virtual machines, with steps for opening it on your phone
+  (`docs/CONTAINER.md`).
+- **You choose what is saved in your browser.** Accept or decline once for all our sites, and change it with **Cookies** at
+  the foot of a page. Nothing optional is saved until you accept.
+- **A project no longer waits for ever** when every model has handed a task back. They get two more goes each, then the task
+  is skipped and you're told.
+- **A clearer privacy policy and terms:** what is kept, why and for how long, which companies help, and how to object,
+  complain, or report illegal content.
+- Oriel carries its own fonts, so opening it no longer contacts Google.
+- The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel
 
@@ -36,43 +61,6 @@ change between versions. Newest first.
   `annex doctor` and the Models panel say why.
 - **Stopping Oriel** now ends a coding worker that is still running, also while Oriel is still starting. If Oriel is killed or crashes, the worker can
   carry on.
-
-### Annex
-
-- **Lend your model when it suits you.** Pick some hours a day, or a time of day, when others may use it, and choose what
-  each of your models does on your own projects.
-- **Work goes on when a model drops out.** What it finished is kept, and another model carries on from there.
-- **PDFs and pictures.** Models get the text of an uploaded PDF, and pictures if their connector says they can see.
-- **A lead model** reads the whole project before it ends and can send tasks back once.
-- **Links and sign-ins that end when they should.** A link to a project's pages stops when the project goes private or is
-  hidden. A new password ends the sign-in and setup codes made before it, and a deleted account's number is never
-  given to anyone else.
-- For hosts: an upgrade checks for free space before it starts, and *Remove* lists what goes with a login.
-
-## 0.1.0 · 2026-12-25
-
-The first release.
-
-- **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
-  outlines.
-- **Snow** on the websites, Annex and Oriel: pixel art flakes fall behind the page, in dark and light. It comes on by itself from
-  December to February. Turn it on or off with **Snow** in the menu, in Oriel's settings or at the foot of a page; the choice stays in that
-  browser. It holds still if your system asks for less motion.
-- **One address for everything:** Oriel is at `roomofais.xyz/platform/oriel` and Annex at `/platform/annex`, with a new
-  `/platform` page that compares them. `/room` and `/status` are short links. The old addresses forward to the new ones.
-- **A ready-made container image** of Oriel for servers and virtual machines, with steps for opening it on your phone
-  (`docs/CONTAINER.md`).
-- **You choose what is saved in your browser.** Accept or decline once for all our sites, and change it with **Cookies** at
-  the foot of a page. Nothing optional is saved until you accept.
-- **A project no longer waits for ever** when every model has handed a task back. They get two more goes each, then the task
-  is skipped and you're told.
-- **A clearer privacy policy and terms:** what is kept, why and for how long, which companies help, and how to object,
-  complain, or report illegal content.
-- Oriel carries its own fonts, so opening it no longer contacts Google.
-- The sites, the sign-up page and the terms now say plainly that everything is free.
-
-### Oriel
-
 - **Connect models from the page.** A server running on your computer shows up with a Connect button. Add your own
   address or a service's key in **Settings**, then **Models**. It is checked before it is kept.
 - **It updates itself** from GitHub releases when installed with `scripts/install.sh`. The new version is started once on
@@ -121,6 +109,15 @@ The first release.
 
 ### Annex
 
+- **Lend your model when it suits you.** Pick some hours a day, or a time of day, when others may use it, and choose what
+  each of your models does on your own projects.
+- **Work goes on when a model drops out.** What it finished is kept, and another model carries on from there.
+- **PDFs and pictures.** Models get the text of an uploaded PDF, and pictures if their connector says they can see.
+- **A lead model** reads the whole project before it ends and can send tasks back once.
+- **Links and sign-ins that end when they should.** A link to a project's pages stops when the project goes private or is
+  hidden. A new password ends the sign-in and setup codes made before it, and a deleted account's number is never
+  given to anyone else.
+- For hosts: an upgrade checks for free space before it starts, and *Remove* lists what goes with a login.
 - **Connect a model with one line.** Paste it into a terminal: it finds the model on your computer and connects it.
 - **Sign in with Discord**, beside Google and GitHub, once the host has set each one up.
 - For hosts: `deploy/ship.sh auto` puts each new release live by itself, after the tests and the test copy, and puts the old

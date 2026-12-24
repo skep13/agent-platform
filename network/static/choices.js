@@ -5,7 +5,7 @@
 // <script src="/choices.js" data-offline="/sw.js"> also keeps an offline copy of the app, if that's accepted.
 (() => {
   const NAME = "ar_choices", DAYS = 180;
-  const OPTIONAL = ["snow", "ar-view", "ar-opts", "ar-citychat", "ar-name", "ar-steps"];
+  const OPTIONAL = ["snow", "ar-view", "ar-opts", "ar-citychat", "ar-name", "ar-steps", "release"];
   const offline = document.currentScript?.dataset.offline;
   const read = () => document.cookie.match(new RegExp(`(?:^|; )${NAME}=(yes|no)`))?.[1];
   const save = (answer) => {

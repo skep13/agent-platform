@@ -249,3 +249,6 @@ html:has(body[data-site]) { scroll-behavior: smooth; }
 
 /* The websites in winter (brand/snow). */
 html.snow body[data-site] #main { background: transparent; }
+
+/* The button that plays the release animation again, once there is a release (sites/public/release.js). */
+:root:not(.released) [data-release] { display: none; }

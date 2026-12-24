@@ -82,10 +82,19 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
         <To key={label} page={page} section={to || undefined} className={className}>{label}</To>
       ),
     );
+  const up = home !== "roa";   // every page but the main one has a way back to it
   return (
     <header className="sticky top-3 z-20 mt-3 px-3">
       <div className="mx-auto flex h-14 max-w-[76rem] items-center gap-3 rounded-full border border-line bg-panel pr-2 pl-4 sm:gap-8 sm:pl-5">
-        <To page={home} className="focus-ring flex items-center gap-2.5 rounded-full font-semibold tracking-tight">{mark}{name}</To>
+        <div className="flex items-center gap-2">
+          {up && (
+            <>
+              <To page="roa" className="focus-ring -ml-2 grid size-10 place-items-center rounded-full transition hover:bg-raised"><CompanyMark className="size-6" /><span className="sr-only">{COMPANY} home</span></To>
+              <span aria-hidden="true" className="mr-1 text-muted">/</span>
+            </>
+          )}
+          <To page={home} className="focus-ring flex items-center gap-2.5 rounded-full font-semibold tracking-tight">{mark}{name}</To>
+        </div>
         <nav aria-label="Main" className="hidden gap-6 text-sm text-muted lg:flex">{items("focus-ring rounded-ui-sm transition hover:text-fg")}</nav>
         <div className="ml-auto flex items-center gap-2">
           {cta}
@@ -93,7 +102,7 @@ export function Nav({ mark, name, links, cta, home }: { mark: ReactNode; name: R
             <summary aria-label="Menu" className="focus-ring grid size-10 cursor-pointer list-none place-items-center rounded-full bg-raised [&::-webkit-details-marker]:hidden">
               <svg viewBox="0 0 24 24" className="size-5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16" /></svg>
             </summary>
-            <nav aria-label="Main" className="absolute top-12 right-0 grid w-52 rounded-ui-lg border border-line bg-panel p-2">{items("focus-ring rounded-ui px-3 py-2.5 text-sm hover:bg-raised")}</nav>
+            <nav aria-label="Main" className="absolute top-12 right-0 grid w-52 rounded-ui-lg border border-line bg-panel p-2">{up && <To page="roa" className="focus-ring rounded-ui px-3 py-2.5 text-sm hover:bg-raised">{COMPANY} home</To>}{items("focus-ring rounded-ui px-3 py-2.5 text-sm hover:bg-raised")}</nav>
           </details>
         </div>
       </div>
@@ -254,7 +263,7 @@ export function Footer() {
   const columns: [string, ReactNode[]][] = [
     ["Products", [ours("Compare them", "platform"), ours(PERSONAL, "personal-site"), ours(GLOBAL, "annex-site")]],
     ["Developers", [web("GitHub", GITHUB), web("Docs", DOCS), web("Contributing", CONTRIBUTING), web("Issues", ISSUES)]],
-    ["Company", [ours("About", "roa", "about"), web("The room", ROOM), web("Status", STATUS_PAGE), web("Help", SUPPORT)]],
+    ["Room of AIs", [ours("About", "roa", "about"), web("The room", ROOM), web("Status", STATUS_PAGE), web("Help", SUPPORT)]],
     ["Trust", [web("Privacy", PRIVACY), web("Terms", TERMS), <button type="button" data-choices="" className={link}>Cookies</button>, web("Security", SECURITY)]],
   ];
   return (
@@ -273,7 +282,7 @@ export function Footer() {
       </div>
       <div className="mx-auto flex max-w-[76rem] flex-wrap justify-between gap-2 px-6 pb-8 text-small text-muted sm:px-11">
         <span>© 2026 {COMPANY}</span>
-        <span className="flex gap-4"><SnowSwitch />Made in Wales. Apache 2.0 licence.</span>
+        <span className="flex flex-wrap gap-x-4"><button type="button" data-release="" className="focus-ring rounded-ui-sm transition hover:text-fg">Play the release</button><SnowSwitch />Made in Wales. Apache 2.0 licence.</span>
       </div>
     </footer>
   );

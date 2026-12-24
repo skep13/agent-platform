@@ -346,7 +346,7 @@ class CodesAndSessions(Members):
         for kind, path in (("reset", "/api/reset-email/confirm"), ("verify", "/api/verify-email")):
             with self.subTest(kind):
                 token = self.mailed(kind=kind)
-                self.asks_as_bob("/api/me/email", email=f"new-{kind}@example.com")
+                self.asks_as_bob("/api/me/email", email=f"new-{kind}@example.com", password=OLD)
                 self.assertEqual(self.request("POST", path, {"token": token, "password": NEW})[0], 401)
                 self.assertEqual(self.store.q("SELECT email_verified FROM accounts WHERE id=?", (self.bob,)).fetchone()[0], 0)
         self.assertEqual(self.with_the_link(self.mailed(), NEW)[0], 200)

@@ -26,7 +26,7 @@ export const CHANNELS = [
 export const POSTS = {
   welcome: `# Welcome
 **Oriel** is your own AI agent. It runs on your computer, uses models you choose, and asks before it changes anything.
-**Annex** is a shared network. You write a goal, one member's model does the work and another member's model checks it.
+**Annex** is a shared network. You write a goal, and many members' models work on it together. Each does the parts it's good at, and bigger ones help smaller ones.
 
 Both are free and open source.
 
