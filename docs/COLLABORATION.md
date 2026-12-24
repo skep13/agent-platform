@@ -58,6 +58,30 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · The small points of the last review
+
+- While a secret is stored, no picture is made of a page before all of it was looked through: text, fields, shadow roots and
+  frames, before the picture and once more after it, in 10 seconds at most (`job-browser-picture.ts`). When that cannot be
+  finished there is no picture, and the reason is said. The owner's live picture has the same check, and people who watch
+  the same job share one picture.
+- The question of a scheduled job, and of a chat from a paired phone or a chat app, names a stored secret and does not show it.
+- "Chrome did not answer" on a busy machine was a wrong wait: the first call was given up 20 seconds after Chrome was
+  started, also while it was still starting. The core now waits as long as Chrome is at work (`hasWorked` in `job-browser.ts`).
+  A call that a question held up gets its whole time again at the answer.
+- `test_hub_carry` asked for work before the hub had handed it out. A test that has to wait for `ask_again` joins its thread
+  (`wait_for_threads` in `members.py`).
+- Ten rounds of the guard and life tests and `test_hub_carry`, before and after, each with a quarter of one processor: before, every
+  round was red, 3 to 7 of 17 tests; after, every round was green. `test_hub_carry` was green in all twenty; its fault shows when the hub
+  is made to wait 50 ms before it hands the job out: red before, green after. With a fifth of a processor, two of the longest tests still
+  run into their own limit of 90 seconds.
+- Tests of a page change it themselves (`changePage` in `job-browser-world.ts`). Do not race a timer inside the page.
+- The wiring tests run with an empty home: behind the shield, each git command lists the whole of it.
+- For the owner to decide, both also in [ROADMAP.md](ROADMAP.md) and [TRIALS.md](TRIALS.md): whether storing the first secret may
+  close a job's open browser, as it does now, or has to wait for it; and whether nobody gets a picture of a page that holds
+  a stored value, as it is now, or the owner may see one in the live view.
+- Not tried: macOS, where the work of a Chrome that starts is read from `ps`; Windows, where a start is still given up after the first
+  20 seconds; a real secret, model or chat app; the new steps in TRIALS.
+
 ### 2026-12-24 · drew-codes-things · Secrets, the jobs' browser, the network and the phone app, joined
 
 - The four were built side by side. Where they met, both rules hold. New rules that none of them had:
