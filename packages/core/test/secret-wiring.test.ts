@@ -36,6 +36,7 @@ const PROJECT = "shop";
 const certificate = certificateFor(HOST);
 const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-secwire-")));
 const tmp = (name: string) => mkdtempSync(join(base, `${name}-`));
+const smallHome = tmp("small-home");
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" });
 const call = (name: string, args: Record<string, unknown>): Turn => ({ content: "", toolCalls: [{ id: `${name}-${Math.random()}`, name, arguments: JSON.stringify(args) }] });
@@ -53,8 +54,12 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   host = `${HOST}:${(server.address() as AddressInfo).port}`;
 });
-beforeEach(() => void (hits = 0));
+beforeEach(() => {
+  hits = 0;
+  vi.stubEnv("HOME", smallHome);
+});
 afterAll(() => {
+  vi.unstubAllEnvs();
   server.close();
   rmSync(base, { recursive: true, force: true });
 });
@@ -135,8 +140,16 @@ async function setup(isOwnerKnown = true) {
   const question = (from: number) => until(() => events.slice(from).find((e) => e.type === "approval"));
   const store = (changed: Record<string, unknown> = {}) => owner("PUT", "/api/secrets/shop-api", { value: VALUE, hosts: [host], projects: [PROJECT], ...changed });
   const taskDone = (id: string): Promise<Task> => until(() => (["queued", "running"].includes(tasks.get(id)!.status) ? undefined : tasks.get(id)!));
+  const offeredTo = async (id: () => string) => {
+    const before = sent.length;
+    const task = id();
+    await until(() => sent.length > before);
+    tasks.stop(task);
+    await taskDone(task);
+    return sent[before]!.tools?.map((tool) => tool.name) ?? [];
+  };
   const offered = () => sent.at(-1)!.tools?.map((tool) => tool.name) ?? [];
-  return { folder, dataDir, home, api, owner, named, chat, say, finished, question, store, tasks, chats, assistant, secrets, sent, events, taskDone, offered, until, play: (steps: Turn[]) => void (plan = steps), auth };
+  return { folder, dataDir, home, api, owner, named, chat, say, finished, question, store, tasks, chats, assistant, secrets, sent, events, taskDone, offered, offeredTo, until, play: (steps: Turn[]) => void (plan = steps), auth };
 }
 
 const ask = () => call("secret_request", { secret: "shop-api", url: `https://${host}/me` });
@@ -389,19 +402,6 @@ describe("a scheduled job that uses a secret", () => {
     expect(s.offered()).toContain("secret_request");
     expect(hits).toBe(0);
   });
-});
-
-describe("a task that uses a secret", () => {
-  const options = { skill: "code", interactive: true, review: false, project: PROJECT } as const;
-  const approve = async (s: Awaited<ReturnType<typeof setup>>, id: string, decision: string) => {
-    const asked = await s.until(() => s.tasks.get(id)!.events.find((e) => e.type === "approval"));
-    expect(asked).toMatchObject({ tier: "publish" });
-    return s.owner("POST", `/api/tasks/${id}/approvals/${(asked as { id: string }).id}`, { decision });
-  };
-
-  it("names the use on the timeline and in the action log, and holds the value nowhere", async () => {
-    const s = await setup();
-    await s.store();
 
   it("names a stored value the model writes in a command by its name, in the app that asks", async () => {
     const s = await setup();
@@ -425,6 +425,19 @@ describe("a task that uses a secret", () => {
     await telegram.receive({ chat: { id: 7 }, text: "go" });
     expect(asked.mock.calls.map(([question]) => question)).toEqual([expect.stringContaining(`uname ${HIDDEN}`)]);
   });
+});
+
+describe("a task that uses a secret", () => {
+  const options = { skill: "code", interactive: true, review: false, project: PROJECT } as const;
+  const approve = async (s: Awaited<ReturnType<typeof setup>>, id: string, decision: string) => {
+    const asked = await s.until(() => s.tasks.get(id)!.events.find((e) => e.type === "approval"));
+    expect(asked).toMatchObject({ tier: "publish" });
+    return s.owner("POST", `/api/tasks/${id}/approvals/${(asked as { id: string }).id}`, { decision });
+  };
+
+  it("names the use on the timeline and in the action log, and holds the value nowhere", async () => {
+    const s = await setup();
+    await s.store();
     s.play([ask(), call("write_file", { path: "note.txt", content: "done" })]);
     const { id } = s.tasks.create(`use the key, not ${VALUE}`, options);
     expect((await approve(s, id, "once")).status).toBe(200);
@@ -493,15 +506,12 @@ describe("a task that uses a secret", () => {
     expect((await s.api(phone.token, "POST", "/api/unpair")).status).toBe(200);
     expect((await s.api(phone.token, "GET", `/api/tasks/${id}`)).status).toBe(401);
     s.play([]);
-    s.tasks.message(id, "more");
-    await s.taskDone(id);
-    expect(s.offered()).not.toContain("secret_request");
+    expect(await s.offeredTo(() => s.tasks.message(id, "more").id)).not.toContain("secret_request");
     const next = await pair();
     expect(next.name).toBe(phone.name);
     expect((await s.api(next.token, "GET", `/api/tasks/${id}`)).status).not.toBe(200);
     expect((await s.owner("GET", "/api/secrets")).json.secrets).toHaveLength(1);
-    await s.taskDone(s.tasks.create("go", options).id);
-    expect(s.offered()).toContain("secret_request");
+    expect(await s.offeredTo(() => s.tasks.create("go", options).id)).toContain("secret_request");
   });
 
   it("loses it when its token loses the project", async () => {
