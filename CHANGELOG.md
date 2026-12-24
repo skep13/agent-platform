@@ -14,6 +14,8 @@ The first release.
   browser. It holds still if your system asks for less motion.
 - **One address for everything:** Oriel is at `roomofais.xyz/platform/oriel` and Annex at `/platform/annex`, with a new
   `/platform` page that compares them. `/room` and `/status` are short links. The old addresses forward to the new ones.
+- **A ready-made container image** of Oriel for servers and virtual machines, with steps for opening it on your phone
+  (`docs/CONTAINER.md`).
 - **You choose what is saved in your browser.** Accept or decline once for all our sites, and change it with **Cookies** at
   the foot of a page. Nothing optional is saved until you accept.
 - **A project no longer waits for ever** when every model has handed a task back. They get two more goes each, then the task
