@@ -535,6 +535,7 @@ class Store:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
+        whose.check_room(self.db, path)
         self.db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS settings (k TEXT PRIMARY KEY, v TEXT);
@@ -5244,7 +5245,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
 # ---- CLI
 def open_store():
     os.makedirs(STATE, exist_ok=True)
-    return Store(os.path.join(STATE, "room.db"))
+    try:
+        return Store(os.path.join(STATE, "room.db"))
+    except whose.NoRoomToUpgrade as e:
+        sys.exit(str(e))
 
 
 def main():

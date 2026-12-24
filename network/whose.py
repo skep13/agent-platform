@@ -1,5 +1,7 @@
 import json
+import os
 import re
+import shutil
 from collections import namedtuple
 
 DELETE, CUT, KEEP = "delete", "cut", "keep"
@@ -60,6 +62,12 @@ REFS = (
 OWN_NUMBER = re.compile(r"\bid INTEGER PRIMARY KEY\b(?!\s+AUTOINCREMENT)")
 LISTS_OF_NAMES = ("hosts",)
 NOBODY = "!none"
+MB = 1 << 20
+COPIES_WHILE_UPGRADING = 3.25
+
+
+class NoRoomToUpgrade(Exception):
+    pass
 
 
 def refs_to(table):
@@ -135,11 +143,31 @@ def number_for_good(db, table, sql):
     db.execute("INSERT INTO sqlite_sequence(name, seq) VALUES(?,?)", (table, last))
 
 
+def tables_to_copy(db):
+    return {r[0]: r[1] for r in db.execute("SELECT name, sql FROM sqlite_master WHERE type='table'") if OWN_NUMBER.search(r[1])}
+
+
+def room_to_upgrade(db):
+    size = db.execute("PRAGMA page_count").fetchone()[0] * db.execute("PRAGMA page_size").fetchone()[0]
+    return size, int(size * COPIES_WHILE_UPGRADING) + MB
+
+
+def check_room(db, path):
+    if not tables_to_copy(db):
+        return
+    size, needed = room_to_upgrade(db)
+    free = shutil.disk_usage(os.path.dirname(os.path.abspath(path))).free
+    if free < needed:
+        raise NoRoomToUpgrade(f"Not enough free space to upgrade the database. {path} is {size / MB:.0f} MB, and the upgrade needs "
+                              f"{needed / MB:.0f} MB free on that disk; {free / MB:.0f} MB is. Nothing was changed. "
+                              "Free some space, then start the hub again.")
+
+
 def migrate(db):
     db.commit()
     db.execute("BEGIN IMMEDIATE")
     try:
-        used_again = {r["name"]: r["sql"] for r in db.execute("SELECT name, sql FROM sqlite_master WHERE type='table'") if OWN_NUMBER.search(r["sql"])}
+        used_again = tables_to_copy(db)
         for table, sql in used_again.items():
             number_for_good(db, table, sql)
         if "accounts" in used_again:

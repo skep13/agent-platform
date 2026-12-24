@@ -201,6 +201,49 @@ class NumbersAfterAnUpgrade(unittest.TestCase):
         fresh = hub.Store(":memory:")
         self.assertEqual([r[0] for r in self.upgraded().q(names)], [r[0] for r in fresh.q(names)])
 
+    def free(self, space):
+        return mock.patch.object(whose.shutil, "disk_usage", lambda _: mock.Mock(free=space))
+
+    def held(self):
+        db = sqlite3.connect(self.path)
+        dump = list(db.iterdump())
+        needed = whose.room_to_upgrade(db)[1]
+        db.close()
+        return dump, needed
+
+    def test_without_the_space_it_needs_it_says_so_and_changes_nothing(self):
+        self.old_hub("hub-before-lending.sql")
+        before, needed = self.held()
+        with self.free(needed - 1), mock.patch.object(hub, "STATE", os.path.dirname(self.path)), self.assertRaises(SystemExit) as stopped:
+            hub.open_store()
+        gc.collect()
+        self.assertIn("Not enough free space to upgrade the database", str(stopped.exception))
+        self.assertIn(self.path, str(stopped.exception))
+        self.assertEqual(self.held()[0], before)
+        with self.free(needed):
+            self.assertEqual(self.next_numbers(self.upgraded()), (3, 3))
+
+    def test_a_database_that_needs_no_copy_opens_on_a_full_disk(self):
+        with self.free(0):
+            hub.Store(self.path).db.close()
+            hub.Store(self.path).db.close()
+
+    def test_the_space_it_asks_for_is_enough_when_what_is_freed_is_overwritten(self):
+        self.old_hub("hub-before-lending.sql", ("INSERT INTO shots(run_id, data, ts) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n "
+                                                "WHERE i<400) SELECT 1, randomblob(60000), 1 FROM n",))
+        size, needed = os.path.getsize(self.path), self.held()[1]
+        migrate = whose.migrate
+
+        def overwriting(db):
+            db.execute("PRAGMA secure_delete=ON")
+            migrate(db)
+        with mock.patch.object(whose, "migrate", overwriting):
+            self.upgraded()
+        folder = os.path.dirname(self.path)
+        used = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder))
+        self.assertGreater(used - size, 2 * size)
+        self.assertLessEqual(used - size, needed)
+
 
 class Installed(unittest.TestCase):
     def test_every_module_the_hub_needs_is_installed_with_it(self):
