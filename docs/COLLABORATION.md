@@ -694,7 +694,7 @@ changes that touch the same files should be done one at a time, not in parallel.
 - `test/subscription-cli-habits.test.ts` has small stand-in programs that copy these habits.
 - For the owner to decide: in the host sandbox opencode keeps retrying until the time limit, 20 minutes by default,
   and counts a run each time. With no model chosen it turns to the models hosted at opencode.ai.
-- Not tried: a real model, sign-in or Arty brain, either program in a task container (no Docker or Podman here),
+- Not tried: a real model or sign-in, either program in a task container (no Docker or Podman here),
   macOS and Windows.
 
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
