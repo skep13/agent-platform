@@ -1,4 +1,6 @@
 """N1 accounts: email checks before connecting a model, resending the link, reset limits, deleting an account."""
+import json
+import os
 import time
 import unittest
 
@@ -37,13 +39,42 @@ class Accounts(LiveHub):
         status, _, _ = self.request("POST", "/api/me/token", {}, cookie=cookie)
         self.assertEqual(status, 200)
 
+    def test_everyone_chooses_a_username_once(self):
+        def new(email):
+            return self.request("POST", "/api/join", {"email": email, "password": "a-long-password", "terms": True})[2].split(";")[0]
+
+        def choose(cookie, name):
+            return self.request("POST", "/api/me/username", {"username": name}, cookie=cookie)[0]
+
+        self.join("first")
+        ann = new("ann.smith@example.com")
+        state = self.request("GET", "/api/state", cookie=ann)[1]
+        self.assertTrue(state["me"]["choose_username"])
+        self.assertNotIn("smith", json.dumps(self.request("GET", "/api/state")[1]))       # what a stranger gets
+        self.store.set("hosts", "boss")
+        for no in ("", "ab", "a b c", "ann@example.com", "x" * 33, "FIRST", "admin", "Boss"):
+            self.assertEqual(choose(ann, no), 400, no)
+        self.assertEqual(choose(ann, "wren"), 200)
+        me = self.request("GET", "/api/state", cookie=ann)[1]["me"]
+        self.assertEqual((me["username"], me["agent"]["name"], me["choose_username"]), ("wren", "wren", False))
+        self.assertEqual(choose(ann, "another"), 400)
+        self.assertEqual(choose(new("bob@example.com"), "Wren"), 400)
+
+    def test_an_older_account_named_after_its_email_is_asked_too(self):
+        self.join("first")
+        self.store.q("ALTER TABLE accounts DROP COLUMN named")
+        for n, (name, email) in enumerate((("sam.j", "sam.j@example.com"), ("sam.j2", "sam.j@example.org"), ("chosen", "kim@example.com"), ("invited", ""))):
+            self.store.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email) VALUES(?,'',?,1,?)", (name, 100 + n, email))
+        named = {r["username"]: r["named"] for r in hub.Store(os.path.join(self.tmp.name, "room.db")).q("SELECT username, named FROM accounts").fetchall()}
+        self.assertEqual(named, {"first": 0, "sam.j": 0, "sam.j2": 0, "chosen": 1, "invited": 1})
+
     def test_the_confirm_link_can_be_sent_again_but_not_in_a_flood(self):
-        cookie = self.join("cy")
+        cookie = self.join("cyd")
         status, _, _ = self.request("POST", "/api/me/email/resend", {}, cookie=cookie)
         self.assertEqual(status, 200)
         status, _, _ = self.request("POST", "/api/me/email/resend", {}, cookie=cookie)
         self.assertEqual(status, 429)
-        self.confirm("cy")
+        self.confirm("cyd")
         hub.Handler.resent.clear()
         status, _, _ = self.request("POST", "/api/me/email/resend", {}, cookie=cookie)
         self.assertEqual(status, 400)

@@ -16,7 +16,7 @@ import whose
 PASSWORD = "a-long-password"
 MARK = "only-bobs-own"
 NOT_ANYONES = {
-    "accounts": {"id", "email_verified", "totp_last"},
+    "accounts": {"id", "email_verified", "named", "totp_last"},
     "agents": {"id", "ready", "scores", "tryout", "projects_only", "models", "model_roles", "lend"},
     "checkpoints": {"drafts", "counts"},
     "email_tokens": set(),
@@ -279,7 +279,7 @@ class WhoseNumbers(Members):
                 state = parse_qs(urlparse(resp.getheader("Location")).query).get("state", [])
                 cookie = [resp.getheader("Set-Cookie").split(";")[0]]
         who = self.store.session_account(cookie[0].partition("=")[2])
-        self.assertEqual(who["username"], "someone")
+        self.assertNotIn(who["id"], [x["id"] for x in self.acct.values()])          # a new account, not bob's
         self.assertEqual(self.request("POST", "/api/setup", {"code": invite, "username": "bob", "password": PASSWORD})[0], 401)
 
     def test_an_ai_someone_else_signs_in_with_is_not_deleted(self):

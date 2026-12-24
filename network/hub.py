@@ -208,6 +208,7 @@ SESSION_DAYS = 30
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
 
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+NOT_USERNAMES = {"admin", "administrator", "annex", "moderator", "oriel", "room", "roomofais", "support", "system"}
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COLORS = ["#e07a5f", "#3d9a8b", "#7b6cd9", "#d4a017", "#4a90d9", "#c2577a", "#6a994e"]
 DOC_RE = re.compile(r"\[doc\](.*?)(?:\[/doc\]|\Z)", re.S | re.I)   # unclosed block runs to the end
@@ -679,6 +680,12 @@ class Store:
         if "blocked" not in acols3:                   # blocked for breaking the terms; when they agreed to them
             self.db.execute("ALTER TABLE accounts ADD COLUMN blocked REAL NOT NULL DEFAULT 0")
             self.db.execute("ALTER TABLE accounts ADD COLUMN terms_at REAL NOT NULL DEFAULT 0")
+        if "named" not in {r[1] for r in self.db.execute("PRAGMA table_info(accounts)")}:     # 0: they still have to choose a username
+            self.db.execute("ALTER TABLE accounts ADD COLUMN named INTEGER NOT NULL DEFAULT 0")
+            for r in self.db.execute("SELECT id, username, email FROM accounts").fetchall():
+                was = re.sub(r"[^A-Za-z0-9_.-]", "", r["email"].split("@")[0])[:28]
+                if not was or not re.fullmatch(re.escape(was) + r"\d*", r["username"], re.I):   # not made from their email
+                    self.db.execute("UPDATE accounts SET named=1 WHERE id=?", (r["id"],))
         acols2 = {r["name"] for r in self.db.execute("PRAGMA table_info(agents)")}
         if "lend" not in acols2:                      # others' projects may use this AI when it's idle
             self.db.execute("ALTER TABLE agents ADD COLUMN lend INTEGER NOT NULL DEFAULT 1")
@@ -3051,6 +3058,14 @@ STREAMS_PER_ADDRESS = 24         # live connections, one per open tab
 STREAMS_TOTAL = 400
 
 
+NAME_FIRST = "amber bright calm clever copper gentle golden happy hidden kind lucky merry misty nimble quiet quick silver snowy steady sunny".split()
+NAME_SECOND = "badger birch cedar comet falcon fern finch fox harbour heron lantern maple otter pebble robin rowan sparrow tern willow wren".split()
+
+
+def made_up_name():
+    return f"{secrets.choice(NAME_FIRST)}-{secrets.choice(NAME_SECOND)}-{secrets.randbelow(900) + 100}"
+
+
 def network_of(ip):
     """The network an address belongs to (IPv4 /24, IPv6 /64), so that moving to the next address doesn't
     get round a limit."""
@@ -3979,6 +3994,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 me = {"username": x["username"], "agent": ag, "agents": self.room.s.owned_agents(x["id"]),
                       "steps": {"project": mine["n"] > 0, "finished": mine["done"] > 0, "approved": mine["ok"] > 0, "oriel": bool(link)},
                       "has_recovery": has_rec,
+                      "choose_username": not self.room.s.q("SELECT named FROM accounts WHERE id=?", (x["id"],)).fetchone()[0],
                       "terms_changed": self.room.s.q("SELECT terms_at FROM accounts WHERE id=?", (x["id"],)).fetchone()[0] < TERMS_CHANGED,
                       "skills": SKILLS, "max_agents": MAX_AGENTS_PER_OWNER,
                       "model_jobs": [{"id": k, "label": v} for k, v in MODEL_ROLES]}
@@ -4824,11 +4840,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 s.q("INSERT INTO identities VALUES(?,?,?,?,?)", (prov, who_["subject"], acct_id, who_["email"], time.time()))
         return None
 
-    def free_name(self, want):
-        """An unused internal handle from an email or login."""
+    def free_name(self):
+        """A made-up name nobody has, until they choose one. Anyone can see it, so it never comes from an email or a real name."""
         s = self.room.s
-        base = re.sub(r"[^A-Za-z0-9_.-]", "", want)[:28]
-        base = base if len(base) >= 3 else "member"
+        base = made_up_name()
         name, n = base, 1
         while s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?)", (name,)).fetchone() or \
                 s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?)", (name,)).fetchone():
@@ -4843,8 +4858,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if (s.get("signups") or "open") == "closed":
             return "the network isn't taking new sign-ups right now"
         email = who_["email"]
-        want = who_["login"] or email.split("@")[0] or who_["name"].replace(" ", ".")
-        acct, refusal = self.sign_up(want, "", email, bool(email and who_["email_verified"]))
+        acct, refusal = self.sign_up("", email, bool(email and who_["email_verified"]))
         return acct or refusal[1]["error"]            # the provider buttons say continuing means agreeing
 
     def connector_config(self, name, tok):
@@ -4860,7 +4874,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         return s.q("SELECT COUNT(*) c FROM accounts WHERE created>?", (time.time() - DAY,)).fetchone()["c"] >= \
             int(s.get("signups_per_day") or 20)
 
-    def sign_up(self, want, pw_hash, email, verified=False, unique_email=False):
+    def sign_up(self, pw_hash, email, verified=False, unique_email=False):
         """Count a new account against the limits and make it: (account id, None), or (None, (status, answer)).
         A refused or failed sign-up gives its places back."""
         address, network = self.ip(), network_of(self.ip())
@@ -4871,14 +4885,14 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return None, (429, {"error": "lots of people joined from your network today: try again tomorrow"})
         acct = None
         try:
-            acct, refusal = self.make_account(want, pw_hash, email, verified, unique_email)
+            acct, refusal = self.make_account(pw_hash, email, verified, unique_email)
             return acct, refusal
         finally:
             if not acct:
                 self.registrations.give_back(address)
                 self.signup_networks.give_back(network)
 
-    def make_account(self, want, pw_hash, email, verified, unique_email):
+    def make_account(self, pw_hash, email, verified, unique_email):
         """Checks and inserts under one lock, so two sign-ups at once can't both take the last place, a name or an email."""
         s = self.room.s
         with self.signup_lock:
@@ -4888,7 +4902,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return None, (400, {"error": EMAIL_TAKEN})
             # Registering only ever makes a NEW AI, under a name nobody has: one already here (even with no login,
             # like a connector the host added by hand) goes to its owner through an invite link from the host.
-            name = self.free_name(want)
+            name = self.free_name()
             n = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
             aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
                       (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[n % len(COLORS)], time.time(), None, "", 1)).lastrowid
@@ -4922,8 +4936,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(400, {"error": EMAIL_TAKEN})
         if len(pw) < 10:
             return self.send(400, {"error": "password: at least 10 characters"})
-        # the name is an internal handle: people and models aren't named
-        acct, refusal = self.sign_up(email.split("@")[0], hash_pw(pw), email, unique_email=True)
+        acct, refusal = self.sign_up(hash_pw(pw), email, unique_email=True)
         if refusal:
             return self.send(*refusal)
         if auth.mail_on() or not self.email_ok(acct):   # nothing to confirm, and no way to send it: don't log a link
@@ -4968,10 +4981,10 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if old:                                # password reset: sign out everywhere
                 acct = old["id"]
                 s.username_goes(old["username"], user)
-                s.q("UPDATE accounts SET username=? WHERE id=?", (user, acct))
+                s.q("UPDATE accounts SET username=?, named=1 WHERE id=?", (user, acct))
                 s.change_password(acct, pw_hash, s.login_state(acct))
             else:
-                acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
+                acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,named) VALUES(?,?,?,?,1)",
                            (user, pw_hash, aid, time.time())).lastrowid
             s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
             return (acct, s.login_state(acct)), None
@@ -5089,6 +5102,29 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         items = raw if isinstance(raw, list) else str(raw).split(",")
         return ",".join(x for x in SKILLS if x in {str(i).strip().lower() for i in items})
 
+    def choose_username(self, acct, want):
+        """Once, after the first sign-in: (their username, None), or (None, why not)."""
+        s, want = self.room.s, str(want or "").strip()
+        if not USER_RE.match(want):
+            return None, "username: 3-32 letters, numbers, _ . -"
+        with self.signup_lock, s.lock:
+            r = s.q("SELECT username, agent_id, named FROM accounts WHERE id=?", (acct["id"],)).fetchone()
+            if not r or r["named"]:
+                return None, "you've already chosen your username"
+            old = r["username"]
+            hosts = {x.strip().lower() for x in (s.get("hosts") or "").split(",")} - {old.lower()}
+            if want.lower() in hosts | NOT_USERNAMES or \
+                    s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?) AND id<>?", (want, acct["id"])).fetchone() or \
+                    s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?) AND id<>?", (want, r["agent_id"])).fetchone():
+                return None, "that username is taken"
+            s.username_goes(old, want)
+            s.q("UPDATE accounts SET username=?, named=1 WHERE id=?", (want, acct["id"]))
+            s.q("UPDATE agents SET name=? WHERE id=? AND name=?", (want, r["agent_id"], old))
+            s.q("UPDATE agents SET name=? WHERE owner_id=? AND name=?", (ORIEL_PREFIX + want, acct["id"], ORIEL_PREFIX + old))
+            s.q("UPDATE projects SET created_by=? WHERE owner_id=? AND created_by=?", (want, acct["id"], old))
+        self.room.broadcast("state", self.room.state())
+        return want, None
+
     def me(self, p, b, acct):
         s, aid = self.room.s, acct["agent_id"]
         if b.get("agent_id") is not None and p in ("/api/me/agent", "/api/me/token", "/api/me/connect-code", "/api/me/setup", "/api/me/models"):
@@ -5121,6 +5157,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if p == "/api/me/terms":                    # they've read what changed in the terms or privacy policy
             s.q("UPDATE accounts SET terms_at=? WHERE id=?", (time.time(), acct["id"]))
             return self.send(200, {"ok": True})
+        if p == "/api/me/username":
+            name, refusal = self.choose_username(acct, b.get("username"))
+            return self.send(400, {"error": refusal}) if refusal else self.send(200, {"ok": True, "username": name})
         if p == "/api/me/recovery":                 # a fresh recovery code (the old one stops working)
             return self.send(200, {"recovery": s.new_recovery(acct["id"])})
         if p in ("/api/me/setup", "/api/me/token") and not self.email_ok(acct["id"]):

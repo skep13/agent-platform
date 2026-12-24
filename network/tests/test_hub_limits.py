@@ -87,11 +87,13 @@ class SignUps(FromAnywhere):
         self.assertEqual(len(hub.Handler.registrations.seen["198.51.100.7"]), 1)
         self.assertEqual(len(hub.Handler.signup_networks.seen["198.51.100.0/24"]), 1)
 
-    def test_the_same_name_at_two_addresses_gives_two_names(self):
+    def test_a_new_account_is_never_named_after_its_email(self):
         got = together(*[lambda d=d: self.post_from("198.51.100.7", "/api/join", {"email": f"sam@{d}", "password": PASSWORD, "terms": True})
                          for d in ("example.com", "example.org")])
         self.assertEqual(got, [200, 200])
-        self.assertEqual(sorted(r["username"] for r in self.store.q("SELECT username FROM accounts").fetchall()), ["sam", "sam2"])
+        names = sorted(r["name"] for r in self.store.q("SELECT name FROM agents").fetchall())
+        self.assertEqual((len(set(names)), [n for n in names if "sam" in n]), (2, []))
+        self.assertEqual(sorted(r["username"] for r in self.store.q("SELECT username FROM accounts").fetchall()), names)
 
     def test_a_failed_or_refused_sign_up_gives_its_places_back(self):
         with mock.patch.object(hub.Handler, "make_account", side_effect=sqlite3.OperationalError("disk I/O error")):
@@ -108,7 +110,7 @@ class SignUps(FromAnywhere):
         who = {"login": "octo", "email": "octo@example.com", "email_verified": True, "name": "Octo"}
         acct = handler.new_account(who)
         row = self.store.q("SELECT * FROM accounts WHERE id=?", (acct,)).fetchone()
-        self.assertEqual((row["username"], row["email"], row["email_verified"], row["pw_hash"]), ("octo", "octo@example.com", 1, ""))
+        self.assertEqual(("octo" in row["username"].lower(), row["email"], row["email_verified"], row["pw_hash"]), (False, "octo@example.com", 1, ""))
         self.assertTrue(row["terms_at"])
         self.assertIn("your network", handler.new_account(dict(who, login="cat", email="cat@example.com")))
 
