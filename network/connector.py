@@ -416,6 +416,11 @@ def report_models(cfg, hub, force=False):
     if names:
         try:
             http("POST", hub + "/api/agent/models", {"models": names}, cfg["token"], timeout=20)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:                        # restarted within seconds of the last look: say it again shortly
+                _have["at"] -= 585
+            else:
+                print("couldn't tell the room your models:", e, flush=True)
         except Exception as e:
             print("couldn't tell the room your models:", e, flush=True)
 

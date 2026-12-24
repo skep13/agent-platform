@@ -248,7 +248,7 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .you-form small a { color: var(--accent-text); }
 
 /* Your profile, and the updates switch. */
-.rail-links .you { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent-strong); color: #fff; font-size: 0.75rem; font-weight: 600; }
+.rail-links .me-mark { display: grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px; border-radius: 50%; background: var(--accent-strong); color: #fff; font-size: 0.75rem; font-weight: 600; }
 .you-form { display: grid; gap: 16px; }
 .you-form label { display: grid; gap: 6px; }
 .you-form b, .switch-row b { font-weight: 500; }

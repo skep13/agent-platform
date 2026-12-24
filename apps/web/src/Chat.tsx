@@ -509,7 +509,7 @@ export function Chat() {
         <div className="rail-links">
           <a href="#tasks"><Icon name="list" size={18} /> Tasks</a>
           <button onClick={() => (setPanel("files"), setMenu(false))}><Icon name="folder" size={18} /> Files <em>{files.length || ""}</em></button>
-          <button onClick={() => (setPanel("settings"), setMenu(false))}>{initialOf(you) ? <span className="you" aria-hidden="true">{initialOf(you)}</span> : <Icon name="settings" size={18} />} Settings</button>
+          <button onClick={() => (setPanel("settings"), setMenu(false))}>{initialOf(you) ? <span className="me-mark" aria-hidden="true">{initialOf(you)}</span> : <Icon name="settings" size={18} />} Settings</button>
         </div>
       </aside>
 
