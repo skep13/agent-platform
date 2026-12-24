@@ -41,7 +41,7 @@ async function ask(question) {
   if (!question || send.disabled) return;
   send.disabled = true; box.value = ""; size();
   log.append(make("div", question, "me"));
-  const reply = make("div", "Reading…", "it wait");
+  const reply = make("div", "Thinking. The first words take about 10 seconds…", "it wait");
   log.append(reply); down();
   let text = "", finished = false;
   const fail = (why) => { finished = true; reply.className = "it bad"; draw(reply, why); $("say").textContent = why; };
@@ -56,8 +56,8 @@ async function ask(question) {
         for (const e of events) {
           const d = JSON.parse(e.slice(6));
           const near = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
-          if (d.waiting) reply.textContent = "Someone else is asking too. You're next in line…";
-          if (d.started) reply.textContent = "Reading…";
+          if (d.waiting) reply.textContent = "You're in line. Someone else is asking, or I'm just starting up…";
+          if (d.started) reply.textContent = "Thinking. The first words take about 10 seconds…";
           if (d.text) { text += d.text; reply.className = "it"; draw(reply, text); }
           if (d.error) fail(d.error);
           if (d.done) { finished = true; history.push({ q: d.q, a: d.a, s: d.s }); $("say").textContent = d.a; }
