@@ -128,6 +128,14 @@ describe("a password a page was seen to hold", () => {
     expect(hiding("", " ")("a b")).toBe("a b");
   });
 
+  it("is hidden too when the page comes to hold it after another was looked for", () => {
+    const seen = new SeenPasswords();
+    seen.add(["hunter2"]);
+    expect(seen.hide("hunter2 and letmein9")).toBe("(a password) and letmein9");
+    seen.add(["letmein9"]);
+    expect(seen.hide("hunter2 and letmein9")).toBe("(a password) and (a password)");
+  });
+
   it("closes everything when there are more than can be told apart", () => {
     const seen = new SeenPasswords();
     seen.add(Array.from({ length: MAX_PASSWORDS }, (_, i) => `password${i}`));
