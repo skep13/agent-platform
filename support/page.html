@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="An AI that answers questions about using Annex and Oriel.">
+<title>Help with this page</title>
+<style>
+:root { color-scheme: dark; --bg: #09090a; --panel: #121314; --raised: #1c1d20; --line: #27292d; --text: #e4e4e4; --muted: #9a9ca1; --teal: #0b7a73; --link: #5fd6cc; --bad: #ef6b6b; }
+@media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f5f4f1; --panel: #fff; --raised: #eeede8; --line: #e0ded8; --text: #17181b; --muted: #5c6069; --link: #0b7a73; --bad: #b3322c; } }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text); font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, sans-serif; }
+header, #log, form, footer { width: 100%; max-width: 44rem; margin: 0 auto; padding-inline: 18px; }
+header { padding-block: 16px 10px; }
+h1 { margin: 0; font-size: 18px; line-height: 1.3; }
+.inside header { padding-right: 56px; }
+header p, footer { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+#log { flex: 1; overflow-y: auto; padding-block: 8px; overscroll-behavior: contain; }
+.me, .it { width: fit-content; max-width: 92%; margin: 0 0 14px; overflow-wrap: anywhere; }
+.me { margin-left: auto; padding: 9px 14px; border-radius: 18px; background: var(--raised); white-space: pre-wrap; }
+.it p, .it ol, .it ul { margin: 0 0 9px; } .it ol, .it ul { padding-left: 22px; } .it li { margin-bottom: 4px; }
+.it.wait { color: var(--muted); } .it.bad { color: var(--bad); }
+code, pre { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; background: var(--raised); border-radius: 6px; }
+code { padding: 1px 5px; } pre { margin: 0 0 9px; padding: 10px 12px; overflow-x: auto; } pre code { padding: 0; }
+a { color: var(--link); }
+.try { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+button { font: inherit; cursor: pointer; }
+.try button { min-height: 40px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); text-align: left; }
+.try button:hover { border-color: var(--link); }
+form { display: flex; gap: 8px; padding-block: 8px; }
+textarea { flex: 1; min-height: 46px; max-height: 130px; padding: 11px 14px; border: 1px solid var(--muted); border-radius: 22px; background: var(--panel); color: var(--text); font: 16px/1.4 inherit; font-family: inherit; resize: none; }
+form button { min-width: 72px; height: 46px; padding: 0 18px; border: 0; border-radius: 99px; background: var(--teal); color: #fff; font-weight: 600; }
+form button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+footer { padding-block: 0 14px; font-size: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+<header>
+  <h1>Help with this page</h1>
+  <p>This is an AI, and it can be wrong.</p>
+</header>
+<main id="log" tabindex="0" aria-label="Conversation">
+  <div class="it" id="hello"><p>I can sum up this page or explain it, and help you use Annex and Oriel.</p>
+    <div class="try"><button type="button">Summarise this page</button><button type="button">Explain this page simply</button><button type="button">What can I do on this page?</button><button type="button">How do I connect my model?</button></div></div>
+</main>
+<p class="sr" id="say" role="status"></p>
+<form id="form"><label class="sr" for="q">Your question</label><textarea id="q" rows="1" maxlength="500" placeholder="Ask about this page" enterkeyhint="send"></textarea><button id="send">Ask</button></form>
+<footer>Don't type passwords, keys or personal details. We don't save this chat. <a href="https://network.roomofais.xyz/privacy#helper" target="_blank" rel="noopener">Privacy</a> · <a href="mailto:support@roomofais.xyz">Email a person</a></footer>
+<script src="/chat.js"></script>
+</html>

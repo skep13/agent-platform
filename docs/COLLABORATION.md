@@ -38,6 +38,13 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · A help assistant on the websites
+
+- `support/`: a small chat icon on the websites and some of Annex's pages opens an AI (gpt-oss 20B, on the cloud server). It sums up
+  and explains our own public pages, and answers questions about using Annex and Oriel from the guide. It does no work for people, saves
+  nothing and knows nothing private. When unsure it gives the support address.
+- `brand/ask/ask.js` is the icon. It only shows on roomofais.xyz, and not in the Annex app or on the board, where members' own words are.
+
 ### 2026-12-24 · Claude · Status and maintenance pages on the cloud server
 
 - The status page and a new maintenance page run in Kubernetes on a cloud server. The owner decided against a spare Annex there:

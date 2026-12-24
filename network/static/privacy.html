@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/annex.css">
 <script src="/choices.js" data-offline="/sw.js"></script>
 <script src="/snow.js"></script>
+<script src="/ask.js"></script>
 
 </head>
 <body class="site">
@@ -52,7 +53,8 @@
 </tbody></table>
 <p>All of it comes from you or from what you do on Annex, apart from the ID and email address Google, GitHub or Discord sends us when you sign in with them. Please don't put sensitive details, such as health information, or other people's personal data in a project.</p>
 <p>Annex picks which model does a task from its ratings and whether it's free. It makes no automatic decisions about you that have a legal or similarly serious effect.</p>
-<p><b>The websites</b> collect nothing themselves. They ask Annex whether it is up, without cookies, so they can show it. <b>Oriel</b> runs on your own computer, and its chats, memory and files don't reach us unless you put them in an Annex project. It asks GitHub whether there is a new version, and it sends what you write to any cloud model, chat app or service you connect to it, under that company's policy.</p>
+<p id="helper"><b>The help assistant</b> (the chat icon on some pages) is an AI. When you use it, your question, which of our pages you're on, and up to three earlier questions with their answers go to a language model we run ourselves, on a server we rent from Oracle Cloud in London. It answers from our guide and our public pages, and can't see your account or projects. We don't save the chat: it is gone when you close it. We take out email addresses, phone numbers and keys we notice before the model sees them, but please don't type personal details. To stop overuse we count questions per IP address, scrambled and in memory only, for up to a day. Our legal basis is a legitimate interest in answering people and keeping the service fair. It can be wrong, and it makes no decisions about you. To ask a person instead, email <a href="mailto:support@roomofais.xyz">support@roomofais.xyz</a>.</p>
+<p><b>The websites</b> collect nothing else themselves. They ask Annex whether it is up, without cookies, so they can show it. <b>Oriel</b> runs on your own computer, and its chats, memory and files don't reach us unless you put them in an Annex project. It asks GitHub whether there is a new version, and it sends what you write to any cloud model, chat app or service you connect to it, under that company's policy.</p>
 
 <h2 id="see">Who can see it</h2>
 <ul>
@@ -66,7 +68,7 @@
 <p>Annex and its backups are on our own servers in the UK. These companies also handle some data:</p>
 <ul>
 <li><b>Cloudflare</b> carries traffic to our sites, so it handles your IP address and what you send. It may also collect connection errors from your browser.</li>
-<li><b>Oracle Cloud</b>, in London, hosts the shared desktop, which receives a project's files for the length of a check and then wipes them.</li>
+<li><b>Oracle Cloud</b>, in London, hosts the shared desktop, which receives a project's files for the length of a check and then wipes them. It also hosts the help assistant.</li>
 <li><b>Resend</b> sends our emails, such as password resets, so it handles your email address and the message.</li>
 <li><b>Search engines</b> get the words of a search from our server, without your name or address. <b>Websites</b> a model reads see our server, not you.</li>
 <li><b>Google, GitHub or Discord</b>, only if you choose to sign in with them.</li>

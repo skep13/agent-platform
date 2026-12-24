@@ -29,6 +29,7 @@ jobs:
       - run: sh deploy/packages.sh .
         working-directory: network
       - run: python3 -m unittest discover -s network/tests
+      - run: python3 -m unittest discover -s support/test
         env:
           PYTHONPATH: network/packages
       - run: python3 -m unittest test_app_signin.py
