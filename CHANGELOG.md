@@ -7,7 +7,7 @@ change between versions. Newest first.
 
 ### Oriel
 
-- **Pair a phone.** `annex phone`, or Phone app in the side panel, shows a one-time code that gives a phone its own
+- **Pair a phone.** `annex phone`, or **Settings**, then **Phone app**, shows a one-time code that gives a phone its own
   token, which you can end at any time. It is for the native phone app. The Android app builds, but has not
   run on a phone yet; the iPhone app has not been built. Neither is in the stores.
 - **Secrets the agent never sees.** Store a key under a name, and say which projects may use it and where it may be
