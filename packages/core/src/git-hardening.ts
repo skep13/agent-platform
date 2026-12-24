@@ -2,6 +2,9 @@ import { execFile, type ExecFileException } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync, type Dirent } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { helperProgram, HELPER_LANGUAGE } from "./helpers.js";
+import { commandsNeedShield, shield } from "./jail.js";
+import { noteBriefHelper } from "./running.js";
 
 export const HARDENED_GIT_CONFIG: readonly string[] = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"];
 
@@ -93,6 +96,9 @@ export interface HardenedGitOptions {
   maxBuffer?: number;
   killSignal?: NodeJS.Signals;
   settings?: readonly [string, string][];
+  indexFile?: string;
+  signIn?: readonly [string, string][];
+  writes?: string[];
 }
 
 export interface GitRun {
@@ -105,7 +111,63 @@ const GIT_TIMEOUT_MS = 60_000;
 const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 const KILL_AFTER_STOP_MS = 2_000;
 
-function captureGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<GitRun> {
+interface GitStart {
+  file: string;
+  args: string[];
+  env: NodeJS.ProcessEnv;
+  isShielded: boolean;
+  done(): void;
+}
+
+const GIT_POINTER = /^gitdir:\s*(.+?)\s*$/m;
+
+function gitDirAt(folder: string): string | null {
+  const git = join(folder, ".git");
+  const info = lstatSync(git, { throwIfNoEntry: false });
+  if (!info) return looksLikeGitDir(readdirSync(folder, { withFileTypes: true })) ? folder : null;
+  if (!info.isFile()) return git;
+  const named = GIT_POINTER.exec(readFileSync(git, "utf8"))?.[1];
+  return named === undefined ? null : resolve(folder, named);
+}
+
+function withSharedGitDir(gitDir: string): string[] {
+  const pointer = join(gitDir, "commondir");
+  return existsSync(pointer) ? [gitDir, resolve(gitDir, readFileSync(pointer, "utf8").trim())] : [gitDir];
+}
+
+function foldersGitChanges(cwd: string, pinned?: PinnedGitDir): string[] {
+  if (pinned) return [pinned.workTree, ...withSharedGitDir(pinned.gitDir)];
+  for (let folder = canonical(cwd); ; folder = dirname(folder)) {
+    const gitDir = existsSync(folder) ? gitDirAt(folder) : null;
+    if (gitDir !== null) return [folder, ...withSharedGitDir(gitDir)];
+    if (dirname(folder) === folder) return [];
+  }
+}
+
+function shieldedGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): GitStart {
+  const folders = foldersGitChanges(cwd, opts.pinned);
+  const program = helperProgram("git", [cwd, ...folders]);
+  const started = shield(program, hardenedGit(args), cwd, { isHelper: true, hasNetwork: args.some((arg) => NETWORK_COMMANDS.has(arg)), writes: [...folders, ...(opts.writes ?? [])] });
+  const base = { PATH: dirname(program), LANG: HELPER_LANGUAGE, ...started.env, ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
+  return { ...started, isShielded: true, env: hardenedGitEnv(base, [...overrides, ...(opts.signIn ?? [])], opts.pinned) };
+}
+
+function startOfGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): GitStart {
+  if (commandsNeedShield()) return shieldedGit(cwd, args, overrides, opts);
+  const base = { ...(opts.env ?? process.env), ...(opts.indexFile === undefined ? {} : { GIT_INDEX_FILE: opts.indexFile }) };
+  return { file: "git", args: hardenedGit(args), env: hardenedGitEnv(base, overrides, opts.pinned), isShielded: false, done: () => undefined };
+}
+
+async function captureGit(cwd: string, args: readonly string[], overrides: readonly [string, string][], opts: HardenedGitOptions): Promise<GitRun> {
+  const start = startOfGit(cwd, args, overrides, opts);
+  try {
+    return await outcomeOf(start, cwd, opts);
+  } finally {
+    start.done();
+  }
+}
+
+function outcomeOf(launch: GitStart, cwd: string, opts: HardenedGitOptions): Promise<GitRun> {
   return new Promise((resolveRun) => {
     let finished: GitRun | undefined;
     let exited = false;
@@ -113,11 +175,12 @@ function captureGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv
       if (finished && exited) resolveRun(finished);
     };
     const timeoutMs = opts.timeoutMs ?? GIT_TIMEOUT_MS;
-    const child = execFile("git", hardenedGit(args), { cwd, timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, killSignal: opts.killSignal, windowsHide: true, env }, (error, stdout, stderr) => {
+    const child = execFile(launch.file, launch.args, { cwd, timeout: timeoutMs, maxBuffer: opts.maxBuffer ?? GIT_MAX_BUFFER, signal: opts.signal, killSignal: opts.killSignal, windowsHide: true, env: launch.env }, (error, stdout, stderr) => {
       finished = { stdout, stderr, error };
       if (error) killAfterGrace();
       settleOnceExited();
     });
+    if (!launch.isShielded) noteBriefHelper("git", child);
     let forceKill: NodeJS.Timeout | undefined;
     const killAfterGrace = (): void => {
       forceKill ??= setTimeout(() => child.kill("SIGKILL"), KILL_AFTER_STOP_MS);
@@ -137,8 +200,8 @@ function captureGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv
 
 const gitFailure = (args: readonly string[], { stderr, error }: GitRun): Error => new Error(`git ${args[0]} failed: ${(stderr || error?.message || "").trim().slice(0, 300)}`);
 
-async function execGit(cwd: string, args: readonly string[], env: NodeJS.ProcessEnv, opts: HardenedGitOptions): Promise<string> {
-  const run = await captureGit(cwd, args, env, opts);
+async function execGit(cwd: string, args: readonly string[], opts: HardenedGitOptions): Promise<string> {
+  const run = await captureGit(cwd, args, [], opts);
   if (run.error) throw gitFailure(args, run);
   return run.stdout;
 }
@@ -146,13 +209,12 @@ async function execGit(cwd: string, args: readonly string[], env: NodeJS.Process
 export function captureHardenedGit(cwd: string, args: readonly string[], opts: HardenedGitOptions = {}): Promise<GitRun> {
   return holdGitIn(cwd, async () => {
     assertGitTrusted(cwd);
-    const base = opts.env ?? process.env;
-    const listing = await execGit(cwd, LIST_GIT_SETTINGS, hardenedGitEnv(base, [], opts.pinned), opts);
+    const listing = await execGit(cwd, LIST_GIT_SETTINGS, opts);
     const settings = readRepositorySettings(listing);
     if (NETWORK_COMMANDS.has(args[0] ?? "") && settings.unsafeForTheNetwork.length) {
       throw new UntrustedGitError(`Annex will not run git ${args[0]} in ${cwd}: the repository's own settings redirect or replace what it connects to (${settings.unsafeForTheNetwork.join(", ")}).`);
     }
-    return captureGit(cwd, args, hardenedGitEnv(base, [...settings.overrides, ...(opts.settings ?? [])], opts.pinned), opts);
+    return captureGit(cwd, args, [...settings.overrides, ...(opts.settings ?? [])], opts);
   });
 }
 
@@ -407,6 +469,8 @@ function walkBeforeARun(folder: string, limits: SnapshotLimits): GitWalk {
     throw new UntrustedGitError(`Annex will not run a sandboxed command in ${folder}: ${why}.`);
   }
 }
+
+export const gitFoldersBeforeARun = (root: string): string[] => walkBeforeARun(canonical(root), SNAPSHOT_LIMITS).gitFolders;
 
 export function watchGitFilesDuring(root: string, limits: SnapshotLimits = SNAPSHOT_LIMITS): GitFilesWatch {
   const folder = canonical(root);

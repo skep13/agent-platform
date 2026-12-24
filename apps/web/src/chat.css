@@ -133,6 +133,12 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .drawer li button { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; margin-bottom: 4px; border-radius: var(--r); }
 .drawer li button.tc-on { border-color: var(--accent-strong); }
 .drawer small { color: var(--dim); flex: none; }
+.secrets, .secrets form { display: grid; gap: 10px; }
+.secrets li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.secrets li div { flex: 1; display: grid; }
+.secrets li button { width: auto; margin: 0; }
+.secrets label { display: grid; gap: 4px; }
+.secrets .secrets-tokens { display: flex; align-items: center; }
 .drop { border: 1px dashed var(--line); border-radius: var(--r); padding: 20px; text-align: center; color: var(--dim); cursor: pointer; }
 .drop:hover { border-color: var(--orange); }
 .provider { display: flex; gap: 8px; align-items: center; }
@@ -316,6 +322,10 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .help-steps li.done { color: var(--dim); }
 .help-steps li.done::before { background: var(--accent-strong); border-color: var(--accent-strong); }
 .help .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.phone-code svg { display: block; width: 100%; max-width: 260px; margin: 0 auto 12px; border-radius: var(--r); }
+.phone-code dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 12px; overflow-wrap: anywhere; }
+.phone-code dt { color: var(--muted); }
+.phone-code dd { margin: 0; user-select: all; }
 
 /* ---- the snow theme (brand/snow): the snow shows through the frame and the page, never through cards, fields or menus */
 html.snow :is(.app-chat, .app, .main, .help) { background: transparent; }

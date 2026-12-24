@@ -18,6 +18,7 @@ import re
 import secrets
 import time
 
+import lending
 import tools
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -40,7 +41,7 @@ VERBS = ("open", "click", "type", "press", "scroll", "run", "wait", "read", "loo
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS shop_tools (
-    id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, account_id INTEGER,      -- account_id NULL: ours
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, account_id INTEGER,      -- account_id NULL: ours
     author TEXT NOT NULL,
     live TEXT NOT NULL DEFAULT '',              -- the approved version ('' until the first approval)
     pending TEXT NOT NULL DEFAULT '',           -- a version waiting for the host
@@ -48,7 +49,7 @@ CREATE TABLE IF NOT EXISTS shop_tools (
     version INTEGER NOT NULL DEFAULT 0, uses INTEGER NOT NULL DEFAULT 0,
     reporters TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', created REAL, updated REAL);
 CREATE TABLE IF NOT EXISTS shots (              -- pictures of the shared desktop, one per step
-    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, ts REAL NOT NULL);
+    id INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '', data BLOB NOT NULL, ts REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS shots_run ON shots(run_id);
 """
 
@@ -58,7 +59,7 @@ BUILT_IN = [
      "argo float salinity trends 2024"),
     ("read-page", "Read a web page", "Fetch a public web page and get its text. Give the full address.",
      "https://example.com"),
-    ("read-document", "Read a document", "Get the text out of a Word, OpenDocument, HTML or plain text file.", ""),
+    ("read-document", "Read a document", "Get the text out of a Word, OpenDocument, HTML or plain text file, and out of a PDF if this network has a PDF reader.", ""),
     ("sandbox", "Run code", "Python 3 and Node in a sandbox with no network. Code handed in for a project runs here before anyone reviews it.", ""),
     ("desktop", "Shared desktop", "Open a page or program on a real screen, click through it, and see whether it works.",
      "open index.html\nclick \"Add\"\nread"),
@@ -320,6 +321,7 @@ class RoomShop:
         if s.num("keep_shots_days") > 0:
             s.q("DELETE FROM shots WHERE ts<?", (shots,))
         s.q("DELETE FROM shots WHERE run_id NOT IN (SELECT id FROM runs)")
+        s.q("DELETE FROM lent_time WHERE ended<?", (now - lending.LENT_KEPT_SECONDS,))
 
 
 def tool_files(code, text):
@@ -371,7 +373,7 @@ class HandlerShop:
             return self.send(200, out)
         if p == "/api/desktop":
             return self.send(200, room.desk_view(lambda r: self.may_see_run(r, role, x)))
-        m = re.fullmatch(r"/api/desktop/(frame|shot)/(\d+)", p)
+        m = re.fullmatch(r"/api/desktop/(frame|shot)/(\d{1,18})", p)
         if m:
             n, data, run = int(m.group(2)), None, None
             if m.group(1) == "frame":

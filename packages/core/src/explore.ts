@@ -51,6 +51,7 @@ export function exploreTool(opts: ExploreOptions): Tool {
         tools,
         signal: ctx.signal,
         policy: ctx.policy,
+        ...(ctx.hide ? { hide: ctx.hide } : {}),
         maxTurns: MAX_TURNS,
         maxMillis: MAX_MILLIS,
         ...(opts.contextTokens === undefined ? {} : { contextTokens: opts.contextTokens }),

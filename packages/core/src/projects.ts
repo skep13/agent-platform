@@ -1,9 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Principal } from "./auth.js";
 import { LIMIT_KEYS, readLimits, type Limits } from "./budgets.js";
 import { dataView, readDataLevel, readProviderRule, type DataLevel, type DataView, type ProviderRule } from "./data-policy.js";
 import { notesPrompt, type ProjectMemory } from "./knowledge.js";
+import { replaceFile } from "./replace-file.js";
 
 export const PROJECTS_FILE = "projects.json";
 export const PROJECT_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -367,7 +368,7 @@ export class ProjectStore {
       const tmp = `${this.path}.tmp`;
       writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: PRIVATE_FILE_MODE });
       chmodSync(tmp, PRIVATE_FILE_MODE);
-      renameSync(tmp, this.path);
+      replaceFile(tmp, this.path);
     }
     this.file = next;
   }

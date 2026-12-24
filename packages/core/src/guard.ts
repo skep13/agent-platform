@@ -103,7 +103,7 @@ export function isFree(model: Destination): boolean {
   return model.provider === SUBSCRIPTION_PROVIDER || model.data === "local-only";
 }
 
-const ADAPTERS_WITHOUT_COST: ProviderConfig["kind"][] = ["anthropic", "google"];
+const ADAPTERS_WITHOUT_COST: ProviderConfig["kind"][] = ["anthropic", "google", "bedrock", "vertex", "foundry"];
 
 export function unmeteredSpendLimits(providers: ProviderConfig[], budgets: BudgetSettings, models: Record<string, ModelSettings> = {}): string[] {
   const hasPricedModel = (p: ProviderConfig) => Object.entries(models).some(([id, settings]) => id.startsWith(`${p.id}/`) && settings?.price !== undefined);
@@ -135,6 +135,7 @@ export class Guard {
   readonly ledger: UsageLedger;
   private projectBudgets: ProjectBudgets = () => undefined;
   private projectProviders: ProjectProviders = () => undefined;
+  private hide: ((text: string) => string) | undefined;
 
   constructor(
     private models: () => Model[],
@@ -301,13 +302,28 @@ export class Guard {
     return "unknown, this model has no price set";
   }
 
+  useSecretMask(hide: (text: string) => string): void {
+    this.hide = hide;
+  }
+
+  private masked(messages: AgentMessage[]): AgentMessage[] {
+    const { hide } = this;
+    if (!hide) return messages;
+    return messages.map((message) => ({
+      ...message,
+      ...(typeof message.content === "string" ? { content: hide(message.content) } : {}),
+      ...("toolCalls" in message ? { toolCalls: message.toolCalls.map((call) => ({ ...call, arguments: hide(call.arguments) })) } : {}),
+      ...("notes" in message && message.notes ? { notes: { ...message.notes, text: hide(message.notes.text) } } : {}),
+    }) as AgentMessage);
+  }
+
   private async metered<R extends ChatRequest | TurnRequest, T>(model: Destination, job: Job, req: R, defaultMaxTokens: number, call: (req: R) => Promise<T>, usageIn: (result: T) => Usage | undefined): Promise<T> {
     let reported: Usage | undefined;
     const onUsage = (usage: Usage) => {
       reported = usage;
       req.onUsage?.(usage);
     };
-    const sent = { ...req, messages: outgoingMessages<AgentMessage>(model, job.data, req.messages), onUsage } as R;
+    const sent = { ...req, messages: this.masked(outgoingMessages<AgentMessage>(model, job.data, req.messages)), onUsage } as R;
     let result: T;
     try {
       result = await call(sent);

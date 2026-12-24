@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { holdGitIn, NO_DIFF_PROGRAMS, runHardenedGit } from "./git-hardening.js";
 import { pinnedTo, refuseRepositoriesAnnexDidNotMake, STAGE_CHANGES, type DiffResult, type Sandbox } from "./sandbox.js";
 
@@ -8,8 +8,7 @@ const MAX_PATCH_CHARS = 200_000;
 const COMMIT_SHA = /^[0-9a-f]{7,64}$/;
 
 function gitWithIndex(sandbox: Sandbox, args: string[], indexFile: string | null): Promise<string> {
-  const env = { ...process.env, ...(indexFile ? { GIT_INDEX_FILE: indexFile } : {}) };
-  return runHardenedGit(sandbox.path, args, { env, pinned: pinnedTo(sandbox) });
+  return runHardenedGit(sandbox.path, args, { ...(indexFile ? { indexFile, writes: [dirname(indexFile)] } : {}), pinned: pinnedTo(sandbox) });
 }
 
 function cutPatch(patch: string): string {

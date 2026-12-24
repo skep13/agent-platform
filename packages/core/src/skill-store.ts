@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord, readKept, writeKept } from "./kept-file.js";
-import { jail, jailAvailable, NO_JAIL } from "./jail.js";
+import { jail, jailAvailable, NO_JAIL, storeListProblem } from "./jail.js";
 import { KnowledgeError, writeSkill } from "./knowledge.js";
 
 /**
@@ -222,6 +222,8 @@ export async function runStoreCheck(storeDir: string, home: string, name: string
   if (!jailAvailable()) {
     return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: NO_JAIL, durationMs: 0 });
   }
+  const listProblem = storeListProblem();
+  if (listProblem !== null) return finish({ status: "error", at: new Date().toISOString(), exitCode: null, output: listProblem, durationMs: 0 });
   const work = mkdtempSync(join(tmpdir(), "annex-store-check-"));
   const started = Date.now();
   let output = "";

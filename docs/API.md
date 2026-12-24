@@ -43,7 +43,7 @@ early and will change; see [ROADMAP.md](ROADMAP.md).
 Authenticated `GET /api/info` includes `connectors` when the connector registry
 is wired by the core. Each entry has `id`, `state` (`stopped`, `connecting`,
 `connected`, or `error`), `pendingApprovals`, and an optional sanitized `error`.
-No token values or Slack API response bodies are returned. Setup and limits:
+No token values or response bodies of a service are returned. Setup and limits:
 [CONNECTORS.md](CONNECTORS.md).
 
 ## Who may call it
@@ -133,7 +133,8 @@ wrong token gets **401** with the usual error shape and a
 ```
 
 `invalid token` is the message for a wrong or revoked token. Open routes:
-`GET /api/health`, `GET /api/core-proof`, `POST /api/login` and `POST /api/logout`. Everything else
+`GET /api/health`, `GET /api/core-proof`, `POST /api/login`, `POST /api/logout`
+and `POST /api/pair`, which takes a one-time code ([pairing](#pairing-a-phone)). Everything else
 under `/api`, including unknown paths and the event stream, answers 401
 without a token. The web app shell itself (not under `/api`) is public and
 holds nothing.
@@ -223,6 +224,24 @@ list), else the owner token file when the server is on loopback:
 `$ANNEX_DATA_DIR/owner-token`, else `./data/owner-token`. A token with a
 character other than a letter, digit, `-` or `_` is refused with an error that
 does not repeat it.
+
+## Pairing a phone
+
+How the phone app ([MOBILE.md](MOBILE.md)) gets its own named token without anyone
+typing one. Replies carry `Cache-Control: no-store`; with `server.auth: "off"`
+these answer 409.
+
+| Route | Reply |
+|---|---|
+| `GET /api/pairing` | Owner only. `{ "addresses": ["https://annex.example.com"] }`: the entries of `server.allowedHosts` a phone could use, `https` for names and `http` for private addresses in numbers |
+| `POST /api/pairing` with `{ "name"?, "address"? }` | Owner only. **201** `{ "name", "address", "code", "expires", "link", "qr" }`. `address` must be one of the list and is its first entry when left out; `name` follows the rules above and is `phone`, `phone-2` and so on when left out. `link` is `annex://pair?address=…&code=…` and `qr` the same as rows of `0` and `1`. 409 when the core has no address a phone can reach |
+| `POST /api/pair` with `{ "code" }` | Needs no token: the code is the proof. **201** `{ "name", "token" }`, a new named token. 403 for a code that is wrong, used or ended |
+| `POST /api/unpair` | The named token that asks is revoked: `{ "revoked": "phone" }`. 403 for the owner token |
+
+A code is 10 letters and digits (50 bits), works once, and ends after 5 minutes,
+after 10 wrong tries, when another is made, or when the core restarts. Only its hash is kept, in
+memory. Anyone who can reach the core can use up the 10 tries, which costs you a new code and gives them
+nothing. In the terminal: `annex phone [<name>] [--address <url>]`.
 
 ## Errors
 
@@ -329,6 +348,7 @@ event; nothing happens off the timeline.
 | `preview` | `preview` | A coding task showed a site, document, report or design. See [Previews](#previews) |
 | `subscription` | `model`, `routeLabel`, `phase` (`started`, `finished`, `refused` or `failed`), `usage`, `isolation?` (`container`, `jail` or `unsandboxed`), `reason?` | A subscription worker ran, or was refused (switched off, over its limit, not installed, no sandbox). `usage` is as in `GET /api/models`. See [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `container` | `runtime`, `image`, `network`, `cpus`, `memory`, `notice?` | A coding task's commands run in a container. `runtime` is `docker` or `podman`, or `null` with a `notice` when none was found and the commands run in the worktree only |
+| `secret` | `name`, `use` | A [stored secret](#stored-secrets) was used. `use` is the request (method and address) or the command, never the value |
 | `pull_request` | `repo`, `number`, `url`, `branch`, `base`, `updated` | The task's branch was pushed and a pull request opened (`updated: false`), or pushed again to it (`updated: true`) |
 | `review_comments` | `ids` | New review comments from the pull request were sent to the worker; a `message` event with them follows |
 | `applied` | `branch`, `merged`, `mode?`, `target?` | The owner applied the task's branch (see [apply](#apply-a-coding-task)). `merged` is false when there was nothing to bring in, and for a patch |
@@ -370,6 +390,12 @@ event; nothing happens off the timeline.
   The task then follows the project's data level, provider rule, budget, repository and
   approval rules, and its worker gets the project's notes. 400 for an unknown
   project or one a named token is not granted.
+- `browser` (optional): gives a coding task a [browser](BROWSER.md) of its own,
+  as `{ "sites": ["docs.example"], "local": ["nas.lan:8080"] }`. Both lists are
+  optional: `sites` are read without a question, `local` are hosts on your own
+  network it may reach. Owner token only (403). 400 when `browser.jobs` is off,
+  no Chrome was found, `skill` is not `code`, the `tier` is `read-only` or
+  `workspace-write`, the model is a subscription, or an entry is not valid.
 - `files` (optional): screenshots, logs and documents for the task, as
   `[{ "name": "shot.png", "data": "<base64>" }]`. See [uploads](#uploads).
 
@@ -458,6 +484,18 @@ settles again after the revision.
 ```bash
 curl -N http://127.0.0.1:4400/api/events -H "Authorization: Bearer $TOKEN"
 ```
+
+### The task's browser
+
+A task with a [browser](BROWSER.md) has `browser` events on its timeline:
+`{ "type": "browser", "phase": "page", "address", "title" }` for each page, and
+`{ "type": "browser", "phase": "closed", "reason", "pages", "bytes" }` when it
+stopped before the work was over, such as at a limit.
+
+`GET /api/tasks/:id/browser/picture` is a JPEG of the page as it is now. Owner
+token only (403). 404 when the task has no browser open, 409 when Chrome could
+not take the picture, or when the page holds [a stored secret](SECRETS.md#hiding-what-comes-back)
+or could not be checked for one; `error` says which.
 
 ## Approve a task
 
@@ -673,7 +711,7 @@ before it runs (never by the prompt):
 | `workspace-write` | `write_file`, `edit_file`, inside the worktree | `workspace-write`, `commands`, `ask` |
 | `allowlisted` | a command on the allowlist | `commands`, `ask` |
 | `outside` | a command outside the allowlist | `ask`: the owner is asked. `commands`: refused at once, and the job is told why |
-| `publish` | a command that reaches the network or publishes something | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
+| `publish` | a command that reaches the network or publishes something, and the steps of a [job's browser](BROWSER.md) | `commands`, `ask`: the owner is asked **every time**; "always" counts as once |
 
 - With `read-only` and `workspace-write` the job is not offered the tools it
   may not use, and is told so in its instructions. A call to one anyway is
@@ -710,9 +748,10 @@ before it runs (never by the prompt):
   (trimmed; left out when empty) goes on the `approval_answer` event for the
   owner's record; the job itself is told only yes or no. `annex code` asks in the terminal, and the web app shows the
   question on the task with Allow once, Always for this job and Deny.
-- For a task started without `interactive` (nobody is at a terminal for it),
+- For a task started without `interactive` (nobody is at a terminal for it), and
+  with no [connector](CONNECTORS.md#which-app-is-asked) connected,
   the same question also goes to Discord, or to the paired Telegram phones
-  when Discord is not set up: the bots already used for scheduled jobs and
+  when Discord is not set up: the bots also used for scheduled jobs and
   chats. The first answer from any of them counts. A phone answer is "once"
   or "deny". Once the question is settled (answered anywhere, timed out or
   stopped), Discord stops watching for reactions and says "Already
@@ -723,7 +762,7 @@ before it runs (never by the prompt):
   status); another paired phone that answers is told "Only the owner's phone
   can answer this one." and its answer does not count.
 - The `approval_answer` event has `decision`, `note` when one was given, and `by`: `owner`,
-  `token <name>` for a named token, `discord <user id>`, `telegram <name>`
+  `token <name>` for a named token, `slack <user id>`, `matrix <user id>`, `webhook <user>`, `discord <user id>`, `telegram <name>`
   (the paired person who answered), `stopped`, or
   `nobody (no answer in time)`.
 - Any valid token can answer an `outside` question, as it can approve or
@@ -1368,8 +1407,10 @@ names one model, such as `send this task to anthropic/some-model`; a
 the budget, the provider rule and the files allow.
 
 - It is at the `publish` tier: only the owner can answer, a named token gets
-  403, and it goes to Slack, Discord or Telegram like any other question. On a
-  task, no answer in ten minutes is a no.
+  403, and it goes to the first connected app of Slack, Matrix, the webhook,
+  Discord and Telegram, like any other question
+  ([which app is asked](CONNECTORS.md#which-app-is-asked)). On a task, no answer
+  in ten minutes is a no.
 - A no, no answer or a stop sends nothing: the task fails, or the chat's
   message ends with an error and the next message asks again.
 - A yes holds for that model and that task or chat only, over restarts. It is
@@ -1437,7 +1478,9 @@ instructions, files, command output, uploads and what was typed.
   code between them too. When the `END` line is missing, the lines that look like
   a key are hidden, also behind a file name, a line number, a comment mark or a
   quote.
-- The timeline and the chat on your own machine still show the real text.
+- The timeline and the chat on your own machine still show the real text, except for
+  the values you [stored as secrets](#stored-secrets): those are hidden everywhere and
+  from every model, `local-only` ones too.
 - A tool call that contains the placeholder is refused, so a model cannot write
   it over the secret in a file.
 - A server of your own counts as a cloud model until its provider is marked
@@ -1495,7 +1538,8 @@ one exception):
 
 The OpenAI-compatible client reads `usage` from plain replies and from the
 chunks of a streamed reply when the server sends it; a later chunk only
-replaces the fields it gives. The Anthropic and Google adapters report tokens
+replaces the fields it gives. The Anthropic, Google and cloud platform
+(`bedrock`, `vertex`, `foundry`) adapters report tokens
 (cached input is part of the input, thinking is part of the output) but those
 services send no cost, so it needs a `price`; without one the calls count as
 unknown, and the core logs a warning at start-up for every spend limit that
@@ -1892,7 +1936,8 @@ against the run's rules, and reports what it notices.
   done only on a yes. With nobody to ask, it alerts and notes why. A run
   in a tracker cannot be stopped by Annex.
 - **Alerts** go to Discord (or Telegram when Discord is not set up) and to
-  Slack's `channelId` when the Slack connector is on, and every alert is in
+  Slack's `channelId`, the Matrix room and the webhook address when those
+  connectors are on, and every alert is in
   `GET /api/alerts`. A run that ends sends one with its last metrics. Alerts
   in a Slack channel are seen by every member of that channel, so they name
   runs, metrics and failing checks to all of them: pick a private channel
@@ -2061,8 +2106,9 @@ A coding task, queued or handed off from a chat, has the same tool. Its previews
 are on the task's timeline as `preview` events (`{ "preview": { "id", "task",
 "kind", "title", ... } }`) and the task's page shows them in the same pane, with
 the same rules: a `local-only` task's previews are `offline`. A task keeps its
-newest 50, and rejecting the task deletes them. A job can't read web pages, so
-all its report sources are marked as not read. Tasks that are not coding jobs,
+newest 50, and rejecting the task deletes them. A job can't read web pages
+unless it has a [browser](BROWSER.md), so all its report sources are marked as
+not read; with one, the pages it opened are marked as read. Tasks that are not coding jobs,
 and jobs done by a subscription CLI, don't have the tool.
 
 A report must name its sources (`{ "title", "url" }`, up to 50). Each source
@@ -2091,6 +2137,49 @@ sources as plain addresses. Windows opened from other previews in the pane get n
 `Cross-Origin-Opener-Policy: same-origin`, which browsers honour over https and on
 this machine. Deleting a
 chat deletes its previews, and so does dropping one that is 60 days old.
+
+## Stored secrets
+
+Named secrets an agent can use but never see. [SECRETS.md](SECRETS.md) says what that
+means and where it ends. These need the owner token; a named token gets 403. Replies
+are sent with `no-store` and never hold a value.
+
+| Endpoint | Reply |
+|---|---|
+| `GET /api/secrets` | `{ secrets, canStore, problem, running }`. A secret has `name`, `createdAt`, its settings, `files` (each listed program's `name`, `path`, `size` and `sha256`) and `changed`: for each listed program that is no longer the same, `{ program, path, what }`. `problem` says in words why none can be stored or used, or why no command runs, or is `null`. `running` lists what was started without the shield and could read a store, each with `id`, `what` and `since` |
+| `PUT /api/secrets/:name` | Stores or replaces one: `{ secret }`, without the value |
+| `DELETE /api/secrets/:name` | `{ ok: true }`, or 404 |
+| `POST /api/secret-stores/repair` | Rebuilds the [list of stores](SECRETS.md#the-shield): `{ stores, setAside, stillDamaged }`: the data folders it names now, the files that could not be read and were put aside, and the entries that could not be moved either, each with the reason. While there is one of those, no command of an agent runs. 409 with `server.auth: off`, or when it can't be repaired |
+
+```json
+{ "value": "...", "hosts": ["api.example.com"], "projects": ["shop"] }
+```
+
+- `value` (required): 8 to 4096 characters, needed again for every change.
+- `hosts`, `programs`: at least one of the two lists must name something. `programs`
+  needs `env`, the variable they read, and `trustPrograms: true`: you know that they print
+  no environment and start no other program ([SECRETS.md](SECRETS.md#programs-you-list)).
+  It is not kept, so it is needed again with every change.
+- `header`: default `Authorization: Bearer {secret}`, with `{secret}` once.
+- `projects`, `jobs`: ids that may use it. With both empty nobody can.
+- `tokens`: also where a named token took part. Default `false`.
+- `stopRunning: true` stops every program in `running` first. `keepRunning`, a list of their
+  ids, lets those go on. Without an answer for each of them nothing is stored
+  ([SECRETS.md](SECRETS.md#store-one)).
+- At most 50 secrets and 20 names in a list. A name is 1 to 40 small letters, digits
+  and dashes.
+
+400 when a setting is wrong or unknown. 403 over a connection that is neither https nor
+from the server itself. 409 when the machine has no sandbox, `server.auth` is `off`, or
+the store cannot be opened; also when a program still runs that was neither stopped nor named in
+`keepRunning`, then with `{ error, running }`, or when one could not be stopped. 413 over 32 KB.
+
+`POST /api/schedules` takes `secrets`, a list of up to 20 names a job with `full` access
+may use without asking. 400 with any other access. The secret must still list the job's
+project or the job. Without it, a job asks at each use.
+
+A chat's event stream and a task's timeline get a `secret` event with `name` and `use`,
+and a task's action log a `use secret` line.
 
 ## Share links
 
@@ -2145,12 +2234,13 @@ check applies, and with `server.auth: off` it answers only this machine.
 Making and revoking a link goes on the task's action log, without the link itself.
 
 **In the terminal.** `annex share <task or preview>` takes a task id (or its
-beginning) or a preview id, with `--days` from 1 to 30. It prints the warning the
-web app shows and `reach.note`, then asks, naming the task or preview and the
-server; `--yes` skips the question, and with nothing to ask and no `--yes` it makes
-no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
+beginning) or a preview id, also one that starts with `-`, with `--days` from 1 to 30. It prints the warning the
+web app shows and `reach.note`, then a task's request on a marked line of its own,
+then asks, naming the task or preview and the server; `--yes` skips the question,
+and with nothing to ask and no `--yes` it makes no link. `annex shares` lists the links and `annex unshare <id>` revokes one. A preview's id is in the `preview` event of its
 task (`annex show <id> --json`). With `--json`, `share` prints the warning and
-reach as one object, then the reply of `POST /api/shares` as another.
+reach as one object, the request as another when it asks, then the reply of `POST /api/shares` as another.
+Invisible and direction characters in the first two are written as `\u` escapes.
 
 ## Other endpoints
 
@@ -2161,10 +2251,10 @@ These exist for the web UI and are not covered by the terminal client.
 | `GET /api/health` | `{ "ok": true }`; needs no token |
 | `GET /api/core-proof?nonce=&claim=` | `{ "proof" }`; needs no token. How the desktop app checks that the program on the port is a core that knows its token before it hands the token over. `nonce` is 64 random hex digits. `claim` and `proof` are hex HMAC-SHA256 over `claim` or `core`, the nonce, and the address and port the connection arrived at (such as `127.0.0.1` and `4400`), joined by line breaks, with the SHA-256 of the token as the key. A claim this core's tokens do not match gets `404` |
 | `GET /manifest.webmanifest` | The web app manifest for installing the app, named from `brand.name`; needs no token, since browsers fetch it without credentials |
-| `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot |
+| `GET /api/info` | `{ "name", "version", "auth", "providers", "slots" }`: the brand name, the version, `"token"` or `"off"`, each provider's status, and the model chosen for each slot. A `bedrock`, `vertex` or `foundry` provider also has a `route`: the cloud, the region or resource, and the name of the sign-in it uses, never the sign-in itself |
 | `GET /api/models` | `{ "models", "slots" }`: every known model with its roles, skills, scores, score provenance, whether it is online, and `vision: true` when it may be sent images. The subscription workers `subscription/claude-code`, `subscription/codex-cli`, `subscription/opencode` and `subscription/artycode` are listed too, with `routeLabel` and `usage` (`enabled`, `available`, `hour`, `day`, `runsPerHour`, `runsPerDay`, `maxRunTimeMs`, `resetsAt`, `reason`); see [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md) |
 | `POST /api/models/refresh` | Asks every provider for its models again, then replies as `GET /api/models` plus `providers` |
-| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, memory, skills, jobs, Telegram, Discord, then bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts. `annex doctor` prints it |
+| `GET /api/doctor` | Owner only. `{ "checks": [{ "name", "ok", "detail" }] }`: models, worker, sandbox, subscription workers (only when their usage file or an entry is wrong), memory, skills, jobs, Telegram, Discord, then each cloud platform provider and its sign-in, bottlenecks, where alerts go (and whether recent ones failed), quiet hours, watchers, runs, and each experiment tracker (asked whether it answers). `ok` is `null` for optional parts, and for a cloud key or AWS sign-in that was found but not tried yet. `annex doctor` prints it |
 | `POST /api/schedules/:id/hook` | Owner only. Gives a job a new webhook secret (the old address stops working) and replies with the job |
 | `POST /api/hooks/:id/:secret` | Needs no token: the secret in the address is the proof. Starts the job, with the request body (up to 8,000 characters) passed to it as outside data. `202 { "ok", "job" }`, or `404` for a wrong address. Anyone with the address can start the job, so give webhook jobs the least access that works. With `server.auth` `"off"` a webhook works only when called directly on this machine: a request with a forwarding header gets `403`, as every route does in that mode |
 

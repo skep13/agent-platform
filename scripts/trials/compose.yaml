@@ -1,0 +1,20 @@
+services:
+  annex:
+    volumes:
+      - ./scripts/trials/docker-config.yaml:/etc/annex/config.yaml:ro
+  model:
+    image: ${ANNEX_IMAGE:-annex-core:local}
+    pull_policy: never
+    init: true
+    command: ["node", "/trial/stand-in-model.mjs"]
+    environment:
+      STAND_IN_HOST: 0.0.0.0
+    volumes:
+      - ./scripts/trials/stand-in-model.mjs:/trial/stand-in-model.mjs:ro
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

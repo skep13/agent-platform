@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { replaceFile } from "./replace-file.js";
 import { DATABASE_FILE, Database, StorageError } from "./storage.js";
 import type { Task } from "./tasks.js";
 
@@ -56,7 +57,7 @@ export class FileTasks implements TaskPersistence {
   save(_task: Task, all: () => Task[]): void {
     const tmp = `${this.file}.tmp`;
     writeFileSync(tmp, JSON.stringify(all(), null, 2));
-    renameSync(tmp, this.file);
+    replaceFile(tmp, this.file);
   }
 
   close(): void {}

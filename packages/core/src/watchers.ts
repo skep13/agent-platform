@@ -8,6 +8,7 @@ import { checkRunState, commitStatusState, summarize, type CheckState, type GitH
 import type { JobStarter } from "./handoff.js";
 import type { WatcherAction, WatcherKind, WatcherSettings } from "./ops-config.js";
 import type { ProviderStatus } from "./registry.js";
+import { replaceFile } from "./replace-file.js";
 import type { Schedule } from "./schedules.js";
 import type { RemoteApprover } from "./tasks.js";
 
@@ -382,6 +383,6 @@ export class Watchers {
     mkdirSync(this.deps.dataDir, { recursive: true, mode: 0o700 });
     const temp = `${this.file()}.${process.pid}.tmp`;
     writeFileSync(temp, JSON.stringify(Object.fromEntries(this.state), null, 2), { mode: 0o600 });
-    renameSync(temp, this.file());
+    replaceFile(temp, this.file());
   }
 }

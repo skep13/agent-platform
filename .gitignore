@@ -11,3 +11,4 @@ __pycache__/
 config.yaml.bak*
 apps/chat-design/dist-sites/
 /docs-site/
+/network/packages/

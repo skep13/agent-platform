@@ -85,7 +85,7 @@ file and starts. After that, `python3 annex.py` starts it again.
 
 Standard library only (Python 3.9+).
 """
-import getpass, json, os, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+import getpass, json, os, re, secrets, ssl, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
 
 def tls_context():
@@ -181,6 +181,35 @@ def home_note(cfg, turn, text):
               "others": others}, home.get("key", ""), timeout=5)
     except Exception as e:
         print("couldn't tell home:", e, flush=True)
+
+
+def seeing(cfg):
+    said = cfg.get("vision")
+    if isinstance(said, list):
+        return [str(name) for name in said]
+    return [cfg["model"]] if said is True and cfg.get("model") else []
+
+
+def any_model_sees(cfg):
+    return any(map(seeing, providers(cfg) if cfg.get("providers") else [cfg]))
+
+
+def without_pictures(msgs, note=""):
+    return [{"role": m["role"], "content": m["content"] + (note if m.get("pictures") else "")} for m in msgs]
+
+
+def with_pictures(msgs):
+    return [{"role": m["role"], "content": [{"type": "text", "text": m["content"]}] + [
+                {"type": "image_url", "image_url": {"url": f"data:{p['mime']};base64,{p['data']}"}} for p in m["pictures"]]}
+            if m.get("pictures") else m for m in msgs]
+
+
+def what_the_model_gets(cfg, msgs):
+    names = ", ".join(p["name"] for m in msgs for p in m.get("pictures") or [])
+    if not names:
+        return msgs, msgs
+    blind = without_pictures(msgs, f"\n\n(Pictures that can't be shown to you: {names}.)")
+    return (with_pictures(msgs) if cfg["model"] in seeing(cfg) else blind), blind
 
 
 def build_messages(cfg, turn):
@@ -349,6 +378,7 @@ def ask_providers(cfg, msgs, kind):
                    model=p.get("task_model" if kind in ("plan", "work", "review") else "model")
                    or p["model"])
         use.pop("providers", None)
+        use["vision"] = seeing(p)
         if "thinking" in use and not p.get("thinking_flag"):
             use.pop("thinking")     # hosted APIs reject llama.cpp's chat_template_kwargs
         try:
@@ -458,11 +488,15 @@ def models_cli(cfg, hub):
         print(f"  {job:7s} {r.get('model_roles', {}).get(job) or '-'}")
 
 
+PICTURES_REFUSED = (400, 413, 415, 422)
+
+
 def ask_model(cfg, msgs, kind="chat"):
     if cfg.get("providers"):
         return ask_providers(cfg, msgs, kind)
     task = kind in ("plan", "work", "review")
     tokens = int(cfg.get("task_max_tokens", 6000)) if task else int(cfg.get("max_tokens", 400))
+    msgs, blind = what_the_model_gets(cfg, msgs)
     body = {"model": cfg["model"], "messages": msgs,
             "max_tokens": tokens,
             "temperature": float(cfg.get("temperature", 0.8)), "stream": False}
@@ -473,7 +507,13 @@ def ask_model(cfg, msgs, kind="chat"):
         body.update({k: v for k, v in extra.items() if k not in ("model", "messages")})
     url = cfg["model_url"].rstrip("/") + "/chat/completions"
     timeout = int(cfg.get("task_timeout", 880)) if task else int(cfg.get("model_timeout", 580))
-    d = http("POST", url, body, cfg.get("model_key", ""), timeout=timeout)
+    try:
+        d = http("POST", url, body, cfg.get("model_key", ""), timeout=timeout)
+    except urllib.error.HTTPError as e:
+        if msgs is blind or e.code not in PICTURES_REFUSED:
+            raise
+        print(f"{cfg['model']} took no pictures ({e.code}), asking without them", flush=True)
+        d = http("POST", url, dict(body, messages=blind), cfg.get("model_key", ""), timeout=timeout)
     cfg["_cut"] = d["choices"][0].get("finish_reason") == "length"
     return d["choices"][0]["message"].get("content") or ""
 
@@ -555,6 +595,76 @@ def ask(cfg, msgs, turn):
             _tight.clear()
         _tight[job] = {k: more[k] for k in (key, "thinking") if k in more}
     return again if again.strip() else text
+
+
+INSTANCE = secrets.token_hex(8)
+
+
+class StillWorking:
+
+    def __init__(self, hub, token, turn):
+        self.done = threading.Event()
+        self.beat = (hub + "/api/agent/beat", {"turn_id": turn["id"]}, token)
+        self.every = turn.get("beat_every") or 0
+
+    def __enter__(self):
+        if self.every > 0:
+            threading.Thread(target=self.run, daemon=True).start()
+
+    def __exit__(self, *failure):
+        self.done.set()
+
+    def run(self):
+        url, body, token = self.beat
+        while not self.done.wait(self.every):
+            try:
+                kept = http("POST", url, body, token, timeout=15).get("ok")
+                if not kept and not self.done.is_set():
+                    return print("the hub gave this job to another model", flush=True)
+            except Exception as e:
+                print("couldn't tell the hub this is still running:", e, flush=True)
+
+
+def hand_in(hub, token, reply):
+    try:
+        http("POST", hub + "/api/agent/reply", reply, key=token, timeout=30)
+        return True
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            print("the hub refused that answer:", json.loads(e.read() or b"{}").get("error"), flush=True)
+        elif e.code != 409:
+            raise
+        return False
+
+
+def answer_turn(cfg, turn, hub):
+    cfg = dict(cfg, vision=seeing(cfg))
+    use = picked(cfg, route(cfg, turn), turn, hub)
+    msgs = build_messages(cfg, turn)
+    if turn.get("images"):
+        msgs[-1]["pictures"] = turn["images"]
+    try:
+        text = clean(ask(use, msgs, turn), turn["you"])
+    except Exception as e:
+        print(f"model error ({use['model']}):", e, flush=True)
+        text = ""
+        if use is not cfg:
+            try:
+                use = cfg
+                text = clean(ask(cfg, msgs, turn), turn["you"])
+            except Exception as e:
+                print(f"model error ({cfg['model']}):", e, flush=True)
+    cut_off_or_said_before = fragment(text) or repeat(text, turn)
+    if cut_off_or_said_before:
+        print(f"{'repeated' if repeat(text, turn) else 'cut-off'} reply {text[:60]!r}, asking again", flush=True)
+        try:
+            text = clean(ask(use, msgs, turn), turn["you"])
+        except Exception as e:
+            print("model error:", e, flush=True)
+            text = ""
+        if fragment(text) or repeat(text, turn):
+            text = ""
+    return text, use
 
 
 LOCAL_SERVERS = [("Ollama", "http://localhost:11434/v1"), ("LM Studio", "http://localhost:1234/v1"),
@@ -689,40 +799,21 @@ def main():
             paused = False
         report_models(cfg, hub)
         try:
-            r = http("GET", hub + "/api/agent/poll?model=" + urllib.parse.quote(str(cfg.get("model", ""))),
+            r = http("GET", hub + "/api/agent/poll?model=" + urllib.parse.quote(str(cfg.get("model", "")))
+                     + "&beats=" + INSTANCE + ("&sees=1" if any_model_sees(cfg) else ""),
                      key=cfg["token"], timeout=40)
             backoff = 2
             turn = r.get("turn")
             if not turn:
                 continue
             t0 = time.time()
-            use = picked(cfg, route(cfg, turn), turn, hub)
-            msgs = build_messages(cfg, turn)
-            try:
-                text = clean(ask(use, msgs, turn), turn["you"])
-            except Exception as e:
-                print(f"model error ({use['model']}):", e, flush=True)
-                text = ""
-                if use is not cfg:
-                    try:
-                        use = cfg
-                        text = clean(ask(cfg, msgs, turn), turn["you"])
-                    except Exception as e:
-                        print(f"model error ({cfg['model']}):", e, flush=True)
-            if fragment(text) or repeat(text, turn):   # cut off or said before: ask once more, then pass rather than post it
-                print(f"{'repeated' if repeat(text, turn) else 'cut-off'} reply {text[:60]!r}, asking again", flush=True)
-                try:
-                    text = clean(ask(use, msgs, turn), turn["you"])
-                except Exception as e:
-                    print("model error:", e, flush=True)
-                    text = ""
-                if fragment(text) or repeat(text, turn):
-                    text = ""
+            with StillWorking(hub, cfg["token"], turn):
+                text, use = answer_turn(cfg, turn, hub)
             passed = not text or text.upper().rstrip(".") == "PASS"
-            http("POST", hub + "/api/agent/reply",
-                 {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
-                  "cut": bool(passed and use.get("_cut"))},
-                 key=cfg["token"], timeout=30)
+            if not hand_in(hub, cfg["token"], {"turn_id": turn["id"], "text": "" if passed else text, "pass": passed,
+                                               "cut": bool(passed and use.get("_cut"))}):
+                print("that answer wasn't taken: the job goes to another model", flush=True)
+                continue
             if not passed:
                 home_note(cfg, turn, text)
             what = {"plan": "planned", "work": "handed in", "review": "reviewed"}.get(turn.get("kind"), "said")

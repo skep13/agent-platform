@@ -24,7 +24,7 @@ const TUNNEL_HEADERS: Record<string, string>[] = [
   { "x-forwarded-proto": "https" },
   { via: "1.1 proxy.example.com" },
 ];
-const OPEN_ROUTES = ["GET /api/health", "GET /api/core-proof", "POST /api/login", "POST /api/logout", "POST /api/hooks/x/x"];
+const OPEN_ROUTES = ["GET /api/health", "GET /api/core-proof", "POST /api/login", "POST /api/logout", "POST /api/pair", "POST /api/hooks/x/x"];
 
 async function build(mode: AuthMode) {
   const home = tempDir("annex-owner-home-");

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { SKILLS, type Skill } from "./config.js";
 import { EVAL_VERSION, evalTasks } from "./eval-tasks.js";
+import { replaceFile } from "./replace-file.js";
 import type { TaskEvent } from "./tasks.js";
 
 export interface EvalResult {
@@ -57,7 +58,7 @@ export class EvalStore {
     refuseLink(path);
     const temp = join(dir, `${run.id}.${randomUUID()}.tmp`);
     writeFileSync(temp, JSON.stringify(run, null, 2), { flag: "wx", mode: 0o600 });
-    renameSync(temp, path);
+    replaceFile(temp, path);
   }
 
   runs(): (EvalRun & { stale: boolean })[] {

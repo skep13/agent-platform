@@ -54,9 +54,22 @@ function describeTokenJob(creator: ScheduleCreator, repo: string | undefined, ac
   return ` Asked by the token "${creator.by}": the job will run as that token, ${where}.${runsCommands(access) ? COMMANDS_READ_ELSEWHERE : ""}`;
 }
 
+export interface NamedSecret {
+  name: string;
+  use: string;
+}
+
+function describeSecretsForOwner(usable: NamedSecret[], named: string[], access: string): string {
+  if (access === "read" || !usable.length) return "";
+  const uses = (secrets: NamedSecret[]): string => secrets.map((secret) => secret.use).join("; ");
+  const free = usable.filter((secret) => named.includes(secret.name));
+  const asked = usable.filter((secret) => !named.includes(secret.name));
+  return [...(free.length ? [` It uses these stored secrets WITHOUT asking you, each time it runs: ${uses(free)}.`] : []), ...(asked.length ? [` It asks you before each use of these stored secrets: ${uses(asked)}.`] : [])].join("");
+}
+
 const runsCommands = (access: string): boolean => access !== "read";
 
-export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator, repoOfProject: (id: string | undefined) => string | undefined = () => undefined): Tool[] {
+export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("allow"), project?: string, creator?: ScheduleCreator, repoOfProject: (id: string | undefined) => string | undefined = () => undefined, secrets: () => NamedSecret[] = () => []): Tool[] {
   const inThisProject = (s: Schedule) => s.project === project;
   const mayManage = (s: Schedule) => creator === undefined || (s.by === creator.by && s.byToken !== undefined && s.byToken === creator.byToken);
   const add: Tool = {
@@ -81,6 +94,7 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
           telegram: { type: "boolean" },
           web_search: { type: "boolean" },
           sites: { type: "array", items: { type: "string" } },
+          ...(secrets().length ? { secrets: { type: "array", items: { type: "string" }, description: "Only with full access: names of stored secrets the job may use without asking each time. The owner sees them in the question. Any other secret is asked for at each use." } } : {}),
         },
         required: ["name", "prompt", "every"],
       },
@@ -88,14 +102,19 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
     async run(args, ctx) {
       const access = isAccess(args.access) ? args.access : "read";
       const sites = Array.isArray(args.sites) ? args.sites : [];
+      const usable = secrets();
+      const named = Array.isArray(args.secrets) ? args.secrets.map(String) : [];
+      const unknown = named.filter((name) => !usable.some((secret) => secret.name === name));
+      if (unknown.length) return fail(`No secret by that name may be used in this project's jobs: ${unknown.join(", ")}.`);
+      if (named.length && access !== "full") return fail("Only a job with full access can use a secret without asking. Leave secrets out, or ask for full access.");
       if (!ctx.approve) return fail("Setting up a job needs the owner's yes, and nobody can answer.");
-      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) + (creator ? describeTokenJob(creator, repoOfProject(project), access) : ""), ...(creator ? { tier: OWNER_ONLY_TIER } : {}) }))) {
+      if (!(await ctx.approve({ command: `schedule ${String(args.name ?? "")}`, reason: describeJobForOwner(args, access, sites) + describeSecretsForOwner(usable, named, access) + (creator ? describeTokenJob(creator, repoOfProject(project), access) : ""), ...(creator || named.length ? { tier: OWNER_ONLY_TIER } : {}) }))) {
         return fail("The owner did not approve this job. Ask what they want it to do, how often, and what it may reach.");
       }
       const web = args.web_search === true || sites.length ? { search: args.web_search === true, sites } : undefined;
       const day = typeof args.day === "string" ? DAYS.indexOf(args.day.trim().toLowerCase()) : typeof args.day === "number" ? args.day : undefined;
       try {
-        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, providers: view.providers, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes, project, by: creator?.by, byToken: creator?.byToken });
+        const s = scheduler.add({ ...args, data: view.level === "allow" ? undefined : view.level, providers: view.providers, web, access, day: day === -1 ? undefined : day, minutes: typeof args.minutes === "string" ? Number(args.minutes) : args.minutes, project, by: creator?.by, byToken: creator?.byToken, secrets: named });
         if (s.every === "hook") return ok(`Made "${s.name}" (id ${s.id}, ${s.access} access). It runs when something sends a POST to /api/hooks/${s.id}/<secret> on this server; the owner sees the full address under Jobs. Do not repeat the secret in chat.`);
         return ok(`Scheduled "${s.name}" (id ${s.id}, ${s.access} access). First run: ${new Date(s.next).toLocaleString()}.`);
       } catch (e) {
@@ -113,7 +132,8 @@ export function scheduleTools(scheduler: Scheduler, view: DataView = dataView("a
           .map((s) => {
             const when = s.every === "hook" ? "when its webhook is called" : s.every === "minutes" ? `every ${s.minutes} min` : s.every === "weekly" ? `${DAYS[s.day ?? 0]![0]!.toUpperCase()}${DAYS[s.day ?? 0]!.slice(1)} at ${s.time}` : `daily at ${s.time}`;
             const web = s.web ? `, web: ${[s.web.search ? "search" : "", s.web.sites.length ? `reads ${s.web.sites.join(" ")}` : ""].filter(Boolean).join(", ")}` : "";
-            return `${s.id}  ${s.name}  (${when}, ${s.access ?? "read"} access${web}) ${s.every === "hook" ? "" : `next ${new Date(s.next).toLocaleString()}`}${s.lastError ? `; last run failed: ${s.lastError}` : ""}`;
+            const secretsUsed = s.secrets?.length ? `, uses without asking: ${s.secrets.join(", ")}` : "";
+            return `${s.id}  ${s.name}  (${when}, ${s.access ?? "read"} access${web}${secretsUsed}) ${s.every === "hook" ? "" : `next ${new Date(s.next).toLocaleString()}`}${s.lastError ? `; last run failed: ${s.lastError}` : ""}`;
           })
           .join("\n"),
       );

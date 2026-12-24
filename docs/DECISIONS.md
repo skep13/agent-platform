@@ -196,3 +196,16 @@ the art Oriel prints in a terminal, two pixel rows per line of half-block
 characters, with ORIEL in block letters beside it. It replaces Prompt, which
 stays in the lab to compare. The app icons, the web app's mark and the
 command-line splash still use the old marks; they move over in a later step.
+
+### 2026-12-23 · The browser of a coding job
+
+The owner answered four questions about it; [BROWSER.md](BROWSER.md) has the
+rules that follow from them.
+
+- The gate opens `https` itself, so that what is sent there is judged too.
+- A button whose script sends something asks twice: for the press, then for
+  what is sent.
+- Sites that load only partly, because they need `POST`, `OPTIONS` or live
+  connections to show their content, are acceptable.
+- `NODE_EXTRA_CA_CERTS` is enough for sites with a certificate of one's own. No
+  setting is added for it.

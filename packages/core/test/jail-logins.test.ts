@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,6 +39,8 @@ const protectedList = /The protected paths include the CLIs' saved logins and se
 const inHome = [...protectedList.matchAll(/`~\/([^`]+?)\/?`/g)].map((m) => m[1]!);
 const movedBy = [...protectedList.matchAll(/`\$([A-Z_]+)`/g)].map((m) => m[1]!);
 
+const CLOUD_SIGN_INS = ["AWS_SHARED_CREDENTIALS_FILE", "AWS_CONFIG_FILE", "AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", "AWS_LOGIN_CACHE_DIRECTORY", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_CONFIG", "AZURE_CONFIG_DIR", "AZURE_CLIENT_CERTIFICATE_PATH", "AZURE_FEDERATED_TOKEN_FILE"];
+
 const READ_HIDDEN_BY: Partial<Record<NodeJS.Platform, (args: string[]) => string[]>> = {
   darwin: (args) => {
     const denied = args[1]!.split("\n").find((rule) => rule.startsWith("(deny file-read* "))!;
@@ -48,7 +50,7 @@ const READ_HIDDEN_BY: Partial<Record<NodeJS.Platform, (args: string[]) => string
 };
 
 function hiddenOn(platform: NodeJS.Platform, home: string): string[] {
-  for (const name of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR"]) vi.stubEnv(name, process.env[name]?.startsWith(home) ? process.env[name] : "");
+  for (const name of ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", ...CLOUD_SIGN_INS]) vi.stubEnv(name, process.env[name]?.startsWith(home) ? process.env[name] : "");
   vi.stubEnv("HOME", home);
   setPlatform(platform);
   const jailed = jail("/bin/true", [], temp());
@@ -76,5 +78,17 @@ describe.skipIf(ownPlatform === "win32").each(["darwin", "linux"] as const)("the
     vi.stubEnv("XDG_CONFIG_HOME", join(home, "settings"));
     const logins = ["data/opencode", "settings/arty-cli", ".local/share/opencode", ".config/arty-cli"].map((path) => folder(home, path));
     expect(hiddenOn(platform, home)).toEqual(expect.arrayContaining(logins));
+  });
+
+  it("hides the cloud sign-ins in the home folder, and where the environment moves them", () => {
+    const home = temp();
+    const usual = [".aws", ".azure", ".azd", ".IdentityService", ".config/gcloud"].map((path) => folder(home, path));
+    const moved = CLOUD_SIGN_INS.map((name) => {
+      const path = join(folder(home, "moved"), name);
+      writeFileSync(path, "{}");
+      vi.stubEnv(name, path);
+      return path;
+    });
+    expect(hiddenOn(platform, home)).toEqual(expect.arrayContaining([...usual, ...moved]));
   });
 });

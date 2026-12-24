@@ -116,10 +116,12 @@ class Working(LiveHub):
     def test_a_job_is_not_given_out_again_while_what_it_asked_for_is_being_fetched(self):
         self.addCleanup(setattr, hub, "POLL_WAIT", hub.POLL_WAIT)
         hub.POLL_WAIT = 0.05
-        fetched = hub.threading.Event()
+        fetched, me = hub.threading.Event(), self.agent["id"]
         self.addCleanup(fetched.set)
-        self.room.delivered["t"] = time.time()
-        self.room.ask_again(self.job, self.agent, lambda: fetched.wait(10) and "found it", False, "Go on.")
+        self.room.jobs[me] = self.job
+        self.room.inbox.setdefault(me, hub.queue.Queue()).put(self.job["turn"])
+        self.assertEqual(self.room.poll(self.agent)["id"], "t")
+        self.room.ask_again(self.room.take_in(me, "t"), self.agent, "Let me look.", lambda: fetched.wait(10) and "found it", False, "Go on.")
         self.assertIsNone(self.room.poll(self.agent))
         fetched.set()
         job, text = self.back()

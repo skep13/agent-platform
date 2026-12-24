@@ -3,7 +3,8 @@ import { RequestError, StreamLostError } from "./errors.js";
 import { readSse } from "./sse.js";
 import type { AllowedHostChange } from "./tunnel.js";
 import type { AlertEntry, RunComparison, RunDetail, RunSummary, WatcherView } from "./runs-view.js";
-import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, Share, SharedItem, ShareReach } from "./types.js";
+import type { ActionEntry, PullRequestStatus, QueueSnapshot, ReviewComment, ReviewPreview, ChatEvent, ChatMessage, ChatSummary, CreatedToken, Project, ProjectSettings, Task, TaskDiff, TaskEventMessage, TaskSummary, TokenInfo, TokenList, PhoneCode, Share, SharedItem, ShareReach, RepairedList, RunningCommand, StoredSecret } from "./types.js";
+import type { RunningChoice, SecretSettings } from "./secret-args.js";
 
 const REQUEST_TIMEOUT_MS = 30_000;
 const FULL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -27,6 +28,12 @@ export interface StartOptions {
   tier?: "read-only" | "workspace-write" | "commands" | "ask";
   priority?: "low" | "normal" | "high";
   project?: string;
+  browser?: BrowserAccess;
+}
+
+export interface BrowserAccess {
+  sites: string[];
+  local: string[];
 }
 
 const BAD_PORT = "bad port";
@@ -365,6 +372,26 @@ export class Client {
 
   async revokeToken(name: string): Promise<void> {
     await this.call<{ revoked: string }>("DELETE", `/api/tokens/${encodeURIComponent(name)}`);
+  }
+
+  secrets(): Promise<{ secrets: StoredSecret[]; canStore: boolean; problem: string | null; running?: RunningCommand[] }> {
+    return this.call("GET", "/api/secrets");
+  }
+
+  async setSecret(name: string, settings: SecretSettings & RunningChoice & { value: string }): Promise<StoredSecret> {
+    return (await this.call<{ secret: StoredSecret }>("PUT", `/api/secrets/${encodeURIComponent(name)}`, settings)).secret;
+  }
+
+  async removeSecret(name: string): Promise<void> {
+    await this.call<{ ok: true }>("DELETE", `/api/secrets/${encodeURIComponent(name)}`);
+  }
+
+  repairStoreList(): Promise<RepairedList> {
+    return this.call("POST", "/api/secret-stores/repair");
+  }
+
+  phoneCode(wanted: { name?: string; address?: string }): Promise<PhoneCode> {
+    return this.call("POST", "/api/pairing", wanted);
   }
 
   shares(): Promise<{ shares: Share[]; reach: ShareReach }> {

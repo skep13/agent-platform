@@ -1,6 +1,10 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
 import { captureHardenedGit, inheritedGitConfigCount, UntrustedGitError, type PinnedGitDir } from "./git-hardening.js";
+import { helperFolders, helperProgram, HELPER_LANGUAGE } from "./helpers.js";
+import { commandsNeedShield, shield } from "./jail.js";
 import { pinnedTo, type Sandbox } from "./sandbox.js";
 
 export interface GitHubSettings {
@@ -109,10 +113,29 @@ const PAGE_SIZE = 100;
 const FAILED_CONCLUSIONS = new Set(["failure", "cancelled", "timed_out", "action_required", "startup_failure", "stale"]);
 const SKIPPED_CONCLUSIONS = new Set(["skipped", "neutral"]);
 
-const ghToken = (): Promise<string | null> =>
-  new Promise((resolve) => {
-    execFile("gh", ["auth", "token"], { timeout: GH_TIMEOUT_MS, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1" } }, (error, stdout) => resolve(error ? null : stdout.trim() || null));
+const GH_TOKEN_ARGS = ["auth", "token"];
+
+function ghStart(): { file: string; args: string[]; env: NodeJS.ProcessEnv; done(): void } {
+  if (!commandsNeedShield()) return { file: "gh", args: GH_TOKEN_ARGS, env: { ...process.env, GH_PROMPT_DISABLED: "1" }, done: () => undefined };
+  const signIn = join(process.env.XDG_CONFIG_HOME?.trim() || join(homedir(), ".config"), "gh");
+  const keyring = `/run/user/${process.getuid?.()}/bus`;
+  const started = shield(helperProgram("gh"), GH_TOKEN_ARGS, null, { isHelper: true, hasNetwork: false, visible: [signIn, keyring] });
+  return { ...started, env: { PATH: helperFolders().join(delimiter), LANG: HELPER_LANGUAGE, ...started.env, GH_CONFIG_DIR: signIn, GH_PROMPT_DISABLED: "1", DBUS_SESSION_BUS_ADDRESS: `unix:path=${keyring}` } };
+}
+
+async function ghToken(): Promise<string | null> {
+  let start: ReturnType<typeof ghStart>;
+  try {
+    start = ghStart();
+  } catch {
+    return null;
+  }
+  const token = await new Promise<string | null>((resolve) => {
+    execFile(start.file, start.args, { timeout: GH_TIMEOUT_MS, windowsHide: true, env: start.env }, (error, stdout) => resolve(error ? null : stdout.trim() || null));
   });
+  start.done();
+  return token;
+}
 
 export const readToken: TokenSource = async (settings) => {
   const fromEnv = process.env[settings.tokenEnv]?.trim() || process.env.GITHUB_TOKEN?.trim();
@@ -127,23 +150,27 @@ export function slugOf(remoteUrl: string): string | null {
   return match ? `${match[1]}/${match[2]}` : null;
 }
 
-export function pushEnv(remoteUrl: string, token: string, settings: GitHubSettings): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  if (!/^https:\/\//.test(remoteUrl)) return env;
+const IS_HTTPS = /^https:\/\//;
+
+function pushSignIn(remoteUrl: string, token: string, settings: GitHubSettings): [string, string][] {
+  if (!IS_HTTPS.test(remoteUrl)) return [];
   requireGitHubHost(remoteUrl, settings);
-  const origin = new URL(remoteUrl).origin;
   const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
-  const inherited = inheritedGitConfigCount(env);
-  return {
-    ...env,
-    GIT_CONFIG_COUNT: String(inherited + 1),
-    [`GIT_CONFIG_KEY_${inherited}`]: `http.${origin}/.extraheader`,
-    [`GIT_CONFIG_VALUE_${inherited}`]: `AUTHORIZATION: basic ${basic}`,
-  };
+  return [[`http.${new URL(remoteUrl).origin}/.extraheader`, `AUTHORIZATION: basic ${basic}`]];
 }
 
-async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, token: string, pinned: PinnedGitDir | undefined, signal?: AbortSignal): Promise<string> {
-  const run = await captureHardenedGit(cwd, args, { env, pinned, signal, timeoutMs: PUSH_TIMEOUT_MS }).catch((e: unknown) => {
+export function pushEnv(remoteUrl: string, token: string, settings: GitHubSettings): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
+  const [signIn] = pushSignIn(remoteUrl, token, settings);
+  if (!signIn) return env;
+  const inherited = inheritedGitConfigCount(env);
+  return { ...env, GIT_CONFIG_COUNT: String(inherited + 1), [`GIT_CONFIG_KEY_${inherited}`]: signIn[0], [`GIT_CONFIG_VALUE_${inherited}`]: signIn[1] };
+}
+
+const NO_SSH_PUSH = "This remote is reached over ssh, and git does not get your ssh keys while a secret is stored. Give the remote its https address, or push the branch yourself.";
+
+async function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, token: string, pinned: PinnedGitDir | undefined, signal?: AbortSignal, signIn: [string, string][] = []): Promise<string> {
+  const run = await captureHardenedGit(cwd, args, { env, signIn, pinned, signal, timeoutMs: PUSH_TIMEOUT_MS }).catch((e: unknown) => {
     if (e instanceof UntrustedGitError) throw new GitRefusedError(e.message);
     throw e;
   });
@@ -162,7 +189,8 @@ export async function remoteOf(sandbox: Sandbox, settings: GitHubSettings, signa
 }
 
 export async function pushBranch(sandbox: Sandbox, settings: GitHubSettings, remoteUrl: string, token: string, signal?: AbortSignal): Promise<void> {
-  await runGit(sandbox.path, ["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`], pushEnv(remoteUrl, token, settings), token, pinnedTo(sandbox), signal);
+  if (commandsNeedShield() && !IS_HTTPS.test(remoteUrl)) throw new GitHubError(NO_SSH_PUSH);
+  await runGit(sandbox.path, ["push", "--no-verify", "--porcelain", settings.remote, `HEAD:refs/heads/${sandbox.branch}`], pushEnv(remoteUrl, token, settings), token, pinnedTo(sandbox), signal, pushSignIn(remoteUrl, token, settings));
 }
 
 export class GitHubApi {

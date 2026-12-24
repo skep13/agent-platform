@@ -32,6 +32,35 @@ The first release.
 
 ### Oriel
 
+- **Pair a phone.** `annex phone`, or **Settings**, then **Phone app**, shows a one-time code that gives a phone its own
+  token, which you can end at any time. It is for the native phone app. The Android app builds, but has not
+  run on a phone yet; the iPhone app has not been built. Neither is in the stores.
+- **Secrets the agent never sees.** Store a key under a name, and say which projects may use it and where it may be
+  sent. The agent sees only the name, you are asked at each use, and the value is hidden in everything that comes back.
+  While one is stored, agents' commands run behind a shield that needs macOS, or Linux with bubblewrap.
+- **A browser for coding jobs.** A job can open pages, read them, and click and type with your yes. It is off until you
+  turn it on, uses your installed Chrome with an empty profile, and stays off your own network. Tried on Linux only.
+- **Matrix and webhooks.** Chat, start jobs and answer approval questions in a Matrix room, or connect a service of
+  your own with signed webhooks. Both are off until you set them up, and have been tested with stand-ins only.
+- **Slack: one owner answers.** Only the first of `ownerIds`, or the one in `approverId`, can answer approval questions;
+  before, any of them could. Likely secrets are no longer posted. Scheduled jobs that ask now ask on the first connected
+  app, not only on Discord or Telegram.
+- **Models in your own cloud account.** Oriel can use models on AWS Bedrock, Google Vertex AI and Microsoft Foundry,
+  signed in the way that cloud's own tools are. You name the region or resource; keys never go in the settings file.
+  Not yet used with a real account of any of the three.
+- **Uninstall.** `scripts/uninstall.sh` removes what the install script put on your computer. Your chats, settings and
+  files stay unless you add `--data` and confirm.
+- **opencode and ArtyCode as coding workers** were run for real, with a stand-in model. Stopping a job now also ends the
+  commands they started, and an ArtyCode job can take a second pass. On Linux that includes commands left running in
+  the background, unless they cleared their environment or changed user; on macOS and Windows such commands can
+  survive a stop. If your config sets `args` for opencode, add `--standalone` after `run`: without it that worker is
+  refused. Options that send the work elsewhere, open an old session or skip its questions, such as `--server`,
+  `--continue` and `--auto`, are refused too. opencode is also refused in the sandbox and in a task container without
+  network, where it can reach no model.
+- **A mistake in one worker's settings** no longer stops Oriel from starting. Only that worker is off, and the log,
+  `annex doctor` and the Models panel say why.
+- **Stopping Oriel** now ends a coding worker that is still running, also while Oriel is still starting. If Oriel is killed or crashes, the worker can
+  carry on.
 - **Connect models from the page.** A server running on your computer shows up with a Connect button. Add your own
   address or a service's key in **Settings**, then **Models**. It is checked before it is kept.
 - **It updates itself** from GitHub releases when installed with `scripts/install.sh`. The new version is started once on
@@ -80,6 +109,15 @@ The first release.
 
 ### Annex
 
+- **Lend your model when it suits you.** Pick some hours a day, or a time of day, when others may use it, and choose what
+  each of your models does on your own projects.
+- **Work goes on when a model drops out.** What it finished is kept, and another model carries on from there.
+- **PDFs and pictures.** Models get the text of an uploaded PDF, and pictures if their connector says they can see.
+- **A lead model** reads the whole project before it ends and can send tasks back once.
+- **Links and sign-ins that end when they should.** A link to a project's pages stops when the project goes private or is
+  hidden. A new password ends the sign-in and setup codes made before it, and a deleted account's number is never
+  given to anyone else.
+- For hosts: an upgrade checks for free space before it starts, and *Remove* lists what goes with a login.
 - **Connect a model with one line.** Paste it into a terminal: it finds the model on your computer and connects it.
 - **Sign in with Discord**, beside Google and GitHub, once the host has set each one up.
 - For hosts: `deploy/ship.sh auto` puts each new release live by itself, after the tests and the test copy, and puts the old

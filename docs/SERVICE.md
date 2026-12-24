@@ -57,6 +57,26 @@ A service does not see variables exported in your shell. Keys named by
   syntax error, since the core would not start.
 - Run `annex install` again after editing it to restart the service.
 
+### Cloud sign-ins
+
+Providers of kind `bedrock`, `vertex` and `foundry` use the cloud's own sign-in
+([CLOUD-MODELS.md](CLOUD-MODELS.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)),
+and a service does not read your shell's variables. Put the names the cloud
+documents in the env file above:
+
+```bash
+MY_BEDROCK_KEY=...                                        # with apiKeyEnv: MY_BEDROCK_KEY
+MY_FOUNDRY_KEY=...                                        # with apiKeyEnv: MY_FOUNDRY_KEY
+GOOGLE_APPLICATION_CREDENTIALS=/path/to/credentials.json  # for Vertex AI
+```
+
+- `annex install` runs as you, so a sign-in in your home folder is found.
+  Microsoft Entra through `az login` also needs `az` on the service's `PATH`.
+- `annex install --system` and Docker run as another account that cannot see your
+  home folder. Name a key as above, or give it credentials made for a service. A
+  file named there must be readable by that account. In Docker, mount it read
+  only. The image has none of the clouds' command line tools.
+
 ## One core per data directory
 
 A core locks its data directory (`core.lock`, which the system frees when the process ends,
@@ -104,6 +124,8 @@ for now.
   `annex.db`. Windows services are stopped hard, so `annex.db-wal` stays behind
   there: copy `annex.db` and `annex.db-wal` together after the stop, or run
   `export-tasks` (below) for a copy as `tasks.json`.
+- A copy of the whole data directory also holds [stored secrets](SECRETS.md#where-it-is-kept)
+  and the key that opens them. Leave `secrets/key` out of a backup.
 - With `annex install --system` the data directory belongs to the service
   account, so run the export as that user, for example
   `sudo -u annex node /opt/annex/packages/core/dist/export-tasks.js <dataDir>`
@@ -672,6 +694,42 @@ installs `main` as it is that day, not the tag you checked out.
   changes a folder it made (it leaves a marker file there), refuses one with
   changes of its own, and never overwrites a command in `--bin` it did not
   write.
+
+### Removing it
+
+`scripts/uninstall.sh` takes away what `install.sh` put down. It is also in the
+installed folder:
+
+```sh
+sh ~/.local/share/agent-platform/scripts/uninstall.sh
+```
+
+- It first lists what it will remove. Then it runs `annex uninstall` for the
+  service, and deletes the `annex` and `annex-core` commands and the folder with
+  the code. Give `--dir` and `--bin` (or `ORIEL_DIR` and `ORIEL_BIN`) again if
+  you installed with them. Stop a core you started with `annex-core` yourself
+  first.
+- It only removes the folder with the installer's marker, and a command the
+  installer wrote for that folder. A file of someone else's with the same name
+  stays, and so does a service that starts another core, the own-account service
+  and the tunnel's service; it names each one it leaves.
+- It stops, with nothing removed, when the service cannot be removed, or when
+  the folder with the code holds files or changes of your own (such as a config
+  or a data folder you put there). Move those away first.
+- **Your data stays**: `~/.annex`, `~/annex-files` and the service's keys in
+  `~/.config/annex/env`. With `--data` it lists those too and deletes them, with
+  the service's logs, only after you type `delete`. The desktop app uses the
+  same `~/.annex`. A config or data folder you keep elsewhere is never touched.
+- `~/.annex` also holds your [stored secrets](SECRETS.md) with their key, the
+  profiles of [jobs' browsers](BROWSER.md) and the tokens of paired phones. A
+  phone keeps its own copy, which opens nothing afterwards: sign out in the app.
+  If another core keeps secrets elsewhere, the script names that folder: the list
+  that hides it from agents goes with `~/.annex`, until that core starts again.
+- The [network hub](../network/README.md) has its own installer and account. The
+  script names it and leaves it.
+- It can be run again, also after it was cut off. It refuses to run as root.
+- There is no install script for Windows, so there is none to undo; see
+  [Windows](#windows) for `annex uninstall --system`.
 
 ## Docker
 

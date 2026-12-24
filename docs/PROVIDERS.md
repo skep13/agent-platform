@@ -20,7 +20,7 @@ subscriptions where the provider allows it, and through API keys.
 | OpenAI-compatible | llama.cpp, llama-swap, Ollama, vLLM, LM Studio, ArtyEngine, an Arty brain, OpenAI, OpenRouter, Mistral, Groq | The existing OpenAI-compatible client |
 | Anthropic | Claude models | An adapter built on Anthropic's official TypeScript SDK |
 | Google | Gemini models | An adapter built on Google's official SDK |
-| Cloud platforms (later) | Claude or other models on AWS Bedrock, Google Vertex AI, Microsoft Foundry | Each platform's official client inside the matching adapter |
+| Cloud platforms | Claude or other models on AWS Bedrock, Google Vertex AI, Microsoft Foundry | Each platform's official client inside the matching adapter: AWS's SDK for Bedrock; Google's and Anthropic's for Vertex AI; OpenAI's and Anthropic's for Foundry |
 | Agent CLIs as workers | Claude Code, Codex, opencode, ArtyCode | Run as a whole worker inside a task's sandbox, signed in by you |
 
 **Why adapters instead of one compatible API for everything:** compatibility
@@ -65,7 +65,7 @@ integration ships.
 | Your subscription | See the table above | Through the provider's own CLI or approved sign-in, never by the app logging in with the subscription itself |
 | API keys | Every provider | Stored encrypted by the service, or read from environment variables. Never in `config.yaml`, never in prompts or logs. |
 | Provider sign-in on your own machine | Anthropic: `ant auth login` (a Claude Console account) | No key to copy; the official SDK picks it up |
-| Cloud platform identity | Bedrock, Vertex, Foundry | That cloud's own credentials |
+| Cloud platform identity | Bedrock, Vertex, Foundry | That cloud's own credentials, found by its official client; the configuration only names a profile, a variable or a file |
 
 The app always shows which subscription or key each step used.
 
@@ -99,6 +99,15 @@ gets it. Secrets that can be recognised by their shape or name are masked in
 every message to a model that is not `local-only`
 ([API.md](API.md#secrets-are-masked)). See [API.md](API.md#data-policies) and
 [API.md](API.md#projects).
+
+Built so far (M5): `kind: bedrock`, `kind: vertex` and `kind: foundry`, with the
+region or resource set by the owner, checked, and shown next to the provider
+([CLOUD-MODELS.md](CLOUD-MODELS.md#models-through-aws-bedrock-google-vertex-ai-and-microsoft-foundry)).
+Data levels and masking apply to them as to any cloud model. A region is not a
+promise about processing: Bedrock's `us.`, `eu.` and `global.` inference profiles,
+Vertex AI's `global` and Foundry's global deployments may run in other regions.
+Bedrock profiles that may run outside the chosen region's area are not listed
+unless `include` names them.
 
 ## Choosing between local and cloud
 
@@ -139,7 +148,7 @@ records cost and time, so slot choices can weigh quality against price.
 | JSON output | Structured outputs where the provider supports them; JSON mode or a parser otherwise |
 | Context sizes and features | Read from each provider's models endpoint, not hard-coded |
 | Streaming | Supported everywhere; long outputs always stream so requests don't time out |
-| Images | A message's images go as `image_url` data URLs on OpenAI-compatible servers, base64 `image` blocks (PNG, JPEG, GIF, WebP) to Anthropic, and `inlineData` parts to Google. Only models marked `vision: true` (on the model or its provider) are sent images; see [API.md](API.md#uploads) |
+| Images | A message's images go as `image_url` data URLs on OpenAI-compatible servers, base64 `image` blocks (PNG, JPEG, GIF, WebP) to Anthropic, `inlineData` parts to Google (Vertex AI too), image bytes to Bedrock, and `image_url` data URLs to Foundry. Only models marked `vision: true` (on the model or its provider) are sent images; see [API.md](API.md#uploads) |
 
 ## Cost control
 
@@ -161,8 +170,8 @@ Built so far (M2): a usage ledger from the providers' own usage figures
 (unknown cost stays unknown), monthly and daily spend and token limits
 overall, per provider and per named token, warnings and hard stops that fall
 back to free models or refuse, and budgets per project and per task. No
-limits are set by default. The Anthropic and Google adapters report tokens but no cost, so set a
-`price` on them. See [API.md](API.md#budgets-and-spend).
+limits are set by default. The Anthropic, Google, Bedrock, Vertex AI and Foundry adapters
+report tokens but no cost, so set a `price` on them. See [API.md](API.md#budgets-and-spend).
 
 ## In the app
 

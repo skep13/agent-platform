@@ -32,6 +32,7 @@ export interface Schedule {
   project?: string;
   by?: string;
   byToken?: string;
+  secrets?: string[];
 }
 
 export interface ScheduleCreator {
@@ -67,6 +68,15 @@ export class ScheduleError extends Error {}
 
 export const MIN_MINUTES = 15;
 const MAX_SCHEDULES = 30;
+const MAX_JOB_SECRETS = 20;
+const SECRET_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+function readSecretNames(given: unknown, access: Access): string[] {
+  if (given === undefined) return [];
+  if (!Array.isArray(given) || given.length > MAX_JOB_SECRETS || !given.every((name) => typeof name === "string" && SECRET_NAME.test(name))) throw new ScheduleError(`secrets must be a list of up to ${MAX_JOB_SECRETS} names of stored secrets.`);
+  if (given.length && access !== "full") throw new ScheduleError("Only a job with full access can use a secret without asking. With other access, leave secrets out.");
+  return [...new Set(given as string[])];
+}
 
 /** Never, as far as tick() is concerned: ISO strings compare as text. */
 const NEVER = "9999-12-31T00:00:00.000Z";
@@ -142,7 +152,9 @@ export class Scheduler {
     } catch (e) {
       throw new ScheduleError(e instanceof WebPolicyError ? e.message : String(e));
     }
-    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access: isAccess(given.access) ? given.access : "read", next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(providers ? { providers } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}), ...(isCreatorText(given.by) ? { by: given.by } : {}), ...(isCreatorText(given.byToken) ? { byToken: given.byToken } : {}) };
+    const access = isAccess(given.access) ? given.access : "read";
+    const secrets = readSecretNames(given.secrets, access);
+    const s: Schedule = { id: randomUUID().slice(0, 8), name, prompt, every, telegram: given.telegram === true, access, next: "", ...(web ? { web } : {}), ...(isDataLevel(given.data) ? { data: given.data } : {}), ...(providers ? { providers } : {}), ...(typeof given.project === "string" ? { project: given.project } : {}), ...(isCreatorText(given.by) ? { by: given.by } : {}), ...(isCreatorText(given.byToken) ? { byToken: given.byToken } : {}), ...(secrets.length ? { secrets } : {}) };
     if (every === "hook") {
       s.hook = randomBytes(24).toString("hex");
     } else if (every === "minutes") {

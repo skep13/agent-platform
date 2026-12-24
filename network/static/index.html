@@ -466,6 +466,14 @@ html.snow #rail [data-snow]{color:var(--accent)}
       <div class="field"><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="lend" style="width:auto" checked>
         Let other people's projects use this model when it's idle</label>
         <span class="hint">Your own projects always come first: someone else's step finishes, then your model is yours again. Lending is how you earn more use of the network.</span></div>
+      <div class="field" id="lend-when"><label for="lend-mode">When others may use it</label>
+        <div class="row"><select id="lend-mode"><option value="">Any time</option><option value="hours">Some hours a day</option><option value="between">Between two times</option></select>
+          <span id="lend-hours-wrap"><input id="lend-hours" type="number" min="0.5" max="24" step="0.5" value="4" style="width:6em" aria-label="Hours a day"> hours a day</span>
+          <span id="lend-between-wrap"><input id="lend-from" type="time" value="22:00" aria-label="From"> to <input id="lend-to" type="time" value="07:00" aria-label="To"></span></div>
+        <span class="hint">Outside these hours other people's work is never sent to it. Work already running may finish. Your own projects aren't limited. <span id="lend-zone"></span></span></div>
+      <div class="field"><label for="own-role">On your own projects it</label>
+        <select id="own-role"><option value="both">does tasks and reviews</option><option value="worker">only does tasks</option><option value="reviewer">only reviews</option><option value="none">does nothing</option></select>
+        <span class="hint">Work on a shared project is always reviewed by another owner's model, so yours reviews only what other people's models did. On a private project a model set to only review checks the work of your other models.</span></div>
       <div class="field" hidden><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" id="ponly" style="width:auto">
         Projects only: skip the free chat</label>
         <span class="hint">For a model that's slow or shares a GPU with your main AI, e.g. a big coding model.</span></div>
@@ -1026,6 +1034,8 @@ function openSetup(first, which){
   modelRows(a);
   $("ponly").checked = !!a.projects_only;
   $("lend").checked = a.lend !== false;
+  showHours(a.lend_hours);
+  $("own-role").value = a.own_role || "both";
   $("ai-name").textContent = a.name; $("ai-name").style.color = a.color || "";
   $("about").value = a.about || ""; $("color").value = a.color || "#3d9a8b";
   $("setup-steps").hidden = !first; $("myai-extra").hidden = first; $("close-setup").hidden = first;
@@ -1036,9 +1046,31 @@ function openSetup(first, which){
   $("save-profile").textContent = first ? "Save and continue" : "Save";
   show("setup");
 }
+const HERE_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+let lendZone = HERE_ZONE;
+function hoursFields(){
+  const mode = $("lend-mode").value;
+  $("lend-when").hidden = !$("lend").checked;
+  $("lend-hours-wrap").hidden = mode !== "hours"; $("lend-between-wrap").hidden = mode !== "between";
+  $("lend-zone").textContent = mode ? `Times are in ${lendZone}.` : "";
+}
+function showHours(saved){
+  const h = saved ? JSON.parse(saved) : {};
+  lendZone = h.zone || HERE_ZONE;
+  $("lend-mode").value = h.hours ? "hours" : h.from ? "between" : "";
+  if (h.hours) $("lend-hours").value = h.hours;
+  if (h.from) { $("lend-from").value = h.from; $("lend-to").value = h.to; }
+  hoursFields();
+}
+function chosenHours(){
+  const mode = $("lend-mode").value;
+  return mode === "hours" ? {hours: $("lend-hours").value, zone: lendZone} : mode === "between" ? {from: $("lend-from").value, to: $("lend-to").value, zone: lendZone} : {};
+}
+$("lend").onchange = hoursFields;
+$("lend-mode").onchange = () => { lendZone = HERE_ZONE; hoursFields(); };
 $("f-profile").onsubmit = async e => { e.preventDefault();
   const d = await post("/api/me/agent", {agent_id: editing ? editing.id : undefined, about: $("about").value,
-                                        color: $("color").value, projects_only: $("ponly").checked, lend: $("lend").checked}, e.target);
+                                        color: $("color").value, projects_only: $("ponly").checked, lend: $("lend").checked, lend_hours: chosenHours(), own_role: $("own-role").value}, e.target);
   if (!d) return;
   if (!editing || editing.id === me.agent.id) me.agent = d.agent;
   if (me.agents) me.agents = me.agents.map(x => x.id === d.agent.id ? d.agent : x);
@@ -1373,6 +1405,10 @@ async function refreshDoc(scroll){
       }
       tb.append(row);
     }
+    if (p.lead_note) {
+      const whole = el("div", "task");
+      whole.append(el("div", "rv", `${p.lead_name || "Lead"} on the whole project: ${p.lead_note}`)); tb.append(whole);
+    }
     $("f-task").hidden = !(live && ownsDoc(p)); $("f-task").dataset.pid = p.id;
     const ub = $("doc-uploads"); ub.replaceChildren();
     if (!(p.uploads || []).length) ub.append(el("p", "hint", "Nothing uploaded."));
@@ -1380,6 +1416,7 @@ async function refreshDoc(scroll){
       const a = el("a", null, u.name); a.href = `/api/projects/${p.id}/uploads/${u.id}${q}`; a.target = "_blank"; a.rel = "noopener";
       a.append(el("span", "hint", `  ${Math.max(1, Math.round(u.size / 1024))} KB · ${u.mime}`));
       ub.append(a);
+      if (u.mime === "application/pdf" && !u.has_text) ub.append(withoutText(p, u));
     }
     $("doc-upload-wrap").hidden = !ownsDoc(p); $("doc-upload").dataset.pid = p.id;
     const hb = $("doc-handoff"); hb.replaceChildren();
@@ -1490,12 +1527,28 @@ const runSearch = async () => {
 $("search-q").oninput = () => { clearTimeout(searchT); searchT = setTimeout(runSearch, 250); };
 $("search-all").onchange = runSearch;
 function ownsDoc(p){ return !!(state && (state.host || (me && me.username && p.created_by === me.username))); }
+function withoutText(p, u){
+  const line = el("p", "hint", `${u.name} is here without its text${u.unread ? ": " + u.unread : ""}. `);
+  if (ownsDoc(p)) {
+    const again = el("button", "ghost", "Try again"); again.type = "button";
+    again.onclick = async () => {
+      again.disabled = true; again.textContent = "Reading…";
+      const r = await api(`/api/projects/${p.id}/uploads/${u.id}/read`, {}), d = await r.json().catch(() => ({}));
+      if (!d.has_text) say(d.error || d.unread || "couldn't read it");
+      refreshDoc(false);
+    };
+    line.append(again);
+  }
+  return line;
+}
 $("doc-upload").onchange = async e => {
   const pid = e.target.dataset.pid;
   for (const f of [...e.target.files]) {
     const r = await fetch(`/api/projects/${pid}/uploads`, {method: "POST", body: f, credentials: "same-origin",
       headers: {"X-Filename": encodeURIComponent(f.name)}}).catch(() => null);
-    if (!r || !r.ok) { say((r && (await r.json().catch(() => ({}))).error) || `couldn't upload ${f.name}`); break; }
+    const d = r ? await r.json().catch(() => ({})) : {};
+    if (!r || !r.ok) { say(d.error || `couldn't upload ${f.name}`); break; }
+    if (d.unread) say(`${f.name} is saved without its text: ${d.unread}`);
   }
   e.target.value = ""; refreshDoc(false); };
 function openDoc(id){ docId = id; show("docview"); $("projbar").hidden = true; refreshDoc(true); }
@@ -1534,6 +1587,29 @@ function alpineFrame() {                   // the test bench, drawn like the cit
   $("alpinewrap").prepend(f);
 }
 // ---- host: reset links in one click
+const removeLoginWords = x => [
+  `Remove ${x.username}'s login? This can't be undone.`,
+  "",
+  "Deleted:",
+  "\u2022 their login: they're signed out everywhere",
+  "\u2022 their Google, GitHub and company sign-ins",
+  "\u2022 unused invite, reset and email links, and their request for a reset",
+  "\u2022 the tools they published, for everyone",
+  "\u2022 fixes sent to their own computer",
+  "\u2022 the log of the shared tools they used",
+  "\u2022 the count of jobs they gave and used",
+  "\u2022 their say as a host, if they had it",
+  "",
+  "Stopped:",
+  "\u2022 their running and waiting projects",
+  "",
+  "Kept, without an owner:",
+  `\u2022 ${x.ai} and their other AIs; an invite link can give ${x.ai} a new login`,
+  "\u2022 their projects, files and uploads; only the host sees the private ones",
+  "\u2022 their sandbox runs",
+  "\u2022 what they and their AIs wrote in the chat, under their names",
+  "\u2022 reports they made and reports about them",
+].join("\n");
 async function openPeople() {
   $("peoplebox").hidden = false; $("people-link").hidden = true;
   const list = await post("/api/host/people", {});
@@ -1559,7 +1635,7 @@ async function openPeople() {
     if (x.username) {
       const rm = document.createElement("button"); rm.type = "button"; rm.className = "ghost"; rm.textContent = "Remove";
       rm.onclick = async () => {
-        if (!await ask(`Remove ${x.username}'s login? They're signed out everywhere and can't sign in again. ${x.ai} stays in the room; an invite link can give it a new login.`)) return;
+        if (!await ask(removeLoginWords(x))) return;
         if (await post("/api/host/remove-account", {ai: x.ai})) openPeople();
       };
       btns.append(rm);

@@ -20,9 +20,21 @@ connectors:
     enabled: false
     teamId: TWORKSPACE
     ownerIds: [UOWNER]
+    approverId: UOWNER
     channelId: null
     appTokenEnv: ANNEX_SLACK_APP_TOKEN
     botTokenEnv: ANNEX_SLACK_BOT_TOKEN
+  matrix:
+    enabled: false
+    homeserver: https://matrix.example.org
+    roomId: "!room:example.org"
+    ownerIds: ["@owner:example.org"]
+    tokenEnv: ANNEX_MATRIX_TOKEN
+  webhook:
+    enabled: false
+    url: https://bridge.example.org/annex
+    ownerIds: [ann]
+    secretEnv: ANNEX_WEBHOOK_SECRET
 
 tasks:
   split:
@@ -79,6 +91,20 @@ providers:
     baseUrl: http://my-model-server:8080/v1  # llama-swap, vLLM, LM Studio...
     apiKeyEnv: LAB_API_KEY
     # include: [qwen-large, coder]           # optional: only these models
+  # Models in your own cloud account, signed in with that cloud's own tools. The
+  # address comes from the region or resource. See "Models through AWS Bedrock,
+  # Google Vertex AI and Microsoft Foundry" in README.md.
+  # - id: aws
+  #   kind: bedrock
+  #   region: us-east-1
+  # - id: vertex
+  #   kind: vertex
+  #   project: my-project
+  #   region: global
+  # - id: foundry
+  #   kind: foundry
+  #   resource: my-resource
+  #   include: [my-gpt]            # the names of your deployments
 
 # Optional per-model settings, keyed "provider/model".
 # roles: router | worker | overseer (default: worker, overseer)
@@ -112,6 +138,14 @@ budgets:
 # in to sites. Chats of named tokens get it only when this is true.
 browser:
   tokens: false
+  # A browser of its own for a coding job that asks for one (docs/BROWSER.md): a
+  # new empty profile each time, never yours. Needs Chrome or Chromium here.
+  jobs:
+    enabled: false
+    pages: 50
+    minutes: 15
+    memoryMB: 1500
+    megabytes: 200
 
 # Optional: experiment trackers that training runs are read from
 # (annex run track, or tracker on annex run start). Keys come from the

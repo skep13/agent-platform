@@ -5,6 +5,7 @@ import { describeChecks } from "./harness.js";
 import { loadConfig, DEFAULT_CONFIG, type ProviderConfig } from "./config.js";
 import { chatTurn, type TurnFn } from "./llm.js";
 import { Registry } from "./registry.js";
+import { keepStoredSecretsFromCommands } from "./known-stores.js";
 import { applySandbox, commitSandbox, createSandbox, diffSandbox, removeSandbox, type Sandbox } from "./sandbox.js";
 
 /**
@@ -141,6 +142,7 @@ export async function runCode(argv: string[], io: CodeIo): Promise<number> {
     return 2;
   }
 
+  keepStoredSecretsFromCommands();
   let sandbox: Sandbox | undefined;
   try {
     const { provider, model } = await chooseModel(args, io);

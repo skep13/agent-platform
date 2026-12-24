@@ -178,7 +178,7 @@ export class Updates {
   private restartWhenFree(): boolean {
     if (this.options.busy()) return false;
     // Late enough for the page that asked to hear the answer.
-    setTimeout(() => this.options.restart(), 500).unref();
+    setTimeout(() => (this.options.busy() ? this.plan(BUSY_RETRY_MS) : this.options.restart()), 500).unref();
     return true;
   }
 

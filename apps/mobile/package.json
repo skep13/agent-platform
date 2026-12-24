@@ -1,0 +1,22 @@
+{
+  "name": "@agent-platform/mobile",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "tauri": "tauri",
+    "android:debug": "node scripts/android.mjs debug",
+    "android:release": "node scripts/android.mjs release",
+    "android:bundle": "node scripts/android.mjs bundle",
+    "android:test": "node scripts/android.mjs test",
+    "ios:simulator": "tauri ios build --debug --target aarch64-sim --ci",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.12"
+  }
+}

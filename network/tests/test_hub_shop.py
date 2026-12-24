@@ -306,6 +306,13 @@ class Shop(LiveHub):
         for secret in ("pw_hash", "token_hash", "recovery_hash", "totp_secret"):
             self.assertNotIn(secret, text)
 
+    def test_the_export_has_a_jobs_unfinished_work(self):
+        for name, found in (("ann", "zebra facts"), ("bob", "lion facts")):
+            job = {"project_id": self.project(name, "private"), "kind": "work", "task_id": 1}
+            self.room.save_checkpoint(job, dict(self.room.checkpoint_of(job), found=found, drafts={"a.md": "half a page"}))
+        kept = [w for p in self.as_("ann", "GET", "/api/me/export")[1]["projects"] for w in p["unfinished_work"]]
+        self.assertEqual([(w["kind"], w["found"], w["drafts"]) for w in kept], [("work", "zebra facts", {"a.md": "half a page"})])
+
     def test_deleting_an_account_leaves_nothing_of_it(self):
         ann, bobs = self.acct["ann"], self.project("bob")
         pid = self.project("ann")

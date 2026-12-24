@@ -49,6 +49,64 @@ changes that touch the same files should be done one at a time, not in parallel.
 - `network/tests/test_hub_guard.py` checks that a private project can't be read or changed by anyone else. Add new addresses to it.
 - `npm audit` still names `@hono/node-server`'s `serveStatic`. Oriel doesn't use it; the fix is version 2.
 
+### 2026-12-24 · drew-codes-things · The same work, fitted on the privacy policy, the shorter README, task tries and container image (#77, #78)
+
+- **README:** #77's. What this work had added to it is in `CLOUD-MODELS.md`, `FEATURES.md` and `USING.md`; `docs/README.md` lists the new pages.
+- **A task everyone passed on:** #77's rule, for the models that may do tasks: a model that only reviews never has a go, so it doesn't
+  hold the task up. When the task goes round again, a model that dropped out of it goes last, as before. A skipped task's
+  unfinished work is deleted.
+- **The policy** names two things the network now keeps: a job's unfinished work, and when a model last worked for others (three
+  days). Both are in the download and are deleted with the account. The wording is for the owner to approve.
+- **Seen on GitHub's Windows:** Chrome didn't answer for a job, because its empty home had no `AppData\Local`. It is made now, and the
+  tests with real Chrome run there. They hold no memory limit, as there is none on Windows.
+- **Also found there:** a Windows path can name a folder in a short form (`RUNNER~1`). The check that keeps the secrets folder out of
+  previews and file tools didn't see through that. It does now. Still open, as before this work: the file tools know the `.git` folder by
+  that name only, not by its short one (`GIT~1`).
+- A webhook test failed on slow machines, as the connector's own greeting took the answer meant for the message. Only the test changed.
+
+### 2026-12-24 · drew-codes-things · The same work, fitted on the settings page, updates and easier models (#75)
+
+- **Sidebar:** #75's. Secrets and Phone app are entries in Settings; `/secrets` and `/pair` open them, `/phone` stays the phone page.
+- **Stopping:** one way out for a stop and an update's restart. Both end the coding workers and close the chat apps first.
+- **"Work is going on"** (`at-work.ts`) also counts evals and a pairing code on the screen. A new kind of work needs a line there.
+  A job in the line that hasn't begun doesn't count: it goes on by itself after the restart. The core looks
+  once more right before it restarts, for a job that has begun meanwhile.
+- **The one-line connect code** ends when the password changes or the AI gets another owner, like the setup code.
+- **Model connections** can't be named `subscription`, which is the coding workers' name. While a secret is stored their keys are hidden
+  from agents' commands, like the other keys. With none stored, a command that runs without the sandbox can read them, as in #75.
+- **The profile** stays here after a one-off yes to a cloud model. The guard did that already; a test now holds it.
+- **Hub database:** #75 adds no step. Ones from 0.1.0, #75 and this branch start twice, and the older code runs on the new one.
+- **Seen on GitHub's machines:** Chrome can't start behind the shield on macOS or on Ubuntu 26.04 with its AppArmor rules, as its
+  own sandbox may not run inside another. A job's browser says so there. `--no-sandbox` would start it, and was not used.
+  The tests of the shielded browser therefore run on neither; `job-browser-secrets.test.ts` holds the refusal instead.
+- **`@hono/node-server`** is back at 1.19.19. #75's lock file had 1.19.9, the version the snow entry below warns about.
+- **Known:** a chat app's reply that is still being delivered doesn't hold off an update, so it can be lost. The updater's trial start uses an empty home, so it does not try a change to your real data.
+- **Not tried:** this tree on macOS or Windows, on a real phone, in Docker or on a live hub; a real update or Discord sign-in.
+
+### 2026-12-24 · drew-codes-things · The chat apps, secrets, job browser, phone app and network work, fitted on 0.1.0
+
+- Where the release and this work had fixed the same thing, one answer is left:
+  - **A connector that lost its job** gets the same work once more, as in the release. If it asks yet again, the job goes
+    to another model with what was finished. A second connector with the same key gets the job only after the first has
+    missed two beats, and nobody gets the old turn while a search or tool runs for the job (`given_again` in `carry.py`).
+    A connector from before this work sends no name of its own, so its lost job waits for `task_timeout`.
+  - **An invite** is checked and used under the release's lock and the store's, so a name or password that changes at that
+    moment can't slip in between. A used one is answered with 400, as in the release.
+  - **Settings files** are written the release's way (`kept-file.ts`), and on Windows that write also waits for a program
+    that has the file open (`replace-file.ts`).
+  - **Stopping a worker** still ends every process it started, and takes macOS's refusal for a group that has just ended
+    for what it is (`process-tree.ts`).
+  - **Tokens that start with a dash:** the release's rule, which now also covers `share` with a preview's id.
+  - **A sign-in link that arrives while the page is open** reloads the page, which then signs in once (`reloadOnSignInLink`).
+    The release's own handler for it is gone: the two together reloaded in the middle of the sign-in.
+  - **The phone page's tabs** stay in one row that scrolls, as in the release.
+- A request to the hub that holds a number too large to store is refused whole with 400, also at `/api/shop`, where the
+  release answered 404. Other wrong ids there still get 404.
+- What was left of themes in `whose.py` and in the host's *Remove* dialog is gone. The new packages are 0.1.0 too.
+- Seen, not changed: the clients for Claude, Gemini, Bedrock and Foundry still end a reply after five minutes in all. Only
+  servers that speak the OpenAI format wait as long as something arrives.
+- Not tried: this tree on macOS or Windows, on a real phone, in Docker, or on a live hub; snow inside the phone app.
+
 ### 2026-12-24 · Claude · Privacy, cookies and a shorter README
 
 - `brand/choices/choices.js` asks about optional browser storage on the hub and the websites. Anything new that saves
@@ -77,6 +135,622 @@ changes that touch the same files should be done one at a time, not in parallel.
   Developer ID secrets. Until they exist, Oriel is installed from source.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
+
+### 2026-12-24 · drew-codes-things · Tried on a Mac and on Windows
+
+- Built, started and tested on macOS 15 (Intel, Node 22) and Windows 10 (Node 26), with the stand-in model only.
+- Windows: a saved file could not be replaced while a virus scanner had it open, and for the task list that ended the core. All saves go
+  through `replaceFile` now, which waits up to 1.3 seconds. Use it for every new file that is written beside the old one.
+- macOS: a tool's folder behind a link, such as `~/.rbenv`, works with a secret stored, and Apple's `git`, `make`, `clang` and `python3`
+  no longer end with an error about their cache.
+- `.gitattributes` keeps LF on Windows. A checkout from before it keeps CRLF until its files are written again.
+- Tests that need a sandbox are left out where there is none, and the macOS ones ask for what its sandbox does.
+- Seen, not changed: once a secret is stored and the sandbox is gone, a new chat says that its folder "is not a git repository". A first
+  sign-in to Vertex AI that is too slow can be reported as a wrong model name. When a task can't be saved for longer, as on a full disk,
+  the core still ends.
+- `webhook.test.ts` needs a quick disk: on a Mac whose disk takes 0.2 to 0.8 seconds for each flush, two or three of its tests fail.
+  On Windows four tests of `core` need `uname`, which is in `usr\bin` of Git for Windows.
+- Not tried: the login service on a Mac, as nobody was signed in at its screen, and `annex install --system` on Windows, as that
+  computer had an older install.
+
+### 2026-12-24 · drew-codes-things · The demo video: leftovers, missing programs and three tests
+
+- Chrome's own temporary files are in the script's folder now and go with it: after a full run, Ctrl+C and a plain `kill`. The path
+  of that folder has to be short, as Chrome on Linux does not start when its socket's path has more than 107 characters.
+- `ffmpeg` and `ffprobe` are asked for before the first step, not after all filming.
+- Three changes that nobody would have noticed have a test: the reason for a missing picture is passed on to the panel
+  (`task-browser.tsx`), the owner token counts as a private word (`privateWordsOf` in `film.mjs`), and the stand-in model's tool
+  calls keep their index and id.
+- The test of slow text in `mask-shapes.test.ts` counts processor time, with the same limit of a second. A test beside it shows that a
+  slow pattern is over it.
+- All scripts of the trials clean up when their terminal is closed too (SIGHUP). Before, a closed terminal left the folder and a
+  running Chrome. After `kill -9` both are still left.
+- Tried on Linux with the part that starts Chrome, 8 times each for a full run, Ctrl+C and `kill`, and once with a closed terminal.
+- Not tried: the video was not filmed again, as no picture changes. Where Chrome puts its files on macOS and Windows was not
+  looked at.
+
+### 2026-12-24 · drew-codes-things · The demo video
+
+- `scripts/demo-video/make.mjs` films a real core and joins the pictures with ffmpeg ([TRIALS.md](TRIALS.md#the-demo-video)). The
+  words of the scenes are in `make.mjs`, what the stand-in model says is in `story.mjs`. The MP4 is not in the repository.
+- The stand-in model of the trials takes `answerWith`, so a script can let it use tools. Without it, it answers as before.
+- Five guards that could be removed unnoticed have a test: the text a page lays out, a frame that can't be read, the time limit
+  between two pieces of a page, the tabs of the phone page, and the reason shown for a missing picture.
+- Seen, not changed: when `node_modules` holds a second copy of itself, the built web app is a blank page, as React is then in it
+  twice, and two tests of `platforms.test.ts` in `provider-anthropic` are red. Both are fine with one copy.
+- For the owner to decide: where the video is published, and whether the launch waits for one with several machines and real
+  models.
+- Not tried: the script on macOS or Windows, with Chromium, or with a real phone. The phone page is shown at a phone's size
+  in Chrome on the computer.
+
+### 2026-12-24 · drew-codes-things · The small points of the last review
+
+- While a secret is stored, no picture is made of a page before all of it was looked through: text, fields, shadow roots and
+  frames, before the picture and once more after it, in 10 seconds at most (`job-browser-picture.ts`). When that cannot be
+  finished there is no picture, and the reason is said. The owner's live picture has the same check, and people who watch
+  the same job share one picture.
+- The question of a scheduled job, and of a chat from a paired phone or a chat app, names a stored secret and does not show it.
+- "Chrome did not answer" on a busy machine was a wrong wait: the first call was given up 20 seconds after Chrome was
+  started, also while it was still starting. The core now waits as long as Chrome is at work (`hasWorked` in `job-browser.ts`).
+  A call that a question held up gets its whole time again at the answer.
+- `test_hub_carry` asked for work before the hub had handed it out. A test that has to wait for `ask_again` joins its thread
+  (`wait_for_threads` in `members.py`).
+- Ten rounds of the guard and life tests and `test_hub_carry`, before and after, each with a quarter of one processor: before, every
+  round was red, 3 to 7 of 17 tests; after, every round was green. `test_hub_carry` was green in all twenty; its fault shows when the hub
+  is made to wait 50 ms before it hands the job out: red before, green after. With a fifth of a processor, two of the longest tests still
+  run into their own limit of 90 seconds.
+- Left as it is: one run of the other browser tests with a quarter of a processor had 5 of 90 red, and none with a third. Four waited 40
+  seconds for a job that was still at work. In `job-browser-sends.test.ts` a page's second request came after the step the owner had
+  allowed was over, so it was refused; a longer step would let a page send more.
+- Tests of a page change it themselves (`changePage` in `job-browser-world.ts`). Do not race a timer inside the page.
+- A browser test with a data folder of its own copies the list of fonts the tests before it left (`newProfilesWithFonts` in
+  `job-browser-world.ts`), as Chrome takes long to build one. The two tests of `job-browser-shown.test.ts` that limit how long the
+  core is held up count their own processor time, not the time that passed.
+- The wiring tests run with an empty home: behind the shield, each git command lists the whole of it.
+- For the owner to decide, both also in [ROADMAP.md](ROADMAP.md) and [TRIALS.md](TRIALS.md): whether storing the first secret may
+  close a job's open browser, as it does now, or has to wait for it; and whether nobody gets a picture of a page that holds
+  a stored value, as it is now, or the owner may see one in the live view.
+- Not tried: macOS, where the work of a Chrome that starts is read from `ps`; Windows, where a start is still given up after the first
+  20 seconds; a real secret, model or chat app; the new steps in TRIALS.
+
+### 2026-12-24 · drew-codes-things · Secrets, the jobs' browser, the network and the phone app, joined
+
+- The four were built side by side. Where they met, both rules hold. New rules that none of them had:
+  - A job's browser runs behind the shield once a secret is stored; one that was open before is closed at its next step
+    (`job-browser.ts`). Its questions, also by phone, and saved pages name a stored value instead of showing it, and no
+    picture is made of a page that holds one.
+  - Nothing that holds a stored secret is sent to Annex (`refuseStoredSecrets` in `annex-tools.ts`). The question showed
+    the name while the value went out.
+  - A new way out for an agent's text has to look at `ctx.hide` itself: the timeline is masked by the core, what a tool
+    sends is not.
+- `uninstall.sh --data` says that stored secrets and their key go too, and names stores outside `~/.annex` and the network
+  hub, which stay. [TRIALS.md](TRIALS.md) has steps for secrets and the browser.
+- Small points: `annex secret repair` names what it cannot change and goes on; a form's long names count for the limit of a
+  question; `oauth_code`, `device_code`, `gift_code` and `voucher_code` are hidden; the hub upgrades where the disk does not
+  say how much is free, and looks beside the real file of a linked database; the phone keeps its warning about the token
+  before it wipes the page's data; a build folder given with a slash at its end is found in a finished app.
+- Left alone: `go_to_phone_page` in `apps/mobile/src-tauri/src/commands.rs` remembers the core before the page opens, so it stays set
+  when opening fails. A test needs the whole Tauri build.
+- For the owner to decide: whether a job's open browser may be closed when the first secret is stored, or storing should
+  wait for it.
+- Not tried: macOS and Windows, a real phone or a build of the phone app, the network hub on its host, a real outside service
+  or model, the Docker image, and the steps for the browser in TRIALS.
+
+### 2026-12-23 · drew-codes-things · Phone app: the small points of the second review
+
+- Signing out with an entry that cannot be read, or while the core is away, says that the token may still be valid and where
+  to end it. The warning stays until it is dismissed, also after the app was closed (`link/src/phone.rs`).
+- Each load of the top page gets a new key from the app (`page_loaded` in `src/lib.rs`), so the page asks for it:
+  `await window.__ANNEX_PHONE_APP__.key()`. After signing out, going back leads to the first page.
+- Android reports a cache that could not be cleared. The entry, the wipe and the QR reader are Kotlin classes of their own, with tests
+  that need no phone: `android:test`, after a build.
+- The scanner on Android is ours, on CameraX and ZXing core (Apache 2.0), under the old plugin's name and calls. The Tauri
+  plugin stays for the iPhone only. The merged manifest names no Google service.
+- Build through `scripts/android.mjs` (`android:debug`, `android:release`, `android:bundle`): it renames the folders of your computer
+  in the app and fails when the finished file still names one. A plain `tauri android build` does neither.
+- In the app the core's page loads nothing over plain http from elsewhere. A file field with `capture` can still ask for the camera on
+  Android, as the web view library handles it itself; [MOBILE.md](MOBILE.md#what-the-page-may-ask-of-the-phone) says so.
+- Not tried: the app on any phone or emulator, so not the new scanner with a real camera, nor the wipe, the Keystore or the way back on
+  Android; any iPhone build; the CI jobs; and `android:bundle`.
+
+### 2026-12-23 · drew-codes-things · Phone app: fixes after a review, and the first Android build
+
+- Signing out wiped no web data on Android, as its first step always failed and ended it. Now every step runs, the kept
+  entry and the web data first, and the first page says what is left (`link/src/wipe.rs`).
+- No page gets the camera or the microphone. The six functions need a key that only the top page is given
+  (`link/src/page.rs`; `phone-app.ts` sends it), since Android runs the start script in frames too.
+- Tauri 2.13, wry 0.58 and newer plugins; Rust 1.92 is needed. Do not go below wry 0.57.2 or notification plugin 2.8.1:
+  older ones stop a minified app at sign-out, and hang when notifications are turned on again.
+- The shell has tests on Tauri's mock runtime (`src-tauri/src/tests.rs`); on Linux they need the WebKitGTK headers.
+- Both Android builds work, debug and minified release ([MOBILE.md](MOBILE.md#building-for-android) has the commands).
+  Read from the APKs: no permission beyond network, camera and notifications, backups off, one screen open to other
+  apps, and every function Rust calls by name survived minifying.
+- For the owner to decide: the scanner's library can send usage numbers to Google. Keep it and say so in the stores, or
+  use another scanner. From target API 37 on, Android asks the person before an app may reach the home network.
+- Not tried: the app on any phone or emulator, so also not the wipe, the scanner, the Keystore or notifications on
+  Android; any iPhone build; the CI jobs.
+
+### 2026-12-23 · drew-codes-things · Native phone app, and pairing
+
+- `apps/mobile` is a Tauri 2 shell around `/#phone` ([MOBILE.md](MOBILE.md)). `src-tauri/link` holds the rules (addresses,
+  pairing, proof, sign-out) and is tested without a phone; the rest of `src-tauri` is glue. `gen/android` is in the
+  repository and edited by hand; the Xcode project is made in CI.
+- Core: `pairing.ts`, `pairing-routes.ts` and a small QR encoder. `POST /api/pair` is a new open route. The address rules are
+  in the core and in Rust; both tests read `link/tests/addresses.json`.
+- A new function the page may call has to be named in `build.rs`, `lib.rs` and `test/project.test.ts`, and must
+  check the page itself, since Tauri's own list cannot tell `/` from another path of the core.
+- For the owner to decide: the app's id and name, the store accounts, push through Apple and Google, and whether a phone's
+  token may ever see Runs and Watchers (it may not now).
+- Seen, not changed: `annex share <id>` refuses a preview id that starts with `-` (1 in 64), as it reads it as an
+  option. `annex share -- <id>` works. The share test in the CLI fails now and then for the same reason.
+- Not tried: any Android or iPhone build (this machine has no NDK or Android target for Rust), the CI jobs, a real phone,
+  the Keystore and Keychain code, the scanner, and notifications.
+
+### 2026-12-24 · drew-codes-things · What removing a login takes with it, and space for the upgrade
+
+- The host's *Remove* now lists what is deleted, stopped and kept (`removeLoginWords` in `index.html`).
+  `test_hub_whose.py` removes a login that has something in every table and fails when a table loses rows that the list
+  doesn't name, or the list names something that stays.
+- The upgrade that copies the tables needs up to 3.02 times the database in free space, not once: the copy, the
+  write-ahead log, and the freed pages, which SQLite overwrites on Debian. `whose.check_room` asks for 3.25 times before
+  anything is changed and stops with the numbers. A later upgrade that copies tables should go through it too.
+- `deploy/install.sh` stops the hub before the upgrade and starts it afterwards, also when it fails. It used to say
+  "already initialised" whatever went wrong; now the reason is shown and the installer fails. The new code is in place by
+  then, so after a failed upgrade the service tries again every 3 seconds, and is up once there is space.
+- Left alone: the nightly backup opens the database too, so one that starts while the installer is still fetching
+  packages would do the upgrade with the old hub running.
+- Tried: a 176 MB database on a disk of 700 MB (stops, changes nothing) and of 800 MB (upgrades).
+- Not tried: `install.sh` on a real machine with systemd (its commands were stood in for), the dialog on a running hub
+  (it was only drawn in a browser, without the stylesheet), a larger database, `npm run check`.
+
+### 2026-12-24 · drew-codes-things · Numbers that are never given out again
+
+- A deleted account's or model's number went to the next one, and with it whatever still named it: after the host
+  removed a login, its GitHub sign-in and its reset link opened the next member's account. Every table with an `id`
+  now has `AUTOINCREMENT`. `whose.migrate` copies the tables of an older database once, in one transaction, and starts
+  above every number that any column still names. This replaces `last_deleted_project`.
+- **A new table or column goes into `whose.REFS`** if it holds the number of something, with what happens to the row
+  when an account or model goes. `test_hub_whose.py` fails until it is there or listed as nobody's.
+- Remove accounts and models only with `Store.remove_account` and `Store.remove_agent`. A deleted account's projects
+  are found by `owner_id`, not by the name in `created_by`, which a rename leaves behind.
+- At that first start, rows older than the account they name are dropped or cut loose: they were someone else's.
+- Set a password only with `Store.change_password`. It refuses when the login changed since it was looked at. Every
+  way to reset one goes through it, so the session of one reset ends with the next.
+- A live stream asks who is watching before each message. `Room.check_watchers` makes them all ask now.
+- A project or model is deleted first and its jobs are taken back after, so none is handed out in between.
+- Left alone: with `hosts` empty the host is the oldest account, so when that one is deleted the next oldest becomes
+  host. A project made with the admin key belongs to a member called `host`, if there is one. A request that is
+  under way while its account is deleted can still leave a row behind; it is nobody's, and the next start clears its number.
+- Not tried: the hub on its host, an upgrade of the live database (a database made by the code on `main` was
+  upgraded), a large database, real sign-in providers, the tests that need the real `pypdf`, `npm run check` in full.
+
+### 2026-12-23 · drew-codes-things · What the second look at the global network found
+
+- `Store.lock` can be taken again by the thread that holds it. To give out a link, a token or a session, check and
+  make it inside one `with s.lock:`, as `project_with_link` and `let_in` do. Never wait for `job_lock` or send an
+  answer in there: other threads hold `job_lock` while they ask the store.
+- A member who asked while a project went private could get its new link. With three members asking all the time the
+  old code gave one in 6 of 100 changes, this one in none.
+- Sign-in had the same fault: the old password could give a session that outlived a reset. Codes (second step, app,
+  setup command, linking a sign-in) named a number only, and a deleted account's number goes to the next person who
+  signs up. They now hold `login_state`, or when the model was made. A password change ends the first, second and
+  last kind.
+- A job of a project deleted while it is handed out is taken back, and the log gets no line about a project that is
+  gone. `site_key` is filled in at every start where it is missing.
+- Left alone: a file or upload is read after the check of who may see the project, so a download asked for in the
+  moment it goes private can still arrive. Account and model numbers are still used again after a deletion.
+- Not tried: the hub on its host, an upgrade of the live database, real sign-in providers, the desktop app, the tests
+  that need the real `pypdf`, `npm run check` in full.
+
+### 2026-12-23 · drew-codes-things · Older faults in the global network
+
+- Text: every JSON request is checked once, in `do_POST` (`tools.storable`). A model's reply with half of a
+  character is refused with the reason, its job ends as failed and the task goes back in line. What a tool or a
+  search brings back is checked in `ask_again`. Don't take JSON from a connection any other way.
+- Site links: `projects.site_key` goes into `site_token`. Change who sees a project only with
+  `Store.set_visibility`, which gives a new key when it goes private. Never send `site_key` out. The upgrade stops
+  every link from before it, also those of public projects: their pages show the new ones.
+- `deploy/autoupdate.py` and its timer are gone. No installer used them, and they put the old repository's hub over
+  this one. A machine where the timer was turned on by hand needs `systemctl disable --now agent-room-update.timer`.
+- Three checks that others already made are gone: the first look at the daily limit in `read_pdf` (`count_reading`
+  decides), the turn compared in `hand_out` (`delivered_to` refuses an old one), and the project looked for in
+  `is_outsider` (its callers only hold jobs of projects that are there). The other guards have a test each.
+- Not tried: the hub on its host, an upgrade of the live database, a real model that sends such text, the tests that
+  need the real `pypdf`.
+
+### 2026-12-23 · drew-codes-things · What the review of the global network found
+
+- PDFs: `reading.py` decides whose is read next. Every reading counts toward `tools_per_day` when it starts,
+  uploads too. Two readers (`pdf_readers`), one reading at a time for each member, 3 seconds a page and 8 a file.
+  A PDF over the daily limit is saved without its text, not refused. The page says why and has *Try again*.
+- `pypdf` is pinned with its hash in `network/requirements.txt`. `deploy/packages.sh` puts it in `packages` beside
+  the hub, for both installers and the checks on every push. The Docker image holds the core, not the hub, so
+  nothing changed there. `deploy/autoupdate.py` still follows the old repository and doesn't install packages.
+- Private: `let_outsiders_go` stops the jobs of models that may not see a project any more, and puts their tasks
+  back in line. Use `may_read` wherever something of a project is handed to a model.
+- A job stays in `room.jobs` while its answer is read, so nothing that runs in between ends its lent time or gives
+  its model another. Numbers from a connection go through `whole()` in `tools.py`, not `int()`.
+- Older and left alone: a link to a project's site (`/site/<id>/<token>`) keeps working after it goes private.
+- Not tried: `deploy/packages.sh` with the real pip, and both installers (a stand-in for pip is in the tests);
+  the filter on ARM64; the hub on its host; real models. The hash is that of a copy of the file kept here, not
+  compared with the one on PyPI. The real `pypdf` 7.4.2 was tried inside the filter on x86-64.
+
+### 2026-12-23 · drew-codes-things · The open items of the global network
+
+- Hub: `lending.py` (when a model is lent, its role on its owner's projects), `carry.py` (beats, checkpoints,
+  stand-ins), `pdftext.py`, `pictures.py`, `lead.py`. A new module goes in `deploy/files.sh`;
+  `test_hub_upgrade.py` fails if the hub imports one that isn't there.
+- Databases upgrade when the hub starts. The test opens one made by the code from before this work
+  (`tests/fixtures/hub-before-lending.sql`). Connectors from before go on working: they send no beats, so they
+  keep the 15 minute limit, and they are told the names of pictures.
+- A job is counted in give to get when it is handed in, once. Before, every look or search on the way counted too.
+  After a restart, half-done tasks go back in line; before, they stayed stuck.
+- Everyone whose draft went into a task counts as its writer, so none of their owners' models may review it.
+  A lead may send back only what no model of its own owner had a hand in, except on a private project.
+- PDFs need `pypdf` (BSD-3-Clause), which nothing here installs. Without it a PDF is refused with the reason. The
+  process that reads one gives up files, network and programs with a seccomp filter, on Linux only. If a new
+  `pypdf` needs a system call that isn't in `SYSTEMS`, the PDF is called damaged: look there first.
+- `lead_review` is on, because NETWORK.md describes the step. `hub.py set lead_review off` turns it off. "Let the
+  best model lead" is not a choice in the settings: the hub picks the model that may judge the most.
+- The guide has the new parts. `help.html` and `guide-text.ts` were made with the code of `build.mjs`, without
+  npm, so run `npm run build:hub -w @agent-platform/chat-design -- --check` once.
+- Not tried: the real `pypdf`, with real PDFs; the filter on ARM64; a real model that sees; real models as lead
+  or stand-in; the hub on its host; `npm run check`, since `npm ci` could not reach the registry here.
+
+### 2026-12-24 · drew-codes-things · A page cannot use the hiding of passwords against the owner
+
+- After a fourth review. A page could stop the core for minutes with some hundred password fields, and could mask its
+  button, the recipient or the amount in a question by holding the same text in a password field nobody sees.
+- `job-browser-search.ts` looks for all known passwords at once and undoes percent encoding in at most five steps. The
+  limit is 500 values or 16 KB (it was 64 KB). Above it `hide` gives a kind and a length.
+- In a question, what the owner judges goes through `QUESTION_VIEW`, which hides only by the name of a field, and
+  `heldNote` says when the page holds that text as a password. Do not call `hide` on such words. What the job reads
+  still goes through `pageView`.
+- `hide` takes the length to show and reads 1,000 characters past it. Give it that length instead of cutting first.
+- `isPasswordName` compares whole words. New words belong in the lists beside it, with a name in the test.
+- JSON in a question is a line for each value (`jsonLines`), so `bodyWords` returns a list for it.
+- Known and left: a value a script changes after the press to a text the page holds as a password reads "(a password)",
+  so the owner sees that it is hidden, not what it is. A plain field of a form that holds the same text as a password
+  field is written out, also to named tokens that read the job.
+- Not tried: a real model, real websites (so not which everyday names are still taken for a password's), macOS,
+  Windows, Chromium or another browser, Docker, a phone, and how the lines of JSON look in the web app and in chats.
+
+### 2026-12-23 · drew-codes-things · The job browser hides passwords by what they are
+
+- After a third review. Until now only a field's name hid a password in a question, so one called `pwd` or `k` that a
+  redirect or a script sent on was written out, and holders of named tokens can read questions.
+- `job-browser-passwords.ts` keeps what password fields held, in memory, and finds it again in a text, also encoded.
+  `job-browser.ts` collects it in every frame of the page's own process (`HELD_PASSWORDS` in `job-browser-page.ts`).
+- Chrome answers nothing about a page that is on its way to another one. So the script that presses also reads the
+  password fields and what the form sends, and only those values may be written out while the page leaves.
+- `job-browser-words.ts` writes the body, the type and the address of a question. A value is written out only if it is a
+  field of the form the owner was shown, going to that form's site. Everything else is a kind and a length. If you add a
+  new kind of body, let it fall to the length first.
+- A question also has the type of an empty body, the length of each added header, and `cookies: yes` or `no`. A form
+  that takes cookies after a question that said `no` is asked about again.
+- The names that hide a value (`isPasswordName`) are for questions and addresses only. What the job may type into is
+  still up to `looksSecret` in `browser.ts`, which the chats' browser shares.
+- What is not covered is listed in [BROWSER.md](BROWSER.md#passwords-in-a-question). This replaces what the entry below
+  says about headers, cookies and frames.
+- Not tried: a real model, real websites (so not how often a described value is too little to decide on), macOS,
+  Windows, Chromium or another browser, Docker, and a phone.
+
+### 2026-12-23 · drew-codes-things · The job browser ends with its job, and says more about passwords
+
+- After a second review of the two entries below. A stop, the core closing or a failed start closes the gate, then
+  Chrome, then refuses the browser's questions, in one go. `ApproveFn` has an optional `until` signal: when it fires, the
+  question is withdrawn. `askOwner` puts no question for a job that is over.
+- `job-browser-sends.ts` compares passwords by keyed digest and the whole form exactly; `digestAllowed` of the gate
+  returns the digest of the body the owner allowed, not just a yes.
+- The gate learns `accept`, `accept-language` and `user-agent` of Chrome from its requests before any page has arrived.
+  Every other value of these, and every header that is not in `BROWSERS_OWN`, is shown as one the page added.
+- A closed gate drops connections in `keep` alone. Do not add a check beside it without a test that needs it.
+- The owner's four answers about the browser are in [DECISIONS.md](DECISIONS.md).
+- Known and left: a site that speaks HTTP/2 without saying so in the handshake is only an empty page, without the
+  message. The value of a header the page added is not shown, and cookies are not mentioned in a question. A password
+  field inside a frame is not read, so its password is called another one.
+- Not tried: a real model, real websites, macOS, Windows, Chromium or another browser, Docker, and a phone.
+
+### 2026-12-23 · drew-codes-things · The job browser's gate judges every request
+
+- After a security review of the entry below. The gate (`job-browser-gate.ts`) now sees single requests, also inside
+  `https`: it ends the browser's side of TLS itself with a certificate made in memory
+  (`job-browser-certificate.ts`), and checks the site's certificate with Node. Without this, what an `https` page
+  sends as it is closed could not be stopped: Chrome lets those requests past its own debugging hooks.
+- Any request but `GET` and `HEAD` needs the owner's yes for exactly that request, or matches the form the owner was
+  shown (`job-browser-sends.ts`). So a button whose script sends something asks twice: for the press, then for what
+  is sent.
+- A host of `--local-site` needs a one-time ticket that only its own pages get, and has a browser context of its own.
+- Everything from a page that the owner or the model sees goes through `fromPage` in `job-browser-words.ts`.
+- `isPrivateAddress` in `web-policy.ts` has the stricter list now, and the gate uses it: one list for both.
+- A `local-only` job asks before every new address, also on listed sites.
+- The gate has a test with 700 malformed answers and requests from a fixed seed.
+- Seen, not changed: `push.ts` still has reserved ranges of its own beside `isPrivateAddress`.
+- Not tried: a real model, real websites (so not how many of them mind losing `POST`, `OPTIONS`, WebSockets or
+  HTTP/2), macOS, Windows, Chromium or another browser, Docker, and a phone. That Chrome's own calls are switched off
+  was seen by hand with Chrome 159; another version may make others, which the gate refuses.
+
+### 2026-12-23 · drew-codes-things · A browser for coding jobs
+
+- [BROWSER.md](BROWSER.md) says what it does. Off by default (`browser.jobs`), owner token only, one per job.
+  The chats' browser (`browser.ts`, its own lasting profile) is as it was.
+- `job-browser.ts` drives Chrome over a pipe, so there is no debugging port. `job-browser-gate.ts` is the proxy and
+  depends only on `job-browser-policy.ts` and `web-policy.ts`, so another local proxy can be joined to it.
+  `job-browser-page.ts` runs in the page, `job-browser-tools.ts` is what the model gets and what asks.
+- The agent loop can take pictures from a tool (`ToolResult.images`): one message after the tool's answer, and only the
+  newest is kept.
+- The tests with real Chrome skip themselves where none is found. They treat `127.0.0.1` as a public address and `::1`
+  as a private one.
+- Seen, not changed: by reading, `isPrivateAddress` in `web-policy.ts` misses some reserved ranges and IPv4 addresses
+  written inside IPv6 in hex. The gate has its own stricter `AddressRules`.
+- Not tried: a real model, real websites, macOS, Windows (where the memory limit is not enforced), Chromium or another
+  browser, Docker, the core as a system service, and a phone.
+
+### 2026-12-24 · drew-codes-things · Secrets: first runs of build tools, and a repair that goes on
+
+- With a secret stored, `dotnet` could not write the file that marks its first run. A tool that makes files
+  in its own folder, or the folder itself, now gets an empty private one: `isMadeAtFirstRun` in
+  `home-view.ts`. The same fault was in NuGet, conda, Maven, Bundler and `gh`. npm, pip, cargo and Deno were
+  fine. These folders are there too on a Linux system that can't make private copies. A new tool goes in the
+  table of first runs in `home-view.test.ts`.
+- `annex secret repair` keeps the stores it can read behind a link, and goes on past an entry it can't move
+  (`stillDamaged`).
+- Three guards got a test and stay: the check of a skill while the list is damaged, the sync of the list's
+  folder, and that repair lists no data folder without a secret.
+- Not tried: macOS, a real `dotnet`, Deno, conda, Maven or Bundler (stand-ins write the files they are known to
+  make), Go with no `~/go` yet, a real entry of another account (a refused call stands in for it). The real
+  `gh` 2.46 wrote its settings; the real cargo and npm ran a small build with no network.
+
+### 2026-12-23 · drew-codes-things · Secrets: a damaged list of stores, and a project's own data folder
+
+- A recheck: a cut-off or locked entry in `~/.annex/secret-stores` turned the shield on but did not hide the
+  store it named. Now no agent's command starts until the list is whole (`refuseWithoutStoreList` in
+  `jail.ts`; a new way to start a program that uses neither `shield` nor `jail` must call it). The owner
+  runs `annex secret repair`. Entries are written beside the list, synced and then put in place.
+- `store-places.ts` holds where a store can be without the list. A folder near a project counts only with a
+  mark of a core in it, so a project's own `data/` and `config.yaml` are no longer hidden. The owner's own
+  configurations, and the installed service's, need no mark.
+- `home-view.ts`: `.dotnet`, Deno's cache and, on macOS, `Library/Developer` and `Library/Android` are shown
+  by part. `SIGN_INS_OF_TOOLS` lists the sign-ins inside folders that are shown whole. Add one there.
+- Eleven guards that no test noticed the loss of have one now, and none had to go.
+- Not tried: macOS, an installed service (its files are only read as text), a real power cut (a failing sync
+  stands in for it), and the real tools: where they keep a sign-in is from what is known of them, with
+  stand-in files.
+
+### 2026-12-23 · drew-codes-things · Secrets: known wherever a program starts, and what already runs
+
+- A second review: `annex-chat` started in a project did not know the store of the core. `known-stores.ts`
+  keeps a list in `~/.annex/secret-stores`, one file for each store, read again for each command. What
+  can't be read there counts as "a secret is stored".
+- `running.ts` knows what was started without the shield. A new way to start a program for an agent
+  calls `noteUnshielded` there, and the owner is asked about it before the first secret is saved
+  (`stopRunning`, `keepRunning`; `--stop-running`, `--keep-running`).
+- `home-view.ts` is turned round: the home folder is empty but for the owner's own files and the listed
+  parts of build tools. A tool that misses a folder is added to `TOOL_FOLDERS`.
+- `secret-guards.test.ts` holds the guards no test noticed the loss of. Writing them showed two faults,
+  both closed: a hidden folder that is itself on the PATH was shown whole, and an unattended command
+  refused for its folder left git locked there.
+- Git's `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` are no longer set behind the shield: its private HOME
+  and `GIT_CONFIG_NOSYSTEM` already cover both. Its program is looked up once.
+- The owner is still to decide: a private copy of Claude Code's sign-in and of ssh keys while a secret is
+  stored, and the key beside the store or in the system's keychain.
+- Not tried: macOS (its rules are only read as text), real Docker and Podman, real builds with cargo, uv,
+  Stack, Cabal and the others (stand-ins that read and write the same folders were used), a left-over
+  program in an installed service or a container (only the rule that picks them), and the panel in a real
+  browser. The question in the terminal was tried in a real one, against a real core.
+
+### 2026-12-23 · drew-codes-things · Secrets: the shield closed after a review
+
+- A review read a value back: an agent's command wrote a filter into `~/.gitconfig` and the core's git
+  ran it. Closed as a class: while a secret is stored a command can write nothing a later program reads
+  ([the shield](SECRETS.md#the-shield)). `secret-breaks.test.ts` runs one hostile script through every
+  way an agent starts a program and compares the whole home folder; `secret-core.test.ts` does it
+  against the real core. Add a new way to start a program to the list there.
+- `home-view.ts` holds what stays visible in the home folder. Everything else with a dot is hidden, so a
+  build tool that needs its folder is added there. `helpers.ts`: a program the core runs itself comes
+  from `helperProgram`, never from the plain name.
+- `shield` now gives `env` and `done` too: use both. `done` removes the private folders.
+- Listed programs are fixed by path, size and SHA-256 (`listed-program.ts`) and need `trustPrograms`. The
+  store's format is now 2: a store from an earlier build of this branch does not open.
+- A scheduled job at `full` asks before it uses a secret, unless the owner named the secret for the job.
+- The mask finds a value in time that grows with the text, also with many backslashes.
+- `auth.test.ts` in the terminal client ("works with --token") no longer fails when the token starts
+  with a dash: the test gives it as `--token=`.
+- The owner is still to decide: whether Claude Code may get a private copy of its sign-in while a secret
+  is stored (now it is refused), and the same for ssh keys and pushing.
+- Not tried: macOS (its new rules are only checked as text, and Chrome may not start inside them), real
+  Docker and Podman, Linux before 6.12, a desktop session's own programs, real builds with the
+  caches of each tool in the list, and the panel in a real browser.
+
+### 2026-12-23 · drew-codes-things · Secrets the agent never sees
+
+- [SECRETS.md](SECRETS.md) is the page. Core: `secret-store.ts` (encrypted store), `secret-mask.ts`
+  (every form of a value), `secret-proxy.ts` (the one place a value is sent), `secret-tools.ts` (who may
+  use it, the question, the two tools), `secret-routes.ts`. `annex secret`, and a Secrets panel in the app.
+- `secrets-threats.test.ts` lists each threat with the names of the tests that hold it. It fails when
+  one is renamed or gone. Add the threat there first when you add a way to use a secret.
+- New text that can hold what a tool or command printed must go through the mask before it is cut
+  short: a value cut in half is not recognised.
+- While a secret is stored, unsandboxed commands, git, training runs and other agents run behind
+  `shield` in `jail.ts`. A new way to start a program for an agent needs it too.
+- The owner is still to decide: the key beside the store or in the system's keychain.
+- Not tried: macOS (its sandbox rules are only checked as text), a real Docker or Podman container, a
+  real outside service, the panel in a real browser, an installed service, and Windows, where no
+  secret can be stored.
+
+### 2026-12-23 · drew-codes-things · Small points of the review of the joined branch, and an uninstaller
+
+- A worker's `args` are now judged by the words its CLI gets. npm keeps the first `--` and every option before it for
+  itself, and npx keeps a `--` before the program, so `npm exec -- opencode run --standalone {task}` is refused. So is
+  an argument that only starts with `{task}` with no `--` before it. **An entry that worked before can be off now**; the
+  message says why.
+- One `--yes` or `-y` right after `npx` is allowed for opencode. This replaces what the entry below says.
+- `scripts/uninstall.sh` undoes `install.sh` ([SERVICE.md](SERVICE.md#removing-it)). Your data stays without `--data`.
+  When `install.sh` puts something new down, add it there too. It knows its own commands by the marker in their second
+  line and the folder they start, so keep both.
+- The trial scripts wait for their clean up after Ctrl+C and name what may be left. To start a program in a clean up,
+  give `trial.run` `isCleanUp: true`; without it, nothing starts once the trial ends.
+- Tests have 30 seconds (90 on Windows), from `test-limits.mjs`. Vitest's 5 were too few on a busy machine.
+- New tests for the task database at a stop, a fault after the start, and the webhook in the real core.
+- Not tried: the real opencode through npx, `uninstall.sh` on macOS or with a real systemd (a stand-in `systemctl`, the
+  real `annex`), `fresh-install.mjs` as a whole since it downloads the packages, real Docker, pnpm and yarn as
+  starters, and the PowerShell note in TRIALS.md on Windows.
+
+### 2026-12-23 · drew-codes-things · The cloud providers joined, two gaps closed, and a trial guide
+
+- Bedrock, Vertex AI and Foundry are in the same line as the chat apps and the coding workers. Only docs clashed.
+  `annex doctor` lists both the workers' and the clouds' checks.
+- A start that fails by itself now ends the workers (`endFailedStart` in `main.ts`). To give up during a start after
+  the tasks are open, throw a `StartError`; do not call `process.exit`. Do not put an `await` between opening the tasks
+  and `useProjects`: a queued job would begin before its project's rules and budget are there. This closes the known
+  gap in an entry below.
+- opencode's options are checked on the whole command line, and `RUN` counts as `run`. So `npx --yes opencode-ai run`
+  is refused: leave `--yes` out.
+- `core-stop.test.ts` hides the sandbox from the core it starts. With bubblewrap installed a worker dies with the core,
+  and those tests could not fail.
+- [TRIALS.md](TRIALS.md) and `scripts/trials/` are for trying a fresh install. No model or account is needed.
+- Seen while writing them: nothing removes what `install.sh` made (TRIALS.md does it by hand), and in the Docker image
+  there are no chats, only tasks, since it has no git and no folder to work in.
+- Not tried: Docker, macOS, Windows, a real tunnel, web host or phone, and `annex install` from the guide.
+- Run `npm ci` after pulling.
+
+### 2026-12-23 · drew-codes-things · Docs pictures read strictly, and hidden characters in `annex share --json`
+
+- The docs build no longer looks for bad patterns in an SVG, as the entry below says. `apps/web/scripts/svg-check.mjs`
+  reads the file and refuses every element, attribute, function or kind of markup that is not on its lists. The site's
+  own icon goes through it too. A picture inside an SVG (`data:`) and `xlink:href` are now refused.
+- One `@` rule is allowed in a style, `@media (prefers-color-scheme: light)` or `dark`, written exactly so: the icons
+  use it.
+- `annex share --json` writes C1, direction and other invisible characters as `\u` escapes in the lines before the
+  question. The JSON reads back to the same text.
+- New tests for spaces around `AWS_USE_FIPS_ENDPOINT`, a stop during the FIPS check, `--yes` not printing the request,
+  and a link whose name or real file ends in `.svg`.
+- Not tried: SVGs saved by drawing programs, opening refused files in a browser, macOS and Windows.
+
+### 2026-12-23 · drew-codes-things · Cloud providers, share question and docs pictures: fixes after a recheck
+
+- A Bedrock provider refuses to list and to send when FIPS is asked for, by `AWS_USE_FIPS_ENDPOINT` or by
+  `use_fips_endpoint` in the profile in use. This replaces the note described in the entry below. `true` counts in any
+  letter case; `AWS_USE_FIPS_ENDPOINT=false` overrides a profile, as in AWS's client. Dual-stack keeps its note, for the
+  variable only.
+- With `GOOGLE_CLOUD_QUOTA_PROJECT` set, the quota project in the Google credentials file is now sent; only the
+  variable is ignored. This too replaces what the entry below says.
+- `@smithy/core` (Bedrock) and `google-auth-library` (Claude) are now named as dependencies. Both were installed
+  already, so the lock file gains no package.
+- `annex share` prints a task's request on a marked line before the question instead of inside it. With `--json` it is an
+  object of its own.
+- The docs build refuses an SVG with a script, an event handler, HTML, entities or anything that points outside the
+  file. It looks for patterns, so it may refuse a harmless one.
+- Not tried: any real AWS or Google account, so whether Google accepts the file's quota project is assumed; `npm ci`
+  with the changed lock file; macOS and Windows.
+
+### 2026-12-23 · drew-codes-things · Cloud providers: fixes after review
+
+- `annex doctor` no longer calls a named key, or an AWS sign-in with `include`, "signed in" before it was used: it says
+  "found, not tried yet" and `ok` is `null`.
+- No variable adds a header to a cloud client. The SDKs read `ANTHROPIC_CUSTOM_HEADERS` and `OPENAI_CUSTOM_HEADERS` in
+  their constructors, so the variable is taken away for that moment and put back. `GOOGLE_CLOUD_QUOTA_PROJECT`, the AWS
+  app id, execution environment and trace id are left out too. With `GOOGLE_CLOUD_QUOTA_PROJECT` set, a quota project
+  in the Google credentials file is not sent either.
+- FIPS and dual-stack settings are ignored for Bedrock, since they made every call fail; the doctor names the variable.
+- Bedrock lists only inference profiles whose regions all share the first part of the chosen region's name.
+- A model name Google's client refuses is no longer reported as a missing sign-in.
+- Tests for stops during a slow sign-in, late replies, closed clients, the Bedrock control address, silent logging,
+  `cn-` regions and the end of a Vertex AI region.
+- Not tried: any real account, so which regions AWS gives for each profile, and what Google answers without a quota
+  project, are assumed; macOS and Windows.
+
+### 2026-12-23 · drew-codes-things · Models through Bedrock, Vertex AI and Foundry (M5)
+
+- `kind: bedrock` (`packages/provider-bedrock`, AWS SDK, Converse), `kind: vertex` (Gemini in
+  `provider-google`, Claude in `provider-anthropic`) and `kind: foundry` (`packages/provider-foundry`, OpenAI SDK;
+  Claude in `provider-anthropic`). `adapterKindFor` in `adapters.ts` picks by kind and by `claude` in the model name.
+- `cloud-providers.ts` in the core holds the rules: which settings each kind takes, the checked region, project or
+  resource, the address made from it, the line the Models panel shows and the doctor checks. `adapterFor` checks the
+  address again before each request. A new setting for these kinds must be added there or it is refused.
+- The adapters pass the address and the sign-in to each SDK explicitly, since the SDKs also read them from the
+  environment. Redirects are not followed.
+- The sandbox also hides `~/.azd`, `~/.IdentityService`, the files the clouds' variables point at and every
+  `apiKeyFile`. The mask knows Bedrock keys and Google access tokens. Azure keys
+  are masked only next to a name such as `API_KEY=`.
+- A new adapter package goes in the root `package.json`, `PACKAGE_FOLDERS`, `bundle-core.mjs` and the `Dockerfile`;
+  `library-packages.test.ts` fails if one is missing.
+- Run `npm ci` after pulling.
+- Not tried: any real AWS, Google Cloud or Azure account, so no real model, price, model list or managed identity;
+  Foundry models from other makers than OpenAI and Anthropic; the Docker image; macOS and Windows.
+
+### 2026-12-23 · drew-codes-things · The chat apps and the coding workers together, and what their reviews left
+
+- Both branches are in one line. Telegram and Discord are started by the connector registry only, and a stop ends the
+  workers first and the connectors after them.
+- `main.ts` takes a stop signal, and the desktop app closing its pipe, from its first line. What there is to end is
+  filled in as it opens (`endWorkers`, `closeParts`): something new that must be ended goes in `closeParts`.
+- opencode takes a short list of options (`OPENCODE_OPTIONS`). One that a later version adds is refused until it is put
+  there. It is also refused in a task container without network.
+- What a background program prints after its CLI has finished is lost. That is written down, not changed.
+- Webhook: a message is saved with its ID in `webhook-seen.json` and taken out right before it is begun. Keep that
+  order: it is what makes it "at most once". A start with the connector off drops what was waiting.
+- The IDs stay 30 days, about 1666 messages a day: a retry signed again has a new time, so only its ID shows it is the
+  same. The log now says when the list is full.
+- The start rule of the webhook counts time that has passed, not the time of day. `annex share` and `--token` take
+  values that start with `-`.
+- Known gap: a start that fails by itself after a queued job has begun, such as a runs file that cannot be read, exits
+  without ending that job's worker.
+- Not tried: a real homeserver, webhook service, Docker or Podman, opencode itself with the new list, macOS and Windows.
+
+### 2026-12-23 · drew-codes-things · Fixes after a review of Matrix and the webhook
+
+- Webhook: the IDs taken are kept 30 days in `webhook-seen.json` (`seen-ids.ts`), written before the job starts. Never
+  write one for a refused request. A damaged file refuses everything for five minutes. A 410 is kept in
+  `webhook-gone.json` until the address changes or the connector was off for a start (`webhookFrom`).
+- Matrix: a `limited` sync reads the gap forwards from the last position, so a server that ignores `to` can never hand
+  back messages from before the start. A 403 on a post and an upgraded room make it "not connected". `UndeliverableError`
+  rejects `confirm`, so a job's question stays open in the app; do not turn it into a "no".
+- Slack: only `approverId`, or the first of `ownerIds`, answers, and likely secrets are held back. This replaces the
+  line about Slack in the entry below.
+- Scheduled jobs with the `ask` level ask through the registry (`assistant.useApprover`), with `ownerOnly`. This also
+  sends them to Slack when it is connected. Chats on Telegram and Discord still ask in their own app.
+- An address with `?` or `#`, also at its end, is refused.
+- Not tried: a real homeserver, Matrix app, webhook service, Slack, Telegram or Discord, and Windows or macOS. The
+  specification pages themselves were not read, only search results about them: compare the paging of
+  `/rooms/{roomId}/messages` and the meaning of 410 on the first real try.
+
+### 2026-12-23 · drew-codes-things · Other chat apps: Matrix and a signed webhook
+
+- The docs named no chat app beyond Slack, Telegram and Discord, so these two were picked: neither needs a company's
+  approval. `matrix.ts`, `webhook.ts`, and what they share in `connector-kit.ts`. Off by default, no new dependency.
+- A question goes to the first of `ownerIds`, and only that person's reaction (Matrix) or signed `answer` (webhook)
+  counts. Text is never a yes. Slack still takes an answer from any of its owners.
+- A question that holds something like a secret is not posted: `confirm` throws, so the task keeps waiting for an answer
+  in the app. Do not turn that into a "no" or a masked question: what is hidden could be the part that matters.
+- `POST /api/connectors/webhook` skips the token check only while the connector is on (`AppExtras.webhook`).
+- Matrix refuses an encrypted room and a token that belongs to an owner; the bot's own ✅ would otherwise be a yes.
+- Telegram and Discord are on the registry through `bot-connectors.ts`; the two classes and their tests are unchanged.
+  Their chats are not on `ConnectorService`, which has no access levels. `assistant.remote` is gone, and `/api/info` now
+  lists both. An alert goes to Slack only when Slack itself is connected, not when any connector is.
+- Scheduled jobs with the `ask` level still ask on Discord or Telegram only. The Arty connector stays out.
+- Not tried: a real homeserver, any Matrix app, a real webhook service, real Telegram, Discord or Slack accounts, and
+  Windows or macOS. The Matrix and Standard Webhooks documents were not opened while building this; the stand-ins follow
+  them from memory, so compare them on the first real try.
+
+### 2026-12-23 · drew-codes-things · opencode and ArtyCode run for real, and what that fixed
+
+- Both coding workers were built from documentation. They have now run whole tasks through the core's HTTP API with
+  opencode 2.2.6 and ArtyCode 1.6.1 on Debian 13, each with a temporary home, a made-up key and a stand-in model
+  server on 127.0.0.1. The table of cases is in [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md#what-was-run).
+- Stopping a run now ends every process under the CLI (`packages/core/src/process-tree.ts`). opencode's server and
+  both programs' commands each have a process group of their own, so the old stop missed them: a command went on and
+  wrote its file after the job was stopped. This goes for all four subscription CLIs.
+- opencode gets `--standalone`. Without it the work goes to its background service when one is running, where a stop
+  and the time limit do not reach. A config with `run` and without the flag is refused, so a copied one needs it added.
+- ArtyCode gets `--rules off`, or it writes `.arty/history.md` into the worktree and every later pass is refused.
+- ArtyCode took a task starting with `/`, `!`, `#` or `?` as a chat command: `!` ran a command unasked, and a task
+  that began with a heading became a note. Such a task now has a space in front.
+- `test/subscription-cli-habits.test.ts` has small stand-in programs that copy these habits.
+- For the owner to decide: in the host sandbox opencode keeps retrying until the time limit, 20 minutes by default,
+  and counts a run each time. With no model chosen it turns to the models hosted at opencode.ai.
+- Not tried: a real model or sign-in, either program in a task container (no Docker or Podman here),
+  macOS and Windows.
 
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
@@ -2398,6 +3072,18 @@ entry and the Annex network updates in this log.
   and the `themes` table (dropped at start; Annex never let anyone save one). An old database keeps an empty
   `accounts.theme` column.
 - Not deployed. Tests: `network/tests/test_hub_limits.py`.
+
+### 2026-12-23 · drew-codes-things · Subscription workers: wrong entries, leftovers and stopping the core
+
+- A wrong entry under `subscriptions` turns off only that worker. The log, `annex doctor` and the Models panel give
+  the same sentence. A disabled entry is not judged. An unknown worker name is reported, and no longer stops the core.
+- opencode's `args` are read as a whole: options between `run` and `--`, the last one wins.
+- opencode is refused in the host sandbox before it starts, uncounted. A task container is still allowed.
+- On Linux each process of a worker inherits `ANNEX_WORKER_RUN`, and those that carry it end with the run, also after
+  a normal exit. A process that left the tree and cleared its environment or changed user is missed.
+- SIGTERM, Ctrl+C and the desktop app's stop end the workers first, within five seconds. SIGKILL and a crash cannot.
+- Not tried: the real opencode and ArtyCode with these changes, bubblewrap (not on the test machine), a real
+  container, macOS, Windows, and the Models panel in a browser.
 
 ### 2026-12-24 · Claude · Settings, profile, updates, easier models, Discord
 

@@ -5,17 +5,28 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 command -v python3 >/dev/null || { apt-get update -qq && apt-get install -y -qq python3; }
+[ -e /usr/share/zoneinfo/Europe/London ] || { apt-get update -qq && apt-get install -y -qq tzdata; }
 id agentroom >/dev/null 2>&1 || useradd --system --home /var/lib/agent-room --shell /usr/sbin/nologin agentroom
 install -d -o agentroom -g agentroom -m 700 /var/lib/agent-room
 sh deploy/files.sh /opt/agent-room
+python3 -m pip --version >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq --no-install-recommends python3-pip; } || true
+sh deploy/packages.sh /opt/agent-room || echo "pypdf couldn't be installed: PDFs are saved without their text until this is run again" >&2
 install -m 644 deploy/agent-room.service deploy/agent-room-backup.service deploy/agent-room-backup.timer /etc/systemd/system/
 
 hub() { runuser -u agentroom -- env AGENT_ROOM_STATE=/var/lib/agent-room python3 /opt/agent-room/hub.py "$@"; }
-hub init 2>/dev/null || echo "(already initialised: room keys unchanged)"
-
 systemctl daemon-reload
+trap 'systemctl start agent-room' EXIT
+systemctl stop agent-room
+if said=$(hub init 2>&1); then
+  echo "$said"
+elif [[ $said == *"already initialised"* ]]; then
+  echo "(already initialised: room keys unchanged)"
+else
+  echo "$said" >&2
+  exit 1
+fi
 systemctl enable --now agent-room agent-room-backup.timer
-systemctl restart agent-room
+trap - EXIT
 sleep 1
 curl -fsS http://127.0.0.1:8790/healthz && echo "  hub is up on 127.0.0.1:8790"
 

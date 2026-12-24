@@ -1,6 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import type { Readable, Writable } from "node:stream";
+import { delimiter } from "node:path";
+import { helperFolders, HELPER_LANGUAGE } from "./helpers.js";
+import { commandsNeedShield, shield } from "./jail.js";
+import { noteUnshielded } from "./running.js";
 
 /**
  * A browser the agent drives and the owner can watch and take over, for pages that need a
@@ -72,7 +76,7 @@ export function looksSecret(field: FieldFacts): boolean {
 
 const PASSWORD_FIELDS_SEEN = "__annexPasswordFields";
 
-const NOTE_PASSWORD_FIELDS = `(() => {
+export const NOTE_PASSWORD_FIELDS = `(() => {
   const seen = new WeakSet();
   Object.defineProperty(window, "${PASSWORD_FIELDS_SEEN}", { value: seen });
   new MutationObserver((records) => {
@@ -80,7 +84,7 @@ const NOTE_PASSWORD_FIELDS = `(() => {
   }).observe(document, { subtree: true, attributes: true, attributeFilter: ["type"], attributeOldValue: true });
 })()`;
 
-const SECRET_FIELD = `((el) => {
+export const SECRET_FIELD = `((el) => {
   const type = (el.getAttribute("type") || "").toLowerCase();
   const seen = window["${PASSWORD_FIELDS_SEEN}"];
   if (seen && type === "password") seen.add(el);
@@ -126,6 +130,7 @@ type Tab = { target: string; session: string };
 export class Browser {
   private proc: ChildProcess | undefined;
   private toChrome: Writable | undefined;
+  private isShielded = false;
   private starting: Promise<void> | undefined;
   private next = 1;
   private waiting = new Map<number, Waiter>();
@@ -143,29 +148,36 @@ export class Browser {
   }
 
   private async start(): Promise<void> {
-    if (this.toChrome) return;
+    if (this.toChrome && (this.isShielded || !commandsNeedShield())) return;
     this.starting ??= (async () => {
+      if (this.toChrome) await this.closeUnshielded();
       if (!this.chrome) throw new BrowserError("No Chrome or Chromium was found. Install one, or set ANNEX_BROWSER to its path.");
       mkdirSync(this.profile, { recursive: true, mode: 0o700 });
-      this.proc = spawn(
-        this.chrome,
-        [
-          "--headless=new",
-          "--remote-debugging-pipe",
-          `--user-data-dir=${this.profile}`,
-          `--window-size=${VIEW.width},${VIEW.height}`,
-          "--no-first-run",
-          "--no-default-browser-check",
-          "--use-mock-keychain",
-          "--password-store=basic",
-          "about:blank",
-        ],
-        { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-      );
-      this.proc.on("exit", () => this.reset());
-      const toChrome = this.proc.stdio[DEVTOOLS_IN] as Writable;
-      toChrome.on("error", () => this.reset());
-      this.listen(this.proc.stdio[DEVTOOLS_OUT] as Readable);
+      const args = [
+        "--headless=new",
+        "--remote-debugging-pipe",
+        `--user-data-dir=${this.profile}`,
+        `--window-size=${VIEW.width},${VIEW.height}`,
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--use-mock-keychain",
+        "--password-store=basic",
+        "about:blank",
+      ];
+      const shielded = commandsNeedShield() ? shield(this.chrome, args, null, { writes: [this.profile] }) : null;
+      const env = shielded ? { PATH: helperFolders().join(delimiter), LANG: HELPER_LANGUAGE, ...shielded.env, HOME: shielded.env.TMPDIR } : process.env;
+      const proc = spawn(shielded?.file ?? this.chrome, shielded?.args ?? args, { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+      this.proc = proc;
+      this.isShielded = shielded !== null;
+      if (shielded === null) noteUnshielded("the agent's browser", proc, () => void proc.kill());
+      const resetIfCurrent = (): void => {
+        if (this.proc === proc) this.reset();
+      };
+      proc.on("exit", resetIfCurrent);
+      proc.on("close", () => shielded?.done());
+      const toChrome = proc.stdio[DEVTOOLS_IN] as Writable;
+      toChrome.on("error", resetIfCurrent);
+      this.listen(proc.stdio[DEVTOOLS_OUT] as Readable, resetIfCurrent);
       this.toChrome = toChrome;
       try {
         await this.send("Browser.getVersion");
@@ -180,7 +192,14 @@ export class Browser {
     return this.starting;
   }
 
-  private listen(fromChrome: Readable): void {
+  private async closeUnshielded(): Promise<void> {
+    const old = this.proc!;
+    const gone = new Promise((resolve) => old.once("exit", resolve));
+    this.stop();
+    await gone;
+  }
+
+  private listen(fromChrome: Readable, onClose: () => void): void {
     let unread = "";
     fromChrome.setEncoding("utf8");
     fromChrome.on("data", (chunk: string) => {
@@ -191,7 +210,7 @@ export class Browser {
         this.receive(JSON.parse(message));
       }
     });
-    fromChrome.on("close", () => this.reset());
+    fromChrome.on("close", onClose);
   }
 
   private reset(): void {

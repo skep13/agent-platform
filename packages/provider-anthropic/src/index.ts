@@ -1,9 +1,13 @@
 import { createHash, type Hash } from "node:crypto";
 import Anthropic, { APIConnectionError, APIConnectionTimeoutError, APIError, CredentialsError } from "@anthropic-ai/sdk";
+import { connectToPlatform, isPlatform, PLATFORM_SIGN_IN, SignInFailed, type Connection, type Platform, type Transport } from "./platforms.js";
 
 export interface ProviderInfo {
   id: string;
+  kind?: string;
   baseUrl: string;
+  region?: string;
+  project?: string;
 }
 
 export interface Credentials {
@@ -119,7 +123,9 @@ interface RequestOptions {
 
 interface Call {
   where: string;
-  client: Anthropic;
+  connect: () => Promise<Connection>;
+  platform: Platform | undefined;
+  hasReachedApi: () => boolean;
   options: RequestOptions;
   timeoutMs: number;
   stoppedBy: () => StopReason | undefined;
@@ -130,14 +136,14 @@ function fetchBoundTo(signal: AbortSignal): typeof fetch {
   return (input, init) => fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal });
 }
 
-function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: number, signal: AbortSignal): Anthropic {
+function transportFor(timeoutMs: number, send: typeof fetch): Transport {
+  return { timeout: timeoutMs, maxRetries: MAX_RETRIES, logLevel: "off", logger: SILENT_LOGGER, fetch: send };
+}
+
+function clientFor(provider: ProviderInfo, credentials: Credentials, transport: Transport): Anthropic {
   return new Anthropic({
+    ...transport,
     baseURL: provider.baseUrl,
-    timeout: timeoutMs,
-    maxRetries: MAX_RETRIES,
-    logLevel: "off",
-    logger: SILENT_LOGGER,
-    fetch: fetchBoundTo(signal),
     ...(credentials.apiKey ? { apiKey: credentials.apiKey } : {}),
   });
 }
@@ -145,6 +151,16 @@ function clientFor(provider: ProviderInfo, credentials: Credentials, timeoutMs: 
 function pinnedCredentialHeaders(credentials: Credentials): Record<string, string | null> | undefined {
   if (!credentials.apiKey) return undefined;
   return { Authorization: `Bearer ${credentials.apiKey}`, "X-Api-Key": null };
+}
+
+function connectDirectly(provider: ProviderInfo, credentials: Credentials, transport: Transport): Connection {
+  const { messages, models } = clientFor(provider, credentials, transport);
+  const headers = pinnedCredentialHeaders(credentials);
+  return { messages, models, ...(headers ? { headers } : {}) };
+}
+
+function requestOptions(call: Call, connection: Connection): RequestOptions {
+  return { ...call.options, ...(connection.headers ? { headers: connection.headers } : {}) };
 }
 
 function startCall(where: string, provider: ProviderInfo, credentials: Credentials, requestedTimeoutMs: number, callerSignal: AbortSignal | undefined): Call {
@@ -160,11 +176,19 @@ function startCall(where: string, provider: ProviderInfo, credentials: Credentia
   const timer = setTimeout(() => stopWith("timeout"), timeoutMs);
   if (callerSignal?.aborted) stopWith("stopped");
   else callerSignal?.addEventListener("abort", onCallerStop, { once: true });
-  const headers = pinnedCredentialHeaders(credentials);
+  const platform = isPlatform(provider.kind) ? provider.kind : undefined;
+  const boundFetch = fetchBoundTo(controller.signal);
+  let hasReachedApi = false;
+  const transport = transportFor(timeoutMs, (input, init) => {
+    hasReachedApi = true;
+    return boundFetch(input, platform ? { ...init, redirect: "manual" } : init);
+  });
   return {
     where,
-    client: clientFor(provider, credentials, timeoutMs, controller.signal),
-    options: { signal: controller.signal, timeout: timeoutMs, ...(headers ? { headers } : {}) },
+    connect: async () => (platform ? connectToPlatform(platform, provider, credentials, transport) : connectDirectly(provider, credentials, transport)),
+    platform,
+    hasReachedApi: () => hasReachedApi,
+    options: { signal: controller.signal, timeout: timeoutMs },
     timeoutMs,
     stoppedBy: () => reason,
     finish: () => {
@@ -182,8 +206,20 @@ function apiErrorType(error: APIError): string {
   return typeof error.type === "string" && API_ERROR_TYPE.test(error.type) ? ` ${error.type}` : "";
 }
 
+const REFUSED_SIGN_IN_STATUSES = [401, 403];
+
+function signInAdvice(call: Call, status: number): string {
+  if (!call.platform || !REFUSED_SIGN_IN_STATUSES.includes(status)) return "";
+  return `: the sign-in was refused or may not use this model; ${PLATFORM_SIGN_IN[call.platform]}, and check the access it has been given`;
+}
+
+function hasNoSignIn(call: Call, error: unknown): boolean {
+  return error instanceof SignInFailed || (call.platform === "vertex" && error instanceof APIConnectionError && !call.hasReachedApi());
+}
+
 function failureText(call: Call, error: unknown): string {
-  if (error instanceof APIError && error.status !== undefined) return `${call.where}: HTTP ${error.status}${apiErrorType(error)}`;
+  if (error instanceof APIError && error.status !== undefined) return `${call.where}: HTTP ${error.status}${apiErrorType(error)}${signInAdvice(call, error.status)}`;
+  if (call.platform && hasNoSignIn(call, error)) return `${call.where}: no usable cloud sign-in was found; ${PLATFORM_SIGN_IN[call.platform]}`;
   if (error instanceof APIConnectionTimeoutError) return `${call.where}: the connection timed out`;
   if (error instanceof APIConnectionError) return `${call.where}: could not connect to the API`;
   if (error instanceof CredentialsError) return `${call.where}: no Anthropic credentials found; name a key with apiKeyEnv or apiKeyFile, or sign in with ant auth login`;
@@ -377,17 +413,18 @@ export const adapter = {
     const where = describe(req.provider, req.model);
     const call = startCall(where, req.provider, credentials, req.timeoutMs ?? REQUEST_TIMEOUT_MS, req.signal);
     const { fingerprint, ...prompt } = promptFor(where, req.messages, req.json === true);
-    const message = await explainFailures(call, () =>
-      call.client.messages.create(
+    const message = await explainFailures(call, async () => {
+      const connection = await call.connect();
+      return connection.messages.create(
         {
           model: req.model,
           max_tokens: req.maxTokens ?? CHAT_MAX_TOKENS,
           cache_control: CACHE_WHOLE_REQUEST,
           ...prompt,
         },
-        call.options,
-      ),
-    );
+        requestOptions(call, connection),
+      );
+    });
     reportUsage(message, req.onUsage);
     return readTurn(where, message, fingerprint).content;
   },
@@ -403,9 +440,11 @@ export const adapter = {
       ...prompt,
     };
     const onText = req.onText;
-    const message = await explainFailures(call, () => {
-      if (!onText) return call.client.messages.create(params, call.options);
-      const stream = call.client.messages.stream(params, call.options);
+    const message = await explainFailures(call, async () => {
+      const connection = await call.connect();
+      call.options.signal.throwIfAborted();
+      if (!onText) return connection.messages.create(params, requestOptions(call, connection));
+      const stream = connection.messages.stream(params, requestOptions(call, connection));
       stream.on("text", (delta) => {
         if (!call.options.signal.aborted) onText(delta);
       });
@@ -421,8 +460,10 @@ export const adapter = {
   async listModels(provider: ProviderInfo, credentials: Credentials, timeoutMs: number): Promise<string[]> {
     const call = startCall(provider.id, provider, credentials, timeoutMs, undefined);
     return explainFailures(call, async () => {
+      const connection = await call.connect();
       const ids: string[] = [];
-      for await (const model of call.client.models.list({}, call.options)) ids.push(model.id);
+      if (!connection.models) return ids;
+      for await (const model of connection.models.list({}, requestOptions(call, connection))) ids.push(model.id);
       return ids;
     });
   },

@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { newSecret } from "./auth.js";
+import { isKeptFromCommands } from "./jail.js";
 import { fail, ok, str, type Tool } from "./tools.js";
 
 /**
@@ -149,7 +150,7 @@ function copyLimited(from: string, to: string, folder: boolean): void {
   let bytes = 0;
   const count = (path: string) => {
     const s = lstatSync(path);
-    if (s.isSymbolicLink()) return;
+    if (s.isSymbolicLink() || isKeptFromCommands(path)) return;
     if (s.isDirectory()) {
       for (const name of readdirSync(path)) if (!SKIPPED.has(name) && !name.startsWith(".")) count(join(path, name));
       return;
@@ -170,7 +171,7 @@ function copyLimited(from: string, to: string, folder: boolean): void {
     recursive: true,
     filter: (src) => {
       const name = basename(src);
-      return src === from || (!SKIPPED.has(name) && !name.startsWith(".") && !lstatSync(src).isSymbolicLink());
+      return src === from || (!SKIPPED.has(name) && !name.startsWith(".") && !lstatSync(src).isSymbolicLink() && !isKeptFromCommands(src));
     },
   });
 }
@@ -187,6 +188,7 @@ export class PreviewStore {
     if (!isInside(wanted, top) || !existsSync(wanted)) throw new PreviewError(`There is no file ${given.path} in the working copy. Write it first.`);
     const file = realPath(wanted);
     if (!isInside(file, top) || !statSync(file).isFile()) throw new PreviewError(`${given.path} is not a file in the working copy.`);
+    if (isKeptFromCommands(file)) throw new PreviewError("That folder is off limits.");
     if (isHidden(relative(top, wanted)) || isHidden(relative(top, file))) throw new PreviewError("Hidden files and folders are never shown in a preview.");
     const ext = extname(file).toLowerCase();
     if (!KIND_FILES[given.kind].includes(ext)) throw new PreviewError(`A ${given.kind} preview shows ${KIND_FILES[given.kind].join(", ")} files, not ${ext || "files without an extension"}.`);
@@ -282,13 +284,19 @@ const JOB_WORDS = {
   remedy: "List the pages it rests on",
 };
 
+const BROWSER_JOB_WORDS = {
+  place: "job",
+  reading: "read them with browser_open first, because sources you did not read are marked so.",
+  remedy: "Read the pages it rests on with browser_open and list them",
+};
+
 /**
  * The show_preview tool. `fetched` is every page the chat has read so far (URL to title), used
  * to mark which of a report's sources were actually read.
  */
-export function createPreviewTool(store: PreviewStore, given: string | PreviewOwner, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void, offline: () => boolean = () => false): Tool {
+export function createPreviewTool(store: PreviewStore, given: string | PreviewOwner, root: () => string, fetched: () => Map<string, string>, onShow: (p: Preview) => void, offline: () => boolean = () => false, hasBrowser = false): Tool {
   const owner = ownerOf(given);
-  const words = "task" in owner ? JOB_WORDS : CHAT_WORDS;
+  const words = "task" in owner ? (hasBrowser ? BROWSER_JOB_WORDS : JOB_WORDS) : CHAT_WORDS;
   return {
     spec: {
       name: "show_preview",
@@ -330,5 +338,9 @@ export function createPreviewTool(store: PreviewStore, given: string | PreviewOw
 export const PREVIEW_NOTE =
   "\n\nPreviews: when you make a site, a document, a report or a design for the owner, write it as a file in the working copy (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so it opens in the owner's preview pane. For research, search, read the pages with web_fetch, then write a markdown report that cites them by number, like [1], and show it as a report with those sources. Never cite a page you did not read.";
 
-export const JOB_PREVIEW_NOTE =
-  "\n\nPreviews: when the job is to make a site, a document, a report or a design, write it as a file in the checkout (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so the owner sees it on the job's page. You cannot open web pages here, so never write as if you had read one.";
+const JOB_PREVIEWS =
+  "\n\nPreviews: when the job is to make a site, a document, a report or a design, write it as a file in the checkout (an .html site in its own folder, a .md document or report, an .svg or .html design) and call show_preview so the owner sees it on the job's page.";
+
+export const JOB_PREVIEW_NOTE = `${JOB_PREVIEWS} You cannot open web pages here, so never write as if you had read one.`;
+
+export const BROWSER_JOB_PREVIEW_NOTE = `${JOB_PREVIEWS} For a report, read the pages with browser_open and list them as its sources. Never cite a page you did not read.`;

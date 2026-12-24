@@ -95,7 +95,7 @@ export function quoteSystemd(text: string): string {
 
 export const LIBRARY_FOLDERS = ["registry", "router", "agents"];
 
-export const PACKAGE_FOLDERS = [...LIBRARY_FOLDERS, "provider-anthropic", "provider-google"];
+export const PACKAGE_FOLDERS = [...LIBRARY_FOLDERS, "provider-anthropic", "provider-google", "provider-bedrock", "provider-foundry"];
 
 export function refuseMissingLibraries(): string[] {
   return LIBRARY_FOLDERS.map((name) => `[ -f "$SOURCE/packages/${name}/dist/index.js" ] || { echo "The core is not built: packages/${name} is missing. Run npm run build in $SOURCE first." >&2; exit 1; }`);

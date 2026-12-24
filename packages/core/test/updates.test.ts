@@ -46,6 +46,20 @@ describe("updating by itself", () => {
     expect(other.u.view().manual).toContain("the way you installed it");
   });
 
+  it("waits again when a job begins in the last moment before the restart", async () => {
+    let busy = false;
+    const { u, restart } = updates({ busy: () => busy });
+    await u.tick();
+    expect(u.view().state).toBe("restart");
+    busy = true;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(restart).not.toHaveBeenCalled();
+    busy = false;
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    expect(restart).toHaveBeenCalledOnce();
+    u.stop();
+  });
+
   it("waits for work to finish, before installing and before restarting", async () => {
     let busy = true;
     const { u, install, restart } = updates({ busy: () => busy });

@@ -127,6 +127,10 @@ export class EvalRunner {
     return this.get(id);
   }
 
+  get isRunning(): boolean {
+    return this.active.size > 0;
+  }
+
   stopAll(): void {
     for (const entry of this.active.values()) entry.abort.abort();
   }

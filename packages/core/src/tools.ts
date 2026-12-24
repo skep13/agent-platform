@@ -1,10 +1,12 @@
 import { execFile, type ExecFileException } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { classifyCommand, clip, fail, headTail, int, ok, str, type Tool as LoopTool, type ToolContext as LoopToolContext, type ToolResult } from "@agent-platform/agents";
-import { containerName, NO_CONTAINER_GIT, removeContainer, runArgs, type JobContainer } from "./containers.js";
+import { CONTAINER_PROGRAM, CONTAINER_SOCKET_FOLDER, containerName, NO_CONTAINER_GIT, removeContainer, runArgs, startRuntime, type JobContainer } from "./containers.js";
 import { captureHardenedGit, holdGitIn, NO_SUBMODULE_RECURSION, watchGitFilesDuring, type GitRun, type HardenedGitOptions } from "./git-hardening.js";
-import { jail, jailAvailable, NO_JAIL } from "./jail.js";
+import { commandsNeedShield, holdsAStore, isKeptFromCommands, jail, jailAvailable, NO_JAIL, NO_SHIELD, refuseWithoutStoreList, shield, ShieldRefused } from "./jail.js";
+import type { CheckedProgram } from "./listed-program.js";
+import { commandText, noteUnshielded } from "./running.js";
 import { programName } from "./safety.js";
 import { refuseRepositoriesInside } from "./sandbox.js";
 
@@ -47,6 +49,7 @@ export function resolveInside(root: string, given: string): string {
   const followed = join(realpathSync(probe), relative(probe, abs));
   if (!inside(realRoot, realpathSync(probe))) throw new Error(`"${given}" leads outside the job's folder.`);
   const first = relative(realRoot, abs).split(sep)[0];
+  if (isKeptFromCommands(followed)) throw new Error("That folder is off limits.");
   if (isGitFolderName(first) || isGitFolderName(relative(realRoot, followed).split(sep)[0])) throw new Error("The .git folder is off limits.");
   return abs;
 }
@@ -65,6 +68,7 @@ interface Launch {
   container?: { job: JobContainer; name: string };
   done?: () => void;
   hardenedGit?: boolean;
+  canReachAStore?: boolean;
 }
 
 function hostEnv(): Record<string, string> {
@@ -78,26 +82,80 @@ function hostEnv(): Record<string, string> {
 
 type Runner = { launch: Launch } | { refused: string };
 
-function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer): Launch {
-  const name = containerName(job.taskId);
-  const args = runArgs(job, realpathSync(ctx.root), name, words);
-  const watch = watchGitFilesDuring(ctx.root);
-  return { file: job.runtime.command, args, env: process.env, container: { job, name }, done: watch.finish };
+export interface RunWithSecret {
+  env: Record<string, string>;
+  program?: CheckedProgram;
+  socket?: { folder: string; name: string; env: string };
+  isReadOnly: boolean;
+  hasNetwork: boolean;
+  timeoutMs?: number;
 }
 
-function runnerFor(words: string[], ctx: ToolContext): Runner {
+function startOrFinish<T>(watch: { finish(): void }, start: () => T): T {
+  try {
+    return start();
+  } catch (e) {
+    watch.finish();
+    throw e;
+  }
+}
+
+function containerLaunch(words: string[], ctx: ToolContext, job: JobContainer, given?: RunWithSecret): Launch {
+  const name = containerName(job.taskId);
+  const added = { ...given?.env, ...(given?.socket ? { [given.socket.env]: `${CONTAINER_SOCKET_FOLDER}/${given.socket.name}` } : {}) };
+  const extras = given ? { envNames: Object.keys(added), isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(given.socket ? { socketFolder: given.socket.folder } : {}), ...(given.program ? { program: given.program.copy } : {}) } : undefined;
+  const args = runArgs(job, realpathSync(ctx.root), name, given?.program ? [CONTAINER_PROGRAM, ...words.slice(1)] : words, false, extras);
+  const watch = watchGitFilesDuring(ctx.root);
+  const start = startOrFinish(watch, () => startRuntime(job.runtime.command, args, process.env, added));
+  const done = (): void => {
+    watch.finish();
+    start.done();
+  };
+  return { file: start.file, args: start.args, env: start.env, container: { job, name }, done, canReachAStore: !commandsNeedShield() && holdsAStore(ctx.root) };
+}
+
+function pathWithout(root: string): string {
+  const own = realpathSync(root);
+  return (process.env.PATH ?? "").split(delimiter).filter((folder) => isAbsolute(folder) && existsSync(folder) && !inside(own, realpathSync(folder))).join(delimiter);
+}
+
+function jailedWithSecret(words: string[], ctx: ToolContext, given: RunWithSecret): Launch {
+  const { socket, program } = given;
+  const jailed = jail(program?.path ?? words[0]!, words.slice(1), ctx.root, { isReadOnly: given.isReadOnly, hasNetwork: given.hasNetwork, ...(program ? { program } : {}), ...(socket ? { socketFolder: socket.folder } : {}) });
+  const added = { ...given.env, ...(program ? { PATH: pathWithout(ctx.root) } : {}), ...(socket ? { [socket.env]: join(socket.folder, socket.name) } : {}) };
+  return { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env, ...added }, done: jailed.done };
+}
+
+function runnerFor(words: string[], ctx: ToolContext, given?: RunWithSecret): Runner {
+  refuseWithoutStoreList();
   const job = ctx.container;
   const inContainer = job !== undefined && !HOST_ONLY_PROGRAMS.has(programName(words[0]!));
-  if (inContainer) return { launch: containerLaunch(words, ctx, job) };
+  if (inContainer) return { launch: containerLaunch(words, ctx, job, given) };
+  if (given) return jailAvailable() ? { launch: jailedWithSecret(words, ctx, given) } : { refused: NO_JAIL };
   if (ctx.jail && jailAvailable()) {
     const jailed = jail(words[0]!, words.slice(1), ctx.root);
-    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done } };
+    return { launch: { file: jailed.file, args: jailed.args, env: { ...hostEnv(), ...jailed.env }, done: jailed.done, canReachAStore: !commandsNeedShield() && holdsAStore(ctx.root) } };
   }
   if (ctx.jail) return { refused: job ? NO_CONTAINER_GIT : NO_JAIL };
-  return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: programName(words[0]!) === "git" } };
+  if (commandsNeedShield() && !jailAvailable()) return { refused: NO_SHIELD };
+  if (programName(words[0]!) === "git") return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), hardenedGit: true } };
+  if (!commandsNeedShield()) return { launch: { file: words[0]!, args: words.slice(1), env: hostEnv(), canReachAStore: true } };
+  const shielded = shield(words[0]!, words.slice(1), ctx.root);
+  return { launch: { ...shielded, env: { ...hostEnv(), ...shielded.env } } };
+}
+
+function runnerOrRefusal(words: string[], ctx: ToolContext, given?: RunWithSecret): Runner {
+  try {
+    return runnerFor(words, ctx, given);
+  } catch (e) {
+    if (e instanceof ShieldRefused) return { refused: e.message };
+    throw e;
+  }
 }
 
 const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
+const REFUSED_CACHE_OF_APPLES_TOOLS = /^\S+: error: couldn't create cache file '\/var\/folders\/[^'\n]*\/xcrun_db-\w+' \(errno=Operation not permitted\)(\n|$)/gm;
+const TOO_MUCH_OUTPUT = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 
 function runHostGit(root: string, args: string[], options: HardenedGitOptions): Promise<GitRun> {
   return holdGitIn(root, async () => {
@@ -106,8 +164,10 @@ function runHostGit(root: string, args: string[], options: HardenedGitOptions): 
   });
 }
 
-function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
-  const runner = runnerFor(words, ctx);
+export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSecret): Promise<ToolResult> {
+  const runner = runnerOrRefusal(words, ctx, given);
+  const timeoutMs = given?.timeoutMs ?? ctx.commandTimeoutMs;
+  const hide = ctx.hide ?? ((text: string) => text);
   if ("refused" in runner) return Promise.resolve({ ...fail(runner.refused), ran: false });
   const { launch } = runner;
   return new Promise<ToolResult>((resolveFinished) => {
@@ -117,13 +177,15 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       void removeContainer(launch.container.job.runtime, launch.container.name).then(() => resolveFinished(result));
     };
     const finish = (error: ExecFileException | null, stdout: string, stderr: string) => {
-      const text = headTail([stdout, stderr].filter((s) => s.trim()).join("\n").trim(), OUTPUT_CHARS);
+      if (given && error?.code as unknown === TOO_MUCH_OUTPUT) return resolveResult(fail("The command printed too much, so its output was dropped: a part cut off in the middle could hold a piece of the secret."));
+      const said = [stdout, stderr].map((s) => s.replace(REFUSED_CACHE_OF_APPLES_TOOLS, ""));
+      const text = headTail(hide(said.filter((s) => s.trim()).join("\n").trim()), OUTPUT_CHARS);
       if (!error) return resolveResult(ok(text || "(no output)"));
       const e = error;
       cutShort = ctx.signal?.aborted === true || e.killed === true;
       if (ctx.signal?.aborted) return resolveResult(fail("Stopped."));
-      if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(ctx.commandTimeoutMs / 1000)} seconds and was stopped.`.trim()));
-      if (e.code === "ENOENT") return resolveResult({ ...fail(`"${launch.file}" is not installed on this machine.`), ran: false });
+      if (e.killed) return resolveResult(fail(`${text}\nThe command ran longer than ${Math.round(timeoutMs / 1000)} seconds and was stopped.`.trim()));
+      if (e.code === "ENOENT") return resolveResult({ ...fail(`"${words[0]}" is not installed on this machine.`), ran: false });
       resolveResult(fail(`${text}\nExit code ${typeof e.code === "number" ? e.code : "unknown"}.`.trim()));
     };
     if (launch.hardenedGit) {
@@ -134,7 +196,8 @@ function runProgram(words: string[], ctx: ToolContext): Promise<ToolResult> {
       );
       return;
     }
-    execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: ctx.commandTimeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
+    const child = execFile(launch.file, launch.args, { cwd: ctx.root, env: launch.env, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: COMMAND_MAX_BUFFER, signal: ctx.signal, windowsHide: true }, finish);
+    if (launch.canReachAStore) noteUnshielded(commandText(words), child);
   }).finally(() => launch.done?.());
 }
 
@@ -175,8 +238,9 @@ const readFile: Tool = {
   async run(args, ctx) {
     const file = resolveInside(ctx.root, str(args, "path"));
     if (!existsSync(file) || !statSync(file).isFile()) return fail("That file does not exist.");
-    const text = readFileSync(file, "utf8");
-    if (text.includes("\0")) return fail("That looks like a binary file.");
+    const read = readFileSync(file, "utf8");
+    if (read.includes("\0")) return fail("That looks like a binary file.");
+    const text = ctx.hide?.(read) ?? read;
     const offset = int(args, "offset");
     const limit = int(args, "limit");
     if (offset === undefined && limit === undefined) return ok(clip(text, READ_CHARS) || "(empty file)");

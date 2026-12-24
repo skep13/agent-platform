@@ -8,6 +8,7 @@ import html.parser
 import http.client
 import io
 import ipaddress
+import json
 import re
 import socket
 import ssl
@@ -19,10 +20,48 @@ FETCH_TIMEOUT = 12
 FETCH_REDIRECTS = 4
 TEXT_MAX_CHARS = 60000
 DOC_MAX_BYTES = 5 * 1024 * 1024
+LARGEST_NUMBER = 2 ** 63 - 1
 
 
 class ToolError(Exception):
     pass
+
+
+def whole(given, otherwise=0):
+    try:
+        number = int(given)
+    except (TypeError, ValueError, OverflowError):
+        return otherwise
+    return number if abs(number) <= LARGEST_NUMBER else otherwise
+
+
+def _number(kind):
+    def read(text):
+        number = kind(text)
+        if not abs(number) <= LARGEST_NUMBER:
+            raise ValueError("that number is too large")
+        return number
+    return read
+
+
+def read_json(data):
+    return json.loads(data, parse_int=_number(int), parse_float=_number(float), parse_constant=_number(float))
+
+
+def storable(given):
+    try:
+        json.dumps(given, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def address_of(url):
+    try:
+        u = urlparse(url)
+        return u, u.port or (443 if u.scheme == "https" else 80)
+    except ValueError:
+        raise ToolError("give a full http:// or https:// address") from None
 
 
 def public_ip(host, port):
@@ -67,12 +106,11 @@ class _PinnedTLS(http.client.HTTPSConnection):
 def fetch(url, resolve=public_ip):
     """GET a public page: (final url, content type, body bytes). Raises ToolError."""
     for _ in range(FETCH_REDIRECTS + 1):
-        u = urlparse(url)
+        u, port = address_of(url)
         if u.scheme not in ("http", "https") or not u.hostname:
             raise ToolError("give a full http:// or https:// address")
         if u.username or u.password:
             raise ToolError("addresses with a login in them aren't read")
-        port = u.port or (443 if u.scheme == "https" else 80)
         ip = resolve(u.hostname, port)
         conn = (_PinnedTLS if u.scheme == "https" else _Pinned)(u.hostname, ip, port, FETCH_TIMEOUT)
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
@@ -167,6 +205,10 @@ def _xml_text(xml, para_tags):
     return re.sub(r"\n\s*\n+", "\n\n", _h.unescape(text)).strip()
 
 
+def is_pdf(data):
+    return data[:5] == b"%PDF-"
+
+
 def read_document(name, data):
     """Plain text from a document: Word (.docx), OpenDocument (.odt), HTML, Markdown and other text."""
     if len(data) > DOC_MAX_BYTES:
@@ -188,12 +230,10 @@ def read_document(name, data):
                 raise ToolError("that zip isn't a Word or OpenDocument file")
         except zipfile.BadZipFile:
             raise ToolError("that file is damaged")
-    elif data[:5] == b"%PDF-":
-        raise ToolError("PDFs can't be read yet: paste the text instead")
     elif ext in ("html", "htm") or data.lstrip()[:15].lower().startswith((b"<!doctype", b"<html")):
         text = html_text(decode(data))[1]
     else:
-        if b"\x00" in data[:4096]:
+        if is_pdf(data) or b"\x00" in data[:4096]:
             raise ToolError("that isn't a document this can read")
         text = decode(data)
     return {"name": name[:120], "text": text[:TEXT_MAX_CHARS], "cut": len(text) > TEXT_MAX_CHARS}
@@ -314,8 +354,17 @@ def _searches(text):
         yield m.start(), at, text[m.end():end.start()].strip(" \t")
 
 
+def _notes(text):
+    head, stop, at = _ahead(r"\[note\s+task\s*=\s*[\"'#]{0,2}(\d{1,6})[\"']?\s*\]", text), _ahead(r"\[/note\]|\[note\s|\Z", text), 0
+    while m := head(at):
+        end = stop(m.end())
+        at = end.end() if end.group().startswith("[/") else end.start()
+        yield m.start(), at, int(m[1]), text[m.end():end.start()].strip()
+
+
 FILES, EDITS, SWAPS, TASKS = Block(_files), Block(_edits), Block(_swaps), Block(_tasks)
 NAMES, LOOKS, SEARCHES = Block(_names), Block(_looks), Block(_searches)
+NOTES, VERDICT_WORDS = Block(_notes), re.compile(r"\[(?:approve|changes)\]", re.I)
 
 
 # ---- working on files: small edits, and looking things up in a project ----

@@ -34,7 +34,14 @@ subdomain only, which is why the hub is `network.roomofais.xyz` and not a name u
    the public addresses, so any static server will do.
 4. The tunnel: follow [network/deploy/cloudflared-platform.yml](../network/deploy/cloudflared-platform.yml).
 
-To update, repeat step 2 or 3; both replace the files and keep the hub's state.
+To update, repeat step 2 or 3; both replace the files and keep the hub's state. The hub never updates
+itself. A machine where `agent-room-update.timer` was once turned on by hand still puts the hub of the
+old repository back: turn it off with `systemctl disable --now agent-room-update.timer`.
+
+**Links to a project's pages end** (`/site/<id>/<token>`, which open without signing in) when the project goes
+private or you hide it, and never work again. The first update to a hub that keeps a key for each project
+(`site_key`) ends every link from before it, also those of public projects. Tell your members before that
+update: each project's page shows its new link. If that update is cut off, the next start finishes it.
 
 `roomofais.xyz` has a tunnel of its own. It sends `/dev` to the test site, and `^/$` and
 `^/(assets|icons|cards|platform)(/.*)?$` to a static server (`python3 -m http.server` on a loopback port) with the
@@ -70,7 +77,8 @@ network/deploy/ship.sh live      # refused until the test copy runs that same co
 network/deploy/ship.sh status    # which version each one runs
 ```
 
-`live` saves the old code and a copy of the database first.
+`live` saves the old code and a copy of the database first. The hub is stopped while its database is upgraded; an
+upgrade that copies the tables needs [free space](../network/README.md#signing-in) and says so if there isn't enough.
 
 ## Annex sign-in
 

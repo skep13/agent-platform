@@ -49,6 +49,7 @@ export interface ProviderStatus {
   online: boolean;
   error?: string;
   models: number;
+  route?: string;
 }
 
 export type Lister = (provider: ProviderConfig) => Promise<string[]>;

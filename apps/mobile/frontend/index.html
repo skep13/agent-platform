@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Oriel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="start.css">
+</head>
+<body>
+<main>
+  <img src="icon.png" width="72" height="72" alt="">
+  <section id="working" role="status">
+    <p>Opening your core…</p>
+  </section>
+
+  <section id="problem" hidden>
+    <h1>Can't open your core</h1>
+    <p id="problem-text" role="alert"></p>
+    <p id="problem-address" class="quiet"></p>
+    <button id="retry" type="button">Try again</button>
+    <button id="forget" type="button" class="plain">Sign out and wipe this phone</button>
+  </section>
+
+  <section id="left" hidden>
+    <h1>Signed out, but not everything is done</h1>
+    <p id="left-text" role="alert"></p>
+    <button id="go-on" type="button">Go on</button>
+    <button id="wipe-again" type="button" class="plain">Wipe this phone again</button>
+  </section>
+
+  <section id="pair" hidden>
+    <h1>Pair this phone</h1>
+    <p>On your computer run <code>annex phone</code>, or open <b>Phone app</b> in the web app. It shows a code that works once, for five minutes.</p>
+    <button id="scan" type="button">Scan the code</button>
+    <form id="pair-form">
+      <label>Address of your core
+        <input id="address" type="text" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="https://annex.example.com" required>
+      </label>
+      <label>One-time code
+        <input id="code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="ABCDE-FGHJK" required>
+      </label>
+      <p id="pair-problem" class="wrong" role="alert"></p>
+      <button type="submit">Pair</button>
+    </form>
+  </section>
+
+  <section id="confirm" hidden>
+    <h1>Pair with this core?</h1>
+    <p id="confirm-address" class="address"></p>
+    <p id="unencrypted" class="warning">This address is not encrypted. Anyone on the same network can read and change what you send, including the token of this phone. Say yes only on a network you trust, or go back and use an https address.</p>
+    <button id="yes" type="button">Yes, pair</button>
+    <button id="no" type="button" class="plain">Go back</button>
+  </section>
+
+  <form id="share">
+    <label>Open a share link
+      <input id="link" type="text" inputmode="url" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="https://…/api/shared/…" required>
+    </label>
+    <p id="share-problem" class="wrong" role="alert"></p>
+    <button type="submit" class="plain">Open in the browser</button>
+  </form>
+</main>
+<div id="scanning" hidden>
+  <p>Point the camera at the code</p>
+  <button id="stop-scan" type="button">Cancel</button>
+</div>
+<script src="start.js" type="module"></script>
+</body>
+</html>

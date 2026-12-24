@@ -133,10 +133,12 @@ details .prose { margin-top: 10px; padding: 12px 14px; border-left: 2px solid va
 .slot-model { font-family: var(--mono); font-size: 0.75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slot-model.empty { color: var(--bad); font-family: var(--font); }
 .providers, .models { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.providers li { display: flex; align-items: center; gap: 8px; }
+.providers li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .providers li .muted { margin-left: auto; font-size: 0.75rem; }
+.providers li .provider-route { flex-basis: 100%; margin-left: 16px; overflow-wrap: anywhere; }
 .models li { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); }
-.models li.offline { opacity: 0.45; }
+.models li.offline > :not(.model-problem) { opacity: 0.45; }
+.model-problem { margin: 6px 0 0; font-size: 0.75rem; overflow-wrap: anywhere; }
 .model-top { display: flex; justify-content: space-between; gap: 8px; }
 .model-top code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .score { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 0.75rem; }
@@ -282,6 +284,8 @@ button, .chip, .history .row, .tasklist button { transition: background-color 16
 .task-preview .preview { display: flex; flex-direction: column; gap: 8px; }
 .task-preview .dim { color: var(--dim); }
 .task-preview .chip { font-size: 0.7188rem; padding: 1px 8px; border-radius: 999px; background: var(--raised); color: var(--muted); }
+.task-browser img { width: 100%; border-radius: 12px; }
+.task-browser-address { overflow-wrap: anywhere; }
 
 .share-box { margin-top: 12px; font-size: 0.875rem; }
 .share-box summary { cursor: pointer; }

@@ -10,13 +10,15 @@ import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
+import { Secrets } from "./secrets-panel";
 import { BrowserView } from "./browser-view";
 import { PreviewPane, type Preview } from "./preview-pane";
+import { PairPhone } from "./pair-phone";
 import { notify } from "./notify";
 import "./chat.css";
 
 type Panel = SettingsPanel | "settings" | "files" | "changes" | "preview" | null;
-const TITLES = { settings: "Settings", you: "Your profile", updates: "Updates", preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
+const TITLES = { settings: "Settings", you: "Your profile", updates: "Updates", preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", phone: "Phone app", telegram: "Telegram", discord: "Discord", secrets: "Secrets" };
 interface Command {
   name: string;
   hint: string;
@@ -230,6 +232,7 @@ export function Chat() {
       else if (e.type === "changes") void loadDiff(id);
       else if (e.type === "todo") patchOpen({ todos: e.items });
       else if (e.type === "preview") (setPreviews((all) => [...all.filter((p) => p.id !== e.preview.id), e.preview]), setPreviewId(e.preview.id), setPanel("preview"));
+      else if (e.type === "secret") add({ kind: "note", text: `Used the secret ${e.name}: ${e.use}` });
       else if (e.type === "handoff") add({ kind: "note", text: `Handed off to job ${String(e.task).slice(0, 8)}: ${e.request}` });
       else if (e.type === "compact") add({ kind: "note", text: `Older messages summarised (about ${e.before} to ${e.after} tokens).` });
       else if (e.type === "error") add({ kind: "note", text: e.message });
@@ -315,11 +318,13 @@ export function Chat() {
     { name: "schedule", hint: "Scheduled jobs", run: () => setPanel("schedules") },
     { name: "runs", hint: "Training runs", run: () => setPanel("runs") },
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
+    { name: "secrets", hint: "Keys the agent can use but never see", run: () => setPanel("secrets") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
     { name: "store", hint: "More how-tos to add", run: () => setPanel("store") },
     { name: "annex", hint: "The shared network of models", run: () => void (location.hash = "annex") },
     { name: "phone", hint: "The same app, laid out for a phone", run: () => void (location.hash = "phone") },
+    { name: "pair", hint: "Pair the phone app with a one-time code", run: () => setPanel("phone") },
     { name: "profile", hint: "Your name, and how it should answer", run: () => setPanel("you") },
     { name: "update", hint: "Your version, and updating by itself", run: () => setPanel("updates") },
     { name: "settings", hint: "Models, memory, messages and the rest", run: () => setPanel("settings") },
@@ -688,6 +693,8 @@ export function Chat() {
           {panel === "schedules" && <Schedules fail={fail} show={(id) => (setPanel(null), void refresh().then(() => show(id)).catch(fail))} />}
           {panel === "runs" && <RunsView skin="desktop" fail={fail} />}
           {panel === "watchers" && <WatchersView skin="desktop" fail={fail} />}
+          {panel === "secrets" && <Secrets />}
+          {panel === "phone" && <PairPhone />}
           {panel === "telegram" && <Messaging fail={fail} />}
           {panel === "discord" && <DiscordSetup fail={fail} />}
           {panel === "files" && (

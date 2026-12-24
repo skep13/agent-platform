@@ -5,7 +5,8 @@ import { api } from "./api";
 import { Chat } from "./Chat";
 import { Phone } from "./Phone";
 import { Help } from "./Help";
-import { isPhoneRoute } from "./phone-lib";
+import { inPhoneApp, refusePlainHttpElsewhere } from "./phone-app";
+import { isPhoneRoute, reloadOnSignInLink, takeSignInLink } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
 import "../../../brand/snow/snow.js";
@@ -14,10 +15,7 @@ import "../../../brand/snow/snow.js";
 function Root() {
   const [hash, setHash] = useState(location.hash);
   useEffect(() => {
-    const changed = () => {
-      if (location.hash.startsWith("#login=")) void signInFromApp().then(() => location.reload());
-      else setHash(location.hash);
-    };
+    const changed = () => setHash(location.hash);
     addEventListener("hashchange", changed);
     return () => removeEventListener("hashchange", changed);
   }, []);
@@ -28,12 +26,13 @@ function Root() {
 
 /** The desktop app opens the page with #login=<token>: trade it for a session and drop it from the address. */
 async function signInFromApp(): Promise<void> {
-  const m = /^#login=(.+)$/.exec(location.hash);
-  if (!m) return;
-  history.replaceState(null, "", location.pathname + location.search);
-  await api.login(decodeURIComponent(m[1]!)).catch(() => undefined);
+  const token = takeSignInLink(window);
+  if (!token) return;
+  await api.login(token).catch(() => undefined);
 }
 
+if (inPhoneApp()) refusePlainHttpElsewhere(document);
+reloadOnSignInLink(window);
 void signInFromApp().then(() =>
   createRoot(document.getElementById("root")!).render(
     <StrictMode>

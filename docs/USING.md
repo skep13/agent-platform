@@ -69,8 +69,8 @@ npm -w @agent-platform/desktop run dev       # run it (opens a running core)
 npm -w @agent-platform/desktop run build     # build Oriel.app with its own core
 ```
 
-To run the checks CI runs (type checks and tests for core, the Anthropic
-and Google adapters, cli and web, then a build): `npm run check && npm run build`.
+To run the checks CI runs (type checks and tests for core, the provider
+adapters, cli and web, then a build): `npm run check && npm run build`.
 
 Set `server.auth: "off"` in `config.yaml` to drop the token on a machine only
 you use; the core then refuses to listen on anything but loopback, refuses to

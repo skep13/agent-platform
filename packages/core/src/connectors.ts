@@ -14,11 +14,12 @@ export interface ConnectorStatus {
 
 export interface Connector {
   readonly id: string;
+  readonly alertChannel?: string | null;
   start(signal: AbortSignal): void;
   stop(): void;
   status(): ConnectorStatus;
   send(channel: string, text: string): Promise<void>;
-  confirm(question: string, signal: AbortSignal, waitMs?: number): Promise<{ yes: boolean; who: string }>;
+  confirm(question: string, signal: AbortSignal, waitMs?: number, ownerOnly?: boolean): Promise<{ yes: boolean; who: string }>;
 }
 
 export class ConnectorRegistry {
@@ -42,6 +43,13 @@ export class ConnectorRegistry {
     return this.connectors.find((c) => c.status().state === "connected");
   }
 
+  alertChannels(): { name: string; send: (text: string) => Promise<void> }[] {
+    return this.connectors.flatMap((c) => {
+      const channel = c.alertChannel;
+      return channel && c.status().state === "connected" ? [{ name: c.id, send: (text: string) => c.send(channel, text) }] : [];
+    });
+  }
+
   reachable(): boolean {
     return Boolean(this.available());
   }
@@ -50,8 +58,8 @@ export class ConnectorRegistry {
     return this.available()?.id ?? "connectors";
   }
 
-  async confirm(question: string, signal: AbortSignal, _ownerOnly: boolean): Promise<{ yes: boolean; who: string }> {
-    return this.available()?.confirm(question, signal) ?? { yes: false, who: "" };
+  async confirm(question: string, signal: AbortSignal, ownerOnly: boolean): Promise<{ yes: boolean; who: string }> {
+    return this.available()?.confirm(question, signal, undefined, ownerOnly) ?? { yes: false, who: "" };
   }
 
   async send(id: string, channel: string, text: string): Promise<void> {
