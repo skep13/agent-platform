@@ -8,6 +8,7 @@ const ODD_SPACES = /[\t\r\v\f\p{Zl}\p{Zp}]/gu;
 const UNSEEN_BUT_LINES = /[^\P{C}\n]/gu;
 const UNSEEN_BUT_SPACES = /[^\P{C}]|[^\P{Z} ]/gu;
 const MANY_LINES = /\n{3,}/g;
+const HELD_NOTE = " (the page holds this, or a part of it, as a password)";
 const OTHER_PASSWORD = "(a password, but not one the page held when you were asked";
 
 const codeOf = (char: string): string => `\\u{${char.codePointAt(0)!.toString(16)}}`;
@@ -56,6 +57,7 @@ export interface SentView {
   isSeen: (value: string) => boolean;
   otherWords: (value: string) => string;
   isJudged: (name: string, value: string) => boolean;
+  isShown: (name: string, value: string) => boolean;
 }
 
 const MEDIA_TYPE = /^[\w.+-]+\/[\w.+-]+$/;
@@ -73,16 +75,31 @@ const NAME_AND_PASSWORD = /^[^]*@/;
 
 export const otherPasswordWords = (password: string): string => `${OTHER_PASSWORD}: ${characters(password.length)})`;
 
+const hiddenWords = (value: string): string => `(hidden, ${characters(value.length)})`;
+
 export const pageView = (passwords: SeenPasswords): SentView => ({
   hide: (text, maxChars) => passwords.hide(text, maxChars),
   isHeld: (value) => passwords.has(value),
   isSeen: () => false,
-  otherWords: (value) => `(hidden, ${characters(value.length)})`,
+  otherWords: hiddenWords,
   isJudged: () => true,
+  isShown: () => false,
 });
 
-function valueWords(name: string, value: string, asWritten: string, { hide, isHeld, isSeen, otherWords, isJudged }: SentView): string {
+export const QUESTION_VIEW: SentView = {
+  hide: (text) => text,
+  isHeld: () => false,
+  isSeen: () => false,
+  otherWords: hiddenWords,
+  isJudged: () => true,
+  isShown: () => false,
+};
+
+export const heldNote = (text: string, hide: Hide): string => (hide(text) === text ? "" : HELD_NOTE);
+
+function valueWords(name: string, value: string, asWritten: string, { hide, isHeld, isSeen, otherWords, isJudged, isShown }: SentView): string {
   if (value === "") return isJudged(name, value) ? "" : kindWords(value);
+  if (isShown(name, value)) return `${asWritten}${heldNote(asWritten, hide)}`;
   if (isHeld(value)) return A_PASSWORD;
   if (isPasswordName(name) || isSeen(value)) return otherWords(value);
   return isJudged(name, value) ? hide(asWritten) : kindWords(value);
@@ -124,7 +141,7 @@ function jsonLines(body: string, view: SentView): string[] {
   const add = (value: string, asWritten: string): void => {
     if (++count > MAX_JSON_LINES) return;
     const name = insides.findLast(({ isList }) => !isList)?.name ?? "";
-    lines.push(`${whereIn(insides, view.hide)}: ${asWritten === "" ? NOTHING : valueWords(name, value, asWritten, { ...view, isJudged: () => false })}`);
+    lines.push(`${whereIn(insides, view.hide)}: ${asWritten === "" ? NOTHING : valueWords(name, value, asWritten, { ...view, isJudged: () => false, isShown: () => false })}`);
   };
   for (const [token] of body.matchAll(JSON_TOKEN)) {
     const inside = insides.at(-1);

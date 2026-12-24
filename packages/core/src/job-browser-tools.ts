@@ -7,8 +7,8 @@ import { addressKey, type AskToSend, type JobBrowser, type Look, type Note } fro
 import type { Control, FormSend, ReadPage } from "./job-browser-page.js";
 import { addressActs, saysItActs } from "./job-browser-policy.js";
 import { characters, type Hide } from "./job-browser-passwords.js";
-import { passwordDigest, typedInto } from "./job-browser-sends.js";
-import { addressWords, bodyWords, fromPage, isPlaceHidden, otherPasswordWords, pageView, quotedFromPage, typeWords, type SentView } from "./job-browser-words.js";
+import { oneLineEnd, passwordDigest, typedInto } from "./job-browser-sends.js";
+import { addressWords, bodyWords, fromPage, heldNote, isPlaceHidden, otherPasswordWords, pageView, QUESTION_VIEW, quotedFromPage, typeWords, type SentView } from "./job-browser-words.js";
 import { clip, fail, int, ok, resolveInside, str, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
 const MAX_ADDRESS_CHARS = 1_000;
@@ -46,9 +46,16 @@ function wordsOn({ words, named }: Control, maxChars?: number): string {
 
 const cookiesWords = (hasCookies: boolean | undefined): string => `, cookies: ${hasCookies ? "yes" : "no"}`;
 
-function sendsWords({ method, address, fields, hasCookies }: FormSend, view: SentView): string {
-  const values = fields.map(({ name, value }) => `${fromPage(view.hide(name), Infinity, "exact")}=${value === null ? PASSWORD : fromPage(view.hide(value), Infinity, "exact")}`);
-  return ` and send ${method} to ${fromPage(addressWords(address, view), Infinity)} with ${values.join(", ") || "no values"}${cookiesWords(hasCookies)}`;
+const controlWords = (control: Control, hide: Hide): string => `${wordsOn(control)}${heldNote(control.words, hide) || heldNote(control.named, hide)}`;
+
+const askedAddress = (address: string, hide: Hide): string => `${fromPage(addressWords(address, QUESTION_VIEW), Infinity)}${heldNote(address, hide)}`;
+
+const exactly = (text: string, hide: Hide): string => `${fromPage(text, Infinity, "exact")}${heldNote(text, hide)}`;
+
+function sendsWords({ method, address, fields, hasCookies }: FormSend, hide: Hide): string {
+  if (fields.reduce((sum, { value }) => sum + (value?.length ?? 0), address.length) > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
+  const values = fields.map(({ name, value }) => `${exactly(name, hide)}=${value === null ? PASSWORD : exactly(value, hide)}`);
+  return ` and send ${method} to ${askedAddress(address, hide)} with ${values.join(", ") || "no values"}${cookiesWords(hasCookies)}`;
 }
 
 function headersWords(headers: AddedHeader[], hide: Hide): string {
@@ -144,10 +151,10 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
   const open = async (url: URL, ctx: ToolContext, link?: Control): Promise<ToolResult> => {
     const why = whyAsk(url, link !== undefined && saysItActs(`${link.words} ${link.named}`));
     if (why !== null) {
-      const words = link ? ` It is the link ${wordsOn(hidden(link, hide))}. ${PAGE_WORDS_NOTE}` : "";
+      const words = link ? ` It is the link ${controlWords(link, hide)}. ${PAGE_WORDS_NOTE}` : "";
       if (words.length > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
       mustShowPlace(url.href);
-      if (!(await ask(ctx, `browser open ${hide(url.href)}`, `${why}${words}`))) return fail(NOT_ALLOWED);
+      if (!(await ask(ctx, `browser open ${url.href}${heldNote(url.href, hide)}`, `${why}${words}`))) return fail(NOT_ALLOWED);
       allowed.add(addressKey(url.href));
     }
     return show(await browser.open(url.href));
@@ -163,17 +170,19 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
     const isFormsPlace = sends !== undefined && originOf(address) === originOf(sends.address);
     const isHeld = (value: string): boolean => held.has(passwordDigest(value)) || (sends?.fields.some(({ digest }) => digest === passwordDigest(value)) ?? false);
     const hideInSending: Hide = (text) => browser.passwords.hide(text, Infinity, (password) => (isHeld(password) ? undefined : otherPasswordWords(password)));
+    const isJudged: SentView["isJudged"] = (name, value) => isFormsPlace && isRead(value) && sends.fields.some((field) => field.name === name && field.value !== null);
     const view: SentView = {
       hide: hideInSending,
       isHeld,
       isSeen: (value) => browser.passwords.has(value),
       otherWords: otherPasswordWords,
-      isJudged: (name, value) => isFormsPlace && isRead(value) && sends.fields.some((field) => field.name === name && field.value !== null),
+      isJudged,
+      isShown: (name, value) => isJudged(name, value) && sends!.fields.some((field) => field.name === name && field.value !== null && oneLineEnd(field.value) === oneLineEnd(value)),
     };
     const isFormsAddress = sends !== undefined && addressKey(address) === addressKey(sends.address);
     mustShowPlace(address);
     if (JSON.stringify(body).length + address.length > MAX_QUESTION_CHARS) throw new BrowserError(TOO_LONG);
-    const where = fromPage(addressWords(address, isFormsAddress ? { ...view, isJudged: () => true } : { ...view, isJudged: () => false }), Infinity);
+    const where = isFormsAddress ? askedAddress(address, hide) : fromPage(addressWords(address, { ...view, isJudged: () => false, isShown: () => false }), Infinity);
     const words = bodyWords(body, type, view);
     const isLines = Array.isArray(words);
     const lines = isLines && words.length ? `:\n${words.join("\n")}` : "";
@@ -237,7 +246,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
           return typeof url === "string" ? fail(url) : open(url, ctx, control);
         }
         if (control.does === "uploads") return fail("Files cannot be uploaded from this browser.");
-        if (!(await askToAct(ctx, `click ${wordsOn(hidden(control, hide))}${control.sends ? sendsWords(control.sends, pageView(browser.passwords)) : ""}`, address, control.sends))) return fail(NOT_ALLOWED);
+        if (!(await askToAct(ctx, `click ${controlWords(control, hide)}${control.sends ? sendsWords(control.sends, hide) : ""}`, address, control.sends))) return fail(NOT_ALLOWED);
         return show(await browser.click(n, askToSend(ctx, passwords, control.sends), control.sends));
       },
     },
@@ -255,7 +264,7 @@ export function jobBrowserTools(browser: JobBrowser, options: JobBrowserToolOpti
         if (control.does !== "types" && control.does !== "chooses") return fail(`Control ${n} is not a field or a choice.`);
         if (control.secret) return fail("That field is for a password, a code or a card number, which this browser never fills in. Say in your answer what the owner would have to do.");
         const sends = control.sends && typedInto(control.sends, control.field, text);
-        const what = `${control.does === "chooses" ? "choose" : "type"} ${fromPage(hide(text), Infinity, "exact")} in ${wordsOn(hidden(control, hide))}${submit ? (sends ? sendsWords(sends, pageView(browser.passwords)) : " and press Enter") : ""}`;
+        const what = `${control.does === "chooses" ? "choose" : "type"} ${exactly(text, hide)} in ${controlWords(control, hide)}${submit ? (sends ? sendsWords(sends, hide) : " and press Enter") : ""}`;
         if (!(await askToAct(ctx, what, address, sends))) return fail(NOT_ALLOWED);
         return show(await browser.type(n, text, submit, askToSend(ctx, passwords, sends), sends));
       },

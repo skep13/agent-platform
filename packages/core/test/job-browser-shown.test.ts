@@ -193,7 +193,7 @@ describe("a password a page was seen to hold", () => {
 describe("what is sent, as the owner reads it", () => {
   const seen = new SeenPasswords();
   seen.add(["hunter2", "later-one"]);
-  const view = (over: Partial<SentView> = {}): SentView => ({ hide: (text) => seen.hide(text), isHeld: (value) => value === "hunter2", isSeen: (value) => seen.has(value), otherWords: otherPasswordWords, isJudged: () => false, ...over });
+  const view = (over: Partial<SentView> = {}): SentView => ({ hide: (text) => seen.hide(text), isHeld: (value) => value === "hunter2", isSeen: (value) => seen.has(value), otherWords: otherPasswordWords, isJudged: () => false, isShown: () => false, ...over });
   const judged = view({ isJudged: (name) => name === "n" });
   const FORM = "application/x-www-form-urlencoded";
   const OTHER = "(a password, but not one the page held when you were asked";
@@ -208,6 +208,11 @@ describe("what is sent, as the owner reads it", () => {
 
   it("hides by the name what it does not know, also from a field that was shown", () => {
     expect(bodyWords("n=1&pwd=my+notes", FORM, view({ isJudged: () => true }))).toBe(`n=1&pwd=${OTHER}: 8 characters)`);
+  });
+
+  it("writes out what the owner was shown, also when the page holds it as a password, and says that it does", () => {
+    const again = view({ isJudged: () => true, isShown: (name, value) => name === "amount" && value === "hunter2" });
+    expect(bodyWords("amount=hunter2&to=hunter2", FORM, again)).toBe("amount=hunter2 (the page holds this, or a part of it, as a password)&to=(a password)");
   });
 
   it("shows JSON as lines of a name and a kind, also a name that comes twice, and no value", () => {

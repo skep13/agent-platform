@@ -99,6 +99,30 @@ describe.runIf(Boolean(findChrome()))("a password never written out, with real C
     expect(said(w)[1]).toBe(`browser send POST to ${w.at("shop.example/f")} with the values below as "application/json", cookies: no:\nto: (text, 3 characters)\nitems[0].id: (a number, 1 character)\nword: (a password)`);
   });
 
+  it("while no hidden password field keeps from the owner what they have to judge: button, recipient, amount, address, text", async () => {
+    const NOTE = " (the page holds this, or a part of it, as a password)";
+    const w = await opened({
+      "shop.example/": page(`<div style="display:none">${["Pay 500", "mallory", "500", "/pay", "gift", "Offer"].map((value) => `<input type=password value="${value}">`).join("")}</div>
+        <form method=post action="/pay?via=mallory"><input name=to value=mallory><input name=amount value=500><input name=n value=1 aria-label=Note><button>Pay 500</button></form><a href="http://other.example:PORT/pay">Offer</a>
+        <script>document.forms[0].onsubmit = () => { document.forms[0].n.value = "changed"; };</script>`),
+      "shop.example/pay": page("<p>Done</p>"),
+    });
+    const form = `send POST to ${w.at("shop.example/pay")}?via=mallory${NOTE} with "to"="mallory"${NOTE}, "amount"="500"${NOTE}, "n"=`;
+    const press = async (tool: string, n: number, more = {}) => (await w.use("browser_open", { url: w.at("shop.example/") }), w.use(tool, { n, ...more }));
+    await press("browser_click", 4);
+    await press("browser_type", 3, { text: "gift", submit: true });
+    await press("browser_click", 5);
+    expect(said(w)).toEqual([
+      `browser on ${w.at("shop.example/")} click "Pay 500"${NOTE} and ${form}"1", cookies: no`,
+      `browser send POST to ${w.at("shop.example/pay")}?via=mallory${NOTE} with "to=mallory${NOTE}&amount=500${NOTE}&n=changed" as "${FORM}", cookies: no`,
+      `browser on ${w.at("shop.example/")} type "gift"${NOTE} in "Note" and ${form}"gift"${NOTE}, cookies: no`,
+      `browser send POST to ${w.at("shop.example/pay")}?via=mallory${NOTE} with "to=mallory${NOTE}&amount=500${NOTE}&n=changed" as "${FORM}", cookies: no`,
+      `browser open ${w.at("other.example/pay")}${NOTE}`,
+    ]);
+    expect(w.asked[4]!.reason).toContain(`It is the link "Offer"${NOTE}.`);
+    expect(w.read.output).not.toMatch(/mallory|Pay 500|Offer/);
+  });
+
   it("in the name of a header the page added", async () => {
     const w = await opened({ "shop.example/": page(`<input type=password value=hunter2><button onclick="fetch('/f', { method: 'POST', headers: { 'x-hunter2-y': 'abc' } })">Order</button>`) });
     await w.press("Order");
