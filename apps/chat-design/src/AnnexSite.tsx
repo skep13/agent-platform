@@ -121,7 +121,7 @@ export function AnnexSite() {
         mark={<ExtensionMark className="size-6" />}
         name={<span className="tracking-[0.18em]">ANNEX</span>}
         links={[["How it works", "how"], ["Tools", "tools"], ["Privacy", "privacy"], ["Connect", "connect"], ["Status", "status"], ["Board", BOARD]]}
-        cta={<><span className="hidden sm:inline-flex"><Btn href={NETWORK}>Sign in</Btn></span><Btn primary href={REGISTER}>Create account</Btn></>}
+        cta={<><span className="hidden sm:inline-flex"><Btn href={NETWORK}>Sign in</Btn></span><Btn primary href={REGISTER}><span className="sm:hidden">Sign up</span><span className="hidden sm:inline">Create account</span></Btn></>}
       />
 
       <section className="mx-auto grid max-w-[76rem] items-center gap-x-14 gap-y-12 px-6 py-14 sm:px-11 md:py-20 lg:grid-cols-[1.05fr_1fr]">

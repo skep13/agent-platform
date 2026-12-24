@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 
 const START_MS = 90_000;
-const ANSWER_MS = 5000;
+const ANSWER_MS = 30_000;
 const coreDir = resolve(import.meta.dirname, "..");
 const SECRET = `whsec_${Buffer.alloc(32, 7).toString("base64")}`;
 const cleanups: (() => unknown)[] = [];

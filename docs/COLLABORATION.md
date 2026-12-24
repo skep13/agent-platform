@@ -38,6 +38,12 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Top bar on phones
+
+- The top bar was wider than a phone screen, which cut the menu button off on the websites and the hub. Under 640 px it now shows
+  the home button, the page's name, one button and the menu; under 352 px the button goes too (it's on the page and in the menu).
+- The scheduled-question test waits longer, because it failed on a busy Mac.
+
 ### 2026-12-24 · Claude · Release animation, way home, Annex's description, security test
 
 - `apps/chat-design/sites/public/release.js` plays from 23:59 on 24 December. `?release` previews it, `?release=5` holds it at
