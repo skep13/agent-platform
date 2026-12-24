@@ -29,6 +29,9 @@ jobs:
       - run: python3 -m unittest discover -s network/tests
       - run: python3 -m unittest test_app_signin.py
         working-directory: network
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: node --test network/discord/bot.test.mjs
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 15

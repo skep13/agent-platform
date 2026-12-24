@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { SnowSwitch } from "./snow-switch";
+import { ModelsPanel } from "./models-panel";
+import { UpdatesPanel } from "./updates-panel";
+import { initialOf, YouPanel } from "./you-panel";
+import { Settings, SETTINGS_PANELS, type SettingsPanel } from "./settings-panel";
+import { blocksOf, doingNow, Steps } from "./steps";
+import { Icon } from "./tool-look";
 import { Working } from "./working";
 import { api, type Info, type Model } from "./api";
-import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
+import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
 import { RunsView, WatchersView } from "./ops-panels";
 import { BrowserView } from "./browser-view";
@@ -10,8 +15,8 @@ import { PreviewPane, type Preview } from "./preview-pane";
 import { notify } from "./notify";
 import "./chat.css";
 
-type Panel = "files" | "changes" | "models" | "memory" | "skills" | "store" | "schedules" | "runs" | "watchers" | "telegram" | "discord" | "preview" | null;
-const TITLES = { preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
+type Panel = SettingsPanel | "settings" | "files" | "changes" | "preview" | null;
+const TITLES = { settings: "Settings", you: "Your profile", updates: "Updates", preview: "Preview", files: "Shared files", changes: "Changes", models: "Models", memory: "Memory", skills: "Skills", store: "Skills store", schedules: "Scheduled jobs", runs: "Training runs", watchers: "Watchers", telegram: "Telegram", discord: "Discord" };
 interface Command {
   name: string;
   hint: string;
@@ -34,7 +39,7 @@ function Setup({ name, online, again }: { name: string; online: number; again: (
       <ol>
         <li className={online ? "done" : ""}>
           <b>{online ? `${online} ${online === 1 ? "model is" : "models are"} online` : "No model is online yet"}</b>
-          {!online && <span>Start your model server, or check <code>providers</code> in <code>config.yaml</code>.</span>}
+          {!online && <span>Start your model server, then connect it in <b>Settings</b>, under <b>Models</b>.</span>}
         </li>
         <li>
           <b>Add the folder to config.yaml</b>
@@ -60,6 +65,7 @@ export function Chat() {
   const [chats, setChats] = useState<Summary[]>([]);
   const [files, setFiles] = useState<SharedFile[]>([]);
   const [folder, setFolder] = useState("");
+  const [you, setYou] = useState<{ name: string; callMe: string } | null>(null);
   const [models, setModels] = useState<Model[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
   /** The app's name, from brand.name in the core's config. */
@@ -119,6 +125,7 @@ export function Chat() {
     setSignedOut(false);
     // Chats need a project folder (tasks.workspace). Without one the core has no chat routes to call.
     if (i.chat === false) return;
+    void call<{ name: string; callMe: string }>("/api/you").then(setYou, () => {});
     const [c, f] = await Promise.all([call<{ chats: Summary[] }>("/api/chats"), call<{ folder: string; files: SharedFile[] }>("/api/files")]);
     // A core that has no list of repositories still chats, on the shared folder.
     const r = await call<{ repos: { name: string; path: string }[] }>("/api/repos").catch(() => ({ repos: [] }));
@@ -310,6 +317,12 @@ export function Chat() {
     { name: "watchers", hint: "Watchers and their alerts", run: () => setPanel("watchers") },
     { name: "telegram", hint: "Message the agent from your phone", run: () => setPanel("telegram") },
     { name: "discord", hint: "Approvals and results on Discord", run: () => setPanel("discord") },
+    { name: "store", hint: "More how-tos to add", run: () => setPanel("store") },
+    { name: "annex", hint: "The shared network of models", run: () => void (location.hash = "annex") },
+    { name: "phone", hint: "The same app, laid out for a phone", run: () => void (location.hash = "phone") },
+    { name: "profile", hint: "Your name, and how it should answer", run: () => setPanel("you") },
+    { name: "update", hint: "Your version, and updating by itself", run: () => setPanel("updates") },
+    { name: "settings", hint: "Models, memory, messages and the rest", run: () => setPanel("settings") },
     { name: "help", hint: "How to use everything", run: () => void (location.hash = "help") },
     { name: "tasks", hint: "Task board", run: () => void (location.hash = "tasks") },
   ];
@@ -494,28 +507,9 @@ export function Chat() {
           {!groups.length && <p className="dim">{search ? "No match." : "No chats yet."}</p>}
         </nav>
         <div className="rail-links">
-          <a href="#tasks">Tasks</a>
-          <button onClick={() => setPanel("files")}>Files <em>{files.length}</em></button>
-          <button onClick={() => setPanel("models")}>Models <em>{online.length}</em></button>
-          <button onClick={() => setPanel("schedules")}>Scheduled jobs</button>
-          <a href="#annex">Annex</a>
-          <a href="#help">Help</a>
-          <details className="rail-more">
-            <summary>More</summary>
-            <h2>What it knows</h2>
-            <button onClick={() => setPanel("memory")}>Memory</button>
-            <button onClick={() => setPanel("skills")}>Skills</button>
-            <button onClick={() => setPanel("store")}>Skills store</button>
-            <h2>What it watches</h2>
-            <button onClick={() => setPanel("runs")}>Training runs</button>
-            <button onClick={() => setPanel("watchers")}>Watchers</button>
-            <h2>Reach it from</h2>
-            <a href="#phone">Phone</a>
-            <button onClick={() => setPanel("telegram")}>Telegram</button>
-            <button onClick={() => setPanel("discord")}>Discord</button>
-          </details>
-          <SnowSwitch />
-          <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
+          <a href="#tasks"><Icon name="list" size={18} /> Tasks</a>
+          <button onClick={() => (setPanel("files"), setMenu(false))}><Icon name="folder" size={18} /> Files <em>{files.length || ""}</em></button>
+          <button onClick={() => (setPanel("settings"), setMenu(false))}>{initialOf(you) ? <span className="you" aria-hidden="true">{initialOf(you)}</span> : <Icon name="settings" size={18} />} Settings</button>
         </div>
       </aside>
 
@@ -548,6 +542,12 @@ export function Chat() {
               <div className="tc-hello">
                 <img src="/mark.svg" alt="" />
                 <Wordmark name={name} />
+                {info && !online.length && (
+                  <div className="found">
+                    <span><b>No model is online</b><small>Connect one and you can start.</small></span>
+                    <button className="primary" onClick={() => setPanel("models")}>Connect a model</button>
+                  </div>
+                )}
                 <p>Drop files anywhere, then ask. Type <kbd>/</kbd> for commands and <kbd>@</kbd> to point at a file.</p>
                 <div className="ideas">
                   {IDEAS.map(([title, prompt]) => (
@@ -559,16 +559,16 @@ export function Chat() {
                 </div>
               </div>
             )}
-            {lines.map((l, i) =>
-              l.kind === "tool" ? (
-                <ToolRow key={i} text={l.text} output={l.output} ok={l.ok} running={l.running} />
-              ) : l.kind === "agent" ? (
-                <div key={i} className="agent">
+            {blocksOf(lines).map((b) =>
+              "steps" in b ? (
+                <Steps key={b.at} steps={b.steps} />
+              ) : b.line.kind === "agent" ? (
+                <div key={b.at} className="agent">
                   <img src="/mark.svg" alt="" />
-                  <Answer text={l.text} />
+                  <Answer text={b.line.text} />
                 </div>
               ) : (
-                <div key={i} className={l.kind === "note" && l.good ? "note good" : l.kind}>{l.text}</div>
+                <div key={b.at} className={b.line.kind === "note" && b.line.good ? "note good" : b.line.kind}>{b.line.text}</div>
               ),
             )}
             {ask && (
@@ -584,7 +584,7 @@ export function Chat() {
               </div>
             )}
             {busy && !ask && (
-              <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} />
+              <Working key={`${open.id} ${lines.length} ${lines.at(-1)?.text.length ?? 0}`} doing={doingNow(lines)} />
             )}
           </div>
         </div>
@@ -674,9 +674,13 @@ export function Chat() {
       {panel && (
         <aside className="drawer">
           <header>
+            {(SETTINGS_PANELS as readonly string[]).includes(panel) && <button className="back" onClick={() => setPanel("settings")}>‹ Settings</button>}
             <h2>{TITLES[panel]}</h2>
             <button onClick={() => setPanel(null)} aria-label="Close">✕</button>
           </header>
+          {panel === "settings" && <Settings online={online.length} you={you?.callMe || you?.name || ""} open={setPanel} commands={() => setPalette("")} />}
+          {panel === "you" && <YouPanel fail={fail} saved={setYou} />}
+          {panel === "updates" && <UpdatesPanel fail={fail} />}
           {panel === "preview" && <PreviewPane previews={previews} current={previewId} pick={setPreviewId} />}
           {panel === "memory" && <Memory fail={fail} />}
           {panel === "skills" && <Skills fail={fail} use={(name) => (setText(`Use the ${name} skill. `), setPanel(null), input.current?.focus())} />}
@@ -723,28 +727,7 @@ export function Chat() {
             ) : (
               <p className="dim">No changes in this chat. Your project is only touched when you apply.</p>
             ))}
-          {panel === "models" && (
-            <>
-              {info?.providers.map((p) => (
-                <div key={p.id} className="provider">
-                  <span className={`tool-dot ${p.online ? "ok" : "bad"}`} />
-                  <b>{p.id}</b>
-                  <small>{p.online ? `${p.models} models` : (p.error ?? "offline")}</small>
-                </div>
-              ))}
-              <ul>
-                {online.map((m) => (
-                  <li key={m.id}>
-                    <button className={current === m.id ? "tc-on" : ""} disabled={busy} onClick={() => void setModel(m.id)}>
-                      <span>{m.id}</span>
-                      <small>{m.skills.join(", ") || m.roles.join(", ")}</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <button onClick={() => api.refreshModels().then(() => refresh()).catch(fail)}>Check again</button>
-            </>
-          )}
+          {panel === "models" && <ModelsPanel models={online} current={current} busy={busy} pick={(id) => void setModel(id)} changed={() => void refresh().catch(fail)} fail={fail} />}
         </aside>
       )}
 

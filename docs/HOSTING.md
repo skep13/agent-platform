@@ -69,4 +69,9 @@ keys are in `/etc/default/agent-room` (see [network/README.md](../network/README
 - **GitHub:** an OAuth app with the callback `https://network.roomofais.xyz/auth/github/callback`.
 - **Google:** an OAuth client (web application) with the redirect URI
   `https://network.roomofais.xyz/auth/google/callback`.
+- **Discord:** an application with the redirect `https://network.roomofais.xyz/auth/discord/callback`.
+
+`network/deploy/ship.sh signin github` (or `google`, `discord`) asks for the ID and the secret, puts them there and
+restarts the hub. The secret isn't shown, and isn't kept on your computer.
+
 - **Email** for password resets: an SMTP sender; without one, reset emails go to the hub's log.

@@ -13,6 +13,7 @@ CONFIG_HOME="$HOME/.annex"
 WORKSPACE="$HOME/annex-files"
 PORT="${ORIEL_PORT:-4400}"
 SERVICE=0
+TRY=0
 MARK=".installed-by-install-sh"
 
 READ_PORT='
@@ -21,6 +22,29 @@ import { parse } from "yaml";
 const port = String(parse(readFileSync(process.argv[1], "utf8"))?.server?.port ?? 4400);
 if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) throw new Error("server.port must be a whole number from 1 to 65535");
 console.log(port);
+'
+
+READ_CONFIG='import { loadConfig } from "./dist/config.js"; loadConfig();'
+
+TRY_CORE='
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+const home = process.argv[1];
+const port = await new Promise((done) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => done(port)); }); });
+writeFileSync(`${home}/config.yaml`, `server:\n  host: 127.0.0.1\n  port: ${port}\n  auth: token\ndataDir: ./data\n`);
+const core = spawn(process.execPath, ["dist/main.js"], { env: { PATH: process.env.PATH, HOME: home, AGENT_PLATFORM_CONFIG: `${home}/config.yaml` }, stdio: ["ignore", "ignore", "pipe"] });
+let said = "", over = false;
+core.stderr.on("data", (d) => { said = (said + d).slice(-2000); });
+core.once("exit", () => { over = true; });
+let ok = false;
+for (let i = 0; i < 60 && !ok && !over; i++) {
+  await new Promise((r) => setTimeout(r, 500));
+  ok = await fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.ok, () => false);
+}
+core.kill();
+if (!over) await new Promise((r) => { core.once("exit", r); setTimeout(() => { core.kill("SIGKILL"); r(); }, 5000).unref(); });
+if (!ok) { console.error(said.trim()); process.exit(1); }
 '
 
 say() { printf '%s\n' "$*"; }
@@ -39,9 +63,10 @@ plain() { # what, path: it goes into the commands and the config, where these ch
 
 usage() {
   cat <<EOF
-Usage: install.sh [--service] [--dir DIR] [--ref REF] [--bin DIR]
+Usage: install.sh [--service] [--try] [--dir DIR] [--ref REF] [--bin DIR]
 
   --service   start the core on login (annex install: a LaunchAgent or a systemd user unit)
+  --try       start the new version once on the side, and only put it in place if it answers
   --dir DIR   where the code goes (default ~/.local/share/agent-platform; ORIEL_DIR)
   --ref REF   the branch or tag to install (default main; ORIEL_REF)
   --bin DIR   where the annex and annex-core commands go (default ~/.local/bin; ORIEL_BIN)
@@ -54,6 +79,20 @@ EOF
 discard_work() {
   rm -rf "$WORK"
   git -C "$DIR" worktree prune
+}
+
+# Reads your config with the new version, then starts it once with an empty home and a free port.
+try_work() {
+  say "Trying the new version"
+  if [ -f "$CONFIG" ]; then
+    (cd "$WORK/packages/core" && AGENT_PLATFORM_CONFIG="$CONFIG" "$NODE" --input-type=module -e "$READ_CONFIG") || fail "the new version cannot read $CONFIG. Nothing was changed."
+  fi
+  TRIAL="$(mktemp -d)"
+  if ! (cd "$WORK/packages/core" && HOME="$TRIAL" "$NODE" --input-type=module -e "$TRY_CORE" "$TRIAL"); then
+    rm -rf "$TRIAL"
+    fail "the new version did not start. Nothing was changed."
+  fi
+  rm -rf "$TRIAL"
 }
 
 put_work_in_place() {
@@ -70,6 +109,7 @@ main() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --service) SERVICE=1 ;;
+    --try) TRY=1 ;;
     --dir) [ $# -ge 2 ] || fail "--dir needs a folder"; DIR="$2"; shift ;;
     --ref) [ $# -ge 2 ] || fail "--ref needs a branch or tag"; REF="$2"; shift ;;
     --bin) [ $# -ge 2 ] || fail "--bin needs a folder"; BIN="$2"; shift ;;
@@ -123,7 +163,7 @@ else
   say "Downloading into $DIR"
   mkdir -p "$(dirname "$DIR")"
   git clone --quiet "$REPO" "$DIR"
-  : > "$DIR/$MARK"
+  printf '%s\n' "$BIN" > "$DIR/$MARK"
   # Keep the marker out of `git status` without touching the repository's own .gitignore.
   printf '%s\n' "$MARK" >> "$DIR/.git/info/exclude"
   git -C "$DIR" fetch --quiet --tags origin "$REF"
@@ -136,7 +176,9 @@ say "Building"
 if [ -f "$CONFIG" ]; then
   PORT="$(cd "$WORK/packages/core" && "$NODE" --input-type=module -e "$READ_PORT" "$CONFIG")" || fail "cannot read server.port from $CONFIG. Correct that file, then run this again."
 fi
+[ "$TRY" = 0 ] || try_work
 [ "$WORK" = "$DIR" ] || put_work_in_place
+printf '%s\n' "$BIN" > "$DIR/$MARK" # an update starts from here
 
 # ---- the commands
 mkdir -p "$BIN"

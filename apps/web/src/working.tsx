@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 
 /** What to say after this many seconds without anything new from the model. */
-export function waitingText(seconds: number): string {
-  if (seconds < 10) return "Working";
+export function waitingText(seconds: number, doing = "Working"): string {
+  if (seconds < 10) return doing;
   const time = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
-  return seconds < 45 ? `Working, ${time}` : `Waiting for the model, ${time}. It may be loading, or busy with other work.`;
+  return seconds < 45 ? `${doing}, ${time}` : `Waiting for the model, ${time}. It may be loading, or busy with other work.`;
 }
 
 /** Shown while a chat is busy. Give it a new key whenever something arrives, so the count starts again. */
-export function Working() {
+export function Working({ doing }: { doing?: string }) {
   const [since] = useState(() => Date.now());
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
@@ -16,8 +16,8 @@ export function Working() {
     return () => clearInterval(timer);
   }, [since]);
   return (
-    <div className="working">
-      <span className="orbit" /> {waitingText(seconds)}
+    <div className="working" role="status">
+      <span className="orbit" /> {waitingText(seconds, doing)}
     </div>
   );
 }

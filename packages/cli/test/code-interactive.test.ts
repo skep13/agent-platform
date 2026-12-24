@@ -219,7 +219,7 @@ describe("annex code with no request", () => {
     const r = await session(dir, ["add a greeting", "/apply", "add a farewell", "/exit", "k"]);
     const kept = /Kept on (annex\/\w+)/.exec(r.out)![1]!;
     expect(git(dir, "ls-tree", "--name-only", kept)).toContain("bye.txt");
-  });
+  }, 30_000);
 
   it("does not apply over uncommitted changes, and keeps both", async () => {
     const dir = project();

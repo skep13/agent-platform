@@ -85,7 +85,7 @@ describe("generated files", () => {
     expect(plist).toContain(`<string>${envFile()}</string>`);
     expect(plist).toContain("<key>SuccessfulExit</key>\n    <false/>");
     expect(plist).toContain("<key>ThrottleInterval</key>");
-    expect(plist).not.toContain("EnvironmentVariables");
+    expect(plist).not.toContain("AGENT_PLATFORM_CONFIG");
     expect(plist).not.toMatch(/token/i);
   });
 
@@ -95,7 +95,7 @@ describe("generated files", () => {
     expect(plist).toContain("<string>/Users/A &amp; B/node</string>");
     expect(plist).toContain("<string>/Users/A &amp; B/&lt;core&gt;/it&apos;s/dist/main.js</string>");
     expect(plist).toContain("<string>/c/&quot;x&quot; &amp; y.yaml</string>");
-    expect(buildLaunchAgentPlist(hostFor("darwin"), "/c.yaml")).toContain("<key>EnvironmentVariables</key>\n  <dict>\n    <key>AGENT_PLATFORM_CONFIG</key>\n    <string>/c.yaml</string>");
+    expect(buildLaunchAgentPlist(hostFor("darwin"), "/c.yaml")).toContain("<key>EnvironmentVariables</key>\n  <dict>\n    <key>ANNEX_SERVICE</key>\n    <string>1</string>\n    <key>AGENT_PLATFORM_CONFIG</key>\n    <string>/c.yaml</string>");
     expect(escapeXml("<&>\"'")).toBe("&lt;&amp;&gt;&quot;&apos;");
   });
 });

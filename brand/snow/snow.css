@@ -8,12 +8,12 @@ html.snow { background: var(--bg); --snow-near: url(flakes-dark.svg); --snow-far
 html.snow body { background: transparent; }
 html.snow::before, html.snow::after {
   content: ""; position: fixed; z-index: -1; pointer-events: none;
-  mask-image: linear-gradient(90deg, #000 8%, rgb(0 0 0 / 0.45) 30% 70%, #000 92%); /* thinner in the middle, where the text is */
+  mask-image: linear-gradient(90deg, #000 8%, rgb(0 0 0 / 0.36) 30% 70%, #000 92%); /* thinner in the middle, where the text is */
 }
 html.snow::before { inset: -360px -40px 0; background: var(--snow-far); animation: snow-far 48s linear infinite, snow-sway 17s ease-in-out infinite alternate; }
-html.snow::after { inset: -480px -40px 0; background: var(--snow-near); animation: snow-near 34s linear infinite, snow-sway 11s ease-in-out infinite alternate-reverse; }
+html.snow::after { inset: -660px -40px 0; background: var(--snow-near); animation: snow-near 46s linear infinite, snow-sway 11s ease-in-out infinite alternate-reverse; }
 @keyframes snow-far { to { transform: translateY(360px); } }
-@keyframes snow-near { to { transform: translateY(480px); } }
+@keyframes snow-near { to { transform: translateY(660px); } }
 @keyframes snow-sway { from { translate: -24px 0; } to { translate: 24px 0; } }
 @media (prefers-reduced-motion: reduce) { html.snow::before, html.snow::after { animation: none; } }
 @media print { html.snow::before, html.snow::after { display: none; } }
