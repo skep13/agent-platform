@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, statSync, writeFileSync, type Stats } from "node:fs";
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
+import { replaceFile } from "./replace-file.js";
 
 export const OWNER_TOKEN_BYTES = 32;
 export const OWNER_TOKEN_FILE = "owner-token";
@@ -123,7 +124,7 @@ function withFile<T>(fd: number, use: (fd: number) => T): T {
   }
 }
 
-function readTextIfPresent(path: string): string | undefined {
+export function readTextIfPresent(path: string): string | undefined {
   let fd: number;
   try {
     fd = openRegular(path, constants.O_RDONLY);
@@ -134,7 +135,7 @@ function readTextIfPresent(path: string): string | undefined {
   return withFile(fd, (open) => readFileSync(open, "utf8"));
 }
 
-function writePrivateFile(path: string, content: string): void {
+export function writePrivateFile(path: string, content: string): void {
   const tmp = `${path}.tmp`;
   refuseLink(path);
   const fd = openRegular(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC, PRIVATE_FILE_MODE);
@@ -142,7 +143,7 @@ function writePrivateFile(path: string, content: string): void {
     writeFileSync(open, content);
     if (isPosix()) fchmodSync(open, PRIVATE_FILE_MODE);
   });
-  renameSync(tmp, path);
+  replaceFile(tmp, path);
 }
 
 function createOwnerToken(path: string): string {
@@ -259,7 +260,7 @@ export class Auth {
     return this.tokens.map(({ name, createdAt }) => ({ name, createdAt }));
   }
 
-  createToken(name: string): CreatedToken {
+  checkNewName(name: string): void {
     if (!TOKEN_NAME.test(name)) {
       throw new TokenNameError("A token name is 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit", "invalid");
     }
@@ -268,6 +269,10 @@ export class Auth {
     if (this.tokens.some((t) => t.name.toLowerCase() === lower)) {
       throw new TokenNameError(`A token named "${name}" already exists`, "taken");
     }
+  }
+
+  createToken(name: string): CreatedToken {
+    this.checkNewName(name);
     const token = newSecret();
     const createdAt = new Date().toISOString();
     const next = [...this.tokens, { name, createdAt, hash: sha256(token).toString("hex") }];

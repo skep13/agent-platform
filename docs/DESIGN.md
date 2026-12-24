@@ -46,7 +46,7 @@ accounts. In order of priority:
 | Terminal client + HTTP API | Hand off work from a terminal, scripts or CI; follow steps; approve; stop | M1 |
 | Web panel | Tasks, queue, runs, previews, review and settings | M0 onwards |
 | Phone app (installable web app) | Inbox of approvals, ask, follow tasks, push notifications | M2 |
-| Chat connectors (Discord, Slack, Telegram) | Optional: requests, updates and approval buttons in apps you already use | M2 |
+| Chat connectors (Discord, Slack, Telegram, Matrix, signed webhook) | Optional: requests, updates and approval buttons in apps you already use | M2 |
 | Desktop app (Tauri) | The web panel as an app, with notifications | M4 |
 | Native phone app (Tauri mobile) | Face ID to approve, share-to, widgets | M5 |
 

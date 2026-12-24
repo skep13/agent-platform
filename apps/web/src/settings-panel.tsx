@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { SnowSwitch } from "./snow-switch";
 import { Icon } from "./tool-look";
 
-export const SETTINGS_PANELS = ["you", "updates", "models", "schedules", "memory", "skills", "store", "runs", "watchers", "telegram", "discord"] as const;
+export const SETTINGS_PANELS = ["you", "updates", "models", "schedules", "memory", "skills", "store", "runs", "watchers", "secrets", "phone", "telegram", "discord"] as const;
 export type SettingsPanel = (typeof SETTINGS_PANELS)[number];
 
 /** Everything that isn't a chat, a task or a file, each with what it is for. */
@@ -38,8 +38,13 @@ export function Settings({ online, you, open, commands }: { online: number; you:
         {panel("watchers", "search", "Watchers", "Tells you when something changes")}
       </section>
       <section>
+        <h2>What it may use</h2>
+        {panel("secrets", "key", "Secrets", "Keys it can use but never see")}
+      </section>
+      <section>
         <h2>Reach it from</h2>
         <a href="#phone">{inside("keyboard", "Phone", "The same app, laid out for a phone")}</a>
+        {panel("phone", "phone", "Phone app", "Pair the Android or iPhone app with a code")}
         {panel("telegram", "hand", "Telegram", "Message it from anywhere")}
         {panel("discord", "hand", "Discord", "Approvals and results in a server")}
       </section>

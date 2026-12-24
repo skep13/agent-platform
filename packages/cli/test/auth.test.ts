@@ -101,8 +101,19 @@ describe("where the token comes from", () => {
 
   it("reads --token from the command line and rejects an empty one", () => {
     expect(parseInvocation(["list", "--token", "abc"], {}).token).toBe("abc");
+    expect(parseInvocation(["list", "--token=-a-c"], {}).token).toBe("-a-c");
     expect(parseInvocation(["list"], {}).token).toBeUndefined();
     expect(() => parseInvocation(["list", "--token", " "], {})).toThrow(/--token/);
+  });
+
+  it("takes a token that starts with -, which one in 64 does, but not an option in its place", () => {
+    for (const token of [`-${"a".repeat(42)}`, `--${"a".repeat(41)}`]) {
+      expect(parseInvocation(["list", "--token", token], {}).token).toBe(token);
+      expect(parseInvocation(["--token", token, "list", "--json"], {})).toMatchObject({ token, json: true });
+    }
+    expect(() => parseInvocation(["list", "--token"], {})).toThrow(/argument missing/);
+    for (const next of ["--json", "-h", `-${"a".repeat(19)}`]) expect(() => parseInvocation(["list", "--token", next], {}), next).toThrow(/--token/);
+    expect(() => parseInvocation(["message", "abc", "--", "--token", `-${"a".repeat(42)}`], {})).toThrow(/takes <id> <note>|got 3/);
   });
 });
 
@@ -121,7 +132,7 @@ describe("annex against a core that wants a token", () => {
   });
 
   it("works with --token", async () => {
-    expect((await cli(["list", "--token", owner()], core.url)).code).toBe(0);
+    expect((await cli(["list", `--token=${owner()}`], core.url)).code).toBe(0);
   });
 
   it("works with ANNEX_TOKEN", async () => {

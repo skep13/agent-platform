@@ -18,6 +18,7 @@ const JOINING_SCRIPTS = ["Arab", "Deva", "Beng", "Gujr", "Guru", "Orya", "Taml",
 const tagged = (letters: string): string => Array.from(letters, (letter) => String.fromCodePoint(TAG_BASE_CODE + letter.charCodeAt(0))).join("");
 const SUBDIVISION_FLAG_SEQUENCES = SUBDIVISION_FLAGS.map((flag) => `${BLACK_FLAG}${tagged(flag)}${TAG_END}`).join("|");
 const KEPT_SEQUENCE_OR_INVISIBLE = new RegExp(`[${INVISIBLE}]|${SUBDIVISION_FLAG_SEQUENCES}`, "gu");
+const HIDDEN_IN_JSON = new RegExp(`[\\u007f-\\u009f\\u2028\\u2029${INVISIBLE}]`, "gu");
 const INVISIBLE_CHARACTER = new RegExp(`^[${INVISIBLE}]$`, "u");
 const VISIBLE_BASE = new RegExp(`^[^\\s\\p{Cc}${INVISIBLE}]$`, "u");
 const LETTER_OR_MARK = /^[\p{L}\p{M}]$/u;
@@ -106,3 +107,7 @@ function showInvisible(match: string, at: number, text: string): string {
 
 export const printable = (text: string): string =>
   text.replace(CRLF, "\n").replace(CONTROL_CHARACTER, (character) => CONTROL_MARKERS.get(character)!).replace(KEPT_SEQUENCE_OR_INVISIBLE, showInvisible);
+
+const unitEscape = (unit: string): string => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`;
+
+export const printableJson = (value: unknown): string => JSON.stringify(value).replace(HIDDEN_IN_JSON, (character) => character.split("").map(unitEscape).join(""));

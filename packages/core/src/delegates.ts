@@ -1,6 +1,8 @@
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readdirSync, readFileSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join, win32 } from "node:path";
+import { commandsNeedShield, shield } from "./jail.js";
+import { noteUnshielded } from "./running.js";
 
 /**
  * A command-line agent the person already has signed in, such as Claude Code. Running a task
@@ -13,7 +15,10 @@ export interface DelegateSpec {
   /** Arguments, with {task} replaced by the task text. */
   args: string[];
   description: string;
+  hasOwnSignIn?: boolean;
 }
+
+export const NO_DELEGATE = "It needs its own sign-in, and while a secret is stored no agent's command can see one. Use another worker, or remove the stored secrets first (annex secrets).";
 
 export const BUILT_IN_DELEGATES: DelegateSpec[] = [
   {
@@ -21,6 +26,7 @@ export const BUILT_IN_DELEGATES: DelegateSpec[] = [
     command: "claude",
     args: ["-p", "{task}", "--permission-mode", "acceptEdits", "--output-format", "text"],
     description: "Claude Code, with your own Claude sign-in. It edits files in the worktree.",
+    hasOwnSignIn: true,
   },
 ];
 
@@ -174,9 +180,13 @@ export interface DelegateResult {
 /** Runs the delegate on a task inside the worktree. Our own API keys are not passed to it. */
 export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts: { signal?: AbortSignal; onText?: (t: string) => void; timeoutMs?: number } = {}): Promise<DelegateResult> {
   return new Promise((resolve, reject) => {
+    if (spec.hasOwnSignIn && commandsNeedShield()) throw new Error(`${spec.name} was not started. ${NO_DELEGATE}`);
     const env = delegateEnv(process.env);
-    const launch = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
-    const child = spawn(launch.command, launch.args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    const direct = resolveLaunch(locateCommand(spec.command, env.PATH ?? ""), spec.args.map((a) => a.split("{task}").join(task)));
+    const shielded = commandsNeedShield() ? shield(direct.command, direct.args, cwd) : null;
+    const launch = shielded ? { ...direct, command: shielded.file, args: shielded.args } : direct;
+    const child = spawn(launch.command, launch.args, { cwd, env: { ...env, ...shielded?.env }, stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: launch.windowsVerbatimArguments });
+    if (shielded === null) noteUnshielded(`${spec.name}: ${task}`, child);
     let output = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs ?? 20 * 60_000);
     const onAbort = () => child.kill("SIGKILL");
@@ -189,10 +199,12 @@ export function runDelegate(spec: DelegateSpec, task: string, cwd: string, opts:
     child.stderr.on("data", (d: Buffer) => (output += d.toString("utf8")));
     child.on("error", (e) => {
       clearTimeout(timer);
+      shielded?.done();
       reject(new Error(`Could not start ${spec.command}: ${e.message}`));
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      shielded?.done();
       opts.signal?.removeEventListener("abort", onAbort);
       resolve({ output: output.trim(), code });
     });

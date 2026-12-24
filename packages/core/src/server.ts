@@ -8,10 +8,13 @@ import { Hono, type Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, deleteCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
+import { parseJobBrowser } from "./job-browser-policy.js";
 import { previewPolicy } from "./previews.js";
+import { mountPairing } from "./pairing-routes.js";
+import type { PairingCodes } from "./pairing.js";
 import { SESSION_COOKIE, SESSION_SECONDS, TokenNameError, TokenSaveError, type Auth, type Principal } from "./auth.js";
 import { addAllowedHost, AllowedHostError, HOST_NAME, SKILLS, type Config, type Skill } from "./config.js";
-import type { Registry } from "./registry.js";
+import type { Model, Registry } from "./registry.js";
 import { dropDir, listDrop, MAX_FILE_BYTES, saveDrop } from "./dropbox.js";
 import type { Assistant } from "./assistant.js";
 import { DiscordError } from "./discord.js";
@@ -20,13 +23,14 @@ import { VERSION } from "./updates.js";
 import { readYou, writeYou, YOU_LIMITS } from "./you.js";
 import { defaultStoreDir, decideStoreEntry, installStoreEntry, listStore, readStoreEntry, runStoreCheck } from "./skill-store.js";
 import { ScheduleError } from "./schedules.js";
-import { BROWSER_VIEW, type Browser, type OwnerInput } from "./browser.js";
+import { BROWSER_VIEW, BrowserError, type Browser, type OwnerInput } from "./browser.js";
 import { jailAvailable, jailName } from "./jail.js";
 import { TelegramError } from "./telegram.js";
 import { ChatStateError, type ChatEvent, type ChatService, type Mode } from "./chat-service.js";
 import { APPLY_MODES, type ApplyMode } from "./sandbox.js";
 import { COMMENT_HASH, REVIEW_COMMENT_ID, type ChosenComment } from "./github.js";
 import { TIER_LEVELS, type TierLevel } from "./safety.js";
+import { WebPolicyError } from "./web-policy.js";
 import { PRIORITIES, type Priority } from "./queue.js";
 import { TaskStateError, UNSETTLED, uploadsOf, type Task, type TaskEvent, type TaskOptions, type TaskStore } from "./tasks.js";
 import { withPdfText } from "./pdf-text.js";
@@ -39,6 +43,7 @@ import { DATA_LEVELS, isDataLevel, readProviderRule, type ProviderRule } from ".
 import { OWNER_NAME } from "./guard.js";
 import { DEFAULT_APPROVALS, ownsItem, ProjectError, projectView, type ApprovalAction, type ItemOwner, type ProjectStore } from "./projects.js";
 import type { DoctorCheck } from "./ops-doctor.js";
+import type { WebhookReceiver } from "./webhook.js";
 
 const DATA_LEVEL_PROBLEM = `data must be ${DATA_LEVELS.map((l) => `"${l}"`).join(", ")}`;
 const PROJECT_STATUS = { invalid: 400, not_found: 404, conflict: 409 } as const;
@@ -152,7 +157,9 @@ const PUBLIC_ROUTES = [
   { method: "POST", path: "/api/login" },
   { method: "POST", path: "/api/logout" },
   { method: "GET", path: "/api/core-proof" },
+  { method: "POST", path: "/api/pair" },
 ];
+const WEBHOOK_PATH = "/api/connectors/webhook";
 const SHARED_PAGE = /^\/api\/shared\/[^/]+$/;
 const PROOF_PART = /^[0-9a-f]{64}$/;
 const BEARER = /^Bearer\s+(\S+)\s*$/i;
@@ -165,6 +172,8 @@ export type RouteMount = (app: Hono<Env>) => void;
 export interface AppExtras {
   mounts?: RouteMount[];
   push?: PushService;
+  webhook?: WebhookReceiver;
+  pairing?: PairingCodes;
   doctorChecks?: () => Promise<DoctorCheck[]>;
 }
 
@@ -217,6 +226,14 @@ function isOwnOrigin(origin: string | undefined, requestHost: string, allowedHos
   return parsed.host === requestHost.toLowerCase() || isListed(parsed, allowedHosts);
 }
 
+const BROWSER_TIERS: (TierLevel | undefined)[] = [undefined, "commands", "ask"];
+
+function browserMisfit(options: TaskOptions, wanted: Model | undefined): string | null {
+  if (options.skill !== "code") return 'only a coding job can have a browser: give skill "code" with it';
+  if (!BROWSER_TIERS.includes(options.tier)) return `a ${options.tier} job cannot have a browser: use the tier "commands" or "ask"`;
+  return wanted && subscriptionId(wanted.id) ? `${wanted.id} runs its own tools, so it cannot use the browser: choose another model` : null;
+}
+
 export function createApp(config: Config, registry: Registry, tasks: TaskStore, auth?: Auth, chats?: ChatService, assistant?: Assistant & { home: string }, storeDir?: string, home?: string, configPath: string | null = null, connectors?: ConnectorRegistry, evals?: EvalRunner, projects?: ProjectStore, extras: AppExtras = {}): Hono<Env> {
   if (config.server.auth === "token" && !auth) throw new Error("createApp needs an Auth when server.auth is \"token\"");
   const app = new Hono<Env>();
@@ -255,6 +272,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     if (c.req.method === "POST" && c.req.path.startsWith("/api/hooks/")) return next();
     // So does a preview: its id is unguessable, and its pages run sandboxed with no cookies.
     if (c.req.method === "GET" && c.req.path.startsWith("/api/previews/")) return next();
+    if (extras.webhook && c.req.method === "POST" && c.req.path === WEBHOOK_PATH) return next();
     if (c.req.method === "GET" && SHARED_PAGE.test(c.req.path)) return next();
     const header = c.req.header("authorization");
     const presented = bearerToken(header);
@@ -447,6 +465,17 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
     }
   }));
 
+  const { webhook } = extras;
+  if (webhook) {
+    app.post(WEBHOOK_PATH, limitBody, async (c) => {
+      const body = await c.req.text();
+      const reply = webhook.accept({ id: c.req.header("webhook-id"), timestamp: c.req.header("webhook-timestamp"), signature: c.req.header("webhook-signature"), body });
+      return c.json(reply.body, reply.status);
+    });
+  }
+
+  mountPairing(app, { auth: tokenAuth, server: config.server, tokenEnded: (name) => projects?.dropToken(name), ...(extras.pairing ? { codes: extras.pairing } : {}) });
+
   app.get("/api/info", (c) =>
     c.json({ name: config.brand.name, version: VERSION, auth: config.server.auth, chat: chats !== undefined, providers: registry.providers(), slots: registry.slots(), ...(connectors ? { connectors: connectors.status() } : {}) }),
   );
@@ -637,7 +666,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
   app.post("/api/tasks", limitBodyWithFiles, async (c) => {
     const read = await readBodyWithFiles(c);
     if (!read.ok) return c.json({ error: BODY_TOO_LARGE }, 413);
-    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; budget?: unknown; project?: unknown; files?: unknown };
+    const body = read.body as { prompt?: unknown; repo?: unknown; model?: unknown; skill?: unknown; interactive?: unknown; review?: unknown; container?: unknown; tier?: unknown; priority?: unknown; data?: unknown; providers?: unknown; budget?: unknown; project?: unknown; browser?: unknown; files?: unknown };
     const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
     if (!prompt) return c.json({ error: "prompt is required" }, 400);
     if (prompt.length > 20_000) return c.json({ error: "prompt is too long" }, 413);
@@ -717,11 +746,34 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       }
       options.project = usable.id;
     }
+    if (body.browser !== undefined) {
+      if (!heldByOwner(c)) return ownerTokenOnly(c, "give a job a browser");
+      const problem = tasks.browserProblem() ?? browserMisfit(options, options.model ? tasks.findModel(options.model) : undefined);
+      if (problem) return c.json({ error: problem }, 400);
+      try {
+        options.browser = parseJobBrowser(body.browser);
+      } catch (e) {
+        if (!(e instanceof WebPolicyError)) throw e;
+        return c.json({ error: e.message }, 400);
+      }
+    }
     try {
       return c.json(tasks.withQueue(tasks.create(prompt, options, c.get("principal"), files, tokenStampOf(c.get("principal")))), 201);
     } catch (e) {
       if (!(e instanceof UploadError)) throw e;
       return uploadRefusal(c, e);
+    }
+  });
+
+  app.get("/api/tasks/:id/browser/picture", async (c) => {
+    if (!heldByOwner(c)) return ownerTokenOnly(c, "watch a job's browser");
+    try {
+      const picture = await tasks.browserPicture(c.req.param("id"));
+      return c.body(new Uint8Array(picture), 200, { "content-type": "image/jpeg", "x-content-type-options": "nosniff", "cache-control": "private, no-store" });
+    } catch (e) {
+      if (e instanceof BrowserError) return c.json({ error: e.message }, 409);
+      if (!(e instanceof TaskStateError)) throw e;
+      return c.json({ error: e.message }, STATUS_OF_KIND[e.kind]);
     }
   });
 
@@ -1186,6 +1238,7 @@ export function createApp(config: Config, registry: Registry, tasks: TaskStore, 
       add("Sandbox", jailAvailable(), jailAvailable() ? `Unattended commands run in ${jailName()}.` : "No sandbox here: scheduled jobs and Telegram can read and search, but commands are refused.");
       const ledgerProblem = registry.subscriptions.ledgerProblem;
       if (ledgerProblem) add("Subscriptions", false, ledgerProblem);
+      for (const problem of registry.subscriptions.problems()) add("Subscriptions", false, problem);
       const mem = readMemory(home).length;
       add("Memory", mem < MEMORY_MAX * 0.9, `${mem} of ${MEMORY_MAX} characters used`);
       const pending = listPending(home);

@@ -20,11 +20,16 @@ import { DEFAULT_CONTAINER, detectRuntime, NO_RUNTIME_NOTICE, removeTaskContaine
 import { ActionLog, type ActionEntry } from "./actions.js";
 import { ANY_MODEL, DEFAULT_QUEUE, JobQueue, type Priority, type QueuePlace, type QueueSettings, type QueueSnapshot } from "./queue.js";
 import { asksEveryTime, levelOf, toolsAllowed, toolTier, type Tier, type TierLevel } from "./safety.js";
+import { JobBrowser, type JobBrowserNews } from "./job-browser.js";
+import type { AddressRules, JobBrowserAccess, JobBrowserSettings } from "./job-browser-policy.js";
+import { JOB_BROWSER_NOTE, jobBrowserTools } from "./job-browser-tools.js";
 import { profileFor } from "./profiles.js";
-import { createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
+import type { Lookup } from "./web-policy.js";
+import { BROWSER_JOB_PREVIEW_NOTE, createPreviewTool, JOB_PREVIEW_NOTE, type Preview, type PreviewStore } from "./previews.js";
 import { findFiles, searchText } from "./tools-extra.js";
 import { classifyCommand, DEFAULT_COMMAND_POLICY, TOOLS, type ApproveFn, type Tool } from "./tools.js";
 import type { AgentStep } from "./agent.js";
+import type { SecretDesk, SecretUser } from "./secret-tools.js";
 import { subscriptionId, SubscriptionRefusedError, type SubscriptionUsage } from "./subscriptions.js";
 import type { Principal } from "./auth.js";
 import { asksForCloud, cloudOffer, cloudQuestion, cloudRefused, consentCovers, consentTo, moveCommand, moveQuestion, readConsent, type CloudConsent } from "./cloud-consent.js";
@@ -91,6 +96,8 @@ export type TaskEvent =
   /** What the job changed so far, against where it started. */
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: Preview }
+  | { type: "secret"; at: string; name: string; use: string }
+  | ({ type: "browser"; at: string } & JobBrowserNews)
   /** The worker wants to run a command outside the allowlist and waits for the owner. */
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: Tier }
   | { type: "approval_answer"; at: string; id: string; decision: ApprovalDecision; by?: string; note?: string }
@@ -130,6 +137,7 @@ export interface TaskOptions {
   providers?: ProviderRule;
   budget?: TaskBudget;
   project?: string;
+  browser?: JobBrowserAccess;
 }
 
 export interface QueuedTask extends Task {
@@ -142,6 +150,7 @@ export interface RemoteApprover {
   confirm(question: string, settled: AbortSignal, ownerOnly: boolean): Promise<{ yes: boolean; who: string }>;
 }
 
+const BROWSING_MAX_TURNS = 40;
 const APPROVAL_TIMEOUT_MS = 10 * 60_000;
 const REMOTE_CHECK_MS = 1_000;
 const MS_PER_MINUTE = 60_000;
@@ -286,6 +295,16 @@ export interface AgentSettings {
   githubToken?: TokenSource;
   instance?: string;
   previews?: PreviewStore;
+  browser?: JobBrowserSetup;
+}
+
+export interface JobBrowserSetup {
+  settings: JobBrowserSettings;
+  chrome: string | undefined;
+  profiles: string;
+  corePort?: number;
+  lookup?: Lookup;
+  rules?: AddressRules;
 }
 
 export interface PullRequestOptions {
@@ -567,9 +586,11 @@ export class TaskStore extends EventEmitter {
   private alwaysFromTokens = new Map<string, Set<string>>();
   private actions: ActionLog;
   private runtimes = new Map<string, ContainerRuntime>();
+  private browsers = new Map<string, JobBrowser>();
   private remote?: RemoteApprover;
   private isQuiet: () => boolean = () => false;
   private projects?: ProjectStore;
+  private secrets?: SecretDesk;
   readonly guard: Guard;
   private uploads: UploadStore;
   private tokenBytes = new Map<string, number>();
@@ -660,7 +681,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private workerAmong(task: Task, skill: Skill, barred: string[]): Model | undefined {
-    return this.agent ? this.registry.pickTaskWorker(skill, this.ownersOwn(task), barred) : this.registry.pick("worker", skill, barred);
+    return this.agent ? this.registry.pickTaskWorker(skill, this.maySubscribe(task), barred) : this.registry.pick("worker", skill, barred);
   }
 
   private freeOverflowModel(task: Task, skill: Skill, isWanted: (model: string) => boolean): Model | undefined {
@@ -678,7 +699,7 @@ export class TaskStore extends EventEmitter {
     if (!offer) return undefined;
     const job = this.jobOf(task);
     const question = moveQuestion(offer, { task: task.id.slice(0, SHORT_ID_CHARS), from, waitedMinutes: Math.round(waitedMs / MS_PER_MINUTE), data: job.data, cost: this.guard.likelyCost(offer, job) });
-    await this.askOwner(task, signal, question, "service", false, waiting);
+    await this.askOwner(task, signal, question, "service", false, { signal: waiting, why: "nobody (it got its own turn)" });
     return approved();
   }
 
@@ -838,6 +859,7 @@ export class TaskStore extends EventEmitter {
   }
 
   close(): void {
+    for (const id of this.browsers.keys()) this.running.get(id)?.abort();
     this.persistence?.close();
   }
 
@@ -848,6 +870,31 @@ export class TaskStore extends EventEmitter {
 
   useProjects(projects: ProjectStore): void {
     this.projects = projects;
+  }
+
+  useSecrets(secrets: SecretDesk): void {
+    this.secrets = secrets;
+  }
+
+  private readonly hide = (text: string): string => this.secrets?.mask.hide(text) ?? text;
+
+  private hideIn<T>(value: T): T {
+    return this.secrets?.mask.hideIn(value) ?? value;
+  }
+
+  private secretUser(task: Task): SecretUser {
+    const project = task.options?.project;
+    const spender = this.jobOf(task).by;
+    const people = [spender, ...(task.createdBy?.kind === "named" ? [task.createdBy.name] : [])];
+    const hasProject = project !== undefined && people.every((by) => this.projects?.actorGranted(by, project) === true);
+    return { ids: project === undefined || hasProject ? [task.id] : [], ...(project === undefined ? {} : { project }), hasProject, byToken: task.createdBy?.kind === "named" || task.touchedByToken === true || spender !== OWNER };
+  }
+
+  private secretTools(task: Task, asker: string): Tool[] {
+    return this.secrets?.tools(() => this.secretUser(task), (name, use) => {
+      this.push(task, { type: "secret", at: now(), name, use });
+      this.record(task, asker, "publish", "use secret", name, use);
+    }) ?? [];
   }
 
   actionsOf(id: string): ActionEntry[] {
@@ -867,7 +914,7 @@ export class TaskStore extends EventEmitter {
   }
 
   private record(task: Task, who: string, tier: Tier | null, action: string, detail: string, result: string): void {
-    this.actions.append(task.id, { at: now(), who, tier, action, detail, result });
+    this.actions.append(task.id, { at: now(), who, tier, action, detail: this.hide(detail), result: this.hide(result) });
   }
 
   list(): Task[] {
@@ -878,7 +925,8 @@ export class TaskStore extends EventEmitter {
     return this.tasks.get(id);
   }
 
-  private push(task: Task, event: TaskEvent): void {
+  private push(task: Task, given: TaskEvent): void {
+    const event = this.hideIn(given);
     task.events.push(event);
     if (this.jobOf(task).data === "local-only") task.workedLocalOnly = true;
     task.updatedAt = event.at;
@@ -913,7 +961,8 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Creates a task and starts it in the background. */
-  create(prompt: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = [], createdByToken?: string): Task {
+  create(asked: string, options?: TaskOptions, createdBy: Principal = OWNER_PRINCIPAL, files: CheckedUpload[] = [], createdByToken?: string): Task {
+    const prompt = this.hide(asked);
     const at = now();
     const task: Task = {
       id: randomUUID(),
@@ -956,8 +1005,8 @@ export class TaskStore extends EventEmitter {
     const task = this.find(id);
     this.requireStatus(task, ACTIVE, "stop");
     const revising = isRevising(task);
-    this.denyPending(id);
     this.running.get(id)?.abort();
+    this.denyPending(id);
     this.running.delete(id);
     this.record(task, by, null, "stop", "", revising ? "the revision was stopped; the earlier answer still waits" : "stopped");
     this.removeContainers(task);
@@ -1122,13 +1171,13 @@ export class TaskStore extends EventEmitter {
     const sandbox = this.sandboxOf(task);
     if (sandbox && !ACTIVE.includes(task.status)) {
       const live = await peekDiff(sandbox, sandbox.base ?? "HEAD");
-      return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...live };
+      return { branch: sandbox.branch, base: sandbox.base ?? null, live: true, ...this.hideIn(live) };
     }
     const made = task.events.findLast((e) => e.type === "sandbox");
     const recorded = task.events.findLast((e) => e.type === "diff");
     if (made?.type !== "sandbox") throw new TaskStateError("This task has no worktree, so it changed no files.", "conflict");
     const kept = recorded?.type === "diff" ? { files: recorded.files, patch: recorded.patch } : { files: [], patch: "" };
-    return { branch: made.branch, base: made.base ?? null, live: false, ...kept };
+    return { branch: made.branch, base: made.base ?? null, live: false, ...this.hideIn(kept) };
   }
 
   /** The owner's answer to an "approval" event. */
@@ -1161,7 +1210,7 @@ export class TaskStore extends EventEmitter {
     if (level === "read-only" || level === "workspace-write") return undefined;
     return async (req) => {
       if (req.tier === "outside" && level !== "ask") throw new Error(req.reason);
-      return this.askOwner(task, signal, req, `worker ${worker.id}`, jailed);
+      return this.askOwner(task, signal, req, `worker ${worker.id}`, jailed, req.until && { signal: req.until, why: "nobody (what asked is closed)" });
     };
   }
 
@@ -1169,7 +1218,7 @@ export class TaskStore extends EventEmitter {
     const remote = this.remote;
     if (!remote || task.options?.interactive) return () => undefined;
     if (!remote.reachable()) return this.askRemoteOnceReachable(remote, task, req, finish);
-    const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
+    const question = this.hide(`A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`);
     const settled = new AbortController();
     const channel = remote.channel();
     const ownerOnly = req.tier === "publish" || this.projects?.ruleFor(task.options?.project, "commands") === "owner";
@@ -1194,7 +1243,8 @@ export class TaskStore extends EventEmitter {
   }
 
   /** Puts a command to the owner and waits for the answer, up to ten minutes. */
-  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean, waiting?: AbortSignal): Promise<boolean> {
+  private async askOwner(task: Task, signal: AbortSignal, req: { command: string; reason: string; tier?: Tier }, asker: string, jailed: boolean, withdrawn?: { signal: AbortSignal; why: string }): Promise<boolean> {
+    if (signal.aborted || withdrawn?.signal.aborted) return false;
     const tier = req.tier ?? "outside";
     const everyTime = asksEveryTime(tier);
     const program = approvalKey(req.command);
@@ -1220,15 +1270,15 @@ export class TaskStore extends EventEmitter {
         stopAskingRemote();
         clearTimeout(timer);
         signal.removeEventListener("abort", onAbort);
-        waiting?.removeEventListener("abort", onTurn);
+        withdrawn?.signal.removeEventListener("abort", onWithdrawn);
         this.pending.delete(key);
         resolve({ decision, by, note });
       };
       const timer = setTimeout(() => finish("deny", "nobody (no answer in time)"), APPROVAL_TIMEOUT_MS);
       const onAbort = () => finish("deny", "stopped");
       signal.addEventListener("abort", onAbort, { once: true });
-      const onTurn = () => finish("deny", "nobody (it got its own turn)");
-      waiting?.addEventListener("abort", onTurn, { once: true });
+      const onWithdrawn = () => finish("deny", signal.aborted ? "stopped" : withdrawn!.why);
+      withdrawn?.signal.addEventListener("abort", onWithdrawn, { once: true });
       const askRemote = () => {
         stopAskingRemote();
         stopAskingRemote = this.askRemote(task, { ...req, tier }, finish);
@@ -1258,11 +1308,12 @@ export class TaskStore extends EventEmitter {
     return task;
   }
 
-  message(id: string, note: string, by = OWNER, fromOwner = true, spender = OWNER, files: CheckedUpload[] = []): Task {
+  message(id: string, given: string, by = OWNER, fromOwner = true, spender = OWNER, files: CheckedUpload[] = []): Task {
+    const note = this.hide(given);
     const task = this.find(id);
     this.requireStatus(task, ["awaiting_approval"], "send a message to");
     this.revisedBy.set(task.id, { name: spender });
-    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.ownersOwn(task), files);
+    const worker = this.reviser(task, task.skill ?? "answer", fromOwner && this.maySubscribe(task), files);
     let uploads: Upload[];
     try {
       if (!worker) throw new TaskStateError(this.noModelForUploads(task, "worker", files).message, "unavailable");
@@ -1281,6 +1332,50 @@ export class TaskStore extends EventEmitter {
 
   private ownersOwn(task: Task): boolean {
     return task.createdBy?.kind === "owner";
+  }
+
+  private maySubscribe(task: Task): boolean {
+    return this.ownersOwn(task) && !task.options?.browser;
+  }
+
+  private mayBrowse(task: Task): boolean {
+    return this.agent?.browser?.settings.enabled === true && task.options?.browser !== undefined && this.ownersOwn(task) && !task.touchedByToken && this.jobOf(task).by === OWNER;
+  }
+
+  browserProblem(): string | null {
+    const browser = this.agent?.browser;
+    if (!browser) return "this server runs no coding jobs, so it has no browser for them (tasks.workspace)";
+    if (!browser.settings.enabled) return "the browser for jobs is off on this server (browser.jobs.enabled in config.yaml)";
+    return browser.chrome ? null : "no Chrome or Chromium was found on the machine the core runs on (set ANNEX_BROWSER to its path)";
+  }
+
+  async browserPicture(id: string): Promise<Buffer> {
+    const browser = this.browsers.get(this.find(id).id);
+    if (!browser?.isRunning) throw new TaskStateError(`Task ${id} has no browser open now`, "not_found");
+    return browser.livePicture();
+  }
+
+  private browserFor(task: Task, signal: AbortSignal): JobBrowser | undefined {
+    if (!this.mayBrowse(task)) return undefined;
+    const { settings, ...setup } = this.agent!.browser!;
+    const browser = new JobBrowser({
+      ...setup,
+      access: task.options!.browser!,
+      asksEveryAddress: () => this.jobOf(task).data === "local-only",
+      hidesStored: () => (this.secrets?.mask.hidesSomething ? this.hide : undefined),
+      limits: settings,
+      onNews: (news) => {
+        if (!signal.aborted) this.push(task, { type: "browser", at: now(), ...news });
+      },
+    });
+    this.browsers.set(task.id, browser);
+    signal.addEventListener("abort", () => void browser.close(), { once: true });
+    return browser;
+  }
+
+  private async closeBrowser(task: Task, browser: JobBrowser): Promise<void> {
+    await browser.close();
+    if (this.browsers.get(task.id) === browser) this.browsers.delete(task.id);
   }
 
   private runsJailed(task: Task): boolean {
@@ -1476,7 +1571,7 @@ export class TaskStore extends EventEmitter {
   /** A coding task: a worker with tools in its own worktree, then the overseer reads the diff. */
   private async runAgentic(task: Task, signal: AbortSignal, moveSlot: (model: string) => Promise<void>): Promise<string> {
     const barred = this.barredForUploads(task);
-    let worker = task.options?.model ? this.findModel(task.options.model) : (this.movedWorker(task, barred) ?? this.registry.pickTaskWorker("code", this.ownersOwn(task), barred));
+    let worker = task.options?.model ? this.findModel(task.options.model) : (this.movedWorker(task, barred) ?? this.registry.pickTaskWorker("code", this.maySubscribe(task), barred));
     if (!worker) throw this.noModelForUploads(task, "worker");
     this.guard.check(worker, this.jobOf(task));
     const lane = this.lane(task, signal);
@@ -1486,7 +1581,7 @@ export class TaskStore extends EventEmitter {
     const sandbox = await createSandbox(repo, task.id, this.sandboxDir!, signal);
     this.push(task, { type: "sandbox", at: now(), repo: sandbox.repo, path: sandbox.path, branch: sandbox.branch, ...(sandbox.base ? { base: sandbox.base } : {}), ...(sandbox.gitDir ? { gitDir: sandbox.gitDir } : {}) });
     const excluded: string[] = [];
-    const pick = () => this.registry.pickTaskWorker("code", this.ownersOwn(task), [...excluded, ...this.barredForUploads(task)]);
+    const pick = () => this.registry.pickTaskWorker("code", this.maySubscribe(task), [...excluded, ...this.barredForUploads(task)]);
     const passOnAnyWorker = async (first: Model, instruction: string): Promise<Draft> => {
       let by = first;
       for (;;) {
@@ -1540,26 +1635,31 @@ export class TaskStore extends EventEmitter {
     };
     const profile = profileFor(worker.name);
     const explore = exploreTool({ provider, model: worker.name, turn, contextTokens: profile.contextTokens, onStep });
-    const previewing = this.previewTools(task, sandbox);
+    const browser = this.browserFor(task, signal);
+    const browsing = browser ? jobBrowserTools(browser, { seesPictures: seesImages(worker), mayUse: () => this.mayBrowse(task) }) : [];
+    const previewing = this.previewTools(task, sandbox, browser);
+    const previewNote = browser ? BROWSER_JOB_PREVIEW_NOTE : JOB_PREVIEW_NOTE;
     const result = await runAgent({
       provider,
       model: worker.name,
       turn,
       contextTokens: profile.contextTokens,
       task: instruction + attached.text + (LEVEL_NOTE[level] ?? ""),
-      system: previewing.length ? AGENT_SYSTEM + JOB_PREVIEW_NOTE : AGENT_SYSTEM,
+      system: `${AGENT_SYSTEM}${previewing.length ? previewNote : ""}${browser ? JOB_BROWSER_NOTE : ""}`,
+      ...(browser ? { maxTurns: BROWSING_MAX_TURNS } : {}),
       ...this.projectNotes(task),
       ...(attached.images.length ? { images: attached.images } : {}),
       root: sandbox.path,
       signal,
       jail: jailed,
       container,
-      tools: [...TOOLS, searchText, findFiles, explore, ...previewing].filter((t) => toolsAllowed(level)(t.spec.name)),
+      ...(this.secrets ? { hide: this.hide } : {}),
+      tools: [...TOOLS, searchText, findFiles, explore, ...previewing, ...this.secretTools(task, `worker ${worker.id}`), ...browsing].filter((t) => toolsAllowed(level)(t.spec.name)),
       approve: this.approverFor(task, signal, worker, jailed),
       onStep,
-    });
+    }).finally(() => (browser ? this.closeBrowser(task, browser) : undefined));
     if (signal.aborted) throw new StoppedError();
-    const diff = await diffSandbox(sandbox, signal);
+    const diff = this.hideIn(await diffSandbox(sandbox, signal));
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
     const limit =
       result.stopReason === "max_turns" ? `Stopped after ${result.turns} steps without finishing.\n\n`
@@ -1570,15 +1670,15 @@ export class TaskStore extends EventEmitter {
     const changes = diff.files.length
       ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((f) => `- ${f}`).join("\n")}\n\n\`\`\`diff\n${clip(diff.patch, DIFF_ANSWER_CHARS)}\n\`\`\``
       : NO_FILES_CHANGED;
-    return `${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`;
+    return this.hide(`${limit}${result.summary}\n\n${checked ? `${checked}\n\n` : ""}${changes}`);
   }
 
-  private previewTools(task: Task, sandbox: Sandbox): Tool[] {
+  private previewTools(task: Task, sandbox: Sandbox, browser?: JobBrowser): Tool[] {
     const store = this.agent?.previews;
     if (!store) return [];
-    const noPagesRead = () => new Map<string, string>();
+    const pagesRead = () => browser?.visited ?? new Map<string, string>();
     const show = (preview: Preview) => this.push(task, { type: "preview", at: now(), preview });
-    return [createPreviewTool(store, { task: task.id }, () => sandbox.path, noPagesRead, show, () => this.jobOf(task).data === "local-only")];
+    return [createPreviewTool(store, { task: task.id }, () => sandbox.path, pagesRead, show, () => this.jobOf(task).data === "local-only", browser !== undefined)];
   }
 
   private recordSubscriptionRefusals(task: Task): void {
@@ -1611,13 +1711,13 @@ export class TaskStore extends EventEmitter {
       throw error;
     }
     if (signal.aborted) throw new StoppedError();
-    const diff = await diffSandbox(sandbox, signal, sandbox.base ?? "HEAD");
+    const diff = this.hideIn(await diffSandbox(sandbox, signal, sandbox.base ?? "HEAD"));
     this.push(task, { type: "diff", at: now(), files: diff.files, patch: clip(diff.patch, DIFF_EVENT_CHARS) });
     event("finished");
     const changes = diff.files.length
       ? `${FILES_CHANGED}${sandbox.branch}):\n${diff.files.map((file) => `- ${file}`).join("\n")}\n\n${clip(diff.patch, DIFF_ANSWER_CHARS)}`
       : NO_FILES_CHANGED;
-    return `${summary}\n\n${changes}`;
+    return this.hide(`${summary}\n\n${changes}`);
   }
 
   private async containerFor(task: Task): Promise<JobContainer | undefined> {

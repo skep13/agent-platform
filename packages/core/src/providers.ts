@@ -20,6 +20,8 @@ export const SERVICES: { id: string; kind?: ProviderKind; baseUrl: string; env: 
   { id: "gemini", kind: "google", baseUrl: GOOGLE_DEFAULT_URL, env: "GEMINI_API_KEY", label: "Google Gemini", keys: "https://aistudio.google.com/apikey" },
 ];
 
+const WORKERS_ID = "subscription";
+
 export interface Discovered {
   provider: ProviderConfig;
   label: string;
@@ -78,6 +80,7 @@ export class ProviderBook {
   /** Adds or replaces a provider. A key given here is written to its own 0600 file, never into providers.json. */
   add(input: { id: string; kind?: ProviderKind; baseUrl: string; apiKey?: string; apiKeyEnv?: string; data?: ProviderConfig["data"] }): ProviderConfig {
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/i.test(input.id)) throw new Error("The name may use letters, digits, - and _ (up to 32).");
+    if (input.id === WORKERS_ID) throw new Error(`"${WORKERS_ID}" is the name of the coding workers. Pick another name.`);
     let baseUrl: string;
     try {
       const u = new URL(input.baseUrl);

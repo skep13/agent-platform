@@ -78,6 +78,9 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: Preview }
+  | { type: "secret"; at: string; name: string; use: string }
+  | { type: "browser"; at: string; phase: "page"; address: string; title: string }
+  | { type: "browser"; at: string; phase: "closed"; reason: string; pages: number; bytes: number }
   | { type: "requeued"; at: string }
   | { type: "moved"; at: string; from: string; to: string; waitedSeconds: number }
   | { type: "pull_request"; at: string; repo: string; number: number; url: string; branch: string; base: string; updated: boolean }
@@ -143,6 +146,15 @@ export interface Task extends TaskSummary {
 
 export type SharedItem = { task: string } | { preview: string };
 
+export interface PhoneCode {
+  name: string;
+  address: string;
+  code: string;
+  expires: string;
+  link: string;
+  qr: string[];
+}
+
 export interface Share {
   id: string;
   of: SharedItem;
@@ -165,6 +177,7 @@ export interface Model {
   score: number;
   scores: Partial<Record<Skill, number>>;
   online: boolean;
+  usage?: { enabled: boolean; reason: string | null };
 }
 
 export interface ProviderStatus {
@@ -173,6 +186,7 @@ export interface ProviderStatus {
   online: boolean;
   error?: string;
   models: number;
+  route?: string;
 }
 
 export type Slots = Record<Role, string | null>;
@@ -343,6 +357,10 @@ export const api = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token }),
     }).then(json<{ ok: true }>),
+  phoneAddresses: () => fetch("/api/pairing").then(json<{ addresses: string[] }>),
+  phoneCode: (name: string, address: string) => postJson<PhoneCode>("/api/pairing", { address, ...(name ? { name } : {}) }),
+  tokens: () => fetch("/api/tokens").then(json<{ tokens: { name: string; createdAt: string }[] }>),
+  revokeToken: (name: string) => fetch(`/api/tokens/${encodeURIComponent(name)}`, { method: "DELETE" }).then(json<{ revoked: string }>),
   shares: () => fetch("/api/shares").then(json<{ shares: Share[]; reach: ShareReach }>),
   makeShare: (item: SharedItem, days: number) => postJson<{ share: Share; url: string; reach: ShareReach }>("/api/shares", { ...item, days }),
   revokeShare: (id: string) => fetch(`/api/shares/${encodeURIComponent(id)}`, { method: "DELETE" }).then(json<{ ok: true }>),

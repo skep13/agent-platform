@@ -1,18 +1,21 @@
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, existsSync, lstatSync, openSync, readFileSync, readlinkSync, rmSync, statSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { isMap, isSeq, parse, parseDocument } from "yaml";
 import { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill } from "@agent-platform/registry";
 import { CONTAINER_LIMITS, DEFAULT_CONTAINER, IMAGE_NAME, MEMORY_SIZE, RUNTIME_CHOICES, type ContainerSettings, type RuntimeChoice } from "./containers.js";
 import { DEFAULT_GITHUB, ENV_NAME, REMOTE_NAME, REPO_SLUG, type GitHubSettings } from "./github.js";
 import { AGING_LIMITS, DEFAULT_QUEUE, OVERFLOW_LIMITS, SLOT_LIMITS, type OverflowSettings, type QueueSettings } from "./queue.js";
+import { replaceFile } from "./replace-file.js";
 import { DEFAULT_STORAGE_BACKEND, STORAGE_BACKENDS, storageBackendFromEnvironment, type StorageBackend } from "./task-storage.js";
-import { normalizeConnectors, type SlackSettings } from "./slack-config.js";
-import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, type SubscriptionConfig } from "./subscription-config.js";
+import { normalizeConnectors, type ConnectorSettings } from "./connector-config.js";
+import { DEFAULT_SUBSCRIPTIONS, normalizeSubscriptions, unknownWorkerProblems, type SubscriptionConfig } from "./subscription-config.js";
 import { NO_BUDGETS, normalizeBudgets, readPrice, type BudgetSettings } from "./budgets.js";
 import { DEFAULT_DATA_LEVEL, readDataLevel, type DataLevel } from "./data-policy.js";
 import { DEFAULT_UPLOAD_LIMITS, type UploadLimits } from "./uploads.js";
 import { NO_TRACKERS, normalizeTrackers, type TrackerSettings } from "./trackers.js";
+import { isCloudKind, normalizeCloudProvider } from "./cloud-providers.js";
+import { DEFAULT_JOB_BROWSER, JOB_BROWSER_LIMITS, type JobBrowserSettings } from "./job-browser-policy.js";
 import { DEFAULT_RUNS, normalizeQuietHours, normalizeRuns, normalizeWatchers, type QuietHours, type RunSettings, type WatcherSettings } from "./ops-config.js";
 
 export { PROVIDER_KINDS, ROLES, SKILLS, type ModelSettings, type ProviderConfig, type ProviderKind, type Role, type Skill };
@@ -39,7 +42,7 @@ export type AuthMode = "token" | "off";
 export const AUTH_MODES: AuthMode[] = ["token", "off"];
 
 export interface Config {
-  connectors: { slack: SlackSettings | null };
+  connectors: ConnectorSettings;
   brand: { name: string };
   server: { host: string; port: number; allowedHosts: string[]; auth: AuthMode };
   tasks: {
@@ -57,6 +60,7 @@ export interface Config {
   storage: { backend: StorageBackend };
   providers: ProviderConfig[];
   subscriptions: SubscriptionConfig;
+  unknownWorkerProblems: string[];
   /** Keyed "provider/model". */
   models: Record<string, ModelSettings>;
   /** Pins: slot role -> "provider/model". */
@@ -72,10 +76,11 @@ export interface Config {
 
 export interface BrowserSettings {
   tokens: boolean;
+  jobs: JobBrowserSettings;
 }
 
 export const DEFAULT_CONFIG: Config = {
-  connectors: { slack: null },
+  connectors: { slack: null, matrix: null, webhook: null },
   brand: { name: "Oriel" },
   server: { host: "127.0.0.1", port: 4400, allowedHosts: [], auth: "token" },
   tasks: { split: { enabled: true, maxSubtasks: 5, maxConcurrency: 2 }, workspace: null, repos: [], container: DEFAULT_CONTAINER, github: DEFAULT_GITHUB, queue: DEFAULT_QUEUE, uploads: DEFAULT_UPLOAD_LIMITS },
@@ -83,11 +88,12 @@ export const DEFAULT_CONFIG: Config = {
   storage: { backend: DEFAULT_STORAGE_BACKEND },
   providers: [],
   subscriptions: DEFAULT_SUBSCRIPTIONS,
+  unknownWorkerProblems: [],
   models: {},
   slots: {},
   dataPolicy: DEFAULT_DATA_LEVEL,
   budgets: NO_BUDGETS,
-  browser: { tokens: false },
+  browser: { tokens: false, jobs: DEFAULT_JOB_BROWSER },
   trackers: NO_TRACKERS,
   runs: DEFAULT_RUNS,
   watchers: [],
@@ -262,7 +268,8 @@ function checkVision(value: unknown, name: string): void {
 function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number): ProviderConfig {
   const kind = p?.kind ?? "openai";
   if (!PROVIDER_KINDS.includes(kind)) throw new Error(`providers[${index}].kind must be ${PROVIDER_KINDS.join(" or ")}`);
-  const baseUrl = p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
+  const cloud = isCloudKind(kind) ? normalizeCloudProvider({ ...p, kind }, `providers[${index}]`) : undefined;
+  const baseUrl = cloud?.baseUrl ?? p?.baseUrl ?? (kind === "anthropic" ? ANTHROPIC_DEFAULT_URL : kind === "google" ? GOOGLE_DEFAULT_URL : undefined);
   if (!p?.id || !baseUrl) {
     throw new Error(`providers[${index}] needs an id and a baseUrl`);
   }
@@ -275,7 +282,7 @@ function normalizeProvider(p: Partial<ProviderConfig> | undefined, index: number
   checkVision(p.vision, `providers[${index}].vision`);
   const data = readDataLevel(p.data, `providers[${index}].data`);
   const price = readPrice(p.price, `providers[${index}].price`);
-  return { ...p, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
+  return { ...p, ...cloud, id: p.id, baseUrl: trimmed, ...(data ? { data } : {}), ...(price ? { price } : {}) };
 }
 
 function normalizeModels(raw: Config["models"] | undefined): Config["models"] {
@@ -300,7 +307,17 @@ function normalizeStorage(raw: unknown): { backend: StorageBackend } {
 function normalizeBrowser(raw: unknown): BrowserSettings {
   const browser = { ...DEFAULT_CONFIG.browser, ...readSection(raw, "browser", Object.keys(DEFAULT_CONFIG.browser)) };
   if (typeof browser.tokens !== "boolean") throw new Error("browser.tokens must be true or false");
-  return browser;
+  return { tokens: browser.tokens, jobs: normalizeJobBrowser(browser.jobs) };
+}
+
+function normalizeJobBrowser(raw: unknown): JobBrowserSettings {
+  const jobs = { ...DEFAULT_JOB_BROWSER, ...readSection(raw, "browser.jobs", Object.keys(DEFAULT_JOB_BROWSER)) };
+  if (typeof jobs.enabled !== "boolean") throw new Error("browser.jobs.enabled must be true or false");
+  for (const [key, { min, max }] of Object.entries(JOB_BROWSER_LIMITS) as [keyof typeof JOB_BROWSER_LIMITS, { min: number; max: number }][]) {
+    const value = jobs[key];
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) throw new Error(`browser.jobs.${key} must be a whole number from ${min} to ${max}`);
+  }
+  return jobs;
 }
 
 /** Builds a full config from parsed YAML, filling defaults and checking shape. */
@@ -331,6 +348,7 @@ export function normalizeConfig(raw: unknown, baseDir = process.cwd()): Config {
     storage: normalizeStorage(r.storage),
     providers,
     subscriptions: normalizeSubscriptions(r.subscriptions),
+    unknownWorkerProblems: unknownWorkerProblems(r.subscriptions),
     models: normalizeModels(r.models),
     slots: r.slots ?? {},
     dataPolicy: readDataLevel(r.dataPolicy, "dataPolicy") ?? DEFAULT_DATA_LEVEL,
@@ -373,7 +391,7 @@ function writeBeside(path: string, text: string): void {
     closeSync(fd);
   }
   try {
-    renameSync(tmp, path);
+    replaceFile(tmp, path);
   } catch (e) {
     rmSync(tmp, { force: true });
     throw e;
@@ -434,6 +452,11 @@ export function withEnvHosts(raw: unknown, names = process.env.ANNEX_ALLOWED_HOS
  * Loads config from $AGENT_PLATFORM_CONFIG, else ./config.yaml, else
  * ../../config.yaml (the repo root when run from packages/core).
  */
+export function dataDirIn(path: string): string {
+  const raw = (parse(readFileSync(path, "utf8")) ?? {}) as { dataDir?: unknown };
+  return resolve(path, "..", typeof raw.dataDir === "string" ? raw.dataDir : DEFAULT_CONFIG.dataDir);
+}
+
 export function loadConfig(): { config: Config; path: string | null } {
   const candidates = [
     process.env.AGENT_PLATFORM_CONFIG,

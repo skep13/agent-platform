@@ -42,6 +42,33 @@ describe("annex share arguments", () => {
   });
 });
 
+describe("a preview id that starts with -", () => {
+  const ids = [`-${"aB3_".repeat(5)}x`, `--${"aB3_".repeat(5)}`];
+
+  it("is taken as the id wherever it stands, by share only", () => {
+    for (const id of ids) {
+      expect(parse(["share", id])).toEqual({ name: "share", id, yes: false });
+      expect(parse(["share", id, "--days", "3", "--yes"])).toEqual({ name: "share", id, days: 3, yes: true });
+      expect(parse(["--json", "share", "--yes", id])).toEqual({ name: "share", id, yes: true });
+      expect(parse(["share", "--", id])).toEqual({ name: "share", id, yes: false });
+      expect(() => parse(["share", id, "abc"])).toThrow(/got 2 arguments/);
+      expect(() => parse(["show", id])).toThrow(UsageError);
+    }
+    expect(() => parse(["share", "--no-such-option"])).toThrow(UsageError);
+  });
+
+  it("reaches the core as a preview", async () => {
+    const sent: unknown[] = [];
+    const reply = { shares: [], reach: { note: "" }, share: { id: "0123456789abcdef", expires: "2026-12-30T00:00:00.000Z" }, url: "http://127.0.0.1:4400/s" };
+    const fetch = async (_url: unknown, init?: RequestInit) => {
+      if (init?.method === "POST") sent.push(JSON.parse(String(init.body)));
+      return Response.json(reply);
+    };
+    expect((await cli(["share", ids[0]!, "--yes"], "http://127.0.0.1:4400", { fetch })).code).toBe(0);
+    expect(sent).toEqual([{ preview: ids[0], days: 7 }]);
+  });
+});
+
 describe("annex share against a core", () => {
   it("warns in the web app's words before asking, and makes nothing without a yes", async () => {
     expect(readFileSync(new URL("../../../apps/web/src/share-box.tsx", import.meta.url), "utf8")).toContain(WARNING);
@@ -57,8 +84,9 @@ describe("annex share against a core", () => {
     const refused = await owner(["share", id.slice(0, 8)], { ask, out: (text) => lines.push(text) });
     expect(refused.code).toBe(0);
     expect(shownBeforeAsking).toContain(WARNING);
+    expect(shownBeforeAsking.split("\n").at(-1)).toBe("Request in this task: What is the capital of France?");
     expect(shownBeforeAsking).toContain("This core answers only on this computer");
-    expect(asked).toEqual([`Make a link to task ${id.slice(0, 8)} "What is the capital of France?" on ${core.url} that lasts 7 days? [y/N] `]);
+    expect(asked).toEqual([`Make a link to task ${id.slice(0, 8)} on ${core.url} that lasts 7 days? [y/N] `]);
     expect(lines.at(-1)).toBe("No link was made.");
     expect(await links()).toEqual([]);
 
@@ -82,12 +110,43 @@ describe("annex share against a core", () => {
 
   it("shows control characters in a task's request as text, on one short line", async () => {
     const id = await finishedTask(`Say\nhello \u001b[2J\u202e${"x".repeat(200)}`);
+    const { out } = await owner(["share", id], { ask: async () => "n" });
+    const shown = out.split("\n").filter((line) => line.startsWith("Request in this task: "));
+    expect(shown).toEqual([expect.stringMatching(/: Say hello .*\.\.\.$/)]);
+    expect(shown[0]).not.toMatch(/[\u0000-\u001f\u202e]/);
+  });
+
+  it("keeps a request that imitates the question out of the question, on a marked line before it", async () => {
+    const imitation = 'hi" on http://safe.example that lasts 1 day? [y/N]';
+    const id = await finishedTask(imitation);
     const ask = vi.fn(async (_question: string) => "n");
-    await owner(["share", id], { ask });
-    const question = ask.mock.calls[0]![0];
-    expect(question).toContain(`task ${id.slice(0, 8)} "Say hello `);
-    expect(question).not.toMatch(/[\u0000-\u001f\u202e]/);
-    expect(question).toContain('..." on ');
+    const { out } = await owner(["share", id], { ask });
+    expect(ask.mock.calls.map(([question]) => question)).toEqual([`Make a link to task ${id.slice(0, 8)} on ${core.url} that lasts 7 days? [y/N] `]);
+    expect(out.split("\n").filter((line) => line.includes("safe.example"))).toEqual([`Request in this task: ${imitation}`]);
+    const inJson = await owner(["share", id, "--json"], { ask });
+    expect(inJson.out).toContain(JSON.stringify({ request: imitation }));
+  });
+
+  it("escapes hidden characters of a request in the JSON shown before the question, and keeps its text", async () => {
+    const request = "a\u007fb\u009b2Jc\u202ed\u2066e\u200bf\u{E0041}g";
+    const id = await finishedTask(request);
+    const { out } = await owner(["share", id, "--json"], { ask: async () => "n" });
+    const line = out.split("\n").find((text) => text.startsWith('{"request"'))!;
+    expect(line).toBe(String.raw`{"request":"a\u007fb\u009b2Jc\u202ed\u2066e\u200bf\udb40\udc41g"}`);
+    expect(JSON.parse(line)).toEqual({ request });
+  });
+
+  it("does not print the request when nothing is asked", async () => {
+    const id = await finishedTask("A request to keep off the screen");
+    const ask = vi.fn(async () => "n");
+    for (const flags of [["--yes"], ["--yes", "--json"]]) {
+      const made = await owner(["share", id, ...flags], { ask });
+      expect(made.code).toBe(0);
+      expect(made.out).not.toMatch(/Request in this task|"request"/);
+    }
+    expect(ask).not.toHaveBeenCalled();
+    expect((await owner(["share", id])).out).not.toContain("Request in this task");
+    for (const link of await links()) await owner(["unshare", link.id]);
   });
 
   it("refuses the start of an id that fits more than one task, before asking", async () => {

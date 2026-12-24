@@ -3,6 +3,7 @@ import { api, onAuthRequired, onTaskEvents, type Info, type Task, type TaskSumma
 import { Login, TaskView, type TaskActions } from "./App";
 import { detailsToLoad, pendingApprovals, phoneRoute, type PendingApproval, type PhoneView } from "./phone-lib";
 import { RunsView, WatchersView } from "./ops-panels";
+import { inPhoneApp, noticesSince, phoneApp, seenIn, signInAgainOnce, type Seen } from "./phone-app";
 import { canPush, disablePush, enablePush, pushEnabled } from "./pwa";
 import "./phone.css";
 
@@ -129,19 +130,76 @@ function FollowView({ tasks }: { tasks: TaskSummary[] }) {
   );
 }
 
+const notificationsOn = (): Promise<boolean> => (inPhoneApp() ? phoneApp.notificationsOn() : pushEnabled());
+
+async function switchNotifications(wanted: boolean): Promise<void> {
+  if (inPhoneApp()) await phoneApp.setNotifications(wanted);
+  else if (wanted) await enablePush();
+  else await disablePush();
+}
+
+function useAppNotices(summaries: TaskSummary[], details: Map<string, Task>, isLoaded: boolean) {
+  const seen = useRef<Seen | null>(null);
+  useEffect(() => {
+    if (!isLoaded || !inPhoneApp()) return;
+    const now = seenIn(summaries, [...details.values()]);
+    const notices = seen.current ? noticesSince(seen.current, now) : [];
+    seen.current = now;
+    if (!document.hidden) return;
+    for (const notice of notices) phoneApp.notify(notice).catch((e: unknown) => console.error("The app could not notify", e));
+  }, [summaries, details, isLoaded]);
+}
+
+function SignedOutInApp() {
+  const [problem, setProblem] = useState("");
+  const [isTrying, setIsTrying] = useState(true);
+  const attempt = (work: () => Promise<unknown>) => {
+    setProblem("");
+    work().catch((e: unknown) => setProblem(messageOf(e)));
+  };
+  useEffect(() => attempt(async () => setIsTrying(await signInAgainOnce())), []);
+  return (
+    <main className="phone-app">
+      <h1>{isTrying ? "Signing in again…" : "Signed out"}</h1>
+      {!isTrying && <p className="muted">The core ended this session again and again. Try once more, or sign out and pair this phone anew.</p>}
+      {problem && <p className="phone-error" role="alert">{problem}</p>}
+      <div className="phone-actions">
+        <button onClick={() => attempt(phoneApp.signInAgain)}>Try again</button>
+        <button className="ghost danger" onClick={() => attempt(phoneApp.signOut)}>Sign out and wipe this phone</button>
+      </div>
+    </main>
+  );
+}
+
+function ShareLinkOpener({ onError }: { onError: (message: string) => void }) {
+  const [link, setLink] = useState("");
+  const open = (e: FormEvent) => {
+    e.preventDefault();
+    phoneApp.openShareLink(link).then(() => setLink(""), (error: unknown) => onError(messageOf(error)));
+  };
+  return (
+    <form onSubmit={open}>
+      <label>
+        Open a share link
+        <input type="text" inputMode="url" autoCapitalize="none" spellCheck={false} value={link} onChange={(e) => setLink(e.target.value)} required />
+      </label>
+      <button type="submit" className="ghost">Open in the browser</button>
+    </form>
+  );
+}
+
 function NotificationsToggle({ onError }: { onError: (message: string) => void }) {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    pushEnabled().then(setEnabled, (e) => onError(messageOf(e)));
+    notificationsOn().then(setEnabled, (e) => onError(messageOf(e)));
   }, [onError]);
-  if (!canPush()) return <span className="muted">Notifications need HTTPS and the installed app</span>;
+  if (!inPhoneApp() && !canPush()) return <span className="muted">Notifications need HTTPS and the installed app</span>;
   const toggle = async () => {
     setBusy(true);
     try {
-      if (enabled) await disablePush();
-      else await enablePush();
-      setEnabled(await pushEnabled());
+      await switchNotifications(!enabled);
+      setEnabled(await notificationsOn());
     } catch (e) {
       onError(messageOf(e));
     } finally {
@@ -218,6 +276,7 @@ export function Phone() {
   const [needsLogin, setNeedsLogin] = useState(false);
   const { info, summaries, details, error, setError, load } = usePhoneData(route.taskId, needsLogin);
 
+  useAppNotices(summaries, details, info !== null);
   useEffect(() => onAuthRequired(() => setNeedsLogin(true)), []);
   useEffect(() => {
     if (info) document.title = info.name;
@@ -241,6 +300,7 @@ export function Phone() {
   };
   const signOut = async () => {
     try {
+      if (inPhoneApp()) return void (await phoneApp.signOut());
       await api.logout();
       setNeedsLogin(true);
     } catch (e) {
@@ -248,6 +308,7 @@ export function Phone() {
     }
   };
 
+  if (needsLogin && inPhoneApp()) return <SignedOutInApp />;
   if (needsLogin) return <Login onDone={() => { setError(""); setNeedsLogin(false); }} />;
 
   const approvals = pendingApprovals([...details.values()]);
@@ -290,7 +351,7 @@ export function Phone() {
           <ApprovalsView approvals={approvals} reviews={reviews} answer={answer} />
         )}
       </main>
-      <footer className="phone-footer"><a href="#">Desktop view</a></footer>
+      <footer className="phone-footer">{inPhoneApp() ? <ShareLinkOpener onError={showError} /> : <a href="#">Desktop view</a>}</footer>
     </div>
   );
 }

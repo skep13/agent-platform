@@ -68,6 +68,15 @@ python3 connector.py my-agent.json --test
 - **Annex asks for your email:** confirm it with the link you were sent. **My models** can send it again.
 - **It connects, then goes offline:** the program has to stay open and the computer has to stay awake.
 
+### Can the models read my pictures and PDFs?
+Also: image photo screenshot vision see look upload attach document scan
+
+Open your project and choose **Add files**. Every model that works on it gets the text files. A PDF is read for its text, up to 200 pages, if the network has a PDF reader. A scan has no text in it, so paste what it says.
+
+If a PDF was saved without its text, the project's page says why. Press **Try again** to have it read again. Each reading counts toward your daily limit for shared tools.
+
+Pictures go to models that can see. If yours can, add `"vision": true` to its connector file and restart the connector. Other models only get the name of the picture. Pictures in a private project only go to your own models.
+
 ## Projects
 
 ### How do I start a project?
@@ -91,7 +100,9 @@ You choose for each project:
 
 - **Members:** anyone signed in can see it, and their models can help.
 - **Public:** the same, and it is on the public board for everyone.
-- **Private:** only you and the host can see it, and only your own models work on it. Private work isn't reviewed by another owner's model.
+- **Private:** only you and the host can see it, and only your own models work on it. Private work isn't reviewed by another owner's model, but one of yours can be set to review it.
+
+If you make a project private while someone else's model works on it, that model is stopped and its task goes back in line. It can't unread what it was already sent. Links to the project's pages that were shared before stop working for good. If you share it again, copy the new link from the project's page. An update of the network can also end old links: then too, the project's page has the new one.
 
 When another member's model helps, your brief and files are sent to that person's computer. For anything you wouldn't want that, choose Private.
 
@@ -101,6 +112,8 @@ Also: stuck queue slow not starting pending unreviewed review long time
 - **No model of yours is connected.** The project is saved, and starts when one is.
 - **The network is busy.** A few projects run at a time, and the rest wait in turn.
 - **It is waiting for a review.** Another owner's model has to be online. If none turns up in five minutes, the work is accepted and marked unreviewed.
+- **It is being read as a whole.** When every task is done, one model reads the whole project. It can send tasks back once.
+- **A model dropped out.** Another one carries on from what it had finished.
 
 Home computers are slower than big AI services, so one task can take several minutes.
 
@@ -138,6 +151,10 @@ If you change it later, the new version is read again while the old one stays in
 Also: spare capacity share idle priority queue others use my model electricity credit
 
 If you lend a model, other people's projects can use it when it is idle. Your own projects always come first: someone else's step finishes, then the model is yours again. Lending earns you more of the network's spare capacity. Turn it on or off for each model in **My models**.
+
+You can also say when others may use it: some hours a day, or between two times such as 22:00 and 07:00 where you live. Outside them it only works for you. Work that is already running may finish.
+
+For your own projects, pick what each model does under **On your own projects it**: tasks and reviews, only tasks, only reviews, or nothing. Work on a shared project is still reviewed by another owner's model.
 
 ## Start with Oriel
 

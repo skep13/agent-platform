@@ -6,6 +6,8 @@ export const TIER_LEVELS: TierLevel[] = ["read-only", "workspace-write", "comman
 
 const READ_TOOLS = new Set(["list_files", "read_file", "search_text", "find_files", "explore", "show_preview"]);
 const WRITE_TOOLS = new Set(["write_file", "edit_file"]);
+const BROWSER_TOOLS = new Set(["browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_picture"]);
+const BROWSER_WRITE_TOOL = "browser_save";
 
 const NETWORK_PROGRAMS = new Set([
   "curl", "wget", "ssh", "scp", "sftp", "rsync", "nc", "ncat", "netcat", "telnet", "ftp",
@@ -192,7 +194,8 @@ export const publishReason = (command: string) =>
 
 export function toolTier(tool: string, commandTier?: Tier): Tier {
   if (READ_TOOLS.has(tool)) return "read-only";
-  if (WRITE_TOOLS.has(tool)) return "workspace-write";
+  if (WRITE_TOOLS.has(tool) || tool === BROWSER_WRITE_TOOL) return "workspace-write";
+  if (BROWSER_TOOLS.has(tool)) return "publish";
   return commandTier ?? "outside";
 }
 

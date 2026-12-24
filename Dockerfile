@@ -11,8 +11,11 @@ COPY packages/router/package.json packages/router/
 COPY packages/agents/package.json packages/agents/
 COPY packages/provider-anthropic/package.json packages/provider-anthropic/
 COPY packages/provider-google/package.json packages/provider-google/
+COPY packages/provider-bedrock/package.json packages/provider-bedrock/
+COPY packages/provider-foundry/package.json packages/provider-foundry/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
+COPY apps/mobile/package.json apps/mobile/
 RUN npm ci --ignore-scripts
 COPY packages/core packages/core
 COPY packages/registry packages/registry
@@ -20,8 +23,10 @@ COPY packages/router packages/router
 COPY packages/agents packages/agents
 COPY packages/provider-anthropic packages/provider-anthropic
 COPY packages/provider-google packages/provider-google
+COPY packages/provider-bedrock packages/provider-bedrock
+COPY packages/provider-foundry packages/provider-foundry
 RUN npm -w @agent-platform/registry run build && npm -w @agent-platform/router run build && npm -w @agent-platform/agents run build
-RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build
+RUN npm -w @agent-platform/provider-google run build && npm -w @agent-platform/provider-anthropic run build && npm -w @agent-platform/provider-bedrock run build && npm -w @agent-platform/provider-foundry run build
 COPY apps/web apps/web
 COPY brand brand
 RUN npm -w @agent-platform/core run build && npm -w @agent-platform/web run build
@@ -36,9 +41,12 @@ COPY packages/router/package.json packages/router/
 COPY packages/agents/package.json packages/agents/
 COPY packages/provider-anthropic/package.json packages/provider-anthropic/
 COPY packages/provider-google/package.json packages/provider-google/
+COPY packages/provider-bedrock/package.json packages/provider-bedrock/
+COPY packages/provider-foundry/package.json packages/provider-foundry/
 COPY apps/web/package.json apps/web/
 COPY apps/desktop/package.json apps/desktop/
-RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core --workspace @agent-platform/provider-anthropic --workspace @agent-platform/provider-google
+COPY apps/mobile/package.json apps/mobile/
+RUN npm ci --omit=dev --ignore-scripts --workspace @agent-platform/core --workspace @agent-platform/provider-anthropic --workspace @agent-platform/provider-google --workspace @agent-platform/provider-bedrock --workspace @agent-platform/provider-foundry
 
 FROM node-base
 RUN groupadd --system --gid 10001 annex \
@@ -58,6 +66,10 @@ COPY packages/provider-anthropic/package.json /opt/annex/packages/provider-anthr
 COPY --from=build /src/packages/provider-anthropic/dist /opt/annex/packages/provider-anthropic/dist
 COPY packages/provider-google/package.json /opt/annex/packages/provider-google/package.json
 COPY --from=build /src/packages/provider-google/dist /opt/annex/packages/provider-google/dist
+COPY packages/provider-bedrock/package.json /opt/annex/packages/provider-bedrock/package.json
+COPY --from=build /src/packages/provider-bedrock/dist /opt/annex/packages/provider-bedrock/dist
+COPY packages/provider-foundry/package.json /opt/annex/packages/provider-foundry/package.json
+COPY --from=build /src/packages/provider-foundry/dist /opt/annex/packages/provider-foundry/dist
 COPY --from=build /src/apps/web/dist /opt/annex/apps/web/dist
 COPY skill-store /opt/annex/skill-store
 COPY docker/image-config.yaml /etc/annex/config.yaml

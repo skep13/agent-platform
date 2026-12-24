@@ -1,0 +1,66 @@
+name: Mobile
+on:
+  push:
+    branches: [main]
+    paths: ["apps/mobile/**", ".github/workflows/mobile.yml", "package-lock.json"]
+  pull_request:
+    paths: ["apps/mobile/**", ".github/workflows/mobile.yml", "package-lock.json"]
+permissions:
+  contents: read
+jobs:
+  link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with: { toolchain: stable }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libdbus-1-dev
+      - run: cargo test --locked --workspace
+        working-directory: apps/mobile/src-tauri
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with: { toolchain: stable, targets: aarch64-linux-android }
+      - run: npm ci
+      - name: Build an APK signed with a key made for this run
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npm -w @agent-platform/mobile run android:debug
+          npm -w @agent-platform/mobile run android:test
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oriel-android-debug
+          path: apps/mobile/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with: { node-version: 22, cache: npm }
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
+        with: { toolchain: stable, targets: "aarch64-apple-ios,aarch64-apple-ios-sim" }
+      - run: npm ci
+      - name: Make the Xcode project
+        run: |
+          npm -w @agent-platform/mobile run tauri -- ios init --ci
+          cp apps/mobile/src-tauri/icons/ios/*.png apps/mobile/src-tauri/gen/apple/Assets.xcassets/AppIcon.appiconset/
+      - run: cargo check --locked --target aarch64-apple-ios
+        working-directory: apps/mobile/src-tauri
+      - name: Build for the simulator, unsigned
+        run: npm -w @agent-platform/mobile run ios:simulator
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: oriel-ios-simulator-unsigned
+          path: apps/mobile/src-tauri/gen/apple/build
+          if-no-files-found: error

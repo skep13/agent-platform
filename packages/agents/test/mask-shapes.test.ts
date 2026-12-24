@@ -115,15 +115,22 @@ describe("text made to be slow", () => {
   const HEADS = ["", "token=", "password: ", 'password: "', "A_TOKEN=", "--token ", "[a]\ntoken = ", "curl -u a:", "-----BEGIN PRIVATE KEY-----\n"];
   const PIECES = ["a1", "a", "a.", "a[", "[a]", " ", "\n", "\\", "\\n", "=", "/", "1\t", "?token=aaaaaa", "token: a1", 'token="', "curl -u ", "curl\\\n", "--token=a1aaaa(", "machine a login b ", "eyJaaaaaaaaaa.", "-----BEGIN PRIVATE KEY-----", `-----BEGIN PRIVATE KEY-----\n${keyText(16)}\n`];
 
+  const LIMIT_MS = 1000;
+
+  const workMsOf = (work: () => unknown): number => {
+    const before = process.cpuUsage();
+    work();
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1000;
+  };
+
   function slowest(size: number, heads: string[]): { ms: number; text: string } {
     let worst = { ms: 0, text: "" };
     for (const head of heads) {
       for (const piece of PIECES) {
         for (const tail of ["", "("]) {
           const text = head + piece.repeat(Math.ceil(size / piece.length)) + tail;
-          const started = performance.now();
-          maskSecrets(text);
-          const ms = performance.now() - started;
+          const ms = workMsOf(() => maskSecrets(text));
           if (ms > worst.ms) worst = { ms, text: JSON.stringify([head, piece, tail]) };
         }
       }
@@ -131,8 +138,13 @@ describe("text made to be slow", () => {
     return worst;
   }
 
-  it("takes less than a second for 100,000 and for 1,000,000 characters", () => {
-    expect(slowest(100_000, HEADS)).toMatchObject({ ms: expect.toSatisfy((ms: number) => ms < 1000) });
-    expect(slowest(1_000_000, ["token=", 'password: "'])).toMatchObject({ ms: expect.toSatisfy((ms: number) => ms < 1000) });
+  it("takes less than a second of work for 100,000 and for 1,000,000 characters", () => {
+    expect(slowest(100_000, HEADS)).toMatchObject({ ms: expect.toSatisfy((ms: number) => ms < LIMIT_MS) });
+    expect(slowest(1_000_000, ["token=", 'password: "'])).toMatchObject({ ms: expect.toSatisfy((ms: number) => ms < LIMIT_MS) });
   }, 60_000);
+
+  it("is over that limit with a pattern that looks 10,000 characters ahead from every character", () => {
+    const slowPattern = /a{1,10000}(?=!)/g;
+    expect(workMsOf(() => "a".repeat(100_000).replace(slowPattern, ""))).toBeGreaterThan(LIMIT_MS);
+  });
 });

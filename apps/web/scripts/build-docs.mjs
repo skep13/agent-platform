@@ -1,14 +1,15 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import nodePath, { dirname, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { svgFault } from "./svg-check.mjs";
 
 export const MENU = [
   { title: "Start", pages: ["README.md"] },
-  { title: "Using it", pages: ["docs/FEATURES.md", "docs/USING.md", "docs/CLOUD-MODELS.md", "docs/DESKTOP.md", "docs/PHONE.md", "docs/REMOTE-CODE.md", "docs/ACP.md", "docs/CONNECTORS.md", "docs/SUBSCRIPTIONS.md", "docs/EVALS.md"] },
+  { title: "Using it", pages: ["docs/FEATURES.md", "docs/USING.md", "docs/CLOUD-MODELS.md", "docs/DESKTOP.md", "docs/PHONE.md", "docs/MOBILE.md", "docs/REMOTE-CODE.md", "docs/BROWSER.md", "docs/ACP.md", "docs/CONNECTORS.md", "docs/SUBSCRIPTIONS.md", "docs/SECRETS.md", "docs/EVALS.md"] },
   { title: "Running it", pages: ["docs/CONTAINER.md", "docs/SERVICE.md", "docs/REMOTE.md", "docs/RELEASE-MACOS.md", "docs/DOCS-SITE.md"] },
   { title: "Reference", pages: ["docs/API.md", "docs/PROVIDERS.md"] },
   { title: "Libraries", pages: ["packages/registry/README.md", "packages/router/README.md", "packages/agents/README.md"] },
@@ -28,6 +29,7 @@ export const LEFT_OUT = [
   "docs/README.md",
   "docs/RELEVANT-IDEAS.md",
   "docs/TERMINAL-HARNESS.md",
+  "docs/TRIALS.md",
 ];
 
 const START_PAGE = "README.md";
@@ -40,6 +42,8 @@ const HEADING = /^h[1-6]$/;
 const BLOCKS = new Set(["p", "li", "td", "th", "tr", "pre", "br", "blockquote"]);
 const CONTENTS_FROM = 4;
 const PICTURE = /\.(avif|gif|ico|jpe?g|png|svg|webp)$/i;
+const SVG = /\.svg$/i;
+const SITE_ICON = "brand/oriel.svg";
 
 export const slugOf = (text) => text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
 
@@ -84,13 +88,18 @@ function indexHeadings(page) {
 
 const isHidden = (path) => path.split(/[\\/]/).some((part) => part.startsWith("."));
 
+export function isInFolder(folder, file, { isAbsolute, relative: between, sep } = nodePath) {
+  const place = between(folder, file);
+  return !isAbsolute(place) && place.split(sep)[0] !== "..";
+}
+
 function pictureFault(root, target) {
   const real = realpathSync(join(root, target));
   const place = relative(realpathSync(root), real);
-  if (isAbsolute(place) || place.split(sep)[0] === "..") return "it leads outside the repository";
+  if (!isInFolder(realpathSync(root), real)) return "it leads outside the repository";
   if (isHidden(target) || isHidden(place)) return "it is hidden or in a hidden folder";
   if (!PICTURE.test(target) || !PICTURE.test(place) || !statSync(real).isFile()) return "it is not a picture file";
-  return undefined;
+  return SVG.test(target) || SVG.test(place) ? svgFault(readFileSync(real)) : undefined;
 }
 
 function linker({ root, page, pages, repoAddress, problems, links, copies }) {
@@ -225,6 +234,8 @@ export function buildSite({ root, out, menu = MENU, leftOut = LEFT_OUT }) {
     page.label = page.source === START_PAGE ? START_LABEL : page.title;
   }
   for (const { from, url, to, fragment } of context.links) if (!to.ids.has(fragment)) context.problems.push(`${from}: no heading for ${url}`);
+  const iconFault = pictureFault(root, SITE_ICON);
+  if (iconFault) context.problems.push(`${SITE_ICON}: cannot be the site's icon: ${iconFault}`);
   if (context.problems.length) throw new Error(context.problems.join("\n"));
 
   rmSync(out, { recursive: true, force: true });
@@ -233,7 +244,7 @@ export function buildSite({ root, out, menu = MENU, leftOut = LEFT_OUT }) {
   for (const page of pages.values()) writeFileSync(join(out, page.file), pageHtml({ siteName, menu, pages, page }));
   for (const asset of readdirSync(ASSETS)) copyFileSync(join(ASSETS, asset), join(out, asset));
   copyFileSync(join(root, "brand/tokens.css"), join(out, "tokens.css"));
-  copyFileSync(join(root, "brand/oriel.svg"), join(out, "icon.svg"));
+  copyFileSync(join(root, SITE_ICON), join(out, "icon.svg"));
   for (const target of context.copies) {
     const to = join(out, "files", target);
     mkdirSync(dirname(to), { recursive: true });

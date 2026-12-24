@@ -25,6 +25,9 @@ Changes in `network/` have their own tests, with nothing to install but Python 3
 cd network/tests && python3 -m unittest
 ```
 
+Changes to an installer, the Docker image, sharing or the phone app can be tried on a fresh machine with
+the steps and scripts in [docs/TRIALS.md](docs/TRIALS.md).
+
 CI runs on Linux, macOS and Windows, so avoid shell-specific scripts and
 hard-coded path separators (use `node:path`).
 

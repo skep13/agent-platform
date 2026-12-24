@@ -4,6 +4,7 @@ import { request as httpsRequest } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
 import { Readable } from "node:stream";
 import { join, relative } from "node:path";
+import { isKeptFromCommands } from "./jail.js";
 import { clip, fail, HIDDEN_DIRS, int, ok, resolveInside, str, TOOLS, type Tool, type ToolContext, type ToolResult } from "./tools.js";
 
 const MAX_MATCHES = 100;
@@ -23,6 +24,7 @@ function* walk(dir: string, root: string, seen = { files: 0 }): Generator<string
     if (HIDDEN_DIRS.has(e.name)) continue;
     const full = join(dir, e.name);
     if (e.isSymbolicLink()) continue;
+    if (e.isDirectory() && isKeptFromCommands(full)) continue;
     if (e.isDirectory()) yield* walk(full, root, seen);
     else if (e.isFile()) {
       if (++seen.files > MAX_FILES) return;
@@ -84,8 +86,9 @@ const searchText: Tool = {
       const rel = relative(realRoot, file).split("\\").join("/");
       if (globRe && !globRe.test(rel)) continue;
       if (statSync(file).size > MAX_FILE_BYTES) continue;
-      const text = readFileSync(file, "utf8");
-      if (text.includes("\0")) continue;
+      const read = readFileSync(file, "utf8");
+      if (read.includes("\0")) continue;
+      const text = ctx.hide?.(read) ?? read;
       filesSearched++;
       const lines = text.split("\n");
       for (let i = 0; i < lines.length && hits.length < MAX_MATCHES; i++) {

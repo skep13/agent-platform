@@ -1,4 +1,5 @@
-import { configScoreSources, DEFAULT_DATA_LEVEL, Registry as ModelRegistry, type Lister, type Model } from "@agent-platform/registry";
+import { configScoreSources, DEFAULT_DATA_LEVEL, Registry as ModelRegistry, type Lister, type Model, type ProviderStatus } from "@agent-platform/registry";
+import { cloudRoute, isCloudProvider } from "./cloud-providers.js";
 import type { Config } from "./config.js";
 import { EvalStore } from "./eval-store.js";
 import { listModels } from "./llm.js";
@@ -21,9 +22,16 @@ export class Registry extends ModelRegistry {
 
   constructor(config: Config, lister: Lister = (p) => listModels(p)) {
     const evals = new EvalStore(config.dataDir);
-    const subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir);
+    const subscriptions = new SubscriptionWorkers(config.subscriptions, config.dataDir, undefined, undefined, config.unknownWorkerProblems);
     super(config, { listModels: lister, evalScores: () => evals.allScores(), subscriptionModels: () => subscriptionModels(config, subscriptions) });
     this.subscriptions = subscriptions;
+  }
+
+  providers(): ProviderStatus[] {
+    return super.providers().map((status) => {
+      const provider = this.provider(status.id);
+      return provider && isCloudProvider(provider) ? { ...status, route: cloudRoute(provider) } : status;
+    });
   }
 
   namesProvider(name: string): boolean {

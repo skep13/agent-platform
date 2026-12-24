@@ -7,6 +7,27 @@ const ACTIVE: TaskStatus[] = ["queued", "running"];
 const TASK_LINK = /^#phone\/task\/([A-Za-z0-9-]{1,100})$/;
 const VIEW_LINK: Record<string, PhoneView> = { "#phone": "approvals", "#phone/ask": "ask", "#phone/follow": "follow", "#phone/runs": "runs", "#phone/watchers": "watchers" };
 
+const SIGN_IN_LINK = /^#login=([^&]+)(&view=phone)?$/;
+
+export function signInLink(hash: string): { token: string; next: string } | null {
+  const found = SIGN_IN_LINK.exec(hash);
+  return found ? { token: decodeURIComponent(found[1]!), next: found[2] ? "#phone" : "" } : null;
+}
+
+export function takeSignInLink(page: { location: Pick<Location, "hash" | "pathname" | "search">; history: Pick<History, "replaceState"> }): string | null {
+  const { hash, pathname, search } = page.location;
+  const given = signInLink(hash);
+  if (!given) return null;
+  page.history.replaceState(null, "", pathname + search + given.next);
+  return given.token;
+}
+
+export function reloadOnSignInLink(page: Pick<Window, "addEventListener"> & { location: Pick<Location, "hash" | "reload"> }): void {
+  page.addEventListener("hashchange", () => {
+    if (signInLink(page.location.hash)) page.location.reload();
+  });
+}
+
 export const isPhoneRoute = (hash: string): boolean => hash === "#phone" || hash.startsWith("#phone/");
 
 export const isActive = (status: TaskStatus): boolean => ACTIVE.includes(status);

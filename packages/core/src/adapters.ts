@@ -1,4 +1,5 @@
-import type { ProviderConfig, ProviderKind } from "./config.js";
+import { checkCloudAddress, isCloudProvider } from "./cloud-providers.js";
+import type { ProviderConfig } from "./config.js";
 import type { ChatRequest, Turn, TurnRequest } from "./llm.js";
 
 export interface AdapterCredentials {
@@ -11,13 +12,15 @@ export interface ProviderAdapter {
   listModels(provider: ProviderConfig, credentials: AdapterCredentials, timeoutMs: number): Promise<string[]>;
 }
 
-export type AdapterKind = Exclude<ProviderKind, "openai">;
+export type AdapterKind = "google" | "anthropic" | "bedrock" | "foundry";
 
 export type ModuleImporter = (specifier: string) => Promise<unknown>;
 
 export const ADAPTER_PACKAGES: Record<AdapterKind, string> = {
   google: "@agent-platform/provider-google",
   anthropic: "@agent-platform/provider-anthropic",
+  bedrock: "@agent-platform/provider-bedrock",
+  foundry: "@agent-platform/provider-foundry",
 };
 
 const MODULE_NOT_FOUND_CODES = new Set(["ERR_MODULE_NOT_FOUND", "MODULE_NOT_FOUND"]);
@@ -59,9 +62,20 @@ export function registerAdapter(kind: AdapterKind, adapter: ProviderAdapter): ()
   };
 }
 
-export function adapterFor(provider: ProviderConfig): Promise<ProviderAdapter> | undefined {
+const CLAUDE_NAME = /claude/i;
+
+export function adapterKindFor(provider: ProviderConfig, model?: string): AdapterKind | undefined {
   const kind = provider.kind ?? "openai";
   if (kind === "openai") return undefined;
+  if (kind !== "vertex" && kind !== "foundry") return kind;
+  if (model !== undefined && CLAUDE_NAME.test(model)) return "anthropic";
+  return kind === "vertex" ? "google" : "foundry";
+}
+
+export function adapterFor(provider: ProviderConfig, model?: string): Promise<ProviderAdapter> | undefined {
+  const kind = adapterKindFor(provider, model);
+  if (kind === undefined) return undefined;
+  if (isCloudProvider(provider)) checkCloudAddress(provider);
   const cached = adapters.get(kind);
   if (cached) return cached;
   const entry = loadAdapter(kind);

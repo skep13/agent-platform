@@ -8,7 +8,9 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
 - **Model registry** over any OpenAI-compatible server (llama-swap, Ollama,
   vLLM, LM Studio, cloud APIs). Models are discovered from `/v1/models`.
   Anthropic's Claude and Google's Gemini models use their own adapters on
-  official SDKs (`kind: anthropic` or `kind: google`, see [CLOUD-MODELS.md](CLOUD-MODELS.md)).
+  official SDKs (`kind: anthropic` or `kind: google`), and models on AWS Bedrock,
+  Google Vertex AI and Microsoft Foundry use those clouds' own clients and sign-ins
+  (`kind: bedrock`, `vertex` or `foundry`). See [CLOUD-MODELS.md](CLOUD-MODELS.md).
 - **Slots by score:** router, worker and overseer slots go to the best-scoring
   online model allowed in that role. Pin a model to a slot in config.
 - **Routing:** a router model classifies each request (answer, code,
@@ -65,6 +67,9 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
   set, can talk to the agent and receive job results, with the access level you
   set (read only by default). On Discord the bot answers only you, in direct
   messages. Approval questions on Discord are answered with a reaction.
+- **Slack, Matrix or your own service:** optional connectors for chatting,
+  starting jobs and answering approval questions, off until you set them up.
+  See [CONNECTORS.md](CONNECTORS.md).
 - **Coding from another machine:** `annex code "<request>"` runs a coding
   task on the server in its own git worktree under `~/.annex/sandboxes`,
   asks before commands outside an allowed list, then lets you apply, revise
@@ -81,7 +86,7 @@ Oriel is pre-1.0 and changing fast: expect breaking changes to config, the HTTP 
   [docs/API.md](API.md#training-runs-and-experiments).
 - **Watchers and quiet hours:** watchers in `config.yaml` check CI, model
   servers, scheduled jobs and the queue on a timer and alert on Discord,
-  Telegram or Slack when something changes; they act only when allowed and
+  Telegram, Slack, Matrix or a webhook when something changes; they act only when allowed and
   you say yes. `quietHours` holds alerts overnight and sends one digest after.
   `annex doctor` lists bottlenecks too.
 - **Terminal harness:** `annex-chat` and `annex-code` (from `packages/core`)

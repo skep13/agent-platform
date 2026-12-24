@@ -1,10 +1,24 @@
 import os
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import hub
+
+
+def held(lock):
+    free = []
+
+    def try_it():
+        free.append(lock.acquire(blocking=False))
+        if free[0]:
+            lock.release()
+    other = threading.Thread(target=try_it)
+    other.start()
+    other.join()
+    return not free[0]
 
 
 class LockCheckingCursor:
@@ -12,15 +26,15 @@ class LockCheckingCursor:
         self.cursor, self.lock, self.reads = cursor, lock, reads
 
     def fetchall(self):
-        self.reads.append(self.lock.locked())
+        self.reads.append(held(self.lock))
         return self.cursor.fetchall()
 
     def fetchone(self):
-        self.reads.append(self.lock.locked())
+        self.reads.append(held(self.lock))
         return self.cursor.fetchone()
 
     def __iter__(self):
-        self.reads.append(self.lock.locked())
+        self.reads.append(held(self.lock))
         return iter(self.cursor.fetchall())
 
     def __getattr__(self, name):

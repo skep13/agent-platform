@@ -45,6 +45,9 @@ export type TaskEvent =
   | { type: "tool"; at: string; model: string; call: string; ok: boolean; output: string }
   | { type: "diff"; at: string; files: string[]; patch: string }
   | { type: "preview"; at: string; preview: { id: string; kind: string; title: string } }
+  | { type: "secret"; at: string; name: string; use: string }
+  | { type: "browser"; at: string; phase: "page"; address: string; title: string }
+  | { type: "browser"; at: string; phase: "closed"; reason: string; pages: number; bytes: number }
   | { type: "approval"; at: string; id: string; command: string; reason: string; tier?: string }
   | { type: "approval_answer"; at: string; id: string; decision: "once" | "always" | "deny"; by?: string }
   | { type: "requeued"; at: string }
@@ -204,6 +207,7 @@ export interface ChatMessage {
 }
 
 export type ChatEvent =
+  | { type: "secret"; name: string; use: string }
   | { type: "status"; status: ChatStatus }
   | { type: "user"; text: string; attached: string[] }
   | { type: "text"; delta: string }
@@ -230,7 +234,47 @@ export interface Share {
   expires: string;
 }
 
+export interface PhoneCode {
+  name: string;
+  address: string;
+  code: string;
+  expires: string;
+  link: string;
+  qr: string[];
+}
+
 export interface ShareReach {
   elsewhere: boolean;
   note: string;
+}
+
+export interface StoredSecret {
+  name: string;
+  createdAt: string;
+  hosts: string[];
+  header: string;
+  programs: string[];
+  env: string | null;
+  projects: string[];
+  jobs: string[];
+  tokens: boolean;
+  changed?: ChangedProgram[];
+}
+
+export interface RepairedList {
+  stores: string[];
+  setAside: string[];
+  stillDamaged?: string[];
+}
+
+export interface RunningCommand {
+  id: string;
+  what: string;
+  since: string;
+}
+
+export interface ChangedProgram {
+  program: string;
+  path: string;
+  what: string;
 }

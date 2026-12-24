@@ -6,6 +6,7 @@ import { GlobalSpace } from "./annex-global";
 import { DEFAULT_NAME } from "./chat-lib";
 import { PreviewPane, taskPreviews } from "./preview-pane";
 import { ShareBox } from "./share-box";
+import { TaskBrowser } from "./task-browser";
 
 const SKILL_LABEL: Record<string, string> = { answer: "Answer", code: "Code", research: "Research", ops: "Ops" };
 
@@ -206,8 +207,13 @@ function EventView({ e, taskId }: { e: TaskEvent; taskId?: string }) {
           )}
         </Step>
       );
+    case "secret":
+      return <Step icon="⚿" title={<>Used the secret <b>{e.name}</b></>} meta={`${e.use} · ${time(e.at)}`} />;
     case "preview":
       return <Step icon="▣" title={<>Showed a {e.preview.kind}: <b>{e.preview.title}</b></>} meta={time(e.at)} />;
+    case "browser":
+      if (e.phase === "closed") return <Step icon="◫" tone="revise" title="The browser was closed" meta={time(e.at)}><p className="muted">It stopped because {e.reason}.</p></Step>;
+      return <Step icon="◫" title={<>In the browser: <b>{e.title || "a page with no title"}</b></>} meta={time(e.at)}><p className="muted">{e.address}</p></Step>;
     case "done":
       return <Step icon="★" tone="approve" title="Finished, waiting for your approval" meta={time(e.at)} />;
     case "stopped":
@@ -355,6 +361,8 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
 
       {ask && <ApprovalCard task={task} ask={ask} actions={actions} />}
 
+      <TaskBrowser task={task} />
+
       {task.result && (
         <section className="result">
           <h2>Result</h2>
@@ -393,7 +401,7 @@ export function TaskView({ task, actions }: { task: Task; actions: TaskActions }
   );
 }
 
-function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Info | null; models: Model[]; slots: Slots | null; onRefresh: () => void; refreshing: boolean }) {
+export function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Info | null; models: Model[]; slots: Slots | null; onRefresh: () => void; refreshing: boolean }) {
   const slotOf = (id: string) => (slots ? (Object.entries(slots).filter(([, m]) => m === id).map(([r]) => r)) : []);
   return (
     <aside className="panel">
@@ -418,6 +426,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
             <span className={`dot ${p.online ? "dot-done" : "dot-failed"}`} />
             <span>{p.id}</span>
             <span className="muted">{p.online ? `${p.models} models` : "offline"}</span>
+            {p.route && <span className="provider-route muted">{p.route}{p.error ? `. ${p.error}` : ""}</span>}
           </li>
         ))}
         {info && info.providers.length === 0 && <li className="muted">No providers yet. Add them in config.yaml.</li>}
@@ -434,6 +443,7 @@ function ModelsPanel({ info, models, slots, onRefresh, refreshing }: { info: Inf
             <div className="model-tags">
               {m.roles.map((r) => <span key={r} className={`tag ${slotOf(m.id).includes(r) ? "tag-on" : ""}`}>{r}</span>)}
             </div>
+            {m.usage?.enabled && m.usage.reason && <p className="model-problem">{m.usage.reason}</p>}
           </li>
         ))}
       </ul>

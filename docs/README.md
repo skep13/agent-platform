@@ -8,11 +8,14 @@ For help using Annex or Oriel, start with [the guide](https://network.roomofais.
 |---|---|
 | [FEATURES.md](FEATURES.md) | Everything it does |
 | [USING.md](USING.md) | Running it from source, and the `annex` command |
-| [CLOUD-MODELS.md](CLOUD-MODELS.md) | Claude and Gemini with an API key |
+| [CLOUD-MODELS.md](CLOUD-MODELS.md) | Claude and Gemini with an API key, and models on Bedrock, Vertex AI and Foundry |
 | [CONTAINER.md](CONTAINER.md) | The ready-made container image: a server, a virtual machine, your phone |
-| [SERVICE.md](SERVICE.md) | The install script, running it on login, Docker |
+| [SERVICE.md](SERVICE.md) | The install script and removing it again, running it on login, Docker |
 | [DESKTOP.md](DESKTOP.md), [PHONE.md](PHONE.md), [REMOTE.md](REMOTE.md) | The desktop app, your phone, and reaching it from elsewhere |
+| [MOBILE.md](MOBILE.md) | The native phone app: pairing, addresses, building it, what was tested |
 | [REMOTE-CODE.md](REMOTE-CODE.md) | Coding from another machine |
+| [BROWSER.md](BROWSER.md) | A browser for a coding job: turning it on, what it asks, its limits |
+| [SECRETS.md](SECRETS.md) | Secrets an agent can use but never see: storing one, who may use it, limits |
 | [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md), [PROVIDERS.md](PROVIDERS.md), [CONNECTORS.md](CONNECTORS.md) | Subscriptions, cloud providers and connectors |
 | [HARNESS-FEATURES.md](HARNESS-FEATURES.md), [ACP.md](ACP.md), [EVALS.md](EVALS.md) | The terminal harness, editors, and testing models |
 | [API.md](API.md) | The HTTP API |

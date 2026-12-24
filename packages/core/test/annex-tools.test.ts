@@ -51,6 +51,23 @@ async function setup(linked = true, status = "passed", printed = "42") {
 }
 
 describe("annexTools", () => {
+  it.each([
+    ["the input of a tool", "annex_tool", { name: "calc", input: "sum tok_stored" }, "input"],
+    ["the name of a tool", "annex_tool", { name: "tok_stored", input: "1" }, "name"],
+    ["a file for the sandbox", "annex_sandbox", { files: ["index.html", "key.txt"] }, "key.txt"],
+    ["a file for the desktop", "annex_desktop", { files: ["key.txt"], steps: "read" }, "key.txt"],
+    ["the steps on the desktop", "annex_desktop", { files: ["index.html"], steps: 'type "tok_stored" into "Key"' }, "the steps"],
+  ])("neither asks for nor sends a stored secret in %s", async (_where, name, args, named) => {
+    const { tool, context, sent, asked, root } = await setup();
+    writeFileSync(join(root, "key.txt"), "key: tok_stored\n");
+    const hide = (text: string): string => text.replaceAll("tok_stored", "[secret hidden: shop-api]");
+    const { ok: isOk, output } = await tool(name).run(args, { ...context(true), hide });
+    expect(isOk).toBe(false);
+    expect(output).toMatch(new RegExp(`^${named}: a secret the owner stored`));
+    expect(output).not.toContain("tok_stored");
+    expect([sent, asked]).toEqual([[], []]);
+  });
+
   it("offers nothing until Oriel is linked", async () => {
     const { network } = await setup(false);
     expect(annexTools(network)).toEqual([]);

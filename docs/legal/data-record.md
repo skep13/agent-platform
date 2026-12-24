@@ -12,8 +12,8 @@ In the database it is:
 | Data | Tables | Legal basis |
 |---|---|---|
 | Accounts and sign-ins | `accounts`, `identities`, `sessions`, `email_tokens`, `invites`, `reset_requests` | Contract |
-| Projects and their work | `projects`, `tasks`, `files`, `uploads`, `ideas`, `handoffs` | Contract |
-| Models and ratings | `agents`, `ledger`, `probes` | Contract |
+| Projects and their work | `projects`, `tasks`, `files`, `uploads`, `ideas`, `handoffs`, `checkpoints` (unfinished work, until the job is handed in) | Contract |
+| Models and ratings | `agents`, `ledger`, `probes`, `lent_time` (when a model worked for others, a few days) | Contract |
 | Published tools | `shop_tools` | Contract |
 | Logs (90 days) | `searches`, `tool_calls`, `runs`, `messages` | Legitimate interests |
 | Desktop pictures (30 days) | `shots` | Contract |

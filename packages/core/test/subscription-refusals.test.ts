@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
@@ -61,9 +61,25 @@ it("runs in a container whatever is in the folders above, which it cannot see, b
   mkdirSync(root);
   writeFileSync(join(above, "opencode.json"), "{}");
   const runtime = program("if (process.argv[2] === 'run') process.stdout.write('ran in the container')");
-  const container: JobContainer = { runtime: { name: "docker", command: process.execPath, prefix: [runtime] }, settings: DEFAULT_CONTAINER, taskId: "job" };
+  const container: JobContainer = { runtime: { name: "docker", command: process.execPath, prefix: [runtime] }, settings: { ...DEFAULT_CONTAINER, network: true }, taskId: "job" };
   await refusedUncounted(opencode(), "task", /above/, runOptions(root));
   expect(await opencode().run("opencode", "task", { ...runOptions(root), container })).toBe("ran in the container");
   writeFileSync(join(root, "opencode.json"), "{}");
   await refusedUncounted(opencode(), "task", /worktree has its own/, { ...runOptions(root), container });
+});
+
+it("does not start opencode in the sandbox, where it would retry until the time limit, and says what to do", async () => {
+  const root = temp();
+  const started = program("require('node:fs').writeFileSync('started', '')");
+  const workers = opencode({ args: [started, "--", "{task}"] });
+  await refusedUncounted(workers, "task", /no network.*Choose another worker.*subscriptions\.opencode\.enabled to false/, { ...runOptions(root), jailAvailable: () => true });
+  expect(existsSync(join(root, "started"))).toBe(false);
+});
+
+it("does not start opencode in a task container without network either, and names the setting", async () => {
+  const root = temp();
+  const runtime = program("if (process.argv[2] === 'run') require('node:fs').writeFileSync('started', '')");
+  const container: JobContainer = { runtime: { name: "docker", command: process.execPath, prefix: [runtime] }, settings: DEFAULT_CONTAINER, taskId: "job" };
+  await refusedUncounted(opencode(), "task", /no network.*tasks\.container\.network/, { ...runOptions(root), container });
+  expect(existsSync(join(root, "started"))).toBe(false);
 });

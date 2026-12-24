@@ -22,3 +22,4 @@
 .phone-app .task h1 { font-size: 1.25rem; }
 .phone-app .task-tags, .phone-app .approval, .phone-app .step-head { flex-wrap: wrap; }
 .phone-app .step-body { min-width: 0; }
+.phone-footer input { display: block; width: 100%; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }

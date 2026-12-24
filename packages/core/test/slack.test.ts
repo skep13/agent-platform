@@ -401,3 +401,58 @@ it("is unreachable on an idle link only during the real reconnect gap", async ()
   expect(unreachableWhileHealthy).toBe(0);
   expect(unreachable / samples).toBeLessThan(0.1);
 }, 10_000);
+
+async function use(over: Record<string, unknown>) {
+  slack.stop();
+  const { SlackConnector } = await import("../src/slack.js");
+  slack = new SlackConnector({ ...settings, ...over }, receive, options());
+  slack.start(controller.signal);
+  await vi.waitFor(() => expect(slack.status().state).toBe("connected"));
+}
+
+const asked = () => vi.waitFor(() => {
+  const question = fake.calls.find((c) => c.method === "chat.postMessage" && c.body.blocks);
+  expect(question).toBeDefined();
+  return question!.body;
+});
+
+it("posts no secret, and leaves a question that holds one to the app", async () => {
+  await slack.send("DOWNER", `it is xapp-fake-app-secret, xoxb-fake-bot-secret or ghp_${"a1".repeat(18)}`);
+  expect(fake.calls.at(-1)!.body.text).toBe("it is [secret hidden], [secret hidden] or [secret hidden]");
+  for (const secret of ["xoxb-fake-bot-secret", `ghp_${"a1".repeat(18)}`]) await expect(slack.confirm(`Run login ${secret}?`, controller.signal)).rejects.toThrow(/answer it in the app/);
+  expect(fake.calls.at(-1)!.body).toMatchObject({ channel: "DOWNER", text: expect.stringContaining("looks like a secret") });
+  expect(fake.calls.some((c) => c.body.blocks)).toBe(false);
+  expect(JSON.stringify(fake.calls.map((c) => c.body))).not.toMatch(/fake-bot-secret|a1a1a1/);
+  expect(slack.status().pendingApprovals).toBe(0);
+});
+
+it("lets only the first owner answer with settings from before, and says so in the log", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  await use({ ownerIds: ["UOWNER", "USECOND"], channelId: "CALLOWED" });
+  expect(warn.mock.calls).toEqual([[expect.stringMatching(/only UOWNER, .*approverId/)]]);
+  const answer = slack.confirm("Run it?", controller.signal);
+  const question = await asked();
+  expect(JSON.stringify(question.blocks)).toContain("Only <@UOWNER> can answer this.");
+  const value = question.blocks[1].elements[0].value;
+  const ack = fake.action(value, "USECOND", "CALLOWED");
+  await vi.waitFor(() => expect(fake.acks).toContain(ack));
+  expect(slack.status().pendingApprovals).toBe(1);
+  fake.message({ user: "USECOND" });
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledTimes(1));
+  fake.action(value, "UOWNER", "CALLOWED", "TOWNER", "connector_deny");
+  expect(await answer).toEqual({ yes: false, who: "UOWNER" });
+  warn.mockRestore();
+});
+
+it("asks the owner named in the settings, and nobody else can answer", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  await use({ ownerIds: ["UOWNER", "USECOND"], approverId: "USECOND" });
+  const answer = slack.confirm("Run it?", controller.signal);
+  const value = (await asked()).blocks[1].elements[0].value;
+  expect(fake.calls.find((c) => c.method === "conversations.open")!.body).toEqual({ users: "USECOND" });
+  fake.action(value, "UOWNER", "DOWNER", "TOWNER", "connector_deny");
+  fake.action(value, "USECOND");
+  expect(await answer).toEqual({ yes: true, who: "USECOND" });
+  expect(warn).not.toHaveBeenCalled();
+  warn.mockRestore();
+});

@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentMessage } from "./llm.js";
+import { replaceFile } from "./replace-file.js";
 import type { TodoItem } from "./tools-extra.js";
 import type { DataLevel, ProviderRule } from "./data-policy.js";
 import type { OwnerTurn } from "./handoff.js";
@@ -56,7 +57,7 @@ export class SessionStore {
     const tmp = `${this.file(s.id)}.tmp`;
     writeFileSync(tmp, JSON.stringify(s), { mode: 0o600 });
     chmodSync(tmp, 0o600);
-    renameSync(tmp, this.file(s.id)); // never leave a half-written session behind
+    replaceFile(tmp, this.file(s.id));
   }
 
   load(id: string): SavedSession | null {

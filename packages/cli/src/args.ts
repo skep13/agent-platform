@@ -1,8 +1,10 @@
 import { parseArgs } from "node:util";
+import type { BrowserAccess } from "./client.js";
 import type { EvalSkill } from "./eval-command.js";
 import { UsageError } from "./errors.js";
 import { checkSetupFlags, type SetupCommand } from "./tunnel.js";
 import { buildRunCommand, RUN_USAGE, runFlagsGiven, type RunCommand } from "./run-args.js";
+import { buildSecretCommand, SECRET_USAGE, secretFlagsGiven, type SecretCommand, type SecretFlags } from "./secret-args.js";
 
 export const DEFAULT_SERVER = "http://127.0.0.1:4400";
 
@@ -20,12 +22,18 @@ Commands:
                                 in, in the terminal. Changes go to a working copy first;
                                 /apply or leaving brings them into your folder
   code "<request>" [--repo <name>] [--model <name>] [--container] [--tier <tier>] [--project <id>] [--file <path>]...
+       [--browser] [--site <name>]... [--local-site <host[:port]>]...
                                 Work on a repository on the server, in its own copy.
                                 Shows each step, asks before commands outside the
                                 allowed list, then lets you apply, revise or reject.
                                 --container runs its commands in a container.
                                 --tier is read-only, workspace-write, commands or
-                                ask (default ask here); see annex log
+                                ask (default ask here); see annex log.
+                                --browser lets the job use a web browser of its own
+                                (off unless browser.jobs is on in the server's config).
+                                It reads the sites named with --site without asking and
+                                asks for every other address; --local-site names a host
+                                on your own network it may reach
   chat [--repo <name>] [--model <name>] [--plan] [--continue | --resume <id>] [--project <id>]
                                 An interactive chat with the agent on the server. The same
                                 chats show up in the desktop app. /help lists its commands
@@ -75,6 +83,11 @@ Commands:
   token new <name>              Make a named token for another device or script
   token list                    List named tokens (names and dates only)
   token revoke <name>           Revoke a named token
+  phone [<name>] [--address <url>]
+                                Pair the phone app: show a code to scan or type that
+                                works once, for five minutes (owner only). The phone gets
+                                a named token; end it with token revoke <name>.
+                                --address picks one of the core's addresses
   project                       List projects (a named token sees only those it is granted)
   project new <id> [--name <text>] [--repo <name>] [--data <level>]
                                 Make a project: its own notes, approval rules, data level
@@ -116,6 +129,7 @@ Commands:
   open                          Open the app in your browser, already signed in (on the
                                 machine the core runs on; elsewhere it opens the sign-in)
   doctor                        Check the server, models, sandbox, jobs and messaging
+${SECRET_USAGE}
 ${RUN_USAGE}
 
 Options:
@@ -151,7 +165,7 @@ export type Command =
   | { name: "help" }
   | { name: "eval"; models?: string[]; all?: true; max?: number; skill?: EvalSkill; yes: boolean }
   | { name: "start"; request: string; watch: boolean; idleSeconds?: number; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
-  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; files?: string[] }
+  | { name: "code"; request: string; repo?: string; model?: string; container?: boolean; tier?: TierLevel; priority?: Priority; project?: string; browser?: BrowserAccess; files?: string[] }
   | { name: "log"; id: string }
   | { name: "pr"; id: string; base?: string; title?: string; draft?: boolean }
   | { name: "checks"; id: string }
@@ -188,9 +202,11 @@ export type Command =
   | { name: "uninstall"; system: boolean; print: boolean; purge: boolean }
   | { name: "share"; id: string; days?: number; yes: boolean }
   | { name: "shares" }
+  | { name: "phone"; phoneName?: string; address?: string }
   | { name: "unshare"; id: string }
   | { name: "doctor" }
   | { name: "open" }
+  | SecretCommand
   | RunCommand;
 
 export interface Invocation {
@@ -222,6 +238,9 @@ const OPTIONS = {
   config: { type: "string" },
   mode: { type: "string" },
   container: { type: "boolean" },
+  browser: { type: "boolean" },
+  site: { type: "string", multiple: true },
+  "local-site": { type: "string", multiple: true },
   tier: { type: "string" },
   target: { type: "string" },
   base: { type: "string" },
@@ -230,6 +249,7 @@ const OPTIONS = {
   priority: { type: "string" },
   tunnel: { type: "string" },
   hostname: { type: "string" },
+  address: { type: "string" },
   credentials: { type: "string" },
   service: { type: "boolean" },
   timeout: { type: "string" },
@@ -243,6 +263,16 @@ const OPTIONS = {
   above: { type: "string" },
   below: { type: "string" },
   goal: { type: "string" },
+  hosts: { type: "string" },
+  header: { type: "string" },
+  programs: { type: "string" },
+  env: { type: "string" },
+  projects: { type: "string" },
+  jobs: { type: "string" },
+  tokens: { type: "boolean" },
+  "trust-programs": { type: "boolean" },
+  "stop-running": { type: "boolean" },
+  "keep-running": { type: "boolean" },
   help: { type: "boolean", short: "h" },
 } as const;
 
@@ -258,6 +288,25 @@ export function words(argv: string[]): string[] {
     else if (!a.startsWith("-")) out.push(a);
   }
   return out;
+}
+
+const DASHED_PREVIEW_ID = /^-[A-Za-z0-9_-]{21}$/;
+
+function markDashedValues(argv: string[]): string[] {
+  const end = argv.includes("--") ? argv.indexOf("--") : argv.length;
+  const sharing = words(argv)[0] === "share";
+  const options: string[] = [];
+  const ids: string[] = [];
+  for (let i = 0; i < end; i++) {
+    const given = argv[i]!;
+    const next = i + 1 < end ? argv[i + 1]! : "";
+    if (given === "--token" && DASHED_TOKEN.test(next)) {
+      options.push(`--token=${next}`);
+      i++;
+    } else if (sharing && DASHED_PREVIEW_ID.test(given)) ids.push(given);
+    else options.push(given);
+  }
+  return ids.length ? [...options, "--", ...ids, ...argv.slice(end + 1)] : [...options, ...argv.slice(end)];
 }
 
 export function normalizeServer(value: string): string {
@@ -324,6 +373,7 @@ interface Flags {
   mode?: string;
   target?: string;
   container?: boolean;
+  browser?: BrowserAccess;
   tier?: string;
   base?: string;
   title?: string;
@@ -331,6 +381,7 @@ interface Flags {
   priority?: string;
   tunnel?: string;
   hostname?: string;
+  address?: string;
   credentials?: string;
   service?: boolean;
   project?: string;
@@ -343,6 +394,7 @@ interface Flags {
   above?: string;
   below?: string;
   goal?: string;
+  secret: SecretFlags;
 }
 
 export type ApprovalAction = "apply" | "pullRequest" | "commands";
@@ -414,6 +466,12 @@ function buildProjectCommand(positionals: string[], flags: Flags): Command {
     default:
       throw new UsageError(`Unknown project command "${sub}". Use annex project, project new, show, set, rule, grant, revoke or remove`);
   }
+}
+
+function browserAccess(values: { browser?: boolean; site?: string[]; "local-site"?: string[] }): BrowserAccess | undefined {
+  const sites = (values.site ?? []).map((site) => nonBlank(site, "--site name").trim());
+  const local = (values["local-site"] ?? []).map((host) => nonBlank(host, "--local-site host").trim());
+  return values.browser || sites.length || local.length ? { sites, local } : undefined;
 }
 
 export type Priority = "low" | "normal" | "high";
@@ -501,10 +559,13 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--all", !flags.all || name === "stop" || name === "eval", name);
   onlyFor("--max", flags.max === undefined || name === "eval", name);
   onlyFor("--yes", !flags.yes || name === "eval" || name === "share", name);
+  onlyFor("--address", flags.address === undefined || name === "phone", name);
   onlyFor("--days", flags.days === undefined || name === "share", name);
   onlyFor("--repo", flags.repo === undefined || name === "code" || name === "chat" || name === "acp" || name === "project" || name === "run", name);
   const runOptions = runFlagsGiven(flags);
   onlyFor(runOptions[0] ?? "", !runOptions.length || name === "run", name);
+  const secretOptions = secretFlagsGiven(flags.secret);
+  onlyFor(secretOptions[0] ?? "", !secretOptions.length || name === "secret", name);
   onlyFor("--project", flags.project === undefined || name === "start" || name === "code" || name === "chat" || name === "list", name);
   onlyFor("--name", flags.projectName === undefined || name === "project", name);
   onlyFor("--data", flags.data === undefined || name === "project", name);
@@ -522,6 +583,7 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
   onlyFor("--config", flags.config === undefined || name === "install", name);
   onlyFor("--mode", flags.mode === undefined || name === "apply", name);
   onlyFor("--container", !flags.container || name === "code", name);
+  onlyFor("--browser, --site and --local-site", flags.browser === undefined || name === "code", name);
   onlyFor("--tier", flags.tier === undefined || name === "code" || name === "start", name);
   onlyFor("--target", flags.target === undefined || name === "apply", name);
   onlyFor("--base", flags.base === undefined || name === "pr", name);
@@ -540,9 +602,18 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
       const [id] = exactly(positionals, ["task or preview"], name);
       return { name, id: nonBlank(id!, "task or preview id"), ...(flags.days === undefined ? {} : { days: parseShareDays(flags.days) }), yes: flags.yes === true };
     }
+    case "phone": {
+      const [phoneName] = positionals.length ? exactly(positionals, ["name"], name) : [];
+      return { name, ...(phoneName === undefined ? {} : { phoneName: nonBlank(phoneName, "phone name") }), ...(flags.address === undefined ? {} : { address: nonBlank(flags.address, "address") }) };
+    }
     case "shares":
       exactly(positionals, [], name);
       return { name };
+    case "secrets":
+      exactly(positionals, [], name);
+      return { name };
+    case "secret":
+      return buildSecretCommand(positionals, flags.secret);
     case "unshare": {
       const [id] = exactly(positionals, ["id"], name);
       return { name, id: nonBlank(id!, "share link id") };
@@ -557,14 +628,14 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
     case "code": {
       if (positionals.length === 0) {
         // No request: an interactive session in this folder, through the same chats the app shows.
-        for (const [flag, given] of [["--container", flags.container], ["--tier", flags.tier !== undefined], ["--priority", flags.priority !== undefined], ["--file", Boolean(flags.files?.length)]] as const) {
+        for (const [flag, given] of [["--container", flags.container], ["--browser", flags.browser !== undefined], ["--tier", flags.tier !== undefined], ["--priority", flags.priority !== undefined], ["--file", Boolean(flags.files?.length)]] as const) {
           if (given) throw new UsageError(`${flag} is for a code request, not the interactive session`);
         }
         return { name: "chat", coding: true, ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.resume ? { resume: flags.resume } : {}), plan: flags.plan === true, ...inProject };
       }
       if (flags.resume !== undefined || flags.plan) throw new UsageError("--continue, --resume and --plan are for the interactive session (annex code with no request)");
       const [request] = exactly(positionals, ["request"], name);
-      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
+      return { name, request: nonBlank(request!, "request"), ...(flags.repo ? { repo: flags.repo } : {}), ...(flags.model ? { model: flags.model } : {}), ...(flags.container ? { container: true } : {}), ...(flags.browser ? { browser: flags.browser } : {}), ...tierLevel(flags.tier), ...priorityOf(flags.priority), ...inProject, ...files };
     }
     case "chat":
       exactly(positionals, [], name);
@@ -668,18 +739,10 @@ function buildCommand(name: string, positionals: string[], flags: Flags): Comman
 /** A long word that starts with a dash and can only be a token made before tokens stopped starting with one. */
 const DASHED_TOKEN = /^-[A-Za-z0-9_-]{20,}$/;
 
-function joinDashedToken(argv: string[]): string[] {
-  const at = argv.indexOf("--token");
-  const end = argv.indexOf("--");
-  const value = argv[at + 1];
-  if (at < 0 || (end >= 0 && end < at) || value === undefined || !DASHED_TOKEN.test(value)) return argv;
-  return [...argv.slice(0, at), `--token=${value}`, ...argv.slice(at + 2)];
-}
-
 export function parseInvocation(argv: string[], env: Record<string, string | undefined>): Invocation {
   let parsed;
   try {
-    parsed = parseArgs({ args: joinDashedToken(argv), options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: markDashedValues(argv), options: OPTIONS, allowPositionals: true, strict: true });
   } catch (e) {
     throw new UsageError(e instanceof Error ? e.message : String(e));
   }
@@ -689,7 +752,7 @@ export function parseInvocation(argv: string[], env: Record<string, string | und
   const [name, ...rest] = positionals;
   if (name === undefined) throw new UsageError("No command given");
   const idleSeconds = values.timeout === undefined ? undefined : parseIdleSeconds(values.timeout);
-  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim() });
+  const command = buildCommand(name, rest, { skill: values.skill, max: values.max, yes: values.yes === true, days: values.days?.trim(), watch: values.watch === true, all: values.all === true, print: values.print === true, force: values.force === true, system: values.system === true, purge: values.purge === true, config: values.config, idleSeconds, repo: values.repo?.trim(), model: values.model?.trim(), resume: values.resume?.trim() || (values.continue ? "latest" : undefined), plan: values.plan === true, mode: values.mode?.trim(), target: values.target?.trim(), container: values.container === true, browser: browserAccess(values), tier: values.tier?.trim(), base: values.base?.trim(), title: values.title?.trim(), draft: values.draft === true, priority: values.priority?.trim(), tunnel: values.tunnel?.trim(), hostname: values.hostname?.trim(), address: values.address?.trim(), credentials: values.credentials?.trim(), service: values.service === true, project: values.project?.trim(), projectName: values.name, data: values.data?.trim(), files: values.file, allow: values.allow?.trim(), metric: values.metric?.trim(), stall: values.stall?.trim(), above: values.above?.trim(), below: values.below?.trim(), goal: values.goal?.trim(), secret: { hosts: values.hosts, header: values.header?.trim(), programs: values.programs, env: values.env?.trim(), projects: values.projects, jobs: values.jobs, tokens: values.tokens, "trust-programs": values["trust-programs"], "stop-running": values["stop-running"], "keep-running": values["keep-running"] } });
   if (values.token !== undefined && !values.token.trim()) throw new UsageError("--token needs a token, got an empty value");
   if (name === "install" || name === "uninstall") {
     onlyFor("--server", values.server === undefined, name);

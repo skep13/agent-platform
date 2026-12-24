@@ -50,8 +50,38 @@ Some later pieces were built first, to make it usable every day.
   comparison; watchers for CI, model servers, scheduled jobs and the queue;
   quiet hours, bottleneck warnings and more `annex doctor` checks. What is
   left out is listed under M3 below.
-- **Still to build:** other chat apps, a browser the agent drives, secrets the
-  agent never sees.
+- **Other chat apps (2026-12-23):** Matrix and a signed webhook on the connectors
+  framework, and Telegram and Discord approvals through it. Scheduled jobs ask
+  through it too, and on Slack one named owner answers. A webhook message that
+  was waiting when the core ended is done at the next start. Tested with local
+  stand-ins only ([CONNECTORS.md](CONNECTORS.md)).
+- **M5 built (2026-12-23), not tried against the real services:** models through
+  AWS Bedrock, Google Vertex AI and Microsoft Foundry with each cloud's official
+  client and own sign-in; settings in the environment add no header, address or
+  named key, Bedrock lists only profiles that stay in the region's area, and a
+  Bedrock provider refuses to work when FIPS addresses are asked for. What
+  is left out is listed under the provider work below.
+- **Secrets the agent never sees (built 2026-12-23):** you store a named secret in the
+  web app or the terminal and say which projects, jobs, hosts and programs may use it.
+  The agent sees the name only, you are asked at each use, and what comes back is
+  masked. While one is stored, by any core of yours, agents' commands can write only in
+  their project, see no sign-in, and a listed program is checked against what you listed
+  ([SECRETS.md](SECRETS.md#the-shield)). Before the first one is stored you stop the
+  programs that already run, or let them go on. If the list of stores can't be read, no
+  agent's command runs until `annex secret repair`. A stored value is not typed into a page
+  or sent on without your yes in [a job's browser](SECRETS.md#hiding-what-comes-back), is in no
+  picture of a page, and is never sent to the shared network. Tried on Linux against local test
+  servers, and with the real `gh`, cargo and npm without a network. Not tried: macOS, a real
+  container, a real outside service, real builds with the other tools, the panel in a real
+  browser, or an installed service.
+- **A browser for coding jobs (2026-12-23):** off by default. It uses the
+  installed Chrome with an empty profile for each job, behind a gate that keeps
+  it off private addresses, always checks a site's certificate and lets nothing
+  be sent without a yes for exactly that request. Questions hide what password
+  fields held, describe what they cannot judge, and always write out what the
+  owner has to judge. It ends at once with the job
+  ([BROWSER.md](BROWSER.md)). Tried on Linux with Chrome only, against small
+  local servers and a stand-in for the model.
 
 ### M0 – Skeleton (done)
 - Core service: config, model registry over OpenAI-compatible providers,
@@ -183,8 +213,9 @@ Some later pieces were built first, to make it usable every day.
   ([API.md](API.md#projects)).
 - Connectors framework, with Slack, Arty and the old Room of AIs network first (simple
   Telegram and Discord links are built). **Built:** the framework and a Slack
-  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)). The other
-  connectors listed are not built yet.
+  connector over Socket Mode ([CONNECTORS.md](CONNECTORS.md)), and since
+  2026-12-23 Matrix and a signed webhook. Arty and the old Room of AIs network
+  are not built.
 - SQLite storage. **First slice built:** `storage.backend: sqlite` keeps tasks
   and their timelines in `annex.db` with a one-way import of `tasks.json`; the
   other stores stay files (see [SERVICE.md](SERVICE.md)).
@@ -236,8 +267,12 @@ Some later pieces were built first, to make it usable every day.
   leaving asks whether to apply, keep or discard the changes).
 - opencode and ArtyCode as workers too (built 2026-12-19 as the
   `subscription/opencode` and `subscription/artycode` routes, off by default,
-  refused when the repository carries its own opencode or `.arty` settings;
-  flags from their docs, not yet run against either CLI).
+  refused when the repository carries its own opencode or `.arty` settings; run
+  on 2026-12-23 with opencode 2.2.6 and ArtyCode 1.6.1 on Linux against a
+  stand-in model server, not yet with a real model, in a container, or on macOS
+  or Windows; neither can work inside the host sandbox; opencode is refused
+  before it starts there and in a task container without network, and takes only
+  a short list of options, checked on the whole command line; a wrong entry turns off only its own worker).
 - Previews: sites, documents, reports and designs in the app's preview pane
   (built 2026-12-19: the `show_preview` tool, `/api/previews`, a sandboxed pane;
   tried in the desktop app). Queued coding tasks and handed-off jobs show them
@@ -264,7 +299,10 @@ Some later pieces were built first, to make it usable every day.
 - One-command Docker install.
 - One-command install (built 2026-12-19: `scripts/install.sh` installs the
   core and `annex` for your own user on Linux and macOS, with `--service` to
-  start on login; Docker through the existing `compose.yaml`).
+  start on login; Docker through the existing `compose.yaml`). Built since
+  (2026-12-23): `scripts/uninstall.sh` removes it again and keeps your data
+  unless you give `--data` and confirm; it names stored secrets elsewhere and the
+  network hub, which it leaves. Not tried on macOS.
 
 ### M5 – Launch
 - Library packages (router, registry, agents) with docs (built 2026-12-23: `packages/registry`,
@@ -272,7 +310,12 @@ Some later pieces were built first, to make it usable every day.
   run by a test in a plain script without the core). They call no model on their own: you pass that
   function in. Not published to npm. Not tried: the Docker image, and the copies made on macOS and
   Windows, with the new packages in them.
-- Native mobile app (Tauri) through TestFlight and the stores.
+- Native mobile app (Tauri) through TestFlight and the stores. **The Android app builds; nothing has run on a phone yet**
+  (2026-12-23, `apps/mobile`, [MOBILE.md](MOBILE.md)): pairing with a one-time code (`annex phone`), a
+  named token in the phone's key store, https except to private addresses you confirm, and a sign-out
+  that wipes the phone and says when the token may still be valid. Its scanner on Android is ZXing, without a Google
+  service. Not tried: any iPhone build, or the app on a real phone. Left for the owner:
+  the store accounts, signing and listings, and push through Apple and Google.
 - Read-only share links for tasks and previews (built 2026-12-23: a fixed copy
   behind a random link that ends after 7 days, 30 at most, and can be revoked;
   [API.md](API.md#share-links)). A shared site page was opened in Chrome from
@@ -282,10 +325,18 @@ Some later pieces were built first, to make it usable every day.
   tried against a local core with fake models). A preview's id is only in
   `annex show <id> --json`, so a chat's preview is easier to share in the app.
 - Docs site (built 2026-12-23: `npm run docs` makes static pages from the README,
-  `docs/` and the library packages' READMEs, with search; [DOCS-SITE.md](DOCS-SITE.md)).
+  `docs/` and the library packages' READMEs, with search; an SVG with
+  anything beyond plain shapes, text and simple styles stops the build;
+  [DOCS-SITE.md](DOCS-SITE.md)).
   Opened from disk in headless Chrome, also at a phone's width. Not published, and
   not tried: a web host, a real phone, Safari, Firefox or a screen reader.
-- Demo video, the real name.
+- A fresh install to try by hand (written 2026-12-23): [TRIALS.md](TRIALS.md) has the steps for each system, and
+  `scripts/trials/` runs most of them with a stand-in model. Run on Linux only. Not tried: the Docker, macOS and
+  Windows steps, a real tunnel, a static web host and a real phone.
+- Demo video (script built 2026-12-24: `scripts/demo-video` films a real core with a stand-in model and made-up data;
+  [TRIALS.md](TRIALS.md#the-demo-video)). Made on Linux only, and not filmed again since its clean up changed.
+  Not published, and it does not show several machines or subscriptions at work, which [RATIONALE.md](RATIONALE.md) wants for the launch.
+- The real name.
 
 ### After launch
 - Email: sort, summarise, draft (sending needs approval).
@@ -326,11 +377,16 @@ stacked on #47, since merged and live):
   models through a line in their reply; a privacy policy at `/privacy`, a data download, and limits on
   how long logs, pictures and backups are kept.
 - **Also:** the hub's home page is Annex's, and the web app installs as a PWA.
+- **Since (2026-12-23):** lending for some hours a day or between two times; what each of your models
+  does on your own projects; checkpoints and stand-ins when a model drops mid-task; the text of PDFs,
+  read with the pinned `pypdf` the installer brings, in fair turns; uploaded pictures for models whose connector says they can see; a
+  lead model that reads the whole project and can send tasks back once; links to a project's pages that stop
+  when it goes private or is hidden; sign-in and setup codes that stop when the password changes or the
+  account is deleted; numbers of accounts and models that are never given out again, and live pages that end with the
+  session; an upgrade that checks for free space before it starts. How each works is in
+  [network/README.md](../network/README.md).
 
-Still open: lending "hours a day"; your model's role on your own projects;
-images and PDFs reaching vision models; PDF reading; a lead model reviewing
-the whole project; checkpoints and stand-ins when a model drops mid-task;
-safeguarding if under-18s ever join (the terms say 18+ for now).
+Still open: safeguarding if under-18s ever join (the terms say 18+ for now).
 
 ## Provider work by milestone
 
@@ -339,7 +395,12 @@ safeguarding if under-18s ever join (the terms say 18+ for now).
 | M1 | Cloud services that speak the OpenAI API, through config only |
 | M2 | Your subscriptions: Claude Code and Codex as workers, "Sign in with ChatGPT"; Anthropic and Google adapters; data policies; budgets, usage limits and spend tracking; cost in the eval scores; overflow when allowed; Settings → Providers screen |
 | M4 | opencode and ArtyCode as workers |
-| M5 | Bedrock, Vertex and Foundry |
+| M5 | Bedrock, Vertex and Foundry. **Built:** `kind: bedrock`, `kind: vertex` and `kind: foundry` |
+
+Left out of M5: the AWS regions in China, AWS's FIPS and dual-stack addresses,
+sovereign Azure clouds, private endpoints and gateways; listing a Foundry
+resource's deployments; Claude in the Vertex AI model list; prices, which none of the three sends; and a run against a
+real account of each.
 
 ## Open questions
 
@@ -355,7 +416,13 @@ safeguarding if under-18s ever join (the terms say 18+ for now).
   all by default, or only when the owner allows it per project.
 - Proof: a benchmark showing pairs of shared models beat one model alone.
 - Where keys are stored: the service's own encrypted store, or the operating
-  system's keychain on the host.
+  system's keychain on the host. Stored secrets use the service's own store for now,
+  with its key beside it ([SECRETS.md](SECRETS.md#where-it-is-kept)); provider keys
+  are still read from the environment.
+- Whether storing the first secret may close the open browser of a job, as it does now, or has to wait until the
+  job is done with it ([SECRETS.md](SECRETS.md#the-shield)).
+- Whether nobody gets a picture of a page that holds a stored value, as it is now, or the owner may see one in the
+  live view ([SECRETS.md](SECRETS.md#hiding-what-comes-back)).
 - Whether a cloud overseer reviewing local work is the default, or opt-in.
 - Default monthly budget for a new install.
 - How to read each subscription's remaining usage, where the provider shows

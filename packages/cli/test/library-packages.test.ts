@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LIBRARY_FOLDERS, type ServiceHost } from "../src/install.js";
+import { LIBRARY_FOLDERS, PACKAGE_FOLDERS, type ServiceHost } from "../src/install.js";
 import { buildMacInstallScript } from "../src/system-service-macos.js";
 import { buildWindowsInstallScript } from "../src/system-service-windows.js";
 import { buildSystemInstallScript } from "../src/system-service.js";
@@ -36,6 +36,7 @@ function neededBy(folder: string, seen = new Set<string>()): string[] {
 }
 
 const NEEDED = neededBy("core");
+const ADAPTERS = readdirSync(join(ROOT, "packages")).filter((name) => name.startsWith("provider-")).sort();
 
 let scratch: string;
 beforeEach(() => {
@@ -120,6 +121,32 @@ describe("the library packages the core needs", () => {
   });
 });
 
+describe("the provider adapters the core loads when they are used", () => {
+  it("are built, checked, copied by annex install --system and put in the desktop bundle", () => {
+    expect(ADAPTERS).toEqual(["provider-anthropic", "provider-bedrock", "provider-foundry", "provider-google"]);
+    expect([...PACKAGE_FOLDERS].sort()).toEqual([...LIBRARY_FOLDERS, ...ADAPTERS].sort());
+    const { build, check } = manifest("package.json").scripts!;
+    const bundled = /const providers = (\[[^\]]*\]);/.exec(read("apps/desktop/scripts/bundle-core.mjs"))![1]!;
+    expect((JSON.parse(bundled) as string[]).sort()).toEqual(ADAPTERS);
+    for (const name of ADAPTERS) {
+      expect(build).toContain(`npm -w ${SCOPE}${name} run build`);
+      expect(check).toContain(`npm -w ${SCOPE}${name} run check`);
+    }
+  });
+
+  it("are in the Docker image with the clients they need", () => {
+    const [, build, dependencies, image] = read("Dockerfile").split(/^FROM /m).slice(1);
+    for (const name of ADAPTERS) {
+      for (const stage of [build, dependencies]) expect(stage, name).toContain(`COPY packages/${name}/package.json packages/${name}/\n`);
+      expect(build).toContain(`COPY packages/${name} packages/${name}\n`);
+      expect(build).toContain(`npm -w ${SCOPE}${name} run build`);
+      expect(dependencies).toMatch(new RegExp(`npm ci --omit=dev .*--workspace ${SCOPE}${name}(?: |$)`, "m"));
+      expect(image).toContain(`COPY packages/${name}/package.json /opt/annex/packages/${name}/package.json\n`);
+      expect(image).toContain(`COPY --from=build /src/packages/${name}/dist /opt/annex/packages/${name}/dist\n`);
+    }
+  });
+});
+
 describe.skipIf(onWindows)("a core that was copied somewhere", () => {
   it("starts after the copy steps of annex install --system, and not without them", () => {
     const source = builtRepository();
@@ -158,7 +185,7 @@ describe.skipIf(onWindows)("a core that was copied somewhere", () => {
     const packages: Record<string, unknown> = Object.fromEntries(NEEDED.map((name) => [`node_modules/${SCOPE}${name}`, { resolved: `packages/${name}`, link: true }]));
     write(join(source, "package-lock.json"), JSON.stringify({ packages }));
     write(join(source, "packages/core/package.json"), JSON.stringify({ type: "module", dependencies: Object.fromEntries(librariesOf("core").map((name) => [`${SCOPE}${name}`, "0.0.1"])) }));
-    for (const adapter of ["provider-anthropic", "provider-google"]) {
+    for (const adapter of ADAPTERS) {
       write(join(source, "packages", adapter, "package.json"), "{}");
       write(join(source, "packages", adapter, "dist/index.js"), "");
     }

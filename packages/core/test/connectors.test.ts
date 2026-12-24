@@ -13,6 +13,14 @@ it("validates Slack configuration without accepting literal tokens", () => {
   expect(normalizeConfig({ connectors: null }).connectors.slack).toBeNull();
 });
 
+it("lets Slack name which owner answers, and leaves older settings as they were", () => {
+  const settings = { teamId: "TOWNER", ownerIds: ["UONE", "UTWO"] };
+  const read = (slack: unknown) => normalizeConfig({ connectors: { slack } }).connectors.slack!;
+  expect(read(settings)).not.toHaveProperty("approverId");
+  expect(read({ ...settings, approverId: "UTWO" }).approverId).toBe("UTWO");
+  for (const approverId of ["UTHREE", "", null, ["UONE"]]) expect(() => read({ ...settings, approverId })).toThrow("approverId must be one of");
+});
+
 it("starts and stops registered connectors and routes confirmations", async () => {
   const { ConnectorRegistry } = await import("../src/connectors.js");
   const connector = { id: "fake", start: vi.fn(), stop: vi.fn(), send: vi.fn(), status: () => ({ id: "fake", state: "connected" as const, pendingApprovals: 0 }), confirm: vi.fn(async () => ({ yes: true, who: "owner" })) };
