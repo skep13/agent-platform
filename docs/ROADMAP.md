@@ -76,7 +76,8 @@ Some later pieces were built first, to make it usable every day.
   installed Chrome with an empty profile for each job, behind a gate that keeps
   it off private addresses, always checks a site's certificate and lets nothing
   be sent without a yes for exactly that request. Questions hide what password
-  fields held and describe what they cannot judge. It ends at once with the job
+  fields held, describe what they cannot judge, and always write out what the
+  owner has to judge. It ends at once with the job
   ([BROWSER.md](BROWSER.md)). Tried on Linux with Chrome only, against small
   local servers and a stand-in for the model.
 

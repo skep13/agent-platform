@@ -92,18 +92,31 @@ this:
   a field that became one. A field that by its name or label is for a password,
   a code or a card number counts too. The core looks each time it reads a page,
   and before each question. It also knows the value in capitals, percent
-  encoding, base64 and hex. One of three characters or fewer is hidden only
-  where it stands by itself.
-- **A value is written out only if it belongs to the form you were shown**: a
-  field of that form, sent to the site that form goes to. The text the job types
-  and the address it opens are written out too, because you have to see them.
+  encoding, base64 and hex, and with characters in it that nobody sees. One of
+  three characters or fewer is hidden only where it stands by itself.
+- **What you have to judge is always written out**: the words on the button or
+  field, the values and the address of the form you are shown, the text the job
+  types and the address it opens. A page could otherwise hide the amount from
+  you by putting the same text into a password field nobody sees. If the page
+  does hold such a text as a password, the question says so behind it: `(the
+  page holds this, or a part of it, as a password)`. Only the fields that are
+  for a password themselves stay hidden.
+- **After the press, a value is written out only if it belongs to the form you
+  were shown**: a field of that form, sent to the site that form goes to. If
+  a script changed it to a known password, it is hidden.
 - **Every other value is described**, with its name:
   `note=(text, 16 characters)`. That is what a script sends, what goes on to
   another site, and everything the core could not check against the
   password fields at the moment it was sent.
+- **A script's JSON is a line for each value**, such as
+  `items[0].id: (a number, 1 character)`: ten at most, then how many more.
 - **A value whose name says password is hidden too**, in a question about sending
-  and in an address on the timeline: `pwd`, `pass`, `pw`, `pin`, `otp`, `code`,
-  `secret`, `token`, `key` and names made with them, such as `apiKey`.
+  and in an address on the timeline, also after its `#`: `pwd`, `pass`, `pw`,
+  `pin`, `otp`, `code`, `secret`, `token`, `key` and names made with them, such
+  as `apiKey` or `login_code`. Whole words count, so `postcode`, `product_code`
+  and `passengers` are shown. In a form the type of the field goes first: a
+  password field is always hidden, and a choice, a tick, a date or an email
+  address is not hidden for its name.
 
 If what is hidden is not what the page held when you were asked, the question
 says so: `(a password, but not one the page held when you were asked: 16
@@ -113,8 +126,9 @@ only that they go along, yes or no; in the question about a form, yes means that
 the browser has some for that address.
 
 A site whose name holds a known password is not asked about, because you could
-not see where it goes. After more than 500 different passwords, or 64 KB of
-them, in one job nothing more is asked. The same passwords are hidden in what
+not see where it goes. After more than 500 different passwords, or 16 KB of
+them, in one job nothing more is asked, and what the job reads and the timeline
+shows is only a kind and a length. The same passwords are hidden in what
 the job reads of a page and on the timeline. For this the core keeps them in
 memory while the job's browser lives, and never on disk.
 
@@ -124,8 +138,9 @@ held it. That is also so for a field of the shown form that a script fills with 
 password from somewhere else. A password in a frame from another site, in a
 closed shadow root, or in a field that a script filled and emptied again between
 two looks is not seen. Nor is one that a page writes in some other way, such as
-in pieces or encrypted. The question before `browser open` hides known passwords
-but nothing by its name, and a text field the job reads is shown with its value
+in pieces or encrypted. The names that say password are mostly English ones, and
+a code with an unknown word beside it is shown. The question before
+`browser open` shows the whole address, and a text field the job reads is shown with its value
 whatever it is called. Pictures and saved pages are as the page made them.
 
 The words of a page come to the model as data between two marks that are new

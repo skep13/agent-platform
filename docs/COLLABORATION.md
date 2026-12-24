@@ -58,6 +58,24 @@ changes that touch the same files should be done one at a time, not in parallel.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 
+### 2026-12-24 · drew-codes-things · A page cannot use the hiding of passwords against the owner
+
+- After a fourth review. A page could stop the core for minutes with some hundred password fields, and could mask its
+  button, the recipient or the amount in a question by holding the same text in a password field nobody sees.
+- `job-browser-search.ts` looks for all known passwords at once and undoes percent encoding in at most five steps. The
+  limit is 500 values or 16 KB (it was 64 KB). Above it `hide` gives a kind and a length.
+- In a question, what the owner judges goes through `QUESTION_VIEW`, which hides only by the name of a field, and
+  `heldNote` says when the page holds that text as a password. Do not call `hide` on such words. What the job reads
+  still goes through `pageView`.
+- `hide` takes the length to show and reads 1,000 characters past it. Give it that length instead of cutting first.
+- `isPasswordName` compares whole words. New words belong in the lists beside it, with a name in the test.
+- JSON in a question is a line for each value (`jsonLines`), so `bodyWords` returns a list for it.
+- Known and left: a value a script changes after the press to a text the page holds as a password reads "(a password)",
+  so the owner sees that it is hidden, not what it is. A plain field of a form that holds the same text as a password
+  field is written out, also to named tokens that read the job.
+- Not tried: a real model, real websites (so not which everyday names are still taken for a password's), macOS,
+  Windows, Chromium or another browser, Docker, a phone, and how the lines of JSON look in the web app and in chats.
+
 ### 2026-12-23 · drew-codes-things · The job browser hides passwords by what they are
 
 - After a third review. Until now only a field's name hid a password in a question, so one called `pwd` or `k` that a
