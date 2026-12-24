@@ -49,6 +49,12 @@ changes that touch the same files should be done one at a time, not in parallel.
   worse holes. What is reported for 1.19.19 is in `serveStatic`, which we don't use.
 - New `termius-servers` skill. Termius has no public interface, so it works from `~/.ssh/config`, which Termius imports.
   Not in Annex's tool shop: tools there have no network, and must not reach a member's servers.
+- Tested end to end with a local Qwen4 that answers one request at a time, which found: Oriel ended replies after five
+  minutes in all (Node's fetch has the same limit of its own; `llm.ts` lifts both and counts silence instead);
+  `__pycache__` was committed with a job's work, so two jobs clashed; `annex code` exited with 0 on failure; Annex never
+  put tasks back in line after a hub restart; and a connector that lost its task waited out the deadline.
+- The first release is tagged `v0.1.0`, not `oriel-v0.1.0`: that tag starts the signed Mac build, which needs the
+  Developer ID secrets. Until they exist, Oriel is installed from source.
 - Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
   the desktop app's window.
 

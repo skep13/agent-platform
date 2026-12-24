@@ -9,8 +9,9 @@ The first release.
 
 - **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
   outlines.
-- **Snow** on the websites, Annex and Oriel: flakes fall behind the page, in dark and light. It comes on by itself from December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice
-  stays in that browser. It holds still if your system asks for less motion.
+- **Snow** on the websites, Annex and Oriel: flakes fall behind the page, in dark and light. It comes on by itself from
+  December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice stays in that
+  browser. It holds still if your system asks for less motion.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel
