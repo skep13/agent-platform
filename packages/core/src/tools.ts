@@ -154,6 +154,7 @@ function runnerOrRefusal(words: string[], ctx: ToolContext, given?: RunWithSecre
 }
 
 const COMMAND_MAX_BUFFER = 4 * 1024 * 1024;
+const REFUSED_CACHE_OF_APPLES_TOOLS = /^\S+: error: couldn't create cache file '\/var\/folders\/[^'\n]*\/xcrun_db-\w+' \(errno=Operation not permitted\)(\n|$)/gm;
 const TOO_MUCH_OUTPUT = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER";
 
 function runHostGit(root: string, args: string[], options: HardenedGitOptions): Promise<GitRun> {
@@ -177,7 +178,8 @@ export function runProgram(words: string[], ctx: ToolContext, given?: RunWithSec
     };
     const finish = (error: ExecFileException | null, stdout: string, stderr: string) => {
       if (given && error?.code as unknown === TOO_MUCH_OUTPUT) return resolveResult(fail("The command printed too much, so its output was dropped: a part cut off in the middle could hold a piece of the secret."));
-      const text = headTail(hide([stdout, stderr].filter((s) => s.trim()).join("\n").trim()), OUTPUT_CHARS);
+      const said = [stdout, stderr].map((s) => s.replace(REFUSED_CACHE_OF_APPLES_TOOLS, ""));
+      const text = headTail(hide(said.filter((s) => s.trim()).join("\n").trim()), OUTPUT_CHARS);
       if (!error) return resolveResult(ok(text || "(no output)"));
       const e = error;
       cutShort = ctx.signal?.aborted === true || e.killed === true;
