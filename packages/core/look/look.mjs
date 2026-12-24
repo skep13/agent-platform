@@ -4,10 +4,10 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-const chrome = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
-const source = readFileSync(new URL("../src/job-browser.ts", import.meta.url), "utf8");
+const chrome = process.platform === "win32" ? "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" : "/usr/bin/google-chrome";
+const source = readFileSync(new URL("../src/job-browser.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const features = /QUIET_FEATURES = "([^"]+)"/.exec(source)[1];
-const block = /const chromeArgs = [^[]*\[\n([\s\S]*?)\n\];/.exec(source)[1];
+const block = /const chromeArgs = .*=> \[\n([\s\S]*?)\n\];/.exec(source)[1];
 const settings = { policy: { url_blocklist: ["*"], url_allowlist: ["http://*", "https://*", "about:*", "data:*", "blob:*"] }, safebrowsing: { enabled: false, enhanced: false }, alternate_error_pages: { enabled: false } };
 const allArgs = (profile, port) => block.split("\n").map((line) => line.trim().replace(/,$/, "")).filter(Boolean).map((line) =>
   line === "BLANK" ? "about:blank" : line.slice(1, -1).replace("${profile}", profile).replace("${gatePort}", port).replace("${gatePin}", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=").replace("${QUIET_FEATURES}", features).replaceAll("${NOWHERE}", "http://127.0.0.1:9").replace("${BROWSER_VIEW.width}", "1280").replace("${BROWSER_VIEW.height}", "800"));
@@ -35,7 +35,8 @@ async function attempt(title, { args = allArgs, env = clean, cwd = true, hide = 
     proc.stdio[3].write(`${JSON.stringify({ id: 1, method: call, params })}\0`);
   });
   console.log(`== ${title}: ${result} after ${Date.now() - began} ms\n${result === "ANSWERED" ? "" : err.slice(0, 900)}`);
-  try { execFileSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" }); } catch { }
+  if (process.platform !== "win32") proc.kill("SIGKILL");
+  else try { execFileSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" }); } catch { }
 }
 const without = (drop) => (profile, p) => allArgs(profile, p).filter((arg) => !drop.some((d) => arg.startsWith(d)));
 const more = (...keys) => (profile) => ({ ...clean(profile), ...Object.fromEntries(keys.map((k) => [k, process.env[k]])) });
