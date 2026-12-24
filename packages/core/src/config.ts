@@ -435,6 +435,20 @@ function writeConfigOrExplain(path: string, host: string, text: string): void {
 }
 
 /**
+ * Adds the names in ANNEX_ALLOWED_HOSTS (split by commas or spaces) to server.allowedHosts, so a
+ * container can be reached by its own name without a config file of its own.
+ */
+export function withEnvHosts(raw: unknown, names = process.env.ANNEX_ALLOWED_HOSTS): unknown {
+  const added = (names ?? "").split(/[\s,]+/).filter(Boolean);
+  if (added.length === 0) return raw;
+  const config = (raw ?? {}) as { server?: { allowedHosts?: unknown } };
+  const listed = config.server?.allowedHosts ?? [];
+  // Anything but a list is left for normalizeConfig to refuse, with its own message.
+  if (!Array.isArray(listed)) return raw;
+  return { ...config, server: { ...config.server, allowedHosts: [...new Set([...listed, ...added])] } };
+}
+
+/**
  * Loads config from $AGENT_PLATFORM_CONFIG, else ./config.yaml, else
  * ../../config.yaml (the repo root when run from packages/core).
  */
@@ -452,8 +466,8 @@ export function loadConfig(): { config: Config; path: string | null } {
   for (const path of candidates) {
     if (existsSync(path)) {
       const raw = parse(readFileSync(path, "utf8"));
-      return { config: normalizeConfig(raw, resolve(path, "..")), path };
+      return { config: normalizeConfig(withEnvHosts(raw), resolve(path, "..")), path };
     }
   }
-  return { config: normalizeConfig({}), path: null };
+  return { config: normalizeConfig(withEnvHosts({})), path: null };
 }

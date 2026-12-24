@@ -9,6 +9,7 @@ For help using Annex or Oriel, start with [the guide](https://network.roomofais.
 | [FEATURES.md](FEATURES.md) | Everything it does |
 | [USING.md](USING.md) | Running it from source, and the `annex` command |
 | [CLOUD-MODELS.md](CLOUD-MODELS.md) | Claude and Gemini with an API key, and models on Bedrock, Vertex AI and Foundry |
+| [CONTAINER.md](CONTAINER.md) | The ready-made container image: a server, a virtual machine, your phone |
 | [SERVICE.md](SERVICE.md) | The install script and removing it again, running it on login, Docker |
 | [DESKTOP.md](DESKTOP.md), [PHONE.md](PHONE.md), [REMOTE.md](REMOTE.md) | The desktop app, your phone, and reaching it from elsewhere |
 | [MOBILE.md](MOBILE.md) | The native phone app: pairing, addresses, building it, what was tested |

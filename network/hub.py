@@ -2238,7 +2238,7 @@ class Room(shop.RoomShop, lending.RoomLending, carry.RoomCarry, pictures.RoomPic
             tries = min((t["declined"].count(a["id"]) for a in able), default=0)
             if tries >= TASK_TRIES:                  # everyone here has had their goes: don't hold the project up
                 self.s.set_task(t["id"], status="skipped", note=f"skipped: no model managed it in {tries} tries")
-                self.post("system", "room", f"Task {t['seq']} was skipped: every model online tried it {tries} times and "
+                self.post("system", "room", f"Task {t['seq']} was skipped: every model online that may do it tried {tries} times and "
                                             f"none managed it: {t['title']}", about=p["id"])
                 self.forget_step({"project_id": p["id"], "kind": "work", "task_id": t["id"]})
                 self.project_event()
@@ -4651,6 +4651,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             p["files"] = rows("SELECT path, content, author, updated FROM files WHERE project_id=?", p["id"])
             p["uploads"] = rows("SELECT id, name, mime, size, created, unread FROM uploads WHERE project_id=?", p["id"])
             p["ideas"] = rows("SELECT round, seq, title, claim, why, test, author, status, verdict FROM ideas WHERE project_id=?", p["id"])
+            p["unfinished_work"] = [dict(w, drafts=json.loads(w["drafts"])) for w in
+                                    rows("SELECT kind, found, drafts, updated FROM checkpoints WHERE project_id=?", p["id"])]
         username = s.q("SELECT username FROM accounts WHERE id=?", (aid,)).fetchone()["username"]
         return {
             "about": "Times are Unix timestamps in seconds. Uploads and desktop pictures are listed here; "

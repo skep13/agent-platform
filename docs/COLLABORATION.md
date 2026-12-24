@@ -38,14 +38,14 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
-### 2026-12-24 · drew-codes-things · The same work, fitted on the privacy policy, the shorter README and task tries (#77)
+### 2026-12-24 · drew-codes-things · The same work, fitted on the privacy policy, the shorter README, task tries and container image (#77, #78)
 
 - **README:** #77's. What this work had added to it is in `CLOUD-MODELS.md`, `FEATURES.md` and `USING.md`; `docs/README.md` lists the new pages.
 - **A task everyone passed on:** #77's rule, for the models that may do tasks: a model that only reviews never has a go, so it doesn't
   hold the task up. When the task goes round again, a model that dropped out of it goes last, as before. A skipped task's
   unfinished work is deleted.
 - **The policy** names two things the network now keeps: a job's unfinished work, and when a model last worked for others (three
-  days). Both were already in the download and deleted with the account. The wording is for the owner to approve.
+  days). Both are in the download and are deleted with the account. The wording is for the owner to approve.
 - **Seen on GitHub's Windows:** Chrome didn't answer for a job, because its empty home had no `AppData\Local`. It is made now, and the
   tests with real Chrome run there. They hold no memory limit, as there is none on Windows.
 - A webhook test failed on slow machines, as the connector's own greeting took the answer meant for the message. Only the test changed.
@@ -3094,3 +3094,13 @@ entry and the Annex network updates in this log.
   else's machine and must not share our origin, and the status page has to work when our own server doesn't.
 - `about.`, `oriel.` and `annex.` forward for good. Annex itself stays at `network.`: sign-in and connectors use it.
 - The guide said backups go within two weeks; they take up to five, as the privacy policy says.
+
+### 2026-12-24 · Claude · A ready-made container image
+
+- `.github/workflows/image.yml` builds `ghcr.io/skep13/oriel` for amd64 and arm64 on a `v*` tag (`latest`, `0.1.0`, `0.1`),
+  or by hand (`edge`). It runs `scripts/check-docker.sh` before it pushes anything.
+- `docker/oriel.yaml` is the compose file people download; `docs/CONTAINER.md` is the guide, phone included.
+- `ANNEX_ALLOWED_HOSTS` adds names to `server.allowedHosts`, so a phone address needs no config file. The image's own
+  config now says Oriel, like `config.example.yaml`.
+- Found on the test copy: `choices.js` was served by the hub but missing from `network/deploy/files.sh`, so no installed
+  hub had it. Every script in `static/` is now copied, and `test_install_files.py` checks the list against what is served.

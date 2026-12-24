@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { Auth } from "../src/auth.js";
-import { addAllowedHost, normalizeConfig } from "../src/config.js";
+import { addAllowedHost, normalizeConfig, withEnvHosts } from "../src/config.js";
 import { Registry } from "../src/registry.js";
 import { createApp } from "../src/server.js";
 import { TaskStore } from "../src/tasks.js";
@@ -141,5 +141,26 @@ describe("adding a tunnel's host name to server.allowedHosts", () => {
     expect(config.server.allowedHosts).toContain("annex.example.com");
     expect((await app.request("/api/info", { headers: { host: "annex.example.com", authorization: `Bearer ${owner}` } })).status).toBe(200);
     expect(existsSync(`${path}.tmp`)).toBe(false);
+  });
+});
+
+describe("ANNEX_ALLOWED_HOSTS", () => {
+  const hosts = (raw: unknown, names?: string) => normalizeConfig(withEnvHosts(raw, names)).server.allowedHosts;
+
+  it("adds its names to the ones in the config", () => {
+    const raw = { server: { allowedHosts: ["one.example"] } };
+    expect(hosts(raw, "Two.example, three.example one.example")).toEqual(["one.example", "two.example", "three.example"]);
+    expect(raw.server.allowedHosts).toEqual(["one.example"]);
+  });
+
+  it("works with no config, and changes nothing when it is empty", () => {
+    expect(hosts({}, "box.example")).toEqual(["box.example"]);
+    expect(hosts(null, "box.example")).toEqual(["box.example"]);
+    expect(hosts({ server: { allowedHosts: ["one.example"] } }, " ")).toEqual(["one.example"]);
+  });
+
+  it("still refuses a config whose list is not a list, or one with sign-in off", () => {
+    expect(() => hosts({ server: { allowedHosts: "one.example" } }, "box.example")).toThrow(/must be a list/);
+    expect(() => hosts({ server: { auth: "off" } }, "box.example")).toThrow(/auth is "off"/);
   });
 });
