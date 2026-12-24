@@ -71,6 +71,7 @@ describe("the folders of the computer that builds the app", () => {
     expect(folders.map(([folder]) => folder)).toEqual(expect.arrayContaining([homedir(), userInfo().homedir]));
     expect(names.slice(-3)).toEqual(["/annex", "/rustup", "/cargo"]);
     expect(names.slice(0, -3).every((name) => name === "/home")).toBe(true);
+    expect(namedFolders({ CARGO_HOME: "/opt/cargo/", RUSTUP_HOME: "/opt/rustup//" }).slice(-2)).toEqual([["/opt/rustup", "/rustup"], ["/opt/cargo", "/cargo"]]);
     expect(namedFolders({}, ["/"]).some(([folder]) => folder === "/")).toBe(false);
     const settings = rustSettings([["C:\\Users\\me", "/home"], [HOME, "/home"]]);
     expect(settings.split("\n")[0]).toBe(`[target.'cfg(target_os = "android")']`);

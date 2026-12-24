@@ -53,7 +53,7 @@ export function namedFolders(env, homes = [homedir(), userInfo().homedir]) {
     [env.RUSTUP_HOME ?? join(homedir(), ".rustup"), "/rustup"],
     [env.CARGO_HOME ?? join(homedir(), ".cargo"), "/cargo"],
   ];
-  return folders.filter(([folder]) => !isRoot(folder));
+  return folders.filter(([folder]) => !isRoot(folder)).map(([folder, name]) => [folder.replace(/[\\/]+$/, ""), name]);
 }
 
 export function rustSettings(folders) {
