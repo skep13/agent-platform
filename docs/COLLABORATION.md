@@ -78,6 +78,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   seconds for a job that was still at work. In `job-browser-sends.test.ts` a page's second request came after the step the owner had
   allowed was over, so it was refused; a longer step would let a page send more.
 - Tests of a page change it themselves (`changePage` in `job-browser-world.ts`). Do not race a timer inside the page.
+- A browser test with a data folder of its own copies the list of fonts the tests before it left (`newProfilesWithFonts` in
+  `job-browser-world.ts`), as Chrome takes long to build one. The two tests of `job-browser-shown.test.ts` that limit how long the
+  core is held up count their own processor time, not the time that passed.
 - The wiring tests run with an empty home: behind the shield, each git command lists the whole of it.
 - For the owner to decide, both also in [ROADMAP.md](ROADMAP.md) and [TRIALS.md](TRIALS.md): whether storing the first secret may
   close a job's open browser, as it does now, or has to wait for it; and whether nobody gets a picture of a page that holds
