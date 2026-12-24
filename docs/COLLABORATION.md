@@ -38,6 +38,20 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · drew-codes-things · The same work, fitted on the settings page, updates and easier models (#75)
+
+- **Sidebar:** #75's. Secrets and Phone app are entries in Settings; `/secrets` and `/pair` open them, `/phone` stays the phone page.
+- **Stopping:** one way out for a stop and an update's restart. Both end the coding workers and close the chat apps first.
+- **"Work is going on"** (`at-work.ts`) also counts evals and a pairing code on the screen. A new kind of work needs a line there.
+  A job that waits in the line counts too, so one that can never start holds off updates.
+- **The one-line connect code** ends when the password changes or the AI gets another owner, like the setup code.
+- **Model connections** can't be named `subscription`, which is the coding workers' name. Their keys are hidden from commands.
+- **The profile** stays here after a one-off yes to a cloud model. The guard did that already; a test now holds it.
+- **Hub database:** #75 adds no step. Ones from 0.1.0, #75 and this branch start twice, and the older code runs on the new one.
+- **Seen, not changed:** the lock file of #75 has `@hono/node-server` 1.19.9, and the snow entry below says to stay at 1.19.19.
+  The updater's trial start uses an empty home, so it does not try a change to your real data.
+- **Not tried:** this tree on macOS or Windows, on a real phone, in Docker or on a live hub; a real update or Discord sign-in.
+
 ### 2026-12-24 · drew-codes-things · The chat apps, secrets, job browser, phone app and network work, fitted on 0.1.0
 
 - Where the release and this work had fixed the same thing, one answer is left:
