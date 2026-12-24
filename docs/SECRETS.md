@@ -10,7 +10,7 @@ runs differently. As soon as you do, every command of every agent runs
 
 ## Store one
 
-In the web app: **More → Secrets**, or type `/secrets` in a chat. In the terminal:
+In the web app: **Settings → Secrets**, or type `/secrets` in a chat. In the terminal:
 
 ```sh
 annex secret set shop-api --hosts api.example.com --projects shop

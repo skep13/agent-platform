@@ -117,7 +117,7 @@ real key ([SECRETS.md](SECRETS.md)).
 | Do | See |
 |---|---|
 | `annex secret set trial --hosts example.com --projects trial`, and type `made-up-value-123` | It lists what still runs and asks whether to stop it, then stores the secret |
-| `annex secrets`, and **More → Secrets** in the web app | The name and its settings, never the value |
+| `annex secrets`, and **Settings → Secrets** in the web app | The name and its settings, never the value |
 | `annex start "Say made-up-value-123" --watch` | `[secret hidden: trial]` in place of the value |
 | `sh scripts/uninstall.sh --data`, and type anything but `delete` | Your data is listed with the stored secrets and their key. Nothing was removed |
 | `annex secret remove trial` | `annex secrets` says that none is stored |
