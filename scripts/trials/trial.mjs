@@ -156,6 +156,7 @@ class Trial {
 }
 
 export async function runTrial(title, work) {
+  for (const stream of [process.stdout, process.stderr]) stream.on("error", () => undefined);
   const trial = new Trial();
   let finishing;
   let wasStopped = false;

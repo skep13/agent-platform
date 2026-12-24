@@ -21,11 +21,13 @@ function runScript(file: string, env: Record<string, string> = {}) {
 const FAKE_CORE = `const fs = require("node:fs"); fs.mkdirSync("data"); fs.writeFileSync("data/owner-token", "t"); console.log("annex-ready http://127.0.0.1:1"); process.stdin.on("end", () => process.exit(Number(process.argv[1]))).resume();`;
 const stopACoreThatEndsWith = (code: number) => `const core = await trial.startCore(process.execPath, ["-e", ${JSON.stringify(FAKE_CORE)}, "${code}"], { home: folder, config: folder + "/config.yaml" }); await trial.step("the core stops", core.stop);`;
 
-function runSteps(steps: string) {
+function stepsFile(steps: string) {
   const file = join(mkdtempSync(join(top, "steps-")), "steps.mjs");
   writeFileSync(file, `import { writeFileSync } from "node:fs"; import { spawn } from "node:child_process"; import { check, runTrial } from ${JSON.stringify(trialModule("trial.mjs"))};\nawait runTrial("A trial", async (trial) => { const folder = trial.temporaryFolder(); writeFileSync(folder + "/made", "x"); ${steps} });\n`);
-  return runScript(file);
+  return file;
 }
+
+const runSteps = (steps: string) => runScript(stepsFile(steps));
 
 describe("a trial script", () => {
   it("prints PASS for each step and leaves nothing behind", () => {
@@ -72,6 +74,19 @@ describe("a trial script", () => {
     expect(left).toEqual([]);
     expect(code).toBe(1);
   });
+
+  it.skipIf(process.platform === "win32")("cleans up when nobody can read its lines any more", async () => {
+    const file = stepsFile(`await trial.step("one", () => 1); await trial.step("two", () => new Promise(() => setInterval(() => console.log("still here"), 50)));`);
+    const temporary = mkdtempSync(join(top, "tmp-"));
+    const child = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, TMPDIR: temporary, TEMP: temporary, TMP: temporary } });
+    await new Promise((seen) => child.stdout.once("data", seen));
+    child.stdout.destroy();
+    child.stderr.destroy();
+    await new Promise((done) => setTimeout(done, 300));
+    child.kill("SIGHUP");
+    expect(await new Promise((ended) => child.once("exit", ended))).toBe(1);
+    expect(readdirSync(temporary)).toEqual([]);
+  }, TRIAL_LIMIT_MS);
 
   it("does not hand the caller's keys to what it starts", () => {
     const { lines } = runSteps(`const { environmentFor } = await import(${JSON.stringify(trialModule("trial.mjs"))}); process.env.SOME_API_KEY = "x"; process.env.ANNEX_TOKEN = "x"; const made = environmentFor("/h"); await trial.step([made.HOME, made.SOME_API_KEY, made.ANNEX_TOKEN, "PATH" in made || "Path" in made].join(), () => 1);`);
