@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { findChrome } from "../src/browser.js";
+import { BrowserError, findChrome } from "../src/browser.js";
 import { holdsStored, type PageSnapshot } from "../src/job-browser-picture.js";
 import { PipeReader } from "../src/job-browser-pipe.js";
 import { SecretMask } from "../src/secret-mask.js";
@@ -11,6 +11,7 @@ const VALUE = "tok_4Zt9QmX27vLpRb81";
 const HALVES = [VALUE.slice(0, 10), VALUE.slice(10)] as const;
 const PAST_THE_OLD_LIMIT = 2_100_000;
 const SLICE_CHARS = 256 * 1024;
+const SLOW_SLICE_MS = 20;
 const REFUSED = "cannot be hidden in a picture";
 const mask = new SecretMask();
 mask.add({ name: "shop-api", value: VALUE });
@@ -27,6 +28,11 @@ describe("looking for a stored value in what a page shows", () => {
     for (const before of [SLICE_CHARS - VALUE.length - 1, SLICE_CHARS - 10, SLICE_CHARS, SLICE_CHARS + 1]) expect(await holdsStored(snapshotOf(`${"x".repeat(before)}${VALUE}`), mask.hide, goOn), String(before)).toBe(true);
     expect(await holdsStored(snapshotOf(...HALVES), mask.hide, goOn)).toBe(true);
     expect(await holdsStored(snapshotOf("nothing", "of it"), mask.hide, goOn)).toBe(false);
+  });
+
+  it("finds it in pieces that stand side by side only in what is laid out, as what styles write does", async () => {
+    const onlyLaidOut: PageSnapshot = { strings: [HALVES[1], "between", HALVES[0]], documents: [{ nodes: {}, layout: { text: [2, 0] } }] };
+    expect(await holdsStored(onlyLaidOut, mask.hide, goOn)).toBe(true);
   });
 
   it("lets others work between two slices, and stops when it may not go on", async () => {
@@ -115,5 +121,30 @@ describe.runIf(Boolean(findChrome()))("a picture of a page while a secret is sto
     const answer = reader.answer.bind(w.browser);
     reader.answer = (message) => answer(message.result?.documents ? { id: message.id!, error: { message: "Chrome's answer was too long to read" } } : message);
     expect((await w.use("browser_picture")).output).toMatch(/could not be checked whole.*too long to read/);
+  });
+
+  it("is not made when a frame that is still on the page can't be read", async () => {
+    const w = await opened({ "shop.example/": page('<iframe src="http://other.example:PORT/"></iframe>'), "other.example/": page("far") });
+    const inside = w.browser as unknown as { tab: { session: string }; snapshotOf: (session: string) => Promise<PageSnapshot> };
+    const snapshotOf = inside.snapshotOf.bind(w.browser);
+    inside.snapshotOf = (session) => (session === inside.tab.session ? snapshotOf(session) : Promise.reject(new BrowserError("the frame did not answer")));
+    expect(await w.use("browser_picture")).toMatchObject({ ok: false, output: expect.stringMatching(/could not be checked whole.*the frame did not answer/) });
+  });
+
+  it("is looked through no further once the time for it is over", async () => {
+    let slices = 0;
+    const slowly = (text: string) => {
+      slices += 1;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SLOW_SLICE_MS);
+      return text;
+    };
+    const w = await opened({ "shop.example/": page("<p>Hello</p>") }, () => slowly);
+    const inside = w.browser as unknown as { times: { pictureCheckMs: number }; snapshotOf: () => Promise<PageSnapshot> };
+    inside.times = { ...inside.times, pictureCheckMs: SLOW_SLICE_MS * 5 };
+    inside.snapshotOf = async () => ({ strings: ["x".repeat(SLICE_CHARS * 40)], documents: [] });
+    await expect(w.browser.picture()).rejects.toThrow("could not be checked whole");
+    const whenRefused = slices;
+    await new Promise((done) => setTimeout(done, SLOW_SLICE_MS * 10));
+    expect(slices - whenRefused).toBeLessThanOrEqual(1);
   });
 });
