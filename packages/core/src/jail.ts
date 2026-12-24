@@ -447,7 +447,16 @@ function keepGitFolderFromBeingMade(git: string): () => void {
   };
 }
 
-const real = (p: string): string => (existsSync(p) ? realpathSync(p) : resolve(p));
+function withoutShortNames(p: string): string {
+  if (existsSync(p)) return realpathSync.native(p);
+  const parent = dirname(p);
+  return parent === p ? p : join(withoutShortNames(parent), basename(p));
+}
+
+function real(p: string): string {
+  if (process.platform === "win32") return withoutShortNames(resolve(p));
+  return existsSync(p) ? realpathSync(p) : resolve(p);
+}
 
 const isInside = (folder: string, path: string): boolean => path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
 

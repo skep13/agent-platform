@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function holdOpen(path: string, ms: number): Promise<void> {
-  const script = `$held = [IO.File]::Open($env:HELD_FILE, 'Open', 'Read', 'Read'); 'held'; Start-Sleep -Milliseconds ${ms}; $held.Close()`;
+  const script = `$held = [IO.File]::Open($env:HELD_FILE, 'Open', 'Read', 'Read'); 'held'; [Threading.Thread]::Sleep(${ms}); $held.Close()`;
   const holder = spawn("powershell.exe", ["-NoProfile", "-Command", script], { env: { ...process.env, HELD_FILE: path }, stdio: ["ignore", "pipe", "inherit"] });
   const ended = new Promise<void>((resolve) => holder.once("exit", () => resolve()));
   endings.push(async () => {

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -157,6 +157,13 @@ describe("other ways to the folder", () => {
     expect(() => previews.add("chat", join(base, "data"), { kind: "site", title: "t", path: "secrets/page.html" })).toThrow("off limits");
     const shown = previews.add("chat", join(base, "data"), { kind: "site", title: "t", path: "index.html" });
     expect(readdirSync(join(previews.dir, shown.id, "files"))).toEqual(["index.html"]);
+  });
+
+  it("Windows' short names for a folder on the way are seen through, also for a file that isn't there yet", () => {
+    setPlatform("win32");
+    symlinkSync(join(base, "data"), join(base, "SHORT~1"), "junction");
+    expect(isKeptFromCommands(join(base, "SHORT~1", "secrets", "not-there-yet"))).toBe(true);
+    expect(isKeptFromCommands(join(base, "SHORT~1", "not-there-yet"))).toBe(false);
   });
 
   it("the terminal programs that run without the server keep it too", () => {

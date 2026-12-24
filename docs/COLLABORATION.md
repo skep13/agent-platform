@@ -48,6 +48,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   days). Both are in the download and are deleted with the account. The wording is for the owner to approve.
 - **Seen on GitHub's Windows:** Chrome didn't answer for a job, because its empty home had no `AppData\Local`. It is made now, and the
   tests with real Chrome run there. They hold no memory limit, as there is none on Windows.
+- **Also found there:** a Windows path can name a folder in a short form (`RUNNER~1`). The check that keeps the secrets folder out of
+  previews and file tools didn't see through that. It does now. Still open, as before this work: the file tools know the `.git` folder by
+  that name only, not by its short one (`GIT~1`).
 - A webhook test failed on slow machines, as the connector's own greeting took the answer meant for the message. Only the test changed.
 
 ### 2026-12-24 · drew-codes-things · The same work, fitted on the settings page, updates and easier models (#75)
