@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
+import { SnowSwitch } from "./snow-switch";
 import { api, type Info, type Model } from "./api";
 import { Answer, call, checkedLine, dayOf, DEFAULT_NAME, Diff, folderName, size, ToolRow, Unauthorized, Wordmark, type Ask, type Line, type SharedFile, type Summary } from "./chat-lib";
 import { DiscordSetup, Memory, Messaging, Schedules, Skills, SkillsStore } from "./panels";
@@ -505,6 +506,7 @@ export function Chat() {
             <button onClick={() => setPanel("telegram")}>Telegram</button>
             <button onClick={() => setPanel("discord")}>Discord</button>
           </details>
+          <SnowSwitch />
           <button onClick={() => setPalette("")}>Commands <em>⌘K</em></button>
         </div>
       </aside>

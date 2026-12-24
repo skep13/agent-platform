@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../brand/snow/snow.css";
 /* The real sites build from sites/, outside this folder, so name where the classes live. */
 @source "./";
 
@@ -245,3 +246,8 @@ html:has(body[data-site]) { scroll-behavior: smooth; }
   }
 }
 .faq[open] > div { animation: var(--animate-rise); }
+
+/* The websites in winter (brand/snow). The footer keeps a ground of its own, so its small text stays clear of the trees. */
+html.snow body[data-site] #main { background: transparent; }
+html.snow body[data-site]::before { opacity: 0.5; } /* these pages have text straight on the wood */
+html.snow body[data-site] footer { background: color-mix(in srgb, var(--bg) 82%, transparent); }

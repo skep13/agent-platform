@@ -8,6 +8,7 @@ import { Help } from "./Help";
 import { isPhoneRoute } from "./phone-lib";
 import { registerPwa } from "./pwa";
 import "./styles.css";
+import "../../../brand/snow/snow.js";
 
 /** Chat is the front page; the task board is at #tasks, the Annex page at #annex and help at #help. */
 function Root() {

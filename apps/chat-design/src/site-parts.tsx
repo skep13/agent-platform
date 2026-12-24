@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode, useSyncExternalStore } from "react";
 import { COMPANY, GLOBAL, PERSONAL } from "./brand";
 import { CompanyMark, Icon } from "./parts";
 import { BOARD, CONTRIBUTING, DOCS, GITHUB, ISSUES, PRIVACY, SECURITY, STATUS, SUPPORT, TERMS } from "./links";
@@ -236,6 +236,13 @@ export function Commands({ title, code }: { title?: string; code: string }) {
   );
 }
 
+/** Turns the snow (brand/snow) on or off. Hidden until its script has run, as in the design lab. */
+function SnowSwitch() {
+  const on = useSyncExternalStore(watchSnow, () => document.documentElement.classList.contains("snow"), () => false);
+  return <button type="button" aria-pressed={on} onClick={() => window.setSnow?.(!on)} className={`focus-ring rounded-ui-sm transition hover:text-fg ${on ? "text-accent-text" : ""}`}>Snow</button>;
+}
+const watchSnow = (changed: () => void) => { addEventListener("snow", changed); return () => removeEventListener("snow", changed); };
+
 export function Footer() {
   const link = "focus-ring rounded-ui-sm text-fg/80 transition hover:text-accent-text";
   const ours = (label: string, page: Page, section?: string) => <To page={page} section={section} className={link}>{label}</To>;
@@ -262,7 +269,7 @@ export function Footer() {
       </div>
       <div className="mx-auto flex max-w-[76rem] flex-wrap justify-between gap-2 px-6 pb-8 text-small text-muted sm:px-11">
         <span>© 2026 {COMPANY}</span>
-        <span>Made in Wales. Apache 2.0 licence.</span>
+        <span className="flex gap-4"><SnowSwitch />Made in Wales. Apache 2.0 licence.</span>
       </div>
     </footer>
   );

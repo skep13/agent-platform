@@ -38,6 +38,16 @@ changes that touch the same files should be done one at a time, not in parallel.
 
 <!-- Newest first. Format: ### YYYY-MM-DD · Assistant · topic -->
 
+### 2026-12-24 · Claude · Snow theme, and the bug check merged
+
+- `brand/snow` (see `brand/README.md`) is used by the hub, the websites and Oriel. The hub's copies in `network/static`
+  are built by `npm run build:hub`; never edit those. Each app's stylesheet says which surfaces let the snow through:
+  a new full-page background needs a line there or it hides the snow.
+- The switch is `<button data-snow>` in plain pages and `window.setSnow` in React.
+- The bug-check branch is merged. Its reply-gap fix moved to `packages/agents`, where the loop lives now.
+- Checked in Chrome: 18 pages in dark and light, at desktop and phone size. Not tried: Safari, Firefox, a real phone,
+  the desktop app's window.
+
 ### 2026-12-23 · drew-codes-things · Docs site, and share links in the terminal
 
 - `npm run docs` builds `docs-site/` (`apps/web/scripts/build-docs.mjs`; styles and scripts beside

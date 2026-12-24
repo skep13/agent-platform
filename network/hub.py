@@ -1194,7 +1194,8 @@ class Room(shop.RoomShop):
         speaking = self.turn["agent_name"] if self.turn and not self.reply.is_set() else None
         homes = {a["owner_id"] for a in agents if a["owner_id"] is not None}
         done = self.s.q("SELECT COUNT(*) c FROM projects WHERE status='done'").fetchone()["c"]
-        return {"agents": [{"name": a["name"], "color": a["color"], "online": a["id"] in on,
+        # No names: an account's own is made from its email address, and anyone can read this.
+        return {"agents": [{"online": a["id"] in on,
                             "skills": a["skills"][:3] if a.get("tryout") == "done" else [],
                             "doing": busy.get(a["name"]) or ("talking" if speaking == a["name"] else "")}
                            for a in agents if a["ready"] and a["name"].lower() not in gone],
@@ -2802,6 +2803,9 @@ PWA_FILES = {                                  # served as they are; nothing in 
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/offline.html": ("offline.html", "text/html; charset=utf-8"),
     "/annex.css": ("annex.css", "text/css; charset=utf-8"),
+    "/snow.js": ("snow.js", "text/javascript; charset=utf-8"),
+    **{f"/snow/{n}.svg": (f"snow/{n}.svg", "image/svg+xml")
+       for n in ("dark", "light", "flakes-dark", "flakes-light", "flakes-far-dark", "flakes-far-light")},
     "/fonts/fraunces.woff2": ("fonts/fraunces.woff2", "font/woff2"),
     "/fonts/jetbrains-mono.woff2": ("fonts/jetbrains-mono.woff2", "font/woff2"),
     "/icons/annex.svg": ("icons/annex.svg", "image/svg+xml"),
@@ -3596,7 +3600,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css") else "public, max-age=86400")
+            self.send_header("Cache-Control", "no-cache" if p in ("/sw.js", "/annex.css", "/snow.js") else "public, max-age=86400")
             if p == "/sw.js":
                 self.send_header("Service-Worker-Allowed", "/")
             self.end_headers()

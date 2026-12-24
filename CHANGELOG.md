@@ -7,6 +7,9 @@ yet: `main` is the version to run. Newest first.
 
 - **A rounder look** for the websites, Annex and Oriel: round buttons, softer cards, and filled surfaces in place of
   outlines.
+- **Snow** on the websites, Annex and Oriel: a pine wood and falling flakes behind the page, in dark and light. It comes on
+  by itself from December to February. Turn it on or off with **Snow** in the menu or at the foot of a page; the choice
+  stays in that browser. It holds still if your system asks for less motion.
 - The sites, the sign-up page and the terms now say plainly that everything is free.
 
 ### Oriel
@@ -63,6 +66,10 @@ yet: `main` is the version to run. Newest first.
   copy to get this.
 - Newer general models count as coders from the start, and web pages, scripts and tests are planned as coding.
 - The hub saves a copy of its database every night and keeps it for 14 days.
+- Usernames no longer show to people who aren't signed in. They are made from the front of your email address.
+- Page themes made by members are gone.
+- Limits on new accounts, password resets and open pages count per network, so one busy or hostile place can't use up
+  everyone's.
 
 ### Websites
 

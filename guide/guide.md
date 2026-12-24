@@ -194,6 +194,11 @@ Type `/` to see every command. The ones you'll use most:
 
 Type `@` to point at a file, or drop files on the page.
 
+### How do I turn the snow on or off?
+Also: theme winter background wallpaper flakes appearance
+
+It comes on by itself from December to February. In Oriel and in Annex, choose **Snow** in the menu. On the other pages it is at the foot of the page. The choice stays in that browser, and the snow holds still if your system is set to reduce motion.
+
 ### Can I add something while it works?
 Also: interrupt steer change mind running busy message during
 

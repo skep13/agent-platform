@@ -276,3 +276,11 @@ div.tool, .tool summary { display: flex; align-items: center; gap: 8px; padding:
 .help-steps li.done { color: var(--dim); }
 .help-steps li.done::before { background: var(--accent-strong); border-color: var(--accent-strong); }
 .help .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ---- the snow theme (brand/snow): the wood shows through the frame and the page, never through cards, fields or menus */
+html.snow :is(.app-chat, .app, .main, .help) { background: transparent; }
+html.snow :is(.rail, .topbar, .sidebar) { background: color-mix(in srgb, var(--panel) 72%, transparent); }
+html.snow .tc-main { background: color-mix(in srgb, var(--bg) 45%, transparent); }
+@media (max-width: 720px) { html.snow .app-chat.menu-open .rail { background: var(--panel); } }
+.rail-links [aria-pressed="true"] em { color: var(--accent-text); }
+html.snow .composer { background: transparent; }

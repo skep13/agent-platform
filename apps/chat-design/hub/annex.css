@@ -6,6 +6,7 @@
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @import "../../../brand/tokens.css";
+@import "../../../brand/snow/snow.css";
 @source "../../../network/static/*.html";
 @source "./*.html";
 
@@ -48,6 +49,8 @@
   .site :where(summary)::-webkit-details-marker { display: none; }
 }
 [hidden] { display: none !important; }
+html.snow body.site::before { opacity: 0.5; } /* these pages have text straight on the wood */
+html.snow .site > footer { background: color-mix(in srgb, var(--bg) 82%, transparent); }
 
 @layer components {
   .testbar { @apply pointer-events-none fixed top-0 left-1/2 z-50 m-0 -translate-x-1/2 rounded-b-ui bg-warn px-3 py-0.5 text-caption font-semibold whitespace-nowrap text-bg; }

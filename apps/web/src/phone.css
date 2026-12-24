@@ -17,6 +17,7 @@
 .phone-card pre, .phone-app pre { max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); }
 .phone-error { color: var(--bad); }
 .phone-footer { margin-top: 32px; text-align: center; }
+.phone-footer a { color: var(--accent-text); text-underline-offset: 3px; }
 .phone-app .task { padding: 12px 0; min-width: 0; }
 .phone-app .task h1 { font-size: 1.25rem; }
 .phone-app .task-tags, .phone-app .approval, .phone-app .step-head { flex-wrap: wrap; }

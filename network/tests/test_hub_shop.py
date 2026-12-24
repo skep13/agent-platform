@@ -403,7 +403,7 @@ class Shop(LiveHub):
         self.assertIn(f"{hub.DEFAULTS['keep_logs_days']} days. Runs", page)
         self.assertIn(f"<td>{hub.DEFAULTS['keep_shots_days']} days</td>", page)
         self.assertIn(f"for {hub.SESSION_DAYS} days", page)
-        self.assertNotIn("<script src", page)
+        self.assertEqual(re.findall(r"<script src=\"([^\"]+)", page), ["/snow.js"])     # nothing from anyone else
 
     # ---- signing up
     def test_a_new_account_goes_straight_to_projects(self):
