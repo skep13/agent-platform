@@ -34,7 +34,7 @@
     if (e.data === "helper-close") shut();
   });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && panel && !panel.hidden) shut(); });
-  addEventListener("DOMContentLoaded", () => {
+  const start = () => {
     const style = document.createElement("style");
     style.textContent = `#helper-open,#helper{position:fixed;right:max(16px,env(safe-area-inset-right));z-index:45;border:1px solid var(--line);background:var(--panel);color:var(--text);box-shadow:0 8px 30px rgb(0 0 0/.25)}
 #helper-open{bottom:calc(16px + env(safe-area-inset-bottom));display:grid;place-items:center;width:48px;height:48px;min-height:0;margin:0;padding:0;border-radius:99px;cursor:pointer}#helper-open svg{width:22px;height:22px}#helper-open:hover{border-color:var(--accent-text)}
@@ -49,5 +49,7 @@
     button.addEventListener("click", open);
     document.head.append(style);
     document.body.append(button);
-  });
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", start);
+  else start();
 })();
