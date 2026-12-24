@@ -259,8 +259,10 @@ RestrictSUIDSGID=yes
 
 How the CLI finds the token: `annex` reads `ANNEX_TOKEN`, then
 `$ANNEX_DATA_DIR/owner-token`, then `$XDG_CONFIG_HOME/annex/owner-token` and
-`~/.config/annex/owner-token`, then `./data/owner-token`, the last three only
-for a server on this machine. The two copies in the config folder are read
+`~/.config/annex/owner-token`, then the data folder of the install script's own
+core (`$ANNEX_INSTALL_DATA_DIR`, which its `annex` command sets), then
+`./data/owner-token`, all but the first only for a server on this machine. So a
+token left from the time the core ran as you does not get in the way. The two copies in the config folder are read
 only for port 4400, the service's default, so a development core on another
 port never gets the service's token; if you move the service to another port,
 set `ANNEX_TOKEN`. If your config turns auth off or moves `dataDir`, there is
@@ -677,7 +679,7 @@ installs `main` as it is that day, not the tag you checked out.
   and `annex-core`, which starts the core in the terminal. Both default
   `AGENT_PLATFORM_CONFIG` to the config of the install: your own if that
   variable is set when the script runs, else `~/.annex/config.yaml`; `annex` also defaults
-  `ANNEX_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
+  `ANNEX_INSTALL_DATA_DIR` to `~/.annex/data`, so it finds the owner token from any
   folder, and `ANNEX_SERVER` to the port in the config.
 - It writes `~/.annex/config.yaml` only when it is missing and
   `AGENT_PLATFORM_CONFIG` is not set: token auth on 127.0.0.1, port 4400

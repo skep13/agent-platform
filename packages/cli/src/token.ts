@@ -63,9 +63,11 @@ function targetsSystemServicePort(server: string): boolean {
 
 export function localTokenFiles(env: Record<string, string | undefined>, cwd: string, server: string): string[] {
   const dataDir = env.ANNEX_DATA_DIR?.trim();
+  const installDataDir = env.ANNEX_INSTALL_DATA_DIR?.trim();
   return [
     ...(dataDir ? [join(dataDir, OWNER_TOKEN_FILE)] : []),
     ...(targetsSystemServicePort(server) ? systemServiceTokenCopies(env) : []),
+    ...(installDataDir ? [join(installDataDir, OWNER_TOKEN_FILE)] : []),
     join(cwd, DEFAULT_DATA_DIR, OWNER_TOKEN_FILE),
   ];
 }

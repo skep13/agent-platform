@@ -194,9 +194,9 @@ write_command() { # name, script
 write_command annex "#!/bin/sh
 # $MARK: the annex command from $DIR. Run install.sh again to update.
 : \"\${AGENT_PLATFORM_CONFIG:=$CONFIG}\"
-: \"\${ANNEX_DATA_DIR:=$CONFIG_HOME/data}\"
+: \"\${ANNEX_INSTALL_DATA_DIR:=$CONFIG_HOME/data}\"
 : \"\${ANNEX_SERVER:=http://127.0.0.1:$PORT}\"
-export AGENT_PLATFORM_CONFIG ANNEX_DATA_DIR ANNEX_SERVER
+export AGENT_PLATFORM_CONFIG ANNEX_INSTALL_DATA_DIR ANNEX_SERVER
 exec \"$NODE\" \"$DIR/packages/cli/dist/main.js\" \"\$@\""
 write_command annex-core "#!/bin/sh
 # $MARK: starts the core from $DIR in this terminal. Ctrl-C stops it.

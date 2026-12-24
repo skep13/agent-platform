@@ -66,6 +66,14 @@ describe("where the token comes from", () => {
     expect(resolveToken({ ...devCore, readTextFile: files({ [copy]: "copy\n", [join("/work", "data", "owner-token")]: "cwd\n" }) })).toBe("cwd");
   });
 
+  it("prefers the system service's copy to a token an earlier core of the same install left behind", () => {
+    const both = { "/home/me/.config/annex/owner-token": "service", "/home/me/.annex/data/owner-token": "earlier" };
+    const env = { HOME: "/home/me", ANNEX_INSTALL_DATA_DIR: "/home/me/.annex/data" };
+    expect(resolveToken({ ...base, env, readTextFile: files(both) })).toBe("service");
+    expect(resolveToken({ ...base, env, readTextFile: files({ "/home/me/.annex/data/owner-token": "own" }) })).toBe("own");
+    expect(resolveToken({ ...base, server: "http://127.0.0.1:4500", env, readTextFile: files(both) })).toBe("earlier");
+  });
+
   it("looks for the system service's copy under XDG_CONFIG_HOME, after ANNEX_DATA_DIR", () => {
     const copy = join("/cfg", "annex", "owner-token");
     expect(resolveToken({ ...base, env: { HOME: "/home/alice", XDG_CONFIG_HOME: "/cfg" }, readTextFile: files({ [copy]: "copy\n" }) })).toBe("copy");

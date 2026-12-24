@@ -193,6 +193,15 @@ describe.skipIf(!existsSync(SHELL))("scripts/install.sh", () => {
     expect(r.out).toContain(`:$PATH"' >> ${file}\n`);
   });
 
+  it("names its data folder as the install's, so it does not outrank the own-account service's token as ANNEX_DATA_DIR would", () => {
+    const m = machine();
+    expect(m.run().code).toBe(0);
+    const command = readFileSync(m.annex, "utf8");
+    expect(command).toContain(`: "\${ANNEX_INSTALL_DATA_DIR:=${posix(m.home)}/.annex/data}"`);
+    expect(command).toMatch(/^export .*ANNEX_INSTALL_DATA_DIR/m);
+    expect(command).not.toMatch(/ANNEX_DATA_DIR/);
+  });
+
   it("sends Windows users to steps that exist, as the guide does", () => {
     const manual = (path: string) => readFileSync(fileURLToPath(new URL(`../../../${path}`, import.meta.url)), "utf8");
     expect(manual("docs/SERVICE.md")).toMatch(/^### Windows\r?$/m);
