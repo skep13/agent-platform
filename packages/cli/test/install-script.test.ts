@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const onWindows = process.platform === "win32";
 const gitCore = spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout.trim();
@@ -16,6 +16,9 @@ const source = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
 const posix = (path: string) => path.replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`).replace(/\\/g, "/");
 
 const YAML = dirname(createRequire(new URL("../../core/package.json", import.meta.url)).resolve("yaml/package.json"));
+
+const letTheWorkerAnswerTheRunner = () => new Promise<void>((resolve) => setImmediate(resolve));
+afterEach(letTheWorkerAnswerTheRunner);
 
 const FAKES: Record<string, string> = {
   uname: "echo Linux",
