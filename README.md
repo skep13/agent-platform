@@ -39,7 +39,7 @@ To run a network of your own, see [docs/HOSTING.md](docs/HOSTING.md).
 ## Work on the code
 
 ```bash
-npm install
+npm ci
 cp config.example.yaml config.yaml   # then point it at your model servers
 npm run dev                          # core on :4400, web page on :5173
 npm run check                        # what CI runs

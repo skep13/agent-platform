@@ -9,7 +9,7 @@ To work on the code itself: needs Node 22 or newer; works on Linux, macOS and
 Windows.
 
 ```bash
-npm install
+npm ci
 cp config.example.yaml config.yaml   # then point it at your model servers
 npm run dev                          # core on :4400, web UI on :5173
 ```
