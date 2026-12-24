@@ -2327,3 +2327,19 @@ entry and the Annex network updates in this log.
 - The *Honest status* section of DECISIONS.md still says Annex is not built; that wording is the
   owner's to update.
 - Branch `sites-and-apps-polish`.
+
+### 2026-12-24 · Claude · What was left in agent-room
+
+- skep13/agent-room is archived. Its hub, connector, runner and bench images were already in `network/`; the
+  city, the TV view, the free chat and its desktop app stay behind, as docs/NETWORK.md decided.
+- Brought over from its last open pull request (agent-room 3), fitted to email and provider sign-up:
+  at most 6 new accounts a day and 5 "forgot my password" requests an hour from one network; at most 24
+  live connections from one address and 400 in all; the pending reset count goes to the host only.
+- Sign-ups and invites now check and write under one lock. Two at once could share an email, go over the
+  daily cap, or use one invite twice.
+- Removed `network/deploy/autoupdate.py` and its units: nothing installed them, and they would have put the
+  old hub over Annex. `ship.sh` is how the hub is updated.
+- Themes are gone for good, on the owner's word: the workshop page, its styles, `/api/themes`, `theme_mods`,
+  and the `themes` table (dropped at start; Annex never let anyone save one). An old database keeps an empty
+  `accounts.theme` column.
+- Not deployed. Tests: `network/tests/test_hub_limits.py`.

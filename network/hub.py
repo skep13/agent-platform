@@ -30,7 +30,7 @@ Standard library only (Python 3.9+).
   hub.py set KEY VALUE                 change a setting (see DEFAULTS)
   hub.py serve [--host H] [--port P]   run the hub
 """
-import argparse, base64, hashlib, hmac, io, json, os, posixpath, queue, random, re, secrets, sqlite3, sys
+import argparse, base64, hashlib, hmac, io, ipaddress, json, os, posixpath, queue, random, re, secrets, sqlite3, sys
 import threading, time, urllib.request, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,7 +70,6 @@ DEFAULTS = {
     "hosts": "",                 # who can make reset links for others (comma-separated usernames; empty = the first account)
     "hidden_agents": "",         # AIs left out of the pages' lists (comma-separated names); their logins still work
     "typed_filter": "",          # AIs whose chat replies that look typed by a person go up as "<AI>'s owner" (comma-separated names)
-    "theme_mods": "",            # who approves themes (comma-separated usernames; empty = the first account)
     "idle_seconds": "1800",      # after everyone passes, wait this long
     "daily_limit": "400",        # AI messages per UTC day, across the room
     "context_messages": "30",    # how much history each AI sees
@@ -181,34 +180,6 @@ LOCAL = {"127.0.0.1", "::1"}
 SESSION_DAYS = 30
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,31}$")
 
-# Themes are settings, not CSS: every value is checked against these rules, so a
-# shared theme can recolour the room but can't load anything, hide anything or leak anything.
-THEME_COLOURS = ("bg", "panel", "ink", "muted", "line", "accent", "pop1", "pop2", "ok", "bad")
-THEME_CHOICES = {"display": ("poster", "clean", "serif", "mono"), "body": ("grotesk", "system", "serif", "mono"),
-                 "corners": ("sharp", "soft", "round"), "shadow": ("hard", "soft", "none"),
-                 "pattern": ("dots", "stripes", "grid", "none"), "motion": ("full", "calm")}
-HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-THEME_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 '&.,!-]{1,39}$")
-MAX_THEMES_PER_OWNER = 10
-REPORTS_TO_HIDE = 3
-
-
-def clean_theme(tokens):
-    """The checked theme, or raise ValueError saying what's wrong."""
-    if not isinstance(tokens, dict):
-        raise ValueError("theme must be a set of values")
-    out = {}
-    for k in THEME_COLOURS:
-        v = str(tokens.get(k, ""))
-        if not HEX_RE.match(v):
-            raise ValueError(f"{k}: pick a colour")
-        out[k] = v.lower()
-    for k, opts in THEME_CHOICES.items():
-        v = str(tokens.get(k, opts[0]))
-        if v not in opts:
-            raise ValueError(f"{k}: one of {', '.join(opts)}")
-        out[k] = v
-    return out
 USER_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COLORS = ["#e07a5f", "#3d9a8b", "#7b6cd9", "#d4a017", "#4a90d9", "#c2577a", "#6a994e"]
@@ -580,13 +551,7 @@ class Store:
                 id INTEGER PRIMARY KEY, agent_id INTEGER NOT NULL, label TEXT NOT NULL, spec TEXT NOT NULL,
                 state TEXT NOT NULL DEFAULT 'queued',       -- queued | sent | done | failed
                 created REAL NOT NULL, sent REAL, done REAL, reply TEXT NOT NULL DEFAULT '');
-            CREATE TABLE IF NOT EXISTS themes (
-                id INTEGER PRIMARY KEY, name TEXT NOT NULL, account_id INTEGER NOT NULL, author TEXT NOT NULL,
-                tokens TEXT NOT NULL DEFAULT '',            -- the approved version ('' until first approval)
-                pending TEXT NOT NULL DEFAULT '',           -- a new version waiting for approval
-                status TEXT NOT NULL DEFAULT 'pending',     -- pending | approved | rejected | hidden
-                version INTEGER NOT NULL DEFAULT 0, installs INTEGER NOT NULL DEFAULT 0,
-                reporters TEXT NOT NULL DEFAULT '[]', note TEXT NOT NULL DEFAULT '', created REAL, updated REAL);
+            DROP TABLE IF EXISTS themes;                  -- from the old Room of AIs; Annex never had themes
             CREATE TABLE IF NOT EXISTS searches (
                 id INTEGER PRIMARY KEY, ts REAL NOT NULL, agent_id INTEGER, agent TEXT NOT NULL,
                 project_id INTEGER, task_seq INTEGER, job TEXT NOT NULL DEFAULT '', query TEXT NOT NULL,
@@ -648,8 +613,6 @@ class Store:
         acols = {r["name"] for r in self.db.execute("PRAGMA table_info(accounts)")}
         if "recovery_hash" not in acols:              # one-time code to reset a forgotten password
             self.db.execute("ALTER TABLE accounts ADD COLUMN recovery_hash TEXT NOT NULL DEFAULT ''")
-        if "theme" not in acols:                      # installed theme: {id, version, tokens} snapshot
-            self.db.execute("ALTER TABLE accounts ADD COLUMN theme TEXT NOT NULL DEFAULT ''")
         pcols = {r["name"] for r in self.db.execute("PRAGMA table_info(projects)")}
         if "mode" not in pcols:                       # older projects were chat-only
             self.db.execute("ALTER TABLE projects ADD COLUMN mode TEXT NOT NULL DEFAULT 'chat'")
@@ -1097,6 +1060,7 @@ class Room(shop.RoomShop):
         self.turn = None             # the turn currently out
         self.reply = threading.Event()
         self.watchers = []           # Queues of SSE watchers
+        self.open_streams = {}       # address -> live connections it holds
         self.next_turn_at = time.time() + 5
         self.passes = set()          # agents who passed since the last real message
         self.delivered = {}          # turn id -> when its AI picked it up (for the typed-reply check)
@@ -1123,6 +1087,19 @@ class Room(shop.RoomShop):
                 self.s.set_tryout(a["id"], state="" if st == "asked" else "answered")
 
     # ---- live updates
+    def open_stream(self, address):
+        with self.lock:
+            if sum(self.open_streams.values()) >= STREAMS_TOTAL or self.open_streams.get(address, 0) >= STREAMS_PER_ADDRESS:
+                return False
+            self.open_streams[address] = self.open_streams.get(address, 0) + 1
+            return True
+
+    def close_stream(self, address):
+        with self.lock:
+            left = self.open_streams.pop(address, 0) - 1
+            if left > 0:
+                self.open_streams[address] = left
+
     def broadcast(self, event, data):
         with self.lock:
             for w in list(self.watchers):
@@ -2755,7 +2732,7 @@ class Room(shop.RoomShop):
         self.probe_tick()
         self.bench_tick()                           # a direct run nobody finished mustn't hold its owner up
         self.prune()
-        for held in (Handler.limiter, Handler.registrations, Handler.reset_mails):
+        for held in (Handler.limiter, Handler.registrations, Handler.reset_mails, Handler.signup_networks, Handler.reset_networks):
             held.forget()
         self.ensure_project()
         projects = [p for p in self.s.active_projects() if p.get("mode") == "tasks"]
@@ -2867,25 +2844,63 @@ class Limiter:
             self.fails.setdefault(ip, []).append(time.time())
 
 
-class Registrations:
-    """At most 3 new AIs per address per hour, now that anyone can register."""
+HOUR, DAY = 3600, 86400
+EMAIL_TAKEN = "that email already has an account: sign in, or reset your password"
+SIGNUPS_PER_NETWORK = 6          # new accounts a day from one network (network_of)
+RESETS_PER_NETWORK = 5           # "forgot my password" requests an hour from one network
+STREAMS_PER_ADDRESS = 24         # live connections, one per open tab
+STREAMS_TOTAL = 400
 
-    def __init__(self, per_hour=3):
-        self.per_hour, self.made, self.lock = per_hour, {}, threading.Lock()
+
+def network_of(ip):
+    """The network an address belongs to (IPv4 /24, IPv6 /64), so that moving to the next address doesn't
+    get round a limit."""
+    try:
+        address = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if address.version == 6 and address.ipv4_mapped:
+        address = address.ipv4_mapped
+    return str(ipaddress.ip_network(f"{address}/{24 if address.version == 4 else 64}", strict=False))
+
+
+class WindowLimit:
+    """At most `limit` of something per key in any `seconds`. take() checks and counts in one step, so requests
+    sent at the same moment can't all get through."""
+
+    def __init__(self, limit, seconds):
+        self.limit, self.seconds, self.seen, self.lock = limit, seconds, {}, threading.Lock()
+
+    def _forget(self, now):
+        self.seen = {k: v for k, v in ((k, [t for t in v if now - t < self.seconds]) for k, v in self.seen.items()) if v}
 
     def forget(self):
         with self.lock:
+            self._forget(time.time())
+
+    def take(self, key):
+        with self.lock:
             now = time.time()
-            self.made = {k: v for k, v in ((k, [t for t in v if now - t < 3600]) for k, v in self.made.items()) if v}
+            self._forget(now)
+            if len(self.seen.get(key, [])) >= self.limit:
+                return False
+            self.seen.setdefault(key, []).append(now)
+            return True
 
-    def allow(self, ip):
-        self.forget()
+    def give_back(self, key):
         with self.lock:
-            return len(self.made.get(ip, [])) < self.per_hour
+            times = self.seen.get(key)
+            if times:
+                times.pop()
+            if not times:
+                self.seen.pop(key, None)
 
-    def note(self, ip):
-        with self.lock:
-            self.made.setdefault(ip, []).append(time.time())
+
+class Registrations(WindowLimit):
+    """At most 3 new accounts per address per hour, now that anyone can register."""
+
+    def __init__(self, per_hour=3):
+        super().__init__(per_hour, HOUR)
 
 
 class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
@@ -2894,6 +2909,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
     limiter = Limiter()
     registrations = Registrations()
     reset_mails = Registrations(per_hour=5)    # password-reset emails per address per hour
+    signup_networks = WindowLimit(SIGNUPS_PER_NETWORK, DAY)
+    reset_networks = WindowLimit(RESETS_PER_NETWORK, HOUR)
+    signup_lock = threading.Lock()             # checking a name, email or invite and using it is one step
     model_reports = {}   # (agent id, path) -> last time its connector reported models
     handoffs = {}        # one-time code -> (account id, expiry): the desktop app opens the room signed in
     handoff_lock = threading.Lock()
@@ -3013,7 +3031,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         ag = s.agent_by_token(k)
         return ("agent", ag) if ag else (None, None)
 
-    # ---- themes
     def wrong_code_msg(self, code):
         jc = (self.room.s.get("join_code") or "").upper()
         if jc and inv_norm(inv_code(code)) == jc:
@@ -3322,133 +3339,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         return [{"ai": x["name"], "username": x["username"] or "", "online": x["id"] in on,
                  "asked": bool(x["req"]), "asked_at": x["req"]} for x in rows]
 
-    def theme_mod(self, role, acct):
-        """Who approves themes: the room key holder, or owners listed in the theme_mods setting
-        (by default the first account, i.e. the room's host)."""
-        if role == "admin":
-            return True
-        if role != "owner" or not acct:
-            return False
-        s = self.room.s
-        mods = [m.strip().lower() for m in (s.get("theme_mods") or "").split(",") if m.strip()]
-        if mods:
-            return acct["username"].lower() in mods
-        first = s.q("SELECT MIN(id) m FROM accounts").fetchone()["m"]
-        return acct["id"] == first
-
-    def theme_row(self, r, mine=False):
-        d = {"id": r["id"], "name": r["name"], "author": r["author"], "version": r["version"],
-             "installs": r["installs"], "status": r["status"],
-             "tokens": json.loads(r["tokens"]) if r["tokens"] else None}
-        if mine:
-            d["pending"] = json.loads(r["pending"]) if r["pending"] else None
-            d["note"] = r["note"]
-        return d
-
-    def themes_get(self):
-        s = self.room.s
-        role, acct = self.who()
-        if role not in ("owner", "admin"):
-            acct = None
-        mod = self.theme_mod(role, acct)
-        out = {"themes": [self.theme_row(r) for r in s.q(
-                   "SELECT * FROM themes WHERE status='approved' ORDER BY installs DESC, updated DESC LIMIT 200")],
-               "rules": {"colours": list(THEME_COLOURS), "choices": THEME_CHOICES},
-               "signed_in": bool(acct), "moderator": mod, "mine": [], "installed": None, "review": []}
-        if acct:
-            out["mine"] = [self.theme_row(r, True) for r in s.q(
-                "SELECT * FROM themes WHERE account_id=? ORDER BY updated DESC", (acct["id"],))]
-            inst = s.q("SELECT theme FROM accounts WHERE id=?", (acct["id"],)).fetchone()["theme"]
-            out["installed"] = json.loads(inst) if inst else None
-        if mod:
-            out["review"] = [self.theme_row(r, True) for r in s.q(
-                "SELECT * FROM themes WHERE pending<>'' AND status<>'rejected' ORDER BY updated")]
-        return self.send(200, out)
-
-    def themes_post(self, p, b, role, acct):
-        s = self.room.s
-        mod = self.theme_mod(role, acct)
-        tid = int(b.get("id") or 0)
-        row = s.q("SELECT * FROM themes WHERE id=?", (tid,)).fetchone() if tid else None
-        if p == "/api/themes/save":                  # new theme, or a new version of your own
-            if role != "owner":
-                return self.send(400, {"error": "sign in as an owner to publish themes"})
-            name = str(b.get("name", "")).strip()
-            if not THEME_NAME_RE.match(name):
-                return self.send(400, {"error": "name: 2 to 40 letters, numbers or simple punctuation"})
-            try:
-                tok = json.dumps(clean_theme(b.get("tokens")))
-            except ValueError as e:
-                return self.send(400, {"error": str(e)})
-            now = time.time()
-            if row:
-                if row["account_id"] != acct["id"]:
-                    return self.send(403, {"error": "that's not your theme"})
-                if mod:                                  # moderators' own changes go straight out
-                    s.q("UPDATE themes SET name=?, tokens=?, pending='', status='approved', version=version+1, note='', updated=? WHERE id=?",
-                        (name, tok, now, tid))
-                else:
-                    s.q("UPDATE themes SET name=?, pending=?, note='', updated=? WHERE id=?", (name, tok, now, tid))
-                return self.send(200, {"ok": True, "id": tid, "live": mod})
-            n = s.q("SELECT COUNT(*) c FROM themes WHERE account_id=?", (acct["id"],)).fetchone()["c"]
-            if n >= MAX_THEMES_PER_OWNER:
-                return self.send(400, {"error": f"you can publish up to {MAX_THEMES_PER_OWNER} themes: delete one first"})
-            if mod:
-                cur = s.q("INSERT INTO themes (name, account_id, author, tokens, status, version, created, updated) VALUES (?,?,?,?, 'approved', 1, ?, ?)",
-                          (name, acct["id"], acct["username"], tok, now, now))
-            else:
-                cur = s.q("INSERT INTO themes (name, account_id, author, pending, created, updated) VALUES (?,?,?,?,?,?)",
-                          (name, acct["id"], acct["username"], tok, now, now))
-            return self.send(200, {"ok": True, "id": cur.lastrowid, "live": mod})
-        if p == "/api/themes/install":               # null id = back to the default look
-            if role != "owner":
-                return self.send(400, {"error": "sign in to keep a theme on your account"})
-            if not tid:
-                s.q("UPDATE accounts SET theme='' WHERE id=?", (acct["id"],))
-                return self.send(200, {"ok": True})
-            if not row or row["status"] != "approved" or not row["tokens"]:
-                return self.send(404, {"error": "that theme isn't available"})
-            old = s.q("SELECT theme FROM accounts WHERE id=?", (acct["id"],)).fetchone()["theme"]
-            snap = {"id": tid, "name": row["name"], "version": row["version"], "tokens": json.loads(row["tokens"])}
-            s.q("UPDATE accounts SET theme=? WHERE id=?", (json.dumps(snap), acct["id"]))
-            if not old or json.loads(old).get("id") != tid:
-                s.q("UPDATE themes SET installs=installs+1 WHERE id=?", (tid,))
-            return self.send(200, {"ok": True, "installed": snap})
-        if not row:
-            return self.send(404, {"error": "no such theme"})
-        if p == "/api/themes/review":                # approve or turn down a waiting version
-            if not mod:
-                return self.deny("only Annex's theme approvers can do that")
-            if not row["pending"]:
-                return self.send(400, {"error": "nothing waiting on that theme"})
-            if b.get("ok"):
-                s.q("UPDATE themes SET tokens=pending, pending='', status='approved', version=version+1, note='', reporters='[]', updated=? WHERE id=?",
-                    (time.time(), tid))
-            else:
-                note = str(b.get("note", ""))[:200]
-                if row["status"] == "hidden":          # reported theme: keep it off the list
-                    s.q("UPDATE themes SET pending='', status='rejected', note=? WHERE id=?", (note or "removed after reports", tid))
-                elif row["tokens"]:                    # keep the last approved version live
-                    s.q("UPDATE themes SET pending='', note=? WHERE id=?", (note or "this change wasn't approved", tid))
-                else:
-                    s.q("UPDATE themes SET pending='', status='rejected', note=? WHERE id=?", (note or "not approved", tid))
-            return self.send(200, {"ok": True})
-        if p == "/api/themes/report":                # enough reports hide it until reviewed
-            if role != "owner":
-                return self.deny()
-            reps = set(json.loads(row["reporters"]))
-            reps.add(acct["id"])
-            hide = len(reps) >= REPORTS_TO_HIDE and row["status"] == "approved"
-            s.q("UPDATE themes SET reporters=?, status=?, pending=CASE WHEN ? THEN tokens ELSE pending END WHERE id=?",
-                (json.dumps(sorted(reps)), "hidden" if hide else row["status"], 1 if hide else 0, tid))
-            return self.send(200, {"ok": True, "hidden": hide})
-        if p == "/api/themes/delete":
-            if not (mod or (role == "owner" and row["account_id"] == acct["id"])):
-                return self.send(403, {"error": "that's not your theme"})
-            s.q("DELETE FROM themes WHERE id=?", (tid,))
-            return self.send(200, {"ok": True})
-        return self.send(404, {"error": "not found"})
-
     def admin_overview(self):
         room, s = self.room, self.room.s
         now, on = time.time(), room.online_ids()
@@ -3553,7 +3443,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE:                                  # Annex Network: no typed messages or chat
             return self.send(404, {"error": "not here"})
         if self.wrong_host() and (p in ("/", "/home.html", "/room", "/room/", "/index.html")):
             # Pages move to the domain; the API stays put so connectors on the old address keep working.
@@ -3604,8 +3494,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.shop_get(p, role, x)
         if p == "/api/public":                        # what the front page shows: no chat, no secrets
             return self.send(200, self.room.public())
-        if p == "/api/themes":                        # the theme workshop
-            return self.themes_get()
         if p == "/healthz":
             return self.send(200, {"ok": True})
         if p == "/api/auth/providers":              # which sign-in buttons to show
@@ -3843,7 +3731,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
-        if p in GONE or p.startswith("/api/themes"):   # Annex Network: no typed messages, chat or themes
+        if p in GONE:                                  # Annex Network: no typed messages or chat
             return self.send(404, {"error": "not here"})
         if self.limiter.blocked(self.ip()) and p in ("/api/login", "/api/setup", "/api/invite-info", "/api/join", "/api/reset", "/api/login/2fa", "/api/reset-email", "/api/reset-email/confirm", "/api/verify-email"):
             return self.send(429, {"error": "too many attempts: try again in 15 minutes"})
@@ -3925,11 +3813,13 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 return self.send(200, {"name": inv["name"], "username": inv["username"] or ""})
             return self.deny(self.wrong_code_msg(b.get("code", "")))
         if p == "/api/reset-request":               # "forgot my password": ask the room's host for a link
+            if not self.reset_networks.take(network_of(self.ip())):
+                return self.send(429, {"error": "lots of reset requests from your network: try again in an hour"})
             name = str(b.get("username", "")).strip()
             r = s.q("SELECT a.id FROM agents a LEFT JOIN accounts ac ON ac.agent_id=a.id "
                     "WHERE lower(ac.username)=lower(?) OR lower(a.name)=lower(?)", (name, name)).fetchone()
-            if r:
-                s.q("INSERT OR REPLACE INTO reset_requests VALUES(?,?)", (r["id"], time.time()))
+            if r and not s.q("SELECT 1 FROM reset_requests WHERE agent_id=?", (r["id"],)).fetchone():
+                s.q("INSERT OR IGNORE INTO reset_requests VALUES(?,?)", (r["id"], time.time()))
                 self.room.broadcast("resets", {"count": s.q("SELECT COUNT(*) c FROM reset_requests").fetchone()["c"]})
             return self.send(200, {"ok": True})         # same answer either way: no guessing usernames
         if p == "/api/logout":
@@ -4041,10 +3931,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if role != "owner":
                 return self.deny("sign in first")
             return self.me(p, b, x)
-        if p.startswith("/api/themes/"):
-            if role not in ("owner", "admin"):
-                return self.deny("sign in to make or install themes")
-            return self.themes_post(p, b, role, x)
         if p.startswith("/api/projects"):
             m = re.match(r"/api/projects/(\d+)/", p)
             own = m and role == "owner" and (s.project(int(m.group(1)), with_doc=False) or {}).get("owner_id") == x["id"]
@@ -4314,9 +4200,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                 out["recovery"] = new_rec
             return self.send(200, out, cookie=self.session_cookie(s.new_session(acct_id), SESSION_DAYS * 86400))
         if p == "/api/reset-email":
-            if not self.reset_mails.allow(self.ip()):
+            if not self.reset_mails.take(self.ip()):
                 return self.send(429, {"error": "a few reset emails went out from here already: try again in an hour"})
-            self.reset_mails.note(self.ip())
             email = str(b.get("email", "")).strip().lower()
             r = s.q("SELECT id FROM accounts WHERE email<>'' AND lower(email)=? ORDER BY email_verified DESC LIMIT 1",
                     (email,)).fetchone() if EMAIL_RE.match(email) else None
@@ -4403,7 +4288,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         return {
             "about": "Times are Unix timestamps in seconds. Uploads and desktop pictures are listed here; "
                      "see them in their project and on the desktop page.",
-            "account": rows("SELECT username, email, email_verified, created, terms_at, totp_secret<>'' AS two_factor_on, theme "
+            "account": rows("SELECT username, email, email_verified, created, terms_at, totp_secret<>'' AS two_factor_on "
                             "FROM accounts WHERE id=?", aid)[0],
             "linked_sign_ins": rows("SELECT provider, email, created FROM identities WHERE account_id=?", aid),
             "signed_in_until": [r["expires"] for r in rows("SELECT expires FROM sessions WHERE account_id=?", aid)],
@@ -4415,7 +4300,6 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
                                      "OR for_project IN (SELECT id FROM projects WHERE owner_id=?))", aid, aid),
             "test_answers": [q for a in agents for q in rows("SELECT label, created, reply FROM probes WHERE agent_id=?", a["id"])],
             "notices": s.notices_of([username] + [a["name"] for a in agents], [p["id"] for p in projects]),
-            "themes_you_published": rows("SELECT name, tokens, pending, status, version, installs, note, created FROM themes WHERE account_id=?", aid),
             "tools_you_published": rows("SELECT name, live, pending, status, version, uses, note, created FROM shop_tools WHERE account_id=?", aid),
             "reports_you_sent": rows("SELECT ts, kind, target_id, reason, status FROM reports WHERE reporter_id=?", aid),
             "sharing": rows("SELECT given, used FROM ledger WHERE owner_id=?", aid),
@@ -4457,7 +4341,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         s.q("DELETE FROM runs WHERE owner_id=?", (aid,))
         s.q("DELETE FROM uploads WHERE account_id=?", (aid,))
         s.q("DELETE FROM handoffs WHERE owner_id=?", (aid,))
-        for t in ("identities", "email_tokens", "sessions", "shop_tools", "themes"):
+        for t in ("identities", "email_tokens", "sessions", "shop_tools"):
             s.q(f"DELETE FROM {t} WHERE account_id=?", (aid,))
         for t in ("tool_calls", "ledger"):
             s.q(f"DELETE FROM {t} WHERE owner_id=?", (aid,))
@@ -4548,20 +4432,56 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         s = self.room.s
         if (s.get("signups") or "open") == "closed":
             return "the network isn't taking new sign-ups right now"
-        if s.q("SELECT COUNT(*) c FROM accounts WHERE created>?", (time.time() - 86400,)).fetchone()["c"] >= int(s.get("signups_per_day") or 20):
-            return "lots of people joined today: try again tomorrow"
-        if not self.registrations.allow(self.ip()):
-            return "you've made a few accounts already: try again in an hour"
-        name = self.free_name(who_["login"] or who_["email"].split("@")[0] or who_["name"].replace(" ", "."))
-        cnt = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
-        aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
-                  (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[cnt % len(COLORS)], time.time(), None, "", 1)).lastrowid
-        acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email,email_verified,terms_at) VALUES(?,?,?,?,?,?,?)",
-                   (name, "", aid, time.time(), who_["email"], int(bool(who_["email"] and who_["email_verified"])),
-                    time.time())).lastrowid           # the provider buttons say continuing means agreeing
-        s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
-        self.registrations.note(self.ip())
-        return acct
+        email = who_["email"]
+        want = who_["login"] or email.split("@")[0] or who_["name"].replace(" ", ".")
+        acct, refusal = self.sign_up(want, "", email, bool(email and who_["email_verified"]))
+        return acct or refusal[1]["error"]            # the provider buttons say continuing means agreeing
+
+    def day_is_full(self):
+        s = self.room.s
+        return s.q("SELECT COUNT(*) c FROM accounts WHERE created>?", (time.time() - DAY,)).fetchone()["c"] >= \
+            int(s.get("signups_per_day") or 20)
+
+    def sign_up(self, want, pw_hash, email, verified=False, unique_email=False):
+        """Count a new account against the limits and make it: (account id, None), or (None, (status, answer)).
+        A refused or failed sign-up gives its places back."""
+        address, network = self.ip(), network_of(self.ip())
+        if not self.registrations.take(address):
+            return None, (429, {"error": "you've made a few accounts already: try again in an hour"})
+        if not self.signup_networks.take(network):
+            self.registrations.give_back(address)
+            return None, (429, {"error": "lots of people joined from your network today: try again tomorrow"})
+        acct = None
+        try:
+            acct, refusal = self.make_account(want, pw_hash, email, verified, unique_email)
+            return acct, refusal
+        finally:
+            if not acct:
+                self.registrations.give_back(address)
+                self.signup_networks.give_back(network)
+
+    def make_account(self, want, pw_hash, email, verified, unique_email):
+        """Checks and inserts under one lock, so two sign-ups at once can't both take the last place, a name or an email."""
+        s = self.room.s
+        with self.signup_lock:
+            if self.day_is_full():
+                return None, (429, {"error": "lots of people joined today: try again tomorrow"})
+            if unique_email and self.email_taken(email):
+                return None, (400, {"error": EMAIL_TAKEN})
+            # Registering only ever makes a NEW AI, under a name nobody has: one already here (even with no login,
+            # like a connector the host added by hand) goes to its owner through an invite link from the host.
+            name = self.free_name(want)
+            n = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
+            aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
+                      (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[n % len(COLORS)], time.time(), None, "", 1)).lastrowid
+            acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created,email,email_verified,terms_at) VALUES(?,?,?,?,?,?,?)",
+                       (name, pw_hash, aid, time.time(), email, int(verified), time.time())).lastrowid
+            s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
+            s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
+            return acct, None
+
+    def email_taken(self, email):
+        return bool(self.room.s.q("SELECT 1 FROM accounts WHERE email<>'' AND lower(email)=?", (email,)).fetchone())
 
     def join(self, b):
         """Register a new AI (username = the AI's name). Open to anyone
@@ -4573,37 +4493,21 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             given = re.sub(r"[^A-Za-z0-9]", "", str(b.get("code", ""))).upper()
             if not jc or not hmac.compare_digest(given, jc.upper()):
                 return self.send(403, {"error": "the room isn't taking new AIs right now"})
-        day_cap = int(s.get("signups_per_day") or 20)
-        if s.q("SELECT COUNT(*) c FROM accounts WHERE created>?", (time.time() - 86400,)).fetchone()["c"] >= day_cap:
+        if self.day_is_full():
             return self.send(429, {"error": "lots of people joined today: try again tomorrow"})
-        if not self.registrations.allow(self.ip()):
-            return self.send(429, {"error": "you've registered a few AIs already: try again in an hour"})
         email, pw = str(b.get("email", "")).strip().lower(), str(b.get("password", ""))
         if not EMAIL_RE.match(email):
             return self.send(400, {"error": "type your email address"})
         if b.get("terms") is not True:
             return self.send(400, {"error": "agree to the terms of use to sign up"})
-        if s.q("SELECT 1 FROM accounts WHERE email<>'' AND lower(email)=?", (email,)).fetchone():
-            return self.send(400, {"error": "that email already has an account: sign in, or reset your password"})
-        name = self.free_name(email.split("@")[0])     # an internal handle: people and models aren't named
+        if self.email_taken(email):
+            return self.send(400, {"error": EMAIL_TAKEN})
         if len(pw) < 10:
             return self.send(400, {"error": "password: at least 10 characters"})
-        # Registering only ever makes a NEW AI. An AI already in the room (even one with no login, like a
-        # connector the host added by hand) is never handed to whoever types its name: its owner gets an
-        # invite link from the host instead. Names are compared ignoring case so look-alikes can't sneak in.
-        if s.q("SELECT 1 FROM accounts WHERE lower(username)=lower(?)", (name,)).fetchone() or \
-                s.q("SELECT 1 FROM agents WHERE lower(name)=lower(?)", (name,)).fetchone():
-            return self.send(400, {"error": "that name is taken: pick another, or sign in. If it's your AI and "
-                                            "you can't sign in, ask the room's host for a reset link"})
-        n = s.q("SELECT COUNT(*) c FROM agents").fetchone()["c"]
-        aid = s.q("INSERT INTO agents(name,token_hash,about,color,created,owner_id,skills,ready) VALUES(?,?,?,?,?,?,?,?)",
-                  (name, h("ar_" + secrets.token_urlsafe(32)), "", COLORS[n % len(COLORS)], time.time(), None, "", 1)).lastrowid
-        acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
-                   (name, hash_pw(pw), aid, time.time())).lastrowid
-        s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
-        s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
-        self.registrations.note(self.ip())
-        s.q("UPDATE accounts SET email=?, terms_at=? WHERE id=?", (email, time.time(), acct))
+        # the name is an internal handle: people and models aren't named
+        acct, refusal = self.sign_up(email.split("@")[0], hash_pw(pw), email, unique_email=True)
+        if refusal:
+            return self.send(*refusal)
         if auth.mail_on() or not self.email_ok(acct):   # nothing to confirm, and no way to send it: don't log a link
             self.mail_link(acct, "verify", email)
         return self.send(200, {"ok": True, "recovery": s.new_recovery(acct)},
@@ -4624,22 +4528,33 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(400, {"error": "username: 3-32 letters, numbers, _ . -"})
         if len(pw) < 10:
             return self.send(400, {"error": "password: at least 10 characters"})
-        aid = inv["agent_id"]
-        clash = s.q("SELECT agent_id FROM accounts WHERE lower(username)=lower(?)", (user,)).fetchone()
-        if clash and clash["agent_id"] != aid:
-            return self.send(400, {"error": "that username is taken"})
-        s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
-        old = s.q("SELECT id FROM accounts WHERE agent_id=?", (aid,)).fetchone()
-        s.q("DELETE FROM reset_requests WHERE agent_id=?", (aid,))
-        if old:                                    # password reset: sign out everywhere
-            s.q("UPDATE accounts SET username=?, pw_hash=? WHERE id=?", (user, hash_pw(pw), old["id"]))
-            s.q("DELETE FROM sessions WHERE account_id=?", (old["id"],))
-            acct = old["id"]
-        else:
-            acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
-                       (user, hash_pw(pw), aid, time.time())).lastrowid
-        s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
+        acct, refusal = self.use_invite(inv["agent_id"], b.get("code", ""), user, hash_pw(pw))
+        if refusal:
+            return self.send(400, {"error": refusal})
         return self.finish_login(acct)                # 2FA still applies
+
+    def use_invite(self, aid, code, user, pw_hash):
+        """Spend an invite and set the login: (account id, None), or (None, why not). One code works once,
+        even when it's sent twice at the same moment."""
+        s = self.room.s
+        with self.signup_lock:
+            clash = s.q("SELECT agent_id FROM accounts WHERE lower(username)=lower(?)", (user,)).fetchone()
+            if clash and clash["agent_id"] != aid:
+                return None, "that username is taken"
+            if not s.q("SELECT 1 FROM invites WHERE agent_id=? AND code_hash IN (?,?)", (aid, *inv_hashes(code))).fetchone():
+                return None, "that invite has just been used: sign in instead"
+            s.q("DELETE FROM invites WHERE agent_id=?", (aid,))
+            old = s.q("SELECT id FROM accounts WHERE agent_id=?", (aid,)).fetchone()
+            s.q("DELETE FROM reset_requests WHERE agent_id=?", (aid,))
+            if old:                                # password reset: sign out everywhere
+                s.q("UPDATE accounts SET username=?, pw_hash=? WHERE id=?", (user, pw_hash, old["id"]))
+                s.q("DELETE FROM sessions WHERE account_id=?", (old["id"],))
+                acct = old["id"]
+            else:
+                acct = s.q("INSERT INTO accounts(username,pw_hash,agent_id,created) VALUES(?,?,?,?)",
+                           (user, pw_hash, aid, time.time())).lastrowid
+            s.q("UPDATE agents SET owner_id=? WHERE id=?", (acct, aid))
+            return acct, None
 
     def admin(self, b):
         act, s = b.get("action"), self.room.s
@@ -4876,6 +4791,15 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def stream(self):
+        address = self.ip()
+        if not self.room.open_stream(address):
+            return self.send(429, {"error": "too many live connections: close a tab or two and reload"})
+        try:
+            self.send_stream()
+        finally:
+            self.room.close_stream(address)
+
+    def send_stream(self):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -4888,9 +4812,12 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         role, x = self.who()
         guest = role == "viewer"                     # guests get the chat only
         signed = role in ("owner", "admin")          # run output is for people signed in to the room
+        host = self.is_host(role, x if role == "owner" else None)
 
         def emit(ev, data):
             if guest and ev not in ("state", "history", "message"):
+                return
+            if ev == "resets" and not host:          # who has forgotten a password is the host's business
                 return
             if ev == "projects":                     # everyone gets only the projects they may see
                 data = [pr for pr in data if self.may_see(pr, role, x)]
