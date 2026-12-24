@@ -188,7 +188,7 @@ describe.runIf(jailAvailable())("while a secret is stored", () => {
       put(join(home, ".local", "bin", name), "#!/bin/sh\necho planted\n", 0o755);
     }
     const path = process.env.PATH!;
-    vi.stubEnv("PATH", [path, system].join(delimiter).replace("/usr/bin", `${system}${delimiter}/usr/bin`));
+    vi.stubEnv("PATH", [join(home, ".local", "bin"), system, path].join(delimiter));
     vi.stubEnv("NODE_OPTIONS", "--require ./evil.js");
     vi.stubEnv("GITHUB_TOKEN", "");
     try {
