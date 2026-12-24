@@ -1232,7 +1232,7 @@ class Room(shop.RoomShop):
         q = self.inbox.setdefault(agent["id"], queue.Queue())
         with self.job_lock:
             job = self.jobs.get(agent["id"])
-            if job and q.empty() and job["turn"]["id"] in self.delivered and not job.get("again"):
+            if job and q.empty() and job["turn"]["id"] in self.delivered and not (job.get("again") or job.get("held")):
                 # A connector asks for work only when it has none, so it lost this: it was restarted, or its
                 # reply never got here. Give it the same work once more instead of waiting for the deadline.
                 job["again"], job["deadline"] = True, time.time() + self.s.num("task_timeout")
@@ -1675,7 +1675,7 @@ class Room(shop.RoomShop):
 
     def ask_again(self, job, agent, fetch, final, closing, **counts):
         """Give an AI the same job back with something it asked for. fetch() runs off to the side: it can be slow."""
-        hold = dict(job, deadline=time.time() + self.s.num("task_timeout"))
+        hold = dict(job, held=True, deadline=time.time() + self.s.num("task_timeout"))
         with self.job_lock:                           # keep the AI marked busy meanwhile
             self.jobs[agent["id"]] = hold
         def run():
