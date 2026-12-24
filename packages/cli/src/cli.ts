@@ -52,6 +52,7 @@ export interface Io {
 }
 
 const BROWSER_WAIT_MS = 5_000;
+const MACOS_OPEN_WAIT_MS = 60_000;
 
 /** The app's address, signed in when the token can travel in the fragment (never sent over the network). */
 export function openAddress(server: string, token: string | undefined): string {
@@ -62,7 +63,7 @@ export function openAddress(server: string, token: string | undefined): string {
   return url.toString();
 }
 
-export function startsWell(command: string, args: string[], waitMs = BROWSER_WAIT_MS): Promise<boolean> {
+export function startsWell(command: string, args: string[], waitMs: number): Promise<boolean> {
   return new Promise((done) => {
     const child = spawn(command, args, { stdio: "ignore", detached: true });
     const stillRuns = setTimeout(() => done(true), waitMs);
@@ -75,10 +76,15 @@ export function startsWell(command: string, args: string[], waitMs = BROWSER_WAI
   });
 }
 
+export function browserCommand(platform: NodeJS.Platform, url: string): { program: string; args: string[]; waitMs: number } {
+  if (platform === "darwin") return { program: "open", args: [url], waitMs: MACOS_OPEN_WAIT_MS };
+  if (platform === "win32") return { program: "rundll32", args: ["url.dll,FileProtocolHandler", url], waitMs: BROWSER_WAIT_MS };
+  return { program: "xdg-open", args: [url], waitMs: BROWSER_WAIT_MS };
+}
+
 async function openInBrowser(url: string): Promise<boolean> {
-  const [cmd, args] =
-    process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-  const startedWell = await startsWell(cmd, args);
+  const { program, args, waitMs } = browserCommand(process.platform, url);
+  const startedWell = await startsWell(program, args, waitMs);
   const exitCodeSaysNothing = process.platform === "win32";
   return startedWell || exitCodeSaysNothing;
 }

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parseInvocation } from "../src/args.js";
-import { openAddress, run, startsWell } from "../src/cli.js";
+import { browserCommand, openAddress, run, startsWell } from "../src/cli.js";
 
 const files = (map: Record<string, string>) => (path: string) => map[path];
 
@@ -59,5 +59,12 @@ describe("annex open", () => {
     ["a command that stays open", process.execPath, ["-e", "setTimeout(() => {}, 1500)"], true],
   ])("tells whether it worked from %s", async (_what, command, args, worked) => {
     expect(await startsWell(command, args, worked && args[1] ? 300 : 20_000)).toBe(worked);
+  });
+
+  it("waits a minute for macOS's open, which always ends, and only briefly for programs that may become the browser", () => {
+    const url = "http://127.0.0.1:4400/";
+    expect(browserCommand("darwin", url)).toEqual({ program: "open", args: [url], waitMs: 60_000 });
+    expect(browserCommand("linux", url)).toEqual({ program: "xdg-open", args: [url], waitMs: 5_000 });
+    expect(browserCommand("win32", url)).toEqual({ program: "rundll32", args: ["url.dll,FileProtocolHandler", url], waitMs: 5_000 });
   });
 });
