@@ -1,9 +1,26 @@
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { Task, TaskEvent } from "../src/api";
 import { TaskView, type TaskActions } from "../src/App";
-import { BrowserPanel, reasonForNoPicture } from "../src/task-browser";
+import { BrowserPanel, reasonForNoPicture, TaskBrowser } from "../src/task-browser";
+
+const kept = vi.hoisted(() => ({ isOn: false, values: [] as unknown[], next: 0 }));
+vi.mock("react", async (original) => {
+  const react = await original<typeof import("react")>();
+  const useState = (first: unknown) => {
+    if (!kept.isOn) return react.useState(first);
+    const place = kept.next++;
+    if (!(place in kept.values)) kept.values[place] = first;
+    return [kept.values[place], (value: unknown) => void (kept.values[place] = value)];
+  };
+  return { ...react, useState, useEffect: (...args: Parameters<typeof react.useEffect>) => (kept.isOn ? undefined : react.useEffect(...args)) };
+});
+
+function drawnAgain(shown: Task): ReactElement<Parameters<typeof BrowserPanel>[0]> {
+  kept.next = 0;
+  return TaskBrowser({ task: shown })!;
+}
 
 const at = "2026-12-23T00:00:00.000Z";
 const opened = (title: string, address = "https://shop.example/a?b=1"): TaskEvent => ({ type: "browser", at, phase: "page", address, title });
@@ -33,6 +50,21 @@ describe("a job's browser on its page", () => {
     const view = (hasPicture: boolean) => renderToStaticMarkup(createElement(BrowserPanel, { page: { title: "Shop", address: "https://shop.example/" }, url: "/picture", hasPicture, reason: "This page holds a secret" }));
     expect(view(false)).toMatch(/<img[^>]* hidden=""[^>]*\/><p class="muted">This page holds a secret<\/p>/);
     expect(view(true)).not.toMatch(/hidden|This page holds a secret/);
+  });
+
+  it("asks for the reason when the picture does not come, and shows it until one comes", async () => {
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "This page holds a secret" }), { status: 409 }));
+    kept.isOn = true;
+    try {
+      const shown = task([opened("Shop")]);
+      drawnAgain(shown).props.onNoPicture!();
+      await vi.waitFor(() => expect(renderToStaticMarkup(drawnAgain(shown))).toContain('<p class="muted">This page holds a secret</p>'));
+      drawnAgain(shown).props.onPicture!();
+      expect(renderToStaticMarkup(drawnAgain(shown))).not.toMatch(/hidden|This page holds a secret/);
+    } finally {
+      Object.assign(kept, { isOn: false, values: [] });
+      vi.unstubAllGlobals();
+    }
   });
 
   it("has no panel when there is no browser, when it closed or when the job is over", () => {
