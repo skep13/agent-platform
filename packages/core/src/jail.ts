@@ -388,8 +388,10 @@ const subpaths = (paths: string[]): string => paths.map((p) => `(subpath ${quote
 function macHome(): string[] {
   const home = real(homedir());
   if (!canBeEmptied(home)) return [];
-  const shown = shownInHome(home).filter(existsSync).map(real);
-  return [`(deny file-read* (subpath ${quote(home)}))`, ...(shown.length ? [`(allow file-read* ${subpaths(shown)})`] : []), ...pathResolutionThrough([home, ...shown.flatMap((p) => hiddenFoldersAbove(p, [home]))])];
+  const named = shownInHome(home).filter(existsSync);
+  const shown = named.map(real);
+  const links = named.filter((p) => lstatSync(p).isSymbolicLink());
+  return [`(deny file-read* (subpath ${quote(home)}))`, ...(shown.length ? [`(allow file-read* ${subpaths(shown)})`] : []), ...pathResolutionThrough([...new Set([home, ...links, ...[...links, ...shown].flatMap((p) => hiddenFoldersAbove(p, [home]))])])];
 }
 
 const MAC_RESOLVER = "/private/var/run/mDNSResponder";
