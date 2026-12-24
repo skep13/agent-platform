@@ -49,6 +49,9 @@ changes that touch the same files should be done one at a time, not in parallel.
   from agents' commands, like the other keys. With none stored, a command that runs without the sandbox can read them, as in #75.
 - **The profile** stays here after a one-off yes to a cloud model. The guard did that already; a test now holds it.
 - **Hub database:** #75 adds no step. Ones from 0.1.0, #75 and this branch start twice, and the older code runs on the new one.
+- **Seen on GitHub's machines:** Chrome can't start behind the shield on macOS or on Ubuntu 26.04 with its AppArmor rules, as its
+  own sandbox may not run inside another. A job's browser says so there. `--no-sandbox` would start it, and was not used.
+  The tests of the shielded browser therefore run on neither; `job-browser-secrets.test.ts` holds the refusal instead.
 - **`@hono/node-server`** is back at 1.19.19. #75's lock file had 1.19.9, the version the snow entry below warns about.
 - **Known:** a chat app's reply that is still being delivered doesn't hold off an update, so it can be lost. The updater's trial start uses an empty home, so it does not try a change to your real data.
 - **Not tried:** this tree on macOS or Windows, on a real phone, in Docker or on a live hub; a real update or Discord sign-in.

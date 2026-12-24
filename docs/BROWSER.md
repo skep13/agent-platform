@@ -212,6 +212,10 @@ While [a secret is stored](SECRETS.md), the browser runs behind the shield like 
 agent. One that was open when you stored the first secret is closed at its next step, and the job goes on
 without it.
 
+On a Mac, and on Ubuntu with its AppArmor rules for user namespaces, Chrome can't start behind the shield:
+the system doesn't allow Chrome's own sandbox inside another one. There a job has no browser while a secret is
+stored, and the job is told so. Annex doesn't switch Chrome's sandbox off to get around that.
+
 If the core is killed, Chrome stops with it, and the core deletes what is left
 at its next start.
 

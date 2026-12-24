@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
@@ -18,6 +18,9 @@ import { closers, closeWorlds, lookup, page, processesWith, profilesIn, PublicLo
 const VALUE = "tok_4Zt9QmX27vLpRb81";
 const HIDDEN = "[secret hidden: shop-api]";
 const STEP_MS = 40_000;
+const APPARMOR_RULE = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+const ALLOWS_A_SANDBOX_IN_A_SANDBOX = !existsSync(APPARMOR_RULE) || readFileSync(APPARMOR_RULE, "utf8").trim() === "0";
+const CHROME_STARTS_BEHIND_THE_SHIELD = process.platform === "linux" && ALLOWS_A_SANDBOX_IN_A_SANDBOX;
 const base = realpathSync(mkdtempSync(join(tmpdir(), "annex-browser-secrets-")));
 const tmp = (name: string) => mkdtempSync(join(base, `${name}-`));
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd });
@@ -69,7 +72,7 @@ function filesNamed(folder: string, name: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesNamed(join(folder, entry.name), name) : entry.name === name ? [join(folder, entry.name)] : []));
 }
 
-describe.runIf(Boolean(findChrome()) && jailAvailable())("a job's browser while a secret is stored", { timeout: TIMEOUT_MS }, () => {
+describe.runIf(Boolean(findChrome()) && jailAvailable() && CHROME_STARTS_BEHIND_THE_SHIELD)("a job's browser while a secret is stored", { timeout: TIMEOUT_MS }, () => {
   it("shows a stored value that a page holds by its name only: to the model, on the timeline, in the log, by phone and in a saved page", async () => {
     const env = await job({ "shop.example/": SHOWS_IT, "shop.example/save": page("<p>Kept</p>", "Kept") }, (at) => [
       call("browser_open", { url: at("/") }),
@@ -145,5 +148,25 @@ describe.runIf(Boolean(findChrome()) && jailAvailable())("a job's browser while 
     expect(env.news.at(-1)).toMatchObject({ phase: "closed", reason: expect.stringContaining("a secret was stored after it started") });
     expect(processesWith(profile!)).toEqual([]);
     expect((await env.use("browser_read")).output).toContain("only a browser behind the shield may go on");
+  });
+});
+
+describe.runIf(jailAvailable())("a browser that can't start behind the shield", { timeout: TIMEOUT_MS }, () => {
+  const refusal = "can't start behind the shield on this computer";
+
+  it("says so, and is not started without it", async () => {
+    storeWith(true);
+    const chrome = join(tmp("chrome"), "chrome");
+    writeFileSync(chrome, "#!/bin/sh\nexit 134\n", { mode: 0o755 });
+    const env = await world({ "shop.example/": page("<p>Forty engines</p>") }, { chrome });
+    expect((await env.use("browser_open", { url: env.at("shop.example/") })).output).toContain(refusal);
+    expect(runningUnshielded().map(({ what }) => what)).not.toContain("a job's browser");
+    expect(env.outside.asked).toEqual([]);
+  });
+
+  it.runIf(Boolean(findChrome()) && !CHROME_STARTS_BEHIND_THE_SHIELD)("is the real Chrome on a Mac and under Ubuntu's rules", async () => {
+    storeWith(true);
+    const env = await world({ "shop.example/": page("<p>Forty engines</p>") });
+    expect((await env.use("browser_open", { url: env.at("shop.example/") })).output).toContain(refusal);
   });
 });

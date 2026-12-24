@@ -55,6 +55,7 @@ const OWN_SETTINGS = {
   safebrowsing: { enabled: false, enhanced: false },
   alternate_error_pages: { enabled: false },
 };
+const NOT_BEHIND_THE_SHIELD = "Chrome can't start behind the shield on this computer, and while a secret is stored it may not run without it. Macs, and Ubuntu with its AppArmor rules, don't allow Chrome's own sandbox there. Remove the stored secret to use the browser";
 const CLOSED_FOR_A_SECRET = "a secret was stored after it started, and only a browser behind the shield may go on";
 const NOWHERE = "http://127.0.0.1:9";
 
@@ -645,9 +646,9 @@ export class JobBrowser {
     const { proc } = this;
     if (!this.shielded) noteUnshielded("a job's browser", proc, () => this.end(CLOSED_FOR_A_SECRET));
     proc.once("error", (e) => this.end(`Chrome did not start (${e.message})`));
-    proc.once("exit", () => this.end("Chrome stopped by itself"));
+    proc.once("exit", () => this.endedByItself());
     this.toChrome = proc.stdio[DEVTOOLS_IN] as Writable;
-    this.toChrome.on("error", () => this.end("Chrome stopped by itself"));
+    this.toChrome.on("error", () => this.endedByItself());
     this.listen(proc.stdio[DEVTOOLS_OUT] as Readable);
     this.startClock();
     this.memoryTimer = setInterval(() => void this.checkMemory(), MEMORY_CHECK_MS);
@@ -665,6 +666,10 @@ export class JobBrowser {
       if (Date.now() > deadline) throw new BrowserError("Chrome opened no page.");
       await pause(LOAD_CHECK_MS);
     }
+  }
+
+  private endedByItself(): void {
+    this.end(this.isLaunching && this.shielded ? NOT_BEHIND_THE_SHIELD : "Chrome stopped by itself");
   }
 
   private startClock(): void {
@@ -724,7 +729,7 @@ export class JobBrowser {
       (id) => this.answer({ id, error: { message: "Chrome's answer was too long to read" } }),
     );
     fromChrome.setEncoding("utf8");
-    fromChrome.on("error", () => this.end("Chrome stopped by itself"));
+    fromChrome.on("error", () => this.endedByItself());
     fromChrome.on("data", (chunk: string) => reader.read(chunk));
   }
 

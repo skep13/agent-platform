@@ -196,7 +196,8 @@ folder, 0.4 with 400.
 
 An MCP server or browser that you let go on when you stored the first secret is started again behind
 the shield before its next use. A command, a training run or another agent is not. The browser of a coding
-job is closed at its next step instead, and the job goes on without it.
+job is closed at its next step instead, and the job goes on without it. On a Mac, and on Ubuntu with its
+AppArmor rules, [Chrome can't start behind the shield at all](BROWSER.md).
 
 A machine with no sandbox (Windows, or Linux without bubblewrap) can't store a secret, and if the
 sandbox goes away later no command runs until it is back or the secrets are removed.
