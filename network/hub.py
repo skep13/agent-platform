@@ -4319,8 +4319,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             if m.group(2) == "delete":               # gone for good: tasks, files, uploads, runs
                 if pr["status"] == "active":
                     return self.send(409, {"error": "stop the project first"})
-                room.drop_jobs(pr["id"])
                 s.delete_project(pr["id"])
+                room.drop_jobs(pr["id"])
                 room.project_event()
                 return self.send(200, {"ok": True})
             if m.group(2) == "handoff":              # send a finished project to the owner's Oriel

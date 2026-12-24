@@ -365,6 +365,36 @@ class StandIns(Members):
                     self.assertEqual([t["status"] for t in self.store.tasks(pid)], ["todo"] * tasks)
                     self.store.finish_project(pid, "done", "")
 
+    def handed_out_before(self, step):
+        do = getattr(self.store, step)
+
+        def after_a_round(*args):
+            self.round()
+            self.assertTrue(self.room.jobs)
+            return do(*args)
+        return mock.patch.object(self.store, step, after_a_round)
+
+    def test_a_job_handed_out_in_the_middle_of_a_deletion_ends_with_it(self):
+        ann, bob = self.online("ann"), self.online("bob")
+        pid = self.project("ann")
+        self.store.q("UPDATE projects SET status='queued' WHERE id=?", (pid,))
+        with self.handed_out_before("delete_project"), \
+                mock.patch.object(self.store, "active_projects", lambda: [self.store.project(pid)] if self.store.project(pid) else []):
+            self.assertEqual(self.request("POST", f"/api/projects/{pid}/delete", {}, cookie=self.cookies["ann"])[0], 200)
+        self.assertEqual((self.room.jobs, [self.room.inbox[a].qsize() for a in (ann, bob) if a in self.room.inbox]), ({}, [0]))
+
+    def test_a_job_handed_out_in_the_middle_of_an_accounts_deletion_ends_with_it(self):
+        self.online("bob")
+        for step, owner in (("delete_project", "ann"), ("remove_agent", "cat")):
+            with self.subTest(step):
+                gone = {"ann": "ann", "cat": "bob"}[owner]
+                pid = self.project(owner)
+                with self.handed_out_before(step):
+                    self.assertEqual(self.request("POST", "/api/me/delete", {"password": "a-long-password"}, cookie=self.cookies[gone])[0], 200)
+                self.assertEqual(self.room.jobs, {})
+                self.assertEqual([t["status"] for t in self.store.tasks(pid)], [] if owner == "ann" else ["todo"])
+        self.assertEqual(self.store.q("SELECT * FROM checkpoints").fetchall(), [])
+
     def test_a_job_handed_out_while_its_project_is_stopped_and_deleted_is_taken_back(self):
         for step in ("carry_into", "note_lent"):
             with self.subTest(step=step):

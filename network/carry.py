@@ -246,7 +246,10 @@ class RoomCarry:
         self.project_event()
 
     def job_dropped(self, job, agent_id):
-        agent = self.s.agent(agent_id) or {"id": agent_id, "name": "an AI"}
+        there = self.s.agent(agent_id)
+        if not there and job["kind"] in CARRIED:
+            return self.job_withdrawn(job)
+        agent = there or {"id": agent_id, "name": "an AI"}
         why = f"{agent['name']} dropped out"
         if job["kind"] == "probe":
             return self.s.q("UPDATE probes SET state='failed', done=?, reply='(dropped out)' WHERE id=?", (time.time(), job["probe_id"]))
