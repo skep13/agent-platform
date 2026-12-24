@@ -208,6 +208,10 @@ it is in, and its browser is gone before the job counts as over. A browser that
 does not start, or reaches one of its own limits, ends the same way while the
 job goes on.
 
+While [a secret is stored](SECRETS.md), the browser runs behind the shield like every other program of an
+agent. One that was open when you stored the first secret is closed at its next step, and the job goes on
+without it.
+
 If the core is killed, Chrome stops with it, and the core deletes what is left
 at its next start.
 

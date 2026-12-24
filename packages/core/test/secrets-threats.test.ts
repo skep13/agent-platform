@@ -27,6 +27,11 @@ const HELD_BY: Record<string, Record<string, [file: string, test: string][]>> = 
     "an answer that is packed, partial or too long is refused, not passed on": [["secret-proxy", "refuses an answer that is %s"]],
     "a program that prints it is masked before its output is shortened": [["secret-tools", "gets it in its environment, and what it prints is masked before it is shortened"], ["secret-tools", "shows nothing when it prints more than is kept"]],
   },
+  "a job's browser": {
+    "a page that holds it shows it to nobody: not the model, the timeline, the log, a phone, a saved page or a picture": [["job-browser-secrets", "shows a stored value that a page holds by its name only: to the model, on the timeline, in the log, by phone and in a saved page"]],
+    "a job that knows it from before cannot type it into a page without the owner seeing which secret it is": [["job-browser-secrets", "names the stored secret in the question when the job types its value, and types nothing after a no"]],
+    "the browser cannot read the store, also when it started before the first secret": [["job-browser-secrets", "runs behind the shield, opens pages there, and leaves no process or folder"], ["job-browser-secrets", "is listed when it started before the first secret, and is closed at its next step once one is stored"]],
+  },
   "a program that is handed it": {
     "only a program the owner listed gets it, and not one found in the job's own folder": [["secret-tools", "gives a program that is not listed no value at all"], ["secret-tools", "is not a program an agent can write, when it is listed and when it runs"], ["secret-core", "lists no program from %s"], ["secret-guards", "finds no program of its own in the job's folder"]],
     "a listed program that was overwritten, moved or swapped gets nothing, and the owner is told what changed": [["secret-tools", "gets nothing once it was overwritten in place, and the question is never asked"], ["secret-tools", "gets nothing when it was changed, moved or taken away while the question waited"], ["secret-tools", "is started from the file that was checked, so a swap after the check changes nothing"], ["secret-wiring", "say which listed program is no longer the one the owner listed, and how"]],

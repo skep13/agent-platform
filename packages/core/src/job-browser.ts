@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { BROWSER_VIEW, BrowserError, NOTE_PASSWORD_FIELDS } from "./browser.js";
+import { helperFolders, HELPER_LANGUAGE } from "./helpers.js";
+import { commandsNeedShield, shield, type Shielded } from "./jail.js";
 import { JobBrowserGate, type SendingRequest } from "./job-browser-gate.js";
 import { memoryOfTree } from "./job-browser-memory.js";
 import { clickOn, factsOf, HELD_PASSWORDS, READ_PAGE, scrollBy, typeInto, wholePage, wholeText, type ActOutcome, type Control, type FormSend, type RawLook, type ReadPage } from "./job-browser-page.js";
@@ -11,6 +13,8 @@ import { SeenPasswords } from "./job-browser-passwords.js";
 import { placeOf, type AddressRules, type JobBrowserAccess, type JobBrowserSettings, type Place } from "./job-browser-policy.js";
 import { oneLineEnd, opensAsShown, passwordDigest, sendsAsShown, withoutSecrets } from "./job-browser-sends.js";
 import { addressWords, fromPage, pageView } from "./job-browser-words.js";
+import { descendantsOf, processTable } from "./process-tree.js";
+import { noteUnshielded } from "./running.js";
 import type { Lookup } from "./web-policy.js";
 
 const BYTES_PER_MB = 1024 * 1024;
@@ -47,6 +51,7 @@ const OWN_SETTINGS = {
   safebrowsing: { enabled: false, enhanced: false },
   alternate_error_pages: { enabled: false },
 };
+const CLOSED_FOR_A_SECRET = "a secret was stored after it started, and only a browser behind the shield may go on";
 const NOWHERE = "http://127.0.0.1:9";
 
 const chromeArgs = (profile: string, gatePort: number, gatePin: string): string[] => [
@@ -91,6 +96,10 @@ const PASSED_ENV = ["PATH", "LANG", "SystemRoot", "SystemDrive", "ProgramFiles",
 function chromeEnv(profile: string): NodeJS.ProcessEnv {
   const passed = PASSED_ENV.flatMap((key) => (process.env[key] === undefined ? [] : [[key, process.env[key]]]));
   return { ...Object.fromEntries(passed), HOME: profile, USERPROFILE: profile, APPDATA: profile, LOCALAPPDATA: profile, TMPDIR: shortFolderOf(profile) ?? profile, TEMP: profile, TMP: profile };
+}
+
+function shieldedEnv(profile: string, { env }: Shielded): NodeJS.ProcessEnv {
+  return { ...chromeEnv(profile), PATH: helperFolders().join(delimiter), LANG: HELPER_LANGUAGE, ...env, HOME: profile };
 }
 
 export type JobBrowserNews = { phase: "page"; address: string; title: string } | { phase: "closed"; reason: string; pages: number; bytes: number };
@@ -187,13 +196,15 @@ export function addressKey(address: string): string {
   return url.href;
 }
 
+const fontListOf = (profiles: string): string => join(profiles, "fonts");
+
 function newProfile(profiles: string): string {
   mkdirSync(profiles, { recursive: true, mode: 0o700 });
   const profile = mkdtempSync(join(profiles, "profile-"));
   if (process.platform !== "win32") symlinkSync(mkdtempSync(join(tmpdir(), SHORT_FOLDER)), join(profile, SHORT_LINK));
   mkdirSync(join(profile, "Default"), { mode: 0o700 });
   writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify(OWN_SETTINGS), { mode: 0o600 });
-  if (process.platform === "linux") shareFontList(profile, join(profiles, "fonts"));
+  if (process.platform === "linux") shareFontList(profile, fontListOf(profiles));
   return profile;
 }
 
@@ -233,6 +244,7 @@ export class JobBrowser {
   private times = TIMES;
   private proc: ChildProcess | undefined;
   private profile: string | undefined;
+  private shielded: Shielded | undefined;
   private toChrome: Writable | undefined;
   private starting: Promise<void> | undefined;
   private closing: Promise<void> | undefined;
@@ -481,6 +493,7 @@ export class JobBrowser {
   }
 
   private mustNotHaveEnded(): void {
+    if (this.proc && !this.shielded && this.ended === undefined && commandsNeedShield()) this.end(CLOSED_FOR_A_SECRET);
     if (this.ended !== undefined) throw new BrowserError(`The browser was closed: ${this.ended}.`);
   }
 
@@ -539,14 +552,17 @@ export class JobBrowser {
     });
     this.mustNotHaveEnded();
     this.profile = newProfile(this.options.profiles);
-    this.proc = spawn(this.options.chrome, chromeArgs(this.profile, port, this.gate.certificatePin), {
+    const args = chromeArgs(this.profile, port, this.gate.certificatePin);
+    this.shielded = commandsNeedShield() ? shield(this.options.chrome, args, null, { writes: [this.profile, fontListOf(this.options.profiles)] }) : undefined;
+    this.proc = spawn(this.shielded?.file ?? this.options.chrome, this.shielded?.args ?? args, {
       stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"],
-      env: chromeEnv(this.profile),
+      env: this.shielded ? shieldedEnv(this.profile, this.shielded) : chromeEnv(this.profile),
       cwd: this.profile,
       detached: process.platform !== "win32",
       windowsHide: true,
     });
     const { proc } = this;
+    if (!this.shielded) noteUnshielded("a job's browser", proc, () => this.end(CLOSED_FOR_A_SECRET));
     proc.once("error", (e) => this.end(`Chrome did not start (${e.message})`));
     proc.once("exit", () => this.end("Chrome stopped by itself"));
     this.toChrome = proc.stdio[DEVTOOLS_IN] as Writable;
@@ -602,6 +618,7 @@ export class JobBrowser {
     this.waiting.clear();
     this.tabs = [];
     const { proc } = this;
+    const behindShield = this.shielded && proc?.pid !== undefined ? processesBelow(proc.pid) : [];
     if (proc && proc.pid !== undefined) {
       this.toChrome?.destroy();
       (proc.stdio[DEVTOOLS_OUT] as Readable).destroy();
@@ -610,9 +627,10 @@ export class JobBrowser {
     this.over.abort();
     if (proc && proc.pid !== undefined) {
       const deadline = Date.now() + EXIT_WAIT_MS;
-      while (isTreeAlive(proc) && Date.now() < deadline) await pause(EXIT_CHECK_MS);
+      while ((isTreeAlive(proc) || behindShield.some(isThere)) && Date.now() < deadline) await pause(EXIT_CHECK_MS);
     }
     this.toChrome = undefined;
+    this.shielded?.done();
     if (this.profile) removeProfile(this.profile);
   }
 
@@ -805,6 +823,10 @@ const OUTCOME_WORDS = {
   gone: "That control is no longer on the page, so nothing was done. Read the page again.",
   "no choice": "That is not one of its choices. Give the words of one of them exactly.",
 };
+
+const processesBelow = (pid: number): number[] => (process.platform === "linux" ? descendantsOf([pid], processTable().parents()) : []);
+
+const isThere = (pid: number): boolean => existsSync(`/proc/${pid}`);
 
 function killTree(proc: ChildProcess): void {
   if (process.platform === "win32") proc.kill();

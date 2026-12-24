@@ -1218,7 +1218,7 @@ export class TaskStore extends EventEmitter {
     const remote = this.remote;
     if (!remote || task.options?.interactive) return () => undefined;
     if (!remote.reachable()) return this.askRemoteOnceReachable(remote, task, req, finish);
-    const question = `A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`;
+    const question = this.hide(`A job ("${task.prompt.replace(/\s+/g, " ").slice(0, 80)}") wants to run:\n${req.command}\n(${req.reason})`);
     const settled = new AbortController();
     const channel = remote.channel();
     const ownerOnly = req.tier === "publish" || this.projects?.ruleFor(task.options?.project, "commands") === "owner";

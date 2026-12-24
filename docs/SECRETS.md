@@ -195,7 +195,8 @@ Each command also starts a little later: about 0.06 seconds with 20 files direct
 folder, 0.4 with 400.
 
 An MCP server or browser that you let go on when you stored the first secret is started again behind
-the shield before its next use. A command, a training run or another agent is not.
+the shield before its next use. A command, a training run or another agent is not. The browser of a coding
+job is closed at its next step instead, and the job goes on without it.
 
 A machine with no sandbox (Windows, or Linux without bubblewrap) can't store a secret, and if the
 sandbox goes away later no command runs until it is back or the secrets are removed.
@@ -218,6 +219,10 @@ agent, any model (yours included), the timeline and the logs get: also when it c
 back in base64, hex, URL or JSON form, or in part. This is on top of the
 [masking by shape](API.md#secrets-are-masked). A value you removed or replaced stays
 hidden until the core restarts.
+
+In [a job's browser](BROWSER.md) that covers the page the job reads, the questions, also on your
+phone, and a page saved into the project. A picture can't be masked, so none is made of a page
+whose text or source holds a stored value.
 
 It covers what is written after you stored the secret. If the value was already in a
 chat or a file, treat it as known and make a new one.
@@ -244,6 +249,7 @@ the values again.
   worked on the machine before, look first.
 - A project you run yourself runs what an agent wrote in it, with your rights. Read a change
   before you build it outside Annex.
+- A picture of a page shows what stands only in a field someone filled in, in a frame or in another picture.
 - A program you let go on when you stored the first secret can read the store for as long as it runs.
 - A program left in the background is only found on Linux, and only in the core's own service or
   container, in the session of a training run, or in the core's own session with the mark
