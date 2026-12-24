@@ -38,17 +38,8 @@ async function attempt(title, { args = allArgs, env = clean, cwd = true, hide = 
   if (process.platform !== "win32") proc.kill("SIGKILL");
   else try { execFileSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" }); } catch { }
 }
-const without = (drop) => (profile, p) => allArgs(profile, p).filter((arg) => !drop.some((d) => arg.startsWith(d)));
-const more = (...keys) => (profile) => ({ ...clean(profile), ...Object.fromEntries(keys.map((k) => [k, process.env[k]])) });
-const full = () => process.env;
-await attempt("warm up, few args, full env", { args: fewArgs, env: full, cwd: false, hide: false, prefs: false });
-await attempt("as the product", {});
-await attempt("full env", { env: full });
-await attempt("few args", { args: fewArgs });
-await attempt("getVersion", { call: "Browser.getVersion" });
-await attempt("no cwd", { cwd: false });
-await attempt("no hide", { hide: false });
-await attempt("no prefs", { prefs: false });
-for (const keys of [["LOCALAPPDATA"], ["APPDATA"], ["USERPROFILE"], ["TEMP", "TMP"], ["USERNAME", "USERDOMAIN", "COMPUTERNAME"], ["ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles"]]) await attempt(`own ${keys}`, { env: more(...keys) });
-for (const drop of [["--proxy", "--host-resolver"], ["--disable-features"], ["--gaia", "--google"], ["--disable-extensions", "--disable-component-extensions"], ["--deny-permission"]]) await attempt(`without ${drop}`, { args: without(drop) });
+await attempt("warm up", { args: fewArgs, env: () => process.env, cwd: false, hide: false, prefs: false });
+await attempt("as before", {});
+await attempt("with its own folder", { env: (profile) => { mkdirSync(join(profile, "AppData", "Local"), { recursive: true }); return clean(profile); } });
+await attempt("home one deeper", { env: (profile) => { mkdirSync(join(profile, "home", "AppData", "Local"), { recursive: true }); return { ...clean(profile), USERPROFILE: join(profile, "home") }; } });
 process.exit(0);
