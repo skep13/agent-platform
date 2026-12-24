@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { normalizeConfig } from "../src/config.js";
 import type { ChatFn, Turn, TurnFn } from "../src/llm.js";
 import { Registry } from "../src/registry.js";
@@ -151,9 +151,14 @@ describe("a coding task with the agent on", () => {
     const task = await waitFor(store, store.create("Fix the bug in sum so that test.js passes").id);
     const [sandbox] = ofType(task, "sandbox");
     store.reject(task.id);
-    for (let i = 0; i < 100 && (existsSync(sandbox!.path) || git(repo, "branch", "--list", "annex/*").trim()); i++) await new Promise((r) => setTimeout(r, 20));
-    expect(existsSync(sandbox!.path)).toBe(false);
-    expect(git(repo, "branch", "--list", "annex/*").trim()).toBe("");
+    const isCleared = () => {
+      try {
+        return !existsSync(sandbox!.path) && git(repo, "branch", "--list", "annex/*").trim() === "";
+      } catch {
+        return false;
+      }
+    };
+    await vi.waitFor(() => expect(isCleared()).toBe(true), { timeout: 5_000, interval: 20 });
   });
 
   it("fails with a clear message when the workspace is not a git repository", async () => {
