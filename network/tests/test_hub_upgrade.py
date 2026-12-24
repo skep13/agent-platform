@@ -1,6 +1,7 @@
 import gc
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -243,6 +244,53 @@ class NumbersAfterAnUpgrade(unittest.TestCase):
         used = sum(os.path.getsize(os.path.join(folder, f)) for f in os.listdir(folder))
         self.assertGreater(used - size, 2 * size)
         self.assertLessEqual(used - size, needed)
+
+
+STAND_IN = """#!/bin/sh
+echo "${0##*/} $*" >> "$ASKED"
+if [ "${0##*/}" = runuser ]; then echo "$HUB_SAYS" >&"$HUB_SAYS_ON"; exit "$HUB_EXIT"; fi
+"""
+
+
+@unittest.skipUnless(shutil.which("bash"), "the installer is for bash")
+class Installer(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.asked, self.only = os.path.join(folder.name, "asked"), os.path.join(folder.name, "bin")
+        os.mkdir(self.only)
+        for name in ("apt-get", "curl", "id", "install", "python3", "runuser", "sh", "sleep", "systemctl", "useradd"):
+            with open(os.path.join(self.only, name), "w") as f:
+                f.write(STAND_IN)
+            os.chmod(os.path.join(self.only, name), 0o755)
+        for name in ("cat", "dirname"):
+            os.symlink(shutil.which(name), os.path.join(self.only, name))
+
+    def install(self, says, code, on=2):
+        env = {"PATH": self.only, "ASKED": self.asked, "HUB_SAYS": says, "HUB_SAYS_ON": str(on), "HUB_EXIT": str(code)}
+        done = subprocess.run([shutil.which("bash"), os.path.join(os.path.dirname(HERE), "deploy", "install.sh")],
+                              env=env, capture_output=True, text=True, timeout=60)
+        with open(self.asked) as f:
+            steps = [line.strip() for line in f if line.startswith(("runuser", "systemctl"))]
+        return done, ["upgrade" if s.startswith("runuser") else s[len("systemctl "):] for s in steps]
+
+    def test_the_hub_is_stopped_while_its_database_is_upgraded(self):
+        done, steps = self.install("already initialised (use rotate-keys to get new keys)", 1)
+        self.assertEqual(steps, ["daemon-reload", "stop agent-room", "upgrade", "enable --now agent-room agent-room-backup.timer"])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("room keys unchanged", done.stdout)
+
+    def test_the_hub_is_started_and_the_reason_shown_when_the_upgrade_fails(self):
+        done, steps = self.install("Not enough free space to upgrade the database.", 1)
+        self.assertEqual(steps, ["daemon-reload", "stop agent-room", "upgrade", "start agent-room"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("Not enough free space", done.stderr)
+        self.assertNotIn("already initialised", done.stdout)
+
+    def test_a_new_hub_shows_its_keys(self):
+        done, _ = self.install("admin key: abc", 0, on=1)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("admin key: abc", done.stdout)
 
 
 class Installed(unittest.TestCase):

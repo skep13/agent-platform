@@ -14,11 +14,19 @@ sh deploy/packages.sh /opt/agent-room || echo "pypdf couldn't be installed: PDFs
 install -m 644 deploy/agent-room.service deploy/agent-room-backup.service deploy/agent-room-backup.timer /etc/systemd/system/
 
 hub() { runuser -u agentroom -- env AGENT_ROOM_STATE=/var/lib/agent-room python3 /opt/agent-room/hub.py "$@"; }
-hub init 2>/dev/null || echo "(already initialised: room keys unchanged)"
-
 systemctl daemon-reload
+trap 'systemctl start agent-room' EXIT
+systemctl stop agent-room
+if said=$(hub init 2>&1); then
+  echo "$said"
+elif [[ $said == *"already initialised"* ]]; then
+  echo "(already initialised: room keys unchanged)"
+else
+  echo "$said" >&2
+  exit 1
+fi
 systemctl enable --now agent-room agent-room-backup.timer
-systemctl restart agent-room
+trap - EXIT
 sleep 1
 curl -fsS http://127.0.0.1:8790/healthz && echo "  hub is up on 127.0.0.1:8790"
 
