@@ -17,6 +17,7 @@ import {
   createSandbox,
   diffSandbox,
   headSha,
+  newChatCopyId,
   removeSandbox,
   reopenSandbox,
   repoRoot,
@@ -46,6 +47,8 @@ import { Guard, OWNER_NAME, type BudgetNotice, type Job } from "./guard.js";
 import { checkHandoffRequest, HandoffError, handoffNote, handoffPrompt, handoffTool, lastOwnerMessage, rememberOwnerTurn, savedOwnerTurns, type HandoffAsk, type JobStarter, type OwnerTurn } from "./handoff.js";
 
 /** What a client can see happen in a chat. Sent over the event stream, in order, each with a number. */
+const CUT_OFF = '(The service stopped before it could answer. Changes made until then are kept. Say "continue" to go on.)';
+
 /** Owner tools plan mode keeps: it can look at jobs, not make or delete them or forget notes. */
 const READ_ONLY_OWNER = new Set(["list_jobs"]);
 const NOTE_WRITERS = new Set(["remember", "forget"]);
@@ -421,11 +424,13 @@ export class ChatService {
   }
 
   private blank(id: string, sandbox: Sandbox, title: string, created: string): Live {
-    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq: 0, turnSeq: 0, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
+    // Event numbers start from the clock, not 0: after a restart they carry on above the ones a page last saw, so it misses nothing.
+    const seq = Date.now();
+    return { id, sandbox, base: "", checkpoints: [], history: [], todos: [], mode: "build", model: null, title, created, status: "idle", abort: null, pending: new Map(), notes: [], takingNotes: false, always: new Set(), alwaysFromTokens: new Set(), tokenTouched: false, turnBy: OWNER_NAME, seq, turnSeq: seq, unattended: false, log: [], listeners: new Set(), data: this.guard.jobLevel(undefined, true), by: OWNER_NAME, ownerTurns: [], fetched: new Map() };
   }
 
   private freshSandbox(repo: string): Promise<Sandbox> {
-    return createSandbox(repo, `chat${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, this.deps.sandboxDir);
+    return createSandbox(repo, newChatCopyId(), this.deps.sandboxDir);
   }
 
   private pickModel(job: Job, given?: string): Model {
@@ -598,6 +603,8 @@ export class ChatService {
     this.setStatus(l, "running");
     this.emit(l, { type: "user", text, attached });
     if (by === OWNER_NAME) l.ownerTurns = rememberOwnerTurn(l.ownerTurns, { content: expanded, text });
+    // Saved before any work: if the core dies now, the message and the working copy are still there. The end of the turn saves over this.
+    this.persist(l, [...l.history, { role: "user", content: expanded }, { role: "assistant", content: CUT_OFF }]);
     void this.askBeforeCloud(l, model, job, (agreed) => this.runTurn(l, provider, model, expanded, text, agreed, by === OWNER_NAME ? undefined : { by, ...(byToken === undefined ? {} : { byToken }) }));
   }
 
@@ -944,16 +951,17 @@ export class ChatService {
     }
   }
 
-  private persist(l: Live): void {
+  private persist(l: Live, history = l.history): void {
     try {
-      this.saveSession(l);
+      this.saveSession(l, history);
     } catch {
       /* a chat that cannot be saved must not stop the work */
     }
   }
 
-  private saveSession(l: Live): void {
-    if (!l.history.length) return;
+  private saveSession(l: Live, history = l.history): void {
+    // A chat deleted while it worked still finishes its turn, and must not come back by being saved then.
+    if (!history.length || this.live.get(l.id) !== l) return;
     this.store.save({
       id: l.id,
       repo: l.sandbox.repo,
@@ -964,7 +972,7 @@ export class ChatService {
       provider: l.model?.provider,
       model: l.model?.name,
       mode: l.mode,
-      history: l.history,
+      history,
       todos: l.todos,
       title: l.title,
       created: l.created,

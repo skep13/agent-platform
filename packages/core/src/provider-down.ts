@@ -20,8 +20,17 @@ export function isUnreachable(error: unknown): boolean {
   return error.name === "TimeoutError" || CONNECTION_CODES.test(codeOf(error)) || CONNECTION_WORDS.test(error.message);
 }
 
+/** The model answered with nothing at all, which is no use to anyone: another model may do better. */
+export class EmptyAnswerError extends Error {
+  constructor(model: string) {
+    super(`${model} gave an empty answer`);
+    this.name = "EmptyAnswerError";
+  }
+}
+
 export function isProviderDown(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
+  if (error instanceof EmptyAnswerError) return true;
   const status = statusOf(error);
   return status === undefined ? isUnreachable(error) : DOWN_STATUSES.has(status) || status >= FIRST_SERVER_ERROR;
 }

@@ -3,7 +3,7 @@ import { constants } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { runAcp } from "./acp.js";
 import { words } from "./args.js";
-import { askOn } from "./ask.js";
+import { askOn, typedOn } from "./ask.js";
 import { run } from "./cli.js";
 import { exitOnBrokenPipe } from "./pipes.js";
 
@@ -47,6 +47,7 @@ process.exitCode = command === "acp" && !process.argv.includes("--help") && !pro
   ? await runAcp(process.argv.slice(2), process.env, process.stdin, process.stdout, abort.signal)
   : await run(process.argv.slice(2), {
   ask: rl ? askOn(rl) : undefined,
+  typed: rl && session ? typedOn(rl) : undefined,
   signal: abort.signal,
   turnSignal: () => (turn = new AbortController()).signal,
   write: (text) => process.stdout.write(text),

@@ -30,8 +30,8 @@ Standard library only (Python 3.9+).
   hub.py set KEY VALUE                 change a setting (see DEFAULTS)
   hub.py serve [--host H] [--port P]   run the hub
 """
-import argparse, base64, hashlib, hmac, io, ipaddress, json, os, posixpath, queue, random, re, secrets, sqlite3, sys
-import threading, time, urllib.request, zipfile
+import argparse, base64, hashlib, hmac, io, ipaddress, json, os, posixpath, queue, random, re, secrets, socket, sqlite3, sys
+import threading, time, traceback, urllib.request, zipfile
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -2823,6 +2823,10 @@ GONE = ("/api/human/post", "/api/messages", "/api/messages/search")
 PUBLIC_URL = os.environ.get("AGENT_ROOM_PUBLIC_URL", "").rstrip("/")
 
 
+class TooBig(ValueError):
+    pass
+
+
 class Limiter:
     """Slow down password / key guessing: 8 failures per IP per 15 minutes."""
 
@@ -2905,6 +2909,8 @@ class Registrations(WindowLimit):
 
 class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
     server_version = "agent-room"
+    unread = 0           # bytes of the request not read yet
+    timeout = 60         # seconds without a byte either way: someone who stops sending doesn't hold a thread for good
     room = None          # set in serve()
     limiter = Limiter()
     registrations = Registrations()
@@ -2921,6 +2927,40 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         pass
 
     # ---- helpers
+    def send_response(self, *a, **kw):
+        self.answered = True
+        super().send_response(*a, **kw)
+
+    def answer(self, work):
+        """Every request gets an answer. Values no page or connector sends (a number too big for the
+        database, half a character, a list where text belongs) used to close the connection instead."""
+        self.answered = False
+        size = self.headers.get("Content-Length") or ""
+        self.unread = int(size) if re.fullmatch(r"[0-9]{1,15}", size) else 0
+        try:
+            return work()
+        except (ConnectionError, TimeoutError, socket.timeout):   # they left, or stopped sending
+            self.close_connection = True
+        except (ValueError, TypeError, OverflowError) as e:
+            self.failed(400, "that request has a value in it the network can't use", e)
+        except Exception as e:
+            self.failed(500, "something went wrong here: try again in a moment", e)
+        finally:
+            if self.unread:
+                self.drain()
+
+    def failed(self, code, msg, e):
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        path = re.sub(r"[A-Za-z0-9_-]{20,}", "...", urlparse(self.path).path)[:80]     # one-time codes stay out of the log
+        print(f"{self.command} {path!r}: {type(e).__name__} at "
+              f"{os.path.basename(where.filename)}:{where.lineno}", file=sys.stderr, flush=True)
+        self.close_connection = True
+        if not self.answered:
+            try:
+                self.send(code, {"error": msg})
+            except OSError:
+                pass
+
     def peer(self):
         return self.client_address[0]
 
@@ -2992,13 +3032,28 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         c = SimpleCookie(self.headers.get("Cookie") or "")
         return c["ar_session"].value if "ar_session" in c else ""
 
+    def drain(self):
+        """Read what is left of a request that was refused, for a few seconds at most: closing with bytes
+        unread would cut our answer off before it arrives."""
+        left, until = min(self.unread, 32 * 1024 * 1024), time.time() + 15
+        try:
+            self.connection.settimeout(5)
+            while left > 0 and time.time() < until:
+                got = len(self.rfile.read1(min(left, 65536)))
+                if not got:
+                    return
+                left -= got
+        except OSError:
+            pass
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         path = urlparse(self.path).path
         limit = {"/api/agent/reply": 1024 * 1024, "/api/tools/read-document": 8 * 1024 * 1024, "/api/runner/shot": 1024 * 1024,
                  "/api/desktop/run": 512 * 1024, "/api/shop/run": 256 * 1024, "/api/shop/save": 128 * 1024}.get(path, MAX_BODY)
         if n > limit:
-            raise ValueError("too big")
+            raise TooBig(f"that's too big: at most {limit // 1024} KB")
+        self.unread = 0
         return json.loads(self.rfile.read(n) or b"{}")
 
     def same_origin(self):
@@ -3055,6 +3110,7 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.send(400, {"error": "the file is empty"})
         if n > UPLOAD_MAX_BYTES:
             return self.send(413, {"error": f"files can be up to {UPLOAD_MAX_BYTES // (1024 * 1024)} MB"})
+        self.unread = 0
         data = self.rfile.read(n)
         from urllib.parse import unquote
         name = posixpath.basename(unquote(self.headers.get("X-Filename", "")).replace("\\", "/")).strip()[:120] or "upload"
@@ -3440,6 +3496,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         self.send(405, {"error": "use GET"})
 
     def do_GET(self):
+        return self.answer(self.get)
+
+    def get(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
@@ -3728,6 +3787,9 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
         self.send(404, {"error": "not found"})
 
     def do_POST(self):
+        return self.answer(self.post)
+
+    def post(self):
         if not self.allowed():
             return self.send(403, {"error": "forbidden"})
         p = urlparse(self.path).path
@@ -3740,6 +3802,8 @@ class Handler(shop.HandlerShop, BaseHTTPRequestHandler):
             return self.upload(int(m.group(1)))
         try:
             b = self.body()
+        except TooBig as e:
+            return self.send(413, {"error": str(e)})
         except Exception:
             return self.send(400, {"error": "bad json"})
         if not isinstance(b, dict):

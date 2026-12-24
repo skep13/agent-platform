@@ -18,7 +18,7 @@ import { guideTool } from "./guide-tool.js";
 import { startMcp, type McpServerConfig } from "./mcp.js";
 import { profileFor } from "./profiles.js";
 import { discoverProviders, ProviderBook } from "./providers.js";
-import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
+import { applySandbox, commitSandbox, createSandbox, diffSandbox, headSha, newChatCopyId, removeSandbox, reopenSandbox, repoRoot, resetSandbox, type Sandbox } from "./sandbox.js";
 import { newSessionId, SessionStore, type SavedSession } from "./sessions.js";
 import { clip, resolveInside, type Tool } from "./tools.js";
 import { createTodoTool, defaultTools, READ_ONLY, type TodoItem } from "./tools-extra.js";
@@ -32,6 +32,10 @@ export interface ChatIo {
   line: (text: string) => void;
   /** Reads one line after showing a prompt. Null at end of input. */
   read: (prompt: string) => Promise<string | null>;
+  /** Like read, but only a line typed after the question counts, never one typed ahead. Without it, read is used. */
+  readFresh?: (prompt: string) => Promise<string | null>;
+  /** Takes what was typed while the agent worked, up to the first command. */
+  typed?: () => string[];
   /** Like read, but nothing is echoed. Used for API keys. */
   readSecret?: (prompt: string) => Promise<string | null>;
   /** A fresh abort signal for each turn, so Ctrl-C stops the turn and not the session. */
@@ -47,7 +51,8 @@ export interface ChatIo {
   delegates?: DelegateSpec[];
 }
 
-export const CHAT_HELP = `Type a request. Useful extras:
+export const CHAT_HELP = `Type a request. While it works, type more and it reads that before its next step.
+Ctrl-C stops it. Commands typed meanwhile run when it has finished. Useful extras:
   @path               attach a file to your message
   /model [name]       show or switch the model (provider/name or just name)
   /models             models on the current provider
@@ -276,7 +281,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
 
   // ---- worktree
   let sandbox: Sandbox;
-  const newSandbox = async (): Promise<Sandbox> => createSandbox(resolve(io.cwd, repoArg), `chat${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, join(home, "sandboxes"));
+  const newSandbox = async (): Promise<Sandbox> => createSandbox(resolve(io.cwd, repoArg), newChatCopyId(), join(home, "sandboxes"));
   let resumedWorkingCopy = false;
   try {
     const reopened = saved ? await reopenSandbox(saved.repo, saved.sandboxPath, saved.branch) : null;
@@ -334,6 +339,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     }
   };
   const always = new Set<string>();
+  const readAnswer = io.readFresh ?? io.read;
   let spin: ReturnType<typeof createSpinner> | undefined;
 
   const printTodos = () => {
@@ -348,7 +354,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
     spin?.stop();
     io.line(`approval needed: ${req.command}\n  ${req.reason}`);
     const question = everyTime ? "  Allow? [y]es once (asked every time), [n]o: " : "  Allow? [y]es once, [a]lways for this one, [n]o: ";
-    const a = ((await io.read(question)) ?? "n").trim().toLowerCase();
+    const a = ((await readAnswer(question)) ?? "n").trim().toLowerCase();
     if (io.banner) spin?.start();
     if (everyTime) return ["y", "yes", "a", "always"].includes(a);
     if (a === "a" || a === "always") {
@@ -407,7 +413,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
       await removeSandbox(sandbox);
       return;
     }
-    const a = ((await io.read(`You have changes on ${sandbox.branch}. [a]pply to your repository, [k]eep the branch, [x] discard: `)) ?? "k").trim().toLowerCase();
+    const a = ((await readAnswer(`You have changes on ${sandbox.branch}. [a]pply to your repository, [k]eep the branch, [x] discard: `)) ?? "k").trim().toLowerCase();
     if (a.startsWith("a")) {
       try {
         const r = await applySandbox(sandbox, "Annex chat session");
@@ -449,6 +455,14 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         history,
         tools: [...toolsFor(), exploreTool({ provider: chosen.provider, model: chosen.model, turn, contextTokens: profile.contextTokens, temperature: profile.temperature, onStep: (s) => io.line(formatStep(s)) })],
         approve: ask,
+        takeNotes: () =>
+          (io.typed?.() ?? []).map((typed) => {
+            spinner?.stop();
+            ensureLine();
+            io.line(`(it reads: ${clip(typed.replace(/\s+/g, " "), 100)})`);
+            spinner?.start();
+            return expandMentions(typed, sandbox.path).text;
+          }),
         signal,
         maxTurns: 40,
         contextTokens: profile.contextTokens,
@@ -551,7 +565,7 @@ export async function runChat(argv: string[], io: ChatIo): Promise<number> {
         }
         if (!url) return io.line("Usage: /connect <name> <base url>"), "ok";
         try {
-          const key = io.readSecret ? await io.readSecret("API key (hidden, empty for none): ") : await io.read("API key (empty for none): ");
+          const key = io.readSecret ? await io.readSecret("API key (hidden, empty for none): ") : await readAnswer("API key (empty for none): ");
           const p = book.add({ id, baseUrl: url, apiKey: key?.trim() || undefined });
           providers = [...providers.filter((x) => x.id !== p.id), p];
           io.line(`connected ${p.id}. Key stored in ${home}/keys (readable only by you). Use /models then /model ${p.id}/<name>.`);

@@ -74,7 +74,10 @@ function killTree(child: ChildProcess, env: NodeJS.ProcessEnv): Promise<void> {
   try {
     process.kill(-pid, "SIGKILL");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ESRCH") return Promise.reject(error);
+    const code = (error as NodeJS.ErrnoException).code;
+    // macOS answers EPERM, not ESRCH, for a group whose processes have all just ended.
+    const hasEnded = () => child.exitCode !== null || child.signalCode !== null;
+    if (code !== "ESRCH" && !(code === "EPERM" && (hasEnded() || child.kill("SIGKILL")))) return Promise.reject(error);
   }
   return Promise.resolve();
 }

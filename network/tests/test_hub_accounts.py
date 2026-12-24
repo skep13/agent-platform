@@ -117,10 +117,10 @@ class DirectSandbox(LiveHub):
         self.assertIn("waiting", d["error"])
 
     def test_bad_files_are_refused(self):
-        for files in ([], [{"path": ".git/config", "content": "x"}],
-                      [{"path": "big.txt", "content": "x" * (hub.SANDBOX_MAX_BYTES + 1)}]):
+        for files, status in (([], 400), ([{"path": ".git/config", "content": "x"}], 400),
+                              ([{"path": "big.txt", "content": "x" * (hub.SANDBOX_MAX_BYTES + 1)}], 413)):
             with self.subTest(files=str(files)[:40]):
-                self.assertEqual(self.send(files)[0], 400)
+                self.assertEqual(self.send(files)[0], status)
 
     def test_without_a_token_or_sign_in_there_is_no_sandbox(self):
         status, _, _ = self.request("POST", "/api/sandbox/run", {"files": [{"path": "a.py", "content": ""}]})

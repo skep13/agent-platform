@@ -4,7 +4,7 @@ import { api, type AnnexHandoff, type AnnexRun, type AnnexStatus, type AnnexTool
 const MAX_FILE_BYTES = 128 * 1024;
 
 /** The Annex tab: Oriel's link to Annex. Only the files you pick go to the shared sandbox. */
-export function GlobalSpace() {
+export function GlobalSpace({ name }: { name: string }) {
   const [st, setSt] = useState<AnnexStatus | null>(null);
   const [key, setKey] = useState("");
   const [err, setErr] = useState("");
@@ -31,7 +31,12 @@ export function GlobalSpace() {
         if (stop) return;
         setRun(r);
         if (r.status === "queued" || r.status === "running") setTimeout(() => void tick(), 2000);
-      } catch (e) { if (!stop) setErr((e as Error).message); }
+        setErr("");
+      } catch (e) {
+        if (stop) return;
+        setErr(`${(e as Error).message} Still trying.`);
+        setTimeout(() => void tick(), 5000); // a dropped connection isn't the end of the run
+      }
     };
     void tick();
     return () => { stop = true; };
@@ -55,41 +60,41 @@ export function GlobalSpace() {
     <main className="global">
       <div className="hello">
         <h1>Annex</h1>
-        <p className="muted">The shared network: compute, a sandbox and tools that members share. Oriel only reaches out to it; it never acts on this computer, and your subscriptions are never shared.</p>
+        <p className="muted">The shared network: compute, a sandbox and tools that members share. {name} only reaches out to it; it never acts on this computer, and your subscriptions are never shared.</p>
         {err && <p role="alert" className="banner">{err}</p>}
         {!st ? <p className="muted">Checking…</p> : !st.linked ? (
           <form onSubmit={(e) => { e.preventDefault(); void act(async () => { setSt(await api.annexLink(key)); setKey(""); }); }}>
-            <p>Link Oriel to your Annex account. In Annex, open <b>My models</b> and choose <b>Get a key for Oriel</b>, then paste it here.</p>
+            <p>Link {name} to your Annex account. In Annex, open <b>My models</b> and choose <b>Get a key for Oriel</b>, then paste it here.</p>
             <p className="muted">Network: {st.hub || "not set"}</p>
             <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="ar_…" autoComplete="off" aria-label="Key from Annex" />
-            <button type="submit" disabled={busy || !key.trim()}>Link</button>
+            <button type="submit" disabled={busy || !key.trim()}>{busy ? "Linking…" : "Link"}</button>
           </form>
         ) : (
           <>
             <p>{st.reachable ? <>Linked as <b>{st.owner}</b> on {st.hub}.</> : <>Linked, but Annex can't be reached: {st.error}</>}</p>
             {st.reachable && !st.emailOk && <p className="muted">Confirm your email in Annex to use the shared sandbox.</p>}
             <h2>In your chats</h2>
-            <p className="muted">When you're in a chat, Oriel can use these. It shows you what it will send and asks every time. Chats marked local-only never can.</p>
+            <p className="muted">When you're in a chat, {name} can use these. It shows you what it will send and asks every time. Chats marked local-only never can.</p>
             <ul className="annex-list">
               <li><b>Sandbox</b> <span className="muted">{st.sandbox ? "Up." : "Down right now."} Runs code away from this computer.</span></li>
               <li><b>Desktop</b> <span className="muted">{st.desktop ? "Up." : "Down right now."} Opens a page or program on a real screen and clicks through it. {st.hub && <a href={`${st.hub}/desktop`} target="_blank" rel="noopener noreferrer">Watch it</a>}</span></li>
               {tools.map((t) => <li key={t.name}><b>{t.title}</b> <span className="muted">{t.about}</span></li>)}
             </ul>
             <h2>Fixes for this computer</h2>
-            <p className="muted">Projects you marked "for my own computer" come here when they finish. Oriel shows you what each will do and asks before every step.</p>
+            <p className="muted">Projects you marked "for my own computer" come here when they finish. {name} shows you what each will do and asks before every step.</p>
             {handoffs.length === 0 ? <p className="muted">Nothing waiting.</p> : handoffs.map((h) => (
               <div key={h.id} className="annex-run">
                 <p><b>{h.title}</b> · {h.files.length} file{h.files.length === 1 ? "" : "s"}{h.status === "taken" ? " · started" : ""}</p>
                 <p className="muted">{h.brief}</p>
-                {started[h.id] ? (
+                {started[h.id] || h.status === "taken" ? (
                   <p>
-                    Running as task {started[h.id]}. When it's finished, tell Annex how it went:{" "}
+                    {started[h.id] ? `Running as task ${started[h.id]}.` : "Already started: it's on the Tasks page."} When it's finished, tell Annex how it went:{" "}
                     <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffReport(h.id, true, "it worked"); await load(); })}>It worked</button>{" "}
                     <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffReport(h.id, false, "it didn't work"); await load(); })}>It didn't</button>
                   </p>
                 ) : (
                   <p>
-                    <button disabled={busy} onClick={() => void act(async () => { const r = await api.annexHandoffRun(h.id); setStarted((m) => ({ ...m, [h.id]: r.task })); })}>Review and run with Oriel</button>{" "}
+                    <button disabled={busy} onClick={() => void act(async () => { const r = await api.annexHandoffRun(h.id); setStarted((m) => ({ ...m, [h.id]: r.task })); })}>Review and run with {name}</button>{" "}
                     <button className="ghost" disabled={busy} onClick={() => void act(async () => { await api.annexHandoffDecline(h.id); await load(); })}>Decline</button>
                   </p>
                 )}

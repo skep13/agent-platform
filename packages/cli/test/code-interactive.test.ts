@@ -14,6 +14,7 @@ import { Registry } from "../../core/src/registry.js";
 import { createApp } from "../../core/src/server.js";
 import { TaskStore } from "../../core/src/tasks.js";
 import { parseInvocation } from "../src/args.js";
+import type { TypedLines } from "../src/ask.js";
 import { run } from "../src/cli.js";
 
 const tempDir = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
@@ -74,9 +75,10 @@ function project(): string {
 }
 
 /** Runs `annex code` with no request in `cwd`, typing `lines` one by one. */
-async function session(cwd: string, lines: (string | null)[], extra: string[] = []) {
+async function session(cwd: string, lines: (string | null)[], extra: string[] = [], typedAtQuestion: string[] = []) {
   const out: string[] = [];
   const asked: string[] = [];
+  let take: ((line: string) => void) | undefined;
   const code = await run(["code", "--server", url, "--token", token, ...extra], {
     env: {},
     cwd,
@@ -84,8 +86,13 @@ async function session(cwd: string, lines: (string | null)[], extra: string[] = 
     err: (t) => out.push(t),
     write: (t) => out.push(t),
     // A null line is the input ending (Ctrl-D), which the terminal reports as a failed question.
+    typed: { next: () => undefined, listen: (fn) => ((take = fn), () => undefined) } satisfies TypedLines,
     ask: async (q) => {
       asked.push(q);
+      if (q.includes("Allow?") && typedAtQuestion.length) {
+        for (const line of typedAtQuestion.splice(0)) take?.(line);
+        for (let i = 0; i < 200 && !out.some((l) => l.includes("before its next step")); i++) await new Promise((done) => setTimeout(done, 10));
+      }
       const line = lines.length ? lines.shift()! : null;
       if (line === null) throw new Error("closed");
       return line;
@@ -102,6 +109,14 @@ describe("annex code with no request", () => {
     expect(() => parseInvocation(["code", "--container"], {})).toThrow(/--container is for a code request/);
     expect(() => parseInvocation(["code", "--plan", "fix it"], {})).toThrow(/interactive session/);
     expect(parseInvocation(["code", "fix it"], {}).command).toMatchObject({ name: "code", request: "fix it" });
+  });
+
+  it("gives the agent what was typed while it worked, with the answers apart, and runs the commands afterwards", async () => {
+    const dir = project();
+    const r = await session(dir, ["what machine is this", "n", null], [], ["write a farewell too", "/diff"]);
+    expect(r.out).toContain("it reads that before its next step");
+    expect(r.out).toContain("/diff runs when it has finished");
+    expect(r.out).toContain("A bye.txt");
   });
 
   it("works on the folder it was started in and applies the changes there on the way out", async () => {

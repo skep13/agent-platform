@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { ANTHROPIC_DEFAULT_URL, GOOGLE_DEFAULT_URL, type ProviderConfig, type ProviderKind } from "./config.js";
 
 /** Servers people commonly run themselves. */
@@ -66,20 +67,11 @@ export class ProviderBook {
   }
 
   list(): ProviderConfig[] {
-    if (!existsSync(this.file)) return [];
-    try {
-      const raw = JSON.parse(readFileSync(this.file, "utf8")) as { providers?: ProviderConfig[] };
-      return Array.isArray(raw.providers) ? raw.providers : [];
-    } catch {
-      return [];
-    }
+    return readKept<{ providers: ProviderConfig[] }>(this.file, { providers: [] }, (saved) => isRecord(saved) && Array.isArray((saved as { providers?: unknown }).providers)).providers;
   }
 
   private save(providers: ProviderConfig[]): void {
-    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
-    const tmp = `${this.file}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ providers }, null, 2), { mode: 0o600 });
-    renameSync(tmp, this.file);
+    writeKept(this.file, JSON.stringify({ providers }, null, 2));
   }
 
   /** Adds or replaces a provider. A key given here is written to its own 0600 file, never into providers.json. */

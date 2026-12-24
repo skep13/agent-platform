@@ -2,6 +2,7 @@ import { readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { evalCommand } from "./eval-command.js";
 import { parseInvocation, USAGE, type Command } from "./args.js";
+import type { TypedLines } from "./ask.js";
 import { chatSession } from "./chatsession.js";
 import { setupTunnel } from "./tunnel.js";
 import { Client, type FetchFn, type StartOptions, type UploadBody } from "./client.js";
@@ -31,6 +32,8 @@ export interface Io {
   reconnectDelayMs?: number;
   /** Asks one question and returns the answer. Absent when there is no one to ask. */
   ask?: (question: string, signal?: AbortSignal) => Promise<string>;
+  /** Lines typed while no question was waiting, in a chat. */
+  typed?: TypedLines;
   /** Aborted when the person presses Ctrl-C. */
   signal?: AbortSignal;
   /** A fresh signal for each chat turn, aborted by Ctrl-C. */
@@ -194,7 +197,7 @@ async function reviewSession(client: Client, id: string, json: boolean, print: P
   print(`Sent ${sent} new review ${sent === 1 ? "comment" : "comments"} to the worker; watch it with annex watch ${shortId(task.id)}.`);
 }
 
-async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "signal" | "turnSignal" | "write" | "folder" | "cwd"> = {}): Promise<void> {
+async function execute(command: Command, client: Client, json: boolean, print: Print, watchOptions: WatchOptions, io: Pick<Io, "ask" | "typed" | "signal" | "turnSignal" | "write" | "folder" | "cwd"> = {}): Promise<void> {
   const cwd = io.cwd ?? process.cwd();
   const printTask = (task: Task, text: string) => print(json ? JSON.stringify(task, null, 2) : text);
   switch (command.name) {
@@ -218,7 +221,7 @@ async function execute(command: Command, client: Client, json: boolean, print: P
       await codeSession(client, command.request, { repo: command.repo, model: command.model, container: command.container, tier: command.tier, priority: command.priority, project: command.project, ...readFiles(command.files, cwd) }, print, io, watchOptions);
       return;
     case "chat":
-      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q, signal) => io.ask!(q, signal).catch(() => null) : undefined, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
+      await chatSession(client, { repo: command.repo, model: command.model, resume: command.resume, plan: command.plan, folder: io.folder, project: command.project, coding: command.coding === true }, print, { ask: io.ask ? async (q, signal) => io.ask!(q, signal).catch(() => null) : undefined, typed: io.typed, turnSignal: io.turnSignal, write: io.write ?? ((t) => print(t)) });
       return;
     case "runList":
     case "runStart":
@@ -437,7 +440,7 @@ export async function run(argv: string[], io: Io): Promise<number> {
       const host = io.serviceHost ?? defaultServiceHost(io.env, io.cwd ?? process.cwd());
       return await setupTunnel(command, server, host, { auth: () => client.authMode(), isOwner: () => client.holdsOwnerToken(), allowHost: (name) => client.allowHost(name) }, (line) => io.out(printable(line)), io.ask);
     }
-    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
+    await execute(command, new Client(server, io.fetch, token), json, out, { reconnectDelayMs: io.reconnectDelayMs }, { ask: io.ask, typed: io.typed, signal: io.signal, turnSignal: io.turnSignal, write: io.write, cwd: io.cwd, folder: ["127.0.0.1", "localhost", "[::1]"].includes(new URL(server).hostname) ? realFolder(io.cwd) : undefined });
     return EXIT_OK;
   } catch (e) {
     if (e instanceof UsageError) {

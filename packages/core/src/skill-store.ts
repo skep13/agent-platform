@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isRecord, readKept, writeKept } from "./kept-file.js";
 import { jail, jailAvailable, NO_JAIL } from "./jail.js";
 import { KnowledgeError, writeSkill } from "./knowledge.js";
 
@@ -67,17 +68,11 @@ export function defaultStoreDir(): string {
 const stateFile = (home: string) => join(home, "skill-store.json");
 
 function loadState(home: string): StoreState {
-  try {
-    const raw = JSON.parse(readFileSync(stateFile(home), "utf8")) as StoreState;
-    return raw && typeof raw === "object" ? raw : {};
-  } catch {
-    return {};
-  }
+  return readKept<StoreState>(stateFile(home), {}, isRecord);
 }
 
 function saveState(home: string, state: StoreState): void {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  writeFileSync(stateFile(home), JSON.stringify(state, null, 2), { mode: 0o600 });
+  writeKept(stateFile(home), JSON.stringify(state, null, 2));
 }
 
 /** A hash over every file in the entry, so any change after a decision is noticed. */
